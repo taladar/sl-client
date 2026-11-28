@@ -785,6 +785,12 @@ opt-level = 1
 # `target/debug` and ggh's `target/nextest_check`, both of which build with the
 # dev profile.
 debug = "line-tables-only"
+# The line tables stay in the object files and are not copied into each linked
+# binary. Even line tables were 1.2 GB of each 1.8 GB test binary that links
+# the viewer (`.debug_str`, `.debug_info`, `.debug_ranges`, `.debug_line`),
+# rewritten on every link: written once per crate compile instead, they still
+# serve backtraces, `perf` and `gdb`, which read them from the objects.
+split-debuginfo = "unpacked"
 
 [profile.dev.package."*"]
 # Optimize every dependency (bevy, wgpu, parry3d, ...) fully even in a dev

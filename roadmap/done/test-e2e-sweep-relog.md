@@ -37,7 +37,7 @@ waited for as at the start. It answers the new session's `Viewer`, which
 `Stage::viewer` answers from then on, so `Stage::viewer` now hands out an
 owned handle. A relogged process writes `viewer.<n>.log`.
 
-`tests/e2e_relog.rs`, on both backends:
+`tests/e2e/relog.rs`, on both backends:
 
 - **Window geometry**: the inventory, dragged by its title bar and resized
   by its grip (`UiLocator::drag_by`, a new `RequestBody::DragBy`), comes back

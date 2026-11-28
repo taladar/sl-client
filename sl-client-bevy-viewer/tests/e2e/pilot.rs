@@ -463,7 +463,7 @@ mod test {
     /// way, as the kind the grid made of it — Beta having asked for debug
     /// lines in nearby chat, others' included, since by default a debug line
     /// goes to the Script Errors window and only from Beta's own objects
-    /// (`e2e_script_errors`).
+    /// (`script_errors`).
     #[test]
     fn a_line_on_the_debug_channel_is_heard_as_each_grid_says_it() -> Result<(), TestError> {
         for (flavour, name, kind) in [

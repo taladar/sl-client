@@ -19,7 +19,7 @@ region change**. So after a teleport or a crossing, until the destination's
 first own-avatar update:
 
 - `agent_present` is already true, so a `Quiet` wait right after the region
-  name changes (as `tests/e2e_arrival.rs` does after both its teleport and its
+  name changes (as `tests/e2e/arrival.rs` does after both its teleport and its
   crossing) can hold before anything of the destination has arrived, the
   same gap the login had;
 - the `Agent` probe's `position`, and the status bar's coordinates, are the

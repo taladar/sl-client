@@ -113,5 +113,5 @@ Pinned by `edit_wearable` `instances` unit tests (two windows, re-open keeps
 the edit, seeding by item, link resolution, close restores only its own item,
 a tint pick and a save each landing in their own window), two `bake_inputs`
 `by_item` tests, and the e2e stage `wearable_window_per_wearable` in
-`tests/e2e_windows.rs` (wear two layers, move a slider, open the other, re-open,
+`tests/e2e/windows.rs` (wear two layers, move a slider, open the other, re-open,
 Save, close one).

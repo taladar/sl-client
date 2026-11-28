@@ -25,7 +25,7 @@ OpenSim, as the estate owner:
 - [[viewer-avatar-ground-from-collision-plane]]: a prim floor and a ramp
   (both grids): rez a thin slab, walk onto it, and check that the foot plane
   rises above the land and the feet stay planted. Flat ground and a slope
-  are covered by `tests/e2e_movement.rs`.
+  are covered by `tests/e2e/movement.rs`.
 - The `api-g*` batches ([[api-g6]] and
   their siblings) — each "not live-tested", most testable on OpenSim with
   XEngine, Groups V2 and a money module.
@@ -56,7 +56,7 @@ aditi:
   `book/src/gridspec/login.md` § Refusals.
 - [[test-fake-grid-concurrent-edits]]: what Second Life does when two
   editors rename one prim — `two_residents_befriend_trade_rights_and_contest_
-  one_prim` in `tests/e2e_two_avatars.rs` gets as far as the rez on aditi, at a
+  one_prim` in `tests/e2e/two_avatars.rs` gets as far as the rez on aditi, at a
   region quiet enough for the ground aim to hold.
 
 Either grid, from real objects and real failures:

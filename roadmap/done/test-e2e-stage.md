@@ -94,7 +94,7 @@ sessions and no leftover processes, even when the test body panics.
   Vulkan validation layer's exit handler tore down their state. The Bevy fork
   (`de4567d1`) makes a dropped `PipelineCache` cancel and await every
   in-flight compile.
-- Acceptance: `sl-client-bevy-viewer/tests/e2e_stage.rs`, in nextest's `e2e`
+- Acceptance: `sl-client-bevy-viewer/tests/e2e/stage.rs`, in nextest's `e2e`
   group (`binary(/^e2e_/)`, one at a time, 180 s slow period).
   - On both backends, Alpha opens its inventory by the toolbar button while
     Beta waits for a marker the test sends once Alpha's window is up, and

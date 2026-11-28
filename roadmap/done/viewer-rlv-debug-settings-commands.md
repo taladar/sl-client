@@ -136,7 +136,7 @@ rebuilt the Restrictions and Locks floaters for a command that changes no
 restriction. Only what `RlvState::apply` accepted counts now.
 
 The console path is an end-to-end test on the fake grid since 2026-10-01
-([[test-e2e-sweep-rlv]], `tests/e2e_rlv.rs`): `@getdebug_restrainedlovenosetenv`
+([[test-e2e-sweep-rlv]], `tests/e2e/rlv.rs`): `@getdebug_restrainedlovenosetenv`
 answers `0`, then `1` once the setting is on, and `@setrot:0=force` turns the
 avatar's heading (the agent probe's new `heading`) to north, and a quarter turn
 more to east.

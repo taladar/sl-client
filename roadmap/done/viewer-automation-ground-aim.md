@@ -61,7 +61,7 @@ with the pelvis-to-foot lift; a spot under a prim fails naming the prim, an
 unknown region times out on `attached`, a select and a point past the edge
 are refused; a plain prim and another avatar are landed on, a sit prim and
 one's own avatar never, a touch-scripted prim only with the setting on.
-End to end (`tests/e2e_double_click.rs`, fake grid, both backends, the
+End to end (`tests/e2e/double_click.rs`, fake grid, both backends, the
 gesture switched on by its Ctrl+Shift+D chord, a parked flycam): the ground
 within the region, the border's marker pillar and the neighbour's ground
 across the border, and an NPC avatar — each landing where the double-click

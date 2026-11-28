@@ -38,7 +38,8 @@ crossing hand-overs, `KillObject` timing, multi-region offsets, in-flight asset
 leaks, NPC appearance delivery. Tier E is for what needs the whole assembled
 viewer — its real input path, its binary's signal handling and command line, its
 automation endpoint — or two viewers watching each other. Its tests live in
-`sl-client-bevy-viewer/tests/e2e_*.rs` and run once per backend
+the modules of the one `e2e` test binary (`sl-client-bevy-viewer/tests/e2e/`,
+filtered by area with `-E 'test(/^objects::/)'`) and run once per backend
 (`SL_E2E_BACKEND=process|in-process|both`, default both) in nextest's `e2e`
 group, three at a time: each stage has its own fake grid and viewers, every
 viewer process with its own XDG tree, so stages share nothing, and a stage waits

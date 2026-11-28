@@ -142,7 +142,7 @@ and the bare scene with nobody in it. The scenario's prims have no
 determinism exception: the binary's grid is not seeded, a test's is.
 
 The viewer drives the scene too:
-`sl-client-bevy-viewer/tests/e2e_scripts_scene.rs` touches, menus, chats with,
+`sl-client-bevy-viewer/tests/e2e/scripts_scene.rs` touches, menus, chats with,
 rezzes from, reads, pings, clicks to pay, sits on and drops every prop on both
 flavours, and opens the broken script from the Build window's Content tab and
 saves it to be shown its error at line 8. Two fake-grid changes came out of it.

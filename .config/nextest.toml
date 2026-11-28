@@ -39,7 +39,7 @@ test-group = "gpu"
 slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.default.overrides]]
-filter = "binary(/^e2e_/)"
+filter = "binary(e2e)"
 test-group = "e2e"
 slow-timeout = { period = "180s", terminate-after = 4 }
 
@@ -51,20 +51,22 @@ slow-timeout = { period = "180s", terminate-after = 4 }
 # share the grid's few test avatars, so they run one at a time.
 [profile.live]
 [[profile.live.overrides]]
-filter = "binary(/^e2e_/)"
+filter = "binary(e2e)"
 test-group = "live-e2e"
 slow-timeout = { period = "300s" }
 
 [test-groups.gpu]
 max-threads = 1
 
-# The end-to-end tier on the fake grid (`sl-client-bevy-viewer/tests/e2e_*.rs`,
-# the `sl-e2e` stage). Each test starts its own fake grid and viewers, every
-# viewer process with its own XDG tree, so stages share no state. They waited
-# on observations, never on frame counts, and all 170 passed three at a time
-# on a loaded machine (2026-11-28: 37 min of wall clock instead of about 95,
-# each test some 15 % slower). The tier had been serial as a precaution, not
-# for a failure seen.
+# The end-to-end tier on the fake grid (the `e2e` test binary,
+# `sl-client-bevy-viewer/tests/e2e/`, the `sl-e2e` stage). Each test starts
+# its own fake grid and viewers, every viewer process with its own XDG tree,
+# so stages share no state. They wait on observations, never on frame counts,
+# and all 170 passed three at a time on a loaded machine (2026-11-28: 37 min
+# of wall clock instead of about 95, each test some 15 % slower). The tier had
+# been serial as a precaution, not for a failure seen. Four at a time made
+# each test half again as slow and starved the GPU tier into a timeout, for
+# no gain in wall clock.
 [test-groups.e2e]
 max-threads = 3
 

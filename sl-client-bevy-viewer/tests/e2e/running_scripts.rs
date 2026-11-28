@@ -2,7 +2,7 @@
 //! answered on the viewer and heard back by the script, against the fake
 //! grid's script engine ([[server-fake-grid-script-engine-wiring]]).
 //!
-//! `e2e_script_dialog` and `e2e_script_permissions` hold the cards to what
+//! `script_dialog` and `script_permissions` hold the cards to what
 //! the live grids send, put by the test itself. Here a script in the region
 //! puts them: told on channel 7 by the avatar, it calls `llDialog` or
 //! `llRequestExperiencePermissions`, and says what came of it on channel 9,

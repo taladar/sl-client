@@ -130,8 +130,8 @@ and three reply editors, their persistence across a relog, and the online-first
 ordering — are outstanding, and the **per-set reply actually being sent** shares
 the two-avatar live check still outstanding from [[viewer-do-not-disturb-away]].
 
-The relog checks are end-to-end tests now (`tests/e2e_relog.rs`,
+The relog checks are end-to-end tests now (`tests/e2e/relog.rs`,
 [[test-e2e-sweep-relog]]).
 
 The per-set reply being sent is an end-to-end test now
-(`tests/e2e_two_avatars.rs`, [[test-e2e-sweep-two-avatars]]).
+(`tests/e2e/two_avatars.rs`, [[test-e2e-sweep-two-avatars]]).

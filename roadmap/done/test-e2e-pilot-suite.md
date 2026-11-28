@@ -36,7 +36,7 @@ the pre-commit suite; the chat test passes against the local OpenSim.
 
 ## Outcome (2026-09-30)
 
-`sl-client-bevy-viewer/tests/e2e_pilot.rs`, in nextest's `e2e` group, each
+`sl-client-bevy-viewer/tests/e2e/pilot.rs`, in nextest's `e2e` group, each
 test on both backends against the fake grid (about a minute for the five in
 a release build):
 

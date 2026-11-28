@@ -1612,7 +1612,7 @@ is.
   drop, a held touch and a click, a touch on a child, a prim a script dresses
   and a viewer retextures), the `sit-stand` and
   `object-touch-grab` censuses offline on both flavours,
-  `sl-client-bevy-viewer/tests/e2e_running_scripts.rs` (a running
+  `sl-client-bevy-viewer/tests/e2e/running_scripts.rs` (a running
   script's dialog and experience card answered in the real viewer and heard
   back by the script) and the `script-compile` census, which runs offline
   on both fake flavours.

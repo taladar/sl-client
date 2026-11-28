@@ -99,7 +99,7 @@ fallback (`terrain.rs`).
   visit to a region still has the plane-only window).
 - The **foot-IK** ground probe was rewritten onto the same plane in
   [[viewer-avatar-ground-from-collision-plane]] (separate task, same data
-  source). Since 2026-11-08 `tests/e2e_movement.rs` checks after every walk,
+  source). Since 2026-11-08 `tests/e2e/movement.rs` checks after every walk,
   on the fake grid, OpenSim and aditi, that the viewer holds that plane as a
   floor under the avatar and never under the land.
 - Still worth knowing (does **not** block the fix): does Firestorm bounce at the

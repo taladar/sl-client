@@ -204,8 +204,9 @@ chooser on the desktop; the test answers it (`answer_file_dialog`).
 
 ## The stage: end-to-end tests
 
-An end-to-end test lives in `sl-client-bevy-viewer/tests/e2e_*.rs` and
-builds a `Stage`:
+An end-to-end test lives in a module of the one `e2e` test binary,
+`sl-client-bevy-viewer/tests/e2e/` (one module per area, so the viewer is
+linked into one test binary, not one per file), and builds a `Stage`:
 
 ```rust,ignore
 StageBuilder::new("about_window")
@@ -268,9 +269,10 @@ fake grid skip there, saying why. Aditi logins share one cooldown with every
 other unattended harness.
 
 ```sh
-cargo nextest run --release -p sl-client-bevy-viewer --test e2e_windows
+cargo nextest run --release -p sl-client-bevy-viewer --test e2e \
+  -E 'test(/^windows::/)'
 SL_E2E_GRID=opensim cargo nextest run --release --profile live \
-  -p sl-client-bevy-viewer --test e2e_pilot
+  -p sl-client-bevy-viewer --test e2e -E 'test(/^pilot::/)'
 ```
 
 The cheaper tiers speak the same locators: `sl_viewer_automation::in_app`

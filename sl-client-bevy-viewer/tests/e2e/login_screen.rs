@@ -22,7 +22,7 @@
 //!   arrives keeps its password in the stage's in-memory secret store; the
 //!   next session fills the field from it, and Log In alone gets in.
 //!
-//! The credentials-file road that skips the screen is `e2e_login`'s.
+//! The credentials-file road that skips the screen is `login`'s.
 
 #[cfg(test)]
 mod test {

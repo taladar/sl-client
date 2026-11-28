@@ -11,7 +11,7 @@ Context: [context/viewer.md](../context/viewer.md).
 
 ## Observation
 
-During the live OpenSim runs of `tests/e2e_two_avatars.rs` (2026-10-02,
+During the live OpenSim runs of `tests/e2e/two_avatars.rs` (2026-10-02,
 `Default Region`, two headless stage viewers), many failure screenshots show
 the world **entirely white** — sky, ground and prims alike — with the UI drawn
 normally over it. Both backends showed it (in-process and process viewers),

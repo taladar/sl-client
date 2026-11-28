@@ -89,7 +89,7 @@ Context: [context/lsl.md](../context/lsl.md).
 - **More acceptance**: `tests/scripts.rs` adds an experience accepted for
   its every script and refused where suspended (9) or estate-blocked (17), a
   refusal (4) and a timeout (18), and the region's `[OSSL]` admitting a god
-  alone; `sl-client-bevy-viewer/tests/e2e_running_scripts.rs` has the real
+  alone; `sl-client-bevy-viewer/tests/e2e/running_scripts.rs` has the real
   viewer answer a running script's dialog (both flavours, heard back by the
   script's `listen`) and its experience card (Second Life,
   `experience_permissions` raised and the experience allowed).

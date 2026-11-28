@@ -61,7 +61,7 @@ now superseded).
 
 ## Verified (2026-11-08) by automation on the fake grid, OpenSim and aditi
 
-`tests/e2e_movement.rs` checks this through two new probe fields on the agent
+`tests/e2e/movement.rs` checks this through two new probe fields on the agent
 readout: `foot_plane` (the plane the viewer holds for the own avatar) and
 `feet` (each ankle as last posed, the ground the probe found under it, the
 foot IK's weight, and whether a built-in stand is playing; the viewer

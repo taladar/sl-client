@@ -54,7 +54,7 @@ What one viewer on the fake grid can show, left after the first batch:
 
 Fifteen stage tests over three files, each on both backends:
 
-- `tests/e2e_windows.rs` — the notecard and script bodies grow with their
+- `tests/e2e/windows.rs` — the notecard and script bodies grow with their
   resized window; the material controls grey on the stock box (somebody
   else's) and are live on an own prim, in both material modes; About
   Region's Key list carries the estate default with no Remove, its name cell
@@ -67,12 +67,12 @@ Fifteen stage tests over three files, each on both backends:
   the parcel's snapshot, copies the SLURL and commits a title and a notes
   edit; the About window's simulator line names each region's simulator
   across a teleport.
-- `tests/e2e_arrival.rs` — a flycam flown off is back in third person behind
+- `tests/e2e/arrival.rs` — a flycam flown off is back in third person behind
   the avatar after a distant teleport, and a teleport within the region
   leaves it exactly where it was; a grid teleport facing north faces north on
   the first frame the agent is there and stays so, and a crossing whose
   motion points east turns nothing.
-- `tests/e2e_preferences.rs` — a skin flip re-dresses the window and moves the
+- `tests/e2e/preferences.rs` — a skin flip re-dresses the window and moves the
   un-overridden swatches; a chat-self pick recolours the overlay and the
   Nearby transcript, Cancel takes it back, OK keeps it, `settings.toml`
   gains `ChatColorSelf` alone and the row's Reset clears it; `--skin vintage`

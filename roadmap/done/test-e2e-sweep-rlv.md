@@ -30,7 +30,7 @@ The same commands from a worn scripted object on a real grid are
 
 ## Done
 
-`sl-client-bevy-viewer/tests/e2e_rlv.rs`, four stage tests on the fake grid,
+`sl-client-bevy-viewer/tests/e2e/rlv.rs`, four stage tests on the fake grid,
 both backends, driven through the RLVa console and nothing else:
 
 - **The menu and the windows**: every RLVa entry below the master switch is

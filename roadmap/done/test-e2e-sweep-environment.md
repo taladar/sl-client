@@ -39,7 +39,7 @@ and read back what the grid stored (and what the sky readout says).
 
 ## Done
 
-`sl-client-bevy-viewer/tests/e2e_environment.rs`, nine stage tests on the fake
+`sl-client-bevy-viewer/tests/e2e/environment.rs`, nine stage tests on the fake
 grid, both backends, each reading back what the grid stored (the item, the
 settings asset under it decoded, the environment a publish left):
 

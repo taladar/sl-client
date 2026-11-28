@@ -908,6 +908,46 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The directory under the artifact root that holds the system caches every
+/// process viewer shares.
+const SYSTEM_CACHE: &str = "system-cache";
+
+/// Points the system caches of the viewer confined to `dir` at `shared`, the
+/// run's one copy, and returns the Mesa shader cache directory to hand it in
+/// `MESA_SHADER_CACHE_DIR`.
+///
+/// A confined viewer's `XDG_CACHE_HOME` is its own, and with it the GPU
+/// driver's shader cache and fontconfig's font cache: every viewer process of
+/// every stage compiled each pipeline from nothing, scanned the system's fonts
+/// and then wrote both out, about a gigabyte per hook run. Neither is the
+/// viewer's state: the driver's cache is keyed by the shader and driver
+/// build, and fontconfig's by the font directories, and both are written to
+/// be shared by processes running at once. The viewer's own caches (objects,
+/// textures, land, inventory) stay in its directory, empty at every start, as
+/// the tests that read them expect.
+fn share_system_caches(dir: &ViewerDir, shared: &Path) -> Result<PathBuf, StageError> {
+    let artifacts = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| StageError::Artifacts { path, source }
+    };
+    let mesa = shared.join("mesa");
+    let fonts = shared.join("fontconfig");
+    for made in [&mesa, &fonts] {
+        fs_err::create_dir_all(made).map_err(artifacts(made))?;
+    }
+    let cache = dir.state().join("cache");
+    fs_err::create_dir_all(&cache).map_err(artifacts(&cache))?;
+    let link = cache.join("fontconfig");
+    match fs_err::symlink_metadata(&link) {
+        Ok(meta) if meta.is_dir() => fs_err::remove_dir_all(&link).map_err(artifacts(&link))?,
+        Ok(_) => fs_err::remove_file(&link).map_err(artifacts(&link))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(artifacts(&link)(error)),
+    }
+    fs_err::os::unix::fs::symlink(&fonts, &link).map_err(artifacts(&link))?;
+    Ok(mesa)
+}
+
 /// A running stage: the grid and its viewers, each logged in.
 #[derive(Debug)]
 pub struct Stage {
@@ -919,6 +959,9 @@ pub struct Stage {
     on: Grid,
     /// The stage's artifact directory.
     dir: PathBuf,
+    /// The system caches every process viewer of every stage shares
+    /// ([`share_system_caches`]).
+    system_cache: PathBuf,
     /// The fake grid, when the stage started one.
     grid: Option<FakeGrid>,
     /// A live grid's accounts, in the order the viewers take them.
@@ -986,6 +1029,7 @@ impl Stage {
             backend,
             on,
             dir: dir.to_path_buf(),
+            system_cache: builder.artifact_root()?.join(SYSTEM_CACHE),
             grid,
             live: live.cloned(),
             home,
@@ -1418,7 +1462,9 @@ impl Stage {
                 self.start.to_wire_string(),
             ]
         };
+        let mesa = share_system_caches(&dir, &self.system_cache)?;
         let mut launch = Launch::in_dir(label.clone(), &binary, &dir)
+            .env("MESA_SHADER_CACHE_DIR", mesa.display().to_string())
             .args(credentials_args)
             .args([
                 "--headless".to_owned(),

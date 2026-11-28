@@ -107,5 +107,5 @@ friends with see-online rights — seeded directly in the grid's
 group-notice gate and inventory auto-accept are covered by the unit
 tests, not exercised live.
 
-The relog checks are end-to-end tests now (`tests/e2e_relog.rs`,
+The relog checks are end-to-end tests now (`tests/e2e/relog.rs`,
 [[test-e2e-sweep-relog]]).

@@ -127,7 +127,7 @@ bumps the revision the floaters watch and writes the console line, that turning
 it off gives the keyword back, and that the blocked set survives `release_all`.
 
 The interactive check is an end-to-end test on the fake grid since 2026-10-01
-([[test-e2e-sweep-rlv]], `tests/e2e_rlv.rs`): a held `@setenv=n` greys Use
+([[test-e2e-sweep-rlv]], `tests/e2e/rlv.rs`): a held `@setenv=n` greys Use
 Shared Environment; turning `RestrainedLoveNoSetEnv` on in the debug-settings
 editor releases it with the console's line and gives the menu back; the next
 `@setenv=n` reports `(turned off in your settings)`; and `@setenv_ambient`

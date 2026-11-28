@@ -205,7 +205,7 @@ viewer run with someone looking.
 
 Item 2 is now the e2e stage
 `a_live_group_tab_draws_recalled_fetched_and_live_lines_apart`
-(`sl-client-bevy-viewer/tests/e2e_two_avatars.rs`), which passes on aditi and
+(`sl-client-bevy-viewer/tests/e2e/two_avatars.rs`), which passes on aditi and
 on the local OpenSim. In the census group (picked by its `gs census` name),
 Beta says a line Alpha hears, a second while Alpha is logged out
 (`Stage::log_out_viewer` / `log_in_again`, the two halves of `relog`), and a

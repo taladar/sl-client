@@ -117,4 +117,4 @@ Not carried, and split out rather than silently dropped:
   filed as [[viewer-muted-residents-text-still-shown]].
 
 The re-arm on closing the conversation is an end-to-end test now
-(`tests/e2e_two_avatars.rs`, [[test-e2e-sweep-two-avatars]]).
+(`tests/e2e/two_avatars.rs`, [[test-e2e-sweep-two-avatars]]).

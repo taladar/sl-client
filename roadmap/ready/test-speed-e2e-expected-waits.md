@@ -14,9 +14,10 @@ commit gate's critical path. `e2e_objects`'
 every one of its four runs, at least 240 s of its 329 s.
 
 Make the unanswered-request timeout configurable so the fake-grid stage sets a
-few seconds (live grids keep today's value), then sweep `e2e_*` for other
-fixed sleeps and waits that can only end by running out. A wait that can only
-run out is a bug. Check with `scripts/slowest-tests.py` after the next hook run.
+few seconds (live grids keep today's value), then sweep the `e2e` tests for
+other fixed sleeps and waits that can only end by running out. A wait that can
+only run out is a bug. Check with `scripts/slowest-tests.py` after the next hook
+run.
 
 ## Done so far (2026-11-28)
 
@@ -31,7 +32,7 @@ arrival and settle time, so the next hook run's artifacts
 (`<target>/debug/build/sl-client-bevy-viewer/e2e/*/fake/*/grid.log`) show which
 e2e runs are dominated by cold start and which by their body.
 
-Still to do: the sweep of the other `e2e_*` waits, guided by those timings.
+Still to do: the sweep of the other `e2e` waits, guided by those timings.
 
 ## Phase timings from the hook run of 3d3012a7
 

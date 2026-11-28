@@ -22,7 +22,7 @@ So a worn object's `@recvchat`, `@recvemote`, `@recvim`, `@recvimfrom`,
 `@accepttp`, `@accepttprequest`, `@acceptpermission` and `@allowidle` are
 parsed, held and listed in the Restrictions window, and change nothing the
 user sees. It is also why the RLVa Strings window's two `blocked_recvim`
-strings — editable, kept and restorable, as `tests/e2e_rlv.rs` checks — are
+strings — editable, kept and restorable, as `tests/e2e/rlv.rs` checks — are
 never shown anywhere: no incoming IM is ever censored.
 
 What this needs:
@@ -36,7 +36,7 @@ What this needs:
   requests (auto-accepted), script permission requests (refused, granted or
   asked), and the away timer.
 - An end-to-end test per path on the fake grid: hold the restriction through
-  the RLVa console (`tests/e2e_rlv.rs` shows how), deliver the message through
+  the RLVa console (`tests/e2e/rlv.rs` shows how), deliver the message through
   `FakeAgent::with_sim`, and read the conversation, the notification or the
   outbound reply — including that an edited `blocked_recvim` string is the one
   shown.

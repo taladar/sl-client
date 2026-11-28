@@ -23,7 +23,7 @@ from pathlib import Path
 DEFAULT_REPORT = Path("target/nextest/default/junit.xml")
 
 # Mirror the `gpu` and `e2e` groups' filters in .config/nextest.toml.
-E2E_BINARY = re.compile(r"(^|::)e2e_[^:]*$")
+E2E_BINARY = re.compile(r"(^|::)e2e$")
 E2E_THREADS = 3
 GPU_BINARY = re.compile(r"(^|::)viewer_processes$")
 GPU_TEST = re.compile(

@@ -145,9 +145,9 @@ position path, so it stays on the radar and minimap — which is what the
 reference does too (`FSRadarShowMutedAndDerendered`), and what stops the radar
 reporting a derender as a region leave.
 
-The relog checks are end-to-end tests now (`tests/e2e_relog.rs`,
+The relog checks are end-to-end tests now (`tests/e2e/relog.rs`,
 [[test-e2e-sweep-relog]]).
 
 Derendering an avatar with attachments is an end-to-end test now
-(`tests/e2e_two_avatars.rs`, [[test-e2e-sweep-two-avatars]]); it found the
+(`tests/e2e/two_avatars.rs`, [[test-e2e-sweep-two-avatars]]); it found the
 derendered avatar's name tag still drawn, now hidden with its placeholder.

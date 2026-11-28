@@ -45,7 +45,7 @@ now; the rest run on a live grid meanwhile.
 
 ## Done
 
-`tests/e2e_two_avatars.rs`. On the fake grid the other resident is a friend
+`tests/e2e/two_avatars.rs`. On the fake grid the other resident is a friend
 account that never logs in, a catalogue NPC or a message sent through the
 viewer's own session; what only a grid relaying between its sessions can show
 declares `Need::LiveGrid` (and the bake, `Need::OpenSim`) and runs with

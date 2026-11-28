@@ -11,7 +11,7 @@ Context: [context/automation.md](../context/automation.md).
 
 ## Observation
 
-`sl-client-bevy-viewer/tests/e2e_relog.rs`
+`sl-client-bevy-viewer/tests/e2e/relog.rs`
 `an_active_gesture_is_active_after_a_relog` failed in a full release
 `cargo nextest run` of the viewer and five library crates (1044 tests in
 parallel): after 68.9 s, waiting for `menuitem[name_key=menu-inv-deactivate]`

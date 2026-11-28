@@ -337,13 +337,13 @@ replaces that person.
   shared sky. The ambient is in the settings' own units, not `@getenv`'s. The
   agent readout's `heading` is `AvatarControls::held_heading`, the viewer's
   own heading (counter-clockwise from east), not the simulator's echo.
-- **The RLVa console is the RLV tier's driver** (`tests/e2e_rlv.rs`): a line
+- **The RLVa console is the RLV tier's driver** (`tests/e2e/rlv.rs`): a line
   typed there runs as an object's `@`-command with the agent as issuer, and
   closing the console lifts what it holds. The RLVa windows open over the
   console's input, so a test issues its commands first and opens the windows
   after. Turning RLV on raises the `RLVaToggledOn` toast over the top right
   of the screen (floater close buttons included); answer it first.
-- **The pilot suite** (`tests/e2e_pilot.rs`) is the worked example of each
+- **The pilot suite** (`tests/e2e/pilot.rs`) is the worked example of each
   kind of test: chrome, two viewers on one object, a pie and a touch the grid
   sees (a test prim put on the grid through `FakeAgent::with_world`), and a
   teleport through the world map between two stage regions.
@@ -638,7 +638,7 @@ replaces that person.
 - **The live-verify sweep** ([[test-e2e-live-verify-sweep]]) turned the
   features' "check it live" notes into tests; the remaining ones are its
   `test-e2e-sweep-*` tasks. The worked examples are
-  `tests/e2e_live_checks.rs`: chords, a window's tabs and clipboard, a mode
+  `tests/e2e/live_checks.rs`: chords, a window's tabs and clipboard, a mode
   that holds offers, a list's sort and filter.
 - **`UiLocator::press` clicks into the field first**, which collapses a
   selection: `Ctrl+A` then `Backspace` through a locator deletes one
@@ -668,7 +668,7 @@ replaces that person.
   frame before the press). A link that lands leaves the new child in the
   selection; Link counts only selected linkset roots, as the reference does.
 - **A relog is `Stage::relog(label)`** ([[test-e2e-sweep-relog]],
-  `tests/e2e_relog.rs`): the viewer is asked to log out as the teardown asks
+  `tests/e2e/relog.rs`): the viewer is asked to log out as the teardown asks
   it, must exit having done so and — on the fake grid — leave no session, then
   a new App or process starts on the **same** directories, logs in where the
   stage's viewers start (on aditi after its cooldown turn) and is waited for
@@ -790,7 +790,7 @@ replaces that person.
   experiences, Blocked grid-scoped ones; the fake grid's land-scoped Arena is
   rated Moderate, so the rating filter must admit it.
 - **The other resident, without a second viewer**
-  ([[test-e2e-sweep-two-avatars]], `tests/e2e_two_avatars.rs`): a friend
+  ([[test-e2e-sweep-two-avatars]], `tests/e2e/two_avatars.rs`): a friend
   account that never logs in (`configure_grid` + `friends`), a catalogue NPC,
   or what the grid sends through the viewer's own session (`with_sim`:
   `send_change_user_rights`, `send_chat_from_simulator` with `StartTyping`,

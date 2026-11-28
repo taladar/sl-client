@@ -62,7 +62,7 @@ busy region).
 
 ## The first batch
 
-`sl-client-bevy-viewer/tests/e2e_live_checks.rs`, on the fake grid and both
+`sl-client-bevy-viewer/tests/e2e/live_checks.rs`, on the fake grid and both
 backends, retired these checks:
 
 - **[[viewer-menu-accelerators-inert]]**: every window chord the menu bar

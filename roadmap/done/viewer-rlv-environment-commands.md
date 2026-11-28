@@ -156,7 +156,7 @@ with "Resource does not exist". It is declared by the intake plugin now, for the
 same reason that plugin already declares its own notification message.
 
 The console path is an end-to-end test on the fake grid since 2026-10-01
-([[test-e2e-sweep-rlv]], `tests/e2e_rlv.rs`): `@getenv_ambient=2222` answers,
+([[test-e2e-sweep-rlv]], `tests/e2e/rlv.rs`): `@getenv_ambient=2222` answers,
 `@setenv_ambient:1/0/0=force` puts a red local sky over the shared one (read
 through the new environment probe) and `@getenv_ambient` reads `1/0/0` back,
 and World ▸ Environment ▸ Use Shared Environment takes it away again. The same

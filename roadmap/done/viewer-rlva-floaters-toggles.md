@@ -123,7 +123,7 @@ guards and the blessed settings golden. `cargo clippy --release` clean across
 all three crates.
 
 The four windows' content and the menu's greying are an end-to-end test on
-the fake grid since 2026-10-01 ([[test-e2e-sweep-rlv]], `tests/e2e_rlv.rs`):
+the fake grid since 2026-10-01 ([[test-e2e-sweep-rlv]], `tests/e2e/rlv.rs`):
 every entry below the master switch is greyed until RLV is on; the console
 reports each command of a line; the Restrictions and Locks windows list what it
 holds, with their counts; closing the console lifts all of it; and the Strings
