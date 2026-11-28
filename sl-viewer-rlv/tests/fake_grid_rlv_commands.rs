@@ -227,6 +227,7 @@ mod test {
                     fetch_server_chat_history: false,
                     offline: false,
                     requested_capabilities: None,
+                    task_inventory_reply_grace: None,
                 })
                 .insert_resource(settings)
                 .init_resource::<RlvSession>()

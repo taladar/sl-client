@@ -2098,10 +2098,16 @@ mod test {
     /// (`build-content-state-deleting`).
     const DELETING: &str = "deleting";
 
+    /// How long the fake-grid stage's sessions wait for a prim's listing
+    /// before giving it up, instead of their default minute: the fake grid
+    /// answers at once, and the one listing this stage waits out is withheld
+    /// on purpose.
+    const LISTING_GRACE: Duration = Duration::from_secs(10);
+
     /// How long a listing nobody answers is waited for before the viewer is
-    /// held to having given up: the session drops the request after a
-    /// minute.
-    const UNANSWERED_LISTING: Duration = Duration::from_secs(100);
+    /// held to having given up: the session drops the request once
+    /// [`LISTING_GRACE`] has passed, and the rest is room for a loaded machine.
+    const UNANSWERED_LISTING: Duration = Duration::from_secs(40);
 
     /// Rez a prim, make two scripts in it from the Content tab and remove
     /// the second: the rows are the grid's listing, under the grid's names.
@@ -2302,6 +2308,7 @@ mod test {
                 .viewer("Alpha")
                 .needs(Need::Content("the stock scene's unnamed box, to rez on"))
                 .configure_grid(move |grid| grid.imitates(flavour))
+                .fake_task_inventory_reply_grace(LISTING_GRACE)
                 .run(async move |stage: &Stage| {
                     a_prims_contents_follow_the_grid(stage, flavour).await
                 })?;

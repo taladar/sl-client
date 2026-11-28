@@ -820,6 +820,7 @@ fn run_session(
             fetch_server_chat_history,
             offline: false,
             requested_capabilities: None,
+            task_inventory_reply_grace: None,
         })
         .insert_resource(ReplState {
             ctx: SessionContext::new(),

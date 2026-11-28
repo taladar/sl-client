@@ -216,6 +216,12 @@ pub struct SessionContent {
     /// Whether to ask the server for group chat history at login; cleared by
     /// `--no-group-chat-history`.
     pub fetch_server_chat_history: bool,
+    /// How long a prim's contents listing is waited for before the session
+    /// gives it up (`--task-inventory-reply-grace`), or `None` for the
+    /// session's default minute. Only for a loopback test grid, which answers
+    /// at once, where a stage that withholds a listing on purpose would
+    /// otherwise wait the whole minute out.
+    pub task_inventory_reply_grace: Option<core::time::Duration>,
     /// The avatar-state replay bundle (`--replay`), or `None` for a live login.
     /// Its presence is what puts the session in offline mode.
     pub replay: Option<crate::avatar_replay::ReplayConfig>,
@@ -498,6 +504,7 @@ impl ViewerAppBuilder {
             play_animation,
             repeat_animation,
             fetch_server_chat_history,
+            task_inventory_reply_grace,
             replay,
             benchmark,
         } = content;
@@ -814,6 +821,7 @@ impl ViewerAppBuilder {
             fetch_server_chat_history,
             offline,
             requested_capabilities: None,
+            task_inventory_reply_grace,
         });
         // The six plugin groups (`crate::viewer_plugins`): the interface first
         // (the world group's pie menus need its scaffold), then input, the render

@@ -143,6 +143,7 @@ mod test {
                     fetch_server_chat_history: false,
                     offline: false,
                     requested_capabilities: requested,
+                    task_inventory_reply_grace: None,
                 })
                 .init_resource::<Recorded>()
                 // After the plugin's `(drive, maintain_world)` chain so a

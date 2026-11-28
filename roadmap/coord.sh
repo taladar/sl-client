@@ -114,6 +114,16 @@ SCOPE_MEMORY_MAX_EXCLUSIVE='85%'
 # forever -- which an agent cannot distinguish from a hang. An outright kill is
 # more useful. Set this only just below SCOPE_MEMORY_MAX, if at all.
 SCOPE_MEMORY_HIGH=''
+# Scheduling share of a heavy command against everything else on the machine.
+# systemd's default weight is 100; a lower weight lets an interactive desktop
+# (or a game) take the CPU and disk first while a build still progresses at
+# full speed on an otherwise idle machine. Empty leaves the property unset.
+# Prefer a small weight to CPUWeight=idle: full starvation turns real-time
+# test races into flakes. A scope cannot set Nice=, so SCOPE_NICE is applied
+# with nice(1) inside it; empty or 0 skips that.
+SCOPE_CPU_WEIGHT=''
+SCOPE_IO_WEIGHT=''
+SCOPE_NICE=''
 # Where the slot files live. Override to a fixed path shared by several repos
 # if agents work more than one workspace on the same machine -- memory is a
 # property of the machine, not of the repository.
@@ -564,6 +574,9 @@ run_command() {
   # and prefixing a build with RUSTFLAGS/RUSTDOCFLAGS is far too common to make
   # callers rewrite it. With no assignments `env` is a transparent passthrough.
   set -- env -- "$@"
+  if [ -n "${SCOPE_NICE}" ] && [ "${SCOPE_NICE}" != "0" ]; then
+    set -- nice -n "${SCOPE_NICE}" "$@"
+  fi
 
   if [ "${USE_SCOPE}" != "1" ] || ! command -v systemd-run >/dev/null 2>&1; then
     # fds 7 and 8 are closed for the child so a backgrounded grandchild can
@@ -575,18 +588,21 @@ run_command() {
   # A crashed predecessor can leave the unit name behind.
   systemctl --user reset-failed "${_rc_unit}.scope" >/dev/null 2>&1 || true
 
+  # Optional properties are prepended in reverse, each as `-p value`, so the
+  # final argv reads systemd-run ... -p A -p B -- command.
+  set -- -- "$@"
+  set -- -p "MemoryMax=${_rc_max}" "$@"
   if [ -n "${SCOPE_MEMORY_HIGH}" ]; then
-    set -- systemd-run --user --scope --collect -u "${_rc_unit}" \
-      -p ManagedOOMMemoryPressure=kill \
-      -p "MemoryHigh=${SCOPE_MEMORY_HIGH}" \
-      -p "MemoryMax=${_rc_max}" \
-      -- "$@"
-  else
-    set -- systemd-run --user --scope --collect -u "${_rc_unit}" \
-      -p ManagedOOMMemoryPressure=kill \
-      -p "MemoryMax=${_rc_max}" \
-      -- "$@"
+    set -- -p "MemoryHigh=${SCOPE_MEMORY_HIGH}" "$@"
   fi
+  if [ -n "${SCOPE_IO_WEIGHT}" ]; then
+    set -- -p "IOWeight=${SCOPE_IO_WEIGHT}" "$@"
+  fi
+  if [ -n "${SCOPE_CPU_WEIGHT}" ]; then
+    set -- -p "CPUWeight=${SCOPE_CPU_WEIGHT}" "$@"
+  fi
+  set -- systemd-run --user --scope --collect -u "${_rc_unit}" \
+    -p ManagedOOMMemoryPressure=kill "$@"
   "$@" 7>&- 8>&-
 }
 

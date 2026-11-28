@@ -299,6 +299,11 @@ pub struct SlClientPlugin {
     /// than for ordinary use: a capability the session relies on and the list
     /// leaves out is one it will not have.
     pub requested_capabilities: Option<Arc<[String]>>,
+    /// How long a task-inventory request waits for its reply before the
+    /// session gives it up, or `None` for the session's default minute (see
+    /// [`Session::set_task_inventory_reply_grace`]). Only for a grid known to
+    /// answer at once, such as a loopback test grid.
+    pub task_inventory_reply_grace: Option<Duration>,
 }
 
 /// The points in a frame that a consumer of the session's output orders itself
@@ -350,6 +355,7 @@ impl Plugin for SlClientPlugin {
                         .map(|name| (*name).to_owned())
                         .collect()
                 }),
+                task_inventory_reply_grace: self.task_inventory_reply_grace,
             })
             .init_resource::<SlIdentity>()
             .init_resource::<SlSessionStatus>()
@@ -564,6 +570,8 @@ struct SlConfig {
     offline: bool,
     /// The capability names every seed request asks for.
     requested_capabilities: Arc<[String]>,
+    /// The task-inventory reply grace, when not the session's default.
+    task_inventory_reply_grace: Option<Duration>,
 }
 
 /// The driver's runtime state resource: the channel pair to the session's
@@ -808,6 +816,9 @@ fn spawn_session(
     session.set_region_handshake_reply_flags(config.region_handshake_reply_flags);
     session.set_background_inventory_fetch(config.background_inventory_fetch);
     session.set_fetch_server_chat_history(config.fetch_server_chat_history);
+    if let Some(grace) = config.task_inventory_reply_grace {
+        session.set_task_inventory_reply_grace(grace);
+    }
     let (command_tx, command_rx) = unbounded();
     let (outbound_tx, outbound_rx) = unbounded();
     let net_config = NetThreadConfig {

@@ -132,7 +132,7 @@ use sl_wire::{
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// The maximum number of ids packed into a single `UUIDNameRequest` /
@@ -359,6 +359,20 @@ impl Session {
     /// [`Session::set_diagnostics`] as every diagnostic does.
     pub const fn probe_circuits(&mut self, probe: CircuitProbe) {
         self.circuit_probe = probe;
+    }
+
+    /// Sets how long a task-inventory request
+    /// ([`fetch_task_inventory`](Self::fetch_task_inventory)) waits for its
+    /// `ReplyTaskInventory` before the session stops expecting it and says so
+    /// with [`Event::TaskInventoryUnanswered`].
+    ///
+    /// The default, 60 s, outlasts the reliable layer's worst-case
+    /// retransmission window, so giving up never races a request still being
+    /// resent. Shorten it only against a grid known to answer at once — a
+    /// loopback test grid — where waiting out a minute for a reply that is
+    /// deliberately never sent only costs time.
+    pub const fn set_task_inventory_reply_grace(&mut self, grace: Duration) {
+        self.transfers.task_reply_grace = grace;
     }
 
     /// Enables or disables protocol-diagnostic collection.

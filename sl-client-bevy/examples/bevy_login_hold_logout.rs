@@ -64,6 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fetch_server_chat_history: true,
             offline: false,
             requested_capabilities: None,
+            task_inventory_reply_grace: None,
         })
         .insert_resource(HoldState {
             hold: Duration::from_secs(hold_secs),

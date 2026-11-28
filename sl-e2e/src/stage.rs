@@ -147,6 +147,10 @@ struct ViewerSetup {
     /// Whether each viewer process opens a window a person can follow the
     /// run in, as `--watch` does (`SL_E2E_WATCH`).
     watch: bool,
+    /// How long each viewer's session waits for a prim's contents listing
+    /// before giving it up, as `--task-inventory-reply-grace` says; `None`
+    /// for the session's default minute. Set only on the fake grid.
+    task_inventory_reply_grace: Option<Duration>,
 }
 
 /// Which media engines a stage viewer may start — each off unless a test asks.
@@ -316,6 +320,18 @@ impl StageBuilder {
     #[must_use]
     pub const fn watch_skins(mut self) -> Self {
         self.setup.watch_skins = true;
+        self
+    }
+
+    /// On the fake grid, have each viewer's session give a prim's contents
+    /// listing up after `grace` instead of its default minute. The fake grid
+    /// answers at once, so a body that withholds a listing on purpose and
+    /// waits for the viewer to give up need not wait the minute out. A live
+    /// grid keeps the default: a listing that is merely slow there must not be
+    /// given up.
+    #[must_use]
+    pub const fn fake_task_inventory_reply_grace(mut self, grace: Duration) -> Self {
+        self.setup.task_inventory_reply_grace = Some(grace);
         self
     }
 
@@ -510,7 +526,10 @@ impl StageBuilder {
             self.name,
             dir.display()
         );
+        let started = Instant::now();
         let stage = runtime.block_on(Stage::start(self, grid, live, backend, watch, dir))?;
+        let start_took = started.elapsed();
+        let body_started = Instant::now();
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             runtime.block_on(async {
                 tokio::time::timeout(BODY, body(&stage))
@@ -524,7 +543,19 @@ impl StageBuilder {
                     })
             })
         }));
+        let body_took = body_started.elapsed();
+        let teardown_started = Instant::now();
         let teardown = runtime.block_on(stage.shutdown());
+        // The split of a run's wall clock, so that a slow stage says whether
+        // its body or the cold start around it costs the time.
+        tracing::info!(
+            "stage {} on the {grid} grid, {backend} backend: start {:.1} s, body {:.1} s, \
+             teardown {:.1} s",
+            self.name,
+            start_took.as_secs_f64(),
+            body_took.as_secs_f64(),
+            teardown_started.elapsed().as_secs_f64(),
+        );
         // A blocking task the body left running — a wait on a viewer's
         // thread, say — would hold a plain drop of the runtime for good.
         runtime.shutdown_timeout(RUNTIME_SHUTDOWN);
@@ -949,6 +980,10 @@ impl Stage {
             binary: builder.binary.clone(),
             setup: ViewerSetup {
                 watch,
+                task_inventory_reply_grace: builder
+                    .setup
+                    .task_inventory_reply_grace
+                    .filter(|_grace| on == Grid::Fake),
                 ..builder.setup.clone()
             },
             viewers: Vec::new(),
@@ -975,6 +1010,7 @@ impl Stage {
         if self.backend == Backend::InProcess {
             self.host = Some(InProcessHost::<ViewerApp>::new());
         }
+        let sessions_started = Instant::now();
         for (index, label) in builder.labels.iter().enumerate() {
             let login = self.login_of(index, label)?;
             self.viewers.push(StageViewer {
@@ -996,6 +1032,12 @@ impl Stage {
                 self.start_session(viewer).await?;
             }
         }
+        tracing::info!(
+            "stage {}: {} viewer session(s) started in {:.1} s",
+            self.name,
+            self.viewers.len(),
+            sessions_started.elapsed().as_secs_f64()
+        );
         let mut arrivals = tokio::task::JoinSet::new();
         for viewer in &self.viewers {
             if self.on_login_screen(&viewer.label) {
@@ -1382,6 +1424,12 @@ impl Stage {
         }
         if self.setup.watch {
             launch = launch.args(["--watch".to_owned()]);
+        }
+        if let Some(grace) = self.setup.task_inventory_reply_grace {
+            launch = launch.args([
+                "--task-inventory-reply-grace".to_owned(),
+                grace.as_secs().max(1).to_string(),
+            ]);
         }
         if let Some(skin) = &self.setup.skin {
             launch = launch.args(["--skin".to_owned(), skin.clone()]);
@@ -1955,6 +2003,7 @@ async fn arrive(
     settle: Duration,
 ) -> Result<(), StageError> {
     let arrived = async {
+        let started = Instant::now();
         let at = driver
             .expect_state(Probe::Agent)
             .at("/region/name")
@@ -1963,7 +2012,18 @@ async fn arrive(
             Some(region) => at.to_equal(json!(region)).await?,
             None => at.to_be_present().await?,
         };
-        driver.wait_until_quiet(settle).await
+        let arrived_after = started.elapsed();
+        driver.wait_until_quiet(settle).await?;
+        tracing::info!(
+            "{} arrived {:.1} s into the wait and was quiet {:.1} s after that",
+            driver.label(),
+            arrived_after.as_secs_f64(),
+            started
+                .elapsed()
+                .saturating_sub(arrived_after)
+                .as_secs_f64(),
+        );
+        Ok::<(), sl_viewer_driver::DriverError>(())
     };
     arrived.await.map_err(|source| StageError::Driver {
         viewer: driver.label().to_owned(),
@@ -2050,6 +2110,7 @@ fn in_process_viewer(
     };
     options.storage = Storage::Directories(ViewerPaths::under(state));
     options.secrets = secrets;
+    options.content.task_inventory_reply_grace = setup.task_inventory_reply_grace;
     options.audio_device = false;
     options.media = MediaRuntime {
         web: setup.media.web,

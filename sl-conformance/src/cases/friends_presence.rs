@@ -1043,6 +1043,56 @@ impl Answering {
     }
 }
 
+/// How long the census listens, waits and pauses — the constants above on a
+/// live grid, and a fraction of them on the fake grid, which answers in
+/// milliseconds. The vanishing, the logout, the tracking and the relogin
+/// keep their live windows everywhere: what they wait for is the grid's own
+/// timing, which the fake grid imitates.
+#[derive(Debug, Clone, Copy)]
+struct Windows {
+    /// [`LISTEN`].
+    listen: Duration,
+    /// [`ECHO_WINDOW`].
+    echo: Duration,
+    /// [`SETTLE`].
+    settle: Duration,
+    /// [`AWAY_SETTLE`].
+    away_settle: Duration,
+    /// [`UNASKED_WINDOW`].
+    unasked: Duration,
+    /// [`FETCH_WINDOW`].
+    fetch: Duration,
+    /// [`FETCH_QUIET`].
+    fetch_quiet: Duration,
+}
+
+impl Windows {
+    /// The windows of a run on `grid`.
+    const fn of(grid: Grid) -> Self {
+        if grid.is_fake() {
+            Self {
+                listen: Duration::from_secs(2),
+                echo: Duration::from_secs(4),
+                settle: Duration::from_millis(500),
+                away_settle: Duration::from_secs(2),
+                unasked: Duration::from_secs(4),
+                fetch: Duration::from_secs(4),
+                fetch_quiet: Duration::from_secs(1),
+            }
+        } else {
+            Self {
+                listen: LISTEN,
+                echo: ECHO_WINDOW,
+                settle: SETTLE,
+                away_settle: AWAY_SETTLE,
+                unasked: UNASKED_WINDOW,
+                fetch: FETCH_WINDOW,
+                fetch_quiet: FETCH_QUIET,
+            }
+        }
+    }
+}
+
 /// Everything the legs share.
 struct Census<'a> {
     /// Avatar A's session.
@@ -1057,6 +1107,8 @@ struct Census<'a> {
     b_is_here: bool,
     /// Every calling card the census saw made, and in whose inventory.
     cards: Vec<(Who, InventoryKey)>,
+    /// How long the legs listen, wait and pause on this grid.
+    w: Windows,
 }
 
 impl Census<'_> {
@@ -1095,7 +1147,7 @@ impl Census<'_> {
         for command in commands {
             actor.send(command).await?;
         }
-        let acted = watch_for(actor, ECHO_WINDOW, LISTEN, done).await?;
+        let acted = watch_for(actor, self.w.echo, self.w.listen, done).await?;
         let listened = if who == Who::B || self.b_is_here {
             watch(listener, DRAIN).await?
         } else {
@@ -1125,7 +1177,7 @@ impl Census<'_> {
         for command in commands {
             actor.send(command).await?;
         }
-        let acted = watch(actor, LISTEN).await?;
+        let acted = watch(actor, self.w.listen).await?;
         let listened = if who == Who::B || self.b_is_here {
             watch(listener, DRAIN).await?
         } else {
@@ -1218,7 +1270,7 @@ impl Census<'_> {
         metrics.set("friends_before_the_census", was);
         if was {
             self.act(Who::A, vec![self.end()]).await?;
-            tokio::time::sleep(SETTLE).await;
+            tokio::time::sleep(self.w.settle).await;
         }
         let brought = self.act(Who::A, vec![self.end()]).await?;
         self.record(metrics, "end_without_a_friendship", &brought, None);
@@ -1257,7 +1309,7 @@ impl Census<'_> {
         self.scene.named.push((offer.id, "the offer's id"));
         let brought = self.act(Who::B, vec![self.accept(&offer, false)]).await?;
         self.record(metrics, "accept", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
 
         let text = self.text("to-a-friend");
         let brought = self.act(Who::A, vec![self.offer(&text)]).await?;
@@ -1271,7 +1323,7 @@ impl Census<'_> {
                     use_offline_cap: false,
                 })
                 .await?;
-            watch(self.b, SETTLE).await?;
+            watch(self.b, self.w.settle).await?;
         }
         Ok(())
     }
@@ -1319,7 +1371,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "grant_map", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
 
         let brought = self.act(Who::A, vec![find]).await?;
         metrics.set(
@@ -1347,7 +1399,7 @@ impl Census<'_> {
                 prey_id: AgentKey::from(Uuid::nil()),
             })
             .await?;
-        watch(self.a, SETTLE).await?;
+        watch(self.a, self.w.settle).await?;
         Ok(())
     }
 
@@ -1456,7 +1508,7 @@ impl Census<'_> {
         self.scene.trash.push(trash.uuid());
         // Nothing waits for the region here: that wait would throw away what
         // the arrival brings.
-        let unasked = watch(self.b, UNASKED_WINDOW).await?;
+        let unasked = watch(self.b, self.w.unasked).await?;
         let told_a = watch(self.a, DRAIN).await?;
         metrics.set(
             &format!("{key}_told_a"),
@@ -1476,21 +1528,21 @@ impl Census<'_> {
         if answering == Answering::Udp {
             // Still friends: A is told that B goes, then ends the friendship.
             self.b_goes(metrics, "logout", false, LOGOUT_WINDOW).await?;
-            tokio::time::sleep(AWAY_SETTLE).await;
+            tokio::time::sleep(self.w.away_settle).await;
             let brought = self.act(Who::A, vec![self.end()]).await?;
             self.record(metrics, "end_while_away", &brought, None);
         } else {
             let brought = self.act(Who::A, vec![self.end()]).await?;
             self.record(metrics, &format!("{round}_end"), &brought, None);
-            tokio::time::sleep(SETTLE).await;
+            tokio::time::sleep(self.w.settle).await;
             self.b_goes(
                 metrics,
                 &format!("{round}_logout_of_a_stranger"),
                 false,
-                LISTEN,
+                self.w.listen,
             )
             .await?;
-            tokio::time::sleep(AWAY_SETTLE).await;
+            tokio::time::sleep(self.w.away_settle).await;
         }
         let text = self.text(&format!("away-{round}"));
         let brought = self.act(Who::A, vec![self.offer(&text)]).await?;
@@ -1520,7 +1572,7 @@ impl Census<'_> {
                 Command::RetrieveInstantMessages
             })
             .await?;
-        let got = watch_for(self.b, FETCH_WINDOW, FETCH_QUIET, Got::any_kept).await?;
+        let got = watch_for(self.b, self.w.fetch, self.w.fetch_quiet, Got::any_kept).await?;
         let mut all = unasked;
         all.absorb(got);
         let offer = self.the_offer(&all, &text);
@@ -1545,7 +1597,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, &format!("{round}_accept"), &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         Ok(())
     }
 
@@ -1578,7 +1630,7 @@ impl Census<'_> {
         // decline below has an id to name.
         let udp_offer = if self.b.cap(READ_OFFLINE_MSGS).is_none() {
             self.b.send(Command::RetrieveInstantMessages).await?;
-            let got = watch_for(self.b, FETCH_WINDOW, FETCH_QUIET, Got::any_kept).await?;
+            let got = watch_for(self.b, self.w.fetch, self.w.fetch_quiet, Got::any_kept).await?;
             self.the_offer(&got, text)
         } else {
             None
@@ -1644,7 +1696,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "regrant_map", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.b_goes(metrics, "vanish", true, VANISH_WINDOW).await?;
         let unasked = self.b_comes(metrics, "vanish_return").await?;
         metrics.set(
@@ -1659,7 +1711,7 @@ impl Census<'_> {
     async fn clean_up(&mut self) -> Result<(), TestFailure> {
         if self.b_is_here || self.a.is_connected() {
             self.a.send(self.end()).await?;
-            watch(self.a, SETTLE).await?;
+            watch(self.a, self.w.settle).await?;
         }
         for who in [Who::A, Who::B] {
             let items: Vec<InventoryKey> = self
@@ -1677,7 +1729,7 @@ impl Census<'_> {
             };
             if session.is_connected() {
                 session.send(Command::RemoveInventoryItems(items)).await?;
-                watch(session, SETTLE).await?;
+                watch(session, self.w.settle).await?;
             }
         }
         Ok(())
@@ -1734,6 +1786,7 @@ impl GridTest for FriendsPresence {
 /// The census: both avatars in, the legs, B's four absences, and the clean
 /// up whatever became of them.
 async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), TestFailure> {
+    let w = Windows::of(ctx.grid());
     let Some((a, b)) = ctx.primary_and_secondary() else {
         return Err(TestFailure::State(
             "friends-presence needs a secondary avatar".to_owned(),
@@ -1766,6 +1819,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         said: 0,
         b_is_here: true,
         cards: Vec::new(),
+        w,
     };
     let outcome = legs(&mut census, metrics).await;
     let cleaned = census.clean_up().await;

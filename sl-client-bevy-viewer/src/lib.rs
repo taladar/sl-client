@@ -753,6 +753,13 @@ struct Options {
     /// with. Never a file.
     #[clap(long, value_enum, default_value_t = SecretStoreChoice::Keychain)]
     secret_store: SecretStoreChoice,
+    /// Seconds a prim's contents listing is waited for before the session
+    /// gives it up (default 60). For a loopback test grid only: it answers at
+    /// once, and a test stage that withholds a listing on purpose would
+    /// otherwise wait the whole minute out. Against a real grid a shorter
+    /// grace can give up on a reply that is merely slow.
+    #[clap(long, value_name = "SECONDS", hide = true)]
+    task_inventory_reply_grace: Option<u64>,
     /// Render a captured avatar-state bundle **offline** (no login, no grid):
     /// `--replay <dir>` where `<dir>` is a bundle written by the capture
     /// (**Ctrl+Alt+D** with `SL_VIEWER_DUMP_DIR` set). The viewer rebuilds the
@@ -1111,6 +1118,9 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
     app_options.storage = Storage::Directories(paths);
     app_options.automation = automation;
     app_options.content.fetch_server_chat_history = !options.no_group_chat_history;
+    app_options.content.task_inventory_reply_grace = options
+        .task_inventory_reply_grace
+        .map(core::time::Duration::from_secs);
     app_options.camera.start = fixed_camera_start(options).unwrap_or_default();
     // The debug framing knobs (`SL_VIEWER_CAMERA_ORBIT_DEG` and friends).
     app_options.camera.start.orbit = sl_viewer_world_api::OrbitSeed::from_env();

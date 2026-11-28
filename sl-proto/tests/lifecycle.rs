@@ -8232,6 +8232,47 @@ mod test {
         Ok(())
     }
 
+    /// A shortened reply grace gives a task-inventory claim up when it says,
+    /// not after the default minute — and not before it either.
+    #[test]
+    fn a_shortened_task_inventory_grace_gives_up_when_it_says() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        drain(&mut session)?;
+        let circuit = session.root_circuit_id().ok_or("no circuit")?;
+        settle_for_a_long_wait(&mut session, now)?;
+        session.set_task_inventory_reply_grace(Duration::from_secs(5));
+
+        session.fetch_task_inventory(
+            ScopedObjectId::new(circuit, sl_proto::RegionLocalObjectId(77)),
+            None,
+            now,
+        )?;
+        drain(&mut session)?;
+        drain_events(&mut session);
+        let unanswered = |events: &[Event]| {
+            events
+                .iter()
+                .any(|event| matches!(event, Event::TaskInventoryUnanswered { task: None }))
+        };
+
+        let early = after(now, 4_900)?;
+        advance_alive(&mut session, now, early, 500)?;
+        drain(&mut session)?;
+        assert!(
+            !unanswered(&drain_events(&mut session)),
+            "a claim is held for the whole grace"
+        );
+        let late = after(now, 5_001)?;
+        advance_alive(&mut session, early, late, 600)?;
+        drain(&mut session)?;
+        assert!(
+            unanswered(&drain_events(&mut session)),
+            "a claim is given up once the grace has passed"
+        );
+        Ok(())
+    }
+
     /// A task-inventory fetch for an object that was not yet cached takes a
     /// positional claim on the next unmatched `ReplyTaskInventory`. A claim whose
     /// own reply never arrives is dropped rather than left to hijack an unrelated

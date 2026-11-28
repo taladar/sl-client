@@ -833,7 +833,7 @@ impl GridTest for InventoryMutations {
             let grid = ctx.grid();
             let mut metrics = Metrics::new();
             let outcome = match ctx.primary_and_secondary() {
-                Some((a, b)) => census(a, b, &mut metrics).await,
+                Some((a, b)) => census(grid, a, b, &mut metrics).await,
                 None => Err(TestFailure::Assertion(
                     "two-account census ran without a secondary".to_owned(),
                 )),
@@ -1119,6 +1119,39 @@ pub(crate) fn mask_text(mask: Option<i64>) -> String {
     mask.map_or_else(|| "none".to_owned(), |mask| format!("{mask:#010x}"))
 }
 
+/// How long pushes are listened for — the constants above on a live grid,
+/// and a fraction of them on the fake grid, which pushes in milliseconds. A
+/// leg listens out its whole window whatever arrives, so on about fifty legs
+/// the live windows are minutes of waiting for nothing.
+#[derive(Debug, Clone, Copy)]
+struct Windows {
+    /// [`PUSH_WINDOW`].
+    push: Duration,
+    /// [`DRAIN_WINDOW`].
+    drain: Duration,
+    /// [`LATE_WINDOW`].
+    late: Duration,
+}
+
+impl Windows {
+    /// The windows of a run on `grid`.
+    const fn of(grid: Grid) -> Self {
+        if grid.is_fake() {
+            Self {
+                push: Duration::from_millis(1_500),
+                drain: Duration::from_millis(500),
+                late: Duration::from_millis(500),
+            }
+        } else {
+            Self {
+                push: PUSH_WINDOW,
+                drain: DRAIN_WINDOW,
+                late: LATE_WINDOW,
+            }
+        }
+    }
+}
+
 /// Everything the legs share beyond the fetch census's [`Census`].
 struct Run<'a, 'b> {
     /// Avatar A's census handle.
@@ -1135,6 +1168,8 @@ struct Run<'a, 'b> {
     made: Made,
     /// The run's notecard as the grid made it, renamed by the UDP update leg.
     note: Option<InventoryItem>,
+    /// How long pushes are listened for on this grid.
+    w: Windows,
 }
 
 impl Run<'_, '_> {
@@ -1150,7 +1185,7 @@ impl Run<'_, '_> {
         let _drained = self
             .census
             .a
-            .wait_for(DRAIN_WINDOW, |_event| None::<()>)
+            .wait_for(self.w.drain, |_event| None::<()>)
             .await;
         self.now()
     }
@@ -1355,13 +1390,13 @@ impl Run<'_, '_> {
                 description: "sl-conformance inventory-mutations".to_owned(),
             }))
             .await?;
-        let mut heard = self.listen(mark, PUSH_WINDOW).await;
+        let mut heard = self.listen(mark, self.w.push).await;
         // The answer has taken longer than the push window on Second Life.
         let started = Instant::now();
         while !heard.items().iter().any(|item| item.name == name)
             && started.elapsed() < HTTP_TIMEOUT
         {
-            heard.extend(self.listen(self.now(), LATE_WINDOW).await);
+            heard.extend(self.listen(self.now(), self.w.late).await);
         }
         let item = heard.items().into_iter().find(|item| item.name == name);
         if let Some(item) = &item {
@@ -1390,9 +1425,9 @@ impl Run<'_, '_> {
                 new_name: name.clone(),
             })
             .await?;
-        let mut heard = self.listen(mark, PUSH_WINDOW).await;
+        let mut heard = self.listen(mark, self.w.push).await;
         let id = self.item_named(folder, &name).await;
-        heard.extend(self.listen(self.now(), LATE_WINDOW).await);
+        heard.extend(self.listen(self.now(), self.w.late).await);
         if let Some(id) = id {
             self.roles.name(id, role);
         }
@@ -1548,6 +1583,7 @@ fn read(versions: &HashMap<Uuid, i32>, folder: Uuid) -> Option<i32> {
 
 /// Runs every leg, recording into `metrics`.
 async fn census(
+    grid: Grid,
     a: &mut Session,
     b: &mut Session,
     metrics: &mut Metrics,
@@ -1617,6 +1653,7 @@ async fn census(
         trash,
         made: Made::default(),
         note: None,
+        w: Windows::of(grid),
     };
     run.census
         .a
@@ -1746,14 +1783,14 @@ async fn items(
     )
     .map_err(|error| TestFailure::State(format!("encoding UpdateInventoryItem failed: {error}")))?;
     run.send_raw(message).await?;
-    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+    let mut heard = run.listen(mark, run.w.push).await;
     let started = Instant::now();
     let mut state = run.item(note_id).await;
     while state.as_ref().is_none_or(|state| state.name != renamed) && started.elapsed() < SETTLE {
         tokio::time::sleep(POLL).await;
         state = run.item(note_id).await;
     }
-    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+    heard.extend(run.listen(run.now(), run.w.late).await);
     run.record_push(metrics, "update", &heard);
     let after = run.versions(&[folder_f]).await;
     metrics.set(
@@ -1782,14 +1819,14 @@ async fn items(
             flags: FLAGS_SET,
         })
         .await?;
-    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+    let mut heard = run.listen(mark, run.w.push).await;
     let started = Instant::now();
     let mut flags = run.item(note_id).await.and_then(|state| state.flags);
     while flags != Some(i64::from(FLAGS_SET)) && started.elapsed() < SETTLE {
         tokio::time::sleep(POLL).await;
         flags = run.item(note_id).await.and_then(|state| state.flags);
     }
-    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+    heard.extend(run.listen(run.now(), run.w.late).await);
     run.record_push(metrics, "flags", &heard);
     let after = run.versions(&[folder_f]).await;
     metrics.set("flags_before", mask_text(flags_before));
@@ -1820,9 +1857,9 @@ async fn items(
         let before = run.versions(&[folder_f, folder_g]).await;
         let mark = run.begin().await;
         run.move_item(copy, folder_g).await?;
-        let mut heard = run.listen(mark, PUSH_WINDOW).await;
+        let mut heard = run.listen(mark, run.w.push).await;
         let at = run.item_settle(copy, "F").await;
-        heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+        heard.extend(run.listen(run.now(), run.w.late).await);
         run.record_push(metrics, "move_item", &heard);
         let after = run.versions(&[folder_f, folder_g]).await;
         metrics.set("move_item_at", at);
@@ -1858,9 +1895,9 @@ async fn items(
         let before = run.versions(&[folder]).await;
         let mark = run.begin().await;
         run.link(note_id, folder, &name).await?;
-        let mut heard = run.listen(mark, PUSH_WINDOW).await;
+        let mut heard = run.listen(mark, run.w.push).await;
         let link = run.item_named(folder, &name).await;
-        heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+        heard.extend(run.listen(run.now(), run.w.late).await);
         let role = if leg == "link" {
             "the link"
         } else {
@@ -1948,9 +1985,9 @@ async fn removals(run: &mut Run<'_, '_>, metrics: &mut Metrics) -> Result<(), Te
         let before = run.versions(&[holder, trash]).await;
         let mark = run.begin().await;
         run.remove_item(item).await?;
-        let mut heard = run.listen(mark, PUSH_WINDOW).await;
+        let mut heard = run.listen(mark, run.w.push).await;
         let at = run.item_settle(item, &from).await;
-        heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+        heard.extend(run.listen(run.now(), run.w.late).await);
         run.record_push(metrics, leg, &heard);
         let after = run.versions(&[holder, trash]).await;
         metrics.set(&format!("{leg}_at"), at);
@@ -1978,9 +2015,9 @@ async fn removals(run: &mut Run<'_, '_>, metrics: &mut Metrics) -> Result<(), Te
                 folder_data: vec![RemoveInventoryFolderFolderDataBlock { folder_id: folder }],
             }))
             .await?;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             let at = run.folder_settle(folder, "the root").await;
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             run.record_push(metrics, leg, &heard);
             let after = run.versions(&[root, trash]).await;
             metrics.set(&format!("{leg}_at"), at);
@@ -2040,14 +2077,14 @@ async fn removals(run: &mut Run<'_, '_>, metrics: &mut Metrics) -> Result<(), Te
             },
         ))
         .await?;
-        let mut heard = run.listen(mark, PUSH_WINDOW).await;
+        let mut heard = run.listen(mark, run.w.push).await;
         let started = Instant::now();
         let mut left = run.item_count(folder).await;
         while left == held && started.elapsed() < SETTLE {
             tokio::time::sleep(POLL).await;
             left = run.item_count(folder).await;
         }
-        heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+        heard.extend(run.listen(run.now(), run.w.late).await);
         run.record_push(metrics, leg, &heard);
         let after = run.versions(&[folder]).await;
         metrics.set(
@@ -2127,10 +2164,10 @@ async fn removals(run: &mut Run<'_, '_>, metrics: &mut Metrics) -> Result<(), Te
             item_data: vec![RemoveInventoryObjectsItemDataBlock { item_id: item }],
         }))
         .await?;
-        let mut heard = run.listen(mark, PUSH_WINDOW).await;
+        let mut heard = run.listen(mark, run.w.push).await;
         let folder_at = run.folder_settle(folder, &folder_from).await;
         let item_at = run.item_settle(item, &item_from).await;
-        heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+        heard.extend(run.listen(run.now(), run.w.late).await);
         run.record_push(metrics, leg, &heard);
         metrics.set(&format!("{leg}_folder_at"), folder_at);
         metrics.set(&format!("{leg}_item_at"), item_at);
@@ -2276,7 +2313,7 @@ async fn ais(
             &sl_wire::build_ais_create_category_body(InventoryFolderKey::from(root), -1, &name),
         )
         .await;
-    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+    let mut heard = run.listen(mark, run.w.push).await;
     let made = run
         .census
         .children(root)
@@ -2288,7 +2325,7 @@ async fn ais(
         run.roles.name(made, "the AIS3 folder");
         run.made.folders.push(made);
     }
-    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+    heard.extend(run.listen(run.now(), run.w.late).await);
     ais_record(run, metrics, "ais_create", &raw, &before, &heard);
     metrics.set(
         "ais_create_result",
@@ -2313,14 +2350,14 @@ async fn ais(
                 &sl_wire::build_ais_rename_category_body(&renamed),
             )
             .await;
-        let mut heard = run.listen(mark, PUSH_WINDOW).await;
+        let mut heard = run.listen(mark, run.w.push).await;
         let listed = run
             .census
             .settle(root, |children| {
                 children.iter().any(|(name, _id)| *name == renamed)
             })
             .await;
-        heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+        heard.extend(run.listen(run.now(), run.w.late).await);
         ais_record(run, metrics, "ais_rename", &raw, &before, &heard);
         metrics.set(
             "ais_rename_result",
@@ -2353,14 +2390,14 @@ async fn ais(
             &sl_wire::build_ais_update_item_body(&renamed, "changed by AIS3"),
         )
         .await;
-    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+    let mut heard = run.listen(mark, run.w.push).await;
     let started = Instant::now();
     let mut state = run.item(note).await;
     while state.as_ref().is_none_or(|state| state.name != renamed) && started.elapsed() < SETTLE {
         tokio::time::sleep(POLL).await;
         state = run.item(note).await;
     }
-    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+    heard.extend(run.listen(run.now(), run.w.late).await);
     ais_record(run, metrics, "ais_update_item", &raw, &before, &heard);
     metrics.set(
         "ais_update_item_result",
@@ -2401,7 +2438,7 @@ async fn ais(
                     &body,
                 )
                 .await;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             let started = Instant::now();
             let mut state = run.item(note).await;
             while state.as_ref().is_none_or(|state| state.name != renamed)
@@ -2410,7 +2447,7 @@ async fn ais(
                 tokio::time::sleep(POLL).await;
                 state = run.item(note).await;
             }
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             ais_record(run, metrics, "ais_update_whole", &raw, &before, &heard);
             metrics.set(
                 "ais_update_whole_result",
@@ -2466,7 +2503,7 @@ async fn ais(
             &body,
         )
         .await;
-    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+    let mut heard = run.listen(mark, run.w.push).await;
     let listed = run
         .census
         .children(root)
@@ -2481,7 +2518,7 @@ async fn ais(
         }
         run.made.folders.push(listed);
     }
-    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+    heard.extend(run.listen(run.now(), run.w.late).await);
     ais_record(run, metrics, "ais_create_own_id", &raw, &before, &heard);
     metrics.set(
         "ais_create_own_id_result",
@@ -2516,12 +2553,12 @@ async fn ais(
                     ),
                 )
                 .await;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             let link = run.item_named(made, &link_name).await;
             if let Some(link) = link {
                 run.roles.name(link, "the AIS3 link");
             }
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             ais_record(run, metrics, "ais_link", &raw, &before, &heard);
             metrics.set(
                 "ais_link_result",
@@ -2558,7 +2595,7 @@ async fn ais(
                     &body,
                 )
                 .await;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             let started = Instant::now();
             let mut listed = run.named_items(made).await;
             while !slam_names
@@ -2574,7 +2611,7 @@ async fn ais(
                     run.roles.name(*id, "a slammed link");
                 }
             }
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             ais_record(run, metrics, "ais_slam", &raw, &before, &heard);
             let names: BTreeSet<String> = listed
                 .iter()
@@ -2664,9 +2701,9 @@ async fn ais(
                             "",
                         )
                         .await;
-                    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+                    let mut heard = run.listen(mark, run.w.push).await;
                     let at = run.item_settle(copy, &from).await;
-                    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+                    heard.extend(run.listen(run.now(), run.w.late).await);
                     ais_record(run, metrics, "ais_delete_item", &raw, &before, &heard);
                     metrics.set("ais_delete_item_result", at);
                 }
@@ -2703,14 +2740,14 @@ async fn ais(
                     "",
                 )
                 .await;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             let started = Instant::now();
             let mut left = run.item_count(made).await;
             while left == held && started.elapsed() < SETTLE {
                 tokio::time::sleep(POLL).await;
                 left = run.item_count(made).await;
             }
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             ais_record(run, metrics, "ais_purge", &raw, &before, &heard);
             metrics.set(
                 "ais_purge_result",
@@ -2747,9 +2784,9 @@ async fn ais(
                     "",
                 )
                 .await;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             let at = run.folder_settle(made, "the root").await;
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             ais_record(run, metrics, "ais_delete_folder", &raw, &before, &heard);
             metrics.set("ais_delete_folder_result", at.clone());
             if at == "gone" {
@@ -2804,9 +2841,9 @@ async fn ais_slam_refusal(
             body,
         )
         .await;
-    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+    let mut heard = run.listen(mark, run.w.push).await;
     let listed = run.named_items(made).await;
-    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+    heard.extend(run.listen(run.now(), run.w.late).await);
     ais_record(run, metrics, leg, &raw, &before, &heard);
     let names: BTreeSet<String> = listed
         .iter()
@@ -2923,7 +2960,7 @@ async fn ais_copy_library(
         .header(reqwest::header::ACCEPT, "application/llsd+xml")
         .header("Destination", folder_f.to_string());
     let raw = answer(request).await;
-    let mut heard = run.listen(mark, PUSH_WINDOW).await;
+    let mut heard = run.listen(mark, run.w.push).await;
     let started = Instant::now();
     let mut copied: Vec<Uuid> = run
         .census
@@ -2945,7 +2982,7 @@ async fn ais_copy_library(
     for id in &copied {
         run.roles.name(*id, "the copied folder");
     }
-    heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+    heard.extend(run.listen(run.now(), run.w.late).await);
     ais_record(run, metrics, leg, &raw, &before, &heard);
     let copied_items = match copied.first() {
         Some(copy) => run.item_count(*copy).await,
@@ -3038,7 +3075,7 @@ async fn gift(
                     folder_id: InventoryFolderKey::from(notecards),
                 })
                 .await?;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             // Where the accepted copy is filed, for as long as the offer
             // itself was waited for.
             let started = Instant::now();
@@ -3066,7 +3103,7 @@ async fn gift(
                 run.roles
                     .name(received, &format!("the received {word} item"));
             }
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             run.record_push(metrics, &format!("{word}_receive"), &heard);
             received
         }
@@ -3228,7 +3265,7 @@ async fn give(
             transaction_id: TransactionId::from(Uuid::new_v4()),
         })
         .await?;
-    let heard = run.listen(mark, PUSH_WINDOW).await;
+    let heard = run.listen(mark, run.w.push).await;
     let at_offer = run.item_whereabouts(received).await;
     run.record_push(metrics, "nocopy_offer", &heard);
     metrics.set("nocopy_at_offer", at_offer.clone());
@@ -3256,9 +3293,9 @@ async fn give(
                     folder_id: b_notecards,
                 })
                 .await?;
-            let mut heard = run.listen(mark, PUSH_WINDOW).await;
+            let mut heard = run.listen(mark, run.w.push).await;
             let after = run.item_settle(received, &at_offer).await;
-            heard.extend(run.listen(run.now(), LATE_WINDOW).await);
+            heard.extend(run.listen(run.now(), run.w.late).await);
             run.record_push(metrics, "nocopy_accept", &heard);
             metrics.set("nocopy_after_accept", after);
             let started = Instant::now();

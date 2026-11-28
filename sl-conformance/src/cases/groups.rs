@@ -115,6 +115,68 @@ const SECOND_FOUNDING_PAUSE: Duration = Duration::from_secs(30);
 /// notice some seconds after it is posted.
 const NOTICE_LIST_PAUSE: Duration = Duration::from_secs(10);
 
+/// How long the census listens, waits and pauses — the constants above on a
+/// live grid, and a fraction of them on the fake grid, which answers in
+/// milliseconds and imitates none of the delays they leave room for. A
+/// window that can only run out (a leg that listens to hear nothing) costs
+/// its whole length on every run, and the census has about a hundred of them.
+#[derive(Debug, Clone, Copy)]
+struct Windows {
+    /// [`LISTEN`].
+    listen: Duration,
+    /// [`ECHO_WINDOW`].
+    echo: Duration,
+    /// [`SETTLE`].
+    settle: Duration,
+    /// [`CREATE_WINDOW`].
+    create: Duration,
+    /// [`AWAY_SETTLE`].
+    away_settle: Duration,
+    /// [`UNASKED_WINDOW`].
+    unasked: Duration,
+    /// [`FETCH_WINDOW`].
+    fetch: Duration,
+    /// [`FETCH_QUIET`].
+    fetch_quiet: Duration,
+    /// [`SECOND_FOUNDING_PAUSE`].
+    second_founding_pause: Duration,
+    /// [`NOTICE_LIST_PAUSE`].
+    notice_list_pause: Duration,
+}
+
+impl Windows {
+    /// The windows of a run on `grid`.
+    const fn of(grid: Grid) -> Self {
+        if grid.is_fake() {
+            Self {
+                listen: Duration::from_secs(2),
+                echo: Duration::from_secs(4),
+                settle: Duration::from_millis(500),
+                create: Duration::from_secs(5),
+                away_settle: Duration::from_secs(2),
+                unasked: Duration::from_secs(4),
+                fetch: Duration::from_secs(4),
+                fetch_quiet: Duration::from_secs(1),
+                second_founding_pause: Duration::from_secs(1),
+                notice_list_pause: Duration::from_secs(1),
+            }
+        } else {
+            Self {
+                listen: LISTEN,
+                echo: ECHO_WINDOW,
+                settle: SETTLE,
+                create: CREATE_WINDOW,
+                away_settle: AWAY_SETTLE,
+                unasked: UNASKED_WINDOW,
+                fetch: FETCH_WINDOW,
+                fetch_quiet: FETCH_QUIET,
+                second_founding_pause: SECOND_FOUNDING_PAUSE,
+                notice_list_pause: NOTICE_LIST_PAUSE,
+            }
+        }
+    }
+}
+
 /// The capability that serves what was kept for an avatar.
 const READ_OFFLINE_MSGS: &str = "ReadOfflineMsgs";
 
@@ -1908,6 +1970,8 @@ struct Census<'a> {
     /// Whether this run founded the census group: it then measures in it
     /// and keeps it, and founds no other.
     bootstrapped: bool,
+    /// How long the legs listen, wait and pause on this grid.
+    w: Windows,
 }
 
 impl Census<'_> {
@@ -1944,7 +2008,7 @@ impl Census<'_> {
         for command in commands {
             actor.send(command).await?;
         }
-        let acted = watch_for(actor, ECHO_WINDOW, LISTEN, done).await?;
+        let acted = watch_for(actor, self.w.echo, self.w.listen, done).await?;
         let listened = if who == Who::B || self.b_is_here {
             watch(listener, DRAIN).await?
         } else {
@@ -1998,7 +2062,7 @@ impl Census<'_> {
             Who::B => &mut *self.b,
         };
         session.send(command).await?;
-        let got = watch(session, LISTEN).await?;
+        let got = watch(session, self.w.listen).await?;
         metrics.set(key, self.scene.everything(&got, sent));
         Ok(())
     }
@@ -2069,7 +2133,7 @@ impl Census<'_> {
         // A member without the power to move the group's objects moves it.
         let before = cube.motion.position.clone();
         self.b.send(moved(local_id, &lifted(&before, 0.5))).await?;
-        let got = watch(self.b, LISTEN).await?;
+        let got = watch(self.b, self.w.listen).await?;
         reread(self.a, run, &mut cube).await?;
         metrics.set(
             "deed_member_move_took",
@@ -2148,7 +2212,7 @@ impl Census<'_> {
         metrics.set(&format!("{key}_answered_with"), heard.brought(cube));
         // A deed may be carried out after its answer: read the record again
         // once the grid has had a moment.
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         let record = record_of(self.a, run, cube).await?;
         metrics.set(
             &format!("{key}_owner_reads"),
@@ -2181,7 +2245,7 @@ impl Census<'_> {
         what: &'static str,
     ) -> Result<Option<GroupKey>, TestFailure> {
         self.a.send(Command::RequestMoneyBalance).await?;
-        let before = watch_for(self.a, ECHO_WINDOW, Duration::from_secs(1), |got| {
+        let before = watch_for(self.a, self.w.echo, Duration::from_secs(1), |got| {
             !got.money.is_empty()
         })
         .await?;
@@ -2221,9 +2285,9 @@ impl Census<'_> {
         let later = watch(
             self.a,
             if founded.is_some() {
-                SETTLE
+                self.w.settle
             } else {
-                CREATE_WINDOW
+                self.w.create
             },
         )
         .await?;
@@ -2233,7 +2297,7 @@ impl Census<'_> {
             self.scene.everything(&later, Some(charter)),
         );
         self.a.send(Command::RequestMoneyBalance).await?;
-        let after = watch_for(self.a, ECHO_WINDOW, Duration::from_secs(1), |got| {
+        let after = watch_for(self.a, self.w.echo, Duration::from_secs(1), |got| {
             !got.money.is_empty()
         })
         .await?;
@@ -2265,7 +2329,7 @@ impl Census<'_> {
         else {
             return Ok(());
         };
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.ask(
             metrics,
             Who::A,
@@ -2315,7 +2379,7 @@ impl Census<'_> {
     /// The roles of `group`, as A reads them.
     async fn roles_of(&mut self, group: GroupKey) -> Result<Vec<GroupRole>, TestFailure> {
         self.a.send(Command::RequestGroupRoles(group)).await?;
-        Ok(watch(self.a, LISTEN).await?.roles)
+        Ok(watch(self.a, self.w.listen).await?.roles)
     }
 
     /// B leaves the census group and reads it as an outsider; A edits the
@@ -2329,7 +2393,7 @@ impl Census<'_> {
             .await?;
         self.b_is_member = false;
         self.record(metrics, "leave", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.ask(
             metrics,
             Who::B,
@@ -2372,7 +2436,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "charter", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.ask(
             metrics,
             Who::B,
@@ -2398,7 +2462,7 @@ impl Census<'_> {
             .iter()
             .any(|(joined, success)| *joined == group.uuid() && *success);
         self.record(metrics, "join", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.ask(
             metrics,
             Who::A,
@@ -2488,7 +2552,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "role_create", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         let roles = self.roles_of(group).await?;
         let made = roles
             .iter()
@@ -2523,7 +2587,7 @@ impl Census<'_> {
         };
         let brought = self.act(Who::A, vec![change(GroupRoleChange::Add)]).await?;
         self.record(metrics, "role_assign", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.ask(
             metrics,
             Who::A,
@@ -2550,7 +2614,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "title_worn", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.ask(
             metrics,
             Who::A,
@@ -2580,7 +2644,7 @@ impl Census<'_> {
             .act(Who::A, vec![change(GroupRoleChange::Remove)])
             .await?;
         self.record(metrics, "role_unassign", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         let brought = self
             .act(
                 Who::A,
@@ -2594,7 +2658,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "role_delete", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         let roles = self.roles_of(group).await?;
         if !roles.iter().any(|listed| listed.role_id == Some(role)) {
             self.role = None;
@@ -2663,7 +2727,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "notices_refused", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         let subject = self.text("unwanted-notice");
         let wire = format!("{subject}|a notice of the groups census");
         let brought = self
@@ -2683,7 +2747,7 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "notices_taken_again", &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
 
         let name = self.text("notecard");
         let item = create_item(
@@ -2743,11 +2807,11 @@ impl Census<'_> {
         subject: &str,
         what: &'static str,
     ) -> Result<Option<Uuid>, TestFailure> {
-        tokio::time::sleep(NOTICE_LIST_PAUSE).await;
+        tokio::time::sleep(self.w.notice_list_pause).await;
         self.a
             .send(Command::RequestGroupNotices(self.group()))
             .await?;
-        let got = watch(self.a, LISTEN).await?;
+        let got = watch(self.a, self.w.listen).await?;
         let listed = got
             .notice_lists
             .iter()
@@ -2839,7 +2903,7 @@ impl Census<'_> {
         }
         self.record(metrics, key, &brought, None);
         // Whether the ejected member is told it is out later than at once.
-        let later = watch_for(self.b, ECHO_WINDOW, SETTLE, |got| {
+        let later = watch_for(self.b, self.w.echo, self.w.settle, |got| {
             !got.dropped.is_empty() || !got.memberships.is_empty()
         })
         .await?;
@@ -2921,7 +2985,7 @@ impl Census<'_> {
                 self.b_is_member = true;
             }
             self.record(metrics, &format!("{key}_answer"), &brought, None);
-            tokio::time::sleep(SETTLE).await;
+            tokio::time::sleep(self.w.settle).await;
         }
         let brought = self.act(Who::A, vec![self.invite()]).await?;
         self.record(metrics, "invite_a_member", &brought, None);
@@ -2931,10 +2995,10 @@ impl Census<'_> {
                 .push((invitation.id, "the invitation's id"));
             // Answer it, so that nothing is left pending.
             self.b.send(self.answer(&invitation, false)).await?;
-            watch(self.b, SETTLE).await?;
+            watch(self.b, self.w.settle).await?;
         }
         self.b.send(Command::RequestAgentDataUpdate).await?;
-        let got = watch(self.b, LISTEN).await?;
+        let got = watch(self.b, self.w.listen).await?;
         self.b_is_member = got
             .memberships
             .last()
@@ -3023,7 +3087,7 @@ impl Census<'_> {
         self.record(metrics, "invite_while_banned", &brought, None);
         if let Some(invitation) = Self::the_invitation(&brought.b) {
             self.b.send(self.answer(&invitation, false)).await?;
-            watch(self.b, SETTLE).await?;
+            watch(self.b, self.w.settle).await?;
         }
 
         let answer = post(&http, ban_body(2)).await?;
@@ -3041,14 +3105,14 @@ impl Census<'_> {
     /// Makes sure B is no member of the census group.
     async fn b_out(&mut self) -> Result<(), TestFailure> {
         self.b.send(Command::RequestAgentDataUpdate).await?;
-        let got = watch(self.b, LISTEN).await?;
+        let got = watch(self.b, self.w.listen).await?;
         let group = self.scene.group;
         if let Some(groups) = got.memberships.last() {
             self.b_is_member = groups.iter().any(|entry| entry.group_id.uuid() == group);
         }
         if self.b_is_member {
             self.b.send(Command::LeaveGroup(self.group())).await?;
-            watch(self.b, SETTLE).await?;
+            watch(self.b, self.w.settle).await?;
             self.b_is_member = false;
         }
         Ok(())
@@ -3061,7 +3125,7 @@ impl Census<'_> {
         self.b_is_here = true;
         // Nothing waits for the region here: that wait would throw away what
         // the arrival brings.
-        let unasked = watch(self.b, UNASKED_WINDOW).await?;
+        let unasked = watch(self.b, self.w.unasked).await?;
         let told_a = watch(self.a, DRAIN).await?;
         metrics.set(
             &format!("{key}_told_a"),
@@ -3081,7 +3145,7 @@ impl Census<'_> {
         self.b_out().await?;
         self.b.disconnect().await?;
         self.b_is_here = false;
-        tokio::time::sleep(AWAY_SETTLE).await;
+        tokio::time::sleep(self.w.away_settle).await;
         let brought = self.act(Who::A, vec![self.invite()]).await?;
         self.record(
             metrics,
@@ -3109,7 +3173,7 @@ impl Census<'_> {
                 Command::RetrieveInstantMessages
             })
             .await?;
-        let got = watch_for(self.b, FETCH_WINDOW, FETCH_QUIET, Got::any_kept).await?;
+        let got = watch_for(self.b, self.w.fetch, self.w.fetch_quiet, Got::any_kept).await?;
         let mut all = unasked;
         all.absorb(got);
         let invitation = Self::the_invitation(&all);
@@ -3135,9 +3199,9 @@ impl Census<'_> {
         };
         let brought = self.act(Who::B, answer.into_iter().collect()).await?;
         self.record(metrics, &format!("{round}_accept"), &brought, None);
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(self.w.settle).await;
         self.b.send(Command::RequestAgentDataUpdate).await?;
-        let got = watch(self.b, LISTEN).await?;
+        let got = watch(self.b, self.w.listen).await?;
         let group = self.scene.group;
         self.b_is_member = got
             .memberships
@@ -3177,7 +3241,8 @@ impl Census<'_> {
         // decline below has an id to name.
         let udp_invitation = if self.b.cap(READ_OFFLINE_MSGS).is_none() {
             self.b.send(Command::RetrieveInstantMessages).await?;
-            let mut got = watch_for(self.b, FETCH_WINDOW, FETCH_QUIET, Got::any_kept).await?;
+            let mut got =
+                watch_for(self.b, self.w.fetch, self.w.fetch_quiet, Got::any_kept).await?;
             got.absorb(unasked);
             Self::the_invitation(&got)
         } else {
@@ -3249,7 +3314,7 @@ impl Census<'_> {
             metrics.set("founder_leaves_told_a", "no group was founded");
             metrics.set("founder_leaves_told_b", "no group was founded");
         }
-        tokio::time::sleep(SECOND_FOUNDING_PAUSE).await;
+        tokio::time::sleep(self.w.second_founding_pause).await;
         let mut name = format!("gs long {}", random_word());
         while name.len() < LONG_NAME_LENGTH {
             name.push('x');
@@ -3332,7 +3397,7 @@ impl Census<'_> {
         // Second Life disbands a young group of fewer than two members: B
         // stays in the census group between runs.
         self.b.send(Command::RequestAgentDataUpdate).await?;
-        let got = watch(self.b, LISTEN).await?;
+        let got = watch(self.b, self.w.listen).await?;
         let member = got.memberships.last().is_some_and(|groups| {
             groups
                 .iter()
@@ -3340,9 +3405,9 @@ impl Census<'_> {
         });
         if !member {
             self.b.send(Command::JoinGroup(group)).await?;
-            watch(self.b, SETTLE).await?;
+            watch(self.b, self.w.settle).await?;
         }
-        watch(self.a, SETTLE).await?;
+        watch(self.a, self.w.settle).await?;
         clean_up(self.a, &self.residue, self.folders.trash).await
     }
 }
@@ -3477,6 +3542,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         folders,
         residue: Residue::default(),
         bootstrapped: false,
+        w: Windows::of(grid),
     };
     let outcome = legs(&mut census, metrics, &mut run, census_group).await;
     let cleaned = census.clean_up().await;
@@ -3508,12 +3574,12 @@ async fn the_census_group(
         );
         census.bootstrapped = true;
         metrics.set("census_group_is", "founded by this run");
-        tokio::time::sleep(SECOND_FOUNDING_PAUSE).await;
+        tokio::time::sleep(census.w.second_founding_pause).await;
         founded
     };
     census.scene.group = group.uuid();
     census.a.send(Command::RequestGroupProfile(group)).await?;
-    let got = watch_for(census.a, ECHO_WINDOW, Duration::from_secs(1), |got| {
+    let got = watch_for(census.a, census.w.echo, Duration::from_secs(1), |got| {
         !got.profiles.is_empty()
     })
     .await?;
@@ -3525,7 +3591,7 @@ async fn the_census_group(
     census.scene.group_name.clone_from(&profile.name);
     census.scene.owner_role = profile.owner_role.uuid();
     census.b.send(Command::RequestAgentDataUpdate).await?;
-    let got = watch(census.b, LISTEN).await?;
+    let got = watch(census.b, census.w.listen).await?;
     census.b_is_member = got.memberships.last().is_some_and(|groups| {
         groups
             .iter()
@@ -3534,7 +3600,10 @@ async fn the_census_group(
     metrics.set("b_was_a_member", census.b_is_member);
     if !census.b_is_member {
         census.b.send(Command::JoinGroup(group)).await?;
-        let got = watch_for(census.b, ECHO_WINDOW, SETTLE, |got| !got.joined.is_empty()).await?;
+        let got = watch_for(census.b, census.w.echo, census.w.settle, |got| {
+            !got.joined.is_empty()
+        })
+        .await?;
         census.b_is_member = got
             .joined
             .iter()

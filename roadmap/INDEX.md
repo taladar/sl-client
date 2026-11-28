@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 323 |
-| blocked | 35 |
+| ready | 328 |
+| blocked | 36 |
 | in-progress | 4 |
 | bugs | 4 |
 | done | 1634 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2184** |
+| **total** | **2190** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (323)
+## ready (328)
 
 ### protocol
 
@@ -1032,6 +1032,19 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
   — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
   on aditi
+- [`test-speed-conformance-fake-pace`](ready/test-speed-conformance-fake-pace.md)
+  — Offline conformance cases use fake-grid timing windows instead of the
+  live-grid ones
+- [`test-speed-e2e-expected-waits`](ready/test-speed-e2e-expected-waits.md) —
+  The e2e tier no longer waits out timeouts that are expected to run out on the
+  fake grid
+- [`test-speed-render-matrix-device-reuse`](ready/test-speed-render-matrix-device-reuse.md)
+  — render_matrix reuses one render app and GPU device across the cells of an
+  axis
+- [`test-speed-roomy-profile`](ready/test-speed-roomy-profile.md) — The commit
+  hook picks a roomier nextest profile when the machine is otherwise idle
+- [`test-speed-ui-contract-fonts`](ready/test-speed-ui-contract-fonts.md) — The
+  ui_contract sweeps build the font collection once instead of per app
 
 ### repl
 
@@ -1100,7 +1113,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
-## blocked (35)
+## blocked (36)
 
 ### viewer
 
@@ -1197,6 +1210,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
+- [`test-speed-e2e-backend-split`](blocked/test-speed-e2e-backend-split.md) —
+  Each e2e backend and fake flavour runs as its own nextest test (blocked by
+  `test-speed-roomy-profile`)
 - [`test-voice-account`](blocked/test-voice-account-provision-a-voice-account.md)
   — provision a voice account (blocked by `viewer-voice-audio`)
 - [`test-voice-signaling`](blocked/test-voice-signaling-exchange-voice-signalling.md)

@@ -21,7 +21,7 @@ use super::{
 use crate::bookkeeping_ids::{TransferId, XferId};
 use sl_types::key::ObjectKey;
 use std::collections::{BTreeMap, VecDeque};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// The session's in-flight asset streams: the downloads it is receiving, the
@@ -100,6 +100,11 @@ pub(crate) struct Transfers {
     /// request went out, and is dropped after [`RELIABLE_REPLY_GRACE`] — a claim
     /// left standing would otherwise hijack an unrelated later reply.
     pub(super) pending_task_inventory_unresolved: VecDeque<Instant>,
+    /// How long a task-inventory claim waits for its `ReplyTaskInventory`
+    /// before it is dropped: [`RELIABLE_REPLY_GRACE`] unless
+    /// [`Session::set_task_inventory_reply_grace`](crate::Session::set_task_inventory_reply_grace)
+    /// says otherwise.
+    pub(super) task_reply_grace: Duration,
     /// In-flight legacy UDP texture downloads, keyed by the texture's asset id
     /// (echoed in every `ImageData`/`ImagePacket`). Started by
     /// [`Session::request_texture`](crate::Session::request_texture).
@@ -134,6 +139,7 @@ impl Transfers {
             pending_task_inventory: BTreeMap::new(),
             held_task_serials: BTreeMap::new(),
             pending_task_inventory_unresolved: VecDeque::new(),
+            task_reply_grace: RELIABLE_REPLY_GRACE,
             texture_downloads: BTreeMap::new(),
             transfer_downloads: BTreeMap::new(),
             next_xfer_id: XferId(1),
@@ -173,7 +179,8 @@ impl Transfers {
     /// reply — an object whose contents nobody asked to read would be
     /// downloaded and parsed on a stale claim's behalf.
     pub(crate) fn expire_task_claims(&mut self, now: Instant) -> Vec<Option<ObjectKey>> {
-        let fresh = |asked: &Instant| now.saturating_duration_since(*asked) < RELIABLE_REPLY_GRACE;
+        let grace = self.task_reply_grace;
+        let fresh = |asked: &Instant| now.saturating_duration_since(*asked) < grace;
         let unresolved_before = self.pending_task_inventory_unresolved.len();
         self.pending_task_inventory_unresolved.retain(fresh);
         let unresolved =
@@ -234,10 +241,10 @@ impl Transfers {
             merge_deadline(&mut earliest, Some(save.expires));
         }
         for asked in &self.pending_task_inventory_unresolved {
-            merge_deadline(&mut earliest, Some(deadline(*asked, RELIABLE_REPLY_GRACE)));
+            merge_deadline(&mut earliest, Some(deadline(*asked, self.task_reply_grace)));
         }
         for asked in self.pending_task_inventory.values() {
-            merge_deadline(&mut earliest, Some(deadline(*asked, RELIABLE_REPLY_GRACE)));
+            merge_deadline(&mut earliest, Some(deadline(*asked, self.task_reply_grace)));
         }
         earliest
     }
