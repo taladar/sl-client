@@ -40,12 +40,16 @@ viewer — its real input path, its binary's signal handling and command line, i
 automation endpoint — or two viewers watching each other. Its tests live in
 `sl-client-bevy-viewer/tests/e2e_*.rs` and run once per backend
 (`SL_E2E_BACKEND=process|in-process|both`, default both) in nextest's `e2e`
-group, one at a time. The same tests run against a live grid with
-`SL_E2E_GRID=opensim|aditi` under `cargo nextest run --profile live`, which
-never kills a slow test (a killed test strands its avatars on the grid) — never
-in the commit hook, which leaves it unset: the fake grid; a test that needs the
-fake grid's control handle or scene says so (`Need`) and skips there with its
-reason.
+group, three at a time: each stage has its own fake grid and viewers, every
+viewer process with its own XDG tree, so stages share nothing, and a stage waits
+on observations, never on wall time or frame counts. A stage that fails only
+beside others has a real race. Reproduce it alone under load
+(`systemd-run --user --scope -p CPUQuota=15%`). The same tests run against a
+live grid with `SL_E2E_GRID=opensim|aditi` under
+`cargo nextest run --profile live`, which never kills a slow test (a killed test
+strands its avatars on the grid) — never in the commit hook, which leaves it
+unset: the fake grid; a test that needs the fake grid's control handle or scene
+says so (`Need`) and skips there with its reason.
 
 ## Shared foundations
 
@@ -203,9 +207,9 @@ reason.
   an opaque occluder is `Hidden`; under a translucent one `SeeThrough`;
   otherwise `Visible`. A scene overrides a rule only with a `reason`.
 - **Determinism before serialisation before exclusion.** GPU tests stay in
-  the pre-commit `nextest` run: the `viewer` test-group in
-  `.config/nextest.toml` runs one GPU app or e2e viewer test at a time
-  (beside four other tests at most) and `gpu_lock()`
+  the pre-commit `nextest` run: the `gpu` test-group in
+  `.config/nextest.toml` runs one GPU app at a time (beside up to three e2e
+  stages and two other tests) and `gpu_lock()`
   serialises plain `cargo test`; the rig disables pipelined rendering,
   drives time with `TimeUpdateStrategy::ManualDuration`, and holds the
   clock for the captured frame. Wall time is not a design constraint yet

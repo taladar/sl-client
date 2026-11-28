@@ -32,3 +32,20 @@ arrival and settle time, so the next hook run's artifacts
 e2e runs are dominated by cold start and which by their body.
 
 Still to do: the sweep of the other `e2e_*` waits, guided by those timings.
+
+## Phase timings from the hook run of 3d3012a7
+
+349 stage runs: start 22.5 min (median 3.3 s, of which 2 s is the viewer
+launch), body 66.6 min, teardown 11.1 min (median 1 s). The body time is
+spread thinly: no stage's two runs reach 120 s together. The arrival waits'
+fixed one-second quiet window adds up to 7.8 min.
+
+The 74 fake-OpenSim process runs each took 6 s to tear down, 7.2 min in all.
+That is the session's five-second `LOGOUT_TIMEOUT`, waiting out the
+`LogoutReply` the flavour withholds as OpenSim does. The fake grid's stages
+now set `Session::set_logout_timeout` to 2 s (`FAKE_LOGOUT_TIMEOUT`, the
+hidden `--logout-timeout` flag, `SlClientPlugin` /
+`SessionContent::logout_timeout`).
+
+Next candidates: the quiet window, and per-stage bodies, starting with the
+slowest (new_shirt_second_life, objects_range, rlv_no_set_env).

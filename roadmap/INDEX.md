@@ -13,10 +13,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | --- | --- |
 | ideas | 130 |
 | ready | 328 |
-| blocked | 36 |
+| blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1634 |
+| done | 1635 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2190** |
@@ -1035,14 +1035,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-speed-conformance-fake-pace`](ready/test-speed-conformance-fake-pace.md)
   — Offline conformance cases use fake-grid timing windows instead of the
   live-grid ones
+- [`test-speed-e2e-backend-split`](ready/test-speed-e2e-backend-split.md) — Each
+  e2e backend and fake flavour runs as its own nextest test
 - [`test-speed-e2e-expected-waits`](ready/test-speed-e2e-expected-waits.md) —
   The e2e tier no longer waits out timeouts that are expected to run out on the
   fake grid
 - [`test-speed-render-matrix-device-reuse`](ready/test-speed-render-matrix-device-reuse.md)
   — render_matrix reuses one render app and GPU device across the cells of an
   axis
-- [`test-speed-roomy-profile`](ready/test-speed-roomy-profile.md) — The commit
-  hook picks a roomier nextest profile when the machine is otherwise idle
 - [`test-speed-ui-contract-fonts`](ready/test-speed-ui-contract-fonts.md) — The
   ui_contract sweeps build the font collection once instead of per app
 
@@ -1113,7 +1113,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
-## blocked (36)
+## blocked (35)
 
 ### viewer
 
@@ -1210,9 +1210,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
-- [`test-speed-e2e-backend-split`](blocked/test-speed-e2e-backend-split.md) —
-  Each e2e backend and fake flavour runs as its own nextest test (blocked by
-  `test-speed-roomy-profile`)
 - [`test-voice-account`](blocked/test-voice-account-provision-a-voice-account.md)
   — provision a voice account (blocked by `viewer-voice-audio`)
 - [`test-voice-signaling`](blocked/test-voice-signaling-exchange-voice-signalling.md)
@@ -1258,7 +1255,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1634)
+## done (1635)
 
 ### protocol
 
@@ -4420,6 +4417,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — drive a representative set of messages both ways through SimSession an
 - [`test-simulator-features`](done/test-simulator-features-request-simulator-features.md)
   — request simulator features
+- [`test-speed-roomy-profile`](done/test-speed-roomy-profile.md) — The viewer
+  test tiers stop running one test at a time
 - [`test-task-inventory`](done/test-task-inventory-request-update-a-prim-s-task-inventory.md)
   — request/update a prim's task inventory
 - [`test-teleport-cross-region`](done/test-teleport-cross-region-cross-region-teleport-assert-the-teleportfinished-regionchan.md)

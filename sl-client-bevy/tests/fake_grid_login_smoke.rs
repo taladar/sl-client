@@ -144,6 +144,7 @@ mod test {
                     offline: false,
                     requested_capabilities: requested,
                     task_inventory_reply_grace: None,
+                    logout_timeout: None,
                 })
                 .init_resource::<Recorded>()
                 // After the plugin's `(drive, maintain_world)` chain so a

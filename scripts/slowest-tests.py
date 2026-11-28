@@ -2,14 +2,15 @@
 """List the slowest tests of a nextest run from its JUnit report.
 
 nextest writes the report on every run of the default profile (see
-`.config/nextest.toml`). The pre-commit hook builds into
-`target/nextest_check`, so its report is the default here; pass another path
-to read a different run.
+`.config/nextest.toml`), the pre-commit hook's included, to
+`target/nextest/default/junit.xml`; pass another path to read a different
+profile's run.
 
-Besides the top N tests it sums the `viewer` test group, which nextest runs
-one test at a time: that sum is the suite's wall-clock floor, however many
-threads the rest of the run has. The group's membership is mirrored from the
-filters in `.config/nextest.toml`; keep the two in step.
+Besides the top N tests it sums the two viewer test groups: `gpu`, run one
+test at a time, and `e2e`, run three at a time. The larger of the gpu sum and
+a third of the e2e sum is the suite's wall-clock floor, however many threads
+the rest of the run has. The groups' membership is mirrored from the filters
+in `.config/nextest.toml`; keep the two in step.
 """
 
 import argparse
@@ -19,13 +20,24 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
 
-DEFAULT_REPORT = Path("target/nextest_check/nextest/default/junit.xml")
+DEFAULT_REPORT = Path("target/nextest/default/junit.xml")
 
-# Mirrors the `viewer` group's filters in .config/nextest.toml.
-VIEWER_BINARY = re.compile(r"(^|::)(e2e_[^:]*|viewer_processes)$")
-VIEWER_TEST = re.compile(
+# Mirror the `gpu` and `e2e` groups' filters in .config/nextest.toml.
+E2E_BINARY = re.compile(r"(^|::)e2e_[^:]*$")
+E2E_THREADS = 3
+GPU_BINARY = re.compile(r"(^|::)viewer_processes$")
+GPU_TEST = re.compile(
     r"^(render_readback::|render_matrix::|full_stack_test::|world_test::gpu_)"
 )
+
+
+def group_of(binary: str, name: str) -> str:
+    """Name the viewer test group a test runs in, or "" for none."""
+    if E2E_BINARY.search(binary):
+        return "e2e"
+    if GPU_BINARY.search(binary) or GPU_TEST.match(name):
+        return "gpu"
+    return ""
 
 
 def minutes(seconds: float) -> str:
@@ -52,11 +64,11 @@ def main() -> int:
             name = case.get("name", "")
             seconds = float(case.get("time", "0"))
             failed = case.find("failure") is not None or case.find("error") is not None
-            viewer = bool(VIEWER_BINARY.search(binary) or VIEWER_TEST.match(name))
-            tests.append((seconds, binary, name, viewer, failed))
+            tests.append((seconds, binary, name, group_of(binary, name), failed))
 
     total = sum(t[0] for t in tests)
-    viewer_sum = sum(t[0] for t in tests if t[3])
+    gpu_sum = sum(t[0] for t in tests if t[3] == "gpu")
+    e2e_sum = sum(t[0] for t in tests if t[3] == "e2e")
     per_binary = defaultdict(float)
     for seconds, binary, *_ in tests:
         per_binary[binary] += seconds
@@ -67,14 +79,15 @@ def main() -> int:
     if wall is not None:
         print(f"wall clock:        {minutes(float(wall))}")
     print(f"sum of test time:  {minutes(total)}")
-    print(f"viewer group sum:  {minutes(viewer_sum)}  (serial: the critical path)")
-    print(f"everything else:   {minutes(total - viewer_sum)}")
+    print(f"gpu group sum:     {minutes(gpu_sum)}  (one at a time)")
+    print(f"e2e group sum:     {minutes(e2e_sum)}  ({E2E_THREADS} at a time)")
+    floor = max(gpu_sum, e2e_sum / E2E_THREADS)
+    print(f"viewer floor:      {minutes(floor)}  (the larger of the two)")
+    print(f"everything else:   {minutes(total - gpu_sum - e2e_sum)}")
 
     print(f"\nslowest {args.top} tests:")
-    for seconds, binary, name, viewer, failed in sorted(tests, reverse=True)[
-        : args.top
-    ]:
-        mark = "V" if viewer else " "
+    for seconds, binary, name, group, failed in sorted(tests, reverse=True)[: args.top]:
+        mark = {"gpu": "G", "e2e": "E"}.get(group, " ")
         mark += "F" if failed else " "
         print(f"{minutes(seconds)} {mark} {binary} {name}")
 

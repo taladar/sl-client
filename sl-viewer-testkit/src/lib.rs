@@ -56,6 +56,8 @@
 pub mod baseline;
 pub mod interact;
 
+use std::sync::LazyLock;
+
 use bevy::app::{HierarchyPropagatePlugin, PropagateSet};
 use bevy::camera::{ComputedCameraValues, RenderTargetInfo, Viewport};
 use bevy::ecs::observer::ObservedBy;
@@ -231,6 +233,15 @@ impl Default for LayoutTest {
     }
 }
 
+/// The font context every test app starts from.
+///
+/// `FontCx::default()` scans the system's fonts through fontconfig, and a
+/// `ui_contract` sweep builds hundreds of apps: the scans were a third or more
+/// of its time. Clones of a fontique collection share one scan, so each app
+/// takes a clone of this one. Faces registered later, the viewer's own
+/// ([`register_ui_fonts`]), stay in that app's clone.
+static FONT_CX_PROTOTYPE: LazyLock<FontCx> = LazyLock::new(FontCx::default);
+
 impl LayoutTest {
     /// A test at the default configuration.
     #[must_use]
@@ -343,13 +354,15 @@ impl LayoutTest {
             .insert_resource(self.direction)
             .init_resource::<UiSurface>()
             .init_resource::<TextPipeline>()
-            .init_resource::<FontCx>()
             .init_resource::<ScaleCx>()
             .init_resource::<LayoutCx>()
             .init_resource::<RemSize>()
             // `apply_panel_visibility` takes focus off a panel it closes.
             .init_resource::<InputFocus>()
             .init_resource::<StaticTransformOptimizations>();
+        if !app.world().contains_resource::<FontCx>() {
+            app.insert_resource(FONT_CX_PROTOTYPE.clone());
+        }
 
         app.add_systems(
             Startup,

@@ -760,6 +760,12 @@ struct Options {
     /// grace can give up on a reply that is merely slow.
     #[clap(long, value_name = "SECONDS", hide = true)]
     task_inventory_reply_grace: Option<u64>,
+    /// Seconds a logout waits for the grid's `LogoutReply` before the session
+    /// closes on its own (default 5). For a loopback test grid only: it
+    /// answers at once, while its OpenSim flavour withholds the reply as
+    /// OpenSim does, so every quit there lasts the whole timeout.
+    #[clap(long, value_name = "SECONDS", hide = true)]
+    logout_timeout: Option<u64>,
     /// Render a captured avatar-state bundle **offline** (no login, no grid):
     /// `--replay <dir>` where `<dir>` is a bundle written by the capture
     /// (**Ctrl+Alt+D** with `SL_VIEWER_DUMP_DIR` set). The viewer rebuilds the
@@ -1121,6 +1127,8 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
     app_options.content.task_inventory_reply_grace = options
         .task_inventory_reply_grace
         .map(core::time::Duration::from_secs);
+    app_options.content.logout_timeout =
+        options.logout_timeout.map(core::time::Duration::from_secs);
     app_options.camera.start = fixed_camera_start(options).unwrap_or_default();
     // The debug framing knobs (`SL_VIEWER_CAMERA_ORBIT_DEG` and friends).
     app_options.camera.start.orbit = sl_viewer_world_api::OrbitSeed::from_env();

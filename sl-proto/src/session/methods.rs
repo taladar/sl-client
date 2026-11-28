@@ -343,6 +343,7 @@ impl Session {
             diagnostics_enabled: false,
             diagnostics: VecDeque::new(),
             circuit_probe: CircuitProbe::Off,
+            logout_timeout: LOGOUT_TIMEOUT,
             profile_reads: std::collections::BTreeSet::new(),
             pending_folder_creates: std::collections::VecDeque::new(),
             profiles_awaiting_presence: std::collections::BTreeMap::new(),
@@ -373,6 +374,18 @@ impl Session {
     /// deliberately never sent only costs time.
     pub const fn set_task_inventory_reply_grace(&mut self, grace: Duration) {
         self.transfers.task_reply_grace = grace;
+    }
+
+    /// Sets how long a logout ([`initiate_logout`](Self::initiate_logout))
+    /// waits for the grid's `LogoutReply` before the session closes on its
+    /// own, as it does when the reply never comes.
+    ///
+    /// The default is [`LOGOUT_TIMEOUT`]. OpenSim withholds the reply more
+    /// often than not, so there every logout lasts this long. Shorten it only
+    /// against a grid known to answer at once, a loopback test grid, where
+    /// the wait for a reply that is deliberately never sent only costs time.
+    pub const fn set_logout_timeout(&mut self, timeout: Duration) {
+        self.logout_timeout = timeout;
     }
 
     /// Enables or disables protocol-diagnostic collection.
@@ -16425,7 +16438,7 @@ impl Session {
                     self.close(DisconnectReason::ProtocolError);
                     return;
                 }
-                circuit.timers.logout = Some(deadline(now, LOGOUT_TIMEOUT));
+                circuit.timers.logout = Some(deadline(now, self.logout_timeout));
                 self.state = SessionState::LoggingOut;
                 if let Some(child) = destination.and_then(|sim| self.children.get_mut(&sim))
                     && child.send_logout_request(now).is_err()

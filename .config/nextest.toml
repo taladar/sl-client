@@ -2,11 +2,11 @@
 #
 # The GPU test tiers of `sl-client-bevy-viewer` (the render readback matrix,
 # the headless world rig's pixel checks and the full-stack harness against the
-# fake grid) each stand up a headless Bevy render app on the real adapter. Two
-# of those racing for the GPU under a concurrent build is the load pattern
-# that made the tier flake, so they run in one serial test-group. They stay
-# in the default run — and therefore in the pre-commit hook — on purpose:
-# determinism and serialisation, not exclusion, is the fix.
+# fake grid) each stand up a headless Bevy render app on the real adapter.
+# They stay in the default run, and therefore in the pre-commit hook, on
+# purpose: determinism, not exclusion, is the fix. Their flake under load was
+# a fixed frame-count warm-up, replaced by settling on observation and holding
+# the clock for the captured frame; the tier still runs one test at a time.
 
 # No test waits for ever. A wait inside a test is bounded where it is written,
 # and this is what catches the one that is not: a test whose every event had
@@ -14,24 +14,23 @@
 # an hour is past the slowest test outside the groups below, which set their
 # own: the `ui_contract` sweeps take ten minutes and more in a debug build.
 #
-# Four tests at a time overall, and of the tests that start a viewer — the GPU
-# tier and the end-to-end tier, each standing up one or more render apps or
-# viewer processes — only one at a time between them: two viewers at once on
-# this machine is what the parallelism has to stop, whatever group they are in.
+# Six tests at a time overall. The end-to-end tier takes up to three of them
+# and the GPU tier one, which leaves the rest of the suite (the offline
+# conformance cases, two to eight minutes each) at least two.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 30 }
-test-threads = 4
+test-threads = 6
 
 # Every run, the pre-commit hook's included, leaves each test's duration in
-# <target-dir>/nextest/default/junit.xml (the hook's target dir is
-# target/nextest_check). `scripts/slowest-tests.py` reads it: the slowest
-# tests and the serial viewer group's sum, which is the suite's critical path.
+# target/nextest/default/junit.xml (also when the build goes to another
+# target dir, as the hook's does). `scripts/slowest-tests.py` reads it: the
+# slowest tests and each viewer group's sum, the suite's critical path.
 [profile.default.junit]
 path = "junit.xml"
 
 [[profile.default.overrides]]
 filter = "test(/^render_readback::/) | test(/^render_matrix::/) | test(/^full_stack_test::/) | test(/^world_test::gpu_/) | binary(viewer_processes)"
-test-group = "viewer"
+test-group = "gpu"
 # A capture settles by observation rather than by a fixed frame count, but the
 # first pipeline compile on a cold shader cache is slow; give it room before
 # nextest calls a test hung.
@@ -39,24 +38,33 @@ slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.default.overrides]]
 filter = "binary(/^e2e_/)"
-test-group = "viewer"
+test-group = "e2e"
 slow-timeout = { period = "180s", terminate-after = 4 }
 
 # The end-to-end tier against a live grid (`SL_E2E_GRID=opensim|aditi`): run
 # with `--profile live`. A live login, a settle behind a flaky asset service
 # and aditi's two-minute login cooldown between the backends outlast the
 # default profile's kill, and a killed test strands its avatars' sessions on
-# the grid — so nothing here is terminated, only reported slow.
+# the grid, so nothing here is terminated, only reported slow. Live stages
+# share the grid's few test avatars, so they run one at a time.
 [profile.live]
 [[profile.live.overrides]]
 filter = "binary(/^e2e_/)"
-test-group = "viewer"
+test-group = "live-e2e"
 slow-timeout = { period = "300s" }
 
-# The GPU tier and the end-to-end tier (`sl-client-bevy-viewer/tests/e2e_*.rs`,
-# the `sl-e2e` stage) share one group: each test stands up a headless render
-# app on the real adapter, or starts a fake grid and several viewers —
-# processes or in-process Apps — on the one GPU, so they run one at a time
-# between them, with room for cold logins on both backends.
-[test-groups.viewer]
+[test-groups.gpu]
+max-threads = 1
+
+# The end-to-end tier on the fake grid (`sl-client-bevy-viewer/tests/e2e_*.rs`,
+# the `sl-e2e` stage). Each test starts its own fake grid and viewers, every
+# viewer process with its own XDG tree, so stages share no state. They waited
+# on observations, never on frame counts, and all 170 passed three at a time
+# on a loaded machine (2026-11-28: 37 min of wall clock instead of about 95,
+# each test some 15 % slower). The tier had been serial as a precaution, not
+# for a failure seen.
+[test-groups.e2e]
+max-threads = 3
+
+[test-groups.live-e2e]
 max-threads = 1

@@ -151,7 +151,20 @@ struct ViewerSetup {
     /// before giving it up, as `--task-inventory-reply-grace` says; `None`
     /// for the session's default minute. Set only on the fake grid.
     task_inventory_reply_grace: Option<Duration>,
+    /// How long each viewer's session waits for the grid's `LogoutReply`, as
+    /// `--logout-timeout` says; `None` for the session's default. Set to
+    /// [`FAKE_LOGOUT_TIMEOUT`] on the fake grid, never on a live one.
+    logout_timeout: Option<Duration>,
 }
+
+/// How long a viewer's session waits for its `LogoutReply` on the fake grid.
+///
+/// The fake grid answers over loopback at once, but its OpenSim flavour
+/// withholds the reply as OpenSim does, so with the session's default five
+/// seconds every viewer teardown and relog there waited them out: about seven
+/// minutes of the serial e2e tier per hook run. Two seconds still leaves a
+/// loaded machine room to deliver the fake Second Life flavour's reply.
+const FAKE_LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Which media engines a stage viewer may start — each off unless a test asks.
 #[derive(Debug, Clone, Copy, Default)]
@@ -984,6 +997,7 @@ impl Stage {
                     .setup
                     .task_inventory_reply_grace
                     .filter(|_grace| on == Grid::Fake),
+                logout_timeout: (on == Grid::Fake).then_some(FAKE_LOGOUT_TIMEOUT),
                 ..builder.setup.clone()
             },
             viewers: Vec::new(),
@@ -1429,6 +1443,12 @@ impl Stage {
             launch = launch.args([
                 "--task-inventory-reply-grace".to_owned(),
                 grace.as_secs().max(1).to_string(),
+            ]);
+        }
+        if let Some(timeout) = self.setup.logout_timeout {
+            launch = launch.args([
+                "--logout-timeout".to_owned(),
+                timeout.as_secs().max(1).to_string(),
             ]);
         }
         if let Some(skin) = &self.setup.skin {
@@ -2111,6 +2131,7 @@ fn in_process_viewer(
     options.storage = Storage::Directories(ViewerPaths::under(state));
     options.secrets = secrets;
     options.content.task_inventory_reply_grace = setup.task_inventory_reply_grace;
+    options.content.logout_timeout = setup.logout_timeout;
     options.audio_device = false;
     options.media = MediaRuntime {
         web: setup.media.web,

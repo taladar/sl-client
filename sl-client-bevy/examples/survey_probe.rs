@@ -76,6 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             offline: false,
             requested_capabilities: None,
             task_inventory_reply_grace: None,
+            logout_timeout: None,
         })
         .insert_resource(ProbeState {
             collect: Duration::from_secs(collect_secs),

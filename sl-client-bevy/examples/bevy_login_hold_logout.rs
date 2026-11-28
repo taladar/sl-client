@@ -65,6 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             offline: false,
             requested_capabilities: None,
             task_inventory_reply_grace: None,
+            logout_timeout: None,
         })
         .insert_resource(HoldState {
             hold: Duration::from_secs(hold_secs),

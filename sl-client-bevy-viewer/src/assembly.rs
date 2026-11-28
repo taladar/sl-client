@@ -222,6 +222,12 @@ pub struct SessionContent {
     /// at once, where a stage that withholds a listing on purpose would
     /// otherwise wait the whole minute out.
     pub task_inventory_reply_grace: Option<core::time::Duration>,
+    /// How long a logout waits for the grid's `LogoutReply` before the
+    /// session closes on its own (`--logout-timeout`), or `None` for the
+    /// session's default. Only for a loopback test grid, which answers at
+    /// once, where the fake OpenSim flavour withholds the reply as OpenSim
+    /// does and every quit would otherwise wait the whole timeout out.
+    pub logout_timeout: Option<core::time::Duration>,
     /// The avatar-state replay bundle (`--replay`), or `None` for a live login.
     /// Its presence is what puts the session in offline mode.
     pub replay: Option<crate::avatar_replay::ReplayConfig>,
@@ -505,6 +511,7 @@ impl ViewerAppBuilder {
             repeat_animation,
             fetch_server_chat_history,
             task_inventory_reply_grace,
+            logout_timeout,
             replay,
             benchmark,
         } = content;
@@ -822,6 +829,7 @@ impl ViewerAppBuilder {
             offline,
             requested_capabilities: None,
             task_inventory_reply_grace,
+            logout_timeout,
         });
         // The six plugin groups (`crate::viewer_plugins`): the interface first
         // (the world group's pie menus need its scaffold), then input, the render

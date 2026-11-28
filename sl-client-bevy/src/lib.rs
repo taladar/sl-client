@@ -304,6 +304,11 @@ pub struct SlClientPlugin {
     /// [`Session::set_task_inventory_reply_grace`]). Only for a grid known to
     /// answer at once, such as a loopback test grid.
     pub task_inventory_reply_grace: Option<Duration>,
+    /// How long a logout waits for the grid's `LogoutReply` before the
+    /// session closes on its own, or `None` for [`LOGOUT_TIMEOUT`] (see
+    /// [`Session::set_logout_timeout`]). Only for a grid known to answer at
+    /// once, such as a loopback test grid.
+    pub logout_timeout: Option<Duration>,
 }
 
 /// The points in a frame that a consumer of the session's output orders itself
@@ -356,6 +361,7 @@ impl Plugin for SlClientPlugin {
                         .collect()
                 }),
                 task_inventory_reply_grace: self.task_inventory_reply_grace,
+                logout_timeout: self.logout_timeout,
             })
             .init_resource::<SlIdentity>()
             .init_resource::<SlSessionStatus>()
@@ -572,6 +578,8 @@ struct SlConfig {
     requested_capabilities: Arc<[String]>,
     /// The task-inventory reply grace, when not the session's default.
     task_inventory_reply_grace: Option<Duration>,
+    /// The logout timeout, when not the session's default.
+    logout_timeout: Option<Duration>,
 }
 
 /// The driver's runtime state resource: the channel pair to the session's
@@ -818,6 +826,9 @@ fn spawn_session(
     session.set_fetch_server_chat_history(config.fetch_server_chat_history);
     if let Some(grace) = config.task_inventory_reply_grace {
         session.set_task_inventory_reply_grace(grace);
+    }
+    if let Some(timeout) = config.logout_timeout {
+        session.set_logout_timeout(timeout);
     }
     let (command_tx, command_rx) = unbounded();
     let (outbound_tx, outbound_rx) = unbounded();

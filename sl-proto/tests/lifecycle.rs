@@ -991,6 +991,30 @@ mod test {
     }
 
     #[test]
+    fn a_shortened_logout_timeout_closes_the_session_when_it_says() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        session.set_logout_timeout(Duration::from_secs(2));
+        drain(&mut session)?;
+
+        session.initiate_logout(now);
+        drain(&mut session)?;
+
+        // Not before the shortened timeout...
+        session.handle_timeout(after(now, 1_900)?);
+        assert!(!session.is_closed());
+
+        // ...but at it, without the default five seconds' wait.
+        session.handle_timeout(after(now, 2_001)?);
+        assert!(session.is_closed());
+        assert!(matches!(
+            drain_events(&mut session).last(),
+            Some(Event::LoggedOut)
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn enqueue_sends_application_messages() -> Result<(), TestError> {
         let now = Instant::now();
         let mut session = established(now)?;

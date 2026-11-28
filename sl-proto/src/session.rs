@@ -2251,6 +2251,10 @@ pub struct Session {
     /// ([`Session::probe_circuits`]). [`CircuitProbe::Off`] on every normal
     /// session.
     circuit_probe: CircuitProbe,
+    /// How long a logout waits for its `LogoutReply` before the session
+    /// closes on its own ([`Session::set_logout_timeout`]);
+    /// [`LOGOUT_TIMEOUT`] unless set.
+    logout_timeout: Duration,
     /// The avatars whose profile is being read over `AgentProfile`, so that a
     /// second read of one is not sent while the first is out
     /// ([`Session::begin_profile_read`]).
