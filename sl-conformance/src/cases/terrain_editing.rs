@@ -98,6 +98,27 @@ const REFUSED_TRANSFER: Duration = Duration::from_secs(15);
 /// ground after an upload.
 const QUIET: Duration = Duration::from_secs(3);
 
+/// [`WINDOW`] for a leg's listen on the fake grid, which sends a leg's answer
+/// over loopback within milliseconds.
+const FAKE_WINDOW: Duration = Duration::from_secs(2);
+
+/// [`REFUSED_TRANSFER`] on the fake grid.
+const FAKE_REFUSED_TRANSFER: Duration = Duration::from_secs(4);
+
+/// How long a leg listens to both avatars on `grid`.
+const fn leg_window(grid: Grid) -> Duration {
+    if grid.is_fake() { FAKE_WINDOW } else { WINDOW }
+}
+
+/// How long a refused transfer is waited for on `grid`.
+const fn refused_transfer(grid: Grid) -> Duration {
+    if grid.is_fake() {
+        FAKE_REFUSED_TRANSFER
+    } else {
+        REFUSED_TRANSFER
+    }
+}
+
 /// Where both avatars stand on OpenSim: the Default Region's centre.
 const OPENSIM_SPOT: Vector = Vector {
     x: 128.0,
@@ -853,8 +874,9 @@ impl Census<'_> {
     /// Listens to both avatars for a window.
     async fn hear(&mut self) -> Result<(Told, Told), TestFailure> {
         let scene = self.scene.clone();
+        let window = leg_window(self.grid);
         let (told_a, told_b) =
-            tokio::join!(watch(&scene, self.a, WINDOW), watch(&scene, self.b, WINDOW));
+            tokio::join!(watch(&scene, self.a, window), watch(&scene, self.b, window));
         Ok((told_a?, told_b?))
     }
 
@@ -1593,7 +1615,7 @@ async fn raw_download(census: &mut Census<'_>, metrics: &mut Metrics) -> Result<
     let limit = if census.rights {
         TRANSFER
     } else {
-        REFUSED_TRANSFER
+        refused_transfer(census.grid)
     };
     let told = watch_transfer(&scene, census.a, limit).await?;
     metrics.set("raw_download_a", describe_told(&told, brush));
@@ -1607,7 +1629,7 @@ async fn raw_download(census: &mut Census<'_>, metrics: &mut Metrics) -> Result<
             viewer_filename: RAW_FILENAME.to_owned(),
         })
         .await?;
-    let told = watch_transfer(&scene, census.b, REFUSED_TRANSFER).await?;
+    let told = watch_transfer(&scene, census.b, refused_transfer(census.grid)).await?;
     metrics.set("raw_download_b", describe_told(&told, brush));
     Ok(())
 }
@@ -1658,7 +1680,7 @@ async fn raw_upload(census: &mut Census<'_>, metrics: &mut Metrics) -> Result<()
             data: raw,
         })
         .await?;
-    let told = watch_transfer(&scene, census.b, REFUSED_TRANSFER).await?;
+    let told = watch_transfer(&scene, census.b, refused_transfer(census.grid)).await?;
     metrics.set("raw_upload_b", describe_told(&told, brush));
     Ok(())
 }

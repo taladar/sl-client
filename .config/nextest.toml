@@ -14,12 +14,14 @@
 # an hour is past the slowest test outside the groups below, which set their
 # own: the `ui_contract` sweeps take ten minutes and more in a debug build.
 #
-# Six tests at a time overall. The end-to-end tier takes up to three of them
-# and the GPU tier one, which leaves the rest of the suite (the offline
-# conformance cases, two to eight minutes each) at least two.
+# Eight tests at a time overall. The end-to-end tier takes up to three of
+# them and the GPU tier one, which leaves the rest of the suite (the offline
+# conformance cases, two to eight minutes each) at least four. With six, the
+# hook's run was bound by the thread count (332.7 test-minutes in 55.5 min)
+# with 15.9 GB of anonymous memory at its peak, out of 62.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 30 }
-test-threads = 6
+test-threads = 8
 
 # Every run, the pre-commit hook's included, leaves each test's duration in
 # target/nextest/default/junit.xml (also when the build goes to another

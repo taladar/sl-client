@@ -542,6 +542,57 @@ struct Pair<'a> {
     track: Track,
     /// What the watcher was sent.
     feed: Feed,
+    /// How long the fixed listens last on this grid.
+    w: Windows,
+}
+
+/// How long the case's fixed listens last: the constants above on a live
+/// grid, and less on the fake grid, which answers over loopback. Each fake
+/// window still spans the flavour's coarse interval (4.5 s on the OpenSim
+/// one) at least once, twice for the idle leg's interval, so every coarse
+/// metric has updates to read. The walk, the climb and descent, the
+/// retirements and the reappearances keep their live lengths everywhere: they
+/// are movement or the grid's own timing, which the fake grid imitates, and
+/// the conditional ones end as soon as what they wait for happens.
+#[derive(Debug, Clone, Copy)]
+struct Windows {
+    /// [`SETTLE`].
+    settle: Duration,
+    /// [`IDLE`].
+    idle: Duration,
+    /// [`TRACK`].
+    track: Duration,
+    /// [`ARRIVAL`].
+    arrival: Duration,
+    /// [`BETWEEN_TELEPORTS`].
+    between_teleports: Duration,
+    /// [`DEPARTURE`].
+    departure: Duration,
+}
+
+impl Windows {
+    /// The windows of a run on `grid`.
+    const fn of(grid: Grid) -> Self {
+        if grid.is_fake() {
+            Self {
+                settle: Duration::from_secs(4),
+                idle: Duration::from_secs(12),
+                track: Duration::from_secs(7),
+                arrival: Duration::from_secs(7),
+                between_teleports: Duration::from_secs(4),
+                departure: Duration::from_secs(7),
+            }
+        } else {
+            Self {
+                settle: SETTLE,
+                idle: IDLE,
+                track: TRACK,
+                arrival: ARRIVAL,
+                between_teleports: BETWEEN_TELEPORTS,
+                departure: DEPARTURE,
+            }
+        }
+    }
 }
 
 impl Pair<'_> {
@@ -719,7 +770,7 @@ fn check_listing(grid: Grid, listing: Option<&Listing>) -> Result<(), TestFailur
 /// Both stand still: the coarse feed, and whether an idle avatar is re-sent.
 async fn idle(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<Option<Listing>, TestFailure> {
     let from = pair.now();
-    pair.watch(IDLE).await?;
+    pair.watch(pair.w.idle).await?;
     let to = pair.now();
     let listing = record_coarse(&pair.feed, from, to, metrics);
     if let Some(mover) = pair.track.latest() {
@@ -747,7 +798,7 @@ async fn track(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<(), TestFai
     pair.watcher
         .send(Command::TrackAgent { prey_id: mover })
         .await?;
-    pair.watch(TRACK).await?;
+    pair.watch(pair.w.track).await?;
     let tracked = pair.now();
     let points_at_mover = |coarse: &Coarse| {
         coarse.prey.is_some() && coarse.prey == coarse.subject.as_ref().map(|(index, _)| *index)
@@ -777,7 +828,7 @@ async fn track(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<(), TestFai
             prey_id: AgentKey::from(Uuid::nil()),
         })
         .await?;
-    pair.watch(TRACK).await?;
+    pair.watch(pair.w.track).await?;
     if set.is_some() {
         let cleared = pair
             .feed
@@ -847,7 +898,7 @@ async fn walk(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<(), TestFail
 async fn range(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<bool, TestFailure> {
     pair.draw(NEAR_DRAW_M).await?;
     pair.camera_home().await?;
-    pair.watch(SETTLE).await?;
+    pair.watch(pair.w.settle).await?;
     metrics.set("near_present_at_64m", pair.feed.present);
     let ground = pair
         .track
@@ -865,7 +916,7 @@ async fn range(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<bool, TestF
     pair.watch_while(RETIRE, |_track, feed| feed.present)
         .await?;
     // Past the kill, so the coarse feed has spoken again since.
-    pair.watch(ARRIVAL).await?;
+    pair.watch(pair.w.arrival).await?;
     let top = pair.now();
     if let Some(apart) = pair.separation(top) {
         metrics.set("far_distance_m", f64::from(apart));
@@ -935,7 +986,7 @@ async fn range(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<bool, TestF
     pair.mover
         .send(Command::SetControls(ControlFlags::empty()))
         .await?;
-    pair.watch(ARRIVAL).await?;
+    pair.watch(pair.w.arrival).await?;
     pair.mover.send(Command::FinishAnimation).await?;
     if absent {
         let back = pair.feed.first(Seen::Object, true, descent_from);
@@ -977,7 +1028,7 @@ async fn fresh_look(
     for (region, position, stay) in [
         // OpenSim does not take a second teleport on the heels of the first:
         // one asked for at once timed out.
-        (away, (128.0, 128.0, 40.0), BETWEEN_TELEPORTS),
+        (away, (128.0, 128.0, 40.0), pair.w.between_teleports),
         // Nothing is listened to between the arrival and the reset below: what
         // comes in that time is the scene this asks about.
         (home, (stood.x, stood.y, stood.z), Duration::ZERO),
@@ -1001,12 +1052,12 @@ async fn fresh_look(
     pair.feed.own = None;
     let back = pair.now();
     pair.draw(NEAR_DRAW_M).await?;
-    pair.watch_while(SETTLE, |_track, feed| feed.own.is_none())
+    pair.watch_while(pair.w.settle, |_track, feed| feed.own.is_none())
         .await?;
     pair.camera_home().await?;
     pair.watch_while(APPEAR, |_track, feed| !feed.present)
         .await?;
-    pair.watch(ARRIVAL).await?;
+    pair.watch(pair.w.arrival).await?;
     metrics.set(&format!("{prefix}_look_present"), pair.feed.present);
     if let Some(apart) = pair.separation(pair.now()) {
         metrics.set(&format!("{prefix}_look_distance_m"), f64::from(apart));
@@ -1044,7 +1095,7 @@ async fn out_of_sight(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<(), 
         let key = format!("draw_{metres:.0}m");
         metrics.set(&format!("{key}_present"), pair.feed.present);
         if pair.feed.present {
-            pair.watch(ARRIVAL).await?;
+            pair.watch(pair.w.arrival).await?;
             if let Some(back) = pair.feed.first(Seen::Object, true, asked) {
                 metrics.set_timing(&secs_metric(&format!("{key}_appear")), back - asked);
             }
@@ -1196,7 +1247,8 @@ async fn teleports(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<(), Tes
     metrics.set("teleport_leg", "run");
     let there = RegionHandle::from(neighbour.grid_coordinates);
     let asked = pair.now();
-    let took = teleport(pair, there, (128.0, 128.0, 40.0), DEPARTURE).await?;
+    let departure = pair.w.departure;
+    let took = teleport(pair, there, (128.0, 128.0, 40.0), departure).await?;
     metrics.set_timing(&secs_metric("depart_teleport"), took);
     record_departure(&pair.feed, "depart", asked, metrics);
     let through = pair.feed.first(Seen::Object, false, asked);
@@ -1215,7 +1267,8 @@ async fn teleports(pair: &mut Pair<'_>, metrics: &mut Metrics) -> Result<(), Tes
         (own.x + 3.0, own.y, own.z + 1.0)
     });
     let asked = pair.now();
-    let took = teleport(pair, home, beside, ARRIVAL).await?;
+    let arrival = pair.w.arrival;
+    let took = teleport(pair, home, beside, arrival).await?;
     metrics.set_timing(&secs_metric("return_teleport"), took);
     record_arrival(&pair.feed, "return", asked, metrics);
     if let Some(kill) = pair.feed.first(Seen::Removed, false, asked) {
@@ -1231,13 +1284,14 @@ async fn logout_and_login(
     feed: &mut Feed,
     metrics: &mut Metrics,
 ) -> Result<(), TestFailure> {
+    let w = Windows::of(ctx.grid());
     let (mover, watcher) = ctx.primary_and_secondary().ok_or_else(|| {
         TestFailure::Assertion("this case needs a second avatar (--secondary)".to_owned())
     })?;
     let asked = feed.now();
     let (logout, watched) = tokio::join!(
         log_out(mover),
-        watcher.wait_for(DEPARTURE, |event| {
+        watcher.wait_for(w.departure, |event| {
             feed.note(event);
             None::<()>
         }),
@@ -1267,7 +1321,7 @@ async fn logout_and_login(
                 };
                 next.wait_for_region(REGION_TIMEOUT).await?;
                 let ready = started.elapsed().as_secs_f64();
-                tokio::time::sleep(ARRIVAL).await;
+                tokio::time::sleep(w.arrival).await;
                 Ok((next, admitted, ready))
             }
             .await;
@@ -1355,8 +1409,9 @@ impl GridTest for AvatarPresence {
                     feed: Feed::new(watcher, watcher_id, Some(mover_id), started),
                     mover,
                     watcher,
+                    w: Windows::of(grid),
                 };
-                pair.watch(SETTLE).await?;
+                pair.watch(pair.w.settle).await?;
                 check(
                     pair.feed.present,
                     "the watcher was never sent the mover's avatar",

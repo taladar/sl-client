@@ -66,6 +66,11 @@ const FAKE_START: &str = "uri:Fake Region&80&80&26";
 /// measured: a region still streaming its objects reports its avatars late.
 const SETTLE: Duration = Duration::from_secs(15);
 
+/// [`SETTLE`] on the fake grid, whose scene is in within milliseconds of the
+/// arrival. The legs themselves keep their lengths everywhere: the distances,
+/// speeds and drifts they measure depend on how long a control is held.
+const FAKE_SETTLE: Duration = Duration::from_secs(3);
+
 /// How often a held control is re-stated, unless a leg says otherwise.
 const RESTATE: Duration = Duration::from_millis(100);
 
@@ -171,6 +176,11 @@ impl GridTest for AgentMovement {
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
+            let settle = if ctx.grid().is_fake() {
+                FAKE_SETTLE
+            } else {
+                SETTLE
+            };
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
             let agent = session
@@ -178,7 +188,7 @@ impl GridTest for AgentMovement {
                 .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
             let mut watch = Watch::new(agent);
             let mut found = Found::default();
-            let outcome = drive_all(session, &mut watch, &mut found).await;
+            let outcome = drive_all(session, &mut watch, &mut found, settle).await;
             // Whatever a leg ran into, the avatar is not left with a key held.
             let released = session
                 .send(Command::SetControls(ControlFlags::empty()))
@@ -947,13 +957,14 @@ fn landed(watch: &Watch, since: f64) -> bool {
             .any(|sample| sample.speed() >= IN_MOTION_M_PER_S)
 }
 
-/// Drives every leg, in order.
+/// Drives every leg, in order, after letting the arrival settle for `settle`.
 async fn drive_all(
     session: &mut Session,
     watch: &mut Watch,
     found: &mut Found,
+    settle: Duration,
 ) -> Result<(), TestFailure> {
-    let settled = rest(session, watch, SETTLE).await?;
+    let settled = rest(session, watch, settle).await?;
     tracing::info!(
         updates = settled.samples(watch).count(),
         "the arrival settled"

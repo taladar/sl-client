@@ -78,6 +78,13 @@ const WINDOW: Duration = Duration::from_secs(8);
 /// How long a leg listens after the arrival.
 const ARRIVAL_WINDOW: Duration = Duration::from_secs(12);
 
+/// [`WINDOW`] and [`ARRIVAL_WINDOW`] on the fake grid, which sends a leg's
+/// answer over loopback within milliseconds.
+const FAKE_WINDOW: Duration = Duration::from_secs(2);
+
+/// [`ARRIVAL_WINDOW`] on the fake grid.
+const FAKE_ARRIVAL_WINDOW: Duration = Duration::from_secs(4);
+
 /// How long a reply may take.
 const STEP: Duration = Duration::from_secs(30);
 
@@ -829,6 +836,8 @@ struct Census<'a> {
     session_id: Uuid,
     /// How long a leg listens.
     window: Duration,
+    /// How long the listen after a login lasts.
+    arrival_window: Duration,
     /// The HTTP client.
     http: reqwest::Client,
     /// The Current Outfit Folder.
@@ -1743,6 +1752,11 @@ async fn all_items(
 
 /// The census.
 async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), TestFailure> {
+    let (window, arrival_window) = if ctx.grid().is_fake() {
+        (FAKE_WINDOW, FAKE_ARRIVAL_WINDOW)
+    } else {
+        (WINDOW, ARRIVAL_WINDOW)
+    };
     let a = ctx.primary();
     let actor = a
         .agent_id()
@@ -1765,7 +1779,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         .then_some(())
     })
     .await?;
-    listen(a, &mut arrival, actor, ARRIVAL_WINDOW).await?;
+    listen(a, &mut arrival, actor, arrival_window).await?;
     let skeleton = arrival.skeleton.clone().unwrap_or_default();
     let skeleton_cof = skeleton
         .iter()
@@ -1822,7 +1836,8 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         a,
         actor,
         session_id,
-        window: WINDOW,
+        window,
+        arrival_window,
         http,
         cof,
         root,
@@ -2239,7 +2254,8 @@ async fn legs(
             .then_some(())
         })
         .await?;
-    listen(census.a, &mut told, actor, ARRIVAL_WINDOW).await?;
+    let arrival_window = census.arrival_window;
+    listen(census.a, &mut told, actor, arrival_window).await?;
     census.record_told(metrics, "relogin", &told);
     metrics.set(
         "relogin_login_cof_version",

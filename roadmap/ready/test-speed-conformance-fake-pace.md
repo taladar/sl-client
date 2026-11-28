@@ -38,3 +38,17 @@ Still to do: the other slow offline cases (avatar_presence, agent_movement,
 terrain_editing, outfits, local_chat, inventory_offers, circuit_silence
 excepted since it measures the inactivity timeout itself), and the
 configurable fake-grid inactivity timeout for `friends_presence`' vanish leg.
+
+## Second pass (2026-11-28)
+
+- `avatar_presence` has a `Windows` set for its fixed listens: settle, idle,
+  track, arrival, between teleports and departure. Each fake window still
+  covers the flavour's coarse interval (4.5 s on fake OpenSim) at least once,
+  and the idle leg's covers it twice.
+- `agent_movement` only shortens its arrival settle. Its legs measure
+  distances, speeds and drift that depend on how long a control is held.
+- `terrain_editing` shortens each leg's listen and the refused-transfer wait.
+  The RAW heightmap's transfer is real work and ends when it is done.
+- `outfits` shortens its leg and arrival listens.
+- `local_chat` and `inventory_offers` already used fake pacing. Their time is
+  the climbs and the offers themselves.
