@@ -31,4 +31,5 @@ mod stage;
 mod teleport_back;
 mod terrain;
 mod two_avatars;
+mod validation;
 mod windows;

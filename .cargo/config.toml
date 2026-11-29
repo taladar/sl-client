@@ -7,6 +7,16 @@
 # re-download. `force = false` (the default) lets a developer override it
 # with their own CEF_PATH.
 CEF_PATH = { value = ".cef", relative = true }
+# Leave the Khronos Vulkan validation layer off in what cargo runs: tests,
+# their viewer processes, and `cargo run`. wgpu asks for it in every build
+# with debug assertions, the dev profile's included, and under it each frame
+# of a stage viewer took six times as long (render encoding 105 ms instead of
+# 16), which the e2e tier, counting in frames, waited out. wgpu's own
+# validation, which panics on a misuse of its API, stays on regardless. The
+# e2e test `validation::test::the_catalogue_scene_passes_the_vulkan_validation_layer`
+# runs its viewer under the layer and fails on any report of it, and
+# `WGPU_VALIDATION=1` in the environment turns it back on for anything else.
+WGPU_VALIDATION = "0"
 
 [target.x86_64-unknown-linux-gnu]
 # Link with mold. Note this is an lld -> mold upgrade, not the usual GNU-ld ->

@@ -2284,6 +2284,11 @@ mod test {
             Ok(Err(error)) => return Err(format!("the grid's event stream: {error}").into()),
             Err(_elapsed) => return Err("the grid never heard the save".into()),
         }
+        // The grid hearing the save is not the viewer hearing back: until the
+        // upload's reply lands the source is still unsaved, and a close asks
+        // whether to save it instead of closing.
+        let saved = editor.get(Locator::role(Role::Text).name_key("script-status-saved"));
+        let _landed = alpha.expect(&saved).timeout(WAIT).to_be_visible().await?;
         let _closed = editor.test_id("floater-button:close").click().await?;
         let _gone = alpha.expect(&editor).timeout(WAIT).to_be_hidden().await?;
         Ok(())

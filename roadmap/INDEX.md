@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 328 |
+| ready | 331 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
 | done | 1635 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2190** |
+| **total** | **2193** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (328)
+## ready (331)
 
 ### protocol
 
@@ -781,10 +781,18 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Capture a whole region and replay it as a rendering benchmark
 - [`viewer-perf-render-app-bound-frame`](ready/viewer-perf-render-app-bound-frame.md)
   — Average frame is now render-app bound (render graph / GPU draw)
+- [`viewer-perf-systems-per-frame`](ready/viewer-perf-systems-per-frame.md) —
+  About 2400 systems run each frame; Update and PostUpdate cost more in
+  scheduling than in work
 - [`viewer-perf-teleport-overlay-idle-visibility`](ready/viewer-perf-teleport-overlay-idle-visibility.md)
   — Teleport progress overlay writes Hidden visibility every idle frame
+- [`viewer-perf-unconsumed-vertex-attributes`](ready/viewer-perf-unconsumed-vertex-attributes.md)
+  — One pipeline feeds vertex attributes 2 and 3 its vertex shader never reads
 - [`viewer-perf-update-objects-budget-moves-removes`](ready/viewer-perf-update-objects-budget-moves-removes.md)
   — update_objects 124 ms spike — identify cause, then budget moves/removes
+- [`viewer-perf-water-exclusion-camera-idle`](ready/viewer-perf-water-exclusion-camera-idle.md)
+  — The water exclusion camera renders every frame, also with nothing on its
+  layer
 - [`viewer-perf-worldmap-label-node-writes`](ready/viewer-perf-worldmap-label-node-writes.md)
   — World-map region labels write Node unconditionally every frame
 - [`viewer-performance-floater`](ready/viewer-performance-floater.md) —

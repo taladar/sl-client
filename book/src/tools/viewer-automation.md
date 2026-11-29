@@ -275,6 +275,16 @@ SL_E2E_GRID=opensim cargo nextest run --release --profile live \
   -p sl-client-bevy-viewer --test e2e -E 'test(/^pilot::/)'
 ```
 
+Stage viewers run without the Khronos Vulkan validation layer, which wgpu
+would load in every dev-profile build: `.cargo/config.toml` sets
+`WGPU_VALIDATION=0`, because under the layer each frame took six times as long
+and the stage waits in frames. wgpu's own validation stays on. One test,
+`validation::test::the_catalogue_scene_passes_the_vulkan_validation_layer`,
+asks for the layer with `StageBuilder::vulkan_validation()` (process backend
+only) and fails on any `VALIDATION` report in its viewer's log; the layer's
+`PERFORMANCE` advice is logged and fails nothing. Set `WGPU_VALIDATION=1` to
+run anything else under it.
+
 The cheaper tiers speak the same locators: `sl_viewer_automation::in_app`
 drives a fixture `App` by hand-stepped frames with the same engine, so a
 fixture test's click is strict and actionable too.

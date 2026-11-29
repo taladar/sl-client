@@ -155,6 +155,9 @@ struct ViewerSetup {
     /// `--logout-timeout` says; `None` for the session's default. Set to
     /// [`FAKE_LOGOUT_TIMEOUT`] on the fake grid, never on a live one.
     logout_timeout: Option<Duration>,
+    /// Whether each viewer process runs under the Vulkan validation layer,
+    /// its findings failing the run ([`StageBuilder::vulkan_validation`]).
+    vulkan_validation: bool,
 }
 
 /// How long a viewer's session waits for its `LogoutReply` on the fake grid.
@@ -424,6 +427,25 @@ impl StageBuilder {
         self
     }
 
+    /// Run every viewer under the Khronos Vulkan validation layer
+    /// (`WGPU_VALIDATION=1`) and fail the run on any finding of it.
+    ///
+    /// Test runs leave the layer off (`.cargo/config.toml`'s
+    /// `WGPU_VALIDATION=0`): it made each stage frame six times slower, while
+    /// wgpu's own validation, which panics on a misuse, stays on regardless.
+    /// So a test meant to show the shaders and pipelines to the layer asks for
+    /// it here. The process backend only: a viewer of its own reads the
+    /// variable at start, where an in-process one would share the test
+    /// process's environment. A finding is a `VALIDATION [...]` line of
+    /// `wgpu_hal::vulkan::instance` in a viewer's log; the layer's
+    /// `PERFORMANCE` advice is logged by the stage, and fails nothing.
+    #[must_use]
+    pub fn vulkan_validation(mut self) -> Self {
+        self.setup.vulkan_validation = true;
+        self.backends = Some(vec![Backend::Process]);
+        self
+    }
+
     /// Keep artifacts under `root/<test>/<backend>/` instead of the target
     /// directory's `e2e/`.
     #[must_use]
@@ -507,6 +529,11 @@ impl StageBuilder {
         F: AsyncFn(&Stage) -> Result<(), BodyError>,
     {
         fresh_dir(dir)?;
+        if self.setup.vulkan_validation && !validation_layer_installed() {
+            return Err(StageError::NoValidationLayer {
+                searched: validation_layer_dirs(),
+            });
+        }
         let in_process_logs: Vec<(String, PathBuf)> = match backend {
             Backend::InProcess => self
                 .labels
@@ -589,7 +616,45 @@ impl StageBuilder {
                 }
                 Err(StageError::Body { backend, source })
             }
-            Ok(Ok(())) => teardown,
+            Ok(Ok(())) => {
+                teardown?;
+                if self.setup.vulkan_validation {
+                    self.check_vulkan_validation(dir)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Fail on what the Vulkan validation layer found in any viewer's logs
+    /// under `dir`, and log its performance advice.
+    fn check_vulkan_validation(&self, dir: &Path) -> Result<(), StageError> {
+        let mut findings = Vec::new();
+        for label in &self.labels {
+            let viewer = dir.join(label);
+            let entries = fs_err::read_dir(&viewer).map_err(artifacts(&viewer))?;
+            for entry in entries {
+                let path = entry.map_err(artifacts(&viewer))?.path();
+                if path.extension().is_none_or(|extension| extension != "log") {
+                    continue;
+                }
+                let log = fs_err::read_to_string(&path).map_err(artifacts(&path))?;
+                for (kind, message) in vulkan_layer_messages(&strip_ansi(&log)) {
+                    match kind {
+                        LayerMessage::Validation => findings.push(format!("{label}: {message}")),
+                        LayerMessage::Performance => tracing::warn!(
+                            "stage {}: the Vulkan validation layer advises, for viewer {label}: \
+                             {message}",
+                            self.name
+                        ),
+                    }
+                }
+            }
+        }
+        if findings.is_empty() {
+            Ok(())
+        } else {
+            Err(StageError::VulkanValidation { findings })
         }
     }
 
@@ -926,10 +991,6 @@ const SYSTEM_CACHE: &str = "system-cache";
 /// textures, land, inventory) stay in its directory, empty at every start, as
 /// the tests that read them expect.
 fn share_system_caches(dir: &ViewerDir, shared: &Path) -> Result<PathBuf, StageError> {
-    let artifacts = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source| StageError::Artifacts { path, source }
-    };
     let mesa = shared.join("mesa");
     let fonts = shared.join("fontconfig");
     for made in [&mesa, &fonts] {
@@ -946,6 +1007,113 @@ fn share_system_caches(dir: &ViewerDir, shared: &Path) -> Result<PathBuf, StageE
     }
     fs_err::os::unix::fs::symlink(&fonts, &link).map_err(artifacts(&link))?;
     Ok(mesa)
+}
+
+/// The error an I/O failure on the artifact `path` maps to.
+fn artifacts(path: &Path) -> impl FnOnce(std::io::Error) -> StageError + use<> {
+    let path = path.to_path_buf();
+    move |source| StageError::Artifacts { path, source }
+}
+
+/// The file the Khronos validation layer is announced to the Vulkan loader
+/// by.
+const VALIDATION_LAYER_MANIFEST: &str = "VkLayer_khronos_validation.json";
+
+/// Where the Vulkan loader looks for explicit layers: `VK_LAYER_PATH` and
+/// `VK_ADD_LAYER_PATH`, then `explicit_layer.d` under each of
+/// `XDG_DATA_DIRS` (or its default) and `/etc`.
+fn validation_layer_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = ["VK_LAYER_PATH", "VK_ADD_LAYER_PATH"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .collect();
+    let data = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|paths| !paths.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    dirs.extend(std::env::split_paths(&data).map(|dir| dir.join("vulkan/explicit_layer.d")));
+    dirs.push(PathBuf::from("/etc/vulkan/explicit_layer.d"));
+    dirs
+}
+
+/// Whether the Khronos validation layer is installed where the loader finds
+/// it: without it, `WGPU_VALIDATION=1` validates nothing and says so only at
+/// debug level.
+fn validation_layer_installed() -> bool {
+    validation_layer_dirs()
+        .iter()
+        .any(|dir| dir.join(VALIDATION_LAYER_MANIFEST).is_file())
+}
+
+/// What kind of report of the validation layer a log line is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LayerMessage {
+    /// A breach of the Vulkan specification.
+    Validation,
+    /// Advice on something legal that costs.
+    Performance,
+}
+
+/// The validation layer's reports in a viewer's log (its escape codes
+/// stripped), each with the indented lines that follow its header. wgpu-hal
+/// logs one as `<type> [<message id> (<number>)]` under
+/// `wgpu_hal::vulkan::instance`, with the message on the lines after it.
+fn vulkan_layer_messages(log: &str) -> Vec<(LayerMessage, String)> {
+    const TARGET: &str = "wgpu_hal::vulkan::instance: ";
+    let mut messages: Vec<(LayerMessage, String)> = Vec::new();
+    let mut open = false;
+    for line in log.lines() {
+        if line.starts_with('\t') {
+            if open && let Some((_kind, message)) = messages.last_mut() {
+                message.push(' ');
+                message.push_str(line.trim());
+            }
+            continue;
+        }
+        let Some((_before, report)) = line.split_once(TARGET) else {
+            open = false;
+            continue;
+        };
+        // The objects, queues and command buffers a report names are records
+        // of their own, each a tab in.
+        if report.starts_with('\t') {
+            if open && let Some((_kind, message)) = messages.last_mut() {
+                message.push(' ');
+                message.push_str(report.trim());
+            }
+            continue;
+        }
+        open = false;
+        let kind = if report.starts_with("VALIDATION [") {
+            LayerMessage::Validation
+        } else if report.starts_with("PERFORMANCE [") {
+            LayerMessage::Performance
+        } else {
+            continue;
+        };
+        messages.push((kind, report.trim().to_owned()));
+        open = true;
+    }
+    messages
+}
+
+/// `text` without its ANSI escape sequences (`ESC [ … letter`), as a log
+/// written with colours reads.
+fn strip_ansi(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for inner in chars.by_ref() {
+                if inner.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            plain.push(c);
+        }
+    }
+    plain
 }
 
 /// A running stage: the grid and its viewers, each logged in.
@@ -1499,6 +1667,9 @@ impl Stage {
         }
         if let Some(skin) = &self.setup.skin {
             launch = launch.args(["--skin".to_owned(), skin.clone()]);
+        }
+        if self.setup.vulkan_validation {
+            launch = launch.env("WGPU_VALIDATION", "1".to_owned());
         }
         if self.setup.watch_skins {
             launch = launch
@@ -2258,5 +2429,46 @@ mod tests {
         );
         assert_eq!(builder.on_grid(Grid::Fake).skip_reason()?, None);
         Ok(())
+    }
+
+    /// The validation layer's reports are read from a viewer's coloured log
+    /// as wgpu-hal writes them: a header record, the message on the indented
+    /// line after it, and the objects it names as records of their own. A
+    /// breach and a piece of advice are told apart, and nothing else in the
+    /// log is taken for either.
+    #[test]
+    fn the_validation_layers_reports_are_read_from_a_viewer_log() {
+        let prefix = "\u{1b}[2m2026-11-28T23:25:03.471820Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \
+                      \u{1b}[2mwgpu_hal::vulkan::instance\u{1b}[0m\u{1b}[2m:\u{1b}[0m ";
+        let log = [
+            format!("{prefix}PERFORMANCE [WARNING-Shader-OutputNotConsumed (0xc81ad50e)]"),
+            "\tVertex attribute at location 2 not consumed by vertex shader.".to_owned(),
+            format!("{prefix}\tobjects: (type: SHADER_MODULE, hndl: 0x1d2f, name: ?)"),
+            "\u{1b}[2m2026-11-28T23:25:04Z\u{1b}[0m  INFO sl_viewer: \tnot the layer's".to_owned(),
+            "\tnor this, after a record of another target".to_owned(),
+            format!("{prefix}VALIDATION [VUID-vkCmdDraw-None-08600 (0x4768cf39)]"),
+            "\tThe pipeline layout is not compatible.".to_owned(),
+            format!("{prefix}GENERAL [Loader Message (0x0)]"),
+            "\ta loader remark".to_owned(),
+        ]
+        .join("\n");
+        assert_eq!(
+            super::vulkan_layer_messages(&super::strip_ansi(&log)),
+            vec![
+                (
+                    super::LayerMessage::Performance,
+                    "PERFORMANCE [WARNING-Shader-OutputNotConsumed (0xc81ad50e)] Vertex \
+                     attribute at location 2 not consumed by vertex shader. objects: (type: \
+                     SHADER_MODULE, hndl: 0x1d2f, name: ?)"
+                        .to_owned()
+                ),
+                (
+                    super::LayerMessage::Validation,
+                    "VALIDATION [VUID-vkCmdDraw-None-08600 (0x4768cf39)] The pipeline layout \
+                     is not compatible."
+                        .to_owned()
+                ),
+            ]
+        );
     }
 }

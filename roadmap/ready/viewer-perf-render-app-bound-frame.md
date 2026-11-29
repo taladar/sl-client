@@ -148,3 +148,22 @@ the per-bind texture init tracking) cut render-encode CPU. This item stays
 the umbrella for the render-app-bound average frame, but it has no committed
 lever left: the next step is a fresh capture to see what the render leg is
 made of now, not the face merge.
+
+## Capture 2026-11-29 — a headless stage viewer on the fake grid
+
+A dev-profile viewer launched as the e2e stage launches it (`--headless
+--capture-size 1280x720`, stock scene, 45 s idle after login, Tracy). The
+first capture ran at 8 fps and was all `finish_command_buffer`: wgpu asks for
+the Khronos validation layer in every build with debug assertions, so every
+dev-profile run (tests and `cargo run`) encoded under it, 105 ms of render
+schedule per frame. `.cargo/config.toml` now sets `WGPU_VALIDATION=0`; release
+builds never had it. Without it, same scene, 1228 frames in 45 s:
+
+- Main 18.0 ms/frame, Render 16.4 ms (headless runs them back to back, so
+  ~29 fps), `render_system` 9.4 ms, `submit_pending_command_buffers` 5.4 ms,
+  `camera_driver` 3.5 ms.
+- `Core3d` runs 3.1 times a frame: the main camera and two others
+  ([[viewer-perf-water-exclusion-camera-idle]] is one).
+- Update 7.3 ms of wall clock for 1108 systems whose bodies sum to 5.1 ms,
+  PostUpdate 7.1 ms for 1271: per-system overhead
+  ([[viewer-perf-systems-per-frame]]).

@@ -213,6 +213,16 @@ mod test {
                         .timeout(WAIT)
                         .to_show(PAY_UNAVAILABLE)
                         .await?;
+                    // The tip sits in the corner for ten seconds, over the
+                    // close button of the script editor opened next.
+                    let dismiss = alpha
+                        .locator(Locator::role(Role::Button).name_key("notification-button-close"));
+                    let _dismissed = dismiss.click().await?;
+                    let _gone = alpha
+                        .expect(&dismiss)
+                        .timeout(WAIT)
+                        .to_be_detached()
+                        .await?;
 
                     the_broken_script_is_shown_its_errors(alpha).await?;
 

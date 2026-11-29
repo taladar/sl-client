@@ -1676,12 +1676,19 @@ mod test {
                     .await?;
                 let artifacts = stage.artifacts("Alpha")?;
                 let before = artifacts.join("minimap-untracked.png");
-                let shot = alpha.screenshot(&before, None).await?;
-                let bounds = minimap.node().await?.bounds;
-                assert!(
-                    pixels_of(&shot.path, bounds, avatar_dot)? > 0,
-                    "the resident's green dot on the minimap"
-                );
+                // The radar lists the resident a redraw or more before the
+                // minimap draws their dot.
+                let (shot, bounds) = tokio::time::timeout(WAIT, async {
+                    loop {
+                        let shot = alpha.screenshot(&before, None).await?;
+                        let bounds = minimap.node().await?.bounds;
+                        if pixels_of(&shot.path, bounds, avatar_dot)? > 0 {
+                            return Ok::<_, BodyError>((shot, bounds));
+                        }
+                    }
+                })
+                .await
+                .map_err(|_elapsed| "the resident's green dot never showed on the minimap")??;
                 assert_eq!(
                     pixels_of(&shot.path, bounds, track_mark)?,
                     0,

@@ -54,6 +54,22 @@ pub enum StageError {
     /// its viewers none: call `StageBuilder::watch_skins`.
     #[error("viewer {0:?} runs on the workspace's asset tree, not a copy of its own")]
     NoOwnAssets(String),
+    /// A stage asked for the Vulkan validation layer, and the loader would not
+    /// find it: without it the run would validate nothing.
+    #[error(
+        "the Vulkan validation layer is not installed (no VkLayer_khronos_validation.json in \
+         {searched:?}); install it, on Gentoo media-libs/vulkan-layers"
+    )]
+    NoValidationLayer {
+        /// The directories looked in.
+        searched: Vec<PathBuf>,
+    },
+    /// The Vulkan validation layer reported breaches of the specification.
+    #[error("the Vulkan validation layer found {}:\n{}", findings.len(), findings.join("\n"))]
+    VulkanValidation {
+        /// Each finding, as `<viewer>: <report>`.
+        findings: Vec<String>,
+    },
     /// The process backend was asked for, but the stage has no viewer binary.
     #[error("the process backend needs the viewer binary: call StageBuilder::viewer_binary")]
     NoBinary,

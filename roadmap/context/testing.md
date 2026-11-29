@@ -43,7 +43,12 @@ filtered by area with `-E 'test(/^objects::/)'`) and run once per backend
 (`SL_E2E_BACKEND=process|in-process|both`, default both) in nextest's `e2e`
 group, three at a time: each stage has its own fake grid and viewers, every
 viewer process with its own XDG tree, so stages share nothing, and a stage waits
-on observations, never on wall time or frame counts. A stage that fails only
+on observations, never on wall time or frame counts. Viewers run without the
+Khronos Vulkan validation layer (`.cargo/config.toml` sets `WGPU_VALIDATION=0`;
+under it a frame took six times as long), except in
+`validation::test::the_catalogue_scene_passes_the_vulkan_validation_layer`,
+whose `StageBuilder::vulkan_validation` fails the run on any report of the
+layer. A stage that fails only
 beside others has a real race. Reproduce it alone under load
 (`systemd-run --user --scope -p CPUQuota=15%`). The same tests run against a
 live grid with `SL_E2E_GRID=opensim|aditi` under
