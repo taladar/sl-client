@@ -128,6 +128,59 @@ SCOPE_NICE=''
 # if agents work more than one workspace on the same machine -- memory is a
 # property of the machine, not of the repository.
 SLOT_DIR=''
+# Admission through rationd, the machine-wide resource broker, instead of the
+# slots above. rationd sees every repository, worktree, agent and portage at
+# once, decides from live CPU/memory/IO pressure instead of a fixed count, and
+# shows who waits for what and why in `ration status`. auto: use it when its
+# socket answers and fall back to the slots when it does not (availability,
+# not a bypass); 1: require it; 0: slots only. The transient scope below is
+# kept either way: rationd decides *when* a command starts, the scope still
+# confines an OOM kill to it.
+USE_RATION=auto
+RATION_BIN=ration
+# What a heavy command costs, in ration's syntax (`cpu=8,mem=12G`). Empty lets
+# rationd project it from the measured history of earlier runs of the same
+# command family in this repository, which is usually what you want: set this
+# only to override history for every command. The family is the first two
+# words (`git commit`), but for cargo the subcommand plus what changes the cost:
+# packages, --workspace, target selection, profile and features, e.g.
+# `cargo build -p viewer --profile release` (see cargo_family).
+RATION_COST=''
+# The cost while rationd has no history yet for a command family -- the first
+# runs, before which rationd would assume its small default cost and could
+# admit several large commits side by side. For different values per family,
+# redefine ration_default_cost below in coord.conf instead; match cargo
+# families with a trailing * since they carry their options, e.g.
+#   ration_default_cost() {
+#     case "$1" in
+#     'git commit') echo 'cpu=8,mem=16G' ;;
+#     'cargo build'*' --workspace'*) echo 'cpu=16,mem=24G' ;;
+#     'cargo build'*) echo 'cpu=8,mem=8G' ;;
+#     *) echo 'cpu=4,mem=6G' ;;
+#     esac
+#   }
+RATION_COST_DEFAULT=''
+ration_default_cost() {
+  printf '%s\n' "${RATION_COST_DEFAULT}"
+}
+# The cost of --exclusive, and of every heavy command while
+# EXTERNAL_LOAD_DETECT reports an external build. Empty: all CPUs, plus
+# MIN_AVAIL_EXCLUSIVE_MB of memory when that is set. A cost above the whole
+# budget is admitted only once nothing but interactive work runs.
+RATION_COST_EXCLUSIVE=''
+# Named resources held while a `git commit` runs, space separated, e.g.
+# 'checkout:puppet-saltation' for a checkout several tasks share. They must
+# exist in rationd.toml. Empty: none (worktrees are separate checkouts).
+RATION_COMMIT_LOCKS=''
+# Give up waiting for admission after this long (e.g. '20m') and exit 75,
+# "machine busy, retry later". Empty waits as long as it takes, like the slots.
+RATION_MAX_WAIT=''
+# Point cargo inside a heavy command at rationd's jobserver, so its rustc jobs
+# draw tokens from the same budget -- counted against this command's grant
+# first, since rationd attributes tokens by the scope's cgroup. Only when the
+# device is writable and CARGO_MAKEFLAGS is not already set.
+RATION_JOBSERVER=1
+RATION_DEVICE=/dev/ration
 
 if [ -f "${roadmap_dir}/coord.conf" ]; then
   # shellcheck source=/dev/null
@@ -137,6 +190,7 @@ fi
 # Environment overrides, for one-off use.
 SLOTS=${ROADMAP_COORD_SLOTS:-${SLOTS}}
 USE_SCOPE=${ROADMAP_COORD_USE_SCOPE:-${USE_SCOPE}}
+USE_RATION=${ROADMAP_COORD_USE_RATION:-${USE_RATION}}
 
 if [ -z "${SLOT_DIR}" ]; then
   SLOT_DIR="${state_dir}/slots"
@@ -394,6 +448,240 @@ do_release() {
 
 held_slot=''
 exclusive=0
+# 1 while this heavy command is admitted by rationd rather than by a slot.
+use_ration=0
+# The rationd history key's command family: the first two words of the
+# command, after any leading VAR=value assignments.
+ration_family=''
+
+# Whether rationd decides admission for this command. Asking costs one socket
+# round trip; an unreachable rationd under `auto` falls back to the slots.
+ration_available() {
+  case "${USE_RATION}" in
+  0) return 1 ;;
+  1 | auto) ;;
+  *) die "USE_RATION must be auto, 1 or 0, not '${USE_RATION}'" ;;
+  esac
+  if command -v "${RATION_BIN}" >/dev/null 2>&1 &&
+    "${RATION_BIN}" status --json >/dev/null 2>&1; then
+    return 0
+  fi
+  if [ "${USE_RATION}" = '1' ]; then
+    die "rationd is required (USE_RATION=1) but '${RATION_BIN} status' failed"
+  fi
+  return 1
+}
+
+# Sets ration_family, the history key's command family, from the command's
+# argv: the first two words, except for cargo (cargo_family). Looks inside
+# `sh -c '<cmd> > "$LOG" 2>&1'`, the shape recommended for keeping a build log,
+# by splitting the string on whitespace up to its first redirection or
+# operator -- crude, but only a key, never something that runs.
+set_ration_family() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    *=*) shift ;;
+    *) break ;;
+    esac
+  done
+  case "${1:-}" in
+  sh | bash | dash | zsh)
+    if [ "${2:-}" = '-c' ] && [ -n "${3:-}" ]; then
+      _rf_script=$3
+      set -f
+      # shellcheck disable=SC2086 # the word splitting is the point
+      set -- ${_rf_script}
+      set +f
+      # Rotate through the words: each original is shifted off the front and,
+      # if kept, appended. The first segment that is not `set ...` or `cd ...`
+      # is the command; its first operator or redirection ends it.
+      _rf_n=$#
+      _rf_kept=0
+      _rf_skip=0
+      _rf_target=0
+      while [ "${_rf_n}" -gt 0 ]; do
+        _rf_word=$1
+        shift
+        _rf_n=$((_rf_n - 1))
+        # `word;` is a word followed by an operator
+        _rf_ends=0
+        case "${_rf_word}" in
+        ?*';')
+          _rf_word=${_rf_word%;}
+          _rf_ends=1
+          ;;
+        esac
+        case "${_rf_word}" in
+        '>' | '>>' | '<' | [0-9]'>' | [0-9]'>>' | '&>')
+          # a redirection whose target is the next word
+          _rf_ends=1
+          _rf_target=1
+          ;;
+        ';' | '&&' | '||' | '|' | '&' | *'>'* | *'<'*) _rf_ends=1 ;;
+        set | cd | export)
+          if [ "${_rf_kept}" -gt 0 ]; then
+            set -- "$@" "${_rf_word}"
+          else
+            _rf_skip=1
+          fi
+          ;;
+        *)
+          if [ "${_rf_target}" -eq 1 ]; then
+            _rf_target=0
+          elif [ "${_rf_skip}" -eq 0 ]; then
+            set -- "$@" "${_rf_word}"
+            _rf_kept=$((_rf_kept + 1))
+          fi
+          ;;
+        esac
+        if [ "${_rf_ends}" -eq 1 ]; then
+          if [ "${_rf_kept}" -gt 0 ]; then
+            while [ "${_rf_n}" -gt 0 ]; do
+              shift
+              _rf_n=$((_rf_n - 1))
+            done
+            break
+          fi
+          _rf_skip=0
+        fi
+      done
+      if [ $# -gt 0 ]; then
+        set_ration_family "$@"
+        return 0
+      fi
+      set -- sh -c
+    fi
+    ;;
+  esac
+  if [ "${1:-}" = 'cargo' ]; then
+    shift
+    cargo_family "$@"
+    return 0
+  fi
+  ration_family=$(printf '%s %s' "${1:-}" "${2:-}" | sed 's/ *$//')
+}
+
+# The family of a cargo command: the subcommand (two words for cargo's
+# subcommands with subcommands, e.g. `nextest run`), the packages sorted, and
+# the options that change what is built and so what it costs. Everything else
+# -- paths, test name filters, arguments after `--`, output options -- is
+# dropped, so `cargo build -p a --release` gets one stable history whatever
+# else varies, and is not mixed with a full `cargo build --workspace`.
+cargo_family() {
+  _cf_sub=''
+  _cf_packages=''
+  _cf_flags=''
+  _cf_profile=''
+  _cf_features=''
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --) break ;;
+    +*) ;;
+    -p | --package)
+      [ $# -ge 2 ] || break
+      _cf_packages="${_cf_packages}
+$2"
+      shift
+      ;;
+    -p?*) _cf_packages="${_cf_packages}
+${1#-p}" ;;
+    --package=*) _cf_packages="${_cf_packages}
+${1#--package=}" ;;
+    --profile)
+      [ $# -ge 2 ] || break
+      _cf_profile=$2
+      shift
+      ;;
+    --profile=*) _cf_profile=${1#--profile=} ;;
+    --release | -r) _cf_profile='release' ;;
+    -F | --features)
+      [ $# -ge 2 ] || break
+      _cf_features="${_cf_features},$2"
+      shift
+      ;;
+    --features=*) _cf_features="${_cf_features},${1#--features=}" ;;
+    --workspace | --all) _cf_flags="${_cf_flags} --workspace" ;;
+    --all-targets | --lib | --bins | --tests | --benches | --examples | --doc | \
+      --all-features | --no-default-features | --feature-powerset | --each-feature)
+      _cf_flags="${_cf_flags} $1"
+      ;;
+    # options of cargo itself or of the subcommand that take a value
+    --manifest-path | --target-dir | --config | -Z | --color | -C | --target | \
+      -j | --jobs | --message-format | --bin | --test | --bench | --example | \
+      --exclude | --cargo-profile | --partition | -E | --filterset | --depth)
+      shift
+      ;;
+    -*) ;;
+    *)
+      if [ -z "${_cf_sub}" ]; then
+        _cf_sub=$1
+      elif [ "${_cf_sub}" = 'nextest' ] || [ "${_cf_sub}" = 'llvm-cov' ]; then
+        case "${_cf_sub}" in
+        *' '*) ;;
+        *) _cf_sub="${_cf_sub} $1" ;;
+        esac
+      fi
+      ;;
+    esac
+    shift
+  done
+  ration_family="cargo ${_cf_sub}"
+  if [ -n "${_cf_packages}" ]; then
+    for _cf_package in $(printf '%s\n' "${_cf_packages}" | sed '/^$/d' | sort -u); do
+      ration_family="${ration_family} -p ${_cf_package}"
+    done
+  fi
+  # a fixed order, whatever order the options came in
+  for _cf_flag in --workspace --all-targets --lib --bins --tests --benches \
+    --examples --doc --all-features --no-default-features --feature-powerset \
+    --each-feature; do
+    case "${_cf_flags} " in
+    *" ${_cf_flag} "*) ration_family="${ration_family} ${_cf_flag}" ;;
+    esac
+  done
+  if [ -n "${_cf_profile}" ] && [ "${_cf_profile}" != 'dev' ]; then
+    ration_family="${ration_family} --profile ${_cf_profile}"
+  fi
+  if [ -n "${_cf_features}" ]; then
+    _cf_features=$(printf '%s\n' "${_cf_features}" | tr ', ' '\n' |
+      sed '/^$/d' | sort -u | paste -sd, -)
+    ration_family="${ration_family} --features ${_cf_features}"
+  fi
+}
+
+# The cost to request, empty for rationd's projection.
+ration_cost() {
+  if [ "${exclusive}" -eq 1 ]; then
+    if [ -n "${RATION_COST_EXCLUSIVE}" ]; then
+      printf '%s\n' "${RATION_COST_EXCLUSIVE}"
+    elif [ "${MIN_AVAIL_EXCLUSIVE_MB}" -gt 0 ]; then
+      printf 'cpu=%s,mem=%sM\n' "$(nproc)" "${MIN_AVAIL_EXCLUSIVE_MB}"
+    else
+      printf 'cpu=%s\n' "$(nproc)"
+    fi
+  elif [ -n "${RATION_COST}" ]; then
+    printf '%s\n' "${RATION_COST}"
+  else
+    _rco_default=$(ration_default_cost "${ration_family}")
+    [ -n "${_rco_default}" ] || return 0
+    # One more round trip, only when a fallback is configured: the history
+    # wins as soon as there is any.
+    _rco_runs=$("${RATION_BIN}" plan --repo "${common_dir}" \
+      --binary "$(ration_binary)" 2>/dev/null |
+      sed -n 's/.*"runs": *\([0-9][0-9]*\).*/\1/p' | head -n 1)
+    if [ "${_rco_runs:-0}" -eq 0 ]; then
+      printf '%s\n' "${_rco_default}"
+    fi
+  fi
+}
+
+# The history key's binary. One per command family, not one `coord` binary
+# with the family as the test: rationd projects an unknown test from the
+# median of its binary, which suits the tests of one test binary but would
+# give a first `git commit` the cost of the cheap commands seen so far.
+ration_binary() {
+  printf 'coord %s\n' "${ration_family}"
+}
 
 external_load() {
   [ -n "${EXTERNAL_LOAD_DETECT}" ] || return 1
@@ -474,6 +762,34 @@ sweep_orphaned_scopes() {
     fi
     _so_n=$((_so_n + 1))
   done
+  # Commands admitted by rationd hold no slot lock, so the proof differs: the
+  # wrapper's pid (with its start time, against pid reuse) is gone while its
+  # scope is still active. Such an orphan keeps its rationd grant -- `ration
+  # run` lives inside the scope -- so the budget stays honest meanwhile, but
+  # nobody is waiting for the result.
+  for _so_owner in "${SLOT_DIR}"/slot.r*.owner; do
+    [ -f "${_so_owner}" ] || continue
+    if ration_owner_alive "${_so_owner}"; then
+      continue
+    fi
+    _so_slot=$(basename "${_so_owner}" .owner)
+    _so_slot=${_so_slot#slot.}
+    if systemctl --user is-active --quiet "${unit_prefix}-${_so_slot}.scope" 2>/dev/null; then
+      note "stopping ${unit_prefix}-${_so_slot}.scope: its launcher is gone"
+      systemctl --user stop "${unit_prefix}-${_so_slot}.scope" >/dev/null 2>&1 || true
+    fi
+    rm -f "${_so_owner}"
+  done
+}
+
+# Whether the wrapper that wrote a rationd-mode owner file still runs.
+ration_owner_alive() {
+  _roa_pid=$(meta_get "$1" pid)
+  [ -n "${_roa_pid}" ] || return 1
+  kill -0 "${_roa_pid}" 2>/dev/null || return 1
+  _roa_recorded=$(meta_get "$1" starttime)
+  [ -n "${_roa_recorded}" ] || return 0
+  [ "$(proc_starttime "${_roa_pid}" 2>/dev/null || echo '')" = "${_roa_recorded}" ]
 }
 
 release_slot() {
@@ -523,8 +839,16 @@ acquire() {
   exec 7>"${SLOT_DIR}/gate"
   if [ "${exclusive}" -eq 1 ]; then
     if ! flock -n -x 7; then
-      note 'waiting for every slot to drain (exclusive)'
+      if [ "${use_ration}" -eq 1 ]; then
+        note "waiting for this repository's other heavy commands to finish (exclusive)"
+      else
+        note 'waiting for every slot to drain (exclusive)'
+      fi
       flock -x 7
+    fi
+    if [ "${use_ration}" -eq 1 ]; then
+      held_slot="r$$"
+      return 0
     fi
     held_slot='exclusive'
     reclaim_orphaned_scope 'exclusive'
@@ -535,6 +859,15 @@ acquire() {
   if ! flock -n -s 7; then
     note 'waiting: an exclusive operation holds the machine'
     flock -s 7
+  fi
+
+  # Under rationd the gate is all this pool keeps -- so a worktree whose
+  # branch still carries an older, slots-only coord.sh and this one stay out
+  # of each other's --exclusive runs. Admission itself, memory included, is
+  # rationd's, inside run_command.
+  if [ "${use_ration}" -eq 1 ]; then
+    held_slot="r$$"
+    return 0
   fi
 
   _aq_said=0
@@ -578,7 +911,41 @@ run_command() {
     set -- nice -n "${SCOPE_NICE}" "$@"
   fi
 
-  if [ "${USE_SCOPE}" != "1" ] || ! command -v systemd-run >/dev/null 2>&1; then
+  _rc_scoped=0
+  if [ "${USE_SCOPE}" = "1" ] && command -v systemd-run >/dev/null 2>&1; then
+    _rc_scoped=1
+  fi
+
+  # Under rationd, `ration run` waits for admission and then runs the command,
+  # holding the grant on its socket for exactly as long: a killed or crashed
+  # command releases it with the connection. It runs *inside* the scope
+  # (--own-scope registers the scope's cgroup), so rationd measures the whole
+  # command there and counts its cargo's jobserver tokens against this grant
+  # instead of twice. Waiting inside an already started scope costs nothing:
+  # MemoryMax is a cap, not a reservation.
+  if [ "${use_ration}" -eq 1 ]; then
+    set -- -- "$@"
+    if [ "${ration_family}" = 'git commit' ]; then
+      for _rc_lock in ${RATION_COMMIT_LOCKS}; do
+        set -- --lock "${_rc_lock}" "$@"
+      done
+    fi
+    if [ -n "${RATION_MAX_WAIT}" ]; then
+      set -- --max-wait "${RATION_MAX_WAIT}" "$@"
+    fi
+    _rc_cost=$(ration_cost)
+    if [ -n "${_rc_cost}" ]; then
+      set -- --cost "${_rc_cost}" "$@"
+    fi
+    if [ "${_rc_scoped}" -eq 1 ]; then
+      set -- --own-scope "$@"
+    fi
+    set -- "${RATION_BIN}" run --repo "${common_dir}" \
+      --binary "$(ration_binary)" \
+      --label "coord $(agent_label "$(agent_id)"): ${_dh_label}" "$@"
+  fi
+
+  if [ "${_rc_scoped}" -ne 1 ]; then
     # fds 7 and 8 are closed for the child so a backgrounded grandchild can
     # never keep the slot held after we exit.
     "$@" 7>&- 8>&-
@@ -610,11 +977,21 @@ do_heavy() {
   _dh_label=$1
   shift
   with_lock do_register
+  if ration_available; then
+    use_ration=1
+    set_ration_family "$@"
+    if [ "${RATION_JOBSERVER}" = '1' ] && [ -w "${RATION_DEVICE}" ] &&
+      [ -z "${CARGO_MAKEFLAGS:-}" ]; then
+      CARGO_MAKEFLAGS="--jobserver-auth=fifo:${RATION_DEVICE}"
+      export CARGO_MAKEFLAGS
+    fi
+  fi
   acquire
   trap release_slot EXIT INT TERM
   {
     printf 'agent=%s\n' "$(agent_id)"
     printf 'pid=%s\n' "$$"
+    printf 'starttime=%s\n' "$(proc_starttime "$$" 2>/dev/null || echo '')"
     printf 'label=%s\n' "${_dh_label}"
     printf 'since=%s\n' "$(date -Is)"
   } >"${SLOT_DIR}/slot.${held_slot}.owner"
@@ -628,6 +1005,13 @@ do_heavy() {
   # can be seen reliably. This line is what makes it visible there.
   if [ "${_dh_status}" -ne 0 ]; then
     note "'${_dh_label}' exited ${_dh_status}"
+  fi
+
+  if [ "${use_ration}" -eq 1 ] && [ "${_dh_status}" -eq 75 ]; then
+    note ''
+    note "rationd did not admit the command within RATION_MAX_WAIT=${RATION_MAX_WAIT}:"
+    note 'the machine is busy, which is not a failure of the command. Retry later,'
+    note "or look at 'ration status' for what holds the budget and why."
   fi
 
   if [ "${_dh_status}" -eq 137 ]; then
@@ -653,6 +1037,24 @@ do_heavy() {
 # --------------------------------------------------------------------------
 
 do_status() {
+  # A subshell: under USE_RATION=1 an unavailable rationd dies, and status
+  # should report that rather than stop.
+  if (ration_available) 2>/dev/null; then
+    echo "admission: rationd (the slots below only matter for worktrees whose"
+    echo "           coord.sh predates it)"
+    for _ds_owner in "${SLOT_DIR}"/slot.r*.owner; do
+      [ -f "${_ds_owner}" ] || continue
+      if ration_owner_alive "${_ds_owner}"; then
+        echo "active:  $(agent_label "$(meta_get "${_ds_owner}" agent)") -- $(meta_get "${_ds_owner}" label) (since $(meta_get "${_ds_owner}" since))"
+      else
+        echo "ORPHAN:  $(agent_label "$(meta_get "${_ds_owner}" agent)") -- $(meta_get "${_ds_owner}" label): launcher gone, 'reap' stops it"
+      fi
+    done
+    echo "machine-wide budget, grants and queue: '${RATION_BIN} status'"
+    echo ''
+  elif [ "${USE_RATION}" != '0' ]; then
+    echo 'admission: slots (rationd unavailable)'
+  fi
   echo "pool:   ${SLOT_DIR}  (${SLOTS} slot(s))"
   if external_load; then
     echo 'load:   EXTERNAL BUILD ACTIVE -- heavy commands run exclusively'
@@ -915,6 +1317,15 @@ do_hook() {
     # `set -o pipefail` because the common shape here is `<build> 2>&1 | tail
     # -50`, and a pipeline reports its *last* command's status -- so without it
     # the wrapper faithfully passes through a 0 that means nothing.
+    #
+    # pipefail only rescues the status, though. The filter still throws the
+    # rest of the log away, so an error above the window -- or a flake worth
+    # re-reading rather than re-running -- is gone, and
+    # pipeline_output_guard.sh rejects a build piped into tail or grep for
+    # exactly that reason. Redirecting instead of piping is the shape both
+    # hooks accept: it needs no pipefail (there is no pipeline), the status is
+    # the build's own, and `tee` -- the other way to keep the log -- is on
+    # WRAPPED_VETO below, so it would cost a prompt here.
     _dh_suggest="roadmap/coord.sh heavy -- sh -c 'set -o pipefail; <the command, quotes escaped>'"
     ;;
   *)
@@ -932,9 +1343,17 @@ Add --exclusive before the -- for a full or release build of the largest crate.
 A leading VAR=value assignment is fine as-is. If you really must bypass, prefix
 the command with ROADMAP_COORD_BYPASS=1.
 
-Keep any '| tail' or '; grep' INSIDE the sh -c. Appended after the wrapper they
-become the shell's last command, so its exit status -- not the build's -- is
-what you get back, and a failed build then looks like a success."
+Do not append '| tail' or '; grep' after the wrapper: the filter becomes the
+shell's last command, so its exit status -- not the build's -- is what you get
+back, and a failed build looks like a success. A filter also discards
+everything it did not print, so an error above the window, or a flake worth
+re-reading, can only be recovered by running the whole build again.
+
+Redirect instead, then read the file. No pipeline means no lost status, the
+log survives, and both this hook and pipeline_output_guard.sh accept it:
+
+  roadmap/coord.sh heavy -- sh -c '<build> > \"\$LOG\" 2>&1'
+  tail -40 \"\$LOG\""
 
   jq -n --arg reason "${_dh_reason}" \
     '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
@@ -958,7 +1377,9 @@ Usage: roadmap/coord.sh <command> [options]
   reap                     drop agents whose process is gone, and stop any
                            build whose launcher is gone but whose scope is not
   heavy [--label T] [--exclusive] -- <command...>
-                           run a build/test/commit under the semaphore
+                           run a build/test/commit once rationd admits it
+                           (or under the semaphore without rationd); exit 75
+                           means RATION_MAX_WAIT ran out: busy, retry later
   hook-pretooluse          Claude Code PreToolUse hook (reads JSON on stdin)
 
 Environment:
@@ -966,6 +1387,7 @@ Environment:
   ROADMAP_COORD_SLOTS        override the slot count
   ROADMAP_COORD_NO_MEM_GATE  skip the free-memory floor
   ROADMAP_COORD_USE_SCOPE    0 to run without a systemd scope
+  ROADMAP_COORD_USE_RATION   auto, 1 (require rationd) or 0 (slots only)
   ROADMAP_COORD_BYPASS       1 to make the hook allow anything
 USAGE
 }
