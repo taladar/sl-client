@@ -98,6 +98,25 @@ impl WaterClipSide {
 #[derive(Component, Debug)]
 pub struct WaterClipTwin;
 
+/// The material a split face wore before the split, which its two clipped draws
+/// are copies of.
+///
+/// Everything that changes a face's look after it was built — a texture
+/// decoding, its legacy material arriving, an edit — writes to the material it
+/// registered the face's handle under, which is this one, not the copies the
+/// face and its twin draw with. So the copies are derived from it again
+/// whenever it changes, and the split is undone, back to it, when it is no
+/// longer translucent: a face split while it waited for an opaque legacy
+/// material otherwise drew its frozen, blended copy for good.
+#[derive(Component, Debug)]
+struct WaterClipSource {
+    /// The material the face was built with.
+    material: Handle<FaceMaterial>,
+    /// Whether that material is one the material cache shares, so the
+    /// [`SharedFaceMaterial`] marker the split removed comes back with it.
+    shared: bool,
+}
+
 /// What the reconciler reads of each candidate face: its mesh and material (to
 /// copy into the twin), its world placement and bounds (to decide whether it
 /// crosses the surface), the clip it already carries, whether its material is
@@ -117,6 +136,7 @@ type ClipCandidates<'w, 's> = Query<
         Has<SharedFaceMaterial>,
         Option<&'static SkinnedMesh>,
         Option<&'static MeshMorphWeights>,
+        Option<&'static WaterClipSource>,
     ),
     With<PrimFaceEntity>,
 >;
@@ -140,10 +160,25 @@ type ClipCandidates<'w, 's> = Query<
 fn reconcile_water_clip_twins(
     water_level: Option<Res<WaterLevel>>,
     faces: ClipCandidates,
-    twins: Query<(Entity, &ChildOf), With<WaterClipTwin>>,
+    twins: Query<(Entity, &ChildOf, &MeshMaterial3d<FaceMaterial>), With<WaterClipTwin>>,
+    mut changed: MessageReader<AssetEvent<FaceMaterial>>,
     mut materials: ResMut<Assets<FaceMaterial>>,
     mut commands: Commands,
 ) {
+    // The materials written to since last frame: a split face whose source is
+    // among them has its copies derived again.
+    let modified: bevy::platform::collections::HashSet<AssetId<FaceMaterial>> = changed
+        .read()
+        .filter_map(|event| match event {
+            AssetEvent::Modified { id } => Some(*id),
+            _other => None,
+        })
+        .collect();
+    // Each split face's twin material, by the face it doubles.
+    let twin_materials: bevy::platform::collections::HashMap<Entity, Handle<FaceMaterial>> = twins
+        .iter()
+        .map(|(_twin, child_of, material)| (child_of.parent(), material.0.clone()))
+        .collect();
     // A settled face is re-evaluated only when it moves. The exception is the water
     // level itself moving — crossing into a region whose sea is at a different
     // height re-decides every face at once, and none of them moved.
@@ -152,7 +187,7 @@ fn reconcile_water_clip_twins(
     // The faces that should have a twin this frame, and the twin each already has.
     let mut wanted: bevy::platform::collections::HashSet<Entity> =
         bevy::platform::collections::HashSet::new();
-    for (face, mesh, material, transform, aabb, side, shared, skin, morph) in &faces {
+    for (face, mesh, material, transform, aabb, side, shared, skin, morph, source) in &faces {
         // A face already split stays in `wanted` however it is filtered below, or
         // the sweep at the end would despawn a twin that is still correct.
         if side.is_some() {
@@ -187,39 +222,61 @@ fn reconcile_water_clip_twins(
         // the straddle test per frame. That is a few float operations which
         // short-circuit before the material lookup, and it is the price of the
         // split being correct for the content that moves.
-        if !level_moved && !transform.is_changed() && !aabb.is_changed() {
+        let source_modified = source.is_some_and(|source| modified.contains(&source.material.id()));
+        if !level_moved && !transform.is_changed() && !aabb.is_changed() && !source_modified {
             continue;
         }
-        if !straddles(&transform, &aabb, level) || !is_translucent(&materials, material) {
-            // No longer straddling (or never was): drop any clip it carries. Its
+        // A split face's look is its source's: the copies it draws with only add
+        // the clip.
+        let looks = source.map_or(&material.0, |source| &source.material);
+        if !straddles(&transform, &aabb, level) || !is_translucent(&materials, looks) {
+            // No longer straddling (or never was): back to its own material. Its
             // twin is despawned by the sweep below.
             if side.is_some() {
                 let _removed = wanted.remove(&face);
-                clear_clip(face, material, &mut materials, &mut commands);
+                unsplit(face, source, &mut commands);
             }
             continue;
         }
         let _inserted = wanted.insert(face);
         if side.is_some() {
             // Already split, and the split does not depend on where exactly it
-            // straddles — only that it does.
+            // straddles — only that it does. Its copies follow the source and
+            // the level.
+            if let Some(source) = source
+                && let Some(look) = materials.get(&source.material).cloned()
+            {
+                let above = clipped(&look, WaterClipSide::Above, level);
+                let below = clipped(&look, WaterClipSide::Below, level);
+                if let Some(mut own) = materials.get_mut(&material.0) {
+                    *own = above;
+                }
+                if let Some(twin) = twin_materials.get(&face)
+                    && let Some(mut theirs) = materials.get_mut(twin)
+                {
+                    *theirs = below;
+                }
+            }
             continue;
         }
         // The face keeps the half above the surface. Its material may be shared
         // with every identical face in the scene (`MaterialCache`), so it is copied
         // before the clip is written into it — the copy-on-write the intern net
         // requires.
-        let Some(mut composed) = materials.get(&material.0).cloned() else {
+        let Some(look) = materials.get(&material.0).cloned() else {
             continue;
         };
-        composed.extension.params.water_clip = WaterClipSide::Above.sign();
-        composed.extension.params.water_level = level;
-        let mut twin_material = composed.clone();
-        twin_material.extension.params.water_clip = WaterClipSide::Below.sign();
-        let own = materials.add(composed);
-        let twin = materials.add(twin_material);
+        let own = materials.add(clipped(&look, WaterClipSide::Above, level));
+        let twin = materials.add(clipped(&look, WaterClipSide::Below, level));
         let mut face_commands = commands.entity(face);
-        face_commands.insert((MeshMaterial3d(own), WaterClipSide::Above));
+        face_commands.insert((
+            MeshMaterial3d(own),
+            WaterClipSide::Above,
+            WaterClipSource {
+                material: material.0.clone(),
+                shared,
+            },
+        ));
         if shared {
             face_commands.remove::<SharedFaceMaterial>();
         }
@@ -273,7 +330,7 @@ fn reconcile_water_clip_twins(
             spawned.insert(morph.clone());
         }
     }
-    for (twin, child_of) in &twins {
+    for (twin, child_of, _material) in &twins {
         if !wanted.contains(&child_of.parent()) {
             commands.entity(twin).despawn();
         }
@@ -294,29 +351,33 @@ fn straddles(transform: &GlobalTransform, aabb: &Aabb, level: f32) -> bool {
     centre.y - reach < level && centre.y + reach > level
 }
 
-/// Whether this face's material is alpha-blended — the only kind that needs the
-/// split. An opaque or masked face writes depth and is ordered per pixel by it.
-fn is_translucent(
-    materials: &Assets<FaceMaterial>,
-    material: &MeshMaterial3d<FaceMaterial>,
-) -> bool {
+/// Whether this material is alpha-blended — the only kind that needs the split.
+/// An opaque or masked face writes depth and is ordered per pixel by it.
+fn is_translucent(materials: &Assets<FaceMaterial>, material: &Handle<FaceMaterial>) -> bool {
     materials
-        .get(&material.0)
+        .get(material)
         .is_some_and(|face| matches!(face.base.alpha_mode, AlphaMode::Blend))
 }
 
-/// Drop a face's clip: rewrite its material to the unclipped whole and remove the
-/// marker. Its twin is despawned by the caller's sweep.
-fn clear_clip(
-    face: Entity,
-    material: &MeshMaterial3d<FaceMaterial>,
-    materials: &mut Assets<FaceMaterial>,
-    commands: &mut Commands,
-) {
-    if let Some(mut asset) = materials.get_mut(&material.0) {
-        asset.extension.params.water_clip = 0.0;
+/// `look` drawing only the fragments on `side` of the surface at `level`.
+fn clipped(look: &FaceMaterial, side: WaterClipSide, level: f32) -> FaceMaterial {
+    let mut copy = look.clone();
+    copy.extension.params.water_clip = side.sign();
+    copy.extension.params.water_level = level;
+    copy
+}
+
+/// Undo a face's split: back to the material it was built with (shared again
+/// if it was), its markers removed. Its twin is despawned by the caller's sweep.
+fn unsplit(face: Entity, source: Option<&WaterClipSource>, commands: &mut Commands) {
+    let mut face_commands = commands.entity(face);
+    face_commands.remove::<(WaterClipSide, WaterClipSource)>();
+    if let Some(source) = source {
+        face_commands.insert(MeshMaterial3d(source.material.clone()));
+        if source.shared {
+            face_commands.insert(SharedFaceMaterial);
+        }
     }
-    commands.entity(face).remove::<WaterClipSide>();
 }
 
 /// The [`WaterClipSide`] of every clipped draw, keyed by its main-world entity —
@@ -359,9 +420,13 @@ impl Plugin for WaterClipPlugin {
         // a `GlobalTransform` sees last frame's
         // (`sl-client-update-globaltransform-one-frame-lag`), which for a prim
         // drifting across the waterline would split it a frame late.
+        // After the asset events are flushed too, so a write to a split face's
+        // source material in this frame's `Update` is followed this frame.
         app.add_systems(
             PostUpdate,
-            reconcile_water_clip_twins.after(TransformSystems::Propagate),
+            reconcile_water_clip_twins
+                .after(TransformSystems::Propagate)
+                .after(bevy::asset::AssetEventSystems),
         );
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
@@ -403,7 +468,10 @@ mod tests {
             .init_asset::<FaceMaterial>()
             .init_asset::<SkinnedMeshInverseBindposes>()
             .insert_resource(WaterLevel(LEVEL))
-            .add_systems(PostUpdate, reconcile_water_clip_twins);
+            .add_systems(
+                PostUpdate,
+                reconcile_water_clip_twins.after(bevy::asset::AssetEventSystems),
+            );
         app
     }
 
@@ -470,6 +538,115 @@ mod tests {
             .expect("the face has a material");
         assert!((own.extension.params.water_clip - 1.0).abs() < f32::EPSILON);
         assert!((own.extension.params.water_level - LEVEL).abs() < f32::EPSILON);
+    }
+
+    /// The material `entity` draws with.
+    fn drawn(app: &App, entity: Entity) -> FaceMaterial {
+        let handle = app
+            .world()
+            .get::<MeshMaterial3d<FaceMaterial>>(entity)
+            .expect("the entity has a material")
+            .0
+            .clone();
+        app.world()
+            .resource::<Assets<FaceMaterial>>()
+            .get(&handle)
+            .expect("its material exists")
+            .clone()
+    }
+
+    /// The twin of the one split face.
+    fn the_twin(app: &mut App) -> Entity {
+        app.world_mut()
+            .query_filtered::<Entity, With<WaterClipTwin>>()
+            .iter(app.world())
+            .next()
+            .expect("the twin exists")
+    }
+
+    /// The material `face` was built with.
+    fn built_with(app: &App, face: Entity) -> Handle<FaceMaterial> {
+        app.world()
+            .get::<MeshMaterial3d<FaceMaterial>>(face)
+            .expect("the face has a material")
+            .0
+            .clone()
+    }
+
+    /// **A split face's draws follow the material it was built with.** What
+    /// changes a face's look later — a texture decoding, an edit — writes to that
+    /// material, not to the copies the split draws with, so the copies are
+    /// derived from it again, the clip kept.
+    #[test]
+    fn a_split_face_follows_its_own_material() {
+        let mut app = app();
+        let face = spawn_face(&mut app, LEVEL, AlphaMode::Blend);
+        let source = built_with(&app, face);
+        app.update();
+        let tint = Color::srgba(0.25, 0.5, 0.75, 0.5);
+        if let Some(mut look) = app
+            .world_mut()
+            .resource_mut::<Assets<FaceMaterial>>()
+            .get_mut(&source)
+        {
+            look.base.base_color = tint;
+        }
+        app.update();
+
+        let twin = the_twin(&mut app);
+        for (draw, sign) in [(face, 1.0), (twin, -1.0)] {
+            let drawn = drawn(&app, draw);
+            assert_eq!(drawn.base.base_color, tint, "the draw shows the new look");
+            assert!((drawn.extension.params.water_clip - sign).abs() < f32::EPSILON);
+        }
+    }
+
+    /// **A split face whose material turns opaque is whole again.** A face split
+    /// while it waited for its legacy material (translucent until "alpha mode
+    /// none" arrives) drew a frozen blended copy for good, invisible over a
+    /// zero-alpha texture; it now goes back to its own material, and its twin
+    /// goes.
+    #[test]
+    fn a_split_face_whose_material_turns_opaque_is_whole_again() {
+        let mut app = app();
+        let face = spawn_face(&mut app, LEVEL, AlphaMode::Blend);
+        let source = built_with(&app, face);
+        app.update();
+        assert_eq!(twins(&mut app), 1);
+        if let Some(mut look) = app
+            .world_mut()
+            .resource_mut::<Assets<FaceMaterial>>()
+            .get_mut(&source)
+        {
+            look.base.alpha_mode = AlphaMode::Opaque;
+        }
+        app.update();
+
+        assert_eq!(twins(&mut app), 0, "the twin went");
+        assert_eq!(app.world().get::<WaterClipSide>(face), None);
+        assert_eq!(
+            built_with(&app, face),
+            source,
+            "the face wears its own material"
+        );
+    }
+
+    /// **A split face's draws cut at the new water level** when the level moves
+    /// and the face still straddles it.
+    #[test]
+    fn a_split_face_follows_the_water_level() {
+        let mut app = app();
+        let face = spawn_face(&mut app, LEVEL, AlphaMode::Blend);
+        app.update();
+        let moved = LEVEL + 0.5;
+        app.insert_resource(WaterLevel(moved));
+        app.update();
+
+        let twin = the_twin(&mut app);
+        for draw in [face, twin] {
+            let level = drawn(&app, draw).extension.params.water_level;
+            assert!((level - moved).abs() < f32::EPSILON, "cut at {level}");
+        }
     }
 
     /// **A skinned face's twin is skinned too**, or the split kills the viewer.

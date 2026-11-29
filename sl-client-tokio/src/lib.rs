@@ -2787,6 +2787,12 @@ impl Client {
                             Some(Command::RequestRenderMaterials { material_ids }) => {
                                 if let Some(url) = caps.get(CAP_RENDER_MATERIALS).cloned() {
                                     tokio::spawn(fetch_render_materials(url, material_ids, http.clone(), events.clone()));
+                                } else {
+                                    // Every request is answered, an unsendable one with
+                                    // no materials as a failed fetch is: a caller may
+                                    // count the requests it is waiting on.
+                                    report_capability_not_granted(&self.session, &diagnostics, CAP_RENDER_MATERIALS).await;
+                                    crate::caps::deliver(&events, Event::RenderMaterials(Vec::new())).await;
                                 }
                             }
                             Some(Command::SetRenderMaterials { updates }) => {

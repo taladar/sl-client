@@ -126,6 +126,12 @@ pub struct LegacyMaterialManager {
     /// `SimulatorFeatures` reply; `None` until one arrives, and on a region
     /// that states none.
     region_limit: Option<i32>,
+    /// `RenderMaterials` requests issued and not yet answered. The runtime
+    /// answers each with exactly one [`SlSessionEvent::RenderMaterials`] — an
+    /// empty one when the fetch failed or the region grants no capability for
+    /// it — so this settles even for ids the grid does not know, whose faces
+    /// stay parked in `pending_faces` for good.
+    in_flight: usize,
 }
 
 impl LegacyMaterialManager {
@@ -135,6 +141,15 @@ impl LegacyMaterialManager {
     #[must_use]
     pub fn decoded_material(&self, id: &Uuid) -> Option<&LegacyMaterial> {
         self.decoded.get(id)
+    }
+
+    /// Material ids queued for the next `RenderMaterials` request, and the
+    /// requests issued and not yet answered: the scene's outstanding legacy
+    /// material work, which the scene's quiescence check counts so a capture
+    /// waits it out.
+    #[must_use]
+    pub const fn outstanding(&self) -> (usize, usize) {
+        (self.to_request.len(), self.in_flight)
     }
 
     /// Whether a legacy material has overridden this face material's alpha
@@ -367,6 +382,7 @@ pub fn drive_legacy_material_requests(
         commands.write(SlCommand(Command::RequestRenderMaterials {
             material_ids: chunk.to_vec(),
         }));
+        manager.in_flight = manager.in_flight.saturating_add(1);
     }
 }
 
@@ -388,6 +404,7 @@ pub fn receive_legacy_materials(
             _other => continue,
         };
         debug!("received {} legacy render-material(s)", entries.len());
+        manager.in_flight = manager.in_flight.saturating_sub(1);
         for entry in entries {
             let _prev = manager
                 .decoded
@@ -705,6 +722,47 @@ mod tests {
             alpha_mode: AlphaMode::Blend,
             ..StandardMaterial::default()
         })
+    }
+
+    /// A request counts as outstanding from the frame it is issued until its
+    /// answer arrives, and an empty answer (an id the grid does not know, a
+    /// failed fetch) settles it too, though the face it was for stays parked:
+    /// a count of parked faces would never go quiet.
+    #[test]
+    fn a_material_request_is_outstanding_until_it_is_answered() {
+        let mut app = App::new();
+        app.add_message::<SlCommand>()
+            .add_message::<SlEvent>()
+            .init_resource::<LegacyMaterialManager>()
+            .add_systems(
+                Update,
+                (drive_legacy_material_requests, receive_legacy_materials).chain(),
+            );
+        let outstanding = |app: &App| {
+            app.world()
+                .resource::<LegacyMaterialManager>()
+                .outstanding()
+        };
+
+        app.world_mut()
+            .resource_mut::<LegacyMaterialManager>()
+            .register(Handle::default(), Uuid::from_u128(0x5a));
+        assert_eq!(outstanding(&app), (1, 0), "queued");
+        app.update();
+        assert_eq!(outstanding(&app), (0, 1), "issued");
+
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::RenderMaterials(Vec::new())));
+        app.update();
+        assert_eq!(outstanding(&app), (0, 0), "answered with nothing");
+        assert_eq!(
+            app.world()
+                .resource::<LegacyMaterialManager>()
+                .pending_faces
+                .len(),
+            1,
+            "the face stays parked on its unknown material"
+        );
     }
 
     /// A region's own limit sizes the request; a region stating none, or a

@@ -20,6 +20,8 @@ use sl_viewer_world_avatar::bake_inputs::WearableAssetManager;
 use sl_viewer_world_objects::textures::TextureManager;
 use sl_viewer_world_scene::terrain::PendingPatchRebuilds;
 
+use sl_viewer_world_objects::legacy_materials::LegacyMaterialManager;
+use sl_viewer_world_objects::materials::MaterialManager;
 use sl_viewer_world_objects::meshes::MeshManager;
 use sl_viewer_world_objects::objects::{
     PendingDecodedMeshes, PendingDecodedSculpts, PendingObjectEvents,
@@ -36,6 +38,11 @@ pub struct SceneQuiescence<'w, 's> {
     textures: Option<Res<'w, TextureManager>>,
     /// Meshes: fetch, decode, retry.
     meshes: Option<Res<'w, MeshManager>>,
+    /// PBR (glTF) materials: fetch, decode, retry.
+    materials: Option<Res<'w, MaterialManager>>,
+    /// Legacy materials: ids queued for a `RenderMaterials` request, and the
+    /// requests not yet answered.
+    legacy_materials: Option<Res<'w, LegacyMaterialManager>>,
     /// Wearable assets for the own bake.
     wearables: Option<Res<'w, WearableAssetManager>>,
     /// Animation assets.
@@ -98,6 +105,12 @@ impl SceneQuiescence<'_, '_> {
                 }),
             ),
             (
+                "materials",
+                self.materials.as_deref().map(|store| {
+                    store_buckets(&store.stats(), &store.gate_stats(), store.deferred_count())
+                }),
+            ),
+            (
                 "wearables",
                 self.wearables.as_deref().map(|store| {
                     store_buckets(&store.stats(), &store.gate_stats(), store.deferred_count())
@@ -116,7 +129,19 @@ impl SceneQuiescence<'_, '_> {
                 }),
             ),
         ];
+        let legacy = self
+            .legacy_materials
+            .as_deref()
+            .map(LegacyMaterialManager::outstanding);
         let queues = [
+            (
+                "legacy_materials.queued",
+                legacy.map(|(queued, _in_flight)| queued),
+            ),
+            (
+                "legacy_materials.in_flight",
+                legacy.map(|(_queued, in_flight)| in_flight),
+            ),
             (
                 "terrain_patches",
                 self.patches.as_deref().map(PendingPatchRebuilds::len),
@@ -221,6 +246,28 @@ mod tests {
             .run_system_once(|quiescence: SceneQuiescence| quiescence.is_quiet())
             .map_err(|error| format!("{error:?}"))?;
         assert!(quiet);
+        Ok(())
+    }
+
+    /// A legacy material a face waits on keeps the scene from being quiet,
+    /// under its own bucket: a capture taken before it applies shows the face
+    /// as its texture's alpha alone would draw it.
+    #[test]
+    fn a_legacy_material_still_to_fetch_is_outstanding() -> Result<(), TestError> {
+        use sl_viewer_world_objects::legacy_materials::LegacyMaterialManager;
+
+        let mut world = World::new();
+        world.spawn(SlCurrentRegion);
+        let mut manager = LegacyMaterialManager::default();
+        manager.register(Handle::default(), sl_client_bevy::Uuid::from_u128(0x5a));
+        world.insert_resource(manager);
+        let (breakdown, quiet) = world
+            .run_system_once(|quiescence: SceneQuiescence| {
+                (quiescence.breakdown(), quiescence.is_quiet())
+            })
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(breakdown, [("legacy_materials.queued".to_owned(), 1)]);
+        assert!(!quiet);
         Ok(())
     }
 

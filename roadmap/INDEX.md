@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 331 |
+| ready | 329 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1635 |
+| done | 1637 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2193** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (331)
+## ready (329)
 
 ### protocol
 
@@ -781,18 +781,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Capture a whole region and replay it as a rendering benchmark
 - [`viewer-perf-render-app-bound-frame`](ready/viewer-perf-render-app-bound-frame.md)
   — Average frame is now render-app bound (render graph / GPU draw)
-- [`viewer-perf-systems-per-frame`](ready/viewer-perf-systems-per-frame.md) —
-  About 2400 systems run each frame; Update and PostUpdate cost more in
-  scheduling than in work
 - [`viewer-perf-teleport-overlay-idle-visibility`](ready/viewer-perf-teleport-overlay-idle-visibility.md)
   — Teleport progress overlay writes Hidden visibility every idle frame
 - [`viewer-perf-unconsumed-vertex-attributes`](ready/viewer-perf-unconsumed-vertex-attributes.md)
   — One pipeline feeds vertex attributes 2 and 3 its vertex shader never reads
 - [`viewer-perf-update-objects-budget-moves-removes`](ready/viewer-perf-update-objects-budget-moves-removes.md)
   — update_objects 124 ms spike — identify cause, then budget moves/removes
-- [`viewer-perf-water-exclusion-camera-idle`](ready/viewer-perf-water-exclusion-camera-idle.md)
-  — The water exclusion camera renders every frame, also with nothing on its
-  layer
 - [`viewer-perf-worldmap-label-node-writes`](ready/viewer-perf-worldmap-label-node-writes.md)
   — World-map region labels write Node unconditionally every frame
 - [`viewer-performance-floater`](ready/viewer-performance-floater.md) —
@@ -1263,7 +1257,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1635)
+## done (1637)
 
 ### protocol
 
@@ -2976,6 +2970,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Investigate per-frame re-prep of SlFaceExt face materials during rez
 - [`viewer-perf-steady-state-46fps-ceiling`](done/viewer-perf-steady-state-46fps-ceiling.md)
   — Steady-state frame rate caps at ~46 fps on the local grid (was 60)
+- [`viewer-perf-systems-per-frame`](done/viewer-perf-systems-per-frame.md) —
+  Update and PostUpdate cost more in scheduling than in work
 - [`viewer-perf-terrain-update-per-frame`](done/viewer-perf-terrain-update-per-frame.md)
   — Dirty-gate terrain::update_terrain (runs every frame)
 - [`viewer-perf-terse-update-fast-path`](done/viewer-perf-terse-update-fast-path.md)
@@ -2984,6 +2980,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Layout gate defeated per-frame by the minimap compass and status readouts
 - [`viewer-perf-ui-layout-per-frame-relayout`](done/viewer-perf-ui-layout-per-frame-relayout.md)
   — Cut per-frame UI layout cost — structural bevy_ui floor
+- [`viewer-perf-water-exclusion-camera-idle`](done/viewer-perf-water-exclusion-camera-idle.md)
+  — The water exclusion camera renders every frame, also with nothing on its
+  layer
 - [`viewer-perf-wgpu-texture-init-fastpath`](done/viewer-perf-wgpu-texture-init-fastpath.md)
   — wgpu fast-path for fully-initialized textures (render-encode CPU)
 - [`viewer-perf-world-map-composite-offthread`](done/viewer-perf-world-map-composite-offthread.md)

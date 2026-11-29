@@ -19,26 +19,33 @@ pub(crate) fn run_render_materials_fetch(
     material_ids: Vec<Uuid>,
     asset_tx: &Sender<SessionEvent>,
 ) {
-    let materials = crate::http_proxy::blocking_client_builder()
+    let fetched = crate::http_proxy::blocking_client_builder()
         .timeout(EVENT_QUEUE_TIMEOUT)
         .build()
-        .ok()
+        .map_err(|error| format!("RenderMaterials client: {error}"))
         .and_then(|http| {
             let body = build_render_materials_request(&material_ids);
             http.post(cap_url)
                 .header("Content-Type", "application/llsd+xml")
                 .body(body)
                 .send()
-                .ok()
+                .map_err(|error| format!("RenderMaterials transport error: {error}"))
         })
-        .and_then(|response| response.text().ok())
-        .map(|text| {
-            parse_render_materials_response(&text).unwrap_or_else(|error| {
-                tracing::warn!("undecodable RenderMaterials reply: {error}");
-                Vec::new()
-            })
+        .and_then(|response| {
+            response
+                .text()
+                .map_err(|error| format!("RenderMaterials reply body unreadable: {error}"))
         })
-        .unwrap_or_default();
+        .and_then(|text| {
+            parse_render_materials_response(&text)
+                .map_err(|error| format!("undecodable RenderMaterials reply: {error}"))
+        });
+    // Answered either way: the app counts the requests it is waiting on, and
+    // a failed one leaves its faces as they were.
+    let materials = fetched.unwrap_or_else(|error| {
+        tracing::warn!("{error}");
+        Vec::new()
+    });
     deliver(asset_tx, SessionEvent::RenderMaterials(materials));
 }
 

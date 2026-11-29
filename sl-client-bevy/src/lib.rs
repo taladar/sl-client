@@ -4309,6 +4309,15 @@ fn apply_command(
                 crate::log_context::spawn_thread(move || {
                     run_render_materials_fetch(&url, ids, &asset_tx);
                 });
+            } else {
+                // Every request is answered, an unsendable one with no
+                // materials as a failed fetch is: the app counts the requests
+                // it is waiting on.
+                report_capability_not_granted(session, outbound, CAP_RENDER_MATERIALS);
+                report(
+                    outbound,
+                    NetOutbound::Event(SessionEvent::RenderMaterials(Vec::new())),
+                );
             }
         }
         Command::SetRenderMaterials { updates } => {

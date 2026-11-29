@@ -620,15 +620,19 @@ impl MeshManager {
 
     /// How many fetches are parked outside the store's own accounting — geometry or
     /// physics blocks held for the mesh capability, or waiting out a post-failure
-    /// retry backoff — so the pipeline overlay can show work the weak-referenced
-    /// store cannot see (a failed or not-yet-issued fetch), rather than reporting
-    /// "nothing left to load".
+    /// retry backoff — and how many level-of-detail changes are still in flight,
+    /// so the pipeline overlay can show work the weak-referenced store cannot see
+    /// (a failed or not-yet-issued fetch), rather than reporting "nothing left to
+    /// load". A level change counts until its task is polled: a rigged mesh
+    /// upgrading to its finest level is not bound until then, and a scene that
+    /// read as quiet during the upgrade was captured without it.
     #[must_use]
     pub fn deferred_count(&self) -> usize {
         self.pending
             .len()
             .saturating_add(self.retry.len())
             .saturating_add(self.physics_parked.len())
+            .saturating_add(self.lod_inflight.len())
     }
 }
 

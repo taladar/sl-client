@@ -73,7 +73,7 @@ impl Plugin for WaterExclusionPlugin {
                 // and bind the finished mask into the water material.
                 convert_water_exclusion_faces,
                 sync_water_exclusion_camera.after(WorldPhase::CameraPositioned),
-                bind_water_exclusion_mask,
+                gate_water_exclusion_mask,
             ),
         );
     }
@@ -110,6 +110,9 @@ pub(crate) struct WaterExclusionMask {
     /// The flat-black unlit material an exclusion face renders with on the mask
     /// camera (shared by every exclusion face).
     material: Handle<StandardMaterial>,
+    /// A 1×1 white mask, "water everywhere": what the water samples while no
+    /// exclusion face exists and the mask camera is off.
+    everywhere: Handle<Image>,
 }
 
 /// Startup: create the mask render target and the flat-black exclusion material,
@@ -153,6 +156,8 @@ pub(crate) fn setup_water_exclusion(
             // White clear = "water everywhere"; the exclusion faces paint the holes.
             clear_color: ClearColorConfig::Custom(Color::WHITE),
             order: MASK_CAMERA_ORDER,
+            // Off until an exclusion face exists (`gate_water_exclusion_mask`).
+            is_active: false,
             ..default()
         },
         RenderTarget::Image(image.clone().into()),
@@ -176,7 +181,12 @@ pub(crate) fn setup_water_exclusion(
         Name::new("water-exclusion-mask-camera"),
     ));
 
-    commands.insert_resource(WaterExclusionMask { image, material });
+    let everywhere = images.add(crate::water::white_mask_image());
+    commands.insert_resource(WaterExclusionMask {
+        image,
+        material,
+        everywhere,
+    });
 }
 
 /// Convert a newly-spawned or re-textured face into a water-exclusion surface: drop
@@ -291,25 +301,48 @@ pub(crate) fn sync_water_exclusion_camera(
     }
 }
 
-/// Bind the real mask [`Image`] into the shared [`WaterMaterial`] once both the
-/// water material and the mask exist, replacing the white "water everywhere"
-/// placeholder [`setup_water`](crate::water::setup_water) seeded it with. A one-
-/// shot: the mask target is stable, so once bound there is nothing to update.
-pub(crate) fn bind_water_exclusion_mask(
+/// Run the mask camera only while an exclusion face exists, and bind into the
+/// shared [`WaterMaterial`] what the water should sample: the camera's mask
+/// then, the white "water everywhere" image otherwise.
+///
+/// The mask camera is a whole 3-D view of its own, prepass, GPU preprocessing
+/// and indirect-draw builds included, and with nothing on its layer it drew a
+/// white clear every frame: most scenes have no exclusion face. Its target
+/// keeps whatever it last held while the camera is off (stale holes, or
+/// nothing at all before its first render), so the water does not sample it
+/// then. Both switch in the same frame: the activated camera renders before
+/// the main pass whose water reads its mask (`MASK_CAMERA_ORDER`). Each is
+/// written only on a change, so an unchanged frame re-extracts neither the
+/// camera nor the material.
+pub(crate) fn gate_water_exclusion_mask(
     water: Option<Res<WaterState>>,
     mask: Option<Res<WaterExclusionMask>>,
+    faces: Query<(), With<WaterExclusionFace>>,
+    mut camera: Query<&mut Camera, With<WaterExclusionCamera>>,
     mut materials: ResMut<Assets<WaterMaterial>>,
-    mut bound: Local<bool>,
 ) {
-    if *bound {
-        return;
-    }
-    let (Some(water), Some(mask)) = (water, mask) else {
+    let Some(mask) = mask else {
         return;
     };
-    if let Some(mut material) = materials.get_mut(water.material()) {
-        material.exclusion_mask = mask.image.clone();
-        *bound = true;
+    let excluding = !faces.is_empty();
+    if let Ok(mut camera) = camera.single_mut()
+        && camera.is_active != excluding
+    {
+        camera.is_active = excluding;
+    }
+    let Some(water) = water else {
+        return;
+    };
+    let sampled = if excluding {
+        &mask.image
+    } else {
+        &mask.everywhere
+    };
+    let stale = materials
+        .get(water.material())
+        .is_some_and(|material| material.exclusion_mask != *sampled);
+    if stale && let Some(mut material) = materials.get_mut(water.material()) {
+        material.exclusion_mask = sampled.clone();
     }
 }
 
@@ -324,8 +357,10 @@ mod tests {
 
     use super::{
         WaterExclusionCamera, WaterExclusionFace, WaterExclusionMask,
-        convert_water_exclusion_faces, sync_water_exclusion_camera,
+        convert_water_exclusion_faces, gate_water_exclusion_mask, sync_water_exclusion_camera,
     };
+    use crate::water::{WaterState, default_water_params, white_mask_image};
+    use sl_client_bevy::WaterMaterial;
     use sl_viewer_kit::face_material::FaceMaterial;
     use sl_viewer_kit::probe_layers::WATER_EXCLUSION_LAYER;
     use sl_viewer_world_api::ViewerCamera;
@@ -343,6 +378,7 @@ mod tests {
         app.insert_resource(WaterExclusionMask {
             image: Handle::default(),
             material: Handle::default(),
+            everywhere: Handle::default(),
         });
         app.add_systems(Update, convert_water_exclusion_faces);
 
@@ -426,5 +462,79 @@ mod tests {
             Some(current),
             "the mask camera rides this frame's main-camera pose",
         );
+    }
+
+    /// The mask camera runs only while an exclusion face exists, and the water
+    /// samples its mask only then: with none it samples the white "water
+    /// everywhere" image, never the camera's target, which holds whatever the
+    /// camera drew last. A face arriving turns both on in the same frame, and
+    /// its going turns both off again.
+    #[test]
+    fn the_mask_camera_runs_only_while_an_exclusion_face_exists() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>()
+            .init_resource::<Assets<WaterMaterial>>()
+            .add_systems(Update, gate_water_exclusion_mask);
+        let (image, everywhere) = {
+            let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+            (
+                images.add(white_mask_image()),
+                images.add(white_mask_image()),
+            )
+        };
+        let material = {
+            let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+            let placeholder = images.add(white_mask_image());
+            let water = WaterMaterial {
+                params: default_water_params(),
+                normal_map: placeholder.clone(),
+                normal_map_next: placeholder.clone(),
+                exclusion_mask: placeholder.clone(),
+                scene_depth: placeholder,
+            };
+            app.world_mut()
+                .resource_mut::<Assets<WaterMaterial>>()
+                .add(water)
+        };
+        app.insert_resource(WaterState::material_only(material.clone()))
+            .insert_resource(WaterExclusionMask {
+                image: image.clone(),
+                material: Handle::default(),
+                everywhere: everywhere.clone(),
+            });
+        let camera = app
+            .world_mut()
+            .spawn((
+                WaterExclusionCamera,
+                Camera {
+                    is_active: false,
+                    ..default()
+                },
+            ))
+            .id();
+        let state = |app: &App| {
+            let active = app
+                .world()
+                .entity(camera)
+                .get::<Camera>()
+                .is_some_and(|camera| camera.is_active);
+            let sampled = app
+                .world()
+                .resource::<Assets<WaterMaterial>>()
+                .get(&material)
+                .map(|water| water.exclusion_mask.clone());
+            (active, sampled)
+        };
+
+        app.update();
+        assert_eq!(state(&app), (false, Some(everywhere.clone())), "no face");
+
+        let face = app.world_mut().spawn(WaterExclusionFace).id();
+        app.update();
+        assert_eq!(state(&app), (true, Some(image)), "a face");
+
+        app.world_mut().entity_mut(face).despawn();
+        app.update();
+        assert_eq!(state(&app), (false, Some(everywhere)), "the face gone");
     }
 }
