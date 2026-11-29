@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 329 |
+| ready | 328 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1637 |
+| done | 1638 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2193** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (329)
+## ready (328)
 
 ### protocol
 
@@ -1045,8 +1045,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-speed-render-matrix-device-reuse`](ready/test-speed-render-matrix-device-reuse.md)
   — render_matrix reuses one render app and GPU device across the cells of an
   axis
-- [`test-speed-ui-contract-fonts`](ready/test-speed-ui-contract-fonts.md) — The
-  ui_contract sweeps build the font collection once instead of per app
 
 ### repl
 
@@ -1257,7 +1255,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1637)
+## done (1638)
 
 ### protocol
 
@@ -4426,6 +4424,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — request simulator features
 - [`test-speed-roomy-profile`](done/test-speed-roomy-profile.md) — The viewer
   test tiers stop running one test at a time
+- [`test-speed-ui-contract-fonts`](done/test-speed-ui-contract-fonts.md) — The
+  ui_contract sweeps build the font collection once instead of per app
 - [`test-task-inventory`](done/test-task-inventory-request-update-a-prim-s-task-inventory.md)
   — request/update a prim's task inventory
 - [`test-teleport-cross-region`](done/test-teleport-cross-region-cross-region-teleport-assert-the-teleportfinished-regionchan.md)

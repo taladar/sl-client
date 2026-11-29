@@ -2,7 +2,7 @@
 id: test-speed-ui-contract-fonts
 title: The ui_contract sweeps build the font collection once instead of per app
 topic: test
-status: ready
+status: done
 origin: commit-time investigation (2026-11-27), agenda task "make work on sl-client faster"
 ---
 
@@ -23,3 +23,9 @@ bundled faces barely shows. The fix is to build one `FontCx` and clone it into
 each sweep app: a cloned fontique `Collection` shares its system font data
 through an `Arc`. Bevy's `FontCx` is not `Clone` and has a private field, so
 this needs `#[derive(Clone)]` on it in the bevy fork.
+
+## Done (f50ffef2, 2026-11-28)
+
+The bevy fork derives `Clone` on `FontCx`, and the testkit's `LayoutTest`
+gives every app a clone of one process-wide `FontCx`, whose fontique
+collection shares its system font scan between clones.
