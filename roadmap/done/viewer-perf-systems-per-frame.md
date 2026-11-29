@@ -33,7 +33,7 @@ The finding held: `Update` had a system running on some thread for 3.5 ms of
 its 7.35 ms, the rest the multi-threaded executor's dispatch, run conditions
 and sync points.
 
-`run_main_schedules_on_one_thread` (`sl-client-bevy-viewer/src/assembly.rs`)
+`run_frame_schedules_on_one_thread` (`sl-client-bevy-viewer/src/assembly.rs`)
 puts `PreUpdate`, `Update` and `PostUpdate` on Bevy's single-threaded executor;
 `par_iter` inside systems still uses the compute pool. Measured:
 
@@ -47,7 +47,8 @@ puts `PreUpdate`, `Update` and `PostUpdate` on Bevy's single-threaded executor;
   (5.9 %): the render world sets that frame.
 - six e2e tests: 433 → 396 s of test time.
 
-The render world's `Render` schedule on one thread was tried under Tracy but
-while another program loaded the machine, so it is unmeasured; ABBA it with
-the replay before deciding. Gating whole system sets behind one run condition
+The render world's `Render` schedule followed (same replay, two ABBA rounds):
+on the render thread, as a window runs, p50 23.1 → 19.4 ms (noise 7 %) and p95
+35.5 → 26.7 ms, every single-threaded run faster; inline, p95 41.9 → 37.1 ms
+with p50 within the noise. Gating whole system sets behind one run condition
 remains a lever on top.

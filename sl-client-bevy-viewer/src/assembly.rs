@@ -158,23 +158,32 @@ pub enum Automation {
     Socket(PathBuf),
 }
 
-/// Run the main world's `PreUpdate`, `Update` and `PostUpdate` on Bevy's
-/// single-threaded executor instead of the multi-threaded one.
+/// Run the main world's `PreUpdate`, `Update` and `PostUpdate`, and the render
+/// world's `Render`, on Bevy's single-threaded executor instead of the
+/// multi-threaded one.
 ///
-/// Between them they run about 1,500 systems a frame, nearly all of them a few
-/// microseconds of work, and the multi-threaded executor spent more on handing
-/// those out to threads than the systems took: in a Tracy capture of an idle
-/// headless viewer, `Update` was 7.3 ms of wall clock with a system running on
-/// some thread for only 3.5 ms of it. The parallel work that matters is inside
-/// systems (`par_iter` over transforms, visibility, styles), which uses the
-/// compute task pool whichever executor runs the system. Measured on the local
-/// region's recording with `scripts/replay-ab.py`, two ABBA rounds: with the
-/// render world inline after the main world (headless, and a profile) p50 went
-/// from 36.6 to 31.8 ms and p99 from 52.5 to 48.2 ms, every single-threaded run
-/// faster than every multi-threaded one; on the render thread, as a window
-/// runs, the render world sets the frame and the change was within the noise
-/// (p50 24.3 to 23.2 ms). The headless capture drew 24 % more frames.
-fn run_main_schedules_on_one_thread(app: &mut App) {
+/// Between them they run well over a thousand systems a frame, nearly all of
+/// them a few microseconds of work, and the multi-threaded executor spent more
+/// on handing those out to threads than the systems took: in a Tracy capture of
+/// an idle headless viewer, `Update` was 7.3 ms of wall clock with a system
+/// running on some thread for only 3.5 ms of it. The parallel work that matters
+/// is inside systems (`par_iter` over transforms, visibility, styles, batches),
+/// which uses the compute task pool whichever executor runs the system.
+///
+/// Measured on the local region's recording with `scripts/replay-ab.py`, two
+/// ABBA rounds each, every single-threaded run faster than every multi-threaded
+/// one where the change is beyond the noise:
+///
+/// - the main schedules, with the render world inline after the main world
+///   (headless, and a profile): p50 36.6 to 31.8 ms, p99 52.5 to 48.2 ms; on
+///   the render thread, as a window runs, within the noise, since the render
+///   world set that frame;
+/// - `Render` on top, on the render thread: p50 23.1 to 19.4 ms, p95 35.5 to
+///   26.7 ms; inline, p95 41.9 to 37.1 ms with p50 within the noise.
+///
+/// A render app that is not there (a windowless test app without the render
+/// plugin) is left alone.
+fn run_frame_schedules_on_one_thread(app: &mut App) {
     app.edit_schedule(PreUpdate, |schedule| {
         let _same = schedule.set_executor(SingleThreadedExecutor::new());
     })
@@ -184,6 +193,11 @@ fn run_main_schedules_on_one_thread(app: &mut App) {
     .edit_schedule(PostUpdate, |schedule| {
         let _same = schedule.set_executor(SingleThreadedExecutor::new());
     });
+    if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
+        render.edit_schedule(bevy::render::Render, |schedule| {
+            let _same = schedule.set_executor(SingleThreadedExecutor::new());
+        });
+    }
 }
 
 /// The fixed frame rate of a headless viewer that runs itself: the rate the
@@ -883,7 +897,7 @@ impl ViewerAppBuilder {
                 media,
                 headless: !windowed,
             });
-        run_main_schedules_on_one_thread(&mut app);
+        run_frame_schedules_on_one_thread(&mut app);
         app
             // Where the state probes read the models of the viewer's heavy crates
             // (`sl_viewer_automation::ProbeSources`). Plain function pointers,
