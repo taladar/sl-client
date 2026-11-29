@@ -139,6 +139,15 @@ pub enum WindowMode {
         size: UVec2,
         /// Whether a view-only window shows the run (`--watch`).
         watch: bool,
+        /// Whether the render world runs on Bevy's render thread, overlapping
+        /// the main world as a windowed viewer's does
+        /// (`--headless-render-thread`), so a frame takes the longer of the two
+        /// rather than both. Off, one update is exactly one rendered frame, and
+        /// the frame read back is the update's own: what a caller stepping
+        /// [`App::update`] and capturing frames by count needs, the full-stack
+        /// harness and the screenshot runs. The e2e stage's viewers wait on
+        /// observations, not frames, and run with it on.
+        render_thread: bool,
     },
 }
 
@@ -755,7 +764,11 @@ impl ViewerAppBuilder {
                 )
                 .add_plugins(ScheduleRunnerPlugin::run_loop(core::time::Duration::ZERO));
             }
-            WindowMode::Headless { size, watch } => {
+            WindowMode::Headless {
+                size,
+                watch,
+                render_thread,
+            } => {
                 let default_plugins = default_plugins.set(WindowPlugin {
                     // The primary window is spawned below, off-screen.
                     primary_window: None,
@@ -767,15 +780,16 @@ impl ViewerAppBuilder {
                     close_when_requested: false,
                     ..default()
                 });
-                // As `Windowless`: one `update` is exactly one rendered frame,
-                // which is what the automation tier counts in. A benchmark asked
-                // to time the frame a window would show keeps the render thread
-                // (`--replay-benchmark-pipelined`).
-                let default_plugins = if benchmark.as_ref().is_some_and(|run| run.pipelined) {
-                    default_plugins
-                } else {
-                    default_plugins.disable::<PipelinedRenderingPlugin>()
-                };
+                // As `Windowless`, one `update` is exactly one rendered frame,
+                // unless the caller asked for the render thread
+                // (`render_thread`), or a benchmark asked to time the frame a
+                // window would show (`--replay-benchmark-pipelined`).
+                let default_plugins =
+                    if render_thread || benchmark.as_ref().is_some_and(|run| run.pipelined) {
+                        default_plugins
+                    } else {
+                        default_plugins.disable::<PipelinedRenderingPlugin>()
+                    };
                 if watch {
                     // winit for the watch window only: it creates no platform
                     // window for the off-screen one, and drops every input event

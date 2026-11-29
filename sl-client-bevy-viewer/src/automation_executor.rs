@@ -469,6 +469,7 @@ mod full_stack {
             options.window = WindowMode::Headless {
                 size: WINDOW,
                 watch: false,
+                render_thread: false,
             };
             options.storage = Storage::Ephemeral;
             options.audio_device = false;

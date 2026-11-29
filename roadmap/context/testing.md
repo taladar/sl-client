@@ -37,8 +37,8 @@ network reads `SlEvent(SessionEvent)` messages and everything outbound is a
 crossing hand-overs, `KillObject` timing, multi-region offsets, in-flight asset
 leaks, NPC appearance delivery. Tier E is for what needs the whole assembled
 viewer — its real input path, its binary's signal handling and command line, its
-automation endpoint — or two viewers watching each other. Its tests live in
-the modules of the one `e2e` test binary (`sl-client-bevy-viewer/tests/e2e/`,
+automation endpoint — or two viewers watching each other. Its tests live in the
+modules of the one `e2e` test binary (`sl-client-bevy-viewer/tests/e2e/`,
 filtered by area with `-E 'test(/^objects::/)'`) and run once per backend
 (`SL_E2E_BACKEND=process|in-process|both`, default both) in nextest's `e2e`
 group, three at a time: each stage has its own fake grid and viewers, every
@@ -48,8 +48,11 @@ Khronos Vulkan validation layer (`.cargo/config.toml` sets `WGPU_VALIDATION=0`;
 under it a frame took six times as long), except in
 `validation::test::the_catalogue_scene_passes_the_vulkan_validation_layer`,
 whose `StageBuilder::vulkan_validation` fails the run on any report of the
-layer. A stage that fails only
-beside others has a real race. Reproduce it alone under load
+layer. Stage viewers also keep Bevy's render thread (`--headless-render-thread`,
+`WindowMode::Headless::render_thread`), so a frame costs the longer of the main
+and render worlds rather than both; the full-stack harness and screenshot runs,
+which capture frames by count, keep one update to one rendered frame. A stage
+that fails only beside others has a real race. Reproduce it alone under load
 (`systemd-run --user --scope -p CPUQuota=15%`). The same tests run against a
 live grid with `SL_E2E_GRID=opensim|aditi` under
 `cargo nextest run --profile live`, which never kills a slow test (a killed test

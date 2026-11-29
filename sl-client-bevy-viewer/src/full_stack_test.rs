@@ -1150,6 +1150,7 @@ fn build_viewer_app(
         .map_or(WindowMode::Windowless, |size| WindowMode::Headless {
             size,
             watch: false,
+            render_thread: false,
         });
     app_options.storage = Storage::Ephemeral;
     app_options.audio_device = false;

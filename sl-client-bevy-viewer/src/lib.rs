@@ -832,6 +832,12 @@ struct Options {
     /// nothing — and closing it ends the run with a graceful logout.
     #[clap(long, requires = "headless")]
     watch: bool,
+    /// With `--headless`, run the render world on Bevy's render thread as a
+    /// windowed viewer does, so a frame costs the longer of the main and render
+    /// worlds rather than both. Without it one frame is one update, which a
+    /// run that captures frames by count relies on. The e2e stage passes it.
+    #[clap(long, requires = "headless", hide = true)]
+    headless_render_thread: bool,
     /// Take automation requests (`sl-automation-proto`, line-delimited JSON)
     /// on a Unix socket, created mode 0600, at the path given — or, with no
     /// path, at `$XDG_RUNTIME_DIR/sl-client-bevy-viewer/automation-<pid>.sock`.
@@ -1031,6 +1037,7 @@ fn cli_app_options(options: &Options, login: ViewerLogin) -> ViewerAppOptions {
         app_options.window = WindowMode::Headless {
             size: UVec2::new(size.width, size.height),
             watch: options.watch,
+            render_thread: options.headless_render_thread,
         };
         // An unattended run plays nothing through the machine's speakers,
         // watched or not — the same as the test harness.

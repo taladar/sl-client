@@ -1636,6 +1636,8 @@ impl Stage {
             .args(credentials_args)
             .args([
                 "--headless".to_owned(),
+                // As the in-process viewers' `render_thread`.
+                "--headless-render-thread".to_owned(),
                 "--capture-size".to_owned(),
                 format!("{}x{}", WINDOW.x, WINDOW.y),
                 "--automation-socket".to_owned(),
@@ -2344,6 +2346,10 @@ fn in_process_viewer(
     options.window = WindowMode::Headless {
         size: WINDOW,
         watch: false,
+        // The stage waits on observations, never on a frame count, so its
+        // viewers overlap their two worlds as a window does: a frame takes
+        // the longer of the two rather than both.
+        render_thread: true,
     };
     options.storage = Storage::Directories(ViewerPaths::under(state));
     options.secrets = secrets;
