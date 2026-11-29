@@ -142,6 +142,10 @@ struct Windows {
     second_founding_pause: Duration,
     /// [`NOTICE_LIST_PAUSE`].
     notice_list_pause: Duration,
+    /// How long a deed leg listens for what the grid says to a deed, a group
+    /// set, a permission change or a move, none of which it can tell is
+    /// finished: [`STEP_TIMEOUT`].
+    deed: Duration,
 }
 
 impl Windows {
@@ -159,6 +163,10 @@ impl Windows {
                 fetch_quiet: Duration::from_secs(1),
                 second_founding_pause: Duration::from_secs(1),
                 notice_list_pause: Duration::from_secs(1),
+                // The fake grid answers at once: the 30 s live listen was
+                // half of this case's run, four of them in the deed leg and
+                // one more in each of its two deeds.
+                deed: Duration::from_secs(2),
             }
         } else {
             Self {
@@ -172,6 +180,7 @@ impl Windows {
                 fetch_quiet: FETCH_QUIET,
                 second_founding_pause: SECOND_FOUNDING_PAUSE,
                 notice_list_pause: NOTICE_LIST_PAUSE,
+                deed: STEP_TIMEOUT,
             }
         }
     }
@@ -2079,7 +2088,7 @@ impl Census<'_> {
                 group_id: group,
             })
             .await?;
-        let heard = listen(self.a, STEP_TIMEOUT, run.pace.quiet, |_heard| false).await?;
+        let heard = listen(self.a, self.w.deed, run.pace.quiet, |_heard| false).await?;
         metrics.set("deed_set_group_alerts", joined(&heard.alerts));
         let record = record_of(self.a, run, &cube).await?;
         metrics.set(
@@ -2103,7 +2112,7 @@ impl Census<'_> {
                     mask: Permissions::MOVE | Permissions::MODIFY | Permissions::COPY,
                 })
                 .await?;
-            listen(self.a, STEP_TIMEOUT, run.pace.quiet, |_heard| false).await?;
+            listen(self.a, self.w.deed, run.pace.quiet, |_heard| false).await?;
             self.deed_once(metrics, run, &cube, "deed_shared").await?;
         } else {
             for key in [
@@ -2122,7 +2131,7 @@ impl Census<'_> {
         reread(self.a, run, &mut cube).await?;
         let before = cube.motion.position.clone();
         self.a.send(moved(local_id, &lifted(&before, 0.5))).await?;
-        let heard = listen(self.a, STEP_TIMEOUT, run.pace.quiet, |_heard| false).await?;
+        let heard = listen(self.a, self.w.deed, run.pace.quiet, |_heard| false).await?;
         reread(self.a, run, &mut cube).await?;
         metrics.set(
             "deed_owner_move_took",
@@ -2207,7 +2216,7 @@ impl Census<'_> {
                 group_id: self.group(),
             })
             .await?;
-        let heard = listen(self.a, STEP_TIMEOUT, run.pace.quiet, |_heard| false).await?;
+        let heard = listen(self.a, self.w.deed, run.pace.quiet, |_heard| false).await?;
         metrics.set(&format!("{key}_alerts"), joined(&heard.alerts));
         metrics.set(&format!("{key}_answered_with"), heard.brought(cube));
         // A deed may be carried out after its answer: read the record again
