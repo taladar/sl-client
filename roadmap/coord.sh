@@ -943,6 +943,13 @@ run_command() {
     set -- "${RATION_BIN}" run --repo "${common_dir}" \
       --binary "$(ration_binary)" \
       --label "coord $(agent_label "$(agent_id)"): ${_dh_label}" "$@"
+  else
+    # Make the kernel prefer the command over the agent when the whole
+    # machine runs out of memory, as `ration run` does. Raising the value
+    # needs no privilege, and a failure must not keep the command from running.
+    # shellcheck disable=SC2016 # expanded by the inner sh
+    set -- sh -c '{ echo 500 >/proc/self/oom_score_adj; } 2>/dev/null
+exec "$@"' sh "$@"
   fi
 
   if [ "${_rc_scoped}" -ne 1 ]; then
@@ -955,6 +962,10 @@ run_command() {
   # A crashed predecessor can leave the unit name behind.
   systemctl --user reset-failed "${_rc_unit}.scope" >/dev/null 2>&1 || true
 
+  # OOMPolicy=kill sets memory.oom.group: after an out-of-memory kill in the
+  # scope, the kernel kills the whole command at once (exit 137). Without it,
+  # it kills only the largest process.
+  #
   # Optional properties are prepended in reverse, each as `-p value`, so the
   # final argv reads systemd-run ... -p A -p B -- command.
   set -- -- "$@"
@@ -968,8 +979,13 @@ run_command() {
   if [ -n "${SCOPE_CPU_WEIGHT}" ]; then
     set -- -p "CPUWeight=${SCOPE_CPU_WEIGHT}" "$@"
   fi
-  set -- systemd-run --user --scope --collect -u "${_rc_unit}" \
-    -p ManagedOOMMemoryPressure=kill "$@"
+  # --expand-environment=no is essential: by default systemd-run replaces
+  # $NAME and ${NAME} in the command from its own environment, and with
+  # nothing if they are unset there, before the command's own shell sees them.
+  # `sh -c 'dir=build; rm -rf "${dir}/target"'` would remove /target.
+  set -- systemd-run --user --scope --collect \
+    --expand-environment=no -u "${_rc_unit}" \
+    -p ManagedOOMMemoryPressure=kill -p OOMPolicy=kill "$@"
   "$@" 7>&- 8>&-
 }
 
