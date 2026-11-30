@@ -41,7 +41,7 @@ automation endpoint — or two viewers watching each other. Its tests live in th
 modules of the one `e2e` test binary (`sl-client-bevy-viewer/tests/e2e/`,
 filtered by area with `-E 'test(/^objects::/)'`) and run once per backend
 (`SL_E2E_BACKEND=process|in-process|both`, default both) in nextest's `e2e`
-group, four at a time: each stage has its own fake grid and viewers, every
+group, three at a time: each stage has its own fake grid and viewers, every
 viewer process with its own XDG tree, so stages share nothing, and a stage waits
 on observations, never on wall time or frame counts. Viewers run without the
 Khronos Vulkan validation layer (`.cargo/config.toml` sets `WGPU_VALIDATION=0`;

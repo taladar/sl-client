@@ -27,3 +27,7 @@ Not on the commit hook's critical path any more: the GPU group sums to
 16.7 min run serially, while the end-to-end group's 66.9 test-minutes over
 three slots set the floor at 22.3 min. Worth doing for GPU time, not for the
 hook's wall clock, until the end-to-end floor drops below it.
+
+Four end-to-end tests at a time (2026-11-30) made the GPU group the floor:
+16.7 → 22.0 min from the contention, against the end-to-end tier's 20.8.
+Faster GPU tests are what would let the tier widen.
