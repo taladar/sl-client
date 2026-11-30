@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 327 |
+| ready | 329 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
 | done | 1640 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2194** |
+| **total** | **2196** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (327)
+## ready (329)
 
 ### protocol
 
@@ -344,6 +344,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   simulator's release notes from the About floater
 - [`viewer-agent-hover-height-ingest`](ready/viewer-agent-hover-height-ingest.md)
   — Ingest the account hover height (AgentPreferences) into the plant
+- [`viewer-alt-click-focus-shader-pick`](ready/viewer-alt-click-focus-shader-pick.md)
+  — Alt-click camera focus picks with the shader picker, so it lands on posed
+  avatars
 - [`viewer-ambient-wind-sound`](ready/viewer-ambient-wind-sound.md) — Ambient
   wind sound (blocked by `viewer-audio-backend` (done))
 - [`viewer-animation-explorer`](ready/viewer-animation-explorer.md) — Animation
@@ -1029,6 +1032,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Factor the repeated session/id acquisition out of the conformance cases
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
   tests for what only a live grid has
+- [`test-gpu-tier-timeout-margin`](ready/test-gpu-tier-timeout-margin.md) — The
+  slowest GPU test runs too close to its 360 s limit in the full suite
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
   — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
   on aditi
