@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 328 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 4 |
+| bugs | 5 |
 | done | 1638 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2193** |
+| **total** | **2194** |
 
 ## ideas (130)
 
@@ -1242,7 +1242,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (4)
+## bugs (5)
 
 ### viewer
 
@@ -1250,6 +1250,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
   Some worn mesh hair does not render (visible in Firestorm)
+- [`viewer-my-environments-status-overwritten`](bugs/viewer-my-environments-status-overwritten.md)
+  — My Environments' status messages can be replaced by the item count
 - [`viewer-near-avatar-stuck-coarse-sphere`](bugs/viewer-near-avatar-stuck-coarse-sphere.md)
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
