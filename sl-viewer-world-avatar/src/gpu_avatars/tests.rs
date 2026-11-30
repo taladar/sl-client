@@ -1101,6 +1101,70 @@ fn gpu_skin_binding_requires_externally_posed_marker() {
     );
 }
 
+/// Bevy's `calculate_bounds` puts a mesh's bind-pose box back whenever its
+/// `Mesh3d` is marked changed, which a change to its **material** does too. On a
+/// GPU-posed skin that overwrote the posed cull box after
+/// `apply_gpu_avatar_bounds` had set it: every crowd copy vanished once the
+/// avatar's bake landed. Where our pass runs, its box is kept, in the frame
+/// the skin spawns and in a later one that marks its mesh changed. Where it
+/// does not (the headless fixture world), Bevy's box has to be there, or a ray
+/// cast cannot hit an avatar.
+#[test]
+fn bevy_does_not_overwrite_a_posed_cull_box() -> Result<(), TestError> {
+    use bevy::camera::primitives::Aabb;
+    use bevy::camera::visibility::calculate_bounds;
+    use bevy::tasks::{ComputeTaskPool, TaskPool};
+
+    use super::GpuSkinBinding;
+    use super::render::GpuAvatarBounds;
+    use super::stage::{GpuAvatarPoseFeed, GpuAvatarRegistry, apply_gpu_avatar_bounds};
+    use sl_viewer_world_api::PoseSlotKey;
+
+    let _pool = ComputeTaskPool::get_or_init(TaskPool::default);
+    // Per pass setup: whether ours runs, and the widest half-extent of the
+    // skin's box after the spawn frame and after a changed-mesh frame.
+    let mut seen = Vec::new();
+    for ours in [true, false] {
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let mesh = Mesh3d(meshes.add(Cuboid::from_length(1.0)));
+        world.insert_resource(meshes);
+        world.init_resource::<GpuAvatarRegistry>();
+        world.init_resource::<GpuAvatarPoseFeed>();
+        world.init_resource::<GpuAvatarBounds>();
+        let skin = world
+            .spawn((
+                mesh,
+                GlobalTransform::IDENTITY,
+                GpuSkinBinding {
+                    slot: PoseSlotKey::Crowd(0),
+                    canonical: Arc::from(Vec::<u32>::new()),
+                },
+            ))
+            .id();
+        let mut schedule = Schedule::default();
+        if ours {
+            schedule.add_systems((apply_gpu_avatar_bounds, calculate_bounds).chain());
+        } else {
+            schedule.add_systems(calculate_bounds);
+        }
+        for _frame in 0..2_u8 {
+            schedule.run(&mut world);
+            let aabb = world
+                .get::<Aabb>(skin)
+                .ok_or("the skin has no Aabb, so nothing can pick it")?;
+            seen.push(aabb.half_extents.max_element());
+            world
+                .get_mut::<Mesh3d>(skin)
+                .ok_or("the skin has a mesh")?
+                .set_changed();
+        }
+    }
+    // Ours is the generous box of a slot with no bound yet; Bevy's is the cube.
+    assert_eq!(seen, vec![1.0e4, 1.0e4, 0.5, 0.5]);
+    Ok(())
+}
+
 /// A [`SkinPoseTwin`] — a second draw of a rigged face (the waterline split's
 /// twin, the build tool's selection outline) — is posed by copying its source's
 /// [`GpuSkinBinding`], because the palette of a GPU-posed skin is written per

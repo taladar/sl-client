@@ -2689,9 +2689,7 @@ impl AvatarBakeMaterials {
             .clone();
         match self.ensure_bake(id, store, images) {
             Some((image, alpha)) => {
-                if let Some(mut material) = materials.get_mut(&handle) {
-                    apply_bake_image(&mut material.base, image, alpha.alpha_mode());
-                }
+                drape_bake_image(materials, &handle, image, alpha.alpha_mode());
             }
             None => self.pending.entry(id).or_default().push(handle.clone()),
         }
@@ -2718,10 +2716,33 @@ impl AvatarBakeMaterials {
             .entry((agent, slot))
             .or_insert_with(|| materials.add(baked_region_material()))
             .clone();
-        if let Some(mut material) = materials.get_mut(&handle) {
-            apply_bake_image(&mut material.base, image, alpha.alpha_mode());
-        }
+        drape_bake_image(materials, &handle, image, alpha.alpha_mode());
         handle
+    }
+}
+
+/// Drape `image` over the region material `handle` ([`apply_bake_image`]),
+/// touching the material only when that changes it.
+///
+/// [`apply_own_local_bake`] asks for its region materials every frame, and a
+/// mutable borrow alone marks the material modified: Bevy then prepares it
+/// again and marks every mesh using it as changed, each frame.
+fn drape_bake_image(
+    materials: &mut Assets<FaceMaterial>,
+    handle: &Handle<FaceMaterial>,
+    image: Handle<Image>,
+    alpha_mode: AlphaMode,
+) {
+    let draped = materials.get(handle).is_some_and(|current| {
+        current.base.base_color == Color::WHITE
+            && current.base.base_color_texture.as_ref() == Some(&image)
+            && current.base.alpha_mode == alpha_mode
+    });
+    if draped {
+        return;
+    }
+    if let Some(mut material) = materials.get_mut(handle) {
+        apply_bake_image(&mut material.base, image, alpha_mode);
     }
 }
 
@@ -4659,6 +4680,47 @@ mod tests {
             handles(&app, first).ok_or("the first sphere stays dressed")?,
             (first_mesh, first_material),
         );
+        Ok(())
+    }
+
+    /// The client-side bake asks for its region materials every frame; only a
+    /// call that changes a material may mark it modified, since a modified
+    /// material marks every mesh using it as changed.
+    #[test]
+    fn an_unchanged_local_bake_leaves_its_material_untouched()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use super::{AvatarBakeMaterials, BakeAlpha};
+        use bevy::asset::{AssetApp as _, AssetEvent, AssetPlugin};
+        use bevy::prelude::{App, Assets, Handle, Image, Messages, TaskPoolPlugin};
+        use sl_viewer_kit::face_material::FaceMaterial;
+
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<FaceMaterial>();
+        let mut bakes = AvatarBakeMaterials::default();
+        let agent: super::AgentKey = Uuid::from_u128(0x77).into();
+        let mut cursor = app
+            .world()
+            .resource::<Messages<AssetEvent<FaceMaterial>>>()
+            .get_cursor();
+        // Whether draping `alpha` reported the material modified.
+        let mut drape = |alpha: BakeAlpha| -> bool {
+            let _handle = bakes.local_region_material(
+                agent,
+                0,
+                Handle::<Image>::default(),
+                alpha,
+                &mut app.world_mut().resource_mut::<Assets<FaceMaterial>>(),
+            );
+            app.update();
+            cursor
+                .read(app.world().resource::<Messages<AssetEvent<FaceMaterial>>>())
+                .any(|event| matches!(event, AssetEvent::Modified { .. }))
+        };
+
+        assert!(drape(BakeAlpha::Opaque), "the first drape fills it");
+        assert!(!drape(BakeAlpha::Opaque), "the same bake again is no write");
+        assert!(drape(BakeAlpha::Masked), "a new alpha mode is one");
         Ok(())
     }
 

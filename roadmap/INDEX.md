@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 328 |
+| ready | 327 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1639 |
+| done | 1640 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2194** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (328)
+## ready (327)
 
 ### protocol
 
@@ -494,8 +494,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done), `viewer-ui-virtualized-list` (done))
 - [`viewer-conversation-pane-toolbar`](ready/viewer-conversation-pane-toolbar.md)
   — The conversation pane's toolbar, including the participant list
-- [`viewer-crowd-harness-copies-render-grey`](ready/viewer-crowd-harness-copies-render-grey.md)
-  — Crowd harness copies render grey (snapshot the template before its bake)
 - [`viewer-debug-consoles`](ready/viewer-debug-consoles.md) — Debug consoles —
   texture, debug text, scene stats
 - [`viewer-debug-render-beacons`](ready/viewer-debug-render-beacons.md) — Debug
@@ -1255,7 +1253,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1639)
+## done (1640)
 
 ### protocol
 
@@ -2064,6 +2062,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   terrain)
 - [`viewer-crossing-stale-minimap-self-dot`](done/viewer-crossing-stale-minimap-self-dot.md)
   — Stale own-avatar dot left in the old region on the minimap after a crossing
+- [`viewer-crowd-harness-copies-render-grey`](done/viewer-crowd-harness-copies-render-grey.md)
+  — Crowd harness copies render grey (snapshot the template before its bake)
 - [`viewer-custom-face-material-shader`](done/viewer-custom-face-material-shader.md)
   — Custom face material shader — PBR per-map transforms + legacy Blinn-Phong
   specular

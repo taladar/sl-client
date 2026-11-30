@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::NoAutoAabb;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::pbr::ExternallyPosedSkin;
 use bevy::prelude::*;
@@ -106,13 +107,13 @@ pub(crate) fn sync_skin_pose_twins(
             }
             Err(_missing) => {
                 if own.is_some() {
-                    // `ExternallyPosedSkin` goes with it: it is only correct
-                    // while something else writes this entity's palette, and left
-                    // behind it would exclude the twin from the one path that
-                    // still could (`extract_skins`).
+                    // The markers go with it: they are only correct while
+                    // something else writes this entity's palette and bound, and
+                    // left behind they would exclude the twin from the paths
+                    // that still could (`extract_skins`, `calculate_bounds`).
                     commands
                         .entity(entity)
-                        .remove::<(GpuSkinBinding, ExternallyPosedSkin)>();
+                        .remove::<(GpuSkinBinding, ExternallyPosedSkin, NoAutoAabb)>();
                 }
             }
         }
@@ -1297,6 +1298,21 @@ fn world_aabb_to_local(min: Vec3, max: Vec3, margin: f32, global: &GlobalTransfo
     Aabb::from_min_max(lo, hi)
 }
 
+/// The query [`apply_gpu_avatar_bounds`] writes: every GPU-posed submesh with
+/// its binding, its transform, its box if it has one, and whether Bevy already
+/// leaves that box alone.
+type BoundTargetQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static GpuSkinBinding,
+        &'static GlobalTransform,
+        Option<&'static mut Aabb>,
+        Has<NoAutoAabb>,
+    ),
+>;
+
 /// Set each GPU-posed skinned submesh's `Aabb` from its pose slot's read-back
 /// bound, so off-screen avatars frustum-cull now that the avatar parts no
 /// longer carry `NoFrustumCulling` (Phase 5).
@@ -1312,18 +1328,29 @@ fn world_aabb_to_local(min: Vec3, max: Vec3, margin: f32, global: &GlobalTransfo
 /// (conservative but correct — they share a skeleton). Until a slot's first
 /// bound lands — or on any device where the GPU path is inactive (the readback
 /// stays all-zeros) — the submesh keeps a [`generous_default_aabb`] so nothing
-/// pops. Ordered before Bevy's `CalculateBounds` so its `Without<Aabb>` pass
-/// never installs the meaningless single-dummy-joint bind-pose AABB on these
-/// entities.
+/// pops.
+///
+/// The submesh is marked [`NoAutoAabb`] with its box. Bevy's `calculate_bounds`
+/// otherwise puts the mesh's bind-pose box back, after ours and before the
+/// cull, in every frame in which the mesh **or its material** changed: a
+/// changed material marks the `Mesh3d` using it as changed. That box is not
+/// where the posed vertices are. Ordered before `CalculateBounds`, so the
+/// marker is in place when it runs. It is set here and not required by
+/// [`GpuSkinBinding`], because a world without this system (the headless
+/// fixture world) has only Bevy's box, which the ray cast needs to hit an
+/// avatar.
 pub(crate) fn apply_gpu_avatar_bounds(
     bounds: Res<GpuAvatarBounds>,
     registry: Res<GpuAvatarRegistry>,
     feed: Res<GpuAvatarPoseFeed>,
-    mut targets: Query<(Entity, &GpuSkinBinding, &GlobalTransform, Option<&mut Aabb>)>,
+    mut targets: BoundTargetQuery<'_, '_>,
     mut commands: Commands,
 ) {
     let margin = BOUND_FLESH_MARGIN_METRES + BOUND_MOTION_MARGIN_METRES;
-    for (entity, binding, global, existing) in &mut targets {
+    for (entity, binding, global, existing, owned) in &mut targets {
+        if !owned {
+            commands.entity(entity).insert(NoAutoAabb);
+        }
         let world = registry
             .slot_index(binding.slot)
             .and_then(|slot| bounds_at(&bounds.bytes, slot))

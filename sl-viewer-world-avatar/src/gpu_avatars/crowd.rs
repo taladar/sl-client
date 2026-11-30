@@ -24,6 +24,16 @@
 //! pose fed through the same passes A–D as a real avatar (see
 //! `crate::gpu_avatars::stage::stage_gpu_avatars`).
 //!
+//! **Live materials.** A bake does not repaint a body part's material, it gives
+//! the part another one (`crate::avatars::assign_avatar_bake_materials`,
+//! `crate::avatars::apply_own_local_bake`), so the handles captured at the click
+//! go stale when a bake lands, or lands again, after it: the copies stayed on
+//! the un-textured skin while the local avatar was textured.
+//! `follow_template_materials` moves every copy onto the handle its source
+//! submesh now wears. All copies of a submesh move together, so they still
+//! share one handle and one draw. A source that despawns (an attachment taken
+//! off or rebuilt) leaves its copies on the last handle it wore.
+//!
 //! **Desynced motion.** Body and appearance are necessarily shared (they are
 //! copies of the local avatar), so the crowd's variety lives in animation
 //! phase: every copy plays the local avatar's clips but starts at a distinct
@@ -85,6 +95,9 @@ fn crowd_fraction(index: u32) -> f32 {
 /// copies of one submesh batch into a single instanced draw.
 #[derive(Debug)]
 struct CrowdSubmesh {
+    /// The local avatar's submesh this was captured from, whose material the
+    /// copies keep following ([`follow_template_materials`]).
+    source: Entity,
     /// The shared render mesh handle (identical across every copy → batched).
     mesh: Mesh3d,
     /// The shared face-material handle (identical across every copy → batched).
@@ -98,6 +111,12 @@ struct CrowdSubmesh {
     /// verbatim from the source submesh's [`GpuSkinBinding`].
     canonical: Arc<[u32]>,
 }
+
+/// Marks one submesh entity of a crowd copy with the index of the template
+/// submesh (`GpuCrowd::submeshes`) it draws, so a material change on the
+/// template reaches it ([`follow_template_materials`]).
+#[derive(Debug, Component)]
+pub(crate) struct CrowdCopySubmesh(usize);
 
 /// One spawned crowd copy: the deterministic per-copy motion desync the stage
 /// applies to its playback (its submesh entities hang off a root owned by the
@@ -267,11 +286,12 @@ type CrowdSourceQuery<'w, 's> = Query<
 fn visible_submeshes(local: AgentKey, sources: &CrowdSourceQuery<'_, '_>) -> Vec<CrowdSubmesh> {
     let slot = PoseSlotKey::Avatar(local);
     let mut submeshes: Vec<CrowdSubmesh> = Vec::new();
-    for (_entity, mesh, material, skin, binding, visibility) in sources {
+    for (source, mesh, material, skin, binding, visibility) in sources {
         if binding.slot != slot || !visibility.get() {
             continue;
         }
         submeshes.push(CrowdSubmesh {
+            source,
             mesh: mesh.clone(),
             material: material.clone(),
             inverse_bindposes: skin.inverse_bindposes.clone(),
@@ -366,8 +386,9 @@ pub(crate) fn spawn_crowd(
                 Visibility::default(),
             ))
             .id();
-        for submesh in &crowd.submeshes {
+        for (part, submesh) in crowd.submeshes.iter().enumerate() {
             commands.spawn((
+                CrowdCopySubmesh(part),
                 submesh.mesh.clone(),
                 submesh.material.clone(),
                 Transform::default(),
@@ -402,6 +423,44 @@ pub(crate) fn spawn_crowd(
             crowd.copy_count(),
             crowd.submeshes.len()
         );
+    }
+}
+
+/// Move the crowd onto the materials the local avatar wears now: where a
+/// template submesh's source has been given another material handle since the
+/// last frame (a bake landed), take that handle into the template, for the
+/// copies still to be spawned, and onto every copy already spawned.
+///
+/// Runs after every pass that settles an avatar's materials, so it never reads
+/// the un-textured skin a fresh appearance resets a part to before the bake is
+/// draped again. The copies are only walked when a handle changed: an unchanged
+/// frame costs one lookup per template submesh whatever the crowd's size, which
+/// keeps it out of the frame times the crowd exists to measure.
+pub(crate) fn follow_template_materials(
+    mut crowd: ResMut<GpuCrowd>,
+    sources: Query<&MeshMaterial3d<FaceMaterial>, Without<CrowdCopySubmesh>>,
+    mut copies: Query<(&CrowdCopySubmesh, &mut MeshMaterial3d<FaceMaterial>)>,
+) {
+    let mut changed = false;
+    for submesh in &mut crowd.submeshes {
+        let Ok(worn) = sources.get(submesh.source) else {
+            continue;
+        };
+        if worn.0 != submesh.material.0 {
+            submesh.material = worn.clone();
+            changed = true;
+        }
+    }
+    if !changed {
+        return;
+    }
+    for (part, mut material) in &mut copies {
+        let Some(submesh) = crowd.submeshes.get(part.0) else {
+            continue;
+        };
+        if material.0 != submesh.material.0 {
+            *material = submesh.material.clone();
+        }
     }
 }
 
@@ -442,10 +501,20 @@ const fn isqrt_ceil(n: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce as _;
+    use bevy::prelude::{Assets, Handle, Mesh3d, MeshMaterial3d, StandardMaterial, World};
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{AgentKey, Uuid};
+    use sl_viewer_kit::face_material::{FaceMaterial, inert_face_material};
+    use std::sync::Arc;
 
-    use super::{CELL_METRES, GpuCrowd, crowd_fraction, grid_offset, isqrt_ceil};
+    use super::{
+        CELL_METRES, CrowdCopySubmesh, CrowdSubmesh, GpuCrowd, crowd_fraction,
+        follow_template_materials, grid_offset, isqrt_ceil,
+    };
+
+    /// A boxed test error.
+    type TestError = Box<dyn core::error::Error>;
 
     /// A [`GpuCrowd`] armed for `target` copies with nothing captured yet — the
     /// state right after `SL_VIEWER_CROWD=target` at login, before the user clicks
@@ -491,6 +560,83 @@ mod tests {
             !armed(0).awaiting_trigger(),
             "a disabled crowd never shows the button",
         );
+    }
+
+    /// A bake that lands after the capture swaps the handle the local avatar's
+    /// part wears; every copy of that part, and the template later copies are
+    /// spawned from, must follow it, while the copies of another part keep
+    /// theirs. Once the source is gone its copies keep the last handle it wore.
+    #[test]
+    fn copies_follow_a_bake_that_lands_after_the_capture() -> Result<(), TestError> {
+        let mut world = World::new();
+        let mut materials = Assets::<FaceMaterial>::default();
+        let mut material = || materials.add(inert_face_material(StandardMaterial::default()));
+        let (unbaked, baked, other) = (material(), material(), material());
+
+        let body = world.spawn(MeshMaterial3d(unbaked.clone())).id();
+        let hair = world.spawn(MeshMaterial3d(other.clone())).id();
+        let mut crowd = armed(2);
+        for (source, worn) in [(body, &unbaked), (hair, &other)] {
+            crowd.submeshes.push(CrowdSubmesh {
+                source,
+                mesh: Mesh3d::default(),
+                material: MeshMaterial3d(worn.clone()),
+                inverse_bindposes: Handle::default(),
+                joint_count: 0,
+                canonical: Arc::from(Vec::<u32>::new()),
+            });
+        }
+        world.insert_resource(crowd);
+        let mut copies = Vec::new();
+        for _copy in 0..2_u8 {
+            for (part, worn) in [&unbaked, &other].into_iter().enumerate() {
+                copies.push(
+                    world
+                        .spawn((CrowdCopySubmesh(part), MeshMaterial3d(worn.clone())))
+                        .id(),
+                );
+            }
+        }
+        let worn = |world: &World| -> Vec<Option<Handle<FaceMaterial>>> {
+            copies
+                .iter()
+                .map(|copy| {
+                    world
+                        .get::<MeshMaterial3d<FaceMaterial>>(*copy)
+                        .map(|material| material.0.clone())
+                })
+                .collect()
+        };
+        let follow = |world: &mut World| -> Result<(), TestError> {
+            world
+                .run_system_once(follow_template_materials)
+                .map_err(|error| format!("following the template: {error}"))?;
+            Ok(())
+        };
+        let textured = vec![
+            Some(baked.clone()),
+            Some(other.clone()),
+            Some(baked.clone()),
+            Some(other),
+        ];
+
+        world.entity_mut(body).insert(MeshMaterial3d(baked.clone()));
+        follow(&mut world)?;
+        assert_eq!(worn(&world), textured, "both body copies took the bake");
+        assert_eq!(
+            world
+                .resource::<GpuCrowd>()
+                .submeshes
+                .first()
+                .map(|submesh| submesh.material.0.clone()),
+            Some(baked),
+            "a copy spawned from now on starts on the bake",
+        );
+
+        let _despawned = world.despawn(body);
+        follow(&mut world)?;
+        assert_eq!(worn(&world), textured, "a gone source changes nothing");
+        Ok(())
     }
 
     #[test]

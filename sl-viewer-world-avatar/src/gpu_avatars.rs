@@ -209,8 +209,17 @@ impl Plugin for GpuAvatarsPlugin {
                     // The synthetic-crowd debug spawner (`SL_VIEWER_CROWD`): a no-op
                     // unless the env selected a crowd. Runs in `Update` so its spawn
                     // commands flush before `PostUpdate` stages the copies.
+                    // The copies follow the local avatar's materials, read once
+                    // the bake passes and the jellydoll have settled them.
                     Update,
-                    crowd::spawn_crowd,
+                    (
+                        crowd::follow_template_materials
+                            .after(crate::avatars::apply_own_local_bake)
+                            .after(crate::avatars::apply_bom_face_materials)
+                            .after(crate::avatar_complexity::apply_jellydoll),
+                        crowd::spawn_crowd,
+                    )
+                        .chain(),
                 )
                 .add_systems(
                     PostUpdate,
