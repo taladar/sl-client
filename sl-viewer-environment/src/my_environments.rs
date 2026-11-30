@@ -828,7 +828,13 @@ struct EnvSelectState<'w> {
 }
 
 /// Reproject when the index, the filters or the sort moved, and refresh the
-/// count line.
+/// count line if it has something new to say.
+///
+/// The count shares its line with the results of the actions ("Applied to
+/// you."), and any reply about the inventory triggers a rebuild, also one
+/// that changes no row. Writing the count on every rebuild would wipe an
+/// action's result as soon as such a reply arrives, so it is written only when
+/// a number changed or the user changed the filters.
 fn rebuild_my_environments_view(
     index: Res<SettingsIndex>,
     model: Option<Res<InventoryModel>>,
@@ -858,6 +864,8 @@ fn rebuild_my_environments_view(
     {
         return;
     }
+    let filters_changed = !view.built || view.built_filters.as_ref() != Some(&*filters);
+    let previous = (view.rows.len(), view.total);
     view.built = true;
     view.built_sort_revision = sort_revision;
     view.built_filters = Some(filters.clone());
@@ -871,8 +879,10 @@ fn rebuild_my_environments_view(
     if let Ok(mut list) = lists.get_mut(ui.viewport) {
         list.item_count = view.rows.len();
     }
-    let label = count_label(&translator, view.rows.len(), view.total);
-    set_status(&mut texts, Some(ui.status_text), &label);
+    if filters_changed || previous != (view.rows.len(), view.total) {
+        let label = count_label(&translator, view.rows.len(), view.total);
+        set_status(&mut texts, Some(ui.status_text), &label);
+    }
 }
 
 /// The count line: how many rows the filters let through, of how many settings
@@ -1649,5 +1659,91 @@ fn draw_my_environments_specimen(
         && let Ok(mut field) = fields.get_mut(ui.rename_field)
     {
         field.editor.set_text(&first.name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+    use sl_viewer_ui_core::i18n::install_untranslated;
+
+    /// An app running only [`rebuild_my_environments_view`], on an empty
+    /// inventory, after its first frame. The strings resolve to their own keys.
+    fn rebuild_app() -> App {
+        let mut app = App::new();
+        install_untranslated(&mut app);
+        let table = app.world_mut().spawn_empty().id();
+        let viewport = app.world_mut().spawn_empty().id();
+        let filter_field = app.world_mut().spawn_empty().id();
+        let rename_field = app.world_mut().spawn_empty().id();
+        let status_text = app.world_mut().spawn(Text::default()).id();
+        app.init_resource::<SettingsIndex>()
+            .init_resource::<InventoryModel>()
+            .init_resource::<SettingsListFilters>()
+            .init_resource::<MyEnvironmentsView>()
+            .insert_resource(MyEnvironmentsUi {
+                table,
+                viewport,
+                filter_field,
+                rename_field,
+                status_text,
+            })
+            .add_systems(Update, rebuild_my_environments_view);
+        app.update();
+        app
+    }
+
+    /// The status line's text.
+    fn status(app: &App) -> Option<String> {
+        let ui = app.world().get_resource::<MyEnvironmentsUi>()?;
+        Some(app.world().get::<Text>(ui.status_text)?.0.clone())
+    }
+
+    /// Put an action's result into the status line, as the actions do, and
+    /// show that frame.
+    fn show_message(app: &mut App) {
+        let entity = app.world().resource::<MyEnvironmentsUi>().status_text;
+        if let Some(mut text) = app.world_mut().get_mut::<Text>(entity) {
+            "my-environments-applied".clone_into(&mut text.0);
+        }
+        app.update();
+        assert_eq!(status(app).as_deref(), Some("my-environments-applied"));
+    }
+
+    /// **A late inventory update leaves an action's message alone.** The
+    /// inventory model changes with every reply of the grid, also when the
+    /// list does not, such as the folder refresh a rename asks for. It used to
+    /// put the count back over "Applied to you." within a frame.
+    #[test]
+    fn an_inventory_change_without_new_rows_keeps_the_message() {
+        let mut app = rebuild_app();
+        assert_eq!(status(&app).as_deref(), Some("my-environments-count"));
+        show_message(&mut app);
+        app.world_mut()
+            .resource_mut::<InventoryModel>()
+            .set_changed();
+        app.update();
+        assert_eq!(status(&app).as_deref(), Some("my-environments-applied"));
+    }
+
+    /// **The count comes back as soon as it says something new**: when the
+    /// number of environments changed, or the user changed the filters.
+    #[test]
+    fn a_new_count_or_filter_replaces_the_message() {
+        let mut app = rebuild_app();
+        show_message(&mut app);
+        // As if one environment had been there before this update.
+        app.world_mut().resource_mut::<MyEnvironmentsView>().total = 1;
+        app.world_mut()
+            .resource_mut::<InventoryModel>()
+            .set_changed();
+        app.update();
+        assert_eq!(status(&app).as_deref(), Some("my-environments-count"));
+
+        show_message(&mut app);
+        app.world_mut().resource_mut::<SettingsListFilters>().search = "sky".to_owned();
+        app.update();
+        assert_eq!(status(&app).as_deref(), Some("my-environments-count"));
     }
 }

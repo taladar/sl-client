@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 328 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1638 |
+| bugs | 4 |
+| done | 1639 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2194** |
@@ -1242,7 +1242,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (4)
 
 ### viewer
 
@@ -1250,14 +1250,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
   Some worn mesh hair does not render (visible in Firestorm)
-- [`viewer-my-environments-status-overwritten`](bugs/viewer-my-environments-status-overwritten.md)
-  — My Environments' status messages can be replaced by the item count
 - [`viewer-near-avatar-stuck-coarse-sphere`](bugs/viewer-near-avatar-stuck-coarse-sphere.md)
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1638)
+## done (1639)
 
 ### protocol
 
@@ -2493,6 +2491,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A blocked avatar's mute entry is named by its first name, not its username
 - [`viewer-muted-residents-text-still-shown`](done/viewer-muted-residents-text-still-shown.md)
   — A blocked resident's chat and IMs are still shown
+- [`viewer-my-environments-status-overwritten`](done/viewer-my-environments-status-overwritten.md)
+  — My Environments' status messages can be replaced by the item count
 - [`viewer-name-tags-billboard-render`](done/viewer-name-tags-billboard-render.md)
   — Name tags — world-space billboard renderer
 - [`viewer-name-tags-complexity-distance`](done/viewer-name-tags-complexity-distance.md)

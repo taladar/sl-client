@@ -2,7 +2,7 @@
 id: viewer-my-environments-status-overwritten
 title: My Environments' status messages can be replaced by the item count
 topic: viewer
-status: bugs
+status: done
 origin: full nextest runs on 2026-11-30 (nextest fork with rationd)
 refs: [viewer-environment-my-environments]
 ---
@@ -25,8 +25,8 @@ the same way: after **Apply Only To Myself**, the status line did not show
 | 2 | process, after in-process had passed | 44.5 s | 310 |
 
 So it is intermittent and not tied to one backend. Run alone, the test passed
-6 times out of 6 in 12 to 13 s (3 times each with the nextest that has the
-old and the new order). So far it has only failed beside other tests.
+6 times out of 6 in 12 to 13 s: 3 times with stock nextest and 3 times with
+the new order.
 
 The viewer kept drawing at 30 to 40 frames per second, so it was not starved.
 A longer timeout would not help if the message has been replaced.
@@ -36,7 +36,7 @@ beside the GPU tier and eight long conformance tests. Before, it ran mostly
 at the end. The order can change how often the test fails, but a test must not
 depend on what runs beside it.
 
-## Suspected cause (not confirmed)
+## Suspected cause (as first written, see "Done")
 
 The status line has two writers
 (`sl-viewer-environment/src/my_environments.rs`):
@@ -68,3 +68,24 @@ test only checks `/local_sky` **after** the status text.
 - Add a test that does not depend on timing: write a message, touch
   `InventoryModel` without changing any row, and check that the message is
   still there.
+
+## Done (2026-11-30)
+
+**The count did replace the messages.** A unit test shows a message and marks
+`InventoryModel` as changed without changing a row
+(`an_inventory_change_without_new_rows_keeps_the_message`). Before the fix, the
+count was back one frame later.
+
+**Fix:** `rebuild_my_environments_view` still rebuilds the list on every change
+of the model, but writes the count only the first time, when the shown or total
+number changed, or when the user changed the filters. A second test
+(`a_new_count_or_filter_replaces_the_message`) covers the last two. This
+applies to every message in the line. The settings picker rebuilds the same
+way, but its line only ever shows the count.
+
+**Not proven:** that this caused the two failures. Their reports do not go
+back far enough to show the action. Eight more runs with debug logging, beside
+four related viewer tests and ten conformance tests, all passed. In the first
+one, the rename and the action were only 0.27 s apart, so a slightly later
+reply to the folder refresh is enough to trigger the bug. If the test fails
+like this again, first check whether `'apply-local' on` is in the debug log.
