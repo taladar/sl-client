@@ -68,9 +68,12 @@ max-threads = 1
 # of wall clock instead of about 95, each test some 15 % slower). The tier had
 # been serial as a precaution, not for a failure seen. Four at a time made
 # each test half again as slow and starved the GPU tier into a timeout, for
-# no gain in wall clock.
+# no gain in wall clock, on 2026-11-28; since then a stage viewer leaves the
+# Vulkan validation layer off, runs its schedules single-threaded and keeps
+# its render thread, so four are tried again: the tier set the hook's floor at
+# 66.9 test-minutes over three slots, 22.3 min.
 [test-groups.e2e]
-max-threads = 3
+max-threads = 4
 
 [test-groups.live-e2e]
 max-threads = 1
