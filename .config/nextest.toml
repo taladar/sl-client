@@ -21,9 +21,18 @@
 # took 31.9 min while the load average stayed under half the cores, most of
 # the suite listening out windows rather than computing, with about 14 GB of
 # anonymous memory at its peak, out of 62.
+#
+# `ration-test-threads` is read only by the nextest fork that asks rationd
+# (the machine-wide resource broker) for a grant per test, and replaces
+# `test-threads` while rationd answers; its default would be the CPU count.
+# It stays at twelve until rationd has measured every test: one it has not
+# measured counts as one core and 1 GB, whatever it really needs. Stock
+# nextest ignores the key with a warning.
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 30 }
 test-threads = 12
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-test-threads = 12
 
 # Every run, the pre-commit hook's included, leaves each test's duration in
 # target/nextest/default/junit.xml (also when the build goes to another
