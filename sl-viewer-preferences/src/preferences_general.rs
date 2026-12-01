@@ -55,7 +55,7 @@ use crate::notifications::ShowNotification;
 use crate::preferences::{spawn_pref_combo, spawn_pref_section, spawn_pref_slider};
 use crate::settings::ViewerSettings;
 use crate::settings_binding::SettingBinding;
-use crate::world_api::SETTING_AFK_TIMEOUT;
+use crate::world_api::{MaturityCeiling, SETTING_AFK_TIMEOUT, SETTING_PREFERRED_MATURITY};
 
 /// The settings section the general tab's own keys live in.
 const GENERAL_SECTION: &[&str] = &["general"];
@@ -65,10 +65,6 @@ const LOGIN_SECTION: &[&str] = &["login"];
 
 /// The settings section of the UI-wide keys.
 const UI_SECTION: &[&str] = &["ui"];
-
-/// The account-scoped maturity preference: `"PG"`, `"M"` or `"A"` (the wire's
-/// `access_prefs.max` short strings). Server-backed — see the module docs.
-pub(crate) const SETTING_PREFERRED_MATURITY: &str = "PreferredMaturity";
 
 /// The default login start location: `"last"`, `"home"` or a
 /// `uri:Region&x&y&z` string ([`StartLocation`]'s wire form). Read at login by
@@ -457,13 +453,12 @@ fn apply_ui_scale(
 // Maturity: the server-backed preference.
 // ---------------------------------------------------------------------------
 
-/// The maturity conversation's state: the account's ceiling from login, the
-/// last value the grid confirmed, and the change in flight (if any).
+/// The maturity conversation's state: the last value the grid confirmed, and
+/// the change in flight (if any). The account's ceiling is the shared
+/// [`MaturityCeiling`], which the surfaces that filter by rating read too; a
+/// preference above it is refused locally, the reference `canSetMaturity`.
 #[derive(Resource, Debug, Default)]
 struct MaturitySync {
-    /// The account's maturity ceiling (`agent_access_max` from login); a
-    /// preference above it is refused locally, the reference `canSetMaturity`.
-    ceiling: Option<Maturity>,
     /// The short string (`"PG"` / `"M"` / `"A"`) the grid last confirmed.
     last_confirmed: Option<String>,
     /// A server-reported value waiting to be adopted into the settings store
@@ -492,6 +487,7 @@ struct MaturityAttempt {
 fn ingest_maturity_events(
     mut events: MessageReader<SlEvent>,
     mut sync: ResMut<MaturitySync>,
+    mut ceiling: ResMut<MaturityCeiling>,
     mut sl: MessageWriter<SlCommand>,
     mut show: MessageWriter<ShowNotification>,
     translator: Translator,
@@ -500,7 +496,7 @@ fn ingest_maturity_events(
     for event in events.read() {
         match &event.0 {
             SlSessionEvent::Account(account) => {
-                sync.ceiling = Some(account.agent_access_max);
+                ceiling.0 = Some(account.agent_access_max);
                 // The login's statement of the preference is
                 // `agent_region_access`, **not** `agent_access`. This read
                 // `agent_access` and called it "the login echo", which the grid
@@ -564,6 +560,7 @@ fn ingest_maturity_events(
 /// ceiling by reverting).
 fn drive_maturity_setting(
     mut sync: ResMut<MaturitySync>,
+    ceiling: Res<MaturityCeiling>,
     settings: Option<ResMut<ViewerSettings>>,
     mut sl: MessageWriter<SlCommand>,
     mut show: MessageWriter<ShowNotification>,
@@ -622,7 +619,7 @@ fn drive_maturity_setting(
     if wanted == last {
         return;
     }
-    if !maturity_within_ceiling(&wanted, sync.ceiling) {
+    if !maturity_within_ceiling(&wanted, ceiling.0) {
         // Refuse locally, the reference validate rule: revert the setting.
         settings.set_account(SETTING_PREFERRED_MATURITY, SettingValue::String(last));
         return;
@@ -733,15 +730,17 @@ pub struct PreferencesGeneralPlugin;
 
 impl Plugin for PreferencesGeneralPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MaturitySync>().add_systems(
-            Update,
-            (
-                apply_ui_scale,
-                update_ui_scale_readout,
-                ingest_maturity_events,
-                drive_maturity_setting.after(ingest_maturity_events),
-            ),
-        );
+        app.init_resource::<MaturitySync>()
+            .init_resource::<MaturityCeiling>()
+            .add_systems(
+                Update,
+                (
+                    apply_ui_scale,
+                    update_ui_scale_readout,
+                    ingest_maturity_events,
+                    drive_maturity_setting.after(ingest_maturity_events),
+                ),
+            );
     }
 }
 
@@ -756,9 +755,10 @@ mod tests {
     use sl_settings::{SettingValue, SettingsStore};
 
     use super::{
-        AgentPreferences, MaturitySync, SETTING_PREFERRED_MATURITY, SETTING_UI_SCALE,
-        UiScaleOverride, apply_ui_scale, drive_maturity_setting, ingest_maturity_events,
-        maturity_rank, maturity_short, maturity_within_ceiling, resolve_start_location,
+        AgentPreferences, MaturityCeiling, MaturitySync, SETTING_PREFERRED_MATURITY,
+        SETTING_UI_SCALE, UiScaleOverride, apply_ui_scale, drive_maturity_setting,
+        ingest_maturity_events, maturity_rank, maturity_short, maturity_within_ceiling,
+        resolve_start_location,
     };
     use crate::notifications::ShowNotification;
     use crate::settings::ViewerSettings;
@@ -825,6 +825,7 @@ mod tests {
             .add_message::<ShowNotification>()
             .insert_resource(settings)
             .init_resource::<MaturitySync>()
+            .init_resource::<MaturityCeiling>()
             .init_resource::<bevy_fluent::Localization>()
             .init_resource::<crate::i18n::LocaleFormatting>()
             .insert_resource(crate::i18n::UiLocale::new(

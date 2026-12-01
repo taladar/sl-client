@@ -133,6 +133,14 @@ dot for each avatar.
   neither tracked nor gone to, and its Teleport button does nothing. A
   region is tracked at the clicked spot, and gone to if the click was a
   double-click.
+- It neither asks for nor draws an item layer rated above what the account is
+  shown (its content rating preference, held to the login's
+  `agent_access_max`): Moderate and Adult events, and Adult land for sale,
+  which has no toggle of its own. The reference viewer draws by the same
+  rule. The two event toggles are disabled, where the reference hides them
+  and clears their settings. A region rated above it is drawn like any
+  other, as in the reference, and its tooltip adds "Above your content
+  rating preference", which the reference's does not.
 - A tile answered `403` is a failed fetch: it is tried again a few times
   and then left undrawn. OpenSim's water tile is drawn as any other.
 

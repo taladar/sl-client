@@ -37,15 +37,15 @@ use std::time::{Duration, Instant};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use bevy::ui::Checked;
+use bevy::ui::{Checked, InteractionDisabled};
 use bevy_flair::style::components::ClassList;
 use sl_client_bevy::{
     AgentKey, AvatarProperties, ClassifiedCategory, ClassifiedInfo, ClassifiedKey,
     ClassifiedQueryFlags, Command, DirClassifiedResult, DirEventResult, DirFindFlags,
     DirGroupResult, DirLandResult, DirPeopleResult, DirPlaceResult, EventId, EventInfo,
-    GlobalCoordinates, GroupKey, GroupProfile, ParcelCategory, ParcelDetails, ParcelKey, QueryId,
-    RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlIdentity, SlSessionEvent, TextureKey,
-    Uuid, Vector,
+    GlobalCoordinates, GroupKey, GroupProfile, Maturity, ParcelCategory, ParcelDetails, ParcelKey,
+    QueryId, RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlIdentity, SlSessionEvent,
+    TextureKey, Uuid, Vector,
 };
 use sl_settings::SettingValue;
 
@@ -81,6 +81,7 @@ use crate::ui_table::{
 use crate::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
 use crate::virtual_list::{VirtualList, VirtualRow};
 use crate::world_api::ui_texture::{PendingUiTexture, UiTexturePlugin};
+use crate::world_api::{MaturityCeiling, highest_shown_maturity};
 use crate::world_map::OpenWorldMap;
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::scrollbar::{ScrollTarget, spawn_scrollbar};
@@ -697,6 +698,8 @@ struct Page<T> {
     /// The search status the pending query's replies carried
     /// (`STATUS_SEARCH_*`), unioned over the replies.
     status: u32,
+    /// Why the viewer did not send the last search, or `None` if it did.
+    refused: Option<Refusal>,
     /// Whether the replies so far reached past a whole page (so a Next is
     /// meaningful).
     filled: bool,
@@ -714,6 +717,7 @@ impl<T> Default for Page<T> {
             results: Vec::new(),
             sent_at: None,
             status: 0,
+            refused: None,
             filled: false,
             revision: 0,
         }
@@ -728,16 +732,19 @@ impl<T: DirRow> Page<T> {
         self.received = None;
         self.sent_at = Some(Instant::now());
         self.status = 0;
+        self.refused = None;
     }
 
-    /// Show a search the viewer refused to send because its text was too
-    /// short, as the grid's short-text status shows.
-    fn refuse_short(&mut self) {
+    /// Show a search the viewer refused to send, and why, in place of any
+    /// results.
+    fn refuse(&mut self, refusal: Refusal) {
         self.pending = None;
         self.received = None;
         self.results.clear();
-        self.sent_at = Some(Instant::now());
-        self.status = STATUS_SHORT_STRING;
+        self.sent_at = None;
+        self.status = 0;
+        self.refused = Some(refusal);
+        self.filled = false;
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -752,6 +759,7 @@ impl<T: DirRow> Page<T> {
             sent_at: self.sent_at,
             answered: self.received.is_some(),
             status: self.status,
+            refused: self.refused,
             shown: self.results.len(),
         }
     }
@@ -864,6 +872,8 @@ struct Progress {
     answered: bool,
     /// The search status its replies carried (`STATUS_SEARCH_*`).
     status: u32,
+    /// Why the viewer did not send the search, if it did not.
+    refused: Option<Refusal>,
     /// How many results are shown.
     shown: usize,
 }
@@ -873,6 +883,17 @@ struct Progress {
 /// classifieds search at all (`book/src/gridspec/search.md`), and the
 /// reference would say "Searching..." for ever.
 const SEARCH_ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Why the viewer did not send a search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// Its text is too short to search for.
+    TooShort,
+    /// No content rating is left to search: none is ticked that the account
+    /// is shown. A query without one is not a narrower search: the `DFQ_INC_*`
+    /// bits are also how a viewer says it knows of them.
+    NoRating,
+}
 
 /// `STATUS_SEARCH_*_BANNEDWORD`: the text holds a word the grid refuses.
 const STATUS_BANNED_WORD: u32 = 1 << 0;
@@ -884,15 +905,15 @@ const STATUS_SHORT_STRING: u32 = 1 << 1;
 const STATUS_SEARCH_DISABLED: u32 = 1 << 3;
 
 impl SearchState {
-    /// Show the category's search as refused for a too-short text.
-    fn refuse_short(&mut self, category: SearchCategory) {
+    /// Show the category's search as one the viewer did not send.
+    fn refuse(&mut self, category: SearchCategory, refusal: Refusal) {
         match category {
-            SearchCategory::People => self.people.refuse_short(),
-            SearchCategory::Groups => self.groups.refuse_short(),
-            SearchCategory::Places => self.places.refuse_short(),
-            SearchCategory::Land => self.land.refuse_short(),
-            SearchCategory::Events => self.events.refuse_short(),
-            SearchCategory::Classifieds => self.classifieds.refuse_short(),
+            SearchCategory::People => self.people.refuse(refusal),
+            SearchCategory::Groups => self.groups.refuse(refusal),
+            SearchCategory::Places => self.places.refuse(refusal),
+            SearchCategory::Land => self.land.refuse(refusal),
+            SearchCategory::Events => self.events.refuse(refusal),
+            SearchCategory::Classifieds => self.classifieds.refuse(refusal),
         }
     }
 
@@ -1264,44 +1285,76 @@ fn setting_bool(settings: Option<&ViewerSettings>, name: &str, default: bool) ->
     })
 }
 
-/// The ratings `[General, Moderate, Adult]` the checkboxes currently select,
-/// or `None` for a category with no rating filter.
+/// The ratings `[General, Moderate, Adult]` a search covers: those the
+/// checkboxes select, less any above `highest`, the highest rating the account
+/// is shown. `None` for a category with no rating filter.
 fn maturity_choice(
     category: SearchCategory,
     settings: Option<&ViewerSettings>,
+    highest: Maturity,
 ) -> Option<[bool; 3]> {
     let [general, moderate, adult] = maturity_settings(category)?;
     let [general_on, moderate_on, adult_on] = MATURITY_DEFAULTS;
     Some([
         setting_bool(settings, general, general_on),
-        setting_bool(settings, moderate, moderate_on),
-        setting_bool(settings, adult, adult_on),
+        setting_bool(settings, moderate, moderate_on) && Maturity::Mature.permitted_by(highest),
+        setting_bool(settings, adult, adult_on) && Maturity::Adult.permitted_by(highest),
     ])
 }
 
-/// The maturity-inclusion flags the checkboxes currently select, in the
-/// `DFQ_*` bit space every query but the classifieds' uses.
-fn maturity_flags(category: SearchCategory, settings: Option<&ViewerSettings>) -> DirFindFlags {
-    let Some([general, moderate, adult]) = maturity_choice(category, settings) else {
+/// The flags for a [`maturity_choice`], in the `DFQ_*` bit space every query
+/// but the classifieds' uses. An account shown General only also sets the older
+/// `DFQ_PG_SIMS_ONLY`, as the reference does (`wantsPGOnly`).
+fn maturity_flags(choice: Option<[bool; 3]>, highest: Maturity) -> DirFindFlags {
+    let Some([general, moderate, adult]) = choice else {
         return DirFindFlags::NONE;
     };
     [
         (general, DirFindFlags::INC_PG),
         (moderate, DirFindFlags::INC_MATURE),
         (adult, DirFindFlags::INC_ADULT),
+        (highest == Maturity::Pg, DirFindFlags::PG_SIMS_ONLY),
     ]
     .into_iter()
     .filter(|(on, _flag)| *on)
     .fold(DirFindFlags::NONE, |flags, (_on, flag)| flags.union(flag))
 }
 
-/// The ratings the classifieds' checkboxes select, in the classifieds' own bit
-/// space, packed as the reference packs them.
-fn classified_flags(settings: Option<&ViewerSettings>) -> ClassifiedQueryFlags {
-    maturity_choice(SearchCategory::Classifieds, settings)
-        .map_or(ClassifiedQueryFlags::NONE, |[general, moderate, adult]| {
-            ClassifiedQueryFlags::for_ratings(general, moderate, adult)
-        })
+/// The flags for a [`maturity_choice`] in the classifieds' own bit space,
+/// packed as the reference packs them.
+fn classified_flags(choice: Option<[bool; 3]>) -> ClassifiedQueryFlags {
+    choice.map_or(ClassifiedQueryFlags::NONE, |[general, moderate, adult]| {
+        ClassifiedQueryFlags::for_ratings(general, moderate, adult)
+    })
+}
+
+/// A rating filter's checkbox, and the rating it stands for.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+struct RatingCheckbox(Maturity);
+
+/// Disable the rating checkboxes above the highest rating the account is
+/// shown, following a change of the preference. The tick is left alone: it is
+/// the resident's choice, and counts again once the preference allows it.
+///
+/// Without a settings store (the gallery) there is no account to go by.
+fn gate_rating_checkboxes(
+    settings: Option<Res<ViewerSettings>>,
+    ceiling: Option<Res<MaturityCeiling>>,
+    boxes: Query<(Entity, &RatingCheckbox, Has<InteractionDisabled>)>,
+    mut commands: Commands,
+) {
+    let Some(settings) = settings else {
+        return;
+    };
+    let highest = highest_shown_maturity(Some(&settings), ceiling.as_deref());
+    for (entity, rating, disabled) in &boxes {
+        let allowed = rating.0.permitted_by(highest);
+        if allowed && disabled {
+            commands.entity(entity).remove::<InteractionDisabled>();
+        } else if !allowed && !disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1327,6 +1380,7 @@ impl Plugin for SearchFloaterPlugin {
             .add_systems(
                 Update,
                 (
+                    gate_rating_checkboxes,
                     bridge_search_tabs,
                     apply_filter_combos,
                     apply_events_mode,
@@ -2344,15 +2398,17 @@ fn spawn_maturity_checkboxes(
     font_size: f32,
 ) {
     if let Some(settings) = maturity_settings(category) {
-        let labels = [
-            "search-maturity-general",
-            "search-maturity-moderate",
-            "search-maturity-adult",
+        let ratings = [
+            ("search-maturity-general", Maturity::Pg),
+            ("search-maturity-moderate", Maturity::Mature),
+            ("search-maturity-adult", Maturity::Adult),
         ];
-        for ((setting, label_key), default) in
-            settings.into_iter().zip(labels).zip(MATURITY_DEFAULTS)
+        for ((setting, (label_key, rating)), default) in
+            settings.into_iter().zip(ratings).zip(MATURITY_DEFAULTS)
         {
-            spawn_search_checkbox(commands, parent, (setting, default), label_key, font_size);
+            let checkbox =
+                spawn_search_checkbox(commands, parent, (setting, default), label_key, font_size);
+            commands.entity(checkbox).insert(RatingCheckbox(rating));
         }
     }
 }
@@ -2370,7 +2426,7 @@ fn spawn_search_checkbox(
     (setting, default): (&'static str, bool),
     label_key: &'static str,
     font_size: f32,
-) {
+) -> Entity {
     let checkbox = spawn_checkbox(
         commands,
         parent,
@@ -2388,6 +2444,7 @@ fn spawn_search_checkbox(
     if default {
         commands.entity(checkbox.checkbox).insert(Checked);
     }
+    checkbox.checkbox
 }
 
 /// Spawn a small non-negative-integer limit field (empty = no limit).
@@ -2473,6 +2530,8 @@ struct SearchRun<'w, 's> {
     state: ResMut<'w, SearchState>,
     /// The settings, for the maturity filter a directory query carries.
     settings: Option<Res<'w, ViewerSettings>>,
+    /// The account's entitlement, which that filter is held to.
+    ceiling: Option<Res<'w, MaturityCeiling>>,
     /// The Web tab's browser view.
     views: Query<'w, 's, &'static BrowserView>,
     /// The media surfaces that view's page is navigated through.
@@ -2502,6 +2561,7 @@ impl SearchRun<'_, '_> {
             .get(ui.search_field)
             .map(|field| field.value().to_string().trim().to_owned())
             .unwrap_or_default();
+        let highest = highest_shown_maturity(self.settings.as_deref(), self.ceiling.as_deref());
         self.state.query = text;
         self.state.land_price_limit = read_limit(&self.fields, ui.land_price_field);
         self.state.land_area_limit = read_limit(&self.fields, ui.land_area_field);
@@ -2512,6 +2572,7 @@ impl SearchRun<'_, '_> {
                     category,
                     &mut self.state,
                     self.settings.as_deref(),
+                    highest,
                     &mut self.commands,
                 );
             }
@@ -2522,6 +2583,7 @@ impl SearchRun<'_, '_> {
                 &self.surfaces,
                 self.identity.session_id,
                 &self.ui_locale.lang.to_string(),
+                highest,
             ),
         }
     }
@@ -2563,6 +2625,7 @@ fn navigate_web(
     surfaces: &MediaSurfaces,
     session_id: Option<Uuid>,
     language: &str,
+    highest: Maturity,
 ) {
     let url = match (state.web_search_base.as_deref(), session_id) {
         // OpenSim: substitute the query into the grid-provided base URL.
@@ -2577,7 +2640,9 @@ fn navigate_web(
             }
         }
         // Second Life, logged in: the full templated search URL.
-        (None, Some(session_id)) => build_sl_search_url(session_id, &state.query, language),
+        (None, Some(session_id)) => {
+            build_sl_search_url(session_id, &state.query, language, highest)
+        }
         // Second Life, not yet logged in: the bare search site.
         (None, None) => SL_SEARCH_URL.to_owned(),
     };
@@ -2618,14 +2683,19 @@ const SL_SEARCH_COLLECTIONS: &str = "&collection_chosen=people&collection_chosen
 ///
 /// `session_id` is the login session id ([`SlIdentity::session_id`], the
 /// reference's `[SESSION_ID]` = `gAgent.getSessionID()`); `language` is the
-/// active UI language tag. The maturity is left at the widest (`gma`): the Web
-/// tab carries no maturity checkboxes and the site applies the signed-in
-/// account's own content settings.
-fn build_sl_search_url(session_id: Uuid, query: &str, language: &str) -> String {
+/// active UI language tag. The Web tab carries no maturity checkboxes, so the
+/// maturity is every rating up to `highest`, the highest the account is shown
+/// (`g`, `gm` or `gma`).
+fn build_sl_search_url(session_id: Uuid, query: &str, language: &str, highest: Maturity) -> String {
+    let maturity = match highest {
+        Maturity::Adult => "gma",
+        Maturity::Mature => "gm",
+        _general => "g",
+    };
     let escaped: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
     format!(
         "https://search.secondlife.com/viewer/?query_term={escaped}\
-&search_type=standard{SL_SEARCH_COLLECTIONS}&maturity=gma&lang={language}&sid={session_id}"
+&search_type=standard{SL_SEARCH_COLLECTIONS}&maturity={maturity}&lang={language}&sid={session_id}"
     )
 }
 
@@ -2670,13 +2740,19 @@ fn dispatch_query(
     category: SearchCategory,
     state: &mut SearchState,
     settings: Option<&ViewerSettings>,
+    highest: Maturity,
     commands: &mut MessageWriter<SlCommand>,
 ) {
     let Some(query_text) = search_text(category, &state.query) else {
-        state.refuse_short(category);
+        state.refuse(category, Refusal::TooShort);
         return;
     };
-    let maturity = maturity_flags(category, settings);
+    let choice = maturity_choice(category, settings, highest);
+    if choice == Some([false; 3]) {
+        state.refuse(category, Refusal::NoRating);
+        return;
+    }
+    let maturity = maturity_flags(choice, highest);
     let query_id = QueryId::from(Uuid::new_v4());
     let query_start = state.query_start(category);
     match category {
@@ -2768,7 +2844,7 @@ fn dispatch_query(
             commands.write(SlCommand(Command::DirClassifiedQuery {
                 query_id,
                 query_text,
-                flags: classified_flags(settings),
+                flags: classified_flags(choice),
                 category: classified_category,
                 query_start,
             }));
@@ -2907,6 +2983,7 @@ fn on_paging_press(
     buttons: Query<&PagingButton>,
     mut state: ResMut<SearchState>,
     settings: Option<Res<ViewerSettings>>,
+    ceiling: Option<Res<MaturityCeiling>>,
     mut commands: MessageWriter<SlCommand>,
 ) {
     if press.button != PointerButton::Primary {
@@ -2928,7 +3005,14 @@ fn on_paging_press(
         }
         state.set_query_start(category, start.saturating_sub(PAGE_SIZE).max(0));
     }
-    dispatch_query(category, &mut state, settings.as_deref(), &mut commands);
+    let highest = highest_shown_maturity(settings.as_deref(), ceiling.as_deref());
+    dispatch_query(
+        category,
+        &mut state,
+        settings.as_deref(),
+        highest,
+        &mut commands,
+    );
 }
 
 /// Fold a directory reply into its category's page (Places sorted dwell-desc).
@@ -3916,6 +4000,8 @@ enum CountLine {
     BannedWord,
     /// The search text is too short for the grid.
     TooShort,
+    /// No content rating the account is shown is ticked.
+    NoRating,
     /// The grid answered with nothing.
     NothingFound,
     /// The grid has not answered within [`SEARCH_ANSWER_TIMEOUT`].
@@ -3941,6 +4027,7 @@ impl CountLine {
             Self::Disabled => "search-count-disabled",
             Self::BannedWord => "search-count-banned-word",
             Self::TooShort => "search-count-too-short",
+            Self::NoRating => "search-count-no-rating",
             Self::NothingFound => "search-count-nothing-found",
             Self::NoAnswer => "search-count-no-answer",
             Self::Searching => "search-count-searching",
@@ -3960,6 +4047,11 @@ fn count_label(state: &SearchState, category: SearchCategory, now: Instant) -> C
             first: start.saturating_add(1),
             last: start.saturating_add(progress.shown),
         };
+    }
+    match progress.refused {
+        Some(Refusal::TooShort) => return CountLine::TooShort,
+        Some(Refusal::NoRating) => return CountLine::NoRating,
+        None => {}
     }
     let Some(sent_at) = progress.sent_at else {
         return CountLine::NoResults;
@@ -4062,15 +4154,22 @@ fn request_detail_snapshot(
 mod tests {
 
     use super::{
-        AgentKey, CATEGORY_ORDER, ClassifiedKey, CountLine, DetailField, DetailSubject, DetailText,
-        DirClassifiedResult, DirEventResult, DirGroupResult, DirLandResult, DirPeopleResult,
-        DirPlaceResult, DirRow, EventId, EventsDay, EventsMode, GroupKey, LandSaleFilter, LandSort,
-        PAGE_SIZE_USIZE, Page, ParcelKey, QueryId, SEARCH_ANSWER_TIMEOUT, STATUS_SHORT_STRING,
-        SearchCategory, SearchState, SearchTab, Uuid, build_sl_search_url, count_label,
-        detail_field_value, events_day_label, events_query_text, land_type,
+        AgentKey, CATEGORY_ORDER, Checked, ClassifiedKey, CountLine, DetailField, DetailSubject,
+        DetailText, DirClassifiedResult, DirEventResult, DirFindFlags, DirGroupResult,
+        DirLandResult, DirPeopleResult, DirPlaceResult, DirRow, EventId, EventsDay, EventsMode,
+        GroupKey, InteractionDisabled, LandSaleFilter, LandSort, Maturity, MaturityCeiling,
+        PAGE_SIZE_USIZE, Page, ParcelKey, QueryId, RatingCheckbox, Refusal, SEARCH_ANSWER_TIMEOUT,
+        STATUS_SHORT_STRING, SearchCategory, SearchState, SearchTab, SlCommand, Uuid,
+        ViewerSettings, build_sl_search_url, count_label, detail_field_value, dispatch_query,
+        events_day_label, events_query_text, gate_rating_checkboxes, land_type, maturity_choice,
+        maturity_flags, maturity_settings,
     };
+    use crate::world_api::SETTING_PREFERRED_MATURITY;
+    use bevy::ecs::system::RunSystemOnce as _;
+    use bevy::prelude::*;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{ClassifiedQueryFlags, LandArea, LindenAmount, ParcelCategory};
+    use sl_settings::{SettingValue, SettingsStore};
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
 
@@ -4385,7 +4484,7 @@ mod tests {
         // 0x2222… renders as 22222222-2222-2222-2222-222222222222, no fallible
         // parse (the workspace denies `expect`/`unwrap` in tests too).
         let session = super::Uuid::from_u128(0x2222_2222_2222_2222_2222_2222_2222_2222);
-        let url = build_sl_search_url(session, "cool stuff", "en");
+        let url = build_sl_search_url(session, "cool stuff", "en", Maturity::Adult);
         assert_eq!(
             url,
             "https://search.secondlife.com/viewer/?query_term=cool+stuff\
@@ -4393,6 +4492,10 @@ mod tests {
 &collection_chosen=events&collection_chosen=groups&collection_chosen=destinations\
 &maturity=gma&lang=en&sid=22222222-2222-2222-2222-222222222222"
         );
+        // The ratings stop at the highest one the account is shown.
+        let asks = |highest| build_sl_search_url(session, "", "en", highest);
+        assert!(asks(Maturity::Mature).contains("&maturity=gm&"));
+        assert!(asks(Maturity::Pg).contains("&maturity=g&"));
     }
 
     /// The status line tells every state of a search apart: never sent,
@@ -4526,11 +4629,136 @@ mod tests {
     #[test]
     fn classified_ratings_are_packed_in_their_own_bits() {
         // No settings: the defaults, General and Moderate.
+        let flags = |highest| {
+            super::classified_flags(maturity_choice(SearchCategory::Classifieds, None, highest))
+        };
         assert_eq!(
-            super::classified_flags(None),
+            flags(Maturity::Adult),
             ClassifiedQueryFlags::for_ratings(true, true, false)
         );
-        assert_eq!(super::classified_flags(None).bits(), 0x0C);
+        assert_eq!(flags(Maturity::Adult).bits(), 0x0C);
+        // The account is shown General only.
+        assert_eq!(
+            flags(Maturity::Pg),
+            ClassifiedQueryFlags::for_ratings(true, false, false)
+        );
+    }
+
+    /// Settings with every category's three rating boxes set to `boxes`.
+    fn ticking(boxes: [bool; 3]) -> ViewerSettings {
+        let mut store = SettingsStore::new();
+        for names in CATEGORY_ORDER.into_iter().filter_map(maturity_settings) {
+            for (name, on) in names.into_iter().zip(boxes) {
+                store.register(name, SettingValue::Bool(on), "rating").ok();
+            }
+        }
+        ViewerSettings::from_store_for_test(store)
+    }
+
+    /// The boxes never reach past the highest rating the account is shown, in
+    /// any category, and General alone says so in the older bit too.
+    #[test]
+    fn the_boxes_are_held_to_the_highest_rating_shown() {
+        let every = ticking([true; 3]);
+        for category in CATEGORY_ORDER {
+            let flags =
+                |highest| maturity_flags(maturity_choice(category, Some(&every), highest), highest);
+            if category == SearchCategory::People {
+                assert_eq!(flags(Maturity::Pg), DirFindFlags::NONE);
+                continue;
+            }
+            assert_eq!(
+                flags(Maturity::Pg),
+                DirFindFlags::INC_PG.union(DirFindFlags::PG_SIMS_ONLY),
+                "{category:?}"
+            );
+            let moderate = DirFindFlags::INC_PG.union(DirFindFlags::INC_MATURE);
+            assert_eq!(flags(Maturity::Mature), moderate, "{category:?}");
+            assert_eq!(
+                flags(Maturity::Adult),
+                moderate.union(DirFindFlags::INC_ADULT),
+                "{category:?}"
+            );
+        }
+    }
+
+    /// A search with no rating left to cover is refused and says why. Nothing
+    /// is sent: a query naming no rating would not be a narrower one.
+    #[test]
+    fn a_search_with_no_rating_left_is_refused() {
+        let mut app = App::new();
+        app.add_message::<SlCommand>()
+            .insert_resource(ticking([false, true, true]))
+            .insert_resource(SearchState {
+                query: "castle".to_owned(),
+                ..SearchState::default()
+            });
+        let mut search = |highest: Maturity| {
+            let ran = app.world_mut().run_system_once(
+                move |mut state: ResMut<SearchState>,
+                      settings: Res<ViewerSettings>,
+                      mut commands: MessageWriter<SlCommand>| {
+                    dispatch_query(
+                        SearchCategory::Places,
+                        &mut state,
+                        Some(&settings),
+                        highest,
+                        &mut commands,
+                    );
+                    count_label(&state, SearchCategory::Places, Instant::now())
+                },
+            );
+            let sent = app
+                .world_mut()
+                .resource_mut::<Messages<SlCommand>>()
+                .drain()
+                .count();
+            (ran.ok(), sent)
+        };
+        assert_eq!(search(Maturity::Pg), (Some(CountLine::NoRating), 0));
+        // Raising the preference brings the ticked ratings back.
+        assert_eq!(search(Maturity::Mature), (Some(CountLine::Searching), 1));
+    }
+
+    /// The boxes above the preference are disabled and follow it both ways,
+    /// keeping their ticks; the entitlement holds them as the preference does.
+    #[test]
+    fn the_rating_boxes_follow_the_preference() {
+        let mut settings = ticking([true; 3]);
+        settings.register_in(
+            &["general"],
+            SETTING_PREFERRED_MATURITY,
+            SettingValue::String("PG".to_owned()),
+            "setting-desc-PreferredMaturity",
+        );
+        settings.mark_account_loaded_for_test();
+        let mut app = App::new();
+        app.insert_resource(settings)
+            .insert_resource(MaturityCeiling(Some(Maturity::Adult)))
+            .add_systems(Update, gate_rating_checkboxes);
+        let boxes = [Maturity::Pg, Maturity::Mature, Maturity::Adult].map(|rating| {
+            app.world_mut()
+                .spawn((RatingCheckbox(rating), Checked))
+                .id()
+        });
+        let mut enabled = |preference: &str, ceiling: Maturity| {
+            let world = app.world_mut();
+            world.resource_mut::<MaturityCeiling>().0 = Some(ceiling);
+            world.resource_mut::<ViewerSettings>().set_account(
+                SETTING_PREFERRED_MATURITY,
+                SettingValue::String(preference.to_owned()),
+            );
+            app.update();
+            boxes.map(|entity| {
+                let entity = app.world().entity(entity);
+                assert!(entity.contains::<Checked>(), "the tick is the resident's");
+                !entity.contains::<InteractionDisabled>()
+            })
+        };
+        assert_eq!(enabled("PG", Maturity::Adult), [true, false, false]);
+        assert_eq!(enabled("A", Maturity::Adult), [true, true, true]);
+        assert_eq!(enabled("M", Maturity::Adult), [true, true, false]);
+        assert_eq!(enabled("A", Maturity::Mature), [true, true, false]);
     }
 
     /// The text each tab sends is the reference's, and a too-short one is
@@ -4561,7 +4789,7 @@ mod tests {
 
         // A refused search says so on its status line.
         let mut state = SearchState::default();
-        state.refuse_short(SearchCategory::People);
+        state.refuse(SearchCategory::People, Refusal::TooShort);
         assert_eq!(
             count_label(&state, SearchCategory::People, Instant::now()),
             CountLine::TooShort

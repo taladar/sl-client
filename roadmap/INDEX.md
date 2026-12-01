@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 326 |
+| ready | 325 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1645 |
+| done | 1646 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2198** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (326)
+## ready (325)
 
 ### protocol
 
@@ -899,8 +899,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   recovery (blocked by `viewer-lsl-editor-widget` (done))
 - [`viewer-scripted-followcam-llsetcameraparams`](ready/viewer-scripted-followcam-llsetcameraparams.md)
   — Apply scripted follow-camera parameters (llSetCameraParams)
-- [`viewer-search-maturity-filter`](ready/viewer-search-maturity-filter.md) —
-  Search asks for every rating whatever the account is allowed to see
 - [`viewer-seated-region-crossing`](ready/viewer-seated-region-crossing.md) —
   Seamless seated region crossing (keep sit-implied permissions)
 - [`viewer-settings-backup`](ready/viewer-settings-backup.md) — Settings backup
@@ -1251,7 +1249,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1645)
+## done (1646)
 
 ### protocol
 
@@ -3273,6 +3271,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   purge)
 - [`viewer-search-floater`](done/viewer-search-floater.md) — Search floater —
   directory search UI (blocked by `viewer-ui-widget-scaffold` (done))
+- [`viewer-search-maturity-filter`](done/viewer-search-maturity-filter.md) —
+  Search asks for every rating whatever the account is allowed to see
 - [`viewer-search-multi-packet-page`](done/viewer-search-multi-packet-page.md) —
   A search page split over several packets shows only the first packet
 - [`viewer-seated-avatar-vehicle-rubberband`](done/viewer-seated-avatar-vehicle-rubberband.md)

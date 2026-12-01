@@ -26,6 +26,7 @@
 //! keeping: a single upward reference added here would put the whole feature
 //! tier back underneath the world.
 
+pub mod content_rating;
 pub mod edit_selection;
 pub mod object_components;
 pub mod object_flags;
@@ -46,6 +47,7 @@ pub mod world_scoped;
 pub mod world_state;
 pub mod world_vocabulary;
 
+pub use content_rating::*;
 pub use edit_selection::*;
 pub use object_components::*;
 pub use object_flags::*;

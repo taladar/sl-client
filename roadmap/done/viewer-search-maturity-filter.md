@@ -2,7 +2,7 @@
 id: viewer-search-maturity-filter
 title: Search asks for every rating whatever the account is allowed to see
 topic: viewer
-status: ready
+status: done
 origin: noticed auditing maturity enforcement while doing test-fake-grid-imitates-economy (2026-09-08)
 points: 2
 refs: [protocol-account-benefits-package, viewer-region-entry-maturity-gate]
@@ -52,3 +52,33 @@ Acceptance: a search issued while the preference is `PG` sends a query whose
 rating flags say `PG` only whatever the checkboxes say, the flags follow a
 mid-session preference change, and a test pins the flags as the grid received
 them.
+
+## Done (2026-12-01)
+
+`highest_shown_maturity` (`sl-viewer-world-api/src/content_rating.rs`) states
+the rule once: the `PreferredMaturity` setting, held to the login's
+`agent_access_max`. The general tab's maturity conversation writes the ceiling
+to the shared `MaturityCeiling`. It is read for each query, so a change of the
+preference counts from the next search.
+
+- **Search**: ratings above it are left out of every query, and their boxes
+  are disabled but keep their ticks. General only also sets
+  `DFQ_PG_SIMS_ONLY`, as the reference does. The Web tab's `maturity`, which
+  was always `gma`, follows the same rule.
+- **No rating left** (General unticked while the preference is General, say):
+  the search is refused and its status line says so. Sending no `DFQ_INC_*`
+  bit would not narrow it, since those bits also mark a viewer that knows of
+  them. The reference refuses when no box is ticked, with a
+  `NoContentToSearch` tip.
+- **World map**: Moderate and Adult event layers, and Adult land for sale, are
+  neither requested nor drawn above it, as the reference draws them. The event
+  toggles are disabled in the panel and the menu. A region's tooltip says when
+  its rating is above the preference. Regions are not dimmed or hidden: the
+  reference does neither, and a resident may raise the preference to go there.
+- **Not changed**: the group picker still asks for every rating. Its module
+  docs say why: it looks up a group somebody already named.
+
+Tests: unit tests for the rule, the flags, the refusal, the boxes and the map
+layers, and the end-to-end test
+`a_search_asks_for_no_rating_above_the_preference`, which reads the flags of
+the places query as the grid received it across changes of the preference.

@@ -160,6 +160,7 @@ worldmap-tooltip-region-agents = Awatary: { $count }
 worldmap-maturity-general = Kategoria: Ogólna
 worldmap-maturity-moderate = Kategoria: Umiarkowana
 worldmap-maturity-adult = Kategoria: Dla dorosłych
+worldmap-maturity-above-preference = Powyżej wybranej przez ciebie kategorii treści
 worldmap-tooltip-agents = Awatary tutaj: { $count }
 worldmap-tooltip-telehub = Telehub: { $name }
 worldmap-tooltip-infohub = Infohub: { $name }

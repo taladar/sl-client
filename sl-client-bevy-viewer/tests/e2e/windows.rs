@@ -33,7 +33,8 @@
 //!   across a teleport;
 //! - the search window says why it shows nothing: a too-short text refused,
 //!   a search the grid never answers; and on a live grid it names a land
-//!   row's type and pages an "Any" places search;
+//!   row's type and pages an "Any" places search; and no search asks for a
+//!   rating above the content rating preference, which disables its boxes;
 //! - a region restart notice, in either grid's form, opens one countdown card
 //!   in place of its alert, which counts down and closes when the restart is
 //!   cancelled;
@@ -60,8 +61,8 @@ mod test {
     use sl_fake_grid::scenario::{Scenario, class_folder};
     use sl_fake_grid::{ImitatedGrid, RegionConfig};
     use sl_proto::{
-        AgentKey, AssetKey, AssetType, GroupKey, ImDialog, InstantMessage, InventoryItem,
-        InventoryKey, InventoryType, LandArea, LindenAmount, Maturity, MoneyBalance,
+        AgentKey, AssetKey, AssetType, DirFindFlags, GroupKey, ImDialog, InstantMessage,
+        InventoryItem, InventoryKey, InventoryType, LandArea, LindenAmount, Maturity, MoneyBalance,
         MoneyTransaction, ObjectKey, OwnerKey, Permissions, Permissions5, RegionCoordinates,
         RegionLocalObjectId, ServerEvent, TextureKey, Uuid, WearableType, landmark_to_wire,
     };
@@ -2545,6 +2546,92 @@ mod test {
                 .await?;
             Ok(())
         })?;
+        Ok(())
+    }
+
+    /// Pick the content rating whose name is `key` in Preferences, and close
+    /// the window with OK.
+    async fn prefer_rating(alpha: &Viewer, key: &str) -> Result<(), BodyError> {
+        let window = alpha.open_floater("preferences").await?;
+        let _tab = window
+            .get(Locator::role(Role::Tab).name_key("preferences-tab-general"))
+            .click()
+            .await?;
+        let _picked = window
+            .test_id("preferences-row-maturity:combo")
+            .select_option(Locator::role(Role::ListItem).name_key(key))
+            .await?;
+        let _ok = window
+            .test_id("preferences:button:preferences-ok")
+            .click()
+            .await?;
+        Ok(())
+    }
+
+    /// **A search never asks for a rating above the preference**: with every
+    /// rating ticked, the flags the grid receives are General's alone while
+    /// the preference is General, with the other boxes disabled, and all
+    /// three again, boxes and flags, once it is Adult.
+    #[test]
+    fn a_search_asks_for_no_rating_above_the_preference() -> Result<(), TestError> {
+        stage("search_ratings")
+            .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let mut heard = stage.agent("Alpha").await?.events();
+                let every = DirFindFlags::INC_PG
+                    .union(DirFindFlags::INC_MATURE)
+                    .union(DirFindFlags::INC_ADULT);
+                let general = DirFindFlags::INC_PG.union(DirFindFlags::PG_SIMS_ONLY);
+
+                // The account prefers Adult; tick the one box that starts off.
+                let search = alpha.open_floater("search").await?;
+                let _places = search
+                    .get(Locator::role(Role::Tab).name_key("search-tab-places"))
+                    .click()
+                    .await?;
+                let panel = search.test_id("search-tabs:panel:3");
+                let moderate = panel.test_id("search-maturity-moderate:checkbox");
+                let adult = panel.test_id("search-maturity-adult:checkbox");
+                let _enabled = alpha.expect(&adult).timeout(WAIT).to_be_enabled().await?;
+                let _ticked = adult.click().await?;
+                let _is_ticked = alpha.expect(&adult).timeout(WAIT).to_be_checked().await?;
+
+                for (preference, wanted) in [
+                    (None, every),
+                    (Some("preferences-maturity-general"), general),
+                    (Some("preferences-maturity-adult"), every),
+                ] {
+                    if let Some(key) = preference {
+                        prefer_rating(alpha, key).await?;
+                    }
+                    for rated in [&moderate, &adult] {
+                        let rated = alpha.expect(rated).timeout(WAIT);
+                        let _gated = if wanted == general {
+                            rated.to_be_disabled().await?
+                        } else {
+                            rated.to_be_enabled().await?
+                        };
+                    }
+                    // The ticks stay as the resident left them.
+                    let _kept = alpha.expect(&adult).timeout(WAIT).to_be_checked().await?;
+                    let query = search.test_id("search-query:field");
+                    let _typed = query.fill("castle").await?;
+                    query.press("Enter").await?;
+                    let flags = grid_hears(&mut heard, "places search", |event| match event {
+                        ServerEvent::DirPlacesQuery { flags, .. } => Some(*flags),
+                        _ => None,
+                    })
+                    .await?;
+                    assert_eq!(
+                        flags,
+                        wanted.union(DirFindFlags::DWELL_SORT),
+                        "after picking {preference:?}"
+                    );
+                }
+                Ok(())
+            })?;
         Ok(())
     }
 

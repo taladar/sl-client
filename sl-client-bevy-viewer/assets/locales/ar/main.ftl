@@ -160,6 +160,7 @@ worldmap-tooltip-region-agents = { $count } أفاتار
 worldmap-maturity-general = التصنيف: عام
 worldmap-maturity-moderate = التصنيف: متوسط
 worldmap-maturity-adult = التصنيف: للبالغين
+worldmap-maturity-above-preference = أعلى من تصنيف المحتوى الذي اخترته
 worldmap-tooltip-agents = { $count } أفاتار هنا
 worldmap-tooltip-telehub = تيليهَب: { $name }
 worldmap-tooltip-infohub = إنفوهَب: { $name }

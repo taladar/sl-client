@@ -1415,6 +1415,7 @@ worldmap-tooltip-region-agents = { $count } avatars
 worldmap-maturity-general = Rating: General
 worldmap-maturity-moderate = Rating: Moderate
 worldmap-maturity-adult = Rating: Adult
+worldmap-maturity-above-preference = Above your content rating preference
 # An avatar-locations marker's count.
 worldmap-tooltip-agents = { $count } avatars here
 worldmap-tooltip-telehub = Telehub: { $name }
@@ -1511,6 +1512,8 @@ search-count-no-results = No results
 search-count-disabled = Search is disabled on this grid
 search-count-banned-word = The search text holds a word the grid refuses
 search-count-too-short = The search text is too short
+# No rating the account is shown is ticked.
+search-count-no-rating = Tick at least one content rating you can see
 search-count-nothing-found = Nothing found
 search-count-no-answer = The grid did not answer this search
 search-count-searching = Searching…

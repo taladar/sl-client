@@ -152,6 +152,7 @@ worldmap-tooltip-region-agents = アバター { $count } 人
 worldmap-maturity-general = レーティング: 一般
 worldmap-maturity-moderate = レーティング: 中程度
 worldmap-maturity-adult = レーティング: アダルト
+worldmap-maturity-above-preference = 設定したコンテンツのレーティングを超えています
 worldmap-tooltip-agents = ここにアバター { $count } 人
 worldmap-tooltip-telehub = テレハブ: { $name }
 worldmap-tooltip-infohub = インフォハブ: { $name }

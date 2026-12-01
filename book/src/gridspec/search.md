@@ -140,6 +140,12 @@ The search floater:
   the grid's status (too short, a refused word, search disabled), and "The
   grid did not answer this search" after 20 s — what a places, land, events
   or classifieds search on OpenSim comes to;
+- never asks for a rating above the one the account is shown — its content
+  rating preference, held to the login's `agent_access_max` — and disables
+  those boxes, following a change of the preference. General only also sets
+  `DFQ_PG_SIMS_ONLY`, as the reference does, and the Web tab's `maturity` is
+  `g`, `gm` or `gma` by the same rule. A search left with no rating is
+  refused ("Tick at least one content rating you can see");
 - asks for the land products once, before the first land search, and names a
   land row's type by its SKU ("Unknown" for a row without one, as the
   reference shows it).

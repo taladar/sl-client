@@ -39,8 +39,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use bevy::text::{EditableText, FontCx, LayoutCx};
-use bevy::ui::Checked;
 use bevy::ui::RelativeCursorPosition;
+use bevy::ui::{Checked, InteractionDisabled};
 use bevy::ui_widgets::{Activate, ValueChange};
 use bevy::window::PrimaryWindow;
 use bevy_flair::style::components::ClassList;
@@ -71,7 +71,7 @@ use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
 use crate::ui_spinner::{SpinStep, SpinnerSpec, spawn_spinner};
 use crate::ui_text::set_editor_text;
 use crate::ui_text_input::{TextInputKind, TextInputSpec};
-use crate::world_api::AvatarState;
+use crate::world_api::{AvatarState, MaturityCeiling, highest_shown_maturity};
 use crate::world_map_math::{
     self, TileRaster, WorldMapView, tile_corner, tile_level, tile_span_regions,
 };
@@ -493,6 +493,8 @@ struct WorldMapStamp {
     tracking: Option<(i64, i64)>,
     /// The layer toggles that pick markers.
     toggles: u32,
+    /// The highest rating the account is shown, which the layers are held to.
+    highest: Maturity,
     /// The selected location marker, in quarter-metre steps.
     selected: Option<(i64, i64)>,
     /// The beacon / selection colour the frame was drawn in, so retuning it in
@@ -537,6 +539,7 @@ impl Plugin for WorldMapPlugin {
                     enter_to_search_world_map,
                     drive_world_map_search,
                     refresh_world_map_checkboxes,
+                    gate_world_map_checkboxes,
                     refresh_world_map_result_selection,
                     handle_world_map_actions,
                 )
@@ -1116,6 +1119,32 @@ fn refresh_world_map_checkboxes(
     }
 }
 
+/// Disable the rated event layers' checkboxes above the highest rating the
+/// account is shown, following a change of the preference. The reference hides
+/// them and clears their settings; the choice is kept here, and counts again
+/// once the preference allows it.
+fn gate_world_map_checkboxes(
+    settings: Res<ViewerSettings>,
+    ceiling: Option<Res<MaturityCeiling>>,
+    boxes: Query<(Entity, &WorldMapCheckbox, Has<InteractionDisabled>)>,
+    mut commands: Commands,
+) {
+    let highest = highest_shown_maturity(Some(&settings), ceiling.as_deref());
+    for (entity, checkbox, disabled) in &boxes {
+        let rating = match checkbox.setting {
+            SETTING_MATURE_EVENTS => Maturity::Mature,
+            SETTING_ADULT_EVENTS => Maturity::Adult,
+            _unrated => continue,
+        };
+        let allowed = rating.permitted_by(highest);
+        if allowed && disabled {
+            commands.entity(entity).remove::<InteractionDisabled>();
+        } else if !allowed && !disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        }
+    }
+}
+
 /// Open the floater centred on a requested global position (the minimap's
 /// double-click "world map" hand-off).
 fn handle_open_world_map(
@@ -1407,10 +1436,23 @@ struct MapFetchAs<'w> {
     settings: Res<'w, ViewerSettings>,
     /// Our own agent, the map's centre.
     identity: Res<'w, SlIdentity>,
+    /// The account's entitlement, which the rated item layers are held to.
+    ceiling: Option<Res<'w, MaturityCeiling>>,
     /// The account context a tile URL is signed with; absent before login.
     context: Option<Res<'w, AccountContext>>,
     /// Where this viewer caches the tiles; absent, they go to the temp dir.
     paths: Option<Res<'w, crate::paths::ViewerPaths>>,
+}
+
+/// What picks the item layers, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): their toggles, and the
+/// account's entitlement, which the rated layers are held to.
+#[derive(Debug, bevy::ecs::system::SystemParam)]
+struct MapLayerChoice<'w> {
+    /// The layer toggles, and the content rating preference.
+    settings: Res<'w, ViewerSettings>,
+    /// The account's entitlement; absent before login.
+    ceiling: Option<Res<'w, MaturityCeiling>>,
 }
 
 /// The map's own model and tile cache, bundled as one
@@ -1783,6 +1825,7 @@ fn request_world_map_data(
     let MapFetchAs {
         settings,
         identity,
+        ceiling,
         context,
         paths,
     } = fetch_as;
@@ -1862,26 +1905,19 @@ fn request_world_map_data(
 
     // Item layers.
     let store = settings.store();
-    let mut wanted: Vec<MapItemType> = Vec::new();
-    if store.get_bool(SETTING_PEOPLE).unwrap_or(true) {
-        wanted.push(MapItemType::AgentLocations);
-    }
-    if store.get_bool(SETTING_INFOHUBS).unwrap_or(true) {
-        wanted.push(MapItemType::Telehub);
-    }
-    if store.get_bool(SETTING_LAND_SALE).unwrap_or(true) {
-        wanted.push(MapItemType::LandForSale);
-        wanted.push(MapItemType::AdultLandForSale);
-    }
-    if store.get_bool(SETTING_EVENTS).unwrap_or(true) {
-        wanted.push(MapItemType::PgEvent);
-    }
-    if store.get_bool(SETTING_MATURE_EVENTS).unwrap_or(false) {
-        wanted.push(MapItemType::MatureEvent);
-    }
-    if store.get_bool(SETTING_ADULT_EVENTS).unwrap_or(false) {
-        wanted.push(MapItemType::AdultEvent);
-    }
+    let highest = highest_shown_maturity(Some(&settings), ceiling.as_deref());
+    let wanted: Vec<MapItemType> = [
+        MapItemType::AgentLocations,
+        MapItemType::Telehub,
+        MapItemType::LandForSale,
+        MapItemType::AdultLandForSale,
+        MapItemType::PgEvent,
+        MapItemType::MatureEvent,
+        MapItemType::AdultEvent,
+    ]
+    .into_iter()
+    .filter(|kind| layer_shown(*kind, store, highest))
+    .collect();
     // Everything but agent locations is asked for once, of "the region I am
     // in", as the reference viewer does: Second Life answers for the whole
     // grid whichever region is named, and OpenSim for the agent's own.
@@ -2003,10 +2039,11 @@ fn spawn_world_map_compose(
     mut state: ResMut<WorldMapState>,
     mut tiles: ResMut<WorldMapTiles>,
     model: Res<WorldMapModel>,
-    settings: Res<ViewerSettings>,
+    choice: MapLayerChoice,
     tracking: Res<MapTracking>,
     panels: Query<&UiPanelShown>,
 ) {
+    let MapLayerChoice { settings, ceiling } = choice;
     let Some(ui) = ui else {
         return;
     };
@@ -2014,10 +2051,11 @@ fn spawn_world_map_compose(
         return;
     }
     let store = settings.store();
+    let highest = highest_shown_maturity(Some(&settings), ceiling.as_deref());
     let toggles = layer_toggle_bits(store);
 
     // Gather this frame's markers (they are hit-test data and stamp input).
-    let markers = gather_markers(&state.view, &model, store);
+    let markers = gather_markers(&state.view, &model, store, highest);
 
     let tracked = tracking.target.and_then(|target| match target {
         TrackTarget::Location { east, north, .. } => Some((east, north)),
@@ -2038,6 +2076,7 @@ fn spawn_world_map_compose(
             .map(|(east, north)| (quantise(east), quantise(north))),
         tracking: tracked.map(|(east, north)| (quantise(east), quantise(north))),
         toggles,
+        highest,
         selected: selection_global(&state).map(|(east, north)| (quantise(east), quantise(north))),
         track_color,
     };
@@ -2346,11 +2385,31 @@ fn draw_region_grid(surface: &mut Surface<'_>, view: &WorldMapView) {
     }
 }
 
-/// Gather the enabled, on-surface markers from the item layers.
+/// Whether the layer of `kind` is shown: its toggle is on, and its rating is no
+/// higher than `highest`, the highest one the account is shown.
+///
+/// The reference has no toggle of its own for Adult land for sale; it shows
+/// with the other land to an account that may see Adult content.
+fn layer_shown(kind: MapItemType, store: &sl_settings::SettingsStore, highest: Maturity) -> bool {
+    let (setting, default, rating) = match kind {
+        MapItemType::AgentLocations => (SETTING_PEOPLE, true, Maturity::Pg),
+        MapItemType::Telehub => (SETTING_INFOHUBS, true, Maturity::Pg),
+        MapItemType::LandForSale => (SETTING_LAND_SALE, true, Maturity::Pg),
+        MapItemType::AdultLandForSale => (SETTING_LAND_SALE, true, Maturity::Adult),
+        MapItemType::PgEvent => (SETTING_EVENTS, true, Maturity::Pg),
+        MapItemType::MatureEvent => (SETTING_MATURE_EVENTS, false, Maturity::Mature),
+        MapItemType::AdultEvent => (SETTING_ADULT_EVENTS, false, Maturity::Adult),
+        _other => return false,
+    };
+    store.get_bool(setting).unwrap_or(default) && rating.permitted_by(highest)
+}
+
+/// Gather the shown, on-surface markers from the item layers.
 fn gather_markers(
     view: &WorldMapView,
     model: &WorldMapModel,
     store: &sl_settings::SettingsStore,
+    highest: Maturity,
 ) -> Vec<MarkerInfo> {
     if !world_map_math::detail_regime(view.scale) {
         return Vec::new();
@@ -2358,18 +2417,7 @@ fn gather_markers(
     let mut markers = Vec::new();
     for ((_region, type_code), items) in &model.items {
         let kind = MapItemType::from_u32(*type_code);
-        let enabled = match kind {
-            MapItemType::AgentLocations => store.get_bool(SETTING_PEOPLE).unwrap_or(true),
-            MapItemType::Telehub => store.get_bool(SETTING_INFOHUBS).unwrap_or(true),
-            MapItemType::LandForSale | MapItemType::AdultLandForSale => {
-                store.get_bool(SETTING_LAND_SALE).unwrap_or(true)
-            }
-            MapItemType::PgEvent => store.get_bool(SETTING_EVENTS).unwrap_or(true),
-            MapItemType::MatureEvent => store.get_bool(SETTING_MATURE_EVENTS).unwrap_or(false),
-            MapItemType::AdultEvent => store.get_bool(SETTING_ADULT_EVENTS).unwrap_or(false),
-            _other => false,
-        };
-        if !enabled {
+        if !layer_shown(kind, store, highest) {
             continue;
         }
         for item in items {
@@ -2579,6 +2627,8 @@ fn update_world_map_hover(
     ui: Option<Res<WorldMapUi>>,
     state: Res<WorldMapState>,
     model: Res<WorldMapModel>,
+    settings: Option<Res<ViewerSettings>>,
+    ceiling: Option<Res<MaturityCeiling>>,
     translator: Translator,
     labels: MapLabels,
 ) {
@@ -2609,7 +2659,8 @@ fn update_world_map_hover(
                 world_map_math::grid_index(north),
             );
             if let Some(info) = model.regions.get(&key) {
-                region_tooltip_lines(&translator, info, &mut lines);
+                let highest = highest_shown_maturity(settings.as_deref(), ceiling.as_deref());
+                region_tooltip_lines(&translator, info, highest, &mut lines);
             }
         }
         if let Ok(mut node) = nodes.get_mut(ui.tooltip) {
@@ -2671,8 +2722,19 @@ fn marker_tooltip_lines(translator: &Translator, marker: &MarkerInfo, lines: &mu
     }
 }
 
-/// Append a region's tooltip lines (name, rating, agent count).
-fn region_tooltip_lines(translator: &Translator, info: &MapRegionInfo, lines: &mut Vec<String>) {
+/// Append a region's tooltip lines: its name, its rating (and that it is above
+/// `highest`, the highest one the account is shown, when it is), its agent
+/// count.
+///
+/// The region itself is drawn like any other, as in the reference: the map is
+/// of the whole grid, and a rating above the preference is one the resident may
+/// raise it for.
+fn region_tooltip_lines(
+    translator: &Translator,
+    info: &MapRegionInfo,
+    highest: Maturity,
+    lines: &mut Vec<String>,
+) {
     if let Some(name) = &info.name {
         lines.push(translator.format(
             "worldmap-tooltip-region",
@@ -2687,6 +2749,9 @@ fn region_tooltip_lines(translator: &Translator, info: &MapRegionInfo, lines: &m
     };
     if let Some(key) = maturity_key {
         lines.push(translator.get(key));
+        if !info.maturity.permitted_by(highest) {
+            lines.push(translator.get("worldmap-maturity-above-preference"));
+        }
     }
     if info.agents > 0 {
         lines.push(translator.format(
@@ -2910,6 +2975,7 @@ fn on_world_map_scroll(mut event: On<PointerScroll>, state: Option<ResMut<WorldM
 fn on_world_map_context(
     mut press: On<PointerPress>,
     settings: Option<Res<ViewerSettings>>,
+    ceiling: Option<Res<MaturityCeiling>>,
     state: Option<Res<WorldMapState>>,
     ui: Option<Res<WorldMapUi>>,
     menus: Option<MessageWriter<OpenContextMenu>>,
@@ -2935,6 +3001,15 @@ fn on_world_map_context(
         (COND_SHOW_REGION_NAMES, SETTING_REGION_NAMES, true),
     ] {
         if store.get_bool(setting).unwrap_or(default) {
+            conditions.push(condition);
+        }
+    }
+    let highest = highest_shown_maturity(Some(&settings), ceiling.as_deref());
+    for (condition, rating) in [
+        (COND_SEES_MATURE, Maturity::Mature),
+        (COND_SEES_ADULT, Maturity::Adult),
+    ] {
+        if rating.permitted_by(highest) {
             conditions.push(condition);
         }
     }
@@ -3230,6 +3305,12 @@ const COND_SHOW_MATURE_EVENTS: &str = "worldmap-show-mature-events";
 /// Condition: Adult event markers are shown.
 const COND_SHOW_ADULT_EVENTS: &str = "worldmap-show-adult-events";
 
+/// Condition: the account is shown Moderate content.
+const COND_SEES_MATURE: &str = "worldmap-sees-mature";
+
+/// Condition: the account is shown Adult content.
+const COND_SEES_ADULT: &str = "worldmap-sees-adult";
+
 /// Condition: region-name labels are shown.
 const COND_SHOW_REGION_NAMES: &str = "worldmap-show-region-names";
 
@@ -3268,11 +3349,13 @@ static WORLD_MAP_SHOW_MENU: MenuDef = MenuDef {
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-world-map-moderate-events", "toggle-mature-events")
-                .checked_when(COND_SHOW_MATURE_EVENTS),
+                .checked_when(COND_SHOW_MATURE_EVENTS)
+                .enabled_when(COND_SEES_MATURE),
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-world-map-adult-events", "toggle-adult-events")
-                .checked_when(COND_SHOW_ADULT_EVENTS),
+                .checked_when(COND_SHOW_ADULT_EVENTS)
+                .enabled_when(COND_SEES_ADULT),
         ),
         MenuItemDef::Separator,
         MenuItemDef::Command(
@@ -3687,7 +3770,12 @@ fn sample_world_map_surface(
         view: *view,
         surface_px: view_px(view),
         detail_grid: world_map_math::detail_regime(view.scale),
-        markers: gather_markers(view, model, &sl_settings::SettingsStore::new()),
+        markers: gather_markers(
+            view,
+            model,
+            &sl_settings::SettingsStore::new(),
+            Maturity::Pg,
+        ),
         tracked: Some(corner(-1, -1, (180.0, 60.0))),
         selected: Some((
             f64::from(selected.0) * region_width + 128.0,
@@ -3704,7 +3792,7 @@ fn sample_world_map_surface(
 mod tests {
     use bevy::prelude::App;
     use pretty_assertions::assert_eq;
-    use sl_client_bevy::{MapRegionInfo, Maturity, RegionHandle, Uuid};
+    use sl_client_bevy::{MapItemType, MapRegionInfo, Maturity, RegionHandle, Uuid};
     use sl_types::map::GridCoordinates;
 
     use super::{
@@ -3827,6 +3915,31 @@ mod tests {
         assert_eq!(search_results("  ", regions.iter()).len(), 0);
     }
 
+    /// A rated layer shows only up to the highest rating the account is shown,
+    /// whatever its toggle says; Adult land goes by the rating alone.
+    #[test]
+    fn rated_layers_are_held_to_the_highest_rating_shown() {
+        let mut store = sl_settings::SettingsStore::new();
+        for name in [super::SETTING_MATURE_EVENTS, super::SETTING_ADULT_EVENTS] {
+            store
+                .register(name, sl_settings::SettingValue::Bool(true), "layer")
+                .ok();
+        }
+        let shown = |highest| {
+            [
+                MapItemType::LandForSale,
+                MapItemType::PgEvent,
+                MapItemType::MatureEvent,
+                MapItemType::AdultEvent,
+                MapItemType::AdultLandForSale,
+            ]
+            .map(|kind| super::layer_shown(kind, &store, highest))
+        };
+        assert_eq!(shown(Maturity::Pg), [true, true, false, false, false]);
+        assert_eq!(shown(Maturity::Mature), [true, true, true, false, false]);
+        assert_eq!(shown(Maturity::Adult), [true; 5]);
+    }
+
     /// Every sample marker passes the live marker filter at the default layer
     /// toggles and lands on the specimen's surface, and the specimen's query
     /// finds the selected region among its results.
@@ -3835,7 +3948,12 @@ mod tests {
         let cx = sl_viewer_ui_core::ui_element::ElementCx::new();
         let model = super::sample_world_map_model(cx);
         let view = super::specimen_view();
-        let markers = super::gather_markers(&view, &model, &sl_settings::SettingsStore::new());
+        let markers = super::gather_markers(
+            &view,
+            &model,
+            &sl_settings::SettingsStore::new(),
+            Maturity::Pg,
+        );
         assert_eq!(markers.len(), 6);
         let results = search_results("Sam", model.regions.values());
         assert!(
