@@ -78,9 +78,8 @@ async fn ask_preferences(
 /// Sets the agent's maturity preference and waits for the grid to state the
 /// stored set with it, returning the preference it now reports.
 ///
-/// Only a set naming `max_access` is the answer: Second Life also states the
-/// stored set unasked with every arrival, and one of those still names the
-/// preference from before.
+/// Only a set naming `max_access` is the answer: one naming another value may
+/// answer an earlier request.
 pub(crate) async fn set_preference(
     session: &mut Session,
     max_access: &str,
@@ -99,7 +98,8 @@ pub(crate) async fn set_preference(
 }
 
 /// The maturity preference the grid has stored for the agent, as
-/// [`Command::RequestAgentPreferences`] reads it.
+/// [`Command::RequestAgentPreferences`] reads it: on Second Life the login
+/// response's, until this session has changed it.
 pub(crate) async fn stored_preference(
     session: &mut Session,
 ) -> Result<Option<String>, TestFailure> {

@@ -485,6 +485,9 @@ pub(crate) struct GridCore {
     /// ([`crate::bakes::OutfitVersions`]): shared with every session, which
     /// stores an `IncrementCOFVersion` into it, and read at each login.
     pub(crate) outfit_versions: crate::bakes::OutfitVersions,
+    /// Which regions each login session has arrived in
+    /// ([`crate::arrival_preferences`]), shared with every session.
+    pub(crate) arrivals: crate::arrival_preferences::ArrivalRecord,
     /// What every account wears as its last session left it, which a login
     /// puts back on ([`crate::attachments::WornOutfits`]).
     pub(crate) worn_outfits: crate::attachments::WornOutfits,
@@ -1345,6 +1348,7 @@ impl GridCore {
                 identity
             },
             arrival: self.arrival_policy,
+            arrivals: self.arrivals.clone(),
             own_appearance_owed: false,
             published_bakes: crate::bakes::PublishedBakes::default(),
             outfit_versions: self.outfit_versions.clone(),
@@ -2687,6 +2691,7 @@ impl FakeGridBuilder {
             groups: parking_lot::Mutex::new(groups),
             homes: crate::agent_requests::Homes::default(),
             outfit_versions: crate::bakes::OutfitVersions::default(),
+            arrivals: crate::arrival_preferences::ArrivalRecord::default(),
             worn_outfits: crate::attachments::WornOutfits::default(),
             inventories: crate::inventory::Inventories::default(),
             active_gestures: crate::notecards::ActiveGestures::default(),

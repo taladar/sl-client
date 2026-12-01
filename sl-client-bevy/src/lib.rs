@@ -4431,7 +4431,7 @@ fn apply_command(
             }
         }
         Command::RequestAgentPreferences => {
-            // Answered from what the grid last stated where the session holds
+            // Answered from what the grid has stated where the session holds
             // it: Second Life refuses the empty POST.
             if !session.answer_agent_preferences_request()
                 && let Some(caps) = caps

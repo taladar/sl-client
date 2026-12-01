@@ -60,7 +60,7 @@ Both grids open the root circuit the same way (**held**):
 | --- | --- | --- | --- |
 | the channel in `AgentMovementComplete` | "Luau 2026-07-24.30110090421" (sandbox), "Riders Test Channel 2026-10-05.37349263929" (mainland) | "OpenSim 0.9.2.1 Yeti Dev   36f6d16 (Unix/Mono)" | `sl-fake-grid` and its version, on both |
 | `HealthMessage` (**held**) | sent with the movement completion, health 100 | not sent | `FakeSl` only |
-| `AgentStateUpdate` on the event queue (**held**) | pushed 0.2 s after the handshake: the navmesh rights and the agent's stored preferences, the whole set an `AgentPreferences` reply echoes | not sent | `FakeSl` only |
+| `AgentStateUpdate` on the event queue (**held**) | pushed 0.2 s after the handshake: the navmesh rights, and preferences that are [not the stored ones](#the-preferences-an-agentstateupdate-names) | not sent | `FakeSl` only |
 | `ScriptControlChange` | seen on the account that wears a scripted attachment | not seen | not sent |
 | the neighbours' announcement (`EnableSimulator`, `EstablishAgentCommunication`) | 1.5 s and 2.6 s after the handshake, and **again** about every five seconds: six of each per neighbour in 32 s | once each, 0.9 s after the handshake | once each |
 | `AgentGroupDataUpdate` | not seen in 35 s | on the event queue, with the handshake | not sent on arrival |
@@ -72,6 +72,28 @@ and — since the repeats were timed
 ([Teleport](teleport.md#which-neighbours-and-when)) — raises no second
 event either, nor does a seed the session already holds.
 The handshake a child circuit receives twice is likewise taken twice.
+
+### The preferences an `AgentStateUpdate` names
+
+The push has the fields of an `AgentPreferences` reply, but not its values.
+Measured on aditi on 2026-12-01, by hand with `sl-repl-tokio` and not held by a
+conformance case, on an account whose stored preference is Adult. The session
+made no `AgentPreferences` request and teleported between two regions:
+
+| arrival | `access_prefs.max` in the push |
+| --- | --- |
+| login, Ahern | `PG` |
+| first in Mauve | `PG` |
+| second in Ahern | `A` |
+| second in Mauve | `A` |
+
+A session 97 seconds earlier had also been in Ahern, so the later one started
+over. This fits a push sent before the region has loaded the account's
+preferences, but that cause is an inference. `hover_height` was 0 in every push.
+That includes one in another session on a return to a region, with 0.3 m stored
+and stated both by the capability's reply and by our own `AppearanceHover`
+block. The other fields held default values in the pushes and in the replies,
+so nothing is known of them.
 
 ## What the region goes on sending
 
@@ -244,15 +266,16 @@ names.
 ## What the fake grid does with it
 
 `ImitatedGrid::arrival_policy` carries each flavour's column: the handshake's
-product, data centre, CPU class and billable factor, the second handshake down
-a child circuit, the `HealthMessage` and the `AgentStateUpdate`, and the
-region's periodic telemetry — `SimSession::set_region_telemetry`, which sends
-a root agent the time message at the interval given and stops when the agent
-becomes a child. The `SimStats` go out on the region's own clock instead
-(`server-world-heartbeat`): every root agent in the region at once, at the
-flavour's interval rounded up to whole heartbeat steps. Both flavours now open
-an arrival with the `AgentDataUpdate` the live grids send, and answer a
-request for another.
+product, data centre, CPU class and billable factor, the second handshake down a
+child circuit, the `HealthMessage` and the `AgentStateUpdate` (General on a
+login's first arrival in a region, the stored rating on a later one, and never
+the stored hover height), and the region's periodic telemetry —
+`SimSession::set_region_telemetry`, which sends a root agent the time message at
+the interval given and stops when the agent becomes a child. The `SimStats` go
+out on the region's own clock instead (`server-world-heartbeat`): every root
+agent in the region at once, at the flavour's interval rounded up to whole
+heartbeat steps. Both flavours now open an arrival with the `AgentDataUpdate`
+the live grids send, and answer a request for another.
 
 The statistics are an idle region's (each grid's own frame rate, the rest
 zero) with the time dilation the heartbeat measured and the frame rates scaled

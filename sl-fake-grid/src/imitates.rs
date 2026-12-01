@@ -60,7 +60,7 @@
 //! | whether a logout is answered ([`logout_reply`](ImitatedGrid::logout_reply)) | a `LogoutReply`, always | none: the session closes with the request unanswered and unacknowledged, which is what the live grid does six times in seven |
 //! | a circuit the client stops answering ([`circuit_policy`](ImitatedGrid::circuit_policy)) | an unacknowledged packet is sent four times, a second apart, and given up; a silent client is dropped after 100 s without a word | an unacknowledged packet is resent for as long as the circuit lasts; a silent client is kicked after 60 s |
 //! | how an `ObjectUpdate` is put on the wire ([`CircuitPolicy::short_zero_tails`]) | zero-coded, its final run of zeros one short | as encoded |
-//! | what a region says of itself on arrival ([`arrival_policy`](ImitatedGrid::arrival_policy)) | a product name, SKU and data centre; a `HealthMessage` and an `AgentStateUpdate` carrying the agent's stored preferences; two handshakes down each child circuit; `SimStats` every 2 s and the time every 10 s, with a sun direction | none of the three names; neither message; one handshake; `SimStats` every 3 s with six more statistics and the time every 2.55 s, with no sun direction |
+//! | what a region says of itself on arrival ([`arrival_policy`](ImitatedGrid::arrival_policy)) | a product name, SKU and data centre; a `HealthMessage` and an `AgentStateUpdate` whose preferences are not the stored ones; two handshakes down each child circuit; `SimStats` every 2 s and the time every 10 s, with a sun direction | none of the three names; neither message; one handshake; `SimStats` every 3 s with six more statistics and the time every 2.55 s, with no sun direction |
 //! | the account's entitlements ([`describes_account_entitlements`](ImitatedGrid::describes_account_entitlements)) | a benefits package, its subscription name, every package's numbers, and the maturity preference | none of the four; a viewer prices uploads from the legacy `EconomyData` instead |
 //! | how a teleport runs and how it is refused ([`teleport_policy`](ImitatedGrid::teleport_policy)) | `resolving` and `Sending to destination.` between the start and the finish; a refusal after the start, over the event queue, as a key with an `AlertInfo`; a cancel answered `TPCancelled`; a region above the maturity preference refused; a local teleport flagged `WITHIN_REGION` | no progress lines; a refusal before any start, over UDP, as a sentence with no alert; a cancel unanswered; no maturity check; the request's flags alone |
 //! | a parcel listing's flags for an adult region ([`ParcelPolicy::adult_listing_bits`]) | the adult and the mature bit, `0x03` | the adult bit alone, `0x02` |
@@ -314,8 +314,7 @@ impl ImitatedGrid {
 
     /// How this grid's `AgentPreferences` answers a POST that sets nothing:
     /// Second Life refuses it `400`, "Bad Request: InvalidArguments" (aditi,
-    /// 2026-11-17), and states the stored set instead in the
-    /// `AgentStateUpdate` of every arrival; OpenSim echoes the stored set.
+    /// 2026-11-17); OpenSim echoes the stored set.
     #[must_use]
     pub const fn empty_preferences_post(self) -> sl_proto::EmptyPreferencesPost {
         match self {
@@ -2558,7 +2557,7 @@ pub struct ArrivalPolicy {
     /// Whether an arrival is told the agent's health (`HealthMessage`).
     pub health_message: bool,
     /// Whether an arrival is pushed an `AgentStateUpdate` over the event
-    /// queue.
+    /// queue, naming preferences that are not the stored ones.
     pub agent_state_update: bool,
     /// How far apart the `SimStats` are.
     pub stats_interval: Duration,

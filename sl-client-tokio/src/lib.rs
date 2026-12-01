@@ -2857,7 +2857,7 @@ impl Client {
                                 }
                             }
                             Some(Command::RequestAgentPreferences) => {
-                                // Answered from what the grid last stated where
+                                // Answered from what the grid has stated where
                                 // the session holds it: Second Life refuses the
                                 // empty POST.
                                 if !self.session.answer_agent_preferences_request()

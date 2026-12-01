@@ -94,6 +94,10 @@ pub(crate) struct SimState {
     /// What the region says of itself on arrival where the live grids
     /// disagree ([`crate::ImitatedGrid::arrival_policy`]).
     pub(crate) arrival: crate::imitates::ArrivalPolicy,
+    /// Which regions each login session has arrived in, which decides the
+    /// preferences its `AgentStateUpdate` names
+    /// ([`crate::arrival_preferences`]).
+    pub(crate) arrivals: crate::arrival_preferences::ArrivalRecord,
     /// Whether the agent arrived before its `RegionHandshakeReply` did, so
     /// that whether it is sent its own appearance is still to be decided
     /// ([`crate::BakePolicy::sends_own_appearance`]).
@@ -509,7 +513,12 @@ impl SharedSim {
                     tracing::warn!("arrival health message failed: {error}");
                 }
                 if state.arrival.agent_state_update {
-                    state.sim.enqueue_agent_state_update(true);
+                    let named = state.arrivals.arrive(
+                        state.ids.session_id,
+                        state.sim.region_handle(),
+                        state.sim.agent_preferences(),
+                    );
+                    state.sim.enqueue_agent_state_update(true, &named);
                 }
                 // A voice-enabled region tells the arriving viewer which
                 // backend to load (`RequiredVoiceVersion` over the event

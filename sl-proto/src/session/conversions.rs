@@ -3590,11 +3590,11 @@ pub(crate) fn agent_state_update_from_llsd(body: &Llsd) -> Option<bool> {
     body.get("can_modify_navmesh").and_then(Llsd::as_bool)
 }
 
-/// Decodes the agent's stored preferences out of a CAPS `AgentStateUpdate`
-/// body: Second Life pushes the whole set the `AgentPreferences` capability
-/// would echo, under `preferences`, with every arrival (`region-arrival`,
-/// 2026-11-17). `None` when the body carries no preferences, as an
-/// OpenSim-style push of the navmesh flag alone does.
+/// Decodes the preferences a CAPS `AgentStateUpdate` body names. With every
+/// arrival Second Life pushes a map under `preferences` with the fields of an
+/// `AgentPreferences` reply but not the stored values
+/// ([`Event::AgentStateUpdate`](crate::Event::AgentStateUpdate)). `None` when
+/// the body carries no preferences.
 ///
 /// # Errors
 /// The [`sl_wire::WireError`] of a `preferences` member that is not a
@@ -6492,8 +6492,8 @@ pub fn establish_agent_communication_to_llsd(
 }
 
 /// Serializes a CAPS `AgentStateUpdate` event body as Second Life pushes it:
-/// the pathfinding `can_modify_navmesh` flag and the agent's stored
-/// `preferences` (inverse of `agent_state_update_from_llsd` and
+/// the pathfinding `can_modify_navmesh` flag and the `preferences` it names,
+/// which are not the stored ones (inverse of `agent_state_update_from_llsd` and
 /// `agent_state_preferences_from_llsd`).
 #[must_use]
 pub fn agent_state_update_to_llsd(

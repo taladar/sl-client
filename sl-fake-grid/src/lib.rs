@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod agent_requests;
 pub mod animations;
+mod arrival_preferences;
 pub mod assets;
 pub mod attachments;
 mod bake_service;

@@ -11776,13 +11776,19 @@ impl SimSession {
     // the client decodes from its `EventQueueGet` long-poll.
 
     /// Enqueues a CAPS `AgentStateUpdate` push: whether the agent may currently
-    /// rebake this region's navmesh, and the agent's stored preferences
-    /// ([`agent_preferences`](Self::agent_preferences)), which Second Life
-    /// pushes with every arrival. SL-only (OpenSim never pushes this).
-    pub fn enqueue_agent_state_update(&mut self, can_modify_navmesh: bool) {
+    /// rebake this region's navmesh, and the `preferences` Second Life names
+    /// with every arrival. Those are the caller's to choose, as they are not
+    /// the stored set ([`agent_preferences`](Self::agent_preferences)):
+    /// [`Event::AgentStateUpdate`](crate::Event::AgentStateUpdate) says how
+    /// they differ. SL-only (OpenSim never pushes this).
+    pub fn enqueue_agent_state_update(
+        &mut self,
+        can_modify_navmesh: bool,
+        preferences: &AgentPreferences,
+    ) {
         self.enqueue_caps_event(
             "AgentStateUpdate",
-            agent_state_update_to_llsd(can_modify_navmesh, &self.agent_preferences),
+            agent_state_update_to_llsd(can_modify_navmesh, preferences),
         );
     }
 

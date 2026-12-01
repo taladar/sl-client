@@ -425,18 +425,19 @@ impl Session {
     }
 
     /// Answers a [`Command::RequestAgentPreferences`](crate::Command::RequestAgentPreferences)
-    /// from what the grid last stated, queueing an
-    /// [`Event::AgentPreferences`] and returning `true` when the session holds
-    /// a stated set; `false` leaves the asking to the driver, which POSTs to
-    /// the `AgentPreferences` capability.
+    /// from what the grid has stated, queueing an [`Event::AgentPreferences`]
+    /// and returning `true` when the session holds anything; `false` leaves
+    /// the asking to the driver, which POSTs to the `AgentPreferences`
+    /// capability.
     ///
     /// Second Life refuses a POST that sets nothing (`400`, "Bad Request:
-    /// InvalidArguments", aditi 2026-11-17) and the reference viewer never
-    /// asks: it is told the stored set by the `AgentStateUpdate` every arrival
-    /// brings, and by the echo of each change it makes. The session keeps the
-    /// last of those, so a read on Second Life is answered with no request at
-    /// all, while OpenSim, which pushes nothing and echoes an empty POST, is
-    /// still asked.
+    /// InvalidArguments", aditi 2026-11-17), and the reference viewer never
+    /// asks. Its login response states the maturity preference, so a read is
+    /// answered with that alone until a change has been answered with the full
+    /// set, and with that set afterwards. The preferences of its
+    /// `AgentStateUpdate` push are not used: they are not the stored ones
+    /// ([`Event::AgentStateUpdate`]). OpenSim states no preference at login
+    /// and echoes an empty POST, so it is asked until it has answered once.
     pub fn answer_agent_preferences_request(&mut self) -> bool {
         let Some(preferences) = self.agent_preferences.clone() else {
             return false;
@@ -484,7 +485,7 @@ impl Session {
         });
     }
 
-    /// Keeps `preferences`, the stored set as the grid just stated it, for
+    /// Keeps `preferences`, the stored set of an `AgentPreferences` reply, for
     /// [`Session::answer_agent_preferences_request`], and surfaces it as an
     /// [`Event::AgentPreferences`].
     fn stated_agent_preferences(&mut self, preferences: sl_wire::AgentPreferences) {
@@ -1809,19 +1810,25 @@ impl Session {
             // A pathfinding agent-state push: whether the agent may currently
             // rebake this region's navmesh (`{ "can_modify_navmesh": bool }`).
             // SL-only.
-            // Second Life's carries the agent's stored preferences too, the
-            // whole set an `AgentPreferences` reply would echo.
+            // Second Life's names preferences too, in the shape of an
+            // `AgentPreferences` reply. They are not the stored ones, so they
+            // are surfaced with the push and not kept to answer a read.
             CapsEvent::AgentStateUpdate => {
+                let preferences = match agent_state_preferences_from_llsd(body) {
+                    None => None,
+                    Some(Ok(preferences)) => Some(Box::new(preferences)),
+                    Some(Err(error)) => {
+                        self.caps_decode_error(message, &error);
+                        None
+                    }
+                };
                 if let Some(can_modify_navmesh) = agent_state_update_from_llsd(body) {
-                    self.events
-                        .push_back(Event::AgentStateUpdate { can_modify_navmesh });
+                    self.events.push_back(Event::AgentStateUpdate {
+                        can_modify_navmesh,
+                        preferences,
+                    });
                 } else {
                     self.caps_decode_failed(message);
-                }
-                match agent_state_preferences_from_llsd(body) {
-                    None => {}
-                    Some(Ok(preferences)) => self.stated_agent_preferences(preferences),
-                    Some(Err(error)) => self.caps_decode_error(message, &error),
                 }
             }
             // A pathfinding navmesh-status push: the region's navmesh build
@@ -2770,6 +2777,15 @@ impl Session {
                     currency: success.currency.clone(),
                     response_fields: success.response_fields.clone(),
                 };
+                // Nothing held from an earlier login of this session: another
+                // viewer may have changed the stored set since.
+                self.agent_preferences = account
+                    .preferred_maturity
+                    .and_then(Maturity::to_login_access)
+                    .map(|max_access_pref| sl_wire::AgentPreferences {
+                        max_access_pref: Some(max_access_pref.to_owned()),
+                        ..sl_wire::AgentPreferences::default()
+                    });
                 self.login_account = Some(account.clone());
                 self.events.push_back(Event::Account(Box::new(account)));
                 if !success.library_skeleton.is_empty() {

@@ -1038,8 +1038,7 @@ pub enum EmptyPreferencesPost {
     #[default]
     Echoed,
     /// Refused `400`, "Bad Request: InvalidArguments", as Second Life refuses
-    /// it (aditi, 2026-11-17); the grid states the stored set in the
-    /// `AgentStateUpdate` of every arrival instead.
+    /// it (aditi, 2026-11-17).
     Refused,
 }
 

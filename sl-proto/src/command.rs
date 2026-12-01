@@ -921,10 +921,10 @@ pub enum Command {
     /// when the region seed omits the capability.
     RequestSimulatorFeatures,
     /// Request the agent's **server-stored preferences**; the answer arrives as
-    /// [`Event::AgentPreferences`](crate::Event::AgentPreferences) carrying the
-    /// full stored set. Where the grid has already stated the set — Second
-    /// Life's `AgentStateUpdate` on every arrival, or the echo of an earlier
-    /// change — the session answers with that and asks nothing
+    /// [`Event::AgentPreferences`](crate::Event::AgentPreferences). Where the
+    /// grid has already stated them, the session answers with that and asks
+    /// nothing: the full set after a reply to an earlier change, and before
+    /// one only the maturity preference of Second Life's login response
     /// ([`Session::answer_agent_preferences_request`](crate::Session::answer_agent_preferences_request)),
     /// since Second Life refuses a POST that sets nothing. Otherwise the
     /// `AgentPreferences` capability is POSTed an empty body, which OpenSim

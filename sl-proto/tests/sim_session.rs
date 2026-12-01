@@ -6199,7 +6199,11 @@ mod test {
         drain_client(&mut client);
 
         // The agent may rebake the navmesh, which is mid-build at version 7.
-        sim.enqueue_agent_state_update(true);
+        let named = sl_proto::AgentPreferences {
+            max_access_pref: Some("PG".to_owned()),
+            ..sl_proto::AgentPreferences::default()
+        };
+        sim.enqueue_agent_state_update(true, &named);
         let status = NavMeshStatus {
             region_id: uuid::Uuid::from_u128(0x9a01),
             version: 7,
@@ -6212,8 +6216,9 @@ mod test {
             events.iter().any(|event| matches!(
                 event,
                 Event::AgentStateUpdate {
-                    can_modify_navmesh: true
-                }
+                    can_modify_navmesh: true,
+                    preferences: Some(preferences),
+                } if **preferences == named
             )),
             "expected AgentStateUpdate, got {events:?}"
         );

@@ -376,9 +376,13 @@ pub enum Event {
     /// `AgentPreferences` capability POST
     /// ([`Command::SetAgentPreferences`](crate::Command::SetAgentPreferences) or
     /// [`Command::RequestAgentPreferences`](crate::Command::RequestAgentPreferences)),
-    /// the set Second Life pushes in the `AgentStateUpdate` of every arrival,
-    /// or the session's answer to a request from the last of those. The grid
-    /// states the full stored set, so every field is `Some`.
+    /// or the session's own answer to a request.
+    ///
+    /// A reply holds the full stored set, every field `Some`. Until a reply
+    /// has come, the session's own answer holds only what the login response
+    /// stated, the maturity preference; the other fields are `None`. The set
+    /// Second Life pushes on arrival is not this event but the `preferences`
+    /// of [`Event::AgentStateUpdate`], because it is not the stored set.
     AgentPreferences(Box<AgentPreferences>),
     /// The simulator's answer to
     /// [`Command::SetInterestListMode`](crate::Command::SetInterestListMode):
@@ -2488,12 +2492,19 @@ pub enum Event {
         frozen: bool,
     },
     /// The simulator's view of this agent's pathfinding state changed
-    /// (`AgentStateUpdate`, pushed over the CAPS event queue). Currently this
-    /// carries a single capability flag. SL-only — OpenSim never sends it.
+    /// (`AgentStateUpdate`, pushed over the CAPS event queue on every
+    /// arrival). SL-only — OpenSim never sends it.
     AgentStateUpdate {
         /// Whether the agent is currently permitted to rebake (regenerate)
         /// this region's navmesh.
         can_modify_navmesh: bool,
+        /// The preferences the push names, if it names any. **Not the stored
+        /// set**, which is [`Event::AgentPreferences`]: on a session's first
+        /// arrival in a region aditi named General for an Adult account, and
+        /// it named a hover height of zero with 0.3 m stored (2026-12-01).
+        /// The reference viewer ignores them, and so should
+        /// anything that shows, saves or restores a preference.
+        preferences: Option<Box<AgentPreferences>>,
     },
     /// A region's navmesh build status changed (`NavMeshStatusUpdate`, pushed
     /// over the CAPS event queue). SL-only — OpenSim never sends it.

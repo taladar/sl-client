@@ -2929,8 +2929,6 @@ mod test {
                 )))
                 .await?;
             running
-                // Not the set Second Life states with the arrival, which
-                // still names the preference from before.
                 .wait_for(|event| {
                     matches!(event, Event::AgentPreferences(preferences)
                         if preferences.max_access_pref.as_deref() == Some("PG"))
@@ -2964,10 +2962,11 @@ mod test {
         Ok(())
     }
 
-    /// The agent's stored preferences can be read on both flavours, though
-    /// only OpenSim answers the capability's empty POST: Second Life refuses
-    /// it, and states the set in the `AgentStateUpdate` of the arrival
-    /// instead, which the session answers the read from.
+    /// The agent's stored maturity preference can be read on both flavours,
+    /// though only OpenSim answers the capability's empty POST. Second Life
+    /// refuses it, so the session answers with the preference the login
+    /// response stated, not the General rating the arrival's
+    /// `AgentStateUpdate` names.
     #[tokio::test]
     async fn the_stored_preferences_are_read_on_both_flavours() -> Result<(), TestError> {
         for imitates in [ImitatedGrid::SecondLife, ImitatedGrid::OpenSim] {
@@ -2975,8 +2974,11 @@ mod test {
                 start_configured(vec![RegionConfig::default()], None, imitates).await?;
             if imitates == ImitatedGrid::SecondLife {
                 running
-                    .wait_until("the preferences stated with the arrival", |event| {
-                        matches!(event, Event::AgentPreferences(_))
+                    .wait_until("the General rating pushed on arrival", |event| {
+                        matches!(event, Event::AgentStateUpdate {
+                            preferences: Some(preferences),
+                            ..
+                        } if preferences.max_access_pref.as_deref() == Some("PG"))
                     })
                     .await?;
             }
@@ -2997,16 +2999,17 @@ mod test {
             let read = read.ok_or("no preferences were read")?;
             // Second Life starts the store from the account's entitlement, the
             // default account's Adult; OpenSim from its Moderate default.
-            let stored = match imitates {
-                ImitatedGrid::SecondLife => "A",
-                ImitatedGrid::OpenSim => "M",
+            // Only OpenSim's answer is the whole set.
+            let (stored, language) = match imitates {
+                ImitatedGrid::SecondLife => ("A", None),
+                ImitatedGrid::OpenSim => ("M", Some("en-us")),
             };
             assert_eq!(
                 read.max_access_pref.as_deref(),
                 Some(stored),
                 "{imitates:?}"
             );
-            assert_eq!(read.language.as_deref(), Some("en-us"), "{imitates:?}");
+            assert_eq!(read.language.as_deref(), language, "{imitates:?}");
         }
         Ok(())
     }
@@ -5270,8 +5273,6 @@ default
                 )))
                 .await?;
             running
-                // Not the set Second Life states with the arrival, which
-                // still names the preference from before.
                 .wait_for(|event| {
                     matches!(event, Event::AgentPreferences(preferences)
                         if preferences.max_access_pref.as_deref() == Some("PG"))

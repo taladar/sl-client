@@ -519,9 +519,10 @@ fn ingest_maturity_events(
                     .unwrap_or(account.agent_access_max);
                 sync.pending_server = Some(maturity_short(preference).to_owned());
                 sync.in_flight = None;
-                // Ask for the stored preference set too — its `access_prefs.max`
-                // is the authoritative value, and the only one that reflects a
-                // change made from another viewer since this login.
+                // Ask for the stored preference set too. OpenSim answers with
+                // what it has stored, which its login does not state; Second
+                // Life refuses to be asked, so there the session answers with
+                // the preference its login stated.
                 sl.write(SlCommand(Command::RequestAgentPreferences));
             }
             SlSessionEvent::AgentPreferences(prefs) => {
@@ -897,6 +898,37 @@ mod tests {
             currency: None,
             response_fields: Vec::new(),
         })))
+    }
+
+    /// Second Life's push on arrival names General for an Adult account. It
+    /// must not be saved, nor taken for the answer to a change in flight.
+    #[test]
+    fn the_rating_pushed_on_arrival_is_ignored() {
+        let pushed = || {
+            SlEvent(SlSessionEvent::AgentStateUpdate {
+                can_modify_navmesh: true,
+                preferences: Some(Box::new(AgentPreferences {
+                    max_access_pref: Some("PG".to_owned()),
+                    ..AgentPreferences::default()
+                })),
+            })
+        };
+        let mut app = maturity_app();
+        app.world_mut()
+            .write_message(account_event(Maturity::Adult, Maturity::Adult));
+        app.update();
+        app.world_mut().write_message(pushed());
+        app.update();
+        assert_eq!(stored_maturity(&app), "A");
+        drain_commands(&mut app);
+
+        set_stored_maturity(&mut app, "M");
+        app.update();
+        assert_eq!(drain_commands(&mut app).len(), 1, "initial send");
+        app.world_mut().write_message(pushed());
+        app.update();
+        assert_eq!(drain_commands(&mut app).len(), 0, "no retry");
+        assert_eq!(stored_maturity(&app), "M");
     }
 
     /// A grid `AgentPreferences` reply / echo carrying only `max_access_pref`.

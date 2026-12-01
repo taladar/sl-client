@@ -6360,27 +6360,55 @@ mod test {
         let can_modify = drain_events(&mut session)
             .into_iter()
             .find_map(|event| match event {
-                Event::AgentStateUpdate { can_modify_navmesh } => Some(can_modify_navmesh),
+                Event::AgentStateUpdate {
+                    can_modify_navmesh,
+                    preferences: None,
+                } => Some(can_modify_navmesh),
                 _ => None,
             })
-            .ok_or("expected an AgentStateUpdate event")?;
+            .ok_or("expected an AgentStateUpdate event without preferences")?;
         assert!(can_modify);
         Ok(())
     }
 
-    /// Second Life's `AgentStateUpdate` carries the agent's stored
-    /// preferences: they surface as an `Event::AgentPreferences`, and a later
-    /// read is answered from them without asking the grid.
+    /// A grid that states no preference at login, as OpenSim does not, leaves
+    /// a read to the driver, and preferences an `AgentStateUpdate` names do
+    /// not change that.
     #[test]
-    fn agent_state_update_preferences_answer_a_later_read() -> Result<(), TestError> {
+    fn a_pushed_preference_alone_answers_no_read() -> Result<(), TestError> {
         let now = Instant::now();
         let mut session = established(now)?;
-        drain(&mut session)?;
-
-        // Nothing stated yet: the read is the driver's to send.
         assert!(!session.answer_agent_preferences_request());
+        let body = parse_llsd_xml(concat!(
+            "<llsd><map>",
+            "<key>can_modify_navmesh</key><boolean>1</boolean>",
+            "<key>preferences</key><map>",
+            "<key>access_prefs</key><map><key>max</key><string>PG</string></map>",
+            "</map></map></llsd>",
+        ))?;
+        session.handle_caps_event("AgentStateUpdate", &body, now)?;
+        assert!(!session.answer_agent_preferences_request());
+        Ok(())
+    }
 
-        // The body aditi pushed on arrival (2026-11-17).
+    /// The preferences Second Life's `AgentStateUpdate` names are not the
+    /// stored ones: they surface with the push alone, and a read is answered
+    /// from the login response's maturity preference, then from the reply to
+    /// a change, whatever a push says in between.
+    #[test]
+    fn pushed_preferences_never_replace_the_stated_ones() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = new_session()?;
+        assert!(session.login_http_request().is_some());
+        let LoginResponse::Success(mut login_success) = success()? else {
+            return Err("expected a success response".into());
+        };
+        login_success.agent_region_access = Some("A".to_owned());
+        session.handle_login_response(LoginResponse::Success(login_success), now)?;
+        let _login = drain_events(&mut session);
+
+        // The body aditi pushed on arrival to an account whose preference is
+        // Adult (2026-12-01).
         let body = parse_llsd_xml(concat!(
             "<llsd><map>",
             "<key>has_modified_navmesh</key><boolean>0</boolean>",
@@ -6405,7 +6433,13 @@ mod test {
                 _ => None,
             })
         };
-        let pushed = preferences_of(drain_events(&mut session))
+        let events = drain_events(&mut session);
+        let pushed = events
+            .iter()
+            .find_map(|event| match event {
+                Event::AgentStateUpdate { preferences, .. } => preferences.clone(),
+                _ => None,
+            })
             .ok_or("the pushed preferences did not surface")?;
         assert_eq!(pushed.max_access_pref.as_deref(), Some("PG"));
         assert_eq!(
@@ -6414,24 +6448,39 @@ mod test {
                 .map(|masks| masks.next_owner),
             Some(532_480)
         );
+        assert_eq!(preferences_of(events), None);
 
+        // The read is answered with what the login stated, and nothing else.
         assert!(session.answer_agent_preferences_request());
         let answered =
             preferences_of(drain_events(&mut session)).ok_or("the read was not answered")?;
-        assert_eq!(answered, pushed);
+        assert_eq!(
+            *answered,
+            sl_proto::AgentPreferences {
+                max_access_pref: Some("A".to_owned()),
+                ..sl_proto::AgentPreferences::default()
+            }
+        );
 
-        // A later echo of a change replaces what the read answers with.
+        // The reply to a change replaces that, and the next arrival's push
+        // does not replace the reply.
         let echo = parse_llsd_xml(concat!(
             "<llsd><map>",
-            "<key>access_prefs</key><map><key>max</key><string>A</string></map>",
+            "<key>access_prefs</key><map><key>max</key><string>M</string></map>",
+            "<key>hover_height</key><real>0.3</real>",
             "</map></llsd>",
         ))?;
         session.handle_caps_event("AgentPreferences", &echo, now)?;
+        session.handle_caps_event("AgentStateUpdate", &body, now)?;
         let _echoed = drain_events(&mut session);
         assert!(session.answer_agent_preferences_request());
         let answered =
             preferences_of(drain_events(&mut session)).ok_or("the read was not answered")?;
-        assert_eq!(answered.max_access_pref.as_deref(), Some("A"));
+        assert_eq!(answered.max_access_pref.as_deref(), Some("M"));
+        assert_eq!(
+            answered.hover_height.map(f64::to_bits),
+            Some(0.3_f64.to_bits())
+        );
         Ok(())
     }
 

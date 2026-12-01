@@ -163,7 +163,7 @@ unfamiliar `message` name is easy to place:
 
 | `message` | LLSD body | Decodes to | Grid |
 |-----------|-----------|------------|------|
-| `AgentStateUpdate` | `{ can_modify_navmesh: bool, has_modified_navmesh: bool, preferences: <AgentPreferences set> }` | `Event::AgentStateUpdate`, and `Event::AgentPreferences` from `preferences` | SL |
+| `AgentStateUpdate` | `{ can_modify_navmesh: bool, has_modified_navmesh: bool, preferences: <AgentPreferences set> }` | `Event::AgentStateUpdate`, whose `preferences` are not the stored set | SL |
 | `NavMeshStatusUpdate` | `{ region_id: uuid, version: int, status: string }` | `Event::NavMeshStatus` | SL |
 | `AgentDropGroup` | `{ AgentData: [ { AgentID, GroupID } ] }` | `Event::AgentDroppedFromGroup` | both |
 | `DisplayNameUpdate` | `{ agent_id: uuid, old_display_name: string, agent: <name record> }` | `Event::DisplayNameUpdate` | SL |

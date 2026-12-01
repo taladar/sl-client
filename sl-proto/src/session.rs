@@ -2231,8 +2231,9 @@ pub struct Session {
     /// The interest-list mode last asked for or answered
     /// ([`Session::interest_list_mode`]).
     interest_list_mode: sl_wire::InterestListMode,
-    /// The agent's stored preferences as the grid last stated them, by an
-    /// `AgentPreferences` reply or Second Life's `AgentStateUpdate` push
+    /// The agent's stored preferences as far as the grid has stated them: the
+    /// login response's maturity preference, then the full set of the last
+    /// `AgentPreferences` reply; never Second Life's `AgentStateUpdate` push
     /// ([`Session::answer_agent_preferences_request`]).
     agent_preferences: Option<sl_wire::AgentPreferences>,
     /// Where the simulator last said it placed the agent (the latest

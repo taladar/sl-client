@@ -10,8 +10,8 @@
 //! capability — a single POST whose body carries the fields to change and whose
 //! reply echoes the full, updated set. On OpenSim a POST with no recognised
 //! fields acts as a pure "get"; Second Life refuses one (`400`, "Bad Request:
-//! InvalidArguments") and states the stored set in the `preferences` member of
-//! the `AgentStateUpdate` it pushes with every arrival instead.
+//! InvalidArguments"). The `preferences` member of the `AgentStateUpdate` it
+//! pushes with every arrival has the same keys, but not the stored values.
 //!
 //! This module builds the request body and decodes the reply (client side), and
 //! parses the request and builds the reply (server side). The body keys

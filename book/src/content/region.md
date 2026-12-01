@@ -345,20 +345,35 @@ through the `AgentPreferences` capability, a single HTTP `POST` whose body
 carries the fields to change and whose reply echoes the full stored set.
 
 `Command::SetAgentPreferences(Box<AgentPreferences>)` changes only the present
-(`Some`) fields; `Command::RequestAgentPreferences` reads the stored set. Either
-way the answer is `Event::AgentPreferences(Box<AgentPreferences>)`, with every
-field filled in.
+(`Some`) fields, and `Command::RequestAgentPreferences` reads the stored set.
+Either way the answer is `Event::AgentPreferences(Box<AgentPreferences>)`. Every
+field is filled in, except in the read described below that only the login has
+answered.
 
 The read is where the grids part. OpenSim echoes a `POST` with an empty body,
 the pure "get". Second Life refuses one (`400`, `Bad Request:
-InvalidArguments`, aditi 2026-11-17), and the reference viewer never asks:
-the event-queue `AgentStateUpdate` every arrival brings carries the whole
-stored set under `preferences`, beside the navmesh flag. The session surfaces
-that push as an `Event::AgentPreferences` too, and keeps the last set the grid
-stated, pushed or echoed after a change; a read is answered from it with no
-request at all (`Session::answer_agent_preferences_request`), and only a
-session that holds none, which on OpenSim is every session before its first
-change, `POST`s the empty body.
+InvalidArguments`, aditi 2026-11-17), and the reference viewer never asks. Its
+login response does state the maturity preference (`agent_region_access`,
+`LoginAccount::preferred_maturity`). The session keeps that, and replaces it
+with the full set of each reply. A read is answered from what it holds with no
+request at all (`Session::answer_agent_preferences_request`), so on Second Life
+it holds only `max_access_pref` until the first change has been answered. A
+session that holds nothing, as on OpenSim before the first reply, `POST`s the
+empty body.
+
+Two sources look usable and are not used:
+
+- **The `AgentStateUpdate` of every arrival** names a set of preferences
+  beside the navmesh flag, but not the stored one. Its rating can be General
+  for an Adult account, and its hover height was zero whatever was stored
+  ([Region arrival](../gridspec/region-arrival.md#the-preferences-an-agentstateupdate-names)).
+  It is surfaced only as the `preferences` of `Event::AgentStateUpdate`, and
+  the reference viewer ignores it.
+- **A `POST` that names only `god_level`, as 0**, was answered on aditi with
+  the full stored set (2026-12-01). That would read without changing a
+  preference, but it sends a privilege field the reference viewer never sends,
+  and its effect on an account with god powers is unknown. A `POST` of an
+  unknown key, or of an empty `access_prefs`, is refused like the empty one.
 
 > **Testing note.** OpenSim advertises a subset of `SimulatorFeatures` (with the
 > `OpenSimExtras` subtree) and serves `AgentPreferences` through its agent-prefs

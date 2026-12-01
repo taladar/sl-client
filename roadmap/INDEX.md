@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 326 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1644 |
+| bugs | 4 |
+| done | 1645 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2198** |
@@ -1238,13 +1238,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
-
-### protocol
-
-- [`protocol-arrival-preferences-not-the-stored-set`](bugs/protocol-arrival-preferences-not-the-stored-set.md)
-  — Second Life's arrival AgentStateUpdate is taken for the stored preferences,
-  and is not
+## bugs (4)
 
 ### viewer
 
@@ -1257,7 +1251,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1644)
+## done (1645)
 
 ### protocol
 
@@ -1392,6 +1386,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   inventory trees over AIS3 on Second Life, the library over LibraryAPIv3
 - [`protocol-ais3-nested-embedded`](done/protocol-ais3-nested-embedded.md) — An
   AIS3 depth fetch reads only its first level
+- [`protocol-arrival-preferences-not-the-stored-set`](done/protocol-arrival-preferences-not-the-stored-set.md)
+  — Second Life's arrival AgentStateUpdate is taken for the stored preferences,
+  and is not
 - [`protocol-audit-asset-decoder-allocation-caps`](done/protocol-audit-asset-decoder-allocation-caps.md)
   — Notecard, animation and legacy-material decoders reserve from a
   wire-supplied count

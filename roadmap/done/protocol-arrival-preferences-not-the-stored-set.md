@@ -2,7 +2,7 @@
 id: protocol-arrival-preferences-not-the-stored-set
 title: Second Life's arrival AgentStateUpdate is taken for the stored preferences, and is not
 topic: protocol
-status: bugs
+status: done
 origin: viewer-agent-hover-height-ingest, aditi probes (2026-12-01)
 refs: [protocol-agent-preferences-read-unanswered-on-sl, viewer-agent-hover-height-ingest, viewer-hover-height, protocol-cap-update-agent-information]
 ---
@@ -50,3 +50,43 @@ the stored set: `book/src/content/region.md` § Agent preferences,
 `book/src/gridspec/region-arrival.md`, and the comments on
 `answer_agent_preferences_request` and `Event::AgentPreferences`. The fake
 grid's Second Life flavour pushes the stored set too.
+
+## Done (2026-12-01)
+
+### Measured
+
+- **The push**, in a session that made no `AgentPreferences` request: the first
+  arrival in each of two regions named `PG`, the second in each named `A`. That
+  fits a push sent before the region has loaded the account's preferences,
+  which is an inference (`book/src/gridspec/region-arrival.md`). Only an Adult
+  account was measured.
+- **The viewer did save it.** With a fresh profile on aditi, the build from
+  before the fix saved `PreferredMaturity = "PG"`.
+- **A `POST` of `god_level` 0 alone** is answered with the full stored set, `A`
+  included, while an unknown key or an empty `access_prefs` gets `400`. It was
+  sent once, as 0, for an ordinary test avatar. It is not used: it sends a
+  privilege field that Firestorm never sends, and its effect on an account with
+  god powers is unknown.
+
+### Changed
+
+- The pushed set is the `preferences` of `Event::AgentStateUpdate`. It raises no
+  `Event::AgentPreferences` and never answers a read, even when nothing else is
+  known, which goes further than the plan. Firestorm ignores it too. From the
+  code, a push could also have been taken for the reply to a maturity change in
+  flight, and retried or reported as `MaturityChangeError`. A unit test covers
+  that it no longer is.
+- A read is answered from the login response's maturity preference, then from
+  the full set of the last reply. **So on Second Life a read before the first
+  change holds the maturity preference alone**; it used to hold every field, as
+  the push named them. OpenSim is still asked with the empty `POST`.
+- The fake grid's Second Life flavour names General on a login's first arrival
+  in a region, the stored rating on a later one, and always a hover height of 0
+  (`arrival_preferences`).
+- The book and the comments that called the push the stored set are corrected.
+
+### Verified
+
+- On aditi with a fresh profile, the fixed viewer saved `"A"`.
+- `teleport-access-refused` passed on aditi and read `A` to restore.
+  `teleport-lure-rated`, which uses the same read, was not run there.
