@@ -2,7 +2,7 @@
 id: test-gpu-tier-timeout-margin
 title: GPU tests can reach their 360 s limit when another viewer is open
 topic: test
-status: in-progress
+status: done
 origin: a commit hook run stopped by the limit (2026-11-30)
 refs: [test-speed-render-matrix-device-reuse]
 ---
@@ -20,11 +20,19 @@ commit hook's run with 5,305 of 5,334 tests not run.
 - Done: the sweeps are dealt out to smaller tests, which leaves a wide margin
   when no other viewer is open, and frames are read only after new probe
   captures, a separate fault found on the way.
-- Open: beside another viewer the tests that draw are several times as slow,
-  and a full run there still fails. Next, find how a second viewer slows
-  drawing while the GPU is about half busy. A lower cell limit would not help
-  the end-to-end tests that fail there.
-- Until then, keep other viewers closed during commits.
+- Found: beside another viewer, the slowdown depends on RADV putting the
+  tests' command buffers in the 256 MiB of VRAM that the CPU can reach here
+  (last section before Verify). With them in system memory
+  (`RADV_PERFTEST=nosam`, the tests only) a full run beside a viewer passed.
+- Done: a nextest setup script (`scripts/nextest-radv-nosam.sh`) sets `nosam`
+  for every test and the viewers it starts, unless `RADV_PERFTEST` is already
+  set. A full run beside a headless viewer with RADV's default settings passes
+  (see Verify).
+- This is a workaround for the tests, by a driver debug option. The fix must not
+  depend on firmware settings (Resizable BAR), because the tests have to work
+  on other machines with the same limit. It does not help anyone who runs two
+  viewers, and was not tested beside Firestorm. Plain `cargo test` does not run
+  the script.
 
 ## Measured (2026-11-30)
 
@@ -167,8 +175,8 @@ tests that took 1 s or more there:
   of each, and earlier timings varied a lot. Desktop activity was not
   controlled.
 - The tests that do not draw were not slowed, so this is not a general shortage
-  of CPU. Mean GPU use was no higher beside the viewer. What slows the work down
-  is not known.
+  of CPU. Mean GPU use was no higher beside the viewer. The next section has
+  what slows the work down.
 - Smaller tests alone do not fix this. Beside the viewer two end-to-end tests
   also failed, each on a `fill` that viewer Alpha had not answered after 40 s:
   `a_line_on_the_debug_channel_is_heard_as_each_grid_says_it` and
@@ -185,7 +193,99 @@ tests that took 1 s or more there:
   tests now wait until the viewer is held in a frame, and all three that use
   one pass with and without the delay.
 
+## Command buffers in CPU-visible VRAM (2026-12-01)
+
+Measured on an RX 7900 XTX with 24,560 MiB of VRAM, of which the CPU can reach
+256 MiB (no Resizable BAR), with Mesa 26.3.1 (RADV). The runs are the four eye
+tests, with no second viewer or beside a newly started headless viewer on
+OpenSim. The second viewer ran to the end of every run that had one.
+
+- In five pairs the tests were 2.3 to 3.2 times as slow beside the viewer,
+  three pairs with the viewer run second and two with it first.
+- It is not the amount of data moved: in the first three pairs, 0.4 to 0.8 GB a
+  run with or without the viewer, and as many CPU page faults. Evictions went
+  from 0 to between 45 and 74, and the CPU-visible VRAM in use peaked at
+  256 MiB instead of 222 to 235.
+- Over the other two pairs the kernel CPU time of the tests went from 40 and 39
+  s to 143 and 132 s. Their user CPU time fell a little, and they waited at most
+  7.3 s for a core.
+
+Two ioctls took nearly all the time measured in DRM ioctls. CPU time in them,
+two runs each:
+
+| | No viewer | Second viewer |
+| --- | --- | --- |
+| `GEM_CREATE` (about 30,000 calls) | 11.1, 10.5 s | 35.5, 36.7 s |
+| `CS` | 2.0, 2.0 s | 49.0, 100.1 s |
+
+Most of the `GEM_CREATE` time was in buffers of 64 to 128 KiB and 16 to
+32 KiB in CPU-visible VRAM. That fits RADV's command buffers, by size and
+flags; the calls were not traced to their callers. Each gets 80 KiB when it
+is created, and upload space from 16 KiB when it needs some. RADV puts both
+in VRAM until the process has more than half of the CPU-visible VRAM, 128 MiB
+here, allocated. It does not count other processes.
+
+`RADV_PERFTEST=nosam` changes only that choice in this version of Mesa, to
+system memory. Two runs each, the second round in reverse order:
+
+| Second viewer | Tests | Time | CPU time in `CS` | Evictions |
+| --- | --- | --- | --- | --- |
+| none | default | 55, 55 s | 2, 2 s | 0, 0 |
+| none | `nosam` | 56, 54 s | 2, 2 s | 0, 0 |
+| default | default | 157, 139 s | 93, 80 s | 38, 36 |
+| default | `nosam` | 58, 66 s | 2, 2 s | 0, 0 |
+| `nosam` | `nosam` | 55, 56 s | 2, 2 s | 0, 0 |
+
+So where the tests' command buffers go decides whether the second viewer slows
+these tests. How the kernel spends the time once that memory is full was not
+looked at.
+
+Tried, and not a fix: wgpu-hal creates command buffers 16 at a time for each
+encoder (`ALLOCATION_GRANULARITY`). With 1 instead, the tests took 233 and 88 s
+beside the viewer, against 142 and 135 s with 16, and 55 and 53 s against 52 s
+without it (nextest's own times, without the builds). The buffers of 64 to
+128 KiB in VRAM fell only from about 13,100 to 11,300. How many are in use at
+once, and why so many are created, is not known. The fork is unchanged.
+
+A full run of `e15c0d22` with `nosam` for the tests, beside a headless viewer
+with the default settings, without Firestorm:
+
+| | Default (table above) | `nosam` |
+| --- | --- | --- |
+| Whole run | 3,607 s | 1,205 s |
+| Failed or timed out | 2 end-to-end, 1 GPU test | none of 5,348 |
+| Time of day, parts 1 to 5 | 317, 324, 303, >360, 24 s | 31, 26, 27, 29, 32 s |
+| Slowest test of the GPU group | stopped at 360 s | 31.5 s |
+
+- Both end-to-end tests that had failed passed, in 39.0 and 26.1 s.
+- That is one run. It was also faster than the default run without a viewer
+  (1,455 s), which is not explained, so the times do not show that `nosam` makes
+  the tests faster in general.
+
+The setting does not change the frames. The 229 frames the matrix and readback
+tests read were saved from two runs with the default settings and two with
+`nosam`, without another viewer. In all six comparisons of two of those runs, no
+byte differs by more than 1/255, also between runs with the same setting. One
+default run and one `nosam` run are identical. The frames of the full-stack and
+end-to-end tests were not compared.
+
+The setup script was checked with one matrix test and one end-to-end test that
+starts a viewer process. With `RADV_PERFTEST` unset, both test processes and the
+viewer got `nosam`. When it was empty or `nggc`, all three kept that.
+
 ## Verify
 
 A full run with another viewer open passes, and every GPU test stays under
 half its limit. Record the times here.
+
+Met on 2026-12-01: a full run with the setup script as committed, beside a
+headless viewer with RADV's default settings, open to the end, on OpenSim, and
+without Firestorm:
+
+| | |
+| --- | --- |
+| Tests | all 5,348 passed |
+| Whole run | 1,207 s |
+| Slowest of the 83 tests in the GPU group | 33.5 s |
+| Time of day, parts 1 to 5 | 34, 30, 29, 29, 32 s |
+| The two end-to-end tests that had failed | 40.0 and 25.8 s |

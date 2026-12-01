@@ -14,9 +14,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ideas | 130 |
 | ready | 328 |
 | blocked | 35 |
-| in-progress | 5 |
+| in-progress | 4 |
 | bugs | 4 |
-| done | 1640 |
+| done | 1641 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2196** |
@@ -1230,7 +1230,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
-## in-progress (5)
+## in-progress (4)
 
 ### viewer
 
@@ -1242,11 +1242,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Upstream PR — parley: honour the emoji presentation selector (VS16)
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
-
-### test
-
-- [`test-gpu-tier-timeout-margin`](in-progress/test-gpu-tier-timeout-margin.md)
-  — GPU tests can reach their 360 s limit when another viewer is open
 
 ## bugs (4)
 
@@ -1261,7 +1256,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1640)
+## done (1641)
 
 ### protocol
 
@@ -4264,6 +4259,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — give an item to another avatar; peer accepts
 - [`test-give-inventory-aditi`](done/test-give-inventory-aditi-add-the-aditi-variant.md)
   — Give inventory — [aditi] variant
+- [`test-gpu-tier-timeout-margin`](done/test-gpu-tier-timeout-margin.md) — GPU
+  tests can reach their 360 s limit when another viewer is open
 - [`test-grant-user-rights`](done/test-grant-user-rights-grant-see-online-map-modify-rights-confirm.md)
   — grant see-online / map / modify rights; confirm
 - [`test-grant-user-rights-aditi`](done/test-grant-user-rights-aditi-add-the-aditi-variant.md)

@@ -1,5 +1,8 @@
 # Workspace nextest configuration.
-#
+
+# Setup scripts are still experimental in nextest.
+experimental = ["setup-scripts"]
+
 # The GPU test tiers of `sl-client-bevy-viewer` (the render readback matrix,
 # the headless world rig's pixel checks and the full-stack harness against the
 # fake grid) each stand up a headless Bevy render app on the real adapter.
@@ -41,6 +44,11 @@ ration-test-threads = 12
 [profile.default.junit]
 path = "junit.xml"
 
+# The setup script is defined, and explained, below the profiles.
+[[profile.default.scripts]]
+filter = "all()"
+setup = "radv-nosam"
+
 [[profile.default.overrides]]
 filter = "test(/^render_readback::/) | test(/^render_matrix::/) | test(/^full_stack_test::/) | test(/^world_test::gpu_/) | binary(viewer_processes)"
 test-group = "gpu"
@@ -65,6 +73,14 @@ slow-timeout = { period = "180s", terminate-after = 4 }
 filter = "binary(e2e)"
 test-group = "live-e2e"
 slow-timeout = { period = "300s" }
+
+# Every test, and every viewer a test starts, keeps its RADV command buffers in
+# system memory, so that another open viewer does not slow the tests that draw
+# several times over. The script says why, and how to turn it off. This is not
+# in `.cargo/config.toml` because that would reach `cargo run` too; plain
+# `cargo test` does not get it.
+[scripts.setup.radv-nosam]
+command = { command-line = "scripts/nextest-radv-nosam.sh", relative-to = "workspace-root" }
 
 [test-groups.gpu]
 max-threads = 1

@@ -229,6 +229,15 @@ says so (`Need`) and skips there with its reason.
   last measured duration for each check, and deliberately never
   overwrites a non-skipped number with a skipped run's number — so the
   recorded cost of a test stays the cost of actually running it.
+- **Tests keep RADV's command buffers in system memory.** The nextest
+  setup script `scripts/nextest-radv-nosam.sh` sets
+  `RADV_PERFTEST=nosam` for every test and the viewers it starts, unless
+  the variable is already set. Without Resizable BAR another open viewer
+  can otherwise slow the tests that draw several times over. It is a
+  driver debug option and a workaround for the tests only, so check it
+  again if they slow down beside a viewer after a Mesa update. Use
+  `RADV_PERFTEST= cargo nextest run` to test with RADV's own choice;
+  plain `cargo test` does not run the script.
 - **Capture budgets are a registry guard.** A sweep declares its capture
   budget and the registry test fails when a new subject or axis exceeds
   it — before anyone pays the GPU time. Each matrix test may take at

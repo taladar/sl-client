@@ -104,9 +104,11 @@ const R1_BUDGET: usize = 90;
 /// The most cells one test may take; a larger sweep is dealt out to several
 /// tests (`dealt_tests!`).
 ///
-/// nextest stops a GPU test at 360 s. This limit keeps the tests well under that
-/// in a full suite run without another viewer (2026-12-01: 73 s at most), but not
-/// beside one: there a test of eight cells was still stopped at 360 s.
+/// nextest stops a GPU test at 360 s. This limit keeps the matrix tests well under
+/// that in a full suite run (2026-12-01: 82 s at most without another viewer).
+/// Beside one it needs `scripts/nextest-radv-nosam.sh` as well: with RADV's
+/// default settings a test of eight cells was still stopped at 360 s there, and
+/// with `nosam` the slowest took 34 s (two runs).
 const CELLS_PER_TEST: usize = 8;
 
 /// The R2 sweep's capture budget: its curated cells, plus the untoggled twin of

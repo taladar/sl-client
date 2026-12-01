@@ -23,6 +23,11 @@ extend the harness and fills in as the tiers land.
 - Everything: `cargo nextest run --workspace`. GPU tests run in the `gpu`
   test-group defined in `.config/nextest.toml`, one GPU app at a time;
   plain `cargo test` serialises them through `gpu_lock()`.
+- nextest runs the tests with `RADV_PERFTEST=nosam` unless the variable is
+  already set (`scripts/nextest-radv-nosam.sh`), so that another open viewer
+  does not slow them several times over on an AMD GPU without Resizable BAR.
+  Use `RADV_PERFTEST= cargo nextest run` to test with RADV's own choice; plain
+  `cargo test` does not run the script.
 - The all-pairs render sweep is opt-in:
   `SL_VIEWER_RENDER_MATRIX=full cargo nextest run -p sl-client-bevy-viewer
   render_matrix::all_pairs`.
