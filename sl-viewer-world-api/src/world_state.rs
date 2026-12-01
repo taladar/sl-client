@@ -74,6 +74,16 @@ pub struct SuppressAllAvatars;
 #[derive(Message, Debug, Clone, Copy)]
 pub struct ToggleFlycam;
 
+/// **The scene origin moved**: a new root region became the origin of the
+/// scene's coordinates, and what is in the scene was moved by this much (Bevy
+/// metres) to stay where it was in the world.
+///
+/// Sent by `sl_viewer_world_scene::terrain::recenter_terrain` in the frame it
+/// moves the camera, for points held by layers above it. It is not sent when
+/// the first region sets the origin, because nothing moves then.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct SceneOriginShifted(pub Vec3);
+
 /// A request to **frame an object** with the camera: focus it, from the side
 /// the camera is already on, near enough that it fills a good part of the view
 /// — the older reference `handle_zoom_to_object` (`llviewermenu.cpp`), which

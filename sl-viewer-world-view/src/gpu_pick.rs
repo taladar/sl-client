@@ -27,7 +27,8 @@
 //! Consumers ([`GpuPicker::request`] → [`GpuPickResolved`]): the hover
 //! tooltip (dwell-gated, ~[`PICK_HZ`] Hz), the left-click touch, the
 //! right-click context-menu resolver, the double-click teleport, the
-//! inventory-drag world drop, the debug pick inspector, and the automation
+//! inventory-drag world drop, the debug pick inspector, the Alt-click camera
+//! focus (the one request that looks through water), and the automation
 //! layer's aim probes ([`PickProbes`]). Non-cursor ray
 //! casts (edit-tool axis rays, camera collision, the arm-reach probe, the
 //! crosshair `P` diagnostic) deliberately stay on `MeshRayCast`.
@@ -175,6 +176,12 @@ const fn decode_pick_tag(tag: u32) -> (u32, u32, u32) {
         tag.wrapping_shr(PICK_GENERATION_SHIFT) & PICK_GENERATION_MASK,
         tag & PICK_INDEX_MASK,
     )
+}
+
+/// Whether a pick tag is a water plane's.
+const fn is_water_tag(tag: u32) -> bool {
+    let (class, _generation, _index) = decode_pick_tag(tag);
+    class == CLASS_WATER
 }
 
 /// What a resolved pick tag names.
@@ -771,6 +778,32 @@ pub enum PickPurpose {
     /// A [`PickProbes`] question — "what would a click here hit?" — at a point
     /// that need not be the cursor.
     Probe,
+    /// The Alt-click camera focus, which looks through water.
+    Focus {
+        /// Which Alt-click asked, so that the answer to an earlier one is not
+        /// taken for the answer to the latest.
+        click: u32,
+    },
+}
+
+impl PickPurpose {
+    /// Whether this pick looks through water to what is under it. Water covers
+    /// everything below sea level, and what it hides is never drawn into the
+    /// ID target, so such a pick has to leave the water out of the draw:
+    /// discarding a [`PickResolution::Water`] answer would find nothing.
+    const fn ignores_water(self) -> bool {
+        match self {
+            Self::Focus { click: _ } => true,
+            Self::Hover
+            | Self::Media
+            | Self::Touch
+            | Self::RightClick
+            | Self::DoubleClick
+            | Self::Drag
+            | Self::Inspector
+            | Self::Probe => false,
+        }
+    }
 }
 
 /// A resolved pick, delivered 1–2 frames after its request.
@@ -819,6 +852,18 @@ struct PendingPick {
     age: u32,
 }
 
+/// The requests one submission answers: all at one point, and all agreeing on
+/// whether water is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PickBatch {
+    /// The point they ask about, logical pixels.
+    cursor: Vec2,
+    /// Whether water is left out of the draw ([`PickPurpose::ignores_water`]).
+    ignores_water: bool,
+    /// What each of them is for.
+    purposes: Vec<PickPurpose>,
+}
+
 /// The main-world pick queue: consumers [`request`](GpuPicker::request) picks
 /// during `Update`; `submit_gpu_picks` folds each frame's requests into one
 /// submission; the readback observer resolves them.
@@ -837,8 +882,9 @@ pub struct GpuPicker {
 
 impl GpuPicker {
     /// Queue a pick at `cursor` (logical pixels) for `purpose`. A frame's
-    /// requests at one point share a single submission; a request at another
-    /// point waits for a later frame (see `take_requests`).
+    /// requests at one point share a single submission, unless only some of
+    /// them look through water; a request that cannot share it waits for a
+    /// later frame (see `take_requests`).
     pub fn request(&mut self, cursor: Vec2, purpose: PickPurpose) {
         self.requests.push((cursor, purpose));
     }
@@ -852,21 +898,27 @@ impl GpuPicker {
     /// [`request`](Self::request), shared by the GPU submission and the CPU
     /// resolver so exactly one of them answers the queue.
     ///
-    /// A submission renders one pixel, so it takes the oldest request and every
-    /// other one at the same point; the rest stay queued for the next frame.
-    /// Every cursor consumer asks at the live cursor, so they share a pixel —
-    /// but a [`PickPurpose::Probe`] asks about an arbitrary one, and answering
-    /// it with the cursor's pixel (or the cursor's consumers with the probe's)
-    /// would put a hit where nobody pointed.
-    pub(crate) fn take_requests(&mut self) -> Vec<(Vec2, PickPurpose)> {
-        let Some((at, _purpose)) = self.requests.first().copied() else {
-            return Vec::new();
-        };
-        let (taken, deferred) = std::mem::take(&mut self.requests)
+    /// A submission renders one pixel of one set of meshes, so it takes the
+    /// oldest request and every other one at the same point that agrees with it
+    /// about water; the rest stay queued for the next frame. Nearly every
+    /// cursor consumer asks at the live cursor with the water drawn, so they
+    /// share. A [`PickPurpose::Probe`] asks about an arbitrary point, and
+    /// answering it with the cursor's pixel (or the cursor's consumers with the
+    /// probe's) would put a hit where nobody pointed. A [`PickPurpose::Focus`]
+    /// looks through the water, and sharing its draw would let a touch or a
+    /// right click reach what the water covers, or stop the focus at the water.
+    pub(crate) fn take_requests(&mut self) -> Option<PickBatch> {
+        let (cursor, first) = self.requests.first().copied()?;
+        let ignores_water = first.ignores_water();
+        let (taken, deferred): (Vec<_>, Vec<_>) = std::mem::take(&mut self.requests)
             .into_iter()
-            .partition(|(cursor, _purpose)| *cursor == at);
+            .partition(|(at, purpose)| *at == cursor && purpose.ignores_water() == ignores_water);
         self.requests = deferred;
-        taken
+        Some(PickBatch {
+            cursor,
+            ignores_water,
+            purposes: taken.into_iter().map(|(_at, purpose)| purpose).collect(),
+        })
     }
 }
 
@@ -1082,11 +1134,13 @@ pub(crate) fn submit_gpu_picks(
     submission.active = false;
     submission.items.clear();
 
-    let requests = picker.take_requests();
-    if !requests.is_empty()
+    if let Some(PickBatch {
+        cursor,
+        ignores_water,
+        purposes,
+    }) = picker.take_requests()
         && let Ok((camera, camera_transform)) = camera.single()
         && let Some(viewport) = camera.logical_viewport_size()
-        && let Some((cursor, _last_purpose)) = requests.last().copied()
         && let Ok(ray) = camera.viewport_to_world(camera_transform, cursor)
     {
         let clip_from_view = camera.clip_from_view();
@@ -1097,6 +1151,9 @@ pub(crate) fn submit_gpu_picks(
 
         for (entity, pick_id, mesh3d, visibility, global, aabb, skinned, layers) in &candidates {
             if !visibility.get() || on_hud_layer(layers) {
+                continue;
+            }
+            if ignores_water && is_water_tag(pick_id.0) {
                 continue;
             }
             // Cursor-crop cull. Static parts use their real Aabb; skinned parts
@@ -1158,7 +1215,7 @@ pub(crate) fn submit_gpu_picks(
             cursor,
             ray,
             world_from_clip: clip_from_world.inverse(),
-            purposes: requests.into_iter().map(|(_at, purpose)| purpose).collect(),
+            purposes,
             age: 0,
         });
     }
@@ -1441,8 +1498,12 @@ fn resolve_cpu_picks(
     registry: Res<PickRegistry>,
     mut resolved: MessageWriter<GpuPickResolved>,
 ) {
-    let requests = picker.take_requests();
-    let Some((cursor, _last_purpose)) = requests.last().copied() else {
+    let Some(PickBatch {
+        cursor,
+        ignores_water,
+        purposes,
+    }) = picker.take_requests()
+    else {
         return;
     };
     let Ok((camera, camera_transform)) = camera.single() else {
@@ -1451,9 +1512,15 @@ fn resolve_cpu_picks(
     let Ok(ray) = camera.viewport_to_world(camera_transform, cursor) else {
         return;
     };
-    // The rasteriser's candidate set, as a filter: pick-tagged, and not on the
-    // HUD layer (HUD attachments keep the orthographic `hud_pick` test).
-    let filter = |entity: Entity| tagged.contains(entity) && !on_hud_layer(layers.get(entity).ok());
+    // The rasteriser's candidate set, as a filter: pick-tagged, not on the
+    // HUD layer (HUD attachments keep the orthographic `hud_pick` test), and
+    // not water for a request that looks through it.
+    let filter = |entity: Entity| {
+        tagged
+            .get(entity)
+            .is_ok_and(|pick_id| !(ignores_water && is_water_tag(pick_id.0)))
+            && !on_hud_layer(layers.get(entity).ok())
+    };
     let settings = MeshRayCastSettings::default()
         .with_visibility(bevy::picking::mesh_picking::ray_cast::RayCastVisibility::Visible)
         .with_filter(&filter);
@@ -1468,7 +1535,7 @@ fn resolve_cpu_picks(
                 distance: hit.distance,
             })
         });
-    for (_at, purpose) in requests {
+    for purpose in purposes {
         resolved.write(GpuPickResolved {
             purpose,
             cursor,
@@ -1652,11 +1719,31 @@ mod tests {
         Ok(())
     }
 
+    /// Tag `entity` as water, as [`super::assign_water_pick_tags`] does.
+    fn tag_water(app: &mut App, entity: Entity) -> Result<(), TestError> {
+        let tag = encode_pick_tag(CLASS_WATER, 0, 0).ok_or("the water tag")?;
+        app.world_mut()
+            .resource_mut::<PickRegistry>()
+            .note_fixed(entity, tag);
+        app.world_mut().entity_mut(entity).insert(PickId(tag));
+        Ok(())
+    }
+
     /// Queue one Touch pick at `cursor`, run a frame, and drain the answers.
     fn pick_at(app: &mut App, cursor: Vec2) -> Vec<super::GpuPickResolved> {
+        pick_for(app, cursor, super::PickPurpose::Touch)
+    }
+
+    /// Queue one pick at `cursor` for `purpose`, run a frame, and drain the
+    /// answers.
+    fn pick_for(
+        app: &mut App,
+        cursor: Vec2,
+        purpose: super::PickPurpose,
+    ) -> Vec<super::GpuPickResolved> {
         app.world_mut()
             .resource_mut::<super::GpuPicker>()
-            .request(cursor, super::PickPurpose::Touch);
+            .request(cursor, purpose);
         app.update();
         app.world_mut()
             .resource_mut::<Messages<super::GpuPickResolved>>()
@@ -1901,6 +1988,131 @@ mod tests {
         assert!(
             answer.hit.is_none(),
             "a HUD-layer entity must not resolve as a world pick"
+        );
+        Ok(())
+    }
+
+    /// **A focus pick and a touch at one pixel get separate submissions**: the
+    /// focus pick's draw leaves the water out, so whichever shared the other's
+    /// would be answered from the wrong draw. The requests that agree about the
+    /// water still share one.
+    #[test]
+    fn requests_that_disagree_about_water_are_submitted_apart() {
+        use super::{GpuPicker, PickBatch, PickPurpose};
+        let at = Vec2::new(100.0, 100.0);
+        let focus = PickPurpose::Focus { click: 1 };
+        let mut picker = GpuPicker::default();
+        picker.request(at, PickPurpose::Hover);
+        picker.request(at, focus);
+        picker.request(at, PickPurpose::Media);
+        assert_eq!(
+            picker.take_requests(),
+            Some(PickBatch {
+                cursor: at,
+                ignores_water: false,
+                purposes: vec![PickPurpose::Hover, PickPurpose::Media],
+            }),
+            "the picks that see the water share a submission without the focus pick"
+        );
+        assert_eq!(
+            picker.take_requests(),
+            Some(PickBatch {
+                cursor: at,
+                ignores_water: true,
+                purposes: vec![focus],
+            }),
+            "the focus pick gets the next one, without the water"
+        );
+        assert_eq!(picker.take_requests(), None, "nothing is left queued");
+    }
+
+    /// **The CPU resolver looks through water for a focus pick alone**: with
+    /// water in front of a prim, a focus pick answers with the prim and a touch
+    /// still answers with the water.
+    #[test]
+    fn a_focus_pick_reaches_what_is_under_water() -> Result<(), TestError> {
+        let mut app = pick_app();
+        spawn_pick_camera(&mut app);
+        let cube = spawn_cuboid(&mut app, Vec3::ZERO)?;
+        tag_object_face(&mut app, cube, 7)?;
+        let water = spawn_cuboid(&mut app, Vec3::new(0.0, 0.0, 5.0))?;
+        tag_water(&mut app, water)?;
+        app.update();
+
+        let at = Vec2::new(100.0, 100.0);
+        let focus = super::PickPurpose::Focus { click: 1 };
+        let hit_of = |answers: Vec<super::GpuPickResolved>| {
+            answers
+                .first()
+                .and_then(|answer| answer.hit)
+                .map(|hit| hit.resolution)
+        };
+        assert!(
+            matches!(
+                hit_of(pick_for(&mut app, at, focus)),
+                Some(PickResolution::ObjectFace { entity, .. }) if entity == cube
+            ),
+            "a focus pick must answer with the prim under the water"
+        );
+        assert_eq!(
+            hit_of(pick_at(&mut app, at)),
+            Some(PickResolution::Water),
+            "a touch must still stop at the water"
+        );
+        Ok(())
+    }
+
+    /// **The shader picker's draw leaves water out for a focus pick alone**:
+    /// what is under the water can only reach the ID target if the water is not
+    /// drawn over it.
+    #[test]
+    fn a_focus_submission_draws_no_water() -> Result<(), TestError> {
+        use bevy::camera::visibility::ViewVisibility;
+
+        let mut app = App::new();
+        app.init_resource::<PickRegistry>()
+            .init_resource::<super::GpuPicker>()
+            .init_resource::<super::GpuPickSubmission>()
+            .init_resource::<Assets<Mesh>>()
+            .add_message::<super::GpuPickResolved>()
+            .add_systems(Update, super::submit_gpu_picks);
+        spawn_pick_camera(&mut app);
+        let cube = spawn_cuboid(&mut app, Vec3::ZERO)?;
+        tag_object_face(&mut app, cube, 7)?;
+        let water = spawn_cuboid(&mut app, Vec3::new(0.0, 0.0, 5.0))?;
+        tag_water(&mut app, water)?;
+        for entity in [cube, water] {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(ViewVisibility::VISIBLE);
+        }
+
+        let mut drawn_for = |purpose| -> Vec<Entity> {
+            app.world_mut()
+                .resource_mut::<super::GpuPicker>()
+                .request(Vec2::new(100.0, 100.0), purpose);
+            app.update();
+            let mut drawn: Vec<Entity> = app
+                .world()
+                .resource::<super::GpuPickSubmission>()
+                .items
+                .iter()
+                .map(|item| item.entity)
+                .collect();
+            drawn.sort();
+            drawn
+        };
+        let mut both = vec![cube, water];
+        both.sort();
+        assert_eq!(
+            drawn_for(super::PickPurpose::Touch),
+            both,
+            "a touch draws the water with what it covers"
+        );
+        assert_eq!(
+            drawn_for(super::PickPurpose::Focus { click: 1 }),
+            vec![cube],
+            "a focus pick draws only what the water covers"
         );
         Ok(())
     }

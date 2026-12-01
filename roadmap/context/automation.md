@@ -240,7 +240,8 @@ replaces that person.
   fixture world — the same resolver every real click goes through, so an aim
   point is one a click lands on. A pick submission renders one pixel, so
   `GpuPicker::take_requests` serves one pixel's requests a frame and leaves
-  the rest queued; never fold requests at different pixels into one pick.
+  the rest queued; never fold requests at different pixels into one pick, nor
+  one that looks through water (the Alt-click focus) with one that does not.
   A target no point reaches is framed with `FrameObject` and the camera
   stays where that left it. The camera keeps colliding, but not with
   anything inside the framed sphere or touching it — the framed object's

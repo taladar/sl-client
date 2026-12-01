@@ -4102,6 +4102,218 @@ mod camera_tests {
         Ok(())
     }
 
+    /// The point the camera is focused on, or `None` for the avatar.
+    fn focused_point(app: &App) -> Option<Vec3> {
+        match *app.world().resource::<crate::camera::FocusTarget>() {
+            crate::camera::FocusTarget::Avatar => None,
+            crate::camera::FocusTarget::Point(point) => Some(point),
+        }
+    }
+
+    /// Where the camera is.
+    fn eye(app: &mut App) -> Option<Vec3> {
+        let mut cameras = app
+            .world_mut()
+            .query_filtered::<&Transform, With<ViewerCamera>>();
+        cameras
+            .single(app.world())
+            .ok()
+            .map(|transform| transform.translation)
+    }
+
+    /// What a click at [`CENTRE`] would hit, water included.
+    fn probe_centre(app: &mut App) -> Option<crate::world_api::ProbeTarget> {
+        let id = app
+            .world_mut()
+            .resource_mut::<crate::world_api::PickProbes>()
+            .request(CENTRE);
+        settle(app, 4);
+        app.world_mut()
+            .resource_mut::<crate::world_api::PickProbes>()
+            .take_answer(id)
+            .flatten()
+            .map(|hit| hit.target)
+    }
+
+    /// An `Alt`-click at `at`.
+    fn alt_click(app: &mut App, at: Vec2) {
+        let (key_code, logical) = alt();
+        interact::with_modifier(app, key_code, logical, |app| {
+            interact::click(app, at, MouseButton::Left);
+        });
+        settle(app, 4);
+    }
+
+    /// A square of sea over the region, at the default water height. The
+    /// fixture world leaves out the plugin that spawns the real one (it needs
+    /// a renderer); the pick tag is still the real assignment's.
+    fn seed_sea(app: &mut App) {
+        let mesh = Plane3d::default().mesh().size(256.0, 256.0).build();
+        let handle = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+        app.world_mut().spawn((
+            Mesh3d(handle),
+            Transform::from_xyz(
+                128.0,
+                sl_viewer_world_scene::water::DEFAULT_WATER_HEIGHT,
+                -128.0,
+            ),
+            sl_viewer_world_scene::water::WaterCell { cell: IVec2::ZERO },
+        ));
+    }
+
+    /// A world with one prim well below the sea, seen from above it, with the
+    /// prim at [`CENTRE`] and the water in front of it.
+    fn sunken_prim_app() -> Result<(App, Vec3), TestError> {
+        let mut app = world_app_with_input();
+        let scoped = super::seed_prim(
+            &mut app,
+            sl_client_bevy::Vector {
+                x: 128.0,
+                y: 128.0,
+                z: 12.0,
+            },
+        );
+        seed_sea(&mut app);
+        settle(&mut app, 4);
+        let prim = super::scene_position_of(&mut app, scoped).ok_or("the prim is not in view")?;
+        install_camera_rig(
+            &mut app,
+            Vec3::new(prim.x, prim.y + 14.0, prim.z + 8.0),
+            prim,
+        )
+        .ok_or("no camera stood up")?;
+        settle(&mut app, 4);
+        assert_eq!(
+            probe_centre(&mut app),
+            Some(crate::world_api::ProbeTarget::Water),
+            "an ordinary pick must stop at the water, or the fixture proves nothing"
+        );
+        Ok((app, prim))
+    }
+
+    /// **An Alt-click focuses on what is under the water, and the camera stays
+    /// where it is**; a second one that hits nothing keeps that focus.
+    #[test]
+    fn an_alt_click_focuses_through_water_and_a_miss_keeps_the_focus() -> Result<(), TestError> {
+        let (mut app, prim) = sunken_prim_app()?;
+        let before = eye(&mut app).ok_or("the camera is gone")?;
+
+        alt_click(&mut app, CENTRE);
+        let point = focused_point(&app).ok_or("the click focused on nothing")?;
+        // The fixture prim is 2 by 3 by 4 m, and 4 m is its height.
+        let out = (point - prim).abs();
+        assert!(
+            out.x < 1.01 && out.y < 2.01 && out.z < 1.51,
+            "the focus must be on the prim at {prim:?}, not on the water above it: {point:?}"
+        );
+        let after = eye(&mut app).ok_or("the camera is gone")?;
+        assert!(
+            after.distance(before) < 1.0e-2,
+            "focusing must not move the camera ({before:?} to {after:?})"
+        );
+
+        // Nothing but the water is beside the prim, and it is not a target.
+        alt_click(&mut app, Vec2::new(20.0, 20.0));
+        assert_eq!(
+            focused_point(&app),
+            Some(point),
+            "a click that hits nothing must keep the focus"
+        );
+        Ok(())
+    }
+
+    /// **A focus point stays on its object when the scene origin moves.** After
+    /// a crossing into the region to the east, the prim, the focus point and
+    /// the camera have all moved 256 m west in the same frame, and they stay
+    /// there.
+    #[test]
+    fn a_focus_point_follows_the_scene_origin() -> Result<(), TestError> {
+        let (mut app, prim) = sunken_prim_app()?;
+        let set_region = |app: &mut App, handle| {
+            app.world_mut()
+                .resource_mut::<sl_client_bevy::SlIdentity>()
+                .region_handle = Some(handle);
+        };
+        // The first region is only where the origin starts.
+        set_region(&mut app, sl_client_bevy::RegionHandle(0));
+        settle(&mut app, 4);
+        alt_click(&mut app, CENTRE);
+        let point = focused_point(&app).ok_or("the click focused on nothing")?;
+        let before = eye(&mut app).ok_or("the camera is gone")?;
+
+        set_region(&mut app, sl_client_bevy::RegionHandle::from_global(256, 0));
+        for frames in [1, 30] {
+            settle(&mut app, frames);
+            let shifted = |from: Vec3| Vec3::new(from.x - 256.0, from.y, from.z);
+            let moved = focused_point(&app).ok_or("the crossing lost the focus")?;
+            let after = eye(&mut app).ok_or("the camera is gone")?;
+            assert!(
+                moved.distance(shifted(point)) < 1.0e-2,
+                "the focus point must move with the origin ({point:?} to {moved:?})"
+            );
+            assert!(
+                after.distance(shifted(before)) < 1.0e-2,
+                "and the camera with it ({before:?} to {after:?})"
+            );
+        }
+        let scoped = sl_client_bevy::ScopedObjectId::new(
+            sl_client_bevy::CircuitId::new(1),
+            sl_client_bevy::RegionLocalObjectId(1),
+        );
+        let now = super::scene_position_of(&mut app, scoped).ok_or("the prim is gone")?;
+        assert!(
+            (prim.x - now.x - 256.0).abs() < 1.0e-2,
+            "the prim moved with the origin too, or this proves nothing ({prim:?} to {now:?})"
+        );
+        Ok(())
+    }
+
+    /// **Moving before the answer arrives drops the click.** A held `Alt`
+    /// silences the movement keys, so a step in the very next frame after the
+    /// click is a `W` held throughout and an `Alt` let go: the frame the answer
+    /// arrives in is the one the avatar starts to move in. It moves for that
+    /// frame alone, so a focus set in it would still be there at the end. The
+    /// same click without the `W` is the control.
+    ///
+    /// The pointer never enters the window, so the click is at its centre.
+    #[test]
+    fn moving_before_the_focus_answer_drops_the_click() -> Result<(), TestError> {
+        for step in [true, false] {
+            let (mut app, _prim) = sunken_prim_app()?;
+            let forward = Key::Character("w".into());
+            let (key_code, logical) = alt();
+            if step {
+                interact::key_down(&mut app, KeyCode::KeyW, forward.clone(), None);
+            }
+            interact::key_down(&mut app, key_code, logical.clone(), None);
+            interact::press(&mut app, MouseButton::Left);
+            assert_eq!(
+                focused_point(&app),
+                None,
+                "the answer is never the press's own frame's"
+            );
+            interact::key_up(&mut app, key_code, logical);
+            assert_eq!(
+                app.world()
+                    .resource::<ButtonInput<crate::input_action::Action>>()
+                    .pressed(crate::input_action::Action::MoveForward),
+                step,
+                "the avatar moves in the answer's frame exactly when W is held"
+            );
+            if step {
+                interact::key_up(&mut app, KeyCode::KeyW, forward);
+            }
+            interact::release(&mut app, MouseButton::Left);
+            settle(&mut app, 4);
+            assert_eq!(
+                focused_point(&app).is_none(),
+                step,
+                "a step must drop the click and nothing else may (step: {step})"
+            );
+        }
+        Ok(())
+    }
+
     /// **The camera stops short of a wall**: an obstruction between the avatar's
     /// head and the third-person eye pulls the eye in to just short of it, and
     /// one *behind* the eye — outside the head→eye segment the cast is bounded

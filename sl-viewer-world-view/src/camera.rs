@@ -56,8 +56,9 @@ use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 use sl_viewer_kit::raycast_index::{DynamicColliders, StaticRaycastIndex};
 
+use crate::gpu_pick::{GpuPickResolved, GpuPicker, PickPurpose};
 use crate::input_action::{Action, InputMode};
-use sl_client_bevy::{SlIdentity, Vector};
+use sl_client_bevy::{RegionHandle, SlIdentity, Vector};
 use sl_viewer_kit::coords::{bevy_to_sl_vec, sl_to_bevy_vec};
 use sl_viewer_spacenav::{FlycamAxisSettings, SpacenavInput};
 use sl_viewer_world_api::AvatarState;
@@ -66,10 +67,9 @@ use sl_viewer_world_api::TerrainState;
 use sl_viewer_world_api::rlv::RlvExtFacts;
 use sl_viewer_world_api::{
     AvatarMotion, CameraMode, CameraRig, FrameObject, MAX_DISTANCE, MAX_PITCH,
-    MOUSELOOK_CROSS_DISTANCE, ToggleFlycam, ViewerCamera,
+    MOUSELOOK_CROSS_DISTANCE, SceneOriginShifted, ToggleFlycam, ViewerCamera,
 };
 use sl_viewer_world_avatar::avatars::{SeatChainQuery, seat_world_transform};
-use sl_viewer_world_scene::water::WaterCell;
 
 /// The agent-frame focus offset (forward, left, up metres) used only as the
 /// **fallback** third-person focus for a placeholder-sphere avatar with no head
@@ -436,6 +436,12 @@ impl Plugin for CameraPlugin {
             .init_resource::<CameraTuning>()
             .init_resource::<FlycamSmoothing>()
             .init_resource::<FramedObject>()
+            // The focus pick asks the picker and reads its answers. The picker's
+            // own plugin registers the same two; a host without one gets a click
+            // that is never answered and so changes nothing.
+            .init_resource::<AwaitedFocusPick>()
+            .init_resource::<GpuPicker>()
+            .add_message::<GpuPickResolved>()
             // The auto-spin is this module's own resource, and the viewer's
             // `--camera-spin` only ever *overrides* it: without this, a host that
             // does not set the debug option at all leaves `drive_flycam` with a
@@ -456,21 +462,29 @@ impl Plugin for CameraPlugin {
             // host that mounts the camera gets the request channel with it.
             .add_message::<ToggleFlycam>()
             .add_message::<FrameObject>()
+            .add_message::<SceneOriginShifted>()
             .add_systems(PreUpdate, sync_input_mode)
             .add_systems(
                 Update,
                 (
+                    // First, so that everything below works in the new frame.
+                    shift_focus_with_origin,
                     switch_camera_mode,
                     reset_camera_view,
+                    // Ungated: its movement-resets-focus branch applies in every
+                    // mode, and it has to see every change of mode or focus that
+                    // makes an awaited pick out of date. Before the orbit, so
+                    // that the drag a click starts is held from the click's own
+                    // frame, and turns around the new focus from the frame its
+                    // answer arrives.
+                    focus_on_object,
                     // Each mode driver runs only in its own mode (the internal
                     // early-returns keep the `context.is_world()` half of the
-                    // gate). `focus_on_object` stays ungated: its
-                    // movement-resets-focus branch applies in every mode.
+                    // gate).
                     orbit_third_person
                         .run_if(resource_equals(CameraMode::ThirdPerson))
                         .in_set(sl_viewer_world_api::WorldPhase::CameraOrbited),
                     aim_look.run_if(resource_equals(CameraMode::Mouselook)),
-                    focus_on_object,
                     frame_object,
                     log_focus_changes.after(frame_object).after(focus_on_object),
                     // The flycam writes the camera `Transform` itself rather
@@ -495,7 +509,10 @@ impl Plugin for CameraPlugin {
                     // otherwise the follow trails the avatar by a frame (metres, at
                     // fly speed). `drive_avatar_motion` is itself after the avatar
                     // object update, so the anchor is fully current here.
-                    .after(crate::physics::drive_avatar_motion),
+                    .after(crate::physics::drive_avatar_motion)
+                    // The origin shift moves the camera, and the focus point has
+                    // to follow in the same frame or the view jumps for one.
+                    .after(sl_viewer_world_scene::terrain::recenter_terrain),
             )
             .init_resource::<RlvExtFacts>()
             .add_systems(Update, (update_camera_cursor, publish_view_aspect_ratio));
@@ -808,10 +825,13 @@ pub(crate) struct FlycamAxes<'w> {
 /// The camera orbits only under `Alt` (a plain left-click is a *touch*, handled by
 /// `crate::hud_pick`) and never on the arrow keys — so a vehicle's arrow-key
 /// steering can never be mistaken for a camera orbit (reference bug #2 in the
-/// module docs). The alt-drag focus point is set by `focus_on_object`.
+/// module docs). The alt-drag focus point is set by `focus_on_object`, and
+/// until its pick is answered the drag does nothing, as in the reference
+/// (`LLToolCamera`'s `mValidClickPoint`): it would turn around the old focus.
 pub(crate) fn orbit_third_person(
     mut mode: ResMut<CameraMode>,
     focus: Res<FocusTarget>,
+    awaited: Res<AwaitedFocusPick>,
     tuning: Res<CameraTuning>,
     input: CameraInput,
     hover: UiHover,
@@ -837,7 +857,7 @@ pub(crate) fn orbit_third_person(
     let alt = input.alt();
     let ctrl = input.ctrl();
     // Only an Alt-held left-drag orbits; otherwise the mouse motion is left alone.
-    let drag = if alt && input.buttons.pressed(MouseButton::Left) {
+    let drag = if alt && input.buttons.pressed(MouseButton::Left) && awaited.pick.is_none() {
         input.motion.delta
     } else {
         Vec2::ZERO
@@ -918,32 +938,135 @@ fn orbit_offset(offset: Vec3, azimuth: f32, elevation: f32) -> Vec3 {
     }
 }
 
-/// The water-surface entities — every cell of the sea grid — excluded from the
-/// alt-click focus pick.
-type WaterQuery<'world, 'state> = Query<'world, 'state, Entity, With<WaterCell>>;
+/// The Alt-click whose pick has not been answered yet, if any.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct AwaitedFocusPick {
+    /// How many Alt-clicks have asked for a pick: the latest one's number.
+    clicks: u32,
+    /// The latest click's pick, until it is answered or dropped.
+    pick: Option<AwaitedPick>,
+}
+
+/// What an awaited focus pick's answer is checked against.
+#[derive(Debug, Clone, Copy)]
+struct AwaitedPick {
+    /// The click that asked ([`PickPurpose::Focus`]).
+    click: u32,
+    /// The scene origin at the click. The answer is a point in that frame, so
+    /// it is no use once a region crossing has moved the origin.
+    origin: Option<RegionHandle>,
+}
+
+/// The focus pick's two ends, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the picker it asks, the
+/// answers, the click still waiting for one, and the terrain whose scene origin
+/// an answer is relative to.
+#[derive(Debug, bevy::ecs::system::SystemParam)]
+pub(crate) struct FocusPicking<'w, 's> {
+    /// The shader picker's request queue.
+    picker: ResMut<'w, GpuPicker>,
+    /// Its answers, to every consumer's requests.
+    answers: MessageReader<'w, 's, GpuPickResolved>,
+    /// The click still waiting for its answer.
+    awaited: ResMut<'w, AwaitedFocusPick>,
+    /// The scene origin, where there is terrain bookkeeping at all.
+    terrain: Option<Res<'w, TerrainState>>,
+}
+
+impl FocusPicking<'_, '_> {
+    /// The scene origin now.
+    fn origin(&self) -> Option<RegionHandle> {
+        self.terrain.as_ref().and_then(|terrain| terrain.origin)
+    }
+
+    /// Ask for the pick of a new click at `cursor`, in place of any earlier
+    /// click's.
+    fn ask(&mut self, cursor: Vec2) {
+        let origin = self.origin();
+        let click = self.awaited.clicks.wrapping_add(1);
+        self.awaited.clicks = click;
+        self.awaited.pick = Some(AwaitedPick { click, origin });
+        self.picker.request(cursor, PickPurpose::Focus { click });
+    }
+
+    /// Stop waiting: whatever the awaited pick answers is out of date.
+    fn drop_awaited(&mut self) {
+        if self.awaited.pick.is_some() {
+            debug!("camera: the awaited focus pick is out of date, its answer will be ignored");
+            self.awaited.pick = None;
+        }
+    }
+
+    /// The point the awaited click's pick hit, once it is answered. `None`
+    /// while it is not, for a miss, and for a point in a scene frame the origin
+    /// has since left.
+    fn take_answer(&mut self) -> Option<Vec3> {
+        // Read whether or not a click is waiting, so that no answer is kept for
+        // a later one.
+        let awaited = self.awaited.pick;
+        let hit = self
+            .answers
+            .read()
+            .filter(|answer| {
+                awaited
+                    .is_some_and(|pick| answer.purpose == PickPurpose::Focus { click: pick.click })
+            })
+            .last()
+            .map(|answer| answer.hit)?;
+        self.awaited.pick = None;
+        if awaited.is_some_and(|pick| pick.origin != self.origin()) {
+            debug!("camera: the scene origin moved since the focus click, ignoring its answer");
+            return None;
+        }
+        hit.map(|hit| hit.world_point)
+    }
+}
 
 /// Alt-click **focus-on-object** (`lltoolfocus`): with `Alt` held, a left click in
 /// third person focuses the camera on the picked world point, so orbit and zoom
 /// pivot around it instead of the avatar. Any avatar-movement action returns the
 /// focus to the avatar — the reference's `setFocusOnAvatar(true)` on move.
 ///
-/// Reuses the world camera's perspective ray through the cursor (the same pick the
-/// `P` crosshair tool casts).
+/// The point comes from the shader picker ([`crate::gpu_pick`]), like every
+/// other cursor pick, so a click on a posed avatar lands where the avatar is
+/// drawn. Water is not a focus target: it covers everything below sea level, so
+/// the pick looks through it ([`PickPurpose::Focus`]).
+///
+/// The answer arrives a frame or two after the click. It is dropped if the
+/// avatar moved, the camera mode changed, anything else set the focus or the
+/// scene origin moved in between; a miss leaves the focus as it is.
 pub(crate) fn focus_on_object(
     mode: Res<CameraMode>,
     input: CameraInput,
     windows: Query<&Window, With<PrimaryWindow>>,
-    water: WaterQuery,
-    mut cameras: Query<(&Camera, &GlobalTransform, &mut CameraRig), With<ViewerCamera>>,
-    mut ray_cast: MeshRayCast,
+    mut cameras: Query<(&Transform, &mut CameraRig), With<ViewerCamera>>,
+    mut picking: FocusPicking,
     mut focus: ResMut<FocusTarget>,
 ) {
+    // Written by anything but this system since it last ran: a framing, a reset,
+    // an arrival. The change is what counts rather than the value, so a reset
+    // onto the avatar the camera already follows is one too.
+    if mode.is_changed() || focus.is_changed() || input.moving() {
+        picking.drop_awaited();
+    }
+    let answer = picking.take_answer();
     // Moving the avatar returns the focus to it (and pre-empts a focus this frame).
     if input.moving() {
         if !matches!(*focus, FocusTarget::Avatar) {
             *focus = FocusTarget::Avatar;
         }
         return;
+    }
+    if let Some(point) = answer
+        && let Ok((eye, mut rig)) = cameras.single_mut()
+    {
+        // Keep the camera exactly where it is and re-pivot around the picked point:
+        // store the world offset from the point to the eye as it is now rather
+        // than at the click, so the eye does not jump (the reference does not
+        // move the camera on an alt-click focus).
+        rig.set_point_offset(vsub(eye.translation, point));
+        *focus = FocusTarget::Point(point);
+        info!("camera: focus on {point:?}");
     }
     if *mode != CameraMode::ThirdPerson || !input.is_world() {
         return;
@@ -957,27 +1080,27 @@ pub(crate) fn focus_on_object(
     let cursor = window
         .cursor_position()
         .unwrap_or_else(|| Vec2::new(window.width() * 0.5, window.height() * 0.5));
-    let Ok((camera, camera_transform, mut rig)) = cameras.single_mut() else {
-        return;
-    };
-    let Ok(ray) = camera.viewport_to_world(camera_transform, cursor) else {
-        return;
-    };
-    // The water surface (endless ocean + per-region planes) is not a focus target —
-    // it covers the whole scene, so without this every alt-click would focus a
-    // distant sea-level point instead of the object under the cursor. Exclude those
-    // entities from the pick.
-    let water_entities: std::collections::HashSet<Entity> = water.iter().collect();
-    let filter = |entity: Entity| !water_entities.contains(&entity);
-    let settings = MeshRayCastSettings::default().with_filter(&filter);
-    if let Some((_entity, hit)) = ray_cast.cast_ray(ray, &settings).first() {
-        // Keep the camera exactly where it is and re-pivot around the picked point:
-        // store the world offset from the point to the current eye, so the eye does
-        // not jump (the reference does not move the camera on an alt-click focus).
-        rig.point_offset = vsub(camera_transform.translation(), hit.point);
-        rig.point_up = None;
-        *focus = FocusTarget::Point(hit.point);
-        info!("camera: focus on {:?}", hit.point);
+    picking.ask(cursor);
+}
+
+/// Move what the camera is focused on when the scene origin moves, by as much
+/// as the camera itself was moved: a picked point, a zoomed media face or a
+/// framed object's centre. Otherwise the camera, which a point focus places
+/// relative to its point, would look at a place a region away after a crossing
+/// that nothing else returns to the avatar, such as a passenger's.
+///
+/// The focus point and the framed centre move by the same addition, so a
+/// framing's focus still equals the centre it is recognised by.
+pub(crate) fn shift_focus_with_origin(
+    mut shifts: MessageReader<SceneOriginShifted>,
+    mut focus: ResMut<FocusTarget>,
+    mut framed: ResMut<FramedObject>,
+) {
+    for SceneOriginShifted(by) in shifts.read() {
+        if let FocusTarget::Point(point) = *focus {
+            *focus = FocusTarget::Point(vadd(point, *by));
+        }
+        framed.center = vadd(framed.center, *by);
     }
 }
 
@@ -1706,6 +1829,12 @@ pub(crate) fn position_camera(
                 (None, FocusTarget::Point(_)) => rig.point_up.unwrap_or(Vec3::Y),
                 _ => Vec3::Y,
             };
+            // A framing is the one point focus the camera collides for; see the
+            // arm for a picked point below.
+            let framed = matches!(
+                (sit_pose, *state.focus),
+                (None, FocusTarget::Point(point)) if point == colliders.framed.center
+            );
             let (mut eye, focus, follow_avatar, collide) = match (sit_pose, *state.focus) {
                 // Scripted sit camera: fixed offsets from the (moving) seat, tracked
                 // rigidly like a follow, never collided.
@@ -1715,9 +1844,15 @@ pub(crate) fn position_camera(
                 // since), so alt-clicking re-pivots around the object *without*
                 // moving the camera — the reference's `setFocusGlobal` behaviour. A
                 // fixed world point is smoothed in world space (there is nothing to
-                // trail), so it is not an avatar follow.
+                // trail), so it is not an avatar follow. Nor does it collide, as
+                // the reference's does not (`calcCameraPositionTargetGlobal`
+                // collides only its avatar follow): the point is on the surface
+                // of what was picked, so a cast from it finds that surface at
+                // once and would bring the eye onto the point. A framing, which
+                // moves the camera by itself, still collides, outside the
+                // sphere it leaves clear.
                 (None, FocusTarget::Point(point)) => {
-                    (vadd(point, rig.point_offset), point, false, true)
+                    (vadd(point, rig.point_offset), point, false, framed)
                 }
                 // Rear-view follow: orbit around the avatar's **head**, so zooming
                 // in converges on the back of the head (and into mouselook), not the
@@ -1748,10 +1883,6 @@ pub(crate) fn position_camera(
             if collide {
                 // A framed object's own prims do not stop the camera: the focus
                 // sits inside the object.
-                let framed = matches!(
-                    (sit_pose, *state.focus),
-                    (None, FocusTarget::Point(point)) if point == colliders.framed.center
-                );
                 let mut ignored = own_avatar_entities;
                 let mut clear = 0.0;
                 if framed {
@@ -2728,6 +2859,276 @@ mod tests {
                 && vsub(focus, vadd(head, moved)).length() < 1.0e-3,
             "a settled follow moves with the avatar at once: eye {eye:?}, focus {focus:?}"
         );
+    }
+
+    /// An app running the focus pick and the third-person orbit in the order
+    /// the plugin gives them, with no resolver: a test answers the picks
+    /// itself, and so decides how late an answer is.
+    fn focus_app() -> bevy::app::App {
+        use super::{
+            AwaitedFocusPick, CameraMode, CameraTuning, FocusTarget, GpuPickResolved, GpuPicker,
+            InputContext, TerrainState, ViewerCamera, focus_on_object, orbit_third_person,
+        };
+        use crate::input_action::Action;
+        use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
+        use bevy::prelude::*;
+
+        let mut app = App::new();
+        app.insert_resource(CameraMode::ThirdPerson)
+            .init_resource::<FocusTarget>()
+            .init_resource::<AwaitedFocusPick>()
+            .init_resource::<GpuPicker>()
+            .init_resource::<CameraTuning>()
+            .init_resource::<TerrainState>()
+            .init_resource::<InputContext>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<Action>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<bevy::picking::hover::HoverMap>()
+            .add_message::<GpuPickResolved>()
+            .add_systems(Update, (focus_on_object, orbit_third_person).chain());
+        // No cursor on it, so every pick is at its centre.
+        app.world_mut()
+            .spawn((Window::default(), bevy::window::PrimaryWindow));
+        app.world_mut().spawn((
+            ViewerCamera,
+            CameraRig::default(),
+            Transform::from_xyz(0.0, 2.0, 8.0),
+        ));
+        // The first frame sees every resource as just changed.
+        app.update();
+        app
+    }
+
+    /// Press `Alt` and the left button for one frame, then let go of the press
+    /// edge (the button stays down, as in a drag).
+    fn alt_press(app: &mut bevy::app::App) {
+        use bevy::prelude::{ButtonInput, KeyCode, MouseButton};
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::AltLeft);
+        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        buttons.release(MouseButton::Left);
+        buttons.clear();
+        buttons.press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+    }
+
+    /// Answer click number `click` with a hit at `point` (`None` is a miss),
+    /// and run the frame that reads it.
+    fn answer_focus(app: &mut bevy::app::App, click: u32, point: Option<Vec3>) {
+        use crate::gpu_pick::{GpuPickHit, GpuPickResolved, PickPurpose, PickResolution};
+        app.world_mut().write_message(GpuPickResolved {
+            purpose: PickPurpose::Focus { click },
+            cursor: bevy::math::Vec2::ZERO,
+            ray: bevy::prelude::Ray3d::new(Vec3::ZERO, bevy::prelude::Dir3::NEG_Z),
+            hit: point.map(|world_point| GpuPickHit {
+                resolution: PickResolution::Terrain,
+                world_point,
+                distance: 1.0,
+            }),
+        });
+        app.update();
+    }
+
+    /// The point the camera is focused on, or `None` for the avatar.
+    fn focused_point(app: &bevy::app::App) -> Option<Vec3> {
+        match *app.world().resource::<super::FocusTarget>() {
+            super::FocusTarget::Avatar => None,
+            super::FocusTarget::Point(point) => Some(point),
+        }
+    }
+
+    /// The camera's rig, as it now stands.
+    fn focus_rig(app: &mut bevy::app::App) -> Option<CameraRig> {
+        let mut rigs = app.world_mut().query::<&CameraRig>();
+        rigs.iter(app.world()).next().cloned()
+    }
+
+    /// **The eye stays where it is when the answer arrives, not where it was at
+    /// the click**: a camera that moved while the pick was in flight is offset
+    /// from the point by where it is now.
+    #[test]
+    fn a_late_focus_answer_keeps_the_eye_where_it_is_now() {
+        use bevy::prelude::{Transform, With};
+        use pretty_assertions::assert_eq;
+
+        let mut app = focus_app();
+        alt_press(&mut app);
+        assert_eq!(focused_point(&app), None, "nothing is focused yet");
+        let moved = Vec3::new(3.0, 4.0, 5.0);
+        let mut cameras = app
+            .world_mut()
+            .query_filtered::<&mut Transform, With<super::ViewerCamera>>();
+        for mut transform in cameras.iter_mut(app.world_mut()) {
+            transform.translation = moved;
+        }
+        let point = Vec3::new(1.0, 1.0, 1.0);
+        answer_focus(&mut app, 1, Some(point));
+        assert_eq!(focused_point(&app), Some(point));
+        assert_eq!(
+            focus_rig(&mut app).map(|rig| super::vadd(point, rig.point_offset)),
+            Some(moved),
+            "the point and its offset give back the eye as it is now"
+        );
+    }
+
+    /// **A miss leaves the focus as it is, and ends the wait.**
+    #[test]
+    fn a_focus_miss_keeps_the_focus() {
+        use pretty_assertions::assert_eq;
+
+        let mut app = focus_app();
+        let point = Vec3::new(1.0, 1.0, 1.0);
+        alt_press(&mut app);
+        answer_focus(&mut app, 1, Some(point));
+        alt_press(&mut app);
+        answer_focus(&mut app, 2, None);
+        assert_eq!(focused_point(&app), Some(point));
+        assert!(
+            app.world()
+                .resource::<super::AwaitedFocusPick>()
+                .pick
+                .is_none(),
+            "a miss is an answer"
+        );
+    }
+
+    /// **An answer that is out of date is dropped**: whatever changed the
+    /// camera's mode or focus, moved the avatar or moved the scene origin
+    /// between the click and its answer wins over the click, even where it has
+    /// been undone again by the time the answer arrives. So does a later click.
+    #[test]
+    fn an_out_of_date_focus_answer_is_dropped() {
+        use super::{CameraMode, FocusTarget, TerrainState};
+        use crate::input_action::Action;
+        use bevy::prelude::*;
+        use pretty_assertions::assert_eq;
+
+        /// One thing that can happen between a click and its answer.
+        type Happening = (&'static str, fn(&mut App));
+        let happenings: [Happening; 5] = [
+            ("the avatar moved and stopped", |app| {
+                app.world_mut()
+                    .resource_mut::<ButtonInput<Action>>()
+                    .press(Action::MoveForward);
+                app.update();
+                app.world_mut()
+                    .resource_mut::<ButtonInput<Action>>()
+                    .release(Action::MoveForward);
+            }),
+            ("the camera mode changed and changed back", |app| {
+                *app.world_mut().resource_mut::<CameraMode>() = CameraMode::Flycam;
+                app.update();
+                *app.world_mut().resource_mut::<CameraMode>() = CameraMode::ThirdPerson;
+            }),
+            ("a reset put the focus on the avatar it was on", |app| {
+                *app.world_mut().resource_mut::<FocusTarget>() = FocusTarget::Avatar;
+            }),
+            ("the scene origin moved", |app| {
+                app.world_mut().resource_mut::<TerrainState>().origin =
+                    Some(super::RegionHandle(1));
+            }),
+            ("a second click asked for another pick", alt_press),
+        ];
+        for (what, happen) in happenings {
+            let mut app = focus_app();
+            alt_press(&mut app);
+            happen(&mut app);
+            answer_focus(&mut app, 1, Some(Vec3::ONE));
+            assert_eq!(
+                focused_point(&app),
+                None,
+                "{what}, so the first click's answer must be dropped"
+            );
+        }
+
+        // The control: nothing happened for a while, and the answer counts.
+        let mut app = focus_app();
+        alt_press(&mut app);
+        for _frame in 0..5 {
+            app.update();
+        }
+        answer_focus(&mut app, 1, Some(Vec3::ONE));
+        assert_eq!(focused_point(&app), Some(Vec3::ONE));
+    }
+
+    /// **A drag does nothing until its click is answered, and then turns around
+    /// the new focus**: before the answer it would swing or zoom the old one,
+    /// which for the avatar's follow stays changed after the focus returns to
+    /// it.
+    #[test]
+    fn an_alt_drag_waits_for_the_focus_answer() {
+        use bevy::input::mouse::AccumulatedMouseMotion;
+        use bevy::prelude::Vec2;
+        use pretty_assertions::assert_eq;
+
+        let mut app = focus_app();
+        let before = focus_rig(&mut app);
+        app.world_mut()
+            .resource_mut::<AccumulatedMouseMotion>()
+            .delta = Vec2::new(40.0, -40.0);
+        alt_press(&mut app);
+        app.update();
+        let held = focus_rig(&mut app);
+        assert_eq!(
+            held.as_ref().map(|rig| (rig.azimuth, rig.distance)),
+            before.as_ref().map(|rig| (rig.azimuth, rig.distance)),
+            "the drag is held from the click's own frame on"
+        );
+
+        let point = Vec3::new(1.0, 1.0, 1.0);
+        answer_focus(&mut app, 1, Some(point));
+        let dragged = focus_rig(&mut app);
+        assert_eq!(
+            dragged.as_ref().map(|rig| (rig.azimuth, rig.distance)),
+            before.as_ref().map(|rig| (rig.azimuth, rig.distance)),
+            "the follow's own orbit is untouched"
+        );
+        let still = super::vsub(Vec3::new(0.0, 2.0, 8.0), point);
+        assert!(
+            dragged.is_some_and(|rig| rig.point_offset.distance(still) > 0.1),
+            "and the answer's own frame already turns around the new focus"
+        );
+    }
+
+    /// **An origin shift moves a point focus and the framed centre together**,
+    /// so a framing is still recognised as one, and leaves a follow alone.
+    #[test]
+    fn an_origin_shift_moves_the_focus_and_the_framed_centre() {
+        use super::{FocusTarget, FramedObject, SceneOriginShifted, shift_focus_with_origin};
+        use bevy::prelude::{App, Update};
+        use pretty_assertions::assert_eq;
+
+        let point = Vec3::new(250.3, 21.7, -128.1);
+        let by = Vec3::new(-256.0, 0.0, 256.0);
+        for (focus, expected) in [
+            (FocusTarget::Point(point), Some(super::vadd(point, by))),
+            (FocusTarget::Avatar, None),
+        ] {
+            let mut app = App::new();
+            app.insert_resource(focus)
+                .insert_resource(FramedObject {
+                    center: point,
+                    ..FramedObject::default()
+                })
+                .add_message::<SceneOriginShifted>()
+                .add_systems(Update, shift_focus_with_origin);
+            app.world_mut().write_message(SceneOriginShifted(by));
+            app.update();
+            app.update();
+            assert_eq!(focused_point(&app), expected, "moved once, from {focus:?}");
+            assert_eq!(
+                app.world().resource::<FramedObject>().center,
+                super::vadd(point, by),
+                "the framed centre moves with it"
+            );
+        }
     }
 
     /// The mode toggles switch as expected: mouselook and flycam each toggle into

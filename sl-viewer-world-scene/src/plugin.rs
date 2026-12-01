@@ -74,6 +74,7 @@ impl Plugin for WorldScenePlugin {
         // re-centring afterwards anchors on the destination instead of shifting
         // the (already purged) scene by a delta from the region we left.
         app.configure_sets(Update, WorldResetSystems::Purge.before(recenter_terrain));
+        app.add_message::<sl_viewer_world_api::SceneOriginShifted>();
         app.add_systems(
             Update,
             (

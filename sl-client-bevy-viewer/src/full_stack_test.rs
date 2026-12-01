@@ -1301,6 +1301,7 @@ mod tests {
     };
     use crate::render_readback::Projected;
     use crate::render_test::TestError;
+    use crate::world_api::{CameraMode, ViewerCamera};
 
     /// How far south of a catalogue subject its camera stands, in metres.
     ///
@@ -3346,6 +3347,167 @@ mod tests {
                 }
             },
         )?;
+        harness.logout()
+    }
+
+    /// How far apart the pick and the old ray cast must be for a point to show
+    /// the difference, in metres: more than the thickness of an arm.
+    const POSED_MISS: f32 = 0.3;
+
+    /// Where the nearest thing a `MeshRayCast` through `at` finds is, water
+    /// aside: what the Alt-click focused on before it asked the shader picker.
+    /// It tests a skinned mesh in its unposed shape, if it tests it at all.
+    fn ray_cast_point(harness: &mut ViewerHarness, at: Vec2) -> Result<Option<Vec3>, TestError> {
+        use bevy::ecs::system::SystemState;
+        use sl_viewer_world_scene::water::WaterCell;
+
+        /// What the cast reads, as one named `SystemState` tuple.
+        type CastParams<'w, 's> = (
+            Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<ViewerCamera>>,
+            Query<'w, 's, (), With<WaterCell>>,
+            MeshRayCast<'w, 's>,
+        );
+
+        let mut params: SystemState<CastParams> = SystemState::new(harness.app_world_mut());
+        let (cameras, water, mut ray_cast) = params
+            .get_mut(harness.app_world_mut())
+            .map_err(|error| format!("system params: {error}"))?;
+        let (camera, transform) = cameras.single()?;
+        let ray = camera
+            .viewport_to_world(transform, at)
+            .map_err(|error| format!("no ray through {at}: {error}"))?;
+        let filter = |entity: Entity| !water.contains(entity);
+        Ok(ray_cast
+            .cast_ray(ray, &MeshRayCastSettings::default().with_filter(&filter))
+            .first()
+            .map(|(_entity, hit)| hit.point))
+    }
+
+    /// What the shader picker finds at `at`.
+    fn probe(
+        harness: &mut ViewerHarness,
+        at: Vec2,
+    ) -> Result<Option<crate::world_api::ProbeHit>, TestError> {
+        use crate::world_api::PickProbes;
+        let id = harness
+            .app_world_mut()
+            .resource_mut::<PickProbes>()
+            .request(at);
+        harness.run_until("the pick probe's answer", |harness| {
+            harness
+                .app_world_mut()
+                .resource_mut::<PickProbes>()
+                .take_answer(id)
+        })
+    }
+
+    /// **An Alt-click on a posed avatar focuses on the avatar as it is drawn.**
+    ///
+    /// The focus used to come from a ray cast against the avatar's unposed
+    /// shape. So the test first looks for a point where the two differ: the
+    /// shader picker finds the twisted NPC, and the ray cast finds something
+    /// well away from that. Without such a point the click would prove nothing.
+    /// The clock is held, so that the pose that was probed is the one clicked.
+    #[test]
+    fn an_alt_click_focuses_on_a_posed_avatar_as_drawn() -> Result<(), TestError> {
+        use crate::camera::FocusTarget;
+        use crate::world_api::{CameraRig, ProbeTarget};
+        use bevy::input::keyboard::Key;
+        use sl_fake_grid::fixtures::catalogue::{NPC_AGENT, NPC_LOCAL_ID};
+        use sl_viewer_ui_core::synthetic_input::InputAction;
+
+        let mut harness = ViewerHarness::start_in_with(
+            vec![sl_fake_grid::catalogue().into_region(RegionConfig::default())],
+            HarnessOptions::in_offscreen_window(UVec2::new(1280, 720)),
+        )?;
+        harness.login()?;
+        harness.wait_event("the catalogue NPC's body", |event| match event {
+            sl_client_bevy::SlSessionEvent::ObjectAdded(object)
+            | sl_client_bevy::SlSessionEvent::ObjectUpdated(object)
+                if object.local_id == NPC_LOCAL_ID =>
+            {
+                Some(())
+            }
+            _ => None,
+        })?;
+        frame_the_npc_against_the_ground(&mut harness);
+        harness.hold_clock();
+        // Half a period on, which is a pose other than the first capture's
+        // whatever moment of the loop that was.
+        if harness.capture_after(TWIST_HALF_PERIOD)?.is_none() {
+            no_adapter("the Alt-click on a posed avatar");
+            return Ok(());
+        }
+
+        // The flycam framed the NPC; the Alt-click is third person's. The same
+        // eye, orbiting the NPC's chest.
+        let root = npc_body_root(&harness)?;
+        let chest = Vec3::new(root.x, root.y + NPC_CHEST_ABOVE_ROOT, root.z);
+        {
+            let world = harness.app_world_mut();
+            let mut cameras =
+                world.query_filtered::<(&Transform, &mut CameraRig), With<ViewerCamera>>();
+            let (eye, mut rig) = cameras.single_mut(world)?;
+            let eye = eye.translation;
+            rig.set_point_offset(Vec3::new(eye.x - chest.x, eye.y - chest.y, eye.z - chest.z));
+            rig.resnap();
+            *world.resource_mut::<FocusTarget>() = FocusTarget::Point(chest);
+            *world.resource_mut::<CameraMode>() = CameraMode::ThirdPerson;
+        }
+        harness
+            .capture()?
+            .ok_or("the adapter answered the first capture and not the second")?;
+
+        // Every tenth of a metre either side of the body, from the waist to
+        // above the shoulders, which is where its arms are drawn.
+        let agent = sl_client_bevy::AgentKey::from(NPC_AGENT);
+        let points: Vec<Vec3> = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8_f32]
+            .into_iter()
+            .flat_map(|out| [out, -out])
+            .flat_map(|across| {
+                [0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5_f32]
+                    .map(|up| Vec3::new(root.x + across, root.y + up, root.z))
+            })
+            .collect();
+        let projected = harness.project_world(&points);
+        let mut found = None;
+        for index in 0..points.len() {
+            let Some(at) = projected.get(index) else {
+                continue;
+            };
+            let Some(hit) = probe(&mut harness, at)? else {
+                continue;
+            };
+            if hit.target != (ProbeTarget::Avatar { agent, worn: None }) {
+                continue;
+            }
+            let cast = ray_cast_point(&mut harness, at)?;
+            if cast.is_none_or(|cast| cast.distance(hit.world_point) > POSED_MISS) {
+                found = Some((at, hit.world_point, cast));
+                break;
+            }
+        }
+        let (at, drawn, cast) = found.ok_or(
+            "no point of the posed NPC is one the old ray cast missed, so a click proves nothing",
+        )?;
+
+        perform(
+            &mut harness,
+            InputAction::key_down(KeyCode::AltLeft, Key::Alt, None)
+                .then(InputAction::click(at, MouseButton::Left))
+                .then(InputAction::key_up(KeyCode::AltLeft, Key::Alt)),
+        )?;
+        let focus = harness.run_until("the Alt-click's focus", |harness| {
+            match *harness.world().resource::<FocusTarget>() {
+                FocusTarget::Point(point) if point != chest => Some(point),
+                _ => None,
+            }
+        })?;
+        assert!(
+            focus.distance(drawn) < 0.02,
+            "the focus is at {focus} and the NPC is drawn at {drawn}; the ray cast would have \
+             put it at {cast:?}"
+        );
         harness.logout()
     }
 

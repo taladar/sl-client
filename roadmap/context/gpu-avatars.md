@@ -702,6 +702,10 @@ world_hit = inverse(clip_from_world[frame]) * ndc(px, py, depth)
 - **Click select / right-click menus**: request on press, resolve on the
   readback (next frame). Industry-standard; the reference's own pick is
   not same-frame either once you count its render sync.
+- **Alt-click camera focus**: request on press, focus when the answer
+  arrives, with the drag held until then. Its draw leaves out class 4, because
+  what water covers never reaches the ID target, so it never shares a
+  submission with a pick that draws the water.
 - **Land pick / double-click teleport / distance**: class 3 + depth
   unproject gives the terrain hit point without the terrain raycast.
 - **Box/multi-select (optional, later)**: enlarge the crop to the drag

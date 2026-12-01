@@ -217,11 +217,14 @@ fn stitched_to(key: PatchKey, size: u32, region: RegionHandle) -> bool {
 /// frame, so shifting its transform would be undone immediately; instead its
 /// smoothing is **resnapped** ([`CameraRig::resnap`](sl_viewer_world_api::CameraRig)) so
 /// the eased pose does not glide across the 256 m rebase (the reference's
-/// sideways-after-crossing glitch).
+/// sideways-after-crossing glitch). What the camera is focused on belongs to the
+/// layer above, which moves it on the
+/// [`SceneOriginShifted`](sl_viewer_world_api::SceneOriginShifted) sent here.
 pub fn recenter_terrain(
     identity: Res<SlIdentity>,
     mut state: ResMut<TerrainState>,
     mut cameras: Query<(&mut Transform, &mut sl_viewer_world_api::CameraRig), With<ViewerCamera>>,
+    mut shifted: MessageWriter<sl_viewer_world_api::SceneOriginShifted>,
     mut commands: Commands,
 ) {
     let Some(root) = identity.region_handle else {
@@ -250,6 +253,9 @@ pub fn recenter_terrain(
                 // across the shift next frame.
                 rig.resnap();
             }
+            shifted.write(sl_viewer_world_api::SceneOriginShifted(Vec3::new(
+                -shift.x, -shift.y, -shift.z,
+            )));
             state.origin = Some(root);
             replace_all_transforms(&state, &mut commands);
         }

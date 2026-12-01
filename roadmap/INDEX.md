@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 328 |
+| ready | 327 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1641 |
+| done | 1643 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2196** |
+| **total** | **2197** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (328)
+## ready (327)
 
 ### protocol
 
@@ -344,9 +344,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   simulator's release notes from the About floater
 - [`viewer-agent-hover-height-ingest`](ready/viewer-agent-hover-height-ingest.md)
   — Ingest the account hover height (AgentPreferences) into the plant
-- [`viewer-alt-click-focus-shader-pick`](ready/viewer-alt-click-focus-shader-pick.md)
-  — Alt-click camera focus picks with the shader picker, so it lands on posed
-  avatars
 - [`viewer-ambient-wind-sound`](ready/viewer-ambient-wind-sound.md) — Ambient
   wind sound (blocked by `viewer-audio-backend` (done))
 - [`viewer-animation-explorer`](ready/viewer-animation-explorer.md) — Animation
@@ -1256,7 +1253,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1641)
+## done (1643)
 
 ### protocol
 
@@ -1634,6 +1631,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   the sim reacts)
 - [`viewer-ais3-inventory-mutations-and-cof-reconverge`](done/viewer-ais3-inventory-mutations-and-cof-reconverge.md)
   — Route inventory mutations through AIS3 on SL + reconverge the COF on wear
+- [`viewer-alt-click-focus-shader-pick`](done/viewer-alt-click-focus-shader-pick.md)
+  — Alt-click camera focus picks with the shader picker, so it lands on posed
+  avatars
 - [`viewer-animesh-intermittent-render`](done/viewer-animesh-intermittent-render.md)
   — Animesh intermittently fails to render (timing race, not deterministic)
 - [`viewer-appearance-editor-bodyparts`](done/viewer-appearance-editor-bodyparts.md)
@@ -2216,6 +2216,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Avatar movement keys do nothing in flycam mode
 - [`viewer-flycam-stop-button-overlaps-chat`](done/viewer-flycam-stop-button-overlaps-chat.md)
   — "Stop flycam" button overlaps the "Chat" button in the bottom bar
+- [`viewer-focus-point-survives-origin-shift`](done/viewer-focus-point-survives-origin-shift.md)
+  — A focus point is not moved when the scene origin shifts
 - [`viewer-fps-label-intermittent`](done/viewer-fps-label-intermittent.md) — FPS
   status readout intermittently drops its "fps" label
 - [`viewer-friends-list-shows-a-sixth-rights-column`](done/viewer-friends-list-shows-a-sixth-rights-column.md)

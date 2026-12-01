@@ -152,7 +152,7 @@ impl Default for WaterLevel {
 #[derive(Debug, Component)]
 pub struct WaterCell {
     /// The cell this square covers, in region units relative to the agent region.
-    cell: IVec2,
+    pub cell: IVec2,
 }
 
 /// The viewer's water-render state: the shared material, the per-region plane mesh
