@@ -101,6 +101,14 @@ const MAX_APPLIES: usize = 4;
 /// time on one adapter.
 const R1_BUDGET: usize = 90;
 
+/// The most cells one test may take; a larger sweep is dealt out to several
+/// tests (`dealt_tests!`).
+///
+/// nextest stops a GPU test at 360 s. This limit keeps the tests well under that
+/// in a full suite run without another viewer (2026-12-01: 73 s at most), but not
+/// beside one: there a test of eight cells was still stopped at 360 s.
+const CELLS_PER_TEST: usize = 8;
+
 /// The R2 sweep's capture budget: its curated cells, plus the untoggled twin of
 /// every cell with a toggle.
 const R2_BUDGET: usize = 12;
@@ -110,6 +118,42 @@ const FULL_BUDGET: usize = 160;
 
 /// The environment variable that runs the all-pairs sweep, and its value.
 const FULL_SWEEP: (&str, &str) = ("SL_VIEWER_RENDER_MATRIX", "full");
+
+/// Declare the tests a sweep is dealt out to, and the list of them from the same
+/// names, so that no part of the sweep can be without its test. Each test calls
+/// `$run` with its own name, which says which part is its (see [`part_of`]).
+macro_rules! dealt_tests {
+    ($(#[$doc:meta])* $list:ident, $run:path: $($name:ident),+ $(,)?) => {
+        $(#[$doc])*
+        const $list: &[&str] = &[$(stringify!($name)),+];
+
+        $(
+            /// One part of a sweep; see the function this calls.
+            #[test]
+            fn $name() -> Result<(), TestError> {
+                $run(stringify!($name))
+            }
+        )+
+    };
+}
+
+/// Which part of its sweep the test called `name` runs: its place in `tests`.
+fn part_of(tests: &[&str], name: &str) -> Result<usize, TestError> {
+    Ok(tests
+        .iter()
+        .position(|listed| *listed == name)
+        .ok_or_else(|| format!("`{name}` is not one of {tests:?}"))?)
+}
+
+/// The items of `part` when `items` are dealt out in turn to as many parts as
+/// there are `tests`, so that each item is in exactly one part.
+fn dealt<I: Iterator>(
+    items: I,
+    tests: &[&str],
+    part: usize,
+) -> core::iter::StepBy<core::iter::Skip<I>> {
+    items.skip(part).step_by(tests.len())
+}
 
 /// The registered subjects.
 fn subjects() -> impl Iterator<Item = &'static RenderScene> {
@@ -156,11 +200,11 @@ fn bound_points(min: Vec3, max: Vec3) -> Vec<Vec3> {
 /// frame. This is the check that catches "the scene renders nothing at all" —
 /// the failure a forgotten plugin, a faulted shader or a broken spawn actually
 /// produces — for every subject at once.
-#[test]
-fn every_subject_paints_its_own_silhouette() -> Result<(), TestError> {
+fn paints_its_own_silhouette(name: &str) -> Result<(), TestError> {
+    let part = part_of(SILHOUETTE_TESTS, name)?;
     let mut failures = Vec::new();
     let mut report = Vec::new();
-    for scene in subjects() {
+    for scene in dealt(subjects(), SILHOUETTE_TESTS, part) {
         let Some((min, max)) = measured_bounds(scene) else {
             // No CPU geometry: the geometry tier's own sweep owns that failure.
             report.push(format!("{}: no CPU geometry, not sampled", scene.id));
@@ -184,6 +228,14 @@ fn every_subject_paints_its_own_silhouette() -> Result<(), TestError> {
     );
     Ok(())
 }
+
+dealt_tests!(
+    /// The tests the R0 sweep is dealt out to.
+    SILHOUETTE_TESTS, paints_its_own_silhouette:
+    every_subject_paints_its_own_silhouette_part_1,
+    every_subject_paints_its_own_silhouette_part_2,
+    every_subject_paints_its_own_silhouette_part_3,
+);
 
 /// One scene's silhouette verdict: a report line, or a failure line.
 fn check_silhouette(id: &str, frame: &Frame, projected: &Projected) -> Result<String, String> {
@@ -303,10 +355,17 @@ fn every_subject_declares_a_small_distinct_set_of_axes() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Every R1 cell: each subject under each value of each axis it declares.
-fn r1_cells(axis: Axis) -> Vec<(&'static RenderScene, ContextSet)> {
-    subjects()
-        .filter(|scene| scene.applies.contains(&axis))
+/// The subjects that declare `axis`, in registry order.
+fn r1_subjects(axis: Axis) -> impl Iterator<Item = &'static RenderScene> {
+    subjects().filter(move |scene| scene.applies.contains(&axis))
+}
+
+/// The R1 cells of `scenes`: each one under each value of `axis`.
+fn r1_cells(
+    scenes: impl Iterator<Item = &'static RenderScene>,
+    axis: Axis,
+) -> Vec<(&'static RenderScene, ContextSet)> {
+    scenes
         .flat_map(|scene| {
             ContextSet::along(axis)
                 .into_iter()
@@ -422,11 +481,12 @@ const CURATED: &[(&str, ContextSet, &str)] = &[
     ),
 ];
 
-/// How many captures the curated sweep takes: one per cell, and a second for
+/// How many captures the curated `cells` take: one per cell, and a second for
 /// each cell with a toggle (the same cell untoggled, which must differ).
-fn curated_captures() -> usize {
-    CURATED
-        .iter()
+fn curated_captures<'cells>(
+    cells: impl Iterator<Item = &'cells (&'static str, ContextSet, &'static str)>,
+) -> usize {
+    cells
         .map(|(_id, cell, _what)| if cell.toggle.is_some() { 2 } else { 1 })
         .sum()
 }
@@ -437,14 +497,14 @@ fn curated_captures() -> usize {
 fn the_sweeps_stay_inside_their_capture_budgets() {
     let r1: usize = [Axis::Eye, Axis::Time, Axis::Viewpoint, Axis::Layering]
         .into_iter()
-        .map(|axis| r1_cells(axis).len())
+        .map(|axis| r1_cells(r1_subjects(axis), axis).len())
         .sum();
     assert!(
         r1 <= R1_BUDGET,
         "the R1 sweep takes {r1} captures, past its budget of {R1_BUDGET} — trim a subject's \
          `applies` or raise the budget deliberately"
     );
-    let r2 = curated_captures();
+    let r2 = curated_captures(CURATED.iter());
     assert!(
         r2 <= R2_BUDGET,
         "the R2 sweep takes {r2} captures, past its budget of {R2_BUDGET}"
@@ -481,6 +541,81 @@ fn the_sweeps_stay_inside_their_capture_budgets() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// **No test takes more than its share of cells**, and the tests a sweep is
+/// dealt out to hold all of it, each item once.
+#[test]
+fn every_test_stays_inside_its_cell_budget() -> Result<(), TestError> {
+    let mut tests: Vec<(&str, usize)> = vec![(
+        "the R1 mirror sweep",
+        r1_cells(r1_subjects(Axis::Viewpoint), Axis::Viewpoint).len(),
+    )];
+    let mut sweeps: Vec<(&[&str], Vec<&str>, Vec<&str>)> = Vec::new();
+
+    for (names, axis) in [
+        (EYE_TESTS, Axis::Eye),
+        (LAYERING_TESTS, Axis::Layering),
+        (TIME_TESTS, Axis::Time),
+    ] {
+        let mut held = Vec::new();
+        for name in names {
+            let part = part_of(names, name)?;
+            let scenes = || dealt(r1_subjects(axis), names, part);
+            tests.push((*name, r1_cells(scenes(), axis).len()));
+            held.extend(scenes().map(|scene| scene.id));
+        }
+        sweeps.push((
+            names,
+            held,
+            r1_subjects(axis).map(|scene| scene.id).collect(),
+        ));
+    }
+
+    let mut held = Vec::new();
+    for name in SILHOUETTE_TESTS {
+        let part = part_of(SILHOUETTE_TESTS, name)?;
+        let scenes = || dealt(subjects(), SILHOUETTE_TESTS, part);
+        tests.push((*name, scenes().count()));
+        held.extend(scenes().map(|scene| scene.id));
+    }
+    sweeps.push((
+        SILHOUETTE_TESTS,
+        held,
+        subjects().map(|scene| scene.id).collect(),
+    ));
+
+    let mut held = Vec::new();
+    for name in CURATED_TESTS {
+        let part = part_of(CURATED_TESTS, name)?;
+        let cells = || dealt(CURATED.iter(), CURATED_TESTS, part);
+        tests.push((*name, curated_captures(cells())));
+        held.extend(cells().map(|(_id, _cell, what)| *what));
+    }
+    sweeps.push((
+        CURATED_TESTS,
+        held,
+        CURATED.iter().map(|(_id, _cell, what)| *what).collect(),
+    ));
+
+    for (name, cells) in tests {
+        assert!(cells > 0, "`{name}` captures nothing");
+        assert!(
+            cells <= CELLS_PER_TEST,
+            "`{name}` takes {cells} cells, past the {CELLS_PER_TEST} one test may take — deal \
+             its sweep out to more tests (add a name to its `dealt_tests!`)"
+        );
+    }
+    for (names, mut held, mut all) in sweeps {
+        held.sort_unstable();
+        all.sort_unstable();
+        pretty_assertions::assert_eq!(
+            held,
+            all,
+            "the tests {names:?} do not hold their whole sweep, each item once"
+        );
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -523,9 +658,12 @@ fn assert_sweep(name: &str, collected: &Sweep) {
     );
 }
 
-/// Run one R1 axis and assert it.
-fn r1(axis: Axis) -> Result<Option<Sweep>, TestError> {
-    let Some(collected) = sweep(r1_cells(axis))? else {
+/// Run `scenes` along one R1 axis and assert them.
+fn r1(
+    scenes: impl Iterator<Item = &'static RenderScene>,
+    axis: Axis,
+) -> Result<Option<Sweep>, TestError> {
+    let Some(collected) = sweep(r1_cells(scenes, axis))? else {
         warn!("skipping: no frame came back, so this machine has no usable GPU adapter");
         return Ok(None);
     };
@@ -537,28 +675,48 @@ fn r1(axis: Axis) -> Result<Option<Sweep>, TestError> {
 /// waterline, is drawn from under, grazing and over the sea — and every band of
 /// the translucent box rack survives the depth-writing sea from every eye, the
 /// verdict set the hand-staged translucency matrix used to give.
-#[test]
-fn r1_every_subject_is_drawn_from_every_eye() -> Result<(), TestError> {
-    r1(Axis::Eye)?;
+fn r1_drawn_from_every_eye(name: &str) -> Result<(), TestError> {
+    let part = part_of(EYE_TESTS, name)?;
+    r1(dealt(r1_subjects(Axis::Eye), EYE_TESTS, part), Axis::Eye)?;
     Ok(())
 }
+
+dealt_tests!(
+    /// The tests the R1 eye sweep is dealt out to.
+    EYE_TESTS, r1_drawn_from_every_eye:
+    r1_every_subject_is_drawn_from_every_eye_part_1,
+    r1_every_subject_is_drawn_from_every_eye_part_2,
+    r1_every_subject_is_drawn_from_every_eye_part_3,
+    r1_every_subject_is_drawn_from_every_eye_part_4,
+);
 
 /// **R1, layering**: an opaque wall in front hides the subject, a translucent
 /// one shows it through, and a wall behind shows through a translucent subject
 /// and is covered by an opaque one. The opaque-in-front cell is the matrix's
 /// teeth: drawing through an opaque surface fails it, and its visible siblings
 /// prove the hidden verdict is not vacuous.
-#[test]
-fn r1_every_subject_is_layered_by_its_actor() -> Result<(), TestError> {
-    r1(Axis::Layering)?;
+fn r1_layered_by_its_actor(name: &str) -> Result<(), TestError> {
+    let part = part_of(LAYERING_TESTS, name)?;
+    r1(
+        dealt(r1_subjects(Axis::Layering), LAYERING_TESTS, part),
+        Axis::Layering,
+    )?;
     Ok(())
 }
+
+dealt_tests!(
+    /// The tests the R1 layering sweep is dealt out to.
+    LAYERING_TESTS, r1_layered_by_its_actor:
+    r1_every_subject_is_layered_by_its_actor_part_1,
+    r1_every_subject_is_layered_by_its_actor_part_2,
+    r1_every_subject_is_layered_by_its_actor_part_3,
+);
 
 /// **R1, viewpoint**: every subject that declares it is reflected in a mirror
 /// beside it.
 #[test]
 fn r1_every_subject_is_reflected_in_a_mirror() -> Result<(), TestError> {
-    r1(Axis::Viewpoint)?;
+    r1(r1_subjects(Axis::Viewpoint), Axis::Viewpoint)?;
     Ok(())
 }
 
@@ -578,13 +736,17 @@ fn luminance_at(collected: &Sweep, id: &str, time: TimeOfDay) -> (Option<f32>, O
 /// sky at each anchor, and the light follows the sun — the matte white plate
 /// beside it is brighter at midday than at midnight, and so is a lit
 /// (non-emissive) subject's own surface.
-#[test]
-fn r1_every_subject_is_lit_by_the_time_of_day() -> Result<(), TestError> {
-    let Some(collected) = r1(Axis::Time)? else {
+///
+/// A subject's four times stay in one test, because its midday is compared with
+/// its own midnight.
+fn r1_lit_by_the_time_of_day(name: &str) -> Result<(), TestError> {
+    let part = part_of(TIME_TESTS, name)?;
+    let scenes = || dealt(r1_subjects(Axis::Time), TIME_TESTS, part);
+    let Some(collected) = r1(scenes(), Axis::Time)? else {
         return Ok(());
     };
     let mut wrong = Vec::new();
-    for scene in subjects().filter(|scene| scene.applies.contains(&Axis::Time)) {
+    for scene in scenes() {
         let (plate_noon, subject_noon) = luminance_at(&collected, scene.id, TimeOfDay::Midday);
         let (plate_night, subject_night) = luminance_at(&collected, scene.id, TimeOfDay::Midnight);
         match plate_noon.zip(plate_night) {
@@ -617,12 +779,22 @@ fn r1_every_subject_is_lit_by_the_time_of_day() -> Result<(), TestError> {
     Ok(())
 }
 
+dealt_tests!(
+    /// The tests the R1 time-of-day sweep is dealt out to.
+    TIME_TESTS, r1_lit_by_the_time_of_day:
+    r1_every_subject_is_lit_by_the_time_of_day_part_1,
+    r1_every_subject_is_lit_by_the_time_of_day_part_2,
+    r1_every_subject_is_lit_by_the_time_of_day_part_3,
+    r1_every_subject_is_lit_by_the_time_of_day_part_4,
+    r1_every_subject_is_lit_by_the_time_of_day_part_5,
+);
+
 /// **R2, the curated pairs** — and each toggled cell differs from the same cell
 /// untoggled, or the toggle did nothing and the cell proved nothing.
-#[test]
-fn r2_the_curated_pairs_hold() -> Result<(), TestError> {
+fn r2_curated_pairs_hold(name: &str) -> Result<(), TestError> {
+    let part = part_of(CURATED_TESTS, name)?;
     let mut cells = Vec::new();
-    for (id, cell, _what) in CURATED {
+    for (id, cell, _what) in dealt(CURATED.iter(), CURATED_TESTS, part) {
         cells.push((scene(id)?, *cell));
     }
     let Some(collected) = sweep(cells)? else {
@@ -660,6 +832,13 @@ fn r2_the_curated_pairs_hold() -> Result<(), TestError> {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }
+
+dealt_tests!(
+    /// The tests the R2 sweep is dealt out to.
+    CURATED_TESTS, r2_curated_pairs_hold:
+    r2_the_curated_pairs_hold_part_1,
+    r2_the_curated_pairs_hold_part_2,
+);
 
 /// The least number of pixels a toggle must change in its cell: a pass that ran
 /// over a 65 536-pixel frame and changed a few dozen did not run.

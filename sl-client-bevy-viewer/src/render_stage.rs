@@ -22,7 +22,7 @@ use crate::environment::EnvironmentState;
 use crate::pixel_oracle::{CellVerdict, Frame, Marker, Silhouette, luminance, read_cell};
 use crate::render_readback::{
     CAPTURE_AT_SECS, FRAME, Projected, SettleError, SubjectRoot, build_posed_app, check_logs,
-    frame_at, gpu_lock, settle,
+    frame_at, gpu_lock, warm_up,
 };
 use crate::render_scene::{
     ActorKind, ContextSet, Eye, Layering, RenderScene, SCENE_WATER_LEVEL, SceneAssets, SceneCamera,
@@ -549,7 +549,7 @@ pub(crate) fn capture_cell(
     app.finish();
     app.cleanup();
     let label = format!("{} [{}]", scene.id, cx.contexts.name());
-    if let Err(error) = settle(&mut app, &captured) {
+    if let Err(error) = warm_up(&mut app, &captured) {
         assert!(
             matches!(error, SettleError::NoAdapter),
             "the `{label}` cell never settled: {error}"

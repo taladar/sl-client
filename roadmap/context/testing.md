@@ -231,7 +231,15 @@ says so (`Need`) and skips there with its reason.
   recorded cost of a test stays the cost of actually running it.
 - **Capture budgets are a registry guard.** A sweep declares its capture
   budget and the registry test fails when a new subject or axis exceeds
-  it — before anyone pays the GPU time.
+  it — before anyone pays the GPU time. Each matrix test may take at
+  most `CELLS_PER_TEST` cells as well, because nextest stops a GPU test
+  at a fixed time: a larger sweep is dealt out to several tests
+  (`dealt_tests!`). The opt-in all-pairs sweep is not.
+- **A frame is read only after the probes captured the scene as it is.**
+  `settle` asks every reflection probe for new captures before it
+  returns (`recapture_probes`), because a held clock never makes the
+  default probe due. `warm_up` does not, and is only enough before
+  `frame_at`, which settles before it reads.
 
 ## How to add …
 

@@ -61,7 +61,7 @@ use bevy::winit::WinitPlugin;
 pub(crate) use sl_viewer_automation::{PipelineStatus, PipelineStatusPlugin};
 
 use crate::pixel_oracle::Frame;
-use crate::probes::ProbeCaptureStats;
+use crate::probes::{ProbeCaptureStats, live_mirrors, recapture_probes};
 use crate::render_test::{LogCapture, capture_logs};
 use crate::viewer_camera::viewer_camera_bundle;
 use crate::viewer_plugins::ViewerRenderPlugins;
@@ -112,25 +112,33 @@ const STEP: f32 = 1.0 / 30.0;
 /// The one-frame timestep as a `Duration`, for `TimeUpdateStrategy`.
 pub(crate) const STEP_DURATION: Duration = Duration::from_nanos(33_333_333);
 
-/// How many consecutive **quiet** frames — no pipeline queued or compiling, every
-/// live reflection probe captured at least once — [`settle`] insists on before it
-/// trusts the rig.
+/// How many consecutive **quiet** frames — a frame has come back, no pipeline is
+/// queued or compiling, and every live reflection probe has captured at least
+/// once — [`warm_up`] waits for, and [`settle`] before it asks the probes for new
+/// captures.
 ///
-/// The old rig waited a fixed 400 frames, measured against the mirror: at 90 it
-/// read pure **black** (a metallic surface takes all its colour from the
-/// environment map, and `crate::probes` captures one cube face per frame in
-/// six-frame bursts, after which Bevy filters the cube into the maps the shader
-/// samples), at 400 it reflected correctly. That number was a proxy for two
-/// things the rig can now observe directly — the pipeline queue and the probe
-/// bursts — plus one it cannot: the environment-map filter, which runs in the
-/// render world with nothing to poll. The streak covers that last one.
+/// This does not say that the probes' captures are current or complete: the first
+/// is taken while pipelines still compile, and what a compiling pipeline draws is
+/// missing from it. [`settle`] replaces them. Its own frames must be quiet too,
+/// so a pipeline that starts compiling later starts the wait again.
+const WARM_FRAMES: u32 = 4;
+
+/// How many times [`settle`] has every live probe capture the scene again.
 ///
-/// Measured (2026-08-30, RADV): with a streak of **1** the mirror settles on
-/// frame 7 after its first probe burst and the check already passes — the
-/// observable conditions carry it, and the filter finishes within the frames
-/// [`frame_at`] steps afterwards. Thirty is margin for the filter, at a cost of
-/// a fifth of a second of scene time per settle.
-const QUIET_STREAK: u32 = 30;
+/// A capture is lit by the default probe's map from before it, so light that
+/// bounces between surfaces takes another round to arrive.
+///
+/// Measured (2026-12-01, RADV) over the 229 frames the matrix and readback tests
+/// read, against eight rounds: with one round 16 frames differ by more than
+/// 2/255, the worst by 135; with two, 4 and 14; with three, 1 and 4; with four no
+/// channel of any frame differs by more than 1.
+const RECAPTURE_ROUNDS: u32 = 4;
+
+/// Quiet frames stepped after a capture, for it to reach the surfaces: its last
+/// face is copied into the cube at the end of its frame, and the next frame
+/// filters the cube. Bevy runs the whole filter again every frame, so it is never
+/// half done. The rest is margin.
+const FILTER_FRAMES: u32 = 3;
 
 /// The most frames [`settle`] steps before it gives up. Generous: a settle that
 /// runs out is a real failure with a report, not a flake.
@@ -218,52 +226,187 @@ impl core::fmt::Display for SettleError {
 
 impl core::error::Error for SettleError {}
 
-/// Step the rig until it is **quiet**: a frame has come back, no pipeline is queued
-/// or compiling, and every live reflection probe has completed a burst — and has
-/// stayed that way for [`QUIET_STREAK`] consecutive frames.
-///
-/// The clock is whatever the caller left it at (held at zero on a fresh rig, so a
-/// scene settles at a known time), and nothing is read: the caller decides what
-/// time to capture at and calls [`frame_at`].
-pub(crate) fn settle(app: &mut App, captured: &Captured) -> Result<(), SettleError> {
-    let mut quiet = 0_u32;
-    let mut frames = 0_u32;
-    let mut waiting = 0_u32;
-    let mut probes = false;
-    while frames < MAX_SETTLE_FRAMES {
+/// The frames one [`settle`] or [`warm_up`] has stepped, and what the last one
+/// showed.
+#[derive(Default)]
+struct Settling {
+    /// Frames stepped so far.
+    frames: u32,
+    /// Pipelines still queued or compiling on the last frame.
+    waiting: u32,
+    /// Whether every live probe had captured by the last frame.
+    probes: bool,
+}
+
+impl Settling {
+    /// Step one frame and say whether it was quiet.
+    fn step(&mut self, app: &mut App, captured: &Captured) -> Result<bool, SettleError> {
+        if self.frames >= MAX_SETTLE_FRAMES {
+            return Err(SettleError::NeverSettled {
+                frames: self.frames,
+                waiting_pipelines: self.waiting,
+                probes_captured: self.probes,
+            });
+        }
         app.update();
-        frames = frames.saturating_add(1);
+        self.frames = self.frames.saturating_add(1);
         // Detected by **outcome**, not by inspecting the app: a frame either came
         // back off the GPU or it did not. `get_sub_app(RenderApp)` looks like the
         // obvious test and used to report `false` on a machine that rendered
         // perfectly well, which would have skipped this tier everywhere, silently.
         let frame_back = captured.0.lock().is_ok_and(|slot| slot.is_some());
         if !frame_back {
-            if frames >= NO_ADAPTER_FRAMES {
+            if self.frames >= NO_ADAPTER_FRAMES {
                 return Err(SettleError::NoAdapter);
             }
-            continue;
+            return Ok(false);
         }
-        waiting = app.world().resource::<PipelineStatus>().waiting();
+        self.waiting = app.world().resource::<PipelineStatus>().waiting();
         // A rig without the probe plugin has no probes to wait for.
-        probes = app
+        self.probes = app
             .world()
             .get_resource::<ProbeCaptureStats>()
             .is_none_or(ProbeCaptureStats::every_live_rig_captured);
-        quiet = if waiting == 0 && probes {
-            quiet.saturating_add(1)
-        } else {
-            0
+        Ok(self.waiting == 0 && self.probes)
+    }
+
+    /// Step `count` frames, stopping at the first that is not quiet. Whether all
+    /// of them were.
+    fn quiet_frames(
+        &mut self,
+        app: &mut App,
+        captured: &Captured,
+        count: u32,
+    ) -> Result<bool, SettleError> {
+        for _frame in 0..count {
+            if !self.step(app, captured)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Step until [`WARM_FRAMES`] frames in a row were quiet.
+    fn warm_up(&mut self, app: &mut App, captured: &Captured) -> Result<(), SettleError> {
+        while !self.quiet_frames(app, captured, WARM_FRAMES)? {}
+        Ok(())
+    }
+
+    /// Have every live probe capture the scene again and let the captures reach
+    /// the surfaces. `false` when a frame was not quiet or the live probes
+    /// changed, after which the caller has to start again.
+    fn recapture_probes(
+        &mut self,
+        app: &mut App,
+        captured: &Captured,
+    ) -> Result<bool, SettleError> {
+        let Some(before) = app.world().get_resource::<ProbeCaptureStats>().cloned() else {
+            return Ok(true);
         };
-        if quiet >= QUIET_STREAK {
+        recapture_probes(app.world_mut());
+        loop {
+            if !self.step(app, captured)? {
+                return Ok(false);
+            }
+            let now = app.world().resource::<ProbeCaptureStats>();
+            if now.live != before.live {
+                return Ok(false);
+            }
+            let count =
+                |stats: &ProbeCaptureStats, rig: usize| stats.bursts.get(rig).copied().unwrap_or(0);
+            if now
+                .live
+                .iter()
+                .all(|rig| count(now, *rig) > count(&before, *rig))
+            {
+                break;
+            }
+        }
+        self.quiet_frames(app, captured, FILTER_FRAMES)
+    }
+
+    /// As [`recapture_probes`](Self::recapture_probes), for the mirrors. They
+    /// capture by themselves, so this only waits for each to do so once more.
+    fn wait_for_mirrors(
+        &mut self,
+        app: &mut App,
+        captured: &Captured,
+    ) -> Result<bool, SettleError> {
+        let mirrors = |app: &App| live_mirrors(app.world()).unwrap_or_default().bound;
+        let before = mirrors(app);
+        if before.is_empty() {
+            return Ok(true);
+        }
+        loop {
+            if !self.step(app, captured)? {
+                return Ok(false);
+            }
+            let now = mirrors(app);
+            if !now
+                .iter()
+                .map(|(mirror, _captures)| mirror)
+                .eq(before.iter().map(|(mirror, _captures)| mirror))
+            {
+                return Ok(false);
+            }
+            if now
+                .iter()
+                .zip(&before)
+                .all(|((_, now), (_, before))| now > before)
+            {
+                break;
+            }
+        }
+        self.quiet_frames(app, captured, FILTER_FRAMES)
+    }
+
+    /// Everything [`settle`] does once the rig is warm. `false` to start again.
+    fn refresh(&mut self, app: &mut App, captured: &Captured) -> Result<bool, SettleError> {
+        for _round in 0..RECAPTURE_ROUNDS {
+            if !self.recapture_probes(app, captured)? {
+                return Ok(false);
+            }
+        }
+        // Last, because the mirrors' captures are lit by the default probe.
+        self.wait_for_mirrors(app, captured)
+    }
+}
+
+/// Step the rig until [`WARM_FRAMES`] frames in a row were quiet: it renders, and
+/// its pipelines are compiled.
+///
+/// Enough before [`frame_at`], which settles before it reads. **Not** enough
+/// before reading a frame, because the probes may still hold captures from before
+/// the pipelines were ready, or from before the scene changed; that is
+/// [`settle`]'s job.
+pub(crate) fn warm_up(app: &mut App, captured: &Captured) -> Result<(), SettleError> {
+    Settling::default().warm_up(app, captured)
+}
+
+/// Step the rig until a frame read from it shows the scene as it is **now**.
+///
+/// [`warm_up`], then every live reflection probe captures the scene again
+/// ([`RECAPTURE_ROUNDS`] times), then every mirror does, and after each the
+/// captures get the frames to be filtered. A frame that is not quiet on the way,
+/// or a probe or mirror that comes or goes, starts all of it again.
+///
+/// The new captures are asked for, not waited for: the default probe is due only
+/// after a period of scene time, which a held clock never reaches. Before this
+/// asked, such a probe kept its first capture, with whatever was still compiling
+/// missing from it and whatever was hidden since still in it
+/// (`a_hidden_object_leaves_the_default_probes_reflection`).
+///
+/// The clock is whatever the caller left it at (held at zero on a fresh rig, so a
+/// scene settles at a known time), and nothing is read: the caller decides what
+/// time to capture at and calls [`frame_at`].
+pub(crate) fn settle(app: &mut App, captured: &Captured) -> Result<(), SettleError> {
+    let mut settling = Settling::default();
+    loop {
+        settling.warm_up(app, captured)?;
+        if settling.refresh(app, captured)? {
             return Ok(());
         }
     }
-    Err(SettleError::NeverSettled {
-        frames,
-        waiting_pipelines: waiting,
-        probes_captured: probes,
-    })
 }
 
 /// Advance the scene clock by `seconds` (one [`STEP`] per frame), hold it, settle
@@ -537,7 +680,7 @@ pub(crate) fn capture_with(
     // where it gives up, and a machine without a GPU should skip rather than fail.
     app.finish();
     app.cleanup();
-    if let Err(error) = settle(&mut app, &captured) {
+    if let Err(error) = warm_up(&mut app, &captured) {
         assert!(
             matches!(error, SettleError::NoAdapter),
             "the `{}` scene never settled: {error}",
@@ -598,7 +741,7 @@ pub(crate) fn capture_over_time(scene: &RenderScene, cx: SceneCx) -> Option<(Fra
     let (mut app, captured) = build_readback_app(scene, cx);
     app.finish();
     app.cleanup();
-    if let Err(error) = settle(&mut app, &captured) {
+    if let Err(error) = warm_up(&mut app, &captured) {
         assert!(
             matches!(error, SettleError::NoAdapter),
             "the `{}` scene never settled: {error}",
@@ -617,15 +760,16 @@ mod tests {
     use super::{
         CAP_PAIR_OPAQUE_X, CAP_PAIR_TOP, CAP_PAIR_TRANSLUCENT_X, CAPTURE_AT_SECS, FRAME,
         HALF_EMERGENT, SCENE_WATER_LEVEL, SettleError, build_readback_app, capture,
-        capture_over_time, capture_with, check_logs, frame_at, gpu_lock, row_to_f32, settle,
+        capture_over_time, capture_with, check_logs, frame_at, gpu_lock, row_to_f32, warm_up,
     };
     use crate::environment::EnvironmentState;
     use crate::pixel_oracle::{
-        CellVerdict, Marker, Patch, Silhouette, centroid, differing_pixels, dominant, read_cell,
+        CellVerdict, Frame, Marker, Patch, Silhouette, centroid, differing_pixels, dominant,
+        read_cell,
     };
     use crate::render_scene::{
         RenderScene, SCENES, SceneAssets, SceneCamera, SceneCx, SceneLighting,
-        TEXTURE_FILTER_BLEND_X, TEXTURE_FILTER_FLAT_X, TEXTURE_FILTER_STAGE, Timeline,
+        TEXTURE_FILTER_BLEND_X, TEXTURE_FILTER_FLAT_X, TEXTURE_FILTER_STAGE, Timeline, scene_root,
     };
     use crate::render_test::{TestError, capture_logs};
     use crate::underwater_fog::UnderwaterFogPlugin;
@@ -888,7 +1032,7 @@ mod tests {
         let (mut app, captured) = build_readback_app(scene, SceneCx::new());
         app.finish();
         app.cleanup();
-        match settle(&mut app, &captured) {
+        match warm_up(&mut app, &captured) {
             Ok(()) => {}
             // No GPU adapter (no frame came back): skip, like the rest of this tier.
             Err(SettleError::NoAdapter) => return Ok(()),
@@ -2299,6 +2443,122 @@ mod tests {
             outside.x < outside.y * 2.0 + 0.05,
             "with no placed probe the box still came out red ({outside:?}) — the comparison \
              is not isolating the placed probe"
+        );
+        Ok(())
+    }
+
+    /// The stage of [`a_hidden_object_leaves_the_default_probes_reflection`]:
+    /// the eye 4 m in front of the origin, looking at it. The test spawns its
+    /// content itself.
+    const STALE_REFLECTION_STAGE: RenderScene = RenderScene {
+        id: "test-stale-reflection-stage",
+        what: "a metallic sphere before the eye and a red box behind it",
+        timeline: Timeline { samples: &[0.0] },
+        lighting: SceneLighting::Own,
+        camera: SceneCamera {
+            position: Vec3::new(0.0, -4.0, 0.0),
+            look_at: Vec3::ZERO,
+        },
+        spawn: haze_stage_spawn,
+        subject: None,
+        applies: &[],
+    };
+
+    /// The red box behind the eye, which the test hides.
+    #[derive(Component)]
+    struct BoxBehindTheEye;
+
+    /// Spawn the metallic sphere at the origin and the red box behind the eye,
+    /// each under a scene root of its own so that the probes see both.
+    fn spawn_stale_reflection_stage(
+        mut commands: Commands,
+        mut meshes: ResMut<Assets<Mesh>>,
+        mut materials: ResMut<Assets<StandardMaterial>>,
+    ) {
+        let sphere = meshes.add(Sphere::new(1.0));
+        let metal = materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            metallic: 1.0,
+            perceptual_roughness: 0.0,
+            ..default()
+        });
+        commands.spawn(scene_root()).with_children(|root| {
+            root.spawn((Mesh3d(sphere), MeshMaterial3d(metal)));
+        });
+        let cube = meshes.add(Cuboid::from_length(4.0));
+        let red = materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.0, 0.0),
+            unlit: true,
+            ..default()
+        });
+        commands
+            .spawn((scene_root(), BoxBehindTheEye))
+            .with_children(|root| {
+                root.spawn((
+                    Mesh3d(cube),
+                    MeshMaterial3d(red),
+                    Transform::from_xyz(0.0, -9.0, 0.0),
+                ));
+            });
+    }
+
+    /// **A frame read after something is hidden does not still reflect it.**
+    ///
+    /// The context matrix reads a subject by the difference between a frame with
+    /// it and one without, from one app. The default probe is due only every two
+    /// seconds of scene time and a settle holds the clock, so unless the settle
+    /// asks for a new capture, the second frame is lit by the first one's world.
+    ///
+    /// The red box is behind the eye, so the only way for red to be at the middle
+    /// of the sphere is its reflection.
+    ///
+    /// Skips when no frame came back (no GPU adapter).
+    #[test]
+    fn a_hidden_object_leaves_the_default_probes_reflection() -> Result<(), TestError> {
+        let _gpu = gpu_lock();
+        let (logs, _guard) = capture_logs();
+        let (mut app, captured) = build_readback_app(&STALE_REFLECTION_STAGE, SceneCx::new());
+        app.add_systems(Startup, spawn_stale_reflection_stage);
+        app.finish();
+        app.cleanup();
+        match warm_up(&mut app, &captured) {
+            Ok(()) => {}
+            Err(SettleError::NoAdapter) => {
+                warn!("skipping: no frame came back, so this machine has no usable GPU adapter");
+                return Ok(());
+            }
+            Err(error) => return Err(format!("the stage never settled: {error}").into()),
+        }
+        let middle = Patch {
+            at: Vec2::splat(row_to_f32(FRAME) / 2.0),
+        };
+        let read = |app: &mut App, seconds: f32| -> Result<Vec4, TestError> {
+            let bytes = frame_at(app, &captured, seconds).ok_or("no frame came back")?;
+            let frame = Frame::from_rgba8(bytes, FRAME, FRAME).ok_or("a frame of a wrong size")?;
+            Ok(middle
+                .mean(&frame)
+                .ok_or("the middle of the frame lies outside it")?)
+        };
+        let with = read(&mut app, CAPTURE_AT_SECS)?;
+        let mut boxes = app
+            .world_mut()
+            .query_filtered::<Entity, With<BoxBehindTheEye>>();
+        let roots: Vec<Entity> = boxes.iter(app.world()).collect();
+        for root in roots {
+            app.world_mut().entity_mut(root).insert(Visibility::Hidden);
+        }
+        let without = read(&mut app, 0.0)?;
+        check_logs(&logs, STALE_REFLECTION_STAGE.id);
+
+        assert!(
+            dominant(with) == Some(Marker::Red),
+            "the sphere does not reflect the red box behind the eye ({with:?}), so the frame \
+             without the box would prove nothing"
+        );
+        assert!(
+            dominant(without) != Some(Marker::Red),
+            "the sphere still reflects the red box after it was hidden ({without:?}, {with:?} \
+             before): the frame was read before the default probe captured the scene again"
         );
         Ok(())
     }

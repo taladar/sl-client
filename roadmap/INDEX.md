@@ -12,9 +12,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 329 |
+| ready | 328 |
 | blocked | 35 |
-| in-progress | 4 |
+| in-progress | 5 |
 | bugs | 4 |
 | done | 1640 |
 | deferred | 30 |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (329)
+## ready (328)
 
 ### protocol
 
@@ -1032,8 +1032,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Factor the repeated session/id acquisition out of the conformance cases
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
   tests for what only a live grid has
-- [`test-gpu-tier-timeout-margin`](ready/test-gpu-tier-timeout-margin.md) — The
-  slowest GPU test runs too close to its 360 s limit in the full suite
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
   — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
   on aditi
@@ -1232,7 +1230,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
-## in-progress (4)
+## in-progress (5)
 
 ### viewer
 
@@ -1244,6 +1242,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Upstream PR — parley: honour the emoji presentation selector (VS16)
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
+
+### test
+
+- [`test-gpu-tier-timeout-margin`](in-progress/test-gpu-tier-timeout-margin.md)
+  — GPU tests can reach their 360 s limit when another viewer is open
 
 ## bugs (4)
 

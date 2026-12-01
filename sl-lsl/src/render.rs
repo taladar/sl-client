@@ -623,7 +623,7 @@ mod tests {
         let names = ["llSay", "llSetTimerEvent", "llGetOwner"];
         assert_eq!(closest("llSy", names.into_iter()), Some("llSay"));
         assert_eq!(
-            closest("llSetTimerEvnt", names.into_iter()),
+            closest("llSetTimeEvent", names.into_iter()),
             Some("llSetTimerEvent")
         );
         // An exact match is not a typo.

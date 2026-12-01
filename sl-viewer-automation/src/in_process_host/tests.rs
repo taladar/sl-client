@@ -11,6 +11,7 @@ use pretty_assertions::assert_eq;
 use sl_automation_proto::{Request, RequestBody, RequestId, ResponseBody, ViewerMessage};
 use sl_viewer_testkit::interact::InteractionTest;
 use sl_viewer_testkit::settle;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use super::{Deadlines, HostError, InProcessHost, MIN_COMPUTE_THREADS, ViewerLink};
 use crate::executor::{AutomationIdentity, AutomationPlugin};
@@ -159,12 +160,19 @@ async fn a_failed_build_and_an_app_without_the_executor_are_refused() -> Result<
 /// Holds every frame of the App it is in until the test lets go of the
 /// other end — a viewer stuck in a slow frame.
 #[derive(Resource)]
-struct Stall(Mutex<Receiver<()>>);
+struct Stall {
+    /// Told of every frame, before it is held.
+    entered: UnboundedSender<()>,
+    /// What holds the frame.
+    held: Mutex<Receiver<()>>,
+}
 
-/// Wait for the test to let go; once it has, every frame goes straight on.
+/// Say that a frame is here, then wait for the test to let go; once it has,
+/// every frame goes straight on.
 fn stall(stall: Res<'_, Stall>) {
+    let _waiting = stall.entered.send(());
     let _released = stall
-        .0
+        .held
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .recv();
@@ -206,16 +214,7 @@ async fn hosting_a_viewer_guarantees_the_compute_threads() -> Result<(), String>
 async fn a_viewer_stuck_in_a_frame_does_not_stall_another() -> Result<(), String> {
     let host = InProcessHost::<App>::new();
     let (release, held): (Sender<()>, Receiver<()>) = channel();
-    let (_stuck, _stuck_link) = host
-        .host("stuck", move || {
-            let mut stuck = app("stuck");
-            stuck
-                .insert_resource(Stall(Mutex::new(held)))
-                .add_systems(Update, stall);
-            Ok(stuck)
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+    let _stuck = stuck(&host, held).await?;
     let (running, _running_link) = host
         .host("running", || {
             let mut running = app("running");
@@ -267,18 +266,27 @@ fn impatient(short: impl FnOnce(&mut Deadlines)) -> InProcessHost<App> {
     }
 }
 
-/// A viewer whose every frame waits on `held`, hosted on `host`.
+/// A viewer whose every frame waits on `held`, hosted on `host` and already
+/// held in a frame. A hosted viewer alone need not be: the host answers before
+/// its first frame, and obeys the commands waiting before it steps one.
 async fn stuck(host: &InProcessHost<App>, held: Receiver<()>) -> Result<ViewerHandle, String> {
+    let (entered, mut frames) = unbounded_channel();
     let (stuck, _link) = host
         .host("stuck", move || {
             let mut stuck = app("stuck");
             stuck
-                .insert_resource(Stall(Mutex::new(held)))
+                .insert_resource(Stall {
+                    entered,
+                    held: Mutex::new(held),
+                })
                 .add_systems(Update, stall);
             Ok(stuck)
         })
         .await
         .map_err(|error| error.to_string())?;
+    within("the stuck viewer's first frame", frames.recv())
+        .await?
+        .ok_or("the stuck viewer ended before its first frame")?;
     Ok(stuck)
 }
 

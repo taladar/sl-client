@@ -468,6 +468,27 @@ impl ProbeCaptureStats {
     }
 }
 
+/// Ask for a new capture of every live rig, the default probe included, ahead of
+/// the round-robin and whatever its period says. A burst already running is
+/// dropped: its first faces show the world before the request.
+///
+/// For the headless render harness, which holds the clock while it waits. The
+/// default probe is due only after a period of scene time, so it would otherwise
+/// never show a change made under a held clock. Each rig's count in
+/// [`ProbeCaptureStats::bursts`] goes up when its new capture is complete.
+pub fn recapture_probes(world: &mut World) {
+    let Some(live) = world
+        .get_resource::<ProbeCaptureStats>()
+        .map(|stats| stats.live.clone())
+    else {
+        return;
+    };
+    if let Some(mut schedule) = world.get_resource_mut::<CaptureSchedule>() {
+        schedule.active = None;
+        schedule.urgent = live.into();
+    }
+}
+
 /// One probe's face-target → cube-layer copy mapping, snapshotted for the render
 /// world: the cube image and its six per-face source images, by asset id.
 #[derive(Clone)]
