@@ -100,7 +100,11 @@ impl Plugin for AvatarAppearancePlugin {
                 // looks like is render machinery, and keeping it here is what
                 // holds the avatar mirror clear of the asset stores.
                 dress_avatar_spheres.after(WorldPhase::AvatarsUpdated),
-                apply_avatar_appearance.in_set(WorldPhase::AvatarAppearanceApplied),
+                // Both move an already-planted body, so both follow the update
+                // fold, whose queued placement would otherwise undo the move.
+                (apply_avatar_appearance, crate::hover::ingest_hover_offsets)
+                    .in_set(WorldPhase::AvatarAppearanceApplied)
+                    .after(WorldPhase::AvatarsUpdated),
                 // Drive the per-frame runtime morph params (eye blink, body
                 // physics) into each part's `MeshMorphWeights` (P31.12a), after
                 // the appearance rebuild has (re)seeded those components.
@@ -976,9 +980,8 @@ fn drop_to_hips(offset: Transform, seat_drop: f32) -> Transform {
 /// Net effect matches the reference exactly: the soles land at
 /// `reported_z − 0.5·body_size_z + hover` (the `pelvis_to_foot` term cancels
 /// out of the sole height). `hover` is the shape's `Hover` visual param
-/// ([`AVATAR_HOVER_PARAM`]); the region-side hover preference
-/// (`getHoverOffset()`, the `AgentPreferences` capability) is not ingested
-/// yet and is omitted.
+/// ([`AVATAR_HOVER_PARAM`]). The account's hover height (`getHoverOffset()`) is
+/// not part of the shape: [`AvatarState::plant_drop`] takes it off the result.
 ///
 /// `pelvis_fixup` is the worn rig's
 /// [`JointOverrides::pelvis_fixup`](sl_client_bevy::JointOverrides::pelvis_fixup)
@@ -1557,11 +1560,7 @@ fn spawn_body(
     region_offset: Vec3,
     commands: &mut Commands,
 ) -> (AvatarEntities, HashMap<u8, Entity>, Entity) {
-    let root_drop = state
-        .root_drops
-        .get(&agent)
-        .copied()
-        .unwrap_or(body.rest_root_drop);
+    let root_drop = state.plant_drop(agent, body.rest_root_drop);
     let root = commands
         .spawn((
             body_root_transform(object, root_drop, region_offset),
@@ -1732,11 +1731,7 @@ fn apply_object(
             // drops the seated tag so the dead-reckoner resumes.
             let transform = match body {
                 Some(body) => {
-                    let root_drop = state
-                        .root_drops
-                        .get(&agent)
-                        .copied()
-                        .unwrap_or(body.rest_root_drop);
+                    let root_drop = state.plant_drop(agent, body.rest_root_drop);
                     body_root_transform(object, root_drop, region_offset)
                 }
                 None => Transform::from_translation(sphere_translation(object, region_offset)),
@@ -3395,22 +3390,46 @@ pub struct AppearanceBody<'w, 's> {
     added: Query<'w, 's, &'static AvatarBodyPart, Added<AvatarBodyPart>>,
     /// Every base body part and the mesh it draws.
     parts: Query<'w, 's, (Entity, &'static AvatarBodyPart, &'static mut Mesh3d)>,
-    /// The rigged body roots, re-planted when their shoe lift changes (R17);
-    /// disjoint from the sphere anchors and the body parts.
-    #[expect(
-        clippy::type_complexity,
-        reason = "a Bevy query whose disjointness filters spell out the exact anchor archetype"
-    )]
-    anchors: Query<
-        'w,
-        's,
-        &'static mut Transform,
-        (
-            With<AvatarAnchor>,
-            Without<AvatarSphere>,
-            Without<AvatarBodyPart>,
-        ),
-    >,
+    /// The rigged body roots, re-planted when their shape's plant changes.
+    anchors: PlantedAnchors<'w, 's>,
+}
+
+/// The rigged body roots, as something that moves their plant needs them;
+/// disjoint from the sphere anchors and the body parts.
+pub(crate) type PlantedAnchors<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, Option<&'static mut AvatarInterp>),
+    (
+        With<AvatarAnchor>,
+        Without<AvatarSphere>,
+        Without<AvatarBodyPart>,
+    ),
+>;
+
+/// Move `agent`'s already-spawned body up by `lift` metres.
+///
+/// The dead-reckoner writes the anchor from its [`AvatarInterp`] every frame, so
+/// the interpolation is shifted with the transform. Shifting the transform alone
+/// lasts one frame on a stationary avatar, until its next object update.
+pub(crate) fn replant_body(
+    state: &AvatarState,
+    anchors: &mut PlantedAnchors,
+    agent: AgentKey,
+    lift: f32,
+) {
+    if lift.abs() <= f32::EPSILON {
+        return;
+    }
+    let Some(entities) = state.objects.get(&agent) else {
+        return;
+    };
+    if let Ok((mut transform, interp)) = anchors.get_mut(entities.anchor) {
+        transform.translation.y += lift;
+        if let Some(mut interp) = interp {
+            interp.rebase(Vec3::new(0.0, lift, 0.0));
+        }
+    }
 }
 
 /// Apply each rigged avatar's appearance (P13.3 morphs + P13.4 skeletal shape):
@@ -3676,12 +3695,7 @@ pub(crate) fn apply_avatar_appearance(
         );
     for (agent, drop) in root_drops {
         let previous = state.root_drops.insert(agent, drop).unwrap_or(rest_drop);
-        if (drop - previous).abs() > f32::EPSILON
-            && let Some(entities) = state.objects.get(&agent)
-            && let Ok(mut transform) = bodies.anchors.get_mut(entities.anchor)
-        {
-            transform.translation.y -= drop - previous;
-        }
+        replant_body(&state, &mut bodies.anchors, agent, previous - drop);
     }
     // The seat drop needs no re-plant: a seated avatar's anchor is rewritten every
     // frame by `place_seated_avatars`, which reads this straight back.

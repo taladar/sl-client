@@ -52,6 +52,7 @@ pub mod ground;
 pub mod hand_pose;
 #[cfg(test)]
 mod headless_gpu;
+pub mod hover;
 pub mod ik;
 pub mod locomotion;
 pub mod locomotion_ik;

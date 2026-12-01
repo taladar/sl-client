@@ -4,7 +4,7 @@ title: Avatar hover-height setting
 topic: viewer
 status: ready
 origin: user request (2026-07)
-refs: [viewer-quick-preferences, viewer-preferences-floater]
+refs: [viewer-quick-preferences, viewer-preferences-floater, viewer-agent-hover-height-ingest, protocol-arrival-preferences-not-the-stored-set]
 ---
 
 Context: [context/viewer.md](../context/viewer.md).
@@ -45,8 +45,29 @@ ground; now done) was *not* this — it was fixed without a hover offset, and a
 hover offset must not be used to paper over a ground-height defect, because one
 applied on top of a wrong ground height masks the real defect.
 
-Audit 2026-10-15: still unused — outside `sl-wire` / `sl-proto` nothing in the
-viewer reads `AvatarAppearance.hover_height` or sends `SetAgentPreferences`.
+## The drawing half is done (2026-12-01)
+
+[[viewer-agent-hover-height-ingest]] draws every avatar's offset, our own
+included, standing and seated, from the `AppearanceHover` block of its
+appearance. What remains:
+
+- **Setting it**: a per-account setting, its Quick Preferences entry and the
+  `SetAgentPreferences` send. Second Life did not keep the value across logins
+  on aditi, so the viewer has to store it and send it at each login, as
+  Firestorm does with `AvatarHoverOffsetZ` (held to ±3 m). Do not read it back
+  from the preferences Second Life pushes on arrival
+  ([[protocol-arrival-preferences-not-the-stored-set]]).
+- **Applying it to our own avatar at once**: OpenSim sends a change made
+  mid-session to the other avatars only, and tells us ours on the next arrival
+  (`AvatarFactoryModule.SetPreferencesHoverZ`). The setting has to set the own
+  avatar's offset itself, at zero where the region does not enable hover
+  height, and from then on our own appearance's block should be ignored. While
+  a slider is dragged, Firestorm moves the avatar and sends only the final
+  value.
+- **The camera**: Firestorm leaves the offset out of the third-person camera's
+  position unless `HoverHeightAffectsCamera` is on, and it is off by default
+  (`LLAgentCamera::getAvatarRootPosition`). Ours follows the avatar's root and
+  head as drawn, so it moves with the offset.
 
 Reference (Firestorm, read-only): `llfloaterhoverheight`, `llagent` hover-height
 plumbing, `LLVOAvatar::setHoverOffset`.

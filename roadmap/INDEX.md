@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 327 |
+| ready | 326 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 4 |
-| done | 1643 |
+| bugs | 5 |
+| done | 1644 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2197** |
+| **total** | **2198** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (327)
+## ready (326)
 
 ### protocol
 
@@ -342,8 +342,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — About Land — object return, editable autoreturn & small option gaps
 - [`viewer-about-release-notes`](ready/viewer-about-release-notes.md) — Link the
   simulator's release notes from the About floater
-- [`viewer-agent-hover-height-ingest`](ready/viewer-agent-hover-height-ingest.md)
-  — Ingest the account hover height (AgentPreferences) into the plant
 - [`viewer-ambient-wind-sound`](ready/viewer-ambient-wind-sound.md) — Ambient
   wind sound (blocked by `viewer-audio-backend` (done))
 - [`viewer-animation-explorer`](ready/viewer-animation-explorer.md) — Animation
@@ -1240,7 +1238,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (4)
+## bugs (5)
+
+### protocol
+
+- [`protocol-arrival-preferences-not-the-stored-set`](bugs/protocol-arrival-preferences-not-the-stored-set.md)
+  — Second Life's arrival AgentStateUpdate is taken for the stored preferences,
+  and is not
 
 ### viewer
 
@@ -1253,7 +1257,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1643)
+## done (1644)
 
 ### protocol
 
@@ -1626,6 +1630,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   About Landmark floater — full detail view
 - [`viewer-add-friend-offers-silently`](done/viewer-add-friend-offers-silently.md)
   — Add Friend sends the offer silently — no message dialog, no feedback
+- [`viewer-agent-hover-height-ingest`](done/viewer-agent-hover-height-ingest.md)
+  — Ingest the account hover height (AgentPreferences) into the plant
 - [`viewer-agentupdate-cadence-effects`](done/viewer-agentupdate-cadence-effects.md)
   — Explore what the raised AgentUpdate/camera-interest cadence buys (and how
   the sim reacts)

@@ -485,6 +485,13 @@ pub struct AvatarState {
     /// seated. Absent (the rest `AvatarBody::rest_seat_drop` applies, seeded on
     /// body spawn) until an appearance resolves, or for a sphere-only avatar.
     pub seat_drops: HashMap<AgentKey, f32>,
+    /// Each avatar's **hover offset** (the reference's `getHoverOffset`), in
+    /// metres up: the account's hover height, as opposed to the shape's `Hover`
+    /// param folded into [`root_drops`](Self::root_drops). It lifts the avatar
+    /// standing and seated alike; absent means zero. Read it through
+    /// [`hover_offset`](Self::hover_offset), write it through
+    /// [`set_hover_offset`](Self::set_hover_offset).
+    hover_offsets: HashMap<AgentKey, f32>,
     /// R22b diagnostic: every agent the session has *ever* surfaced a full avatar
     /// object (`pcode` 47) for, so the `log_avatar_interest`-gated census can
     /// tell a "the simulator never streamed this avatar" case (agent absent here)
@@ -952,17 +959,42 @@ impl AvatarState {
         }
     }
 
+    /// `agent`'s hover offset in metres up; zero while none is known.
+    #[must_use]
+    pub fn hover_offset(&self, agent: AgentKey) -> f32 {
+        self.hover_offsets.get(&agent).copied().unwrap_or(0.0)
+    }
+
+    /// Set `agent`'s hover offset, returning how far up that moves the avatar.
+    /// The caller re-plants an already-spawned body by it.
+    pub fn set_hover_offset(&mut self, agent: AgentKey, offset: f32) -> f32 {
+        offset - self.hover_offsets.insert(agent, offset).unwrap_or(0.0)
+    }
+
+    /// How far below its reported wire Z `agent`'s standing body root is
+    /// planted: the shape's [`root_drops`](Self::root_drops) entry (`rest_drop`
+    /// until one resolves), raised by the hover offset.
+    #[must_use]
+    pub fn plant_drop(&self, agent: AgentKey, rest_drop: f32) -> f32 {
+        self.root_drops.get(&agent).copied().unwrap_or(rest_drop) - self.hover_offset(agent)
+    }
+
     /// Each seated avatar's `(anchor entity, seat scoped id, seat-relative pose,
     /// seat drop)`, for `place_seated_avatars` to drive the anchor from its seat's
     /// live world transform. The seat drop is the pelvis's height above the body
-    /// root (zero for a sphere), applied so the hips land on the sit target. Skips
-    /// any avatar whose anchor is not (yet) a tracked full object.
+    /// root, applied so the hips land on the sit target, less the hover offset,
+    /// which the reference adds along the seated avatar's own up. A sphere has
+    /// neither and gets zero. Skips any avatar whose anchor is not (yet) a
+    /// tracked full object.
     pub fn seated_placements(
         &self,
     ) -> impl Iterator<Item = (Entity, ScopedObjectId, Transform, f32)> + '_ {
         self.seated.iter().filter_map(|(agent, target)| {
             let anchor = self.objects.get(agent)?.anchor;
-            let seat_drop = self.seat_drops.get(agent).copied().unwrap_or(0.0);
+            let seat_drop = self
+                .seat_drops
+                .get(agent)
+                .map_or(0.0, |drop| drop - self.hover_offset(*agent));
             Some((anchor, target.seat, target.offset, seat_drop))
         })
     }
@@ -1244,6 +1276,7 @@ impl AvatarState {
         self.volume_deformations.retain(|agent, _| keep(agent));
         self.root_drops.retain(|agent, _| keep(agent));
         self.seat_drops.retain(|agent, _| keep(agent));
+        self.hover_offsets.retain(|agent, _| keep(agent));
         self.ever_full_object.retain(keep);
         self.seated.retain(|agent, _| keep(agent));
         // The source region's local-id space is gone; drop every scoped-id-keyed

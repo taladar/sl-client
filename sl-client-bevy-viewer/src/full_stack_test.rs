@@ -3350,6 +3350,103 @@ mod tests {
         harness.logout()
     }
 
+    /// How high a hover height lifts the two avatars of the test below, in
+    /// metres.
+    const HOVER: f32 = 0.5;
+
+    /// How many frames a lifted avatar has to stay up: enough for the
+    /// dead-reckoner's easing to have undone a lift it does not know of.
+    const HOVER_HELD_FRAMES: usize = 60;
+
+    /// How high `agent`'s body root is drawn, in metres, once it is drawn as a
+    /// body.
+    fn body_height(harness: &ViewerHarness, agent: sl_client_bevy::AgentKey) -> Option<f32> {
+        let state = harness.world().resource::<crate::world_api::AvatarState>();
+        // The shape has to have resolved, as it moves the root too.
+        let _resolved = state.deformations(agent)?;
+        let anchor = state.body_root_of(agent)?;
+        harness
+            .world()
+            .get::<Transform>(anchor)
+            .map(|transform| transform.translation.y)
+    }
+
+    /// **A hover height lifts an avatar that stands still, and it stays up.**
+    ///
+    /// Our own avatar and the NPC each take it from their appearance. Neither
+    /// moves, so no object update follows to place it again. What is
+    /// asked is that the frames after the lift keep it: the dead-reckoner
+    /// writes a body's position every frame, and it used to write back the
+    /// position from before a re-plant.
+    #[test]
+    fn a_hover_height_lifts_a_standing_avatar_and_it_stays_up() -> Result<(), TestError> {
+        let mut harness = ViewerHarness::start(sl_fake_grid::catalogue())?;
+        harness.login()?;
+        let own = harness
+            .world()
+            .resource::<sl_client_bevy::SlIdentity>()
+            .agent_id
+            .ok_or("the viewer has no agent id after login")?;
+        let npc = sl_client_bevy::AgentKey::from(sl_fake_grid::fixtures::catalogue::NPC_AGENT);
+        let own_appearance = harness.wait_event("our own appearance", |event| match event {
+            sl_client_bevy::SlSessionEvent::AvatarAppearance(appearance)
+                if appearance.avatar_id == own && appearance.has_visual_params() =>
+            {
+                Some(appearance.as_ref().clone())
+            }
+            _ => None,
+        })?;
+        // Both bodies shaped, and neither moving any more.
+        let mut last = None;
+        let mut still = 0_usize;
+        let (own_before, npc_before) =
+            harness.run_until("both avatars to stand still", |harness| {
+                let now = (body_height(harness, own)?, body_height(harness, npc)?);
+                let moved = last.replace(now).is_none_or(|(own, npc): (f32, f32)| {
+                    (own - now.0).abs() > 1.0e-4 || (npc - now.1).abs() > 1.0e-4
+                });
+                still = if moved { 0 } else { still.saturating_add(1) };
+                (still >= HOVER_HELD_FRAMES).then_some(now)
+            })?;
+
+        let npc_appearance = sl_fake_grid::fixtures::catalogue::npc().appearance_record();
+        for appearance in [own_appearance, npc_appearance] {
+            let hovering = sl_client_bevy::AvatarAppearance {
+                hover_height: Some(Vector {
+                    x: 0.0,
+                    y: 0.0,
+                    z: HOVER,
+                }),
+                ..appearance
+            };
+            let agent = harness.agent()?;
+            let now = agent.now();
+            harness.grid(agent.with_sim(|sim| sim.send_avatar_appearance(&hovering, now)))?;
+        }
+
+        harness.run_until("both hover offsets to arrive", |harness| {
+            let state = harness.world().resource::<crate::world_api::AvatarState>();
+            (state.hover_offset(own) > 0.0 && state.hover_offset(npc) > 0.0).then_some(())
+        })?;
+        let mut held = 0_usize;
+        harness.run_until("the frames after the lift", |_harness| {
+            held = held.saturating_add(1);
+            (held >= HOVER_HELD_FRAMES).then_some(())
+        })?;
+        for (name, agent, before) in [
+            ("our own avatar", own, own_before),
+            ("the NPC", npc, npc_before),
+        ] {
+            let after = body_height(&harness, agent).ok_or("an avatar lost its body")?;
+            let lift = after - before;
+            assert!(
+                (lift - HOVER).abs() < 0.01,
+                "{name} stands {lift} m higher after a hover height of {HOVER} m"
+            );
+        }
+        harness.logout()
+    }
+
     /// How far apart the pick and the old ray cast must be for a point to show
     /// the difference, in metres: more than the thickness of an arm.
     const POSED_MISS: f32 = 0.3;

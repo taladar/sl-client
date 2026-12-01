@@ -172,8 +172,12 @@ impl Plugin for PhysicsPlugin {
                     drive_physical_objects.after(update_objects),
                     detach_physical_bodies.after(update_objects),
                     // P31.4: dead-reckon avatars between updates (the avatars.rs
-                    // path), after `apply_object` has refreshed the [`AvatarMotion`].
-                    drive_avatar_motion.after(update_avatar_objects),
+                    // path), after `apply_object` has refreshed the [`AvatarMotion`]
+                    // and after anything that re-plants a body, so a newly tracked
+                    // avatar's interpolation is seeded from the final plant.
+                    drive_avatar_motion
+                        .after(update_avatar_objects)
+                        .after(sl_viewer_world_api::WorldPhase::AvatarAppearanceApplied),
                     // Seated avatars ride their seat, not the region: place them from
                     // the seat's current-frame world transform (composed from local
                     // transforms — the seat's `GlobalTransform` is a frame stale), so
