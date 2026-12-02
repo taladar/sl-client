@@ -11,16 +11,13 @@
 //! across runs.
 
 use std::sync::Arc;
-use std::sync::Weak;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry as MapEntry;
-use sl_asset_sched::{Priority, PriorityGate, StoreStats};
+use sl_asset_sched::{Priority, PriorityGate, StoreStats, WeakRegistry, now_unix};
 use sl_proto::{AssetKey, AssetType};
 
-use crate::disk::{AssetDiskCache, CacheLimits, now_unix};
+use crate::disk::{AssetDiskCache, CacheLimits};
 use crate::entry::AssetEntry;
 use crate::fetcher::{AssetRef, BlobFetcher, FetchError};
 use crate::progress::AssetProgress;
@@ -45,7 +42,7 @@ pub enum AssetError {
 #[derive(Debug)]
 struct StoreInner {
     /// Live assets, held only weakly so pointer counts drive collection.
-    map: DashMap<AssetRef, Weak<AssetEntry>>,
+    entries: WeakRegistry<AssetRef, AssetEntry>,
     /// The frontend-supplied network fetcher.
     fetcher: Arc<dyn BlobFetcher>,
     /// The optional on-disk cache (our own dedicated directory).
@@ -60,8 +57,6 @@ struct StoreInner {
     request_counter: AtomicU64,
     /// Cumulative disk-cache hits (assets served from disk).
     cache_hits: AtomicU64,
-    /// Cumulative entries garbage-collected by [`sweep`](AssetStore::sweep).
-    collected: AtomicU64,
 }
 
 /// A cloneable handle to a generic-asset fetch/cache store.
@@ -111,14 +106,13 @@ impl AssetStore {
             None => None,
         };
         Ok(Self(Arc::new(StoreInner {
-            map: DashMap::new(),
+            entries: WeakRegistry::new(),
             fetcher,
             disk,
             static_assets,
             gate: PriorityGate::new(DEFAULT_INFLIGHT),
             request_counter: AtomicU64::new(0),
             cache_hits: AtomicU64::new(0),
-            collected: AtomicU64::new(0),
         })))
     }
 
@@ -126,10 +120,7 @@ impl AssetStore {
     /// anything, or `None` if it is not currently in memory.
     #[must_use]
     pub fn peek(&self, id: AssetKey, asset_type: AssetType) -> Option<Arc<AssetEntry>> {
-        self.0
-            .map
-            .get(&AssetRef::new(id, asset_type))
-            .and_then(|reference| reference.value().upgrade())
+        self.0.entries.peek(&AssetRef::new(id, asset_type))
     }
 
     /// Whether the store's static library ships `id`, so a
@@ -148,12 +139,7 @@ impl AssetStore {
 
     /// Drops dead weak references from the map. Cheap; call periodically.
     pub fn sweep(&self) {
-        let before = self.0.map.len();
-        self.0.map.retain(|_ref, weak| weak.strong_count() > 0);
-        let removed = before.saturating_sub(self.0.map.len());
-        self.0
-            .collected
-            .fetch_add(as_u64(removed), Ordering::Relaxed);
+        self.0.entries.sweep();
     }
 
     /// A point-in-time snapshot of the store's fetch pipeline: its live entries
@@ -163,10 +149,7 @@ impl AssetStore {
     #[must_use]
     pub fn stats(&self) -> StoreStats {
         let mut stats = StoreStats::default();
-        for reference in &self.0.map {
-            let Some(entry) = reference.value().upgrade() else {
-                continue;
-            };
+        self.0.entries.for_each_live(|entry| {
             stats.in_memory = stats.in_memory.saturating_add(1);
             let bucket = match entry.progress() {
                 AssetProgress::Queued => &mut stats.queued,
@@ -182,9 +165,9 @@ impl AssetStore {
                 .as_ref()
                 .map_or(0, |data| as_u64(data.len()));
             stats.bytes = stats.bytes.saturating_add(bytes);
-        }
+        });
         stats.cache_hits = self.0.cache_hits.load(Ordering::Relaxed);
-        stats.collected = self.0.collected.load(Ordering::Relaxed);
+        stats.collected = self.0.entries.collected();
         stats
     }
 
@@ -296,21 +279,9 @@ impl AssetStore {
     /// Returns the shared entry for `asset_ref`, creating (and weakly recording)
     /// a fresh one if none is currently live.
     fn resolve_entry(&self, asset_ref: AssetRef) -> Arc<AssetEntry> {
-        match self.0.map.entry(asset_ref) {
-            MapEntry::Occupied(mut occupied) => {
-                if let Some(existing) = occupied.get().upgrade() {
-                    return existing;
-                }
-                let fresh = AssetEntry::new(asset_ref.id, asset_ref.asset_type);
-                occupied.insert(Arc::downgrade(&fresh));
-                fresh
-            }
-            MapEntry::Vacant(vacant) => {
-                let fresh = AssetEntry::new(asset_ref.id, asset_ref.asset_type);
-                vacant.insert(Arc::downgrade(&fresh));
-                fresh
-            }
-        }
+        self.0.entries.resolve(asset_ref, || {
+            AssetEntry::new(asset_ref.id, asset_ref.asset_type)
+        })
     }
 }
 
@@ -329,8 +300,10 @@ mod tests {
     use pretty_assertions::assert_eq;
     use sl_asset_sched::{FetchChunk, FetchError};
     use sl_proto::{AssetKey, AssetType, Uuid};
+    use std::pin::Pin;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::task::{Context, Poll, Waker};
 
     /// A fetcher that returns a fixed byte blob for any asset (a `200` whole
     /// response), for exercising the store without a network.
@@ -430,6 +403,89 @@ mod tests {
         })?;
         let _removed = fs_err::remove_dir_all(&dir);
         Ok(())
+    }
+
+    /// A fetcher that counts its fetches and holds each one until the test
+    /// releases `hold`, so a test can have several getters in flight at once.
+    #[derive(Debug, Default)]
+    struct HeldFetcher {
+        /// Taken by the test while fetches must wait; each fetch passes it.
+        hold: async_lock::Mutex<()>,
+        /// How many fetches reached the fetcher.
+        calls: AtomicU64,
+    }
+
+    #[async_trait::async_trait]
+    impl sl_asset_sched::AssetFetcher<AssetRef> for HeldFetcher {
+        async fn fetch_range(
+            &self,
+            _id: AssetRef,
+            _start: usize,
+            _end: usize,
+        ) -> Result<FetchChunk, FetchError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let _passed = self.hold.lock().await;
+            Ok(FetchChunk {
+                bytes: Bytes::from_static(b"fetched-once"),
+                whole: true,
+                total: None,
+            })
+        }
+    }
+
+    /// Polls `future` once with a waker that does nothing, so a test can step
+    /// several getters by hand in a fixed order.
+    fn poll_once<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
+        let mut context = Context::from_waker(Waker::noop());
+        future.as_mut().poll(&mut context)
+    }
+
+    /// Getters that overlap share one fetch and one entry: the first fetches,
+    /// the rest wait on the entry's lock and find the bytes there.
+    #[test]
+    fn concurrent_gets_share_one_fetch() {
+        let fetcher = Arc::new(HeldFetcher::default());
+        let concrete = Arc::clone(&fetcher);
+        let blob: Arc<dyn BlobFetcher> = concrete;
+        let store = AssetStore::with_static_assets(blob, None, CacheLimits::default(), None)
+            .unwrap_or_else(|_error| unreachable!("no disk cache cannot fail"));
+        let id = AssetKey::from(Uuid::from_u128(0x51F));
+        let Some(hold) = fetcher.hold.try_lock() else {
+            unreachable!("nothing else holds the fetcher yet");
+        };
+
+        let mut getters: Vec<_> =
+            std::iter::repeat_with(|| Box::pin(store.get(id, AssetType::Sound)))
+                .take(3)
+                .collect();
+        for getter in &mut getters {
+            assert!(poll_once(getter).is_pending());
+        }
+        assert_eq!(fetcher.calls.load(Ordering::Relaxed), 1);
+
+        drop(hold);
+        let entries: Vec<_> = getters
+            .iter_mut()
+            .filter_map(|getter| match poll_once(getter) {
+                Poll::Ready(Ok(entry)) => Some(entry),
+                Poll::Ready(Err(_)) | Poll::Pending => None,
+            })
+            .collect();
+        assert_eq!(
+            entries.len(),
+            3,
+            "every getter resolves once the fetch does"
+        );
+        assert!(entries.iter().all(|entry| {
+            entries
+                .first()
+                .is_some_and(|first| Arc::ptr_eq(first, entry))
+        }));
+        assert_eq!(fetcher.calls.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            entries.first().and_then(|entry| entry.data()).as_deref(),
+            Some(b"fetched-once".as_slice())
+        );
     }
 
     #[test]

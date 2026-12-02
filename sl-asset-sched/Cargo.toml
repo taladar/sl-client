@@ -4,7 +4,7 @@ version = { workspace = true }
 authors = { workspace = true }
 edition = { workspace = true }
 rust-version = { workspace = true }
-description = "Generic, level-of-detail-agnostic asset fetch scheduling primitives (priority gate, popularity boost, CPU-pool bridge) shared by the Second Life / OpenSim asset stores"
+description = "Generic, level-of-detail-agnostic asset fetch scheduling primitives (priority gate, popularity boost, CPU-pool bridge, weak entry registry, LRU disk cache) shared by the Second Life / OpenSim asset stores"
 readme = { workspace = true }
 license = { workspace = true }
 
@@ -20,7 +20,9 @@ async-channel = { version = "2.5.0" }
 async-lock = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
+dashmap = { workspace = true }
 event-listener = { workspace = true }
+fs-err = { workspace = true }
 keyed_priority_queue = { version = "0.4.2" }
 parking_lot = { workspace = true }
 rayon = { version = "1.12.0" }

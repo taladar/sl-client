@@ -2,13 +2,11 @@
 //! level-of-detail-aware textures, never fetching or decoding one twice while it
 //! is still referenced.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
 
 use bytes::Bytes;
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry as MapEntry;
-use sl_asset_sched::{PriorityGate, StoreStats, run_cpu};
+use sl_asset_sched::{PriorityGate, StoreStats, WeakRegistry, now_unix, run_cpu};
 use sl_proto::{DiscardLevel, TextureKey, j2c};
 
 use crate::decode::{DecodeError, DecodedImage, decode_j2c, downsample};
@@ -42,7 +40,7 @@ pub enum TextureError {
 #[derive(Debug)]
 struct StoreInner {
     /// Live textures, held only weakly so pointer counts drive collection.
-    map: DashMap<TextureKey, Weak<TextureEntry>>,
+    entries: WeakRegistry<TextureKey, TextureEntry>,
     /// The frontend-supplied network fetcher.
     fetcher: Arc<dyn TextureFetcher>,
     /// The optional on-disk cache (our own dedicated directory).
@@ -55,8 +53,6 @@ struct StoreInner {
     request_counter: AtomicU64,
     /// Cumulative disk-cache hits (codestreams served from disk).
     cache_hits: AtomicU64,
-    /// Cumulative entries garbage-collected by [`sweep`](TextureStore::sweep).
-    collected: AtomicU64,
 }
 
 /// A cloneable handle to a texture fetch/decode/cache store.
@@ -89,14 +85,13 @@ impl TextureStore {
             None => None,
         };
         Ok(Self(Arc::new(StoreInner {
-            map: DashMap::new(),
+            entries: WeakRegistry::new(),
             fetcher,
             disk,
             decode_permits: async_lock::Semaphore::new(num_cpus::get().max(1)),
             gate: PriorityGate::new(DEFAULT_INFLIGHT),
             request_counter: AtomicU64::new(0),
             cache_hits: AtomicU64::new(0),
-            collected: AtomicU64::new(0),
         })))
     }
 
@@ -104,21 +99,12 @@ impl TextureStore {
     /// is not currently in memory.
     #[must_use]
     pub fn peek(&self, id: TextureKey) -> Option<Arc<TextureEntry>> {
-        self.0
-            .map
-            .get(&id)
-            .map(|reference| reference.clone())
-            .and_then(|weak| weak.upgrade())
+        self.0.entries.peek(&id)
     }
 
     /// Drops dead weak references from the map. Cheap; call periodically.
     pub fn sweep(&self) {
-        let before = self.0.map.len();
-        self.0.map.retain(|_id, weak| weak.strong_count() > 0);
-        let removed = before.saturating_sub(self.0.map.len());
-        self.0
-            .collected
-            .fetch_add(as_u64(removed), Ordering::Relaxed);
+        self.0.entries.sweep();
     }
 
     /// A point-in-time snapshot of the store's fetch/decode pipeline: its live
@@ -127,10 +113,7 @@ impl TextureStore {
     #[must_use]
     pub fn stats(&self) -> StoreStats {
         let mut stats = StoreStats::default();
-        for reference in &self.0.map {
-            let Some(entry) = reference.value().upgrade() else {
-                continue;
-            };
+        self.0.entries.for_each_live(|entry| {
             stats.in_memory = stats.in_memory.saturating_add(1);
             let bucket = match entry.progress() {
                 TextureProgress::Queued => &mut stats.queued,
@@ -151,9 +134,9 @@ impl TextureStore {
                 .bytes
                 .saturating_add(codestream)
                 .saturating_add(pixels);
-        }
+        });
         stats.cache_hits = self.0.cache_hits.load(Ordering::Relaxed);
-        stats.collected = self.0.collected.load(Ordering::Relaxed);
+        stats.collected = self.0.entries.collected();
         stats
     }
 
@@ -259,28 +242,9 @@ impl TextureStore {
 
     /// Resolves (or creates) the shared entry for `id`, reusing a live one and
     /// replacing a collected (dead) weak reference. Race-free against concurrent
-    /// callers via the map's per-key entry API.
+    /// callers.
     fn resolve_entry(&self, id: TextureKey) -> Arc<TextureEntry> {
-        if let Some(weak) = self.0.map.get(&id).map(|reference| reference.clone())
-            && let Some(strong) = weak.upgrade()
-        {
-            return strong;
-        }
-        match self.0.map.entry(id) {
-            MapEntry::Occupied(mut occupied) => match occupied.get().upgrade() {
-                Some(strong) => strong,
-                None => {
-                    let entry = TextureEntry::new(id);
-                    let _old = occupied.insert(Arc::downgrade(&entry));
-                    entry
-                }
-            },
-            MapEntry::Vacant(vacant) => {
-                let entry = TextureEntry::new(id);
-                let _inserted = vacant.insert(Arc::downgrade(&entry));
-                entry
-            }
-        }
+        self.0.entries.resolve(id, || TextureEntry::new(id))
     }
 
     /// The single-flight upgrade path: under the entry's write lock, ensure the
@@ -644,18 +608,9 @@ fn as_u64(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
-/// The current time in whole unix seconds, for LRU stamping (0 on error).
-fn now_unix() -> u32 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|elapsed| u32::try_from(elapsed.as_secs()).ok())
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{TextureStore, now_unix};
+    use super::TextureStore;
     use crate::fetcher::{FetchChunk, FetchError, RemoteTextureSource, TextureFetcher};
     use bytes::Bytes;
     use pretty_assertions::assert_eq;
@@ -699,7 +654,7 @@ mod tests {
             blob,
             calls: Arc::clone(&calls),
         });
-        let store = TextureStore::new(fetcher, None, crate::disk::CacheLimits::default())
+        let store = TextureStore::new(fetcher, None, crate::disk::CacheLimits::TEXTURE)
             .unwrap_or_else(|_error| unreachable!("no disk cache cannot fail"));
         (store, calls)
     }
@@ -733,7 +688,7 @@ mod tests {
         let store = TextureStore::new(
             fetcher,
             Some(dir.clone()),
-            crate::disk::CacheLimits::default(),
+            crate::disk::CacheLimits::TEXTURE,
         )
         .unwrap_or_else(|_error| unreachable!("disk cache open"));
         let id = TextureKey::from(sl_proto::Uuid::from_u128(2));
@@ -751,11 +706,6 @@ mod tests {
             "second get served from disk"
         );
         let _removed = fs_err::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn now_unix_is_nonzero() {
-        assert!(now_unix() > 0);
     }
 
     #[test]
@@ -844,7 +794,7 @@ mod tests {
         let fetcher: Arc<dyn TextureFetcher> = Arc::new(TruncatingFetcher {
             full: Bytes::from(full),
         });
-        let store = TextureStore::new(fetcher, None, crate::disk::CacheLimits::default())
+        let store = TextureStore::new(fetcher, None, crate::disk::CacheLimits::TEXTURE)
             .unwrap_or_else(|_error| unreachable!("no disk cache cannot fail"));
         let id = TextureKey::from(sl_proto::Uuid::from_u128(11));
         let target = DiscardLevel::from_clamped(1);
@@ -938,7 +888,7 @@ mod tests {
             full,
             served: Arc::clone(&served),
         });
-        let store = TextureStore::new(fetcher, None, crate::disk::CacheLimits::default())
+        let store = TextureStore::new(fetcher, None, crate::disk::CacheLimits::TEXTURE)
             .unwrap_or_else(|_error| unreachable!("no disk cache cannot fail"));
         let id = TextureKey::from(sl_proto::Uuid::from_u128(12));
         let entry = pollster::block_on(async {

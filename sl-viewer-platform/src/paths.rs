@@ -39,6 +39,7 @@ use std::sync::OnceLock;
 
 use bevy::prelude::{Resource, World};
 use directories::ProjectDirs;
+use sl_client_bevy::AssetCacheLimits;
 
 /// The restart-scoped overrides the network & cache preferences tab stores,
 /// resolved from the persisted settings once, pre-app, by `run_viewer`: the
@@ -59,10 +60,9 @@ pub struct StartupOverrides {
     pub asset_cache_max_bytes: Option<u64>,
 }
 
-/// The default per-cache size ceiling when no override is set — 2 GiB, the
-/// same value as the asset-store crates' `CacheLimits::default()`, so an
-/// unset override changes nothing.
-const DEFAULT_CACHE_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// The default per-cache size ceiling when no override is set — the asset
+/// stores' own default byte budget, so an unset override changes nothing.
+const DEFAULT_CACHE_MAX_BYTES: u64 = AssetCacheLimits::DEFAULT_MAX_BYTES;
 
 /// The cache-root subdirectory holding the per-grid land-height caches.
 const TERRAIN_CACHE_KIND: &str = "terraincache";

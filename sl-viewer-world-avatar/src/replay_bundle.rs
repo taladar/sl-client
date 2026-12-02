@@ -597,10 +597,7 @@ fn fetch_textures(
 ) -> BTreeSet<Uuid> {
     let dest = match TextureDiskCache::open(
         bundle_cache_dir(bundle_dir, TEXTURE_CACHE),
-        TextureCacheLimits {
-            max_entries: usize::MAX,
-            max_bytes: u64::MAX,
-        },
+        TextureCacheLimits::UNBOUNDED,
     ) {
         Ok(dest) => dest,
         Err(error) => {
@@ -674,7 +671,7 @@ fn fetch_meshes(
     };
     let dest = match MeshDiskCache::open(
         bundle_cache_dir(bundle_dir, MESH_CACHE),
-        unbounded_mesh_limits(),
+        MeshCacheLimits::UNBOUNDED,
     ) {
         Ok(dest) => dest,
         Err(error) => {
@@ -706,10 +703,7 @@ fn fetch_meshes(
 pub(crate) fn textures_not_bundled(bundle_dir: &Path, ids: &BTreeSet<Uuid>) -> BTreeSet<Uuid> {
     let Ok(cache) = TextureDiskCache::open(
         bundle_cache_dir(bundle_dir, TEXTURE_CACHE),
-        TextureCacheLimits {
-            max_entries: usize::MAX,
-            max_bytes: u64::MAX,
-        },
+        TextureCacheLimits::UNBOUNDED,
     ) else {
         return ids.clone();
     };
@@ -717,22 +711,6 @@ pub(crate) fn textures_not_bundled(bundle_dir: &Path, ids: &BTreeSet<Uuid>) -> B
         .copied()
         .filter(|id| cache.read(*id).is_none())
         .collect()
-}
-
-/// A bundle's mesh cache keeps everything: eviction would lose part of the capture.
-const fn unbounded_mesh_limits() -> MeshCacheLimits {
-    MeshCacheLimits {
-        max_entries: usize::MAX,
-        max_bytes: u64::MAX,
-    }
-}
-
-/// A bundle's asset caches keep everything, as [`unbounded_mesh_limits`].
-const fn unbounded_asset_limits() -> AssetCacheLimits {
-    AssetCacheLimits {
-        max_entries: usize::MAX,
-        max_bytes: u64::MAX,
-    }
 }
 
 /// Fetch the `ViewerAsset` assets of `ids` the bundle's `kind` cache lacks.
@@ -748,14 +726,16 @@ fn fetch_absent_assets(
     if ids.is_empty() {
         return (BTreeSet::new(), Vec::new());
     }
-    let dest =
-        match AssetDiskCache::open(bundle_cache_dir(bundle_dir, kind), unbounded_asset_limits()) {
-            Ok(dest) => dest,
-            Err(error) => {
-                tracing::warn!("avatar dump: cannot open the bundle's {kind}: {error}");
-                return (ids.clone(), Vec::new());
-            }
-        };
+    let dest = match AssetDiskCache::open(
+        bundle_cache_dir(bundle_dir, kind),
+        AssetCacheLimits::UNBOUNDED,
+    ) {
+        Ok(dest) => dest,
+        Err(error) => {
+            tracing::warn!("avatar dump: cannot open the bundle's {kind}: {error}");
+            return (ids.clone(), Vec::new());
+        }
+    };
     let absent: Vec<Uuid> = ids
         .iter()
         .copied()
@@ -879,7 +859,7 @@ fn copy_materials(
     };
     let Ok(dest) = AssetDiskCache::open(
         bundle_cache_dir(bundle_dir, MATERIAL_CACHE),
-        unbounded_asset_limits(),
+        AssetCacheLimits::UNBOUNDED,
     ) else {
         return 0;
     };
@@ -925,7 +905,7 @@ fn copy_meshes(
     };
     let Ok(dest) = MeshDiskCache::open(
         bundle_cache_dir(bundle_dir, MESH_CACHE),
-        unbounded_mesh_limits(),
+        MeshCacheLimits::UNBOUNDED,
     ) else {
         return 0;
     };
@@ -960,7 +940,7 @@ fn copy_anims(
     };
     let Ok(dest) = AssetDiskCache::open(
         bundle_cache_dir(bundle_dir, ANIM_CACHE),
-        unbounded_asset_limits(),
+        AssetCacheLimits::UNBOUNDED,
     ) else {
         return 0;
     };

@@ -89,7 +89,10 @@ viewer's texture cache**, in its own dedicated directory: a `texture.entries`
 index, a `texture.cache` file of 600-byte codestream heads, and per-texture
 `<hex>/<uuid>.texture` body files. It reads and writes that format, so the cache
 survives restarts and mirrors what a viewer would write. Entries are purged
-least-recently-used down to a fraction of a size or entry-count budget.
+least-recently-written first, down to 80% of the byte budget and under the
+entry ceiling — the same `LruIndex` the mesh and generic-asset caches purge by,
+from `sl-asset-sched`. A texture cache's defaults are `CacheLimits::TEXTURE`
+(the viewer's million entries), not `CacheLimits::default()`.
 
 ## Using it from the tokio client
 

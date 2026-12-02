@@ -104,7 +104,7 @@ impl GridTest for TerrainComposition {
                 std::process::id()
             ));
             let _removed = fs_err::remove_dir_all(&dir);
-            let store = TextureStore::new(fetcher, Some(dir.clone()), CacheLimits::default())
+            let store = TextureStore::new(fetcher, Some(dir.clone()), CacheLimits::TEXTURE)
                 .map_err(|error| TestFailure::Assertion(format!("open texture store: {error}")))?;
 
             // Attempt a full-resolution fetch+decode of each effective detail id —

@@ -20,10 +20,8 @@ arc-swap = { workspace = true }
 async-lock = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
-dashmap = { workspace = true }
 event-listener = { workspace = true }
 flate2 = { workspace = true }
-fs-err = { workspace = true }
 num_cpus = { workspace = true }
 parking_lot = { workspace = true }
 sl-asset-sched = { workspace = true }
@@ -34,6 +32,7 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+fs-err = { workspace = true }
 pollster = { workspace = true }
 pretty_assertions = { workspace = true }
 

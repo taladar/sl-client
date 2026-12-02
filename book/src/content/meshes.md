@@ -85,11 +85,14 @@ re-prioritizable `MeshRequest` handle.
 
 ## The shared scheduler
 
-The store's priority gate, popularity boost, CPU-pool bridge, and network
-`AssetFetcher<K>` trait are **not** mesh-specific: they live in the small
-**`sl-asset-sched`** crate and are shared with the texture store. Everything
-domain-specific — the LLMesh decode, the disk cache, the LOD flow, the entry and
-its decoded representation — stays concrete in `sl-mesh`. A texture-wanted-by-
+The store's priority gate, popularity boost, CPU-pool bridge, network
+`AssetFetcher<K>` trait, weak-reference entry map (`WeakRegistry`) and the
+on-disk cache's file handling and least-recently-written purge (`FileCache`,
+`LruIndex`, `CacheLimits`) are **not** mesh-specific: they live in the small
+**`sl-asset-sched`** crate and are shared with the texture and generic-asset
+stores. Everything domain-specific — the LLMesh decode, the cache file's
+preamble, the LOD flow, the entry and its decoded representation — stays
+concrete in `sl-mesh`. A texture-wanted-by-
 many boost and a mesh-wanted-by-many boost use the same
 `floor(log2(count))`-scaled term.
 
@@ -101,8 +104,9 @@ The disk cache is **Firestorm-compatible**, in its own dedicated directory: one
 contains) followed by the contiguous asset region — the header and each fetched
 block written at its absolute header offset, with any gaps zero-padded. The
 store slices blocks out of that region with the same offset arithmetic it uses
-for the network, so a mesh present on disk is never re-fetched. Files are purged
-least-recently-written down to a fraction of a byte or entry-count budget.
+for the network, so a mesh present on disk is never re-fetched. When the cache
+exceeds its byte or entry-count budget, files are purged least-recently-written
+first until it is under the entry ceiling and down to 80% of the byte budget.
 
 ## Using it from the tokio client
 

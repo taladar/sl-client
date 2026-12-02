@@ -8,19 +8,17 @@
 //! in-place downsample. One decode at the finest-wanted level satisfies every
 //! concurrent requester.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
 
 use bytes::Bytes;
-use dashmap::DashMap;
-use dashmap::mapref::entry::Entry as MapEntry;
-use sl_asset_sched::{PriorityGate, StoreStats, run_cpu};
+use sl_asset_sched::{PriorityGate, StoreStats, WeakRegistry, now_unix, run_cpu};
 use sl_proto::{MeshKey, MeshLod};
 
 use crate::decode::{self, MeshDecodeError, MeshHeader, MeshPhysics, parse_header};
 use crate::disk::{
     AssetBytes, CacheLimits, FLAG_PHYSICS_CONVEX, FLAG_PHYSICS_MESH, FLAG_SKIN, MeshDiskCache,
-    flag_lod, now_unix,
+    flag_lod,
 };
 use crate::entry::MeshEntry;
 use crate::fetcher::{FetchError, MeshFetcher};
@@ -64,7 +62,7 @@ pub enum MeshError {
 #[derive(Debug)]
 struct StoreInner {
     /// Live meshes, held only weakly so pointer counts drive collection.
-    map: DashMap<MeshKey, Weak<MeshEntry>>,
+    entries: WeakRegistry<MeshKey, MeshEntry>,
     /// The frontend-supplied network fetcher.
     fetcher: Arc<dyn MeshFetcher>,
     /// The optional on-disk cache (our own dedicated directory).
@@ -77,8 +75,6 @@ struct StoreInner {
     request_counter: AtomicU64,
     /// Cumulative disk-cache hits (assets served from disk).
     cache_hits: AtomicU64,
-    /// Cumulative entries garbage-collected by [`sweep`](MeshStore::sweep).
-    collected: AtomicU64,
 }
 
 /// A cloneable handle to a mesh fetch/decode/cache store.
@@ -111,14 +107,13 @@ impl MeshStore {
             None => None,
         };
         Ok(Self(Arc::new(StoreInner {
-            map: DashMap::new(),
+            entries: WeakRegistry::new(),
             fetcher,
             disk,
             decode_permits: async_lock::Semaphore::new(num_cpus::get().max(1)),
             gate: PriorityGate::new(DEFAULT_INFLIGHT),
             request_counter: AtomicU64::new(0),
             cache_hits: AtomicU64::new(0),
-            collected: AtomicU64::new(0),
         })))
     }
 
@@ -126,21 +121,12 @@ impl MeshStore {
     /// is not currently in memory.
     #[must_use]
     pub fn peek(&self, id: MeshKey) -> Option<Arc<MeshEntry>> {
-        self.0
-            .map
-            .get(&id)
-            .map(|reference| reference.clone())
-            .and_then(|weak| weak.upgrade())
+        self.0.entries.peek(&id)
     }
 
     /// Drops dead weak references from the map. Cheap; call periodically.
     pub fn sweep(&self) {
-        let before = self.0.map.len();
-        self.0.map.retain(|_id, weak| weak.strong_count() > 0);
-        let removed = before.saturating_sub(self.0.map.len());
-        self.0
-            .collected
-            .fetch_add(as_u64(removed), Ordering::Relaxed);
+        self.0.entries.sweep();
     }
 
     /// A point-in-time snapshot of the store's fetch/decode pipeline: its live
@@ -149,10 +135,7 @@ impl MeshStore {
     #[must_use]
     pub fn stats(&self) -> StoreStats {
         let mut stats = StoreStats::default();
-        for reference in &self.0.map {
-            let Some(entry) = reference.value().upgrade() else {
-                continue;
-            };
+        self.0.entries.for_each_live(|entry| {
             stats.in_memory = stats.in_memory.saturating_add(1);
             let bucket = match entry.progress() {
                 MeshProgress::Queued => &mut stats.queued,
@@ -170,9 +153,9 @@ impl MeshStore {
                 .as_ref()
                 .map_or(0, |asset| as_u64(asset.data.len()));
             stats.bytes = stats.bytes.saturating_add(asset);
-        }
+        });
         stats.cache_hits = self.0.cache_hits.load(Ordering::Relaxed);
-        stats.collected = self.0.collected.load(Ordering::Relaxed);
+        stats.collected = self.0.entries.collected();
         stats
     }
 
@@ -317,28 +300,9 @@ impl MeshStore {
 
     /// Resolves (or creates) the shared entry for `id`, reusing a live one and
     /// replacing a collected (dead) weak reference. Race-free against concurrent
-    /// callers via the map's per-key entry API.
+    /// callers.
     fn resolve_entry(&self, id: MeshKey) -> Arc<MeshEntry> {
-        if let Some(weak) = self.0.map.get(&id).map(|reference| reference.clone())
-            && let Some(strong) = weak.upgrade()
-        {
-            return strong;
-        }
-        match self.0.map.entry(id) {
-            MapEntry::Occupied(mut occupied) => match occupied.get().upgrade() {
-                Some(strong) => strong,
-                None => {
-                    let entry = MeshEntry::new(id);
-                    let _old = occupied.insert(Arc::downgrade(&entry));
-                    entry
-                }
-            },
-            MapEntry::Vacant(vacant) => {
-                let entry = MeshEntry::new(id);
-                let _inserted = vacant.insert(Arc::downgrade(&entry));
-                entry
-            }
-        }
+        self.0.entries.resolve(id, || MeshEntry::new(id))
     }
 
     /// The single-flight level-load path: under the entry's write lock, pick the

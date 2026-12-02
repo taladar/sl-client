@@ -177,17 +177,106 @@ mod tests {
     use super::PriorityGate;
     use crate::priority::Priority;
     use pretty_assertions::assert_eq;
+    use std::pin::Pin;
+    use std::task::{Context, Poll, Waker};
 
     #[test]
     fn gate_admits_up_to_capacity_then_serialises() {
-        pollster::block_on(async {
-            let gate = PriorityGate::new(1);
-            let first = gate.acquire(1, Priority::new(1)).await;
-            // Releasing the only permit lets the next acquirer through.
-            drop(first);
-            let second = gate.acquire(2, Priority::new(1)).await;
-            drop(second);
-        });
+        let gate = PriorityGate::new(2);
+        let first = pollster::block_on(gate.acquire(1, Priority::new(1)));
+        let second = pollster::block_on(gate.acquire(2, Priority::new(1)));
+        // Both slots are taken, so a third acquirer has to wait for one.
+        let mut third = Box::pin(gate.acquire(3, Priority::new(1)));
+        assert!(poll_once(&mut third).is_pending());
+        assert_eq!(gate.stats().in_flight, 2);
+        assert_eq!(gate.stats().waiting, 1);
+        // Releasing one permit lets it through.
+        drop(first);
+        assert!(poll_once(&mut third).is_ready());
+        drop(second);
+        assert_eq!(gate.stats().in_flight, 0);
+    }
+
+    /// Polls `future` once with a waker that does nothing, so a test can step
+    /// several acquirers by hand in a fixed order.
+    fn poll_once<F: Future>(future: &mut Pin<Box<F>>) -> Poll<F::Output> {
+        let mut context = Context::from_waker(Waker::noop());
+        future.as_mut().poll(&mut context)
+    }
+
+    #[test]
+    fn a_released_permit_goes_to_the_highest_priority_waiter() {
+        let gate = PriorityGate::new(1);
+        let held = pollster::block_on(gate.acquire(1, Priority::new(1)));
+        // Queued in the order low, high: arrival order must not decide.
+        let mut low = Box::pin(gate.acquire(2, Priority::new(1)));
+        let mut high = Box::pin(gate.acquire(3, Priority::new(9)));
+        assert!(poll_once(&mut low).is_pending());
+        assert!(poll_once(&mut high).is_pending());
+        assert_eq!(gate.stats().waiting, 2);
+
+        drop(held);
+        // The low waiter is polled first and still does not get the slot.
+        assert!(poll_once(&mut low).is_pending());
+        let Poll::Ready(permit) = poll_once(&mut high) else {
+            unreachable!("the highest-priority waiter was not admitted");
+        };
+        assert!(poll_once(&mut low).is_pending());
+        drop(permit);
+        assert!(poll_once(&mut low).is_ready());
+    }
+
+    #[test]
+    fn set_priority_reorders_a_queued_waiter() {
+        let gate = PriorityGate::new(1);
+        let held = pollster::block_on(gate.acquire(1, Priority::new(1)));
+        let mut first = Box::pin(gate.acquire(2, Priority::new(5)));
+        let mut second = Box::pin(gate.acquire(3, Priority::new(2)));
+        assert!(poll_once(&mut first).is_pending());
+        assert!(poll_once(&mut second).is_pending());
+
+        // Raising the second waiter above the first changes who is admitted.
+        gate.set_priority(3, Priority::new(8));
+        // An id that is not queued is ignored rather than added.
+        gate.set_priority(99, Priority::new(100));
+        assert_eq!(gate.stats().waiting, 2);
+        drop(held);
+        assert!(poll_once(&mut first).is_pending());
+        assert!(poll_once(&mut second).is_ready());
+    }
+
+    #[test]
+    fn remove_takes_a_waiter_out_of_the_queue() {
+        let gate = PriorityGate::new(1);
+        let held = pollster::block_on(gate.acquire(1, Priority::new(1)));
+        let mut top = Box::pin(gate.acquire(2, Priority::new(9)));
+        let mut next = Box::pin(gate.acquire(3, Priority::new(1)));
+        assert!(poll_once(&mut top).is_pending());
+        assert!(poll_once(&mut next).is_pending());
+
+        gate.remove(2);
+        assert_eq!(gate.stats().waiting, 1);
+        drop(held);
+        // With the top waiter removed, the next one is admitted.
+        assert!(poll_once(&mut next).is_ready());
+    }
+
+    #[test]
+    fn a_cancelled_waiter_never_starves_another() {
+        let gate = PriorityGate::new(1);
+        let held = pollster::block_on(gate.acquire(1, Priority::new(1)));
+        let mut top = Box::pin(gate.acquire(2, Priority::new(9)));
+        let mut next = Box::pin(gate.acquire(3, Priority::new(1)));
+        assert!(poll_once(&mut top).is_pending());
+        assert!(poll_once(&mut next).is_pending());
+
+        // Dropping the unresolved top acquirer must dequeue it: left queued, it
+        // would sit at the head forever and the slot would never be claimed.
+        drop(top);
+        assert_eq!(gate.stats().waiting, 1);
+        drop(held);
+        assert!(poll_once(&mut next).is_ready());
+        assert_eq!(gate.stats().waiting, 0);
     }
 
     #[test]

@@ -179,8 +179,9 @@ macro_rules! runtime_reexports {
             ScreenMetrics, StoreStats, TextureError, TextureFetchType, TextureFetcher,
             TextureProgress, TextureRequest, TextureStore
         };
-        // The decoding, LOD-aware mesh store; its `CacheLimits` is aliased so it
-        // does not collide with the texture store's.
+        // The decoding, LOD-aware mesh store. Its `CacheLimits` is the texture
+        // store's (both are `sl-asset-sched`'s); the alias keeps the call sites
+        // saying which cache a limit is for.
         pub use $crate::reexports::__reexport::sl_mesh::{
             AssetBytes, CacheLimits as MeshCacheLimits, DEFAULT_LOD_FACTOR, DecodedMesh,
             MeshDiskCache, MeshEntry, MeshError, MeshFetcher, MeshHeader, MeshLod, MeshPhysics,
@@ -188,7 +189,8 @@ macro_rules! runtime_reexports {
             VertexWeights, est_triangles_by_lod
         };
         // The generic-asset store, fetched whole over the `ViewerAsset` capability;
-        // its `CacheLimits` and `FetchError` are aliased for the same reason.
+        // its `CacheLimits` is aliased as the mesh store's is, and its
+        // `FetchError` so it does not collide with the texture store's.
         pub use $crate::reexports::__reexport::sl_asset::{
             AssetDiskCache, AssetEntry, AssetError, AssetProgress, AssetRef, AssetStore,
             BlobFetcher, CacheLimits as AssetCacheLimits, FetchError as AssetFetchError,

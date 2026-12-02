@@ -20,10 +20,8 @@ arc-swap = { workspace = true }
 async-lock = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
-dashmap = { workspace = true }
 event-listener = { workspace = true }
 fs-err = { workspace = true }
-parking_lot = { workspace = true }
 sl-asset-sched = { workspace = true }
 sl-proto = { workspace = true }
 thiserror = { workspace = true }

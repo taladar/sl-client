@@ -13,19 +13,17 @@
 //!   the store can slice it out with the same offset arithmetic it uses for the
 //!   network.
 //!
-//! All multi-byte preamble fields are little-endian, assembled with explicit
-//! shifts because the crate lints forbid the `to_le_bytes` / `from_le_bytes`
-//! family. The cache is purged least-recently-written-first when it exceeds its
-//! byte or entry ceiling; the LRU order uses each file's modification time,
-//! rebuilt by a directory scan when the cache is opened.
+//! All multi-byte preamble fields are little-endian. The cache is purged
+//! least-recently-written-first when it exceeds its byte or entry ceiling; the
+//! LRU order uses each file's modification time, rebuilt by a directory scan
+//! when the cache is opened. That file handling is the shared [`FileCache`] of
+//! `sl-asset-sched`; this module adds the preamble.
 
-use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
-use parking_lot::Mutex;
+pub use sl_asset_sched::CacheLimits;
+use sl_asset_sched::{FileCache, get_u32_le as read_u32_le, put_u32_le as write_u32_le};
 use sl_proto::Uuid;
 
 /// The preamble format version this cache writes (`CACHE_PREAMBLE_VERSION`).
@@ -40,10 +38,6 @@ pub(crate) const FLAG_PHYSICS_CONVEX: u32 = 1 << 5_u32;
 pub(crate) const FLAG_PHYSICS_MESH: u32 = 1 << 6_u32;
 /// The `.mesh` cache file extension.
 const MESH_EXTENSION: &str = "mesh";
-/// The fraction (numerator) of the byte budget to purge down to.
-const PURGE_TARGET_NUMERATOR: u64 = 80;
-/// The denominator for [`PURGE_TARGET_NUMERATOR`].
-const PURGE_TARGET_DENOMINATOR: u64 = 100;
 
 /// The `flags` bit for geometry LOD `index` (`0..4`).
 pub(crate) const fn flag_lod(index: u8) -> u32 {
@@ -130,53 +124,9 @@ impl AssetBytes {
     }
 }
 
-/// Size ceilings for the cache; when either is exceeded, the least-recently
-/// written meshes are purged down to 80% of the byte budget.
-#[derive(Clone, Copy, Debug)]
-pub struct CacheLimits {
-    /// Maximum number of cached meshes.
-    pub max_entries: usize,
-    /// Maximum total cached asset bytes.
-    pub max_bytes: u64,
-}
-
-impl Default for CacheLimits {
-    fn default() -> Self {
-        Self {
-            max_entries: 256 * 1024,
-            max_bytes: 2 * 1024 * 1024 * 1024,
-        }
-    }
-}
-
-/// One cached mesh's accounting: its file byte length and last-write time.
-#[derive(Clone, Copy, Debug)]
-struct IndexEntry {
-    /// The cache file's total byte length (preamble + data).
-    bytes: u64,
-    /// The last-write time (unix seconds), the LRU key.
-    time: u32,
-}
-
-/// The in-memory index of cached meshes, guarded by a mutex.
-#[derive(Debug, Default)]
-struct Index {
-    /// Per-mesh accounting, keyed by asset id.
-    entries: HashMap<Uuid, IndexEntry>,
-    /// Running sum of all entries' byte lengths.
-    total: u64,
-}
-
 /// A Firestorm-compatible per-UUID on-disk mesh cache in a dedicated directory.
 #[derive(Debug)]
-pub struct MeshDiskCache {
-    /// The cache directory holding the `<hex>/<uuid>.mesh` files.
-    dir: PathBuf,
-    /// The in-memory index (LRU accounting).
-    index: Mutex<Index>,
-    /// The configured size ceilings.
-    limits: CacheLimits,
-}
+pub struct MeshDiskCache(FileCache<Uuid>);
 
 impl MeshDiskCache {
     /// Opens (or creates) a cache in `dir`, rebuilding the LRU index from any
@@ -186,21 +136,14 @@ impl MeshDiskCache {
     ///
     /// Returns an error if `dir` cannot be created.
     pub fn open(dir: PathBuf, limits: CacheLimits) -> std::io::Result<Self> {
-        fs_err::create_dir_all(&dir)?;
-        let index = scan_index(&dir);
-        Ok(Self {
-            dir,
-            index: Mutex::new(index),
-            limits,
-        })
+        FileCache::open(dir, MESH_EXTENSION, limits).map(Self)
     }
 
     /// Returns the cached asset for `id`, or `None` on a miss or any read error
     /// (treated as a miss, so a corrupt file just re-fetches).
     #[must_use]
     pub fn read(&self, id: Uuid) -> Option<AssetBytes> {
-        let bytes = fs_err::read(self.mesh_path(id)).ok()?;
-        decode_file(&bytes)
+        decode_file(&self.0.read(id)?)
     }
 
     /// Stores `asset` for `id`, stamped with `now_unix` for LRU, then purges if
@@ -210,97 +153,7 @@ impl MeshDiskCache {
     ///
     /// Returns an error if writing the cache file fails.
     pub fn write(&self, id: Uuid, asset: &AssetBytes, now_unix: u32) -> std::io::Result<()> {
-        let encoded = encode_file(asset);
-        let len = u64::try_from(encoded.len()).unwrap_or(u64::MAX);
-        self.write_file(id, &encoded)?;
-        self.record(id, len, now_unix);
-        self.purge()?;
-        Ok(())
-    }
-
-    /// The cache file path for `id`: `<dir>/<first-char>/<uuid>.mesh`.
-    fn mesh_path(&self, id: Uuid) -> PathBuf {
-        let name = format!("{id}");
-        let sub = name.get(..1).unwrap_or("0").to_owned();
-        self.dir.join(sub).join(format!("{name}.{MESH_EXTENSION}"))
-    }
-
-    /// Writes `encoded` to `id`'s cache file (temp file + rename).
-    fn write_file(&self, id: Uuid, encoded: &[u8]) -> std::io::Result<()> {
-        let path = self.mesh_path(id);
-        if let Some(parent) = path.parent() {
-            fs_err::create_dir_all(parent)?;
-        }
-        let mut name = path.clone().into_os_string();
-        name.push(format!(".{}.tmp", std::process::id()));
-        let tmp = PathBuf::from(name);
-        {
-            let mut file = fs_err::File::create(&tmp)?;
-            file.write_all(encoded)?;
-            file.sync_all()?;
-        }
-        fs_err::rename(&tmp, &path)?;
-        Ok(())
-    }
-
-    /// Records `id`'s new byte length and write time in the index under the lock.
-    fn record(&self, id: Uuid, bytes: u64, now_unix: u32) {
-        let mut index = self.index.lock();
-        if let Some(previous) = index.entries.insert(
-            id,
-            IndexEntry {
-                bytes,
-                time: now_unix,
-            },
-        ) {
-            index.total = index.total.saturating_sub(previous.bytes);
-        }
-        index.total = index.total.saturating_add(bytes);
-        drop(index);
-    }
-
-    /// Purges least-recently-written meshes when over a ceiling.
-    fn purge(&self) -> std::io::Result<()> {
-        for id in self.take_victims() {
-            let _removed = fs_err::remove_file(self.mesh_path(id));
-        }
-        Ok(())
-    }
-
-    /// Selects and evicts victims from the index under the lock, returning their
-    /// ids (empty when under both ceilings).
-    fn take_victims(&self) -> Vec<Uuid> {
-        let mut index = self.index.lock();
-        let over_bytes = index.total > self.limits.max_bytes;
-        let over_entries = index.entries.len() > self.limits.max_entries;
-        if !over_bytes && !over_entries {
-            return Vec::new();
-        }
-        let target = self
-            .limits
-            .max_bytes
-            .saturating_mul(PURGE_TARGET_NUMERATOR)
-            .checked_div(PURGE_TARGET_DENOMINATOR)
-            .unwrap_or(0);
-        let mut order: Vec<(u32, Uuid)> = index
-            .entries
-            .iter()
-            .map(|(id, entry)| (entry.time, *id))
-            .collect();
-        order.sort_unstable();
-        let mut victims = Vec::new();
-        for (_time, id) in order {
-            let over = index.total > target || index.entries.len() > self.limits.max_entries;
-            if !over {
-                break;
-            }
-            if let Some(entry) = index.entries.remove(&id) {
-                index.total = index.total.saturating_sub(entry.bytes);
-                victims.push(id);
-            }
-        }
-        drop(index);
-        victims
+        self.0.write(id, &encode_file(asset), now_unix)
     }
 }
 
@@ -330,78 +183,6 @@ fn decode_file(bytes: &[u8]) -> Option<AssetBytes> {
         header_size,
         flags,
     })
-}
-
-/// Rebuilds the LRU index by scanning the cache directory's `<hex>/<uuid>.mesh`
-/// files for their sizes and modification times.
-fn scan_index(dir: &std::path::Path) -> Index {
-    let mut index = Index::default();
-    let Ok(subdirs) = fs_err::read_dir(dir) else {
-        return index;
-    };
-    for subdir in subdirs.flatten() {
-        let Ok(files) = fs_err::read_dir(subdir.path()) else {
-            continue;
-        };
-        for file in files.flatten() {
-            if let Some((id, entry)) = scan_file(&file.path()) {
-                index.total = index.total.saturating_add(entry.bytes);
-                let _previous = index.entries.insert(id, entry);
-            }
-        }
-    }
-    index
-}
-
-/// Reads one `.mesh` file's id (from its name), byte length, and modification
-/// time (unix seconds) for the LRU index, or `None` if it is not a cache file.
-fn scan_file(path: &std::path::Path) -> Option<(Uuid, IndexEntry)> {
-    if path.extension().and_then(std::ffi::OsStr::to_str) != Some(MESH_EXTENSION) {
-        return None;
-    }
-    let stem = path.file_stem().and_then(std::ffi::OsStr::to_str)?;
-    let id = Uuid::parse_str(stem).ok()?;
-    let metadata = fs_err::metadata(path).ok()?;
-    let bytes = metadata.len();
-    let time = metadata
-        .modified()
-        .ok()
-        .and_then(|when| when.duration_since(UNIX_EPOCH).ok())
-        .and_then(|elapsed| u32::try_from(elapsed.as_secs()).ok())
-        .unwrap_or(0);
-    Some((id, IndexEntry { bytes, time }))
-}
-
-/// The current time in whole unix seconds (0 on error), for LRU stamping.
-#[must_use]
-pub(crate) fn now_unix() -> u32 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|elapsed| u32::try_from(elapsed.as_secs()).ok())
-        .unwrap_or(0)
-}
-
-/// Appends `value` to `out` as four little-endian bytes.
-fn write_u32_le(out: &mut Vec<u8>, value: u32) {
-    out.push(byte_of(value, 0));
-    out.push(byte_of(value, 8));
-    out.push(byte_of(value, 16));
-    out.push(byte_of(value, 24));
-}
-
-/// The byte of `value` at bit `shift` (0/8/16/24), for little-endian writing.
-fn byte_of(value: u32, shift: u32) -> u8 {
-    u8::try_from(value.wrapping_shr(shift) & 0xFF).unwrap_or(0)
-}
-
-/// Reads a little-endian `u32` at `offset` in `data`, or `None` if out of range.
-fn read_u32_le(data: &[u8], offset: usize) -> Option<u32> {
-    let b0 = u32::from(*data.get(offset)?);
-    let b1 = u32::from(*data.get(offset.checked_add(1)?)?);
-    let b2 = u32::from(*data.get(offset.checked_add(2)?)?);
-    let b3 = u32::from(*data.get(offset.checked_add(3)?)?);
-    Some(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
 }
 
 #[cfg(test)]

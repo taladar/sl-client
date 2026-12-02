@@ -123,7 +123,7 @@ fn bake_maps_smoothly_across_mesh_uv_seams() {
 
     let mesh_cache = MeshDiskCache::open(base.join("meshcache"), MeshCacheLimits::default())
         .expect("open mesh cache");
-    let tex_cache = TextureDiskCache::open(base.join("texturecache"), TexCacheLimits::default())
+    let tex_cache = TextureDiskCache::open(base.join("texturecache"), TexCacheLimits::TEXTURE)
         .expect("open texture cache");
 
     let Some(mesh_bytes) = mesh_cache.read(mesh_id) else {

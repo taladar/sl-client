@@ -11,8 +11,9 @@
 //!   each texture, in a subdirectory named by the first character of the id.
 //!
 //! All multi-byte fields are little-endian (matching the viewer on the common
-//! platforms), assembled with explicit shifts because the crate lints forbid the
-//! `to_le_bytes` / `from_le_bytes` family.
+//! platforms). The purge order, the body files' sharded paths and the atomic
+//! whole-file writes are the shared ones of `sl-asset-sched`; what is this
+//! cache's own is the slot table and the head file.
 //!
 //! **Covered-length semantics.** Unlike the viewer, which records the full asset
 //! size, this cache stores in each entry's image-size field the length of the
@@ -22,19 +23,23 @@
 //! needed. A viewer reading the cache sees a slightly small `imageSize` for
 //! partially fetched textures, which it tolerates.
 
-use std::collections::HashMap;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
+pub use sl_asset_sched::CacheLimits;
+use sl_asset_sched::{
+    AtomicWriter, LruIndex, get_u32_le as read_u32_le, put_u32_le as write_u32_le,
+};
 use sl_proto::Uuid;
 
 /// The `texture.entries` index file name.
 const ENTRIES_FILE: &str = "texture.entries";
 /// The `texture.cache` shared-head file name.
 const CACHE_FILE: &str = "texture.cache";
+/// The extension of each texture's body file.
+const BODY_EXTENSION: &str = "texture";
 /// Bytes of each texture's codestream stored inline in `texture.cache` (the
 /// viewer's `TEXTURE_CACHE_ENTRY_SIZE` / `FIRST_PACKET_SIZE`).
 const HEAD_SIZE: usize = 600;
@@ -50,34 +55,6 @@ const CACHE_VERSION: f32 = 1.71;
 const ADDRESS_SIZE: u32 = 32;
 /// Our encoder-version identifier, truncated/padded to [`ENCODER_LEN`] bytes.
 const ENCODER_VERSION: &str = "sl-texture OpenJPEG";
-/// The fraction of the byte budget to purge down to when over a ceiling, leaving
-/// headroom so the cache does not purge every session (viewer
-/// `1 - TEXTURE_CACHE_PURGE_AMOUNT`).
-const PURGE_TARGET_NUMERATOR: u64 = 80;
-/// Denominator for [`PURGE_TARGET_NUMERATOR`].
-const PURGE_TARGET_DENOMINATOR: u64 = 100;
-
-/// Size ceilings for the cache; when either is exceeded, the least-recently
-/// written textures are purged down to 80% of the byte budget.
-#[derive(Clone, Copy, Debug)]
-pub struct CacheLimits {
-    /// Maximum number of live textures.
-    pub max_entries: usize,
-    /// Maximum total cached codestream bytes.
-    pub max_bytes: u64,
-}
-
-impl Default for CacheLimits {
-    fn default() -> Self {
-        Self {
-            // The viewer's `sCacheMaxEntries` default (~1M textures).
-            max_entries: 1024 * 1024,
-            // A conservative 2 GiB default byte budget.
-            max_bytes: 2 * 1024 * 1024 * 1024,
-        }
-    }
-}
-
 /// The 44-byte header at the start of `texture.entries`.
 #[derive(Clone, Copy, Debug)]
 struct CacheHeader {
@@ -192,12 +169,11 @@ impl CacheEntry {
 struct Index {
     /// Slot records, indexed by slot number (matches `texture.cache` layout).
     slots: Vec<CacheEntry>,
-    /// Map from live texture id to its slot.
-    by_id: HashMap<Uuid, usize>,
+    /// The live textures' purge accounting — each one's cached codestream
+    /// bytes and write time — and the slot it occupies.
+    live: LruIndex<Uuid, usize>,
     /// Free slot indices available for reuse.
     free: Vec<usize>,
-    /// Running sum of live slots' `image_size` (total cached codestream bytes).
-    total: u64,
 }
 
 /// A viewer-compatible on-disk texture cache in a dedicated directory.
@@ -210,10 +186,9 @@ pub struct TextureDiskCache {
     index: Mutex<Index>,
     /// The configured size ceilings.
     limits: CacheLimits,
-    /// A monotonic counter making each atomic-write temp file name unique, so
-    /// concurrent writes (many textures decoding at once) never share — and race
-    /// on — the same `.tmp` path.
-    tmp_seq: AtomicU64,
+    /// Writes the body and index files atomically, under temp names unique
+    /// even with many textures decoding (and writing) at once.
+    writer: AtomicWriter,
 }
 
 impl TextureDiskCache {
@@ -231,18 +206,8 @@ impl TextureDiskCache {
             dir,
             index: Mutex::new(index),
             limits,
-            tmp_seq: AtomicU64::new(0),
+            writer: AtomicWriter::new(),
         })
-    }
-
-    /// A unique temp path for an atomic write of `path`: `<path>.<pid>.<seq>.tmp`.
-    /// The per-cache sequence number keeps concurrent writers from colliding on
-    /// (and racing to rename) a shared temp file.
-    fn tmp_path(&self, path: &std::path::Path) -> PathBuf {
-        let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
-        let mut name = path.to_path_buf().into_os_string();
-        name.push(format!(".{}.{seq}.tmp", std::process::id()));
-        PathBuf::from(name)
     }
 
     /// Returns the cached codestream prefix for `id`, or `None` on a miss or any
@@ -293,7 +258,7 @@ impl TextureDiskCache {
     /// guard is released before any file I/O).
     fn lookup(&self, id: Uuid) -> Option<(usize, CacheEntry)> {
         let index = self.index.lock();
-        let slot = *index.by_id.get(&id)?;
+        let slot = index.live.get(&id)?.value;
         Some((slot, *index.slots.get(slot)?))
     }
 
@@ -337,39 +302,19 @@ impl TextureDiskCache {
             let _removed = fs_err::remove_file(&path);
             return Ok(());
         }
-        if let Some(parent) = path.parent() {
-            fs_err::create_dir_all(parent)?;
-        }
-        let tmp = self.tmp_path(&path);
-        {
-            let mut file = fs_err::File::create(&tmp)?;
-            file.write_all(body)?;
-            file.sync_all()?;
-        }
-        fs_err::rename(&tmp, &path)?;
-        Ok(())
+        self.writer.write(&path, body)
     }
 
     /// The body file path for `id`: `<dir>/<first-char>/<uuid>.texture`.
     fn body_path(&self, id: Uuid) -> PathBuf {
-        let name = format!("{id}");
-        let sub = name.get(..1).unwrap_or("0").to_owned();
-        self.dir.join(sub).join(format!("{name}.texture"))
+        sl_asset_sched::shard_path(&self.dir, &id, BODY_EXTENSION)
     }
 
     /// Rewrites `texture.entries` from the in-memory index (atomic temp+rename).
     /// The index file is small, so a full rewrite per write is acceptable.
     fn persist_index(&self) -> std::io::Result<()> {
         let bytes = self.serialize_index();
-        let path = self.dir.join(ENTRIES_FILE);
-        let tmp = self.tmp_path(&path);
-        {
-            let mut file = fs_err::File::create(&tmp)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-        }
-        fs_err::rename(&tmp, &path)?;
-        Ok(())
+        self.writer.write(&self.dir.join(ENTRIES_FILE), &bytes)
     }
 
     /// Serializes the index (header + all slot records) to a byte buffer under
@@ -390,7 +335,7 @@ impl TextureDiskCache {
     }
 
     /// Purges least-recently-written textures when over the entry-count or
-    /// byte-size ceiling, down to [`PURGE_TARGET_NUMERATOR`]% of the byte budget.
+    /// byte-size ceiling, down to the limits' purge target.
     fn purge(&self) -> std::io::Result<()> {
         let victims = self.take_victims();
         if victims.is_empty() {
@@ -402,66 +347,31 @@ impl TextureDiskCache {
         self.persist_index()
     }
 
-    /// Selects and evicts victims from the index under the lock, returning their
-    /// ids (empty when under both ceilings). Confined here so the guard releases
-    /// before the caller does file I/O.
+    /// Evicts the oldest textures from the index under the lock, freeing their
+    /// slots and returning their ids (empty when under both ceilings). Confined
+    /// here so the guard releases before the caller does file I/O.
     fn take_victims(&self) -> Vec<Uuid> {
         let mut index = self.index.lock();
-        let over_bytes = index.total > self.limits.max_bytes;
-        let over_entries = index.by_id.len() > self.limits.max_entries;
-        if !over_bytes && !over_entries {
-            return Vec::new();
+        let evicted = index.live.evict(&self.limits);
+        let mut victims = Vec::with_capacity(evicted.len());
+        for (id, accounting) in evicted {
+            let slot = accounting.value;
+            if let Some(existing) = index.slots.get_mut(slot) {
+                *existing = CacheEntry::empty();
+            }
+            index.free.push(slot);
+            victims.push(id);
         }
-        let victims = self.select_victims(&mut index);
         drop(index);
-        victims
-    }
-
-    /// Evicts oldest live slots until under the byte target and entry ceiling,
-    /// returning the purged ids (whose body files the caller then removes).
-    fn select_victims(&self, index: &mut Index) -> Vec<Uuid> {
-        let target = self
-            .limits
-            .max_bytes
-            .saturating_mul(PURGE_TARGET_NUMERATOR)
-            .checked_div(PURGE_TARGET_DENOMINATOR)
-            .unwrap_or(0);
-        let mut order: Vec<(u32, usize)> = index
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(_slot, entry)| !entry.is_free())
-            .map(|(slot, entry)| (entry.time, slot))
-            .collect();
-        order.sort_unstable();
-        let mut victims = Vec::new();
-        for (_time, slot) in order {
-            let over = index.total > target || index.by_id.len() > self.limits.max_entries;
-            if !over {
-                break;
-            }
-            if let Some(entry) = index.slots.get(slot).copied() {
-                index.total = index.total.saturating_sub(covered(&entry));
-                let _removed = index.by_id.remove(&entry.id);
-                if let Some(existing) = index.slots.get_mut(slot) {
-                    *existing = CacheEntry::empty();
-                }
-                index.free.push(slot);
-                victims.push(entry.id);
-            }
-        }
         victims
     }
 }
 
 /// Finds the slot to write `id` into: its current slot, else a free slot, else a
-/// freshly appended one. Subtracts the vacated slot's bytes from the total.
+/// freshly appended one.
 fn allocate_slot(index: &mut Index, id: Uuid) -> usize {
-    if let Some(&slot) = index.by_id.get(&id) {
-        if let Some(existing) = index.slots.get(slot) {
-            index.total = index.total.saturating_sub(covered(existing));
-        }
-        return slot;
+    if let Some(live) = index.live.get(&id) {
+        return live.value;
     }
     if let Some(slot) = index.free.pop() {
         return slot;
@@ -471,10 +381,11 @@ fn allocate_slot(index: &mut Index, id: Uuid) -> usize {
     slot
 }
 
-/// Writes `entry` into `slot`, updating the id map and running total.
+/// Writes `entry` into `slot`, recording it (and its slot) for the purge.
 fn replace_slot(index: &mut Index, slot: usize, entry: CacheEntry) {
-    let _inserted = index.by_id.insert(entry.id, slot);
-    index.total = index.total.saturating_add(covered(&entry));
+    let _previous = index
+        .live
+        .insert(entry.id, covered(&entry), entry.time, slot);
     if let Some(existing) = index.slots.get_mut(slot) {
         *existing = entry;
     }
@@ -507,34 +418,13 @@ fn load_index(dir: &std::path::Path) -> Option<Index> {
         if entry.is_free() {
             index.free.push(slot);
         } else {
-            let _inserted = index.by_id.insert(entry.id, slot);
-            index.total = index.total.saturating_add(covered(&entry));
+            let _previous = index
+                .live
+                .insert(entry.id, covered(&entry), entry.time, slot);
         }
         index.slots.push(entry);
     }
     Some(index)
-}
-
-/// Appends `value` to `out` as four little-endian bytes.
-fn write_u32_le(out: &mut Vec<u8>, value: u32) {
-    out.push(byte_of(value, 0));
-    out.push(byte_of(value, 8));
-    out.push(byte_of(value, 16));
-    out.push(byte_of(value, 24));
-}
-
-/// The byte of `value` at bit `shift` (0/8/16/24), for little-endian writing.
-fn byte_of(value: u32, shift: u32) -> u8 {
-    u8::try_from(value.wrapping_shr(shift) & 0xFF).unwrap_or(0)
-}
-
-/// Reads a little-endian `u32` at `offset` in `data`, or `None` if out of range.
-fn read_u32_le(data: &[u8], offset: usize) -> Option<u32> {
-    let b0 = u32::from(*data.get(offset)?);
-    let b1 = u32::from(*data.get(offset.checked_add(1)?)?);
-    let b2 = u32::from(*data.get(offset.checked_add(2)?)?);
-    let b3 = u32::from(*data.get(offset.checked_add(3)?)?);
-    Some(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
 }
 
 #[cfg(test)]
@@ -579,7 +469,7 @@ mod tests {
     fn write_then_read_round_trips_codestream() -> Result<(), TestError> {
         let dir = std::env::temp_dir().join(format!("sl-texture-disk-{}", std::process::id()));
         let _removed = fs_err::remove_dir_all(&dir);
-        let cache = TextureDiskCache::open(dir.clone(), CacheLimits::default())?;
+        let cache = TextureDiskCache::open(dir.clone(), CacheLimits::TEXTURE)?;
         let id = Uuid::from_u128(0xAA);
         // A codestream longer than one head record, so it splits head/body.
         let data: Vec<u8> = (0..2000_u32)
@@ -589,7 +479,7 @@ mod tests {
         let got = cache.read(id).ok_or("cache hit")?;
         assert_eq!(got.as_ref(), data.as_slice());
         // A fresh cache opened on the same dir reloads the entry from disk.
-        let reopened = TextureDiskCache::open(dir.clone(), CacheLimits::default())?;
+        let reopened = TextureDiskCache::open(dir.clone(), CacheLimits::TEXTURE)?;
         assert_eq!(
             reopened.read(id).ok_or("reload hit")?.as_ref(),
             data.as_slice()
@@ -603,7 +493,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("sl-texture-disk-small-{}", std::process::id()));
         let _removed = fs_err::remove_dir_all(&dir);
-        let cache = TextureDiskCache::open(dir.clone(), CacheLimits::default())?;
+        let cache = TextureDiskCache::open(dir.clone(), CacheLimits::TEXTURE)?;
         let id = Uuid::from_u128(0xBB);
         let data: Vec<u8> = vec![0xAB; 400];
         cache.write(id, &data, 1)?;

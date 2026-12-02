@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 324 |
+| ready | 323 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1648 |
+| done | 1649 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2199** |
@@ -315,12 +315,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (324)
+## ready (323)
 
 ### protocol
 
-- [`protocol-audit-asset-store-duplication`](ready/protocol-audit-asset-store-duplication.md)
-  — Three hand-rolled copies of the same asset store
 - [`protocol-audit-j2c-encode-lint-config`](ready/protocol-audit-j2c-encode-lint-config.md)
   — The one crate with unsafe FFI has the workspace's weakest lint configuration
 - [`protocol-audit-sim-session-stores`](ready/protocol-audit-sim-session-stores.md)
@@ -1246,7 +1244,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1648)
+## done (1649)
 
 ### protocol
 
@@ -1387,6 +1385,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`protocol-audit-asset-decoder-allocation-caps`](done/protocol-audit-asset-decoder-allocation-caps.md)
   — Notecard, animation and legacy-material decoders reserve from a
   wire-supplied count
+- [`protocol-audit-asset-store-duplication`](done/protocol-audit-asset-store-duplication.md)
+  — Three hand-rolled copies of the same asset store
 - [`protocol-audit-asset-transfer-timeouts`](done/protocol-audit-asset-transfer-timeouts.md)
   — No asset transfer has a timeout — six registries only ever grow
 - [`protocol-audit-client-xfer-download-bounds`](done/protocol-audit-client-xfer-download-bounds.md)

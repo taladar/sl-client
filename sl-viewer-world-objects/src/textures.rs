@@ -690,7 +690,7 @@ fn build_store(
             Some(dir),
             CacheLimits {
                 max_bytes: cache.max_bytes,
-                ..CacheLimits::default()
+                ..CacheLimits::TEXTURE
             },
         ) {
             Ok(store) => return store,
@@ -705,7 +705,7 @@ fn build_store(
             None,
             CacheLimits {
                 max_bytes: cache.max_bytes,
-                ..CacheLimits::default()
+                ..CacheLimits::TEXTURE
             },
         ) {
             Ok(store) => return store,
