@@ -587,12 +587,22 @@ impl NotationParser<'_> {
     }
 
     /// Parses an `r####` real.
+    ///
+    /// A number too large for an `f64` (`r6E666`) is refused, not read as
+    /// infinity. That matches the reference: its `istr >> real` sets the
+    /// stream's fail bit on a range error, and the parse fails. Read as
+    /// infinity, the value was written back as `rinf`, a spelling no parser
+    /// reads, so a document this codec accepted could not be written in a
+    /// form it accepts (found by the `llsd_notation` fuzz target).
     fn parse_real(&mut self) -> Result<Llsd, LlsdError> {
         self.expect(b'r')?;
         let token = self.take_number_token();
         let value: f64 = token
             .parse()
             .map_err(|_parse| LlsdError::MalformedNotation)?;
+        if !value.is_finite() {
+            return Err(LlsdError::MalformedNotation);
+        }
         Ok(Llsd::Real(value))
     }
 
@@ -922,6 +932,27 @@ mod tests {
     /// A boxed error so tests can use `?` instead of the disallowed
     /// `unwrap` / `expect`.
     type TestError = Box<dyn core::error::Error>;
+
+    /// A real too large for an `f64` is refused, as the reference's stream
+    /// read refuses it, rather than read as an infinity the writer would spell
+    /// `rinf` — which nothing reads back. The first input is what the
+    /// `llsd_notation` fuzz target found.
+    #[test]
+    fn an_overflowing_real_is_refused() {
+        for input in [&b"r6E666"[..], b"r-1e400", b"[r1e309]"] {
+            assert_eq!(
+                parse_llsd_notation(input),
+                Err(LlsdError::MalformedNotation),
+                "{} should be refused",
+                String::from_utf8_lossy(input)
+            );
+        }
+        assert_eq!(
+            parse_llsd_notation(b"r1.7976931348623157e308"),
+            Ok(Llsd::Real(f64::MAX)),
+            "the largest finite real is still read"
+        );
+    }
 
     /// Each scalar kind round-trips through the notation reader with its value
     /// intact (booleans in both single-char and keyword forms).

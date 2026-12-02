@@ -96,6 +96,7 @@
 - [The fake grid](tools/fake-grid.md)
 - [Testing LSL content](tools/content-test.md)
 - [The viewer test harness](tools/test-harness.md)
+- [Fuzzing the decoders](tools/fuzzing.md)
 - [Driving the viewer: automation & end-to-end tests](tools/viewer-automation.md)
 
 ## Conformance Testing

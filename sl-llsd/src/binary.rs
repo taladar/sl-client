@@ -245,14 +245,32 @@ fn epoch_to_date_string(seconds: f64) -> Result<String, LlsdError> {
 }
 
 /// Converts `f64` epoch-seconds to the `i128` epoch-nanoseconds
-/// [`OffsetDateTime::from_unix_timestamp_nanos`] expects.
+/// [`OffsetDateTime::from_unix_timestamp_nanos`] expects, to the **nearest**
+/// nanosecond.
+///
+/// The whole seconds are split off first and only the fraction is scaled, so
+/// the product never reaches the magnitude (~1.7e18 for a current date) where
+/// an `f64` cannot hold every nanosecond. And the fraction is rounded, not
+/// truncated: [`timestamp_to_f64`] writes the nearest double to
+/// `seconds + nanos / 1e9`, which is as often just below that value as above
+/// it, so truncating read such a date back a nanosecond early — and every
+/// further read and write of the same value lost another one (found by the
+/// `llsd_binary` fuzz target). Rounding makes a read after a write return the
+/// nanosecond that was written.
+///
+/// A non-finite value maps where the old single cast mapped it: NaN to the
+/// epoch, an infinity to a saturated count the timestamp conversion refuses.
 #[expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     reason = "the binary LLSD date is an f64; converting to integer nanoseconds is inherently lossy and bounded by the representable timestamp range"
 )]
 fn f64_seconds_to_nanos(seconds: f64) -> i128 {
-    (seconds * 1_000_000_000.0) as i128
+    let whole = seconds.floor();
+    let fraction_nanos = ((seconds - whole) * 1_000_000_000.0).round() as i128;
+    (whole as i128)
+        .saturating_mul(1_000_000_000)
+        .saturating_add(fraction_nanos)
 }
 
 /// Parses a binary-LLSD byte stream into an [`Llsd`] value — the inverse of
@@ -682,6 +700,32 @@ mod tests {
         let decoded = parse_llsd_binary(&encoded)?;
         assert!(matches!(decoded, Llsd::Date(_)));
         assert_eq!(decoded.to_llsd_binary(), encoded);
+        Ok(())
+    }
+
+    /// A read after a write returns the nanosecond that was written, for dates
+    /// whose double lands just below `seconds + nanos / 1e9`. Truncating to
+    /// nanoseconds read those a nanosecond early, so each further round trip
+    /// moved the date again. The first input is the one the `llsd_binary`
+    /// fuzz target found (2.0000… s); the others cover a current date, where
+    /// an `f64` no longer holds every nanosecond, and one before the epoch.
+    #[test]
+    fn a_date_does_not_drift_across_repeated_round_trips() -> Result<(), LlsdError> {
+        let fuzz_found = [MARKER_DATE, 80, 0, 0, 0, 59, 0, 0, 64];
+        let mut inputs = vec![fuzz_found.to_vec()];
+        for seconds in [1_764_680_000.123_456_7_f64, -12_345.678_9, 2.000_000_001] {
+            let mut bytes = vec![MARKER_DATE];
+            bytes.extend_from_slice(&seconds.to_ne_bytes());
+            inputs.push(bytes);
+        }
+        for input in inputs {
+            let once = parse_llsd_binary(&input)?.to_llsd_binary();
+            let mut again = once.clone();
+            for _ in 0..4_u8 {
+                again = parse_llsd_binary(&again)?.to_llsd_binary();
+            }
+            assert_eq!(again, once, "a date moved between round trips of {input:?}");
+        }
         Ok(())
     }
 

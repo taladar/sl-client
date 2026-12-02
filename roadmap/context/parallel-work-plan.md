@@ -142,7 +142,7 @@ The two crates the binary extraction created are not covered by the glob above:
 - The remaining single-crate audits fold into normal rounds by owner: `sl-proto`
   ones (`protocol-audit-session-god-object`, `-conversions-test-coverage`,
   `-dispatch-child-drift`, `-wire-error-contract`, `-extract-lludp-transport`,
-  `-decoder-fuzz-harness`, `repl-audit-binary-duplication`,
+  ~~`-decoder-fuzz-harness`~~, `repl-audit-binary-duplication`,
   `test-audit-conformance-boilerplate`) to **C**;
   `viewer-audit-object-children-index`, `-decoded-texture-uploaders`,
   `-render-fixtures-crate`, `-scene-live-daycycle-fixture` to **A**;

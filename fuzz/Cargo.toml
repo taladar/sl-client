@@ -1,0 +1,68 @@
+# The decoder fuzz targets — a crate of its own, outside the main workspace:
+# libFuzzer needs a nightly toolchain and sanitizer instrumentation, neither
+# of which the workspace build, its tests or its commit hook should pay for.
+# Run with `cargo +nightly fuzz run <target>`; see README.md.
+[package]
+name = "sl-client-fuzz"
+version = "0.0.0"
+edition = "2024"
+description = "libFuzzer targets for the sl-client wire, LLSD and notecard decoders"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "llsd_binary"
+path = "fuzz_targets/llsd_binary.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "llsd_notation"
+path = "fuzz_targets/llsd_notation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "llsd_xml"
+path = "fuzz_targets/llsd_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "llsd_serialized"
+path = "fuzz_targets/llsd_serialized.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "notecard"
+path = "fuzz_targets/notecard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "datagram"
+path = "fuzz_targets/datagram.rs"
+test = false
+doc = false
+bench = false
+
+[dependencies]
+libfuzzer-sys = { version = "0.4.13" }
+sl-llsd = { path = "../sl-llsd" }
+sl-notecard = { path = "../sl-notecard" }
+sl-wire = { path = "../sl-wire" }

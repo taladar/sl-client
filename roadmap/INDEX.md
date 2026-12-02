@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1647 |
+| done | 1648 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2198** |
+| **total** | **2199** |
 
 ## ideas (130)
 
@@ -321,14 +321,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`protocol-audit-asset-store-duplication`](ready/protocol-audit-asset-store-duplication.md)
   — Three hand-rolled copies of the same asset store
-- [`protocol-audit-decoder-fuzz-harness`](ready/protocol-audit-decoder-fuzz-harness.md)
-  — Fuzz the wire and asset decoders
 - [`protocol-audit-j2c-encode-lint-config`](ready/protocol-audit-j2c-encode-lint-config.md)
   — The one crate with unsafe FFI has the workspace's weakest lint configuration
 - [`protocol-audit-sim-session-stores`](ready/protocol-audit-sim-session-stores.md)
   — SimSession's 54 fields mix the driver's serving stores with the circuit
 - [`protocol-cap-update-agent-information`](ready/protocol-cap-update-agent-information.md)
   — Set the maturity preference over UpdateAgentInformation
+- [`protocol-llsd-cross-codec-unwritable-values`](ready/protocol-llsd-cross-codec-unwritable-values.md)
+  — An LLSD value read in one form can be one another form cannot write
 - [`protocol-sim-profile-messages`](ready/protocol-sim-profile-messages.md) —
   SimSession — decode profile requests and send profile replies
 - [`protocol-sl-llsd-serde`](ready/protocol-sl-llsd-serde.md) — serde
@@ -1246,7 +1246,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1647)
+## done (1648)
 
 ### protocol
 
@@ -1393,6 +1393,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The client's Xfer download has no size cap and no ordering check
 - [`protocol-audit-conversions-test-coverage`](done/protocol-audit-conversions-test-coverage.md)
   — conversions.rs has 233 pure functions and 32 tests
+- [`protocol-audit-decoder-fuzz-harness`](done/protocol-audit-decoder-fuzz-harness.md)
+  — Fuzz the wire and asset decoders
 - [`protocol-audit-decoder-reference-fidelity`](done/protocol-audit-decoder-reference-fidelity.md)
   — Four decoder divergences from the reference viewer
 - [`protocol-audit-dispatch-child-drift`](done/protocol-audit-dispatch-child-drift.md)

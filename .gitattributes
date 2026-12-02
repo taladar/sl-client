@@ -147,3 +147,10 @@ sl-lsl-runtime/mono/collation.core.bin binary
 # The scripts scene's broken specimen does not compile on purpose: it is the
 # script a viewer's editor shows its errors for.
 sl-fake-grid/src/fixtures/scripts_scene/broken.lsl skipchecks=lsl:::lslint;;;deliberately[[space]]does[[space]]not[[space]]compile
+
+# The decoder fuzz inputs (see book/src/tools/fuzzing.md) are raw bytes fed to
+# the decoders as they are: binary LLSD, zero-coded datagrams, notecards with
+# tabs and no final newline, LLSD-XML on one line. They are data, not text to
+# normalise, diff or reformat: a seed's exact bytes are the input.
+fuzz/seeds/** binary skipchecks=xml;;;fuzz[[space]]input[[space]]bytes[[space]]are[[space]]the[[space]]test
+fuzz/regressions/** binary skipchecks=xml;;;fuzz[[space]]input[[space]]bytes[[space]]are[[space]]the[[space]]test

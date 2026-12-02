@@ -661,6 +661,13 @@ pub(crate) fn representable_date(text: Option<&str>) -> Option<String> {
 }
 
 /// Appends `value` to `out`, escaping the XML metacharacters.
+///
+/// The carriage return is escaped too, as a character reference. An XML
+/// parser normalises every raw `\r` (and `\r\n`) to `\n` before anything else
+/// sees the text, so a string or map key written with one read back as a
+/// different string. A reference is exempt from that normalisation. Found by
+/// the `llsd_xml` fuzz target; the reference viewer's `escapeString` writes it
+/// raw and loses it the same way, and reads the reference back correctly.
 pub fn push_escaped(out: &mut String, value: &str) {
     for ch in value.chars() {
         match ch {
@@ -669,6 +676,7 @@ pub fn push_escaped(out: &mut String, value: &str) {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            '\r' => out.push_str("&#xD;"),
             other => out.push(other),
         }
     }
@@ -695,6 +703,22 @@ mod tests {
             parse_llsd_xml(&xml),
             Err(roxmltree::Error::NodesLimitReached)
         );
+    }
+
+    /// A carriage return in a string or a map key survives a write and a read.
+    /// Written raw, the parser's end-of-line normalisation turned it into a
+    /// newline, so the value read back was not the value written.
+    #[test]
+    fn a_carriage_return_survives_the_xml_round_trip() -> Result<(), roxmltree::Error> {
+        let value = Llsd::Map(HashMap::from([(
+            "key\r\nwith\rreturns".to_owned(),
+            Llsd::Array(vec![
+                Llsd::String("line\r\nbreak\r".to_owned()),
+                Llsd::Uri("http://example.com/\r".to_owned()),
+            ]),
+        )]));
+        assert_eq!(parse_llsd_xml(&value.to_llsd_xml())?, value);
+        Ok(())
     }
 
     /// A `<binary>` body is base64, and a long one is routinely wrapped across

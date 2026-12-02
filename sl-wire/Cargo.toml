@@ -41,6 +41,15 @@ sl-msg-template = { path = "../sl-msg-template", version = "0.1.0" }
 [dev-dependencies]
 fs-err = { workspace = true }
 pretty_assertions = { workspace = true }
+# The template the codec is generated from, read again by the test that
+# builds a body for every message straight from its definition.
+sl-msg-template = { path = "../sl-msg-template", version = "0.1.0" }
+# A notecard arrives over the wire as an asset: decoder_robustness replays its
+# fuzz target alongside the datagram and LLSD ones.
+sl-notecard = { path = "../sl-notecard", version = "0.1.0" }
+# Counts the bytes each decode allocates in decoder_robustness, without an
+# unsafe allocator of our own (the workspace forbids unsafe code).
+stats_alloc = { version = "0.1.10" }
 
 [lints]
 workspace = true

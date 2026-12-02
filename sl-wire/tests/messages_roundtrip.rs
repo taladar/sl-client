@@ -3,7 +3,10 @@
 
 #[cfg(test)]
 mod test {
+    use std::collections::HashSet;
+
     use pretty_assertions::assert_eq;
+    use sl_msg_template::{Cardinality, FieldType, Frequency, MessageDef};
     use sl_types::lsl::{Rotation, Vector};
     use uuid::Uuid;
 
@@ -334,6 +337,174 @@ mod test {
         let mut bytes = writer.into_bytes();
         bytes.truncate(bytes.len().saturating_sub(3));
         bytes
+    }
+
+    /// A deterministic source of field values for [`synthesize_body`]: each
+    /// call yields the next byte of a fixed sequence, so every field of every
+    /// message gets distinct, reproducible content.
+    #[derive(Debug, Default)]
+    struct FieldBytes {
+        /// How many bytes have been handed out so far.
+        counter: u16,
+    }
+
+    impl FieldBytes {
+        /// The next byte of the sequence; never zero, so no field reads as
+        /// the all-zero default a decoder could produce without reading it.
+        fn byte(&mut self) -> u8 {
+            self.counter = self.counter.wrapping_add(1);
+            let low = self.counter.checked_rem(256).unwrap_or(1);
+            u8::try_from(low).unwrap_or(1).max(1)
+        }
+
+        /// `count` sequence bytes.
+        fn bytes(&mut self, count: usize) -> Vec<u8> {
+            core::iter::repeat_with(|| self.byte())
+                .take(count)
+                .collect()
+        }
+
+        /// A finite `f32` (an exact quarter), so re-encoding reproduces it,
+        /// in its wire form.
+        fn f32_bytes(&mut self) -> Vec<u8> {
+            let mut writer = Writer::new();
+            writer.put_f32(f32::from(self.byte()) * 0.25);
+            writer.into_bytes()
+        }
+
+        /// A finite `f64` (an exact quarter), so re-encoding reproduces it,
+        /// in its wire form.
+        fn f64_bytes(&mut self) -> Vec<u8> {
+            let mut writer = Writer::new();
+            writer.put_f64(f64::from(self.byte()) * 0.25);
+            writer.into_bytes()
+        }
+    }
+
+    /// Appends one field of type `ty` with sequence content to `body`, in the
+    /// wire form the generated codec reads.
+    fn push_field(body: &mut Vec<u8>, ty: FieldType, values: &mut FieldBytes) {
+        match ty {
+            FieldType::U8 | FieldType::S8 => body.push(values.byte()),
+            FieldType::U16 | FieldType::S16 | FieldType::IpPort => body.extend(values.bytes(2)),
+            FieldType::U32 | FieldType::S32 | FieldType::IpAddr => body.extend(values.bytes(4)),
+            FieldType::U64 => body.extend(values.bytes(8)),
+            FieldType::Uuid => body.extend(values.bytes(16)),
+            FieldType::F32 => body.extend(values.f32_bytes()),
+            FieldType::F64 => body.extend(values.f64_bytes()),
+            FieldType::Vector3 | FieldType::Quaternion => {
+                for _ in 0..3_u8 {
+                    body.extend(values.f32_bytes());
+                }
+            }
+            FieldType::Vector4 => {
+                for _ in 0..4_u8 {
+                    body.extend(values.f32_bytes());
+                }
+            }
+            FieldType::Vector3d => {
+                for _ in 0..3_u8 {
+                    body.extend(values.f64_bytes());
+                }
+            }
+            // A bool re-encodes as 0 or 1, so only those spell one exactly.
+            FieldType::Bool => body.push(values.byte() & 1),
+            FieldType::Fixed { bytes } => {
+                body.extend(values.bytes(usize::try_from(bytes).unwrap_or(0)));
+            }
+            FieldType::Variable { length_bytes: 2 } => {
+                // A little-endian length of 3.
+                body.extend([3, 0]);
+                body.extend(values.bytes(3));
+            }
+            FieldType::Variable { .. } => {
+                body.push(3);
+                body.extend(values.bytes(3));
+            }
+        }
+    }
+
+    /// Builds a body for `message` straight from its template definition —
+    /// every field filled, every `Variable` block repeated twice — without
+    /// going through the generated code under test.
+    fn synthesize_body(message: &MessageDef) -> Vec<u8> {
+        let mut values = FieldBytes::default();
+        let mut body = Vec::new();
+        for block in &message.blocks {
+            let repeats = match block.cardinality {
+                Cardinality::Single => 1,
+                Cardinality::Multiple(count) => count,
+                Cardinality::Variable => {
+                    body.push(2);
+                    2
+                }
+            };
+            for _ in 0..repeats {
+                for field in &block.fields {
+                    push_field(&mut body, field.ty, &mut values);
+                }
+            }
+        }
+        body
+    }
+
+    /// The id the template gives `message`.
+    fn template_id(message: &MessageDef) -> Option<MessageId> {
+        match message.frequency {
+            Frequency::High => u8::try_from(message.number).ok().map(MessageId::High),
+            Frequency::Medium => u8::try_from(message.number).ok().map(MessageId::Medium),
+            Frequency::Low => u16::try_from(message.number).ok().map(MessageId::Low),
+            Frequency::Fixed => Some(MessageId::Fixed(message.number)),
+        }
+    }
+
+    /// Every message in the template decodes from a body built from its
+    /// definition, as the message the template names, consuming the whole
+    /// body, and encodes back to exactly those bytes.
+    ///
+    /// The hand-written tests above cover a handful of messages in depth; this
+    /// covers all of them in breadth, including field types that appear in
+    /// only one message (`LLVector4`, in `ObjectUpdate`'s shape data) and so
+    /// would otherwise never be read or written in a test at all.
+    #[test]
+    fn every_template_message_round_trips() -> Result<(), Box<dyn std::error::Error>> {
+        let source =
+            fs_err::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/message_template.msg"))?;
+        let template = sl_msg_template::parse(&source)?;
+        let mut seen = HashSet::new();
+        let mut checked = 0_usize;
+        for message in &template.messages {
+            let id = template_id(message).ok_or("a template id out of its frequency's range")?;
+            // Duplicate ids decode as the first message to bear them, the
+            // same rule the generated dispatch follows.
+            if !seen.insert(id) {
+                continue;
+            }
+            let body = synthesize_body(message);
+            let mut reader = Reader::new(&body);
+            let decoded = AnyMessage::decode(id, &mut reader)
+                .map_err(|error| format!("{}: {error}", message.name))?;
+            assert_eq!(decoded.name(), message.name, "decoded as another message");
+            assert!(
+                reader.is_empty(),
+                "{} left part of its body unread",
+                message.name
+            );
+            let mut writer = Writer::new();
+            decoded.encode_body(&mut writer)?;
+            assert_eq!(
+                writer.into_bytes(),
+                body,
+                "{} did not re-encode to its body",
+                message.name
+            );
+            checked = checked.saturating_add(1);
+        }
+        assert!(
+            checked > 400,
+            "only {checked} messages were checked; the template should hold ~480"
+        );
+        Ok(())
     }
 
     #[test]

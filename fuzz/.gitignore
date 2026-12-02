@@ -1,0 +1,8 @@
+# cargo-fuzz working state: the build, the corpus libFuzzer grows, crash
+# artifacts before they are triaged, and coverage reports. Curated inputs
+# are committed under seeds/ and regressions/ instead; Cargo.lock is committed
+# like every crate's.
+/target/
+/corpus/
+/artifacts/
+/coverage/
