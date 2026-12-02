@@ -986,14 +986,18 @@ fn build_color_picker_content(handle: &FloaterHandle, commands: &mut Commands) -
     commands
         .entity(handle.title_text)
         .insert(Translated::new("color-picker-title"));
-    build_color_picker_body(commands, handle.content).1
+    build_color_picker_body(commands, handle.content, PICKER_FONT).1
 }
 
-/// Build the picker's body under `parent`: the field and strip beside the
+/// Build the picker's body under `parent` at `font_size`: the field and strip beside the
 /// channel spinners, the hex row, the compare swatches, the palette and the reply row.
 /// Returns the body's own root — what a host that is not a floater window hangs
 /// the state on — and the entities the sync writes.
-fn build_color_picker_body(commands: &mut Commands, parent: Entity) -> (Entity, ColorPickerUi) {
+fn build_color_picker_body(
+    commands: &mut Commands,
+    parent: Entity,
+    font_size: f32,
+) -> (Entity, ColorPickerUi) {
     let content = commands
         .spawn((
             Node {
@@ -1028,12 +1032,12 @@ fn build_color_picker_body(commands: &mut Commands, parent: Entity) -> (Entity, 
         .id();
     let mut fields = [Entity::PLACEHOLDER; 6];
     for axis in ChannelAxis::ALL {
-        let field = spawn_channel_row(commands, stack, axis);
+        let field = spawn_channel_row(commands, stack, axis, font_size);
         if let Some(slot) = fields.get_mut(axis.slot()) {
             *slot = field;
         }
     }
-    let hex = spawn_hex_row(commands, stack);
+    let hex = spawn_hex_row(commands, stack, font_size);
 
     // The comparison row: the current colour (the drag handle), the original,
     // the eyedropper and the drag-to-save hint.
@@ -1048,11 +1052,11 @@ fn build_color_picker_body(commands: &mut Commands, parent: Entity) -> (Entity, 
         .id();
     let preview = spawn_compare_swatch(commands, compare, "color-picker-preview", true);
     let original = spawn_compare_swatch(commands, compare, "color-picker-original", false);
-    let pipette = spawn_pipette_button(commands, compare);
+    let pipette = spawn_pipette_button(commands, compare, font_size);
     commands.spawn((
         Text::default(),
         Translated::new("color-picker-drag-hint"),
-        UiFont::Sans.at(PICKER_FONT),
+        UiFont::Sans.at(font_size),
         TextColor(HINT_COLOR),
         ClassList::new_with_classes([VALUE_CLASS]),
         ChildOf(compare),
@@ -1071,7 +1075,7 @@ fn build_color_picker_body(commands: &mut Commands, parent: Entity) -> (Entity, 
             ChildOf(content),
         ))
         .id();
-    let apply_check = spawn_apply_now_toggle(commands, buttons);
+    let apply_check = spawn_apply_now_toggle(commands, buttons, font_size);
     let replies = commands
         .spawn((
             Node {
@@ -1081,12 +1085,19 @@ fn build_color_picker_body(commands: &mut Commands, parent: Entity) -> (Entity, 
             ChildOf(buttons),
         ))
         .id();
-    spawn_picker_button(commands, replies, PickerButton::Ok, "color-picker-ok");
+    spawn_picker_button(
+        commands,
+        replies,
+        PickerButton::Ok,
+        "color-picker-ok",
+        font_size,
+    );
     spawn_picker_button(
         commands,
         replies,
         PickerButton::Cancel,
         "color-picker-cancel",
+        font_size,
     );
 
     (
@@ -1275,7 +1286,12 @@ fn spawn_compare_swatch(
 
 /// Spawn one channel row — its one-letter caption and its spinner — and
 /// return the spinner's field, which carries the [`ChannelAxis`].
-fn spawn_channel_row(commands: &mut Commands, parent: Entity, axis: ChannelAxis) -> Entity {
+fn spawn_channel_row(
+    commands: &mut Commands,
+    parent: Entity,
+    axis: ChannelAxis,
+    font_size: f32,
+) -> Entity {
     let channel_row = commands
         .spawn((
             Node {
@@ -1287,7 +1303,7 @@ fn spawn_channel_row(commands: &mut Commands, parent: Entity, axis: ChannelAxis)
         .id();
     commands.spawn((
         Text::new(axis.label()),
-        UiFont::Sans.at(PICKER_FONT),
+        UiFont::Sans.at(font_size),
         text_role(TEXT_COLOR),
         Node {
             min_width: Val::Px(14.0),
@@ -1301,7 +1317,7 @@ fn spawn_channel_row(commands: &mut Commands, parent: Entity, axis: ChannelAxis)
         &SpinnerSpec {
             input: TextInputSpec {
                 initial: "0".to_owned(),
-                font_size: PICKER_FONT,
+                font_size,
                 width_glyphs: CHANNEL_FIELD_GLYPHS,
                 ..TextInputSpec::new(axis.element(), TextInputKind::NonNegativeInteger)
             },
@@ -1320,7 +1336,7 @@ fn spawn_channel_row(commands: &mut Commands, parent: Entity, axis: ChannelAxis)
 
 /// Spawn the hex row — a `#` prefix and a six-character field, the reference's
 /// `hex_hash_prefix` + `hex_value`.
-fn spawn_hex_row(commands: &mut Commands, parent: Entity) -> Entity {
+fn spawn_hex_row(commands: &mut Commands, parent: Entity, font_size: f32) -> Entity {
     let hex_row = commands
         .spawn((
             Node {
@@ -1332,7 +1348,7 @@ fn spawn_hex_row(commands: &mut Commands, parent: Entity) -> Entity {
         .id();
     commands.spawn((
         Text::new("#"),
-        UiFont::Mono.at(PICKER_FONT),
+        UiFont::Mono.at(font_size),
         text_role(TEXT_COLOR),
         Node {
             min_width: Val::Px(14.0),
@@ -1346,7 +1362,7 @@ fn spawn_hex_row(commands: &mut Commands, parent: Entity) -> Entity {
         &TextInputSpec {
             initial: String::from("000000"),
             tab_index: 0,
-            font_size: PICKER_FONT,
+            font_size,
             width_glyphs: 7.0,
             max_characters: Some(6),
             // The `#` beside it names nothing, so the field is named outright.
@@ -1359,7 +1375,7 @@ fn spawn_hex_row(commands: &mut Commands, parent: Entity) -> Entity {
 }
 
 /// Spawn the eyedropper button.
-fn spawn_pipette_button(commands: &mut Commands, parent: Entity) -> Entity {
+fn spawn_pipette_button(commands: &mut Commands, parent: Entity, font_size: f32) -> Entity {
     let button = ui_spawn::spawn_button(
         commands,
         parent,
@@ -1368,7 +1384,7 @@ fn spawn_pipette_button(commands: &mut Commands, parent: Entity) -> Entity {
             .colors(BUTTON_BACKGROUND, CONTROL_BORDER)
             .label_color(TEXT_COLOR)
             .label_class(VALUE_CLASS)
-            .font_size(PICKER_FONT),
+            .font_size(font_size),
     )
     .button;
     commands
@@ -1380,7 +1396,7 @@ fn spawn_pipette_button(commands: &mut Commands, parent: Entity) -> Entity {
 
 /// Spawn the Apply-now checkbox, returning its glyph node (which the sync
 /// repaints from the setting).
-fn spawn_apply_now_toggle(commands: &mut Commands, parent: Entity) -> Entity {
+fn spawn_apply_now_toggle(commands: &mut Commands, parent: Entity, font_size: f32) -> Entity {
     let checkbox = spawn_checkbox(
         commands,
         parent,
@@ -1388,7 +1404,7 @@ fn spawn_apply_now_toggle(commands: &mut Commands, parent: Entity) -> Entity {
             element: "color-picker-apply-now",
             label: "color-picker-apply-now".to_owned(),
             tab_index: 0,
-            font_size: PICKER_FONT,
+            font_size,
             translate_label: true,
         },
     );
@@ -1467,6 +1483,7 @@ fn spawn_picker_button(
     parent: Entity,
     which: PickerButton,
     label_key: &'static str,
+    font_size: f32,
 ) {
     let button = ui_spawn::spawn_button(
         commands,
@@ -1480,7 +1497,7 @@ fn spawn_picker_button(
         .colors(BUTTON_BACKGROUND, CONTROL_BORDER)
         .label_color(TEXT_COLOR)
         .label_class(VALUE_CLASS)
-        .font_size(PICKER_FONT),
+        .font_size(font_size),
     )
     .button;
     commands
@@ -2462,9 +2479,9 @@ const fn byte(value: f32) -> u8 {
 pub fn spawn_color_picker_specimen(
     commands: &mut Commands,
     parent: Entity,
-    _cx: sl_viewer_ui_core::ui_element::ElementCx,
+    cx: sl_viewer_ui_core::ui_element::ElementCx,
 ) -> Entity {
-    let (root, ui) = build_color_picker_body(commands, parent);
+    let (root, ui) = build_color_picker_body(commands, parent, cx.font_size);
     // The specimen answers a placeholder rather than nobody: a closed picker is
     // one the sync skips, and a picker drawn on black would put every marker in
     // a corner and tell the sweep nothing about where they travel.

@@ -435,6 +435,9 @@ fn spawn_compass_label(
         UiFont::Sans.at(LABEL_FONT),
         text_role(LABEL_COLOR),
         compass_label_node(direction),
+        sl_viewer_ui_core::ui_element::TextSizedByGraphic {
+            reason: "a compass letter sits in a fixed box on the disc's rim",
+        },
         TrackballLabel,
         Pickable::IGNORE,
         ChildOf(trackball),

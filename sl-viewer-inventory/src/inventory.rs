@@ -4119,7 +4119,10 @@ fn spawn_inventory_content(
     let gear_host = crate::menu::spawn_icon_menu_button(
         commands,
         expand_row,
-        ElementCx::new(),
+        ElementCx {
+            font_size,
+            ..ElementCx::new()
+        },
         &INVENTORY_GEAR_MENU,
         INVENTORY_GEAR_ELEMENT,
         "inventory-gear-button-name",
@@ -4135,7 +4138,10 @@ fn spawn_inventory_content(
     let add_host = crate::menu::spawn_icon_menu_button(
         commands,
         expand_row,
-        ElementCx::new(),
+        ElementCx {
+            font_size,
+            ..ElementCx::new()
+        },
         &crate::inventory_actions::INVENTORY_ADD_MENU,
         crate::inventory_actions::INVENTORY_ADD_ELEMENT,
         "inventory-add-button-name",

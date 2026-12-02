@@ -102,13 +102,9 @@ WRAPPED_ALLOW_HEADS='cargo make ninja rumdl typos mdbook shellcheck set cd pwd t
 WRAPPED_VETO='git rm mv cp ln install mkdir rmdir chmod chown dd curl wget ssh scp rsync sudo systemctl pkill kill xargs find sed awk tee python python3 sh bash zsh perl ruby node'
 # Refuse to start a heavy command below this much available memory (MiB).
 MIN_AVAIL_MB=0
-MIN_AVAIL_EXCLUSIVE_MB=0
-# A shell command; success means some other heavy build owns the machine.
-EXTERNAL_LOAD_DETECT=''
 # Run heavy commands inside a transient systemd scope.
 USE_SCOPE=1
 SCOPE_MEMORY_MAX='60%'
-SCOPE_MEMORY_MAX_EXCLUSIVE='85%'
 # Deliberately empty by default. A MemoryHigh far below the real working set
 # does not throttle-then-succeed on a swapless machine, it thrashes reclaim
 # forever -- which an agent cannot distinguish from a hang. An outright kill is
@@ -163,11 +159,6 @@ RATION_COST_DEFAULT=''
 ration_default_cost() {
   printf '%s\n' "${RATION_COST_DEFAULT}"
 }
-# The cost of --exclusive, and of every heavy command while
-# EXTERNAL_LOAD_DETECT reports an external build. Empty: all CPUs, plus
-# MIN_AVAIL_EXCLUSIVE_MB of memory when that is set. A cost above the whole
-# budget is admitted only once nothing but interactive work runs.
-RATION_COST_EXCLUSIVE=''
 # Named resources held while a `git commit` runs, space separated, e.g.
 # 'checkout:puppet-saltation' for a checkout several tasks share. They must
 # exist in rationd.toml. Empty: none (worktrees are separate checkouts).
@@ -447,7 +438,6 @@ do_release() {
 # --------------------------------------------------------------------------
 
 held_slot=''
-exclusive=0
 # 1 while this heavy command is admitted by rationd rather than by a slot.
 use_ration=0
 # The rationd history key's command family: the first two words of the
@@ -651,15 +641,7 @@ ${1#--package=}" ;;
 
 # The cost to request, empty for rationd's projection.
 ration_cost() {
-  if [ "${exclusive}" -eq 1 ]; then
-    if [ -n "${RATION_COST_EXCLUSIVE}" ]; then
-      printf '%s\n' "${RATION_COST_EXCLUSIVE}"
-    elif [ "${MIN_AVAIL_EXCLUSIVE_MB}" -gt 0 ]; then
-      printf 'cpu=%s,mem=%sM\n' "$(nproc)" "${MIN_AVAIL_EXCLUSIVE_MB}"
-    else
-      printf 'cpu=%s\n' "$(nproc)"
-    fi
-  elif [ -n "${RATION_COST}" ]; then
+  if [ -n "${RATION_COST}" ]; then
     printf '%s\n' "${RATION_COST}"
   else
     _rco_default=$(ration_default_cost "${ration_family}")
@@ -683,28 +665,9 @@ ration_binary() {
   printf 'coord %s\n' "${ration_family}"
 }
 
-external_load() {
-  [ -n "${EXTERNAL_LOAD_DETECT}" ] || return 1
-  sh -c "${EXTERNAL_LOAD_DETECT}" >/dev/null 2>&1
-}
-
 slot_is_held() {
   # Probe by trying to take it. Succeeding means it was free, so invert.
   if (flock -n -x 8) 8>"${SLOT_DIR}/slot.$1" 2>/dev/null; then
-    return 1
-  fi
-  return 0
-}
-
-# True while an --exclusive operation holds the gate. Needed because such an
-# operation deliberately takes no numbered slot, so without this it would be
-# invisible in `status` -- every slot would read "free" while the machine was in
-# fact reserved, which is exactly backwards from what the reader needs to know.
-# A normal holder takes the gate *shared*, so the shared probe still succeeds
-# and is correctly not reported here.
-exclusive_is_held() {
-  [ -e "${SLOT_DIR}/gate" ] || return 1
-  if (flock -n -s 7) 7>"${SLOT_DIR}/gate" 2>/dev/null; then
     return 1
   fi
   return 0
@@ -820,51 +783,27 @@ wait_for_memory() {
   done
 }
 
-# The pool is a readers-writer lock plus N counted slots:
+# The pool is N counted slots, each an flock on its own file.
 #
-#   normal     -- shared lock on the gate, then one numbered slot
-#   exclusive  -- exclusive lock on the gate, no numbered slot needed
+# There is no exclusive mode any more. Taking the whole pool, or under rationd
+# every CPU, for one command stalled everything else -- and an all-CPU request
+# exceeds what rationd hands out next to its interactive reserve, so it waited
+# forever and, once aged, held up every smaller grant behind it.
 #
-# so an exclusive operation waits for every normal one to drain, and needs no
-# second code path to "reduce the slots to one".
+# The gate is still taken shared, only so that a worktree whose branch carries
+# an older coord.sh, which can still run --exclusive, is waited for.
 acquire() {
   ensure_state
   [ -f "${SLOT_DIR}/gate" ] || : >"${SLOT_DIR}/gate"
 
-  if external_load; then
-    note "external build load detected -- taking the machine exclusively"
-    exclusive=1
-  fi
-
   exec 7>"${SLOT_DIR}/gate"
-  if [ "${exclusive}" -eq 1 ]; then
-    if ! flock -n -x 7; then
-      if [ "${use_ration}" -eq 1 ]; then
-        note "waiting for this repository's other heavy commands to finish (exclusive)"
-      else
-        note 'waiting for every slot to drain (exclusive)'
-      fi
-      flock -x 7
-    fi
-    if [ "${use_ration}" -eq 1 ]; then
-      held_slot="r$$"
-      return 0
-    fi
-    held_slot='exclusive'
-    reclaim_orphaned_scope 'exclusive'
-    wait_for_memory "${MIN_AVAIL_EXCLUSIVE_MB}"
-    return 0
-  fi
-
   if ! flock -n -s 7; then
-    note 'waiting: an exclusive operation holds the machine'
+    note "waiting: an older coord.sh in another worktree holds the pool exclusively"
     flock -s 7
   fi
 
-  # Under rationd the gate is all this pool keeps -- so a worktree whose
-  # branch still carries an older, slots-only coord.sh and this one stay out
-  # of each other's --exclusive runs. Admission itself, memory included, is
-  # rationd's, inside run_command.
+  # Under rationd the gate is all this pool keeps. Admission itself, memory
+  # included, is rationd's, inside run_command.
   if [ "${use_ration}" -eq 1 ]; then
     held_slot="r$$"
     return 0
@@ -897,9 +836,6 @@ acquire() {
 run_command() {
   _rc_unit="${unit_prefix}-${held_slot}"
   _rc_max=${SCOPE_MEMORY_MAX}
-  if [ "${exclusive}" -eq 1 ]; then
-    _rc_max=${SCOPE_MEMORY_MAX_EXCLUSIVE}
-  fi
 
   # Run through `env --` so a command written with leading VAR=value
   # assignments works. Those are shell syntax, not part of a command's argv, so
@@ -1037,7 +973,7 @@ do_heavy() {
     note 'Your agent session was NOT affected: the kill was confined to the'
     note "transient scope ${unit_prefix}-${held_slot}.scope."
     note 'Confirm with:  journalctl -u systemd-oomd --since "5 min ago"'
-    note 'Retry with --exclusive, or narrow the command (-p <crate>).'
+    note 'Retry once the machine is quieter, or narrow the command (-p <crate>).'
   fi
 
   # `exit`, not `return`: `heavy` is a terminal command, so the wrapped
@@ -1072,22 +1008,7 @@ do_status() {
     echo 'admission: slots (rationd unavailable)'
   fi
   echo "pool:   ${SLOT_DIR}  (${SLOTS} slot(s))"
-  if external_load; then
-    echo 'load:   EXTERNAL BUILD ACTIVE -- heavy commands run exclusively'
-  fi
   echo "memory: $(mem_available_mb) MiB available"
-
-  if exclusive_is_held; then
-    _ds_owner="${SLOT_DIR}/slot.exclusive.owner"
-    if [ -f "${_ds_owner}" ]; then
-      echo "EXCLUSIVE: $(agent_label "$(meta_get "${_ds_owner}" agent)") -- $(meta_get "${_ds_owner}" label) (since $(meta_get "${_ds_owner}" since))"
-    else
-      echo 'EXCLUSIVE: held (the whole pool is reserved)'
-    fi
-    echo '           every numbered slot below is unavailable until it finishes'
-  else
-    rm -f "${SLOT_DIR}/slot.exclusive.owner"
-  fi
 
   _ds_n=1
   while [ "${_ds_n}" -le "${SLOTS}" ]; do
@@ -1146,7 +1067,7 @@ do_status() {
 # a prompt rather than granting one.
 #
 # Why a hook and not an allow-rule: permission rules match a command *prefix*,
-# and the payload sits after `heavy [--exclusive] [--label "..."] --`. With a
+# and the payload sits after `heavy [--label "..."] --`. With a
 # free-text label in between there is no prefix that admits `-- cargo build`
 # while excluding `-- git commit`, and both shapes are in daily use.
 hook_wrapped_verdict() {
@@ -1355,7 +1276,6 @@ systemd scope (an OOM kill then loses the build, not your whole session):
 
   ${_dh_suggest}
 
-Add --exclusive before the -- for a full or release build of the largest crate.
 A leading VAR=value assignment is fine as-is. If you really must bypass, prefix
 the command with ROADMAP_COORD_BYPASS=1.
 
@@ -1392,7 +1312,7 @@ Usage: roadmap/coord.sh <command> [options]
   unmerged                 refresh this worktree's unmerged-work summary
   reap                     drop agents whose process is gone, and stop any
                            build whose launcher is gone but whose scope is not
-  heavy [--label T] [--exclusive] -- <command...>
+  heavy [--label T] -- <command...>
                            run a build/test/commit once rationd admits it
                            (or under the semaphore without rationd); exit 75
                            means RATION_MAX_WAIT ran out: busy, retry later
@@ -1495,7 +1415,9 @@ heavy)
       shift 2
       ;;
     --exclusive)
-      exclusive=1
+      # Gone: it stalled every other command. Accepted so that habits and
+      # notes that still pass it keep working.
+      note '--exclusive no longer exists and is ignored'
       shift
       ;;
     --)

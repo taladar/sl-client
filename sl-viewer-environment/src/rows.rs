@@ -35,7 +35,8 @@ use crate::style::{
     TRACK_FILL,
 };
 
-/// A slider track's width, logical px — and, with it, a column's.
+/// A slider track's width, logical px — and, with it, a column's at the
+/// resting font size; above it the column widens with the font.
 ///
 /// The label sits **above** the slider rather than beside it, as the reference
 /// lays these windows out. Beside it, a column is label + track + readout wide
@@ -44,34 +45,47 @@ use crate::style::{
 /// mean.
 pub const TRACK_WIDTH: f32 = 140.0;
 
-/// How every environment slider is drawn. Its width is [`TRACK_WIDTH`], which
-/// a column is sized from as well.
-pub(crate) const SLIDER: SliderStyle = SliderStyle {
-    track_width: TRACK_WIDTH,
-    track_height: 12.0,
-    border: 1.0,
-    border_color: CONTROL_BORDER,
-    track_fill: TRACK_FILL,
-    thumb_width: 9.0,
-    thumb_fill: THUMB_FILL,
-    font_size: FONT_SIZE,
-};
+/// A column's width at `font_size`: a track wide at the resting size, and
+/// wider in proportion above it, so a caption and its readout — an eight-place
+/// density reads wider than a track at a large UI font — still share the
+/// column. The track widens with it: the slider's own bound labels sit under
+/// it at the same size.
+pub(crate) fn column_width(font_size: f32) -> f32 {
+    TRACK_WIDTH * (font_size / FONT_SIZE).max(1.0)
+}
+
+/// How every environment slider is drawn, its readout at `font_size`. Its
+/// width is the column's ([`column_width`]).
+pub(crate) fn slider_style(font_size: f32) -> SliderStyle {
+    SliderStyle {
+        track_width: column_width(font_size),
+        track_height: 12.0,
+        border: 1.0,
+        border_color: CONTROL_BORDER,
+        track_fill: TRACK_FILL,
+        thumb_width: 9.0,
+        thumb_fill: THUMB_FILL,
+        font_size,
+    }
+}
 
 /// A value readout's narrowest width, logical px — right of the label, on its
 /// line.
 const READOUT_WIDTH: f32 = 44.0;
 
-/// One labelled control: a caption line, then the control under it. Returns the
-/// node the control is parented into, and the caption row a readout can join.
+/// One labelled control: a caption line at `font_size`, then the control under
+/// it. Returns the node the control is parented into, and the caption row a
+/// readout can join.
 pub fn spawn_labelled_block(
     commands: &mut Commands,
     parent: Entity,
     label_key: String,
+    font_size: f32,
 ) -> (Entity, Entity) {
     let block = commands
         .spawn((
             Node {
-                width: Val::Px(TRACK_WIDTH),
+                width: Val::Px(column_width(font_size)),
                 ..column(Val::Px(1.0))
             },
             ChildOf(parent),
@@ -113,7 +127,7 @@ pub fn spawn_labelled_block(
                 flex_basis: Val::Px(0.0),
                 ..Default::default()
             },
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(LABEL_COLOR),
             Translated::new(label_key),
             ChildOf(caption),
@@ -123,9 +137,19 @@ pub fn spawn_labelled_block(
     (block, caption)
 }
 
-/// A labelled slider over `range`, named `{element}-{slug}:slider`, its value
-/// read at `decimals` places on its caption line. Returns the track, which the
-/// caller tags with the knob it drives and an observer.
+/// A slider knob's scale: the range it moves over and the places its value is
+/// read at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KnobScale {
+    /// The slider's `(min, max)`.
+    pub range: (f32, f32),
+    /// The decimal places its caption reads the value at.
+    pub decimals: u8,
+}
+
+/// A labelled slider over `scale`'s range, named `{element}-{slug}:slider`, its
+/// value read at the scale's `decimals` places on its caption line. Returns the
+/// track, which the caller tags with the knob it drives and an observer.
 ///
 /// The decimals are per row rather than the step's, because the environment's
 /// knobs are not one scale: a haze density reads at two decimals and a Rayleigh
@@ -135,11 +159,12 @@ pub fn spawn_slider_row(
     parent: Entity,
     element: &str,
     slug: &str,
-    range: (f32, f32),
-    decimals: u8,
+    scale: KnobScale,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
-    let (block, caption) = spawn_labelled_block(commands, parent, label_key(slug));
+    let KnobScale { range, decimals } = scale;
+    let (block, caption) = spawn_labelled_block(commands, parent, label_key(slug), font_size);
     let (min, max) = range;
     let readout = commands
         .spawn((
@@ -148,7 +173,7 @@ pub fn spawn_slider_row(
                 linebreak: LineBreak::NoWrap,
                 ..Default::default()
             },
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(DIM_LABEL_COLOR),
             Node {
                 min_width: Val::Px(READOUT_WIDTH),
@@ -169,7 +194,7 @@ pub fn spawn_slider_row(
     let track = spawn_slider(
         commands,
         block,
-        SLIDER,
+        slider_style(font_size),
         *tab,
         0.0,
         SliderLabels::written_into(readout, SliderFormat::Decimal(decimals)),
@@ -192,8 +217,10 @@ pub fn spawn_color_row(
     element: &str,
     knob: ColorKnob,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
-    let (block, _caption) = spawn_labelled_block(commands, parent, label_key(knob.slug()));
+    let (block, _caption) =
+        spawn_labelled_block(commands, parent, label_key(knob.slug()), font_size);
     let name = format!("{element}-{}", knob.slug());
     let swatch = spawn_color_swatch(commands, block, &name, *tab, Color::BLACK);
     *tab = tab.saturating_add(1);
@@ -208,8 +235,10 @@ pub fn spawn_texture_row(
     element: &str,
     knob: TextureKnob,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
-    let (block, _caption) = spawn_labelled_block(commands, parent, label_key(knob.slug()));
+    let (block, _caption) =
+        spawn_labelled_block(commands, parent, label_key(knob.slug()), font_size);
     let name = format!("{element}-{}", knob.slug());
     let swatch = spawn_texture_swatch(
         commands,
@@ -273,8 +302,10 @@ pub fn spawn_trackball_row(
     element: &'static str,
     knobs: AimKnobs,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
-    let (block, _caption) = spawn_labelled_block(commands, parent, label_key(knobs.slug()));
+    let (block, _caption) =
+        spawn_labelled_block(commands, parent, label_key(knobs.slug()), font_size);
     let trackball = spawn_trackball(
         commands,
         block,
@@ -344,7 +375,8 @@ fn trackballs_drive_aim_sliders(
     }
 }
 
-/// An action button with a translated label, named `{element}-{slug}:button`.
+/// An action button with a translated label at `font_size`, named
+/// `{element}-{slug}:button`.
 /// Returns it, for the caller's marker component and observer.
 pub fn spawn_action_button(
     commands: &mut Commands,
@@ -353,6 +385,7 @@ pub fn spawn_action_button(
     slug: &str,
     label_key: String,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
     ui_spawn::spawn_button(
         commands,
@@ -364,7 +397,7 @@ pub fn spawn_action_button(
             .label_color(LABEL_COLOR)
             .class(ACTION_BUTTON_CLASS)
             .label_class(TEXT_CLASS)
-            .font_size(FONT_SIZE)
+            .font_size(font_size)
             .layout(|node| {
                 node.align_self = AlignSelf::FlexStart;
                 // The flat shape centres its caption; this one is a lone
@@ -675,6 +708,7 @@ mod tests {
                 "do-it",
                 "do-it".to_owned(),
                 &mut tab,
+                crate::style::FONT_SIZE,
             );
             world.flush();
             button

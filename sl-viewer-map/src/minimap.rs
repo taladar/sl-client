@@ -914,6 +914,9 @@ fn spawn_minimap_content(
             Translated::new(key),
             UiFont::Sans.at(COMPASS_FONT_SIZE),
             TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),
+            crate::ui_element::TextSizedByGraphic {
+                reason: "a compass point is placed at the map's edge by its size",
+            },
             Pickable::IGNORE,
             ChildOf(wrapper),
         ));

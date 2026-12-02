@@ -55,6 +55,17 @@
 //! until the value fits by more than `ROUNDING_SLACK`: a band one pixel wide
 //! that keeps whichever state it is in, which is no visible difference and is
 //! a resting state.
+//!
+//! # A centred value overflows on both sides
+//!
+//! The value's natural width is read from the clip's children as well as from
+//! its `content_size`. Layout's content size counts only what overflows past the
+//! box's end edge, and a value the column centres (or end-aligns) spills past
+//! the start edge too once the clip is narrower than it. With the marker shown
+//! and the clip squeezed to nothing, a 23 px value centred in a 0 px clip then
+//! reads as 12 px wide, fits the room the marker would give back, and the marker
+//! hides — only for the value to overflow the restored clip and bring it back,
+//! every frame (the media whitelist's 22 px mark column at a large font).
 
 use bevy::prelude::*;
 
@@ -133,6 +144,35 @@ pub fn marker_occupies(clip: (f32, f32), marker: (f32, f32)) -> f32 {
     (span - clip_width).max(0.0)
 }
 
+/// [`marker_occupies`], bounded by what the clip's container can actually give
+/// back: its content box less the clip's laid-out width. All in physical
+/// pixels; `inner` is `None` for a clip with no laid-out container.
+///
+/// A cell narrower than its value **and** the marker puts the shown marker
+/// partly past the cell's edge, and the span the two cover then counts room
+/// that was never the clip's. Read that way, the hidden and the shown layout
+/// disagree — hidden, the value overflows the whole cell; shown, it seems to
+/// fit the cell plus the overhang — and the marker blinks every frame. The
+/// clip can never get back more than its container holds, so that is the
+/// bound.
+#[must_use]
+pub fn room_given_back(laid_out: f32, occupied: f32, inner: Option<f32>) -> f32 {
+    inner.map_or(occupied, |inner| occupied.min((inner - laid_out).max(0.0)))
+}
+
+/// The natural inline width of a clip's value, in physical pixels: the larger
+/// of its laid-out `content_size` and its widest child plus the clip's own
+/// insets. See the [module documentation](self) for why the content size alone
+/// under-reads a centred value.
+#[must_use]
+pub fn natural_width(content: f32, widest_child: f32, insets: f32) -> f32 {
+    if widest_child > 0.0 {
+        content.max(widest_child + insets)
+    } else {
+        content
+    }
+}
+
 /// Spawn a hidden trailing `…` marker as a child of `parent`, to be named by a
 /// [`RevealEllipsis`] on the clip container beside it.
 ///
@@ -175,6 +215,17 @@ pub fn spawn_ellipsis_marker(
         .id()
 }
 
+/// What [`apply_reveal_ellipsis`] reads of a clip: its box, where it sits, its
+/// marker, the container whose content box bounds the room a marker gives
+/// back, and the children whose width is the value's.
+type ClippedValue = (
+    &'static ComputedNode,
+    &'static UiGlobalTransform,
+    &'static RevealEllipsis,
+    Option<&'static ChildOf>,
+    Option<&'static Children>,
+);
+
 /// Reveal each [`RevealEllipsis`] node's marker exactly while the value inside
 /// it overflows, and hide it while the value fits.
 ///
@@ -188,10 +239,11 @@ pub fn spawn_ellipsis_marker(
 /// RTL) both come from the container's flow, which `apply_ui_direction` mirrors,
 /// so this system is direction-agnostic.
 pub fn apply_reveal_ellipsis(
-    clipped: Query<(&ComputedNode, &UiGlobalTransform, &RevealEllipsis)>,
+    clipped: Query<ClippedValue>,
+    containers: Query<&ComputedNode, Without<LocaleEllipsisMarker>>,
     mut markers: Query<(&ComputedNode, &UiGlobalTransform, &mut Node), With<LocaleEllipsisMarker>>,
 ) {
-    for (computed, transform, reveal) in &clipped {
+    for (computed, transform, reveal, parent, children) in &clipped {
         let Ok((marker_computed, marker_transform, mut marker_node)) =
             markers.get_mut(reveal.marker)
         else {
@@ -202,12 +254,34 @@ pub fn apply_reveal_ellipsis(
         let occupied = if marker_node.display == Display::None {
             0.0
         } else {
-            marker_occupies(
-                (transform.translation.x, computed.size.x),
-                (marker_transform.translation.x, marker_computed.size.x),
+            let inner = parent
+                .and_then(|parent| containers.get(parent.parent()).ok())
+                .map(|container| {
+                    let inset = container.content_inset();
+                    container.size.x - inset.min_inset.x - inset.max_inset.x
+                });
+            room_given_back(
+                computed.size.x,
+                marker_occupies(
+                    (transform.translation.x, computed.size.x),
+                    (marker_transform.translation.x, marker_computed.size.x),
+                ),
+                inner,
             )
         };
-        let wanted = if ellipsis_wanted(computed.content_size.x, computed.size.x, occupied) {
+        let widest_child = children
+            .into_iter()
+            .flatten()
+            .filter_map(|child| containers.get(*child).ok())
+            .map(|child| child.size.x)
+            .fold(0.0_f32, f32::max);
+        let own_inset = computed.content_inset();
+        let natural = natural_width(
+            computed.content_size.x,
+            widest_child,
+            own_inset.min_inset.x + own_inset.max_inset.x,
+        );
+        let wanted = if ellipsis_wanted(natural, computed.size.x, occupied) {
             Display::Flex
         } else {
             Display::None
@@ -220,7 +294,9 @@ pub fn apply_reveal_ellipsis(
 
 #[cfg(test)]
 mod tests {
-    use super::{OVERFLOW_TOLERANCE, ellipsis_wanted, marker_occupies};
+    use super::{
+        OVERFLOW_TOLERANCE, ellipsis_wanted, marker_occupies, natural_width, room_given_back,
+    };
 
     /// A marker behind a container gap takes the gap from the clip as well as
     /// its own width, and the answer does not depend on which side it sits.
@@ -297,6 +373,53 @@ mod tests {
         assert!(
             ellipsis_wanted(natural, 113.0, 23.0),
             "shown: the pixel the layouts rounded apart is not room to hide in"
+        );
+    }
+
+    /// The layouts the media white-list's 22 px mark column alternated
+    /// between at a 22 px font: hidden, a 28 px value overflows the 22 px
+    /// clip; shown, the clip shrank to nothing and the marker hung 6 px past
+    /// the cell, so the span read 28 px of room and the value "fit". The cell
+    /// gives back at most its own 22 px, so it overflows in both states.
+    #[test]
+    fn a_centred_value_squeezed_to_nothing_keeps_its_width() {
+        // A 23 px value centred in a clip squeezed to 0 px: layout's content
+        // size sees only the half past the end edge.
+        let natural = natural_width(12.0, 23.0, 0.0);
+        assert!((natural - 23.0).abs() < f32::EPSILON);
+        // With the marker shown and taking the whole 22 px cell, the value
+        // still overflows, so the marker stays.
+        assert!(ellipsis_wanted(
+            natural,
+            0.0,
+            room_given_back(0.0, 28.0, Some(22.0))
+        ));
+        // And with it hidden and the clip at the full cell, it overflows too.
+        assert!(ellipsis_wanted(natural_width(23.0, 23.0, 0.0), 22.0, 0.0));
+    }
+
+    #[test]
+    fn a_self_clipping_label_reads_its_content_size() {
+        assert!((natural_width(40.0, 0.0, 4.0) - 40.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_marker_past_its_cell_gives_back_only_the_cell() {
+        let natural = 28.0;
+        assert!(ellipsis_wanted(natural, 22.0, 0.0), "hidden: it overflows");
+        let (clip, marker) = ((0.0, 0.0), (17.0, 22.0));
+        let occupied = room_given_back(0.0, marker_occupies(clip, marker), Some(22.0));
+        assert!(
+            (occupied - 22.0).abs() < 1e-4,
+            "the cell's 22 px, not {occupied}"
+        );
+        assert!(
+            ellipsis_wanted(natural, 0.0, occupied),
+            "shown: still overflowing, so the marker stays"
+        );
+        assert!(
+            (room_given_back(0.0, 28.0, None) - 28.0).abs() < 1e-4,
+            "with no container to bound it, the span stands"
         );
     }
 

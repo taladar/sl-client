@@ -1737,7 +1737,7 @@ fn spawn_security_tab(
             ChildOf(panel),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, &WHITELIST_TABLE);
+    let table = spawn_table(commands, wrapper, &WHITELIST_TABLE, font_size);
     let note_row = spawn_flow_row(commands, panel, 6.0);
     spawn_label(
         commands,

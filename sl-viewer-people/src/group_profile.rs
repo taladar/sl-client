@@ -732,6 +732,9 @@ struct GeneralHandles {
 pub(crate) struct GroupProfileUi {
     /// The title text node (set to the group's name once known).
     title_text: Entity,
+    /// The font size the window was built at, in logical pixels — what every
+    /// rebuild draws its rows at, whenever it runs.
+    font_size: f32,
     /// The General tab panel (rebuilt on `general`).
     general_panel: Entity,
     /// The members table root (carries the widget's [`TableState`] — read for the
@@ -989,7 +992,7 @@ fn build_group_profile_content(
         MembersView::default(),
         NoticesView::default(),
         RolesView::default(),
-        GroupProfileUi::new(handle.title_text, scaffold),
+        GroupProfileUi::new(handle.title_text, scaffold, FONT_SIZE),
     ));
 }
 
@@ -1024,11 +1027,13 @@ struct GroupProfileScaffold {
 }
 
 impl GroupProfileUi {
-    /// The handles of a window freshly built on `scaffold`, whose title node is
-    /// `title_text`: nothing rebuilt yet, so every per-rebuild field is empty.
-    fn new(title_text: Entity, scaffold: GroupProfileScaffold) -> Self {
+    /// The handles of a window freshly built on `scaffold` at `font_size`,
+    /// whose title node is `title_text`: nothing rebuilt yet, so every
+    /// per-rebuild field is empty.
+    fn new(title_text: Entity, scaffold: GroupProfileScaffold, font_size: f32) -> Self {
         Self {
             title_text,
+            font_size,
             general_panel: scaffold.general_panel,
             members_table: scaffold.members_table,
             members_viewport: scaffold.members_viewport,
@@ -1105,7 +1110,7 @@ fn spawn_group_profile_scaffold(
         details_area,
     ) = build_members_scaffold(commands, members_panel, font_size);
     let (notices_table, notices_viewport, notice_body_area, compose_area) =
-        build_notices_scaffold(commands, notices_panel);
+        build_notices_scaffold(commands, notices_panel, font_size);
     GroupProfileScaffold {
         general_panel,
         members_table,
@@ -1146,7 +1151,7 @@ pub fn spawn_group_profile_specimen(
     let scaffold = spawn_group_profile_scaffold(commands, parent, cx.font_size);
     // Only the build below reads these handles, and nothing inserts them: a
     // specimen is not a window, so it has no title node of its own either.
-    let mut ui = GroupProfileUi::new(Entity::PLACEHOLDER, scaffold);
+    let mut ui = GroupProfileUi::new(Entity::PLACEHOLDER, scaffold, cx.font_size);
     let target = GroupKey::from(Uuid::from_u128(0x5a11_e000_0000_4000_8000_0000_0000_0010));
     let founder = AgentKey::from(Uuid::from_u128(0x5a11_e000_0000_4000_8000_0000_0000_0011));
     let profile = GroupProfile {
@@ -1350,7 +1355,7 @@ pub fn spawn_group_profile_specimen(
         spawn_new_role_button(commands, &mut ui);
     }
     spawn_details_area(commands, &state, &avatars, &mut ui);
-    spawn_notice_body(commands, ui.notice_body_area, &state);
+    spawn_notice_body(commands, ui.notice_body_area, &state, ui.font_size);
     spawn_compose_area(
         commands,
         state.has_power(group_powers::NOTICES_SEND),
@@ -1416,10 +1421,11 @@ fn build_members_scaffold(
         "group-members-refresh",
         GroupProfileAction::RefreshMembers,
         0,
+        font_size,
     );
     // The members table (widget-owned header + virtualized, sortable, resizable
     // columns) fills the space below the count line.
-    let members_table = spawn_table(commands, members_column, &MEMBERS_TABLE);
+    let members_table = spawn_table(commands, members_column, &MEMBERS_TABLE, font_size);
     let members_viewport = members_table.viewport;
     commands.entity(members_viewport).insert(TabIndex(2));
 
@@ -1449,7 +1455,7 @@ fn build_members_scaffold(
         Pickable::IGNORE,
         ChildOf(roles_column),
     ));
-    let roles_table = spawn_table(commands, roles_column, &ROLES_TABLE);
+    let roles_table = spawn_table(commands, roles_column, &ROLES_TABLE, font_size);
     let roles_viewport = roles_table.viewport;
     commands.entity(roles_viewport).insert(TabIndex(2));
     // The New Role button lives in its own persistent container below the roles
@@ -1499,8 +1505,9 @@ fn build_members_scaffold(
 fn build_notices_scaffold(
     commands: &mut Commands,
     panel: Entity,
+    font_size: f32,
 ) -> (Entity, Entity, Entity, Entity) {
-    let notices_table = spawn_table(commands, panel, &NOTICES_TABLE);
+    let notices_table = spawn_table(commands, panel, &NOTICES_TABLE, font_size);
     let notices_viewport = notices_table.viewport;
     commands.entity(notices_viewport).insert(TabIndex(2));
     let notice_body_area = commands
@@ -1972,6 +1979,7 @@ fn build_general_tab(
                     panel,
                     "group-profile-loading",
                     DIM_LABEL_COLOR,
+                    ui.font_size,
                 );
             }
             continue;
@@ -2002,17 +2010,22 @@ fn build_general_structure(
     state: &GroupProfileState,
     ui: &mut GroupProfileUi,
 ) {
-    // Insignia beside the identity facts.
+    let font_size = ui.font_size;
+    // Insignia beside the identity facts — or above them, once a large UI
+    // font makes the facts (a group key is one unbreakable word) wider than
+    // what the insignia leaves.
     let top = commands
         .spawn((
             Node {
                 align_items: AlignItems::FlexStart,
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: Val::Px(8.0),
                 ..row(Val::Px(8.0))
             },
             ChildOf(panel),
         ))
         .id();
-    spawn_insignia(commands, top, profile.insignia_id);
+    spawn_insignia(commands, top, profile.insignia_id, font_size);
     let facts = commands
         .spawn((
             Node {
@@ -2021,27 +2034,39 @@ fn build_general_structure(
             ChildOf(top),
         ))
         .id();
-    let name_row = spawn_labeled_row(commands, facts, "group-profile-name");
-    spawn_value_label(commands, name_row, profile.name.clone(), LABEL_COLOR);
-    let key_row = spawn_labeled_row(commands, facts, "group-profile-key");
-    spawn_value_label(commands, key_row, target.to_string(), DIM_LABEL_COLOR);
-    let founder_row = spawn_labeled_row(commands, facts, "group-profile-founder");
-    ui.general_handles.founder = Some(spawn_value_node(commands, founder_row));
-    let counts_row = spawn_labeled_row(commands, facts, "group-profile-members-roles");
-    ui.general_handles.counts = Some(spawn_value_node(commands, counts_row));
-    let fee_row = spawn_labeled_row(commands, facts, "group-profile-join-fee");
-    ui.general_handles.fee_display = Some(spawn_value_node(commands, fee_row));
+    let name_row = spawn_labeled_row(commands, facts, "group-profile-name", font_size);
+    spawn_value_label(
+        commands,
+        name_row,
+        profile.name.clone(),
+        LABEL_COLOR,
+        font_size,
+    );
+    let key_row = spawn_labeled_row(commands, facts, "group-profile-key", font_size);
+    spawn_value_label(
+        commands,
+        key_row,
+        target.to_string(),
+        DIM_LABEL_COLOR,
+        font_size,
+    );
+    let founder_row = spawn_labeled_row(commands, facts, "group-profile-founder", font_size);
+    ui.general_handles.founder = Some(spawn_value_node(commands, founder_row, font_size));
+    let counts_row = spawn_labeled_row(commands, facts, "group-profile-members-roles", font_size);
+    ui.general_handles.counts = Some(spawn_value_node(commands, counts_row, font_size));
+    let fee_row = spawn_labeled_row(commands, facts, "group-profile-join-fee", font_size);
+    ui.general_handles.fee_display = Some(spawn_value_node(commands, fee_row, font_size));
 
     // Charter — a build-once editor for identity-holders (its value is never
     // overwritten so edits survive), a read block otherwise.
-    let charter_label = spawn_section_label(commands, panel, "group-profile-charter");
+    let charter_label = spawn_section_label(commands, panel, "group-profile-charter", font_size);
     if sig.can_edit_identity {
         let charter = spawn_text_input(
             commands,
             panel,
             &TextInputSpec {
                 initial: profile.charter.clone(),
-                font_size: FONT_SIZE,
+                font_size,
                 visible_lines: 4.0,
                 tab_index: 2,
                 max_characters: Some(511),
@@ -2052,7 +2077,7 @@ fn build_general_structure(
         commands.entity(charter).insert(LabelledBy(charter_label));
         ui.charter_field = Some(charter);
     } else {
-        spawn_text_block(commands, panel, profile.charter.clone());
+        spawn_text_block(commands, panel, profile.charter.clone(), font_size);
     }
 
     // Identity flags — editable toggles for identity-holders, read-only glyphs
@@ -2064,6 +2089,7 @@ fn build_general_structure(
         state.general_draft.open_enrollment,
         sig.can_edit_options
             .then_some(GroupProfileAction::ToggleOpenEnrollment),
+        font_size,
     ));
     ui.general_handles.mature_glyph = Some(spawn_flag_row(
         commands,
@@ -2072,6 +2098,7 @@ fn build_general_structure(
         state.general_draft.mature,
         sig.can_edit_identity
             .then_some(GroupProfileAction::ToggleMature),
+        font_size,
     ));
     ui.general_handles.show_in_list_glyph = Some(spawn_flag_row(
         commands,
@@ -2080,9 +2107,10 @@ fn build_general_structure(
         state.general_draft.show_in_list,
         sig.can_edit_identity
             .then_some(GroupProfileAction::ToggleShowInList),
+        font_size,
     ));
     if sig.can_edit_options {
-        let fee_edit = spawn_labeled_row(commands, panel, "group-profile-join-fee");
+        let fee_edit = spawn_labeled_row(commands, panel, "group-profile-join-fee", font_size);
         // The reference's `spin_enrollment_fee`: a Linden dollar a step, up
         // to L$99 999.
         ui.fee_field = Some(
@@ -2092,7 +2120,7 @@ fn build_general_structure(
                 &SpinnerSpec {
                     input: TextInputSpec {
                         initial: profile.membership_fee.0.to_string(),
-                        font_size: FONT_SIZE,
+                        font_size,
                         width_glyphs: 8.0,
                         tab_index: 3,
                         ..TextInputSpec::new("group-fee", TextInputKind::NonNegativeInteger)
@@ -2111,11 +2139,12 @@ fn build_general_structure(
             "group-profile-save",
             GroupProfileAction::SaveGeneral,
             4,
+            font_size,
         );
     }
 
     // The agent's own membership controls.
-    spawn_section_label(commands, panel, "group-profile-my-membership");
+    spawn_section_label(commands, panel, "group-profile-my-membership", font_size);
     if sig.is_member {
         ui.general_handles.accept_notices_glyph = Some(spawn_flag_row(
             commands,
@@ -2123,6 +2152,7 @@ fn build_general_structure(
             "group-profile-receive-notices",
             state.accept_notices,
             Some(GroupProfileAction::ToggleAcceptNotices),
+            font_size,
         ));
         ui.general_handles.list_in_profile_glyph = Some(spawn_flag_row(
             commands,
@@ -2130,13 +2160,15 @@ fn build_general_structure(
             "group-profile-list-in-profile",
             state.list_in_profile,
             Some(GroupProfileAction::ToggleListInProfile),
+            font_size,
         ));
-        let title_row = spawn_labeled_row(commands, panel, "group-profile-active-title");
+        let title_row = spawn_labeled_row(commands, panel, "group-profile-active-title", font_size);
         ui.general_handles.title_text = Some(spawn_cycle_button(
             commands,
             title_row,
             GroupProfileAction::CycleTitle,
             5,
+            font_size,
         ));
     } else {
         let join_row = spawn_button_row(commands, panel);
@@ -2147,6 +2179,7 @@ fn build_general_structure(
                 "group-profile-join",
                 GroupProfileAction::Join,
                 5,
+                font_size,
             );
         } else {
             spawn_key_label(
@@ -2154,6 +2187,7 @@ fn build_general_structure(
                 join_row,
                 "group-profile-invite-only",
                 DIM_LABEL_COLOR,
+                font_size,
             );
         }
     }
@@ -2166,6 +2200,7 @@ fn build_general_structure(
         "group-profile-copy-slurl",
         GroupProfileAction::CopySlurl,
         6,
+        font_size,
     );
 }
 
@@ -2329,6 +2364,7 @@ fn build_roles_new_button(
 /// build [`build_roles_new_button`] runs once the create power is known, and the
 /// specimen runs for its owner's-eye sample group.
 fn spawn_new_role_button(commands: &mut Commands, ui: &mut GroupProfileUi) {
+    let font_size = ui.font_size;
     let row = spawn_button_row(commands, ui.roles_new_container);
     spawn_action_button(
         commands,
@@ -2336,6 +2372,7 @@ fn spawn_new_role_button(commands: &mut Commands, ui: &mut GroupProfileUi) {
         "group-role-new",
         GroupProfileAction::NewRole,
         0,
+        font_size,
     );
     ui.roles_new_built = true;
 }
@@ -2494,6 +2531,7 @@ fn spawn_details_area(
     avatars: &AvatarState,
     ui: &mut GroupProfileUi,
 ) {
+    let font_size = ui.font_size;
     ui.details_built = Some(state.focus);
     let area = ui.details_area;
     ui.role_name_field = None;
@@ -2501,14 +2539,20 @@ fn spawn_details_area(
     ui.role_desc_field = None;
     match state.focus {
         DetailsFocus::None => {
-            spawn_key_label(commands, area, "group-details-hint", DIM_LABEL_COLOR);
+            spawn_key_label(
+                commands,
+                area,
+                "group-details-hint",
+                DIM_LABEL_COLOR,
+                font_size,
+            );
         }
         DetailsFocus::Member(member) => {
-            spawn_details_header(commands, area);
-            build_member_details(commands, area, member, state, avatars);
+            spawn_details_header(commands, area, font_size);
+            build_member_details(commands, area, member, state, avatars, font_size);
         }
         DetailsFocus::Role(role_id) => {
-            spawn_details_header(commands, area);
+            spawn_details_header(commands, area, font_size);
             build_role_details(commands, area, role_id, state, ui);
         }
     }
@@ -2516,7 +2560,7 @@ fn spawn_details_area(
 
 /// A details-area header: a Close button that clears the selection (returning the
 /// area to its hint), so the user is never stranded in a member/role detail.
-fn spawn_details_header(commands: &mut Commands, area: Entity) {
+fn spawn_details_header(commands: &mut Commands, area: Entity, font_size: f32) {
     let row = spawn_button_row(commands, area);
     spawn_action_button(
         commands,
@@ -2524,6 +2568,7 @@ fn spawn_details_header(commands: &mut Commands, area: Entity) {
         "group-details-close",
         GroupProfileAction::CloseDetails,
         0,
+        font_size,
     );
 }
 
@@ -2535,9 +2580,16 @@ fn build_member_details(
     member: AgentKey,
     state: &GroupProfileState,
     avatars: &AvatarState,
+    font_size: f32,
 ) {
-    let name_row = spawn_labeled_row(commands, area, "group-details-member");
-    spawn_value_label(commands, name_row, avatars.label_text(member), LABEL_COLOR);
+    let name_row = spawn_labeled_row(commands, area, "group-details-member", font_size);
+    spawn_value_label(
+        commands,
+        name_row,
+        avatars.label_text(member),
+        LABEL_COLOR,
+        font_size,
+    );
     if state.has_power(group_powers::MEMBER_EJECT) {
         let row = spawn_button_row(commands, area);
         spawn_action_button(
@@ -2546,9 +2598,10 @@ fn build_member_details(
             "group-member-eject",
             GroupProfileAction::EjectMember,
             0,
+            font_size,
         );
     }
-    spawn_section_label(commands, area, "group-details-roles-of-member");
+    spawn_section_label(commands, area, "group-details-roles-of-member", font_size);
     let held = state.member_roles(member);
     let can_assign = state.has_power(group_powers::ROLE_ASSIGN_MEMBER);
     let can_remove = state.has_power(group_powers::ROLE_REMOVE_MEMBER);
@@ -2563,7 +2616,7 @@ fn build_member_details(
         } else {
             can_assign.then_some(GroupProfileAction::ToggleMemberRole(role.role_id))
         };
-        spawn_toggle_row(commands, area, &role.name, on, action);
+        spawn_toggle_row(commands, area, &role.name, on, action, font_size);
     }
 }
 
@@ -2576,6 +2629,7 @@ fn build_role_details(
     state: &GroupProfileState,
     ui: &mut GroupProfileUi,
 ) {
+    let font_size = ui.font_size;
     let Some(role) = state.roles.iter().find(|role| role.role_id == role_id) else {
         return;
     };
@@ -2583,40 +2637,40 @@ fn build_role_details(
     let can_actions = state.has_power(group_powers::ROLE_CHANGE_ACTIONS) && role_id.is_some();
     let can_delete = state.has_power(group_powers::ROLE_DELETE) && role_id.is_some();
 
-    let name_row = spawn_labeled_row(commands, area, "group-role-name-label");
+    let name_row = spawn_labeled_row(commands, area, "group-role-name-label", font_size);
     if can_props {
         ui.role_name_field = Some(spawn_text_input(
             commands,
             name_row,
             &TextInputSpec {
                 initial: role.name.clone(),
-                font_size: FONT_SIZE,
+                font_size,
                 width_glyphs: 16.0,
                 tab_index: 0,
                 max_characters: Some(63),
                 ..TextInputSpec::new("group-role-name", TextInputKind::Line)
             },
         ));
-        let title_row = spawn_labeled_row(commands, area, "group-role-title-label");
+        let title_row = spawn_labeled_row(commands, area, "group-role-title-label", font_size);
         ui.role_title_field = Some(spawn_text_input(
             commands,
             title_row,
             &TextInputSpec {
                 initial: role.title.clone(),
-                font_size: FONT_SIZE,
+                font_size,
                 width_glyphs: 16.0,
                 tab_index: 0,
                 max_characters: Some(63),
                 ..TextInputSpec::new("group-role-title", TextInputKind::Line)
             },
         ));
-        spawn_section_label(commands, area, "group-role-desc-label");
+        spawn_section_label(commands, area, "group-role-desc-label", font_size);
         ui.role_desc_field = Some(spawn_text_input(
             commands,
             area,
             &TextInputSpec {
                 initial: role.description.clone(),
-                font_size: FONT_SIZE,
+                font_size,
                 visible_lines: 2.0,
                 tab_index: 0,
                 max_characters: Some(255),
@@ -2630,21 +2684,34 @@ fn build_role_details(
             "group-role-save",
             GroupProfileAction::SaveRoleData,
             0,
+            font_size,
         );
     } else {
-        spawn_value_label(commands, name_row, role.name.clone(), LABEL_COLOR);
+        spawn_value_label(
+            commands,
+            name_row,
+            role.name.clone(),
+            LABEL_COLOR,
+            font_size,
+        );
         if !role.title.is_empty() {
-            let title_row = spawn_labeled_row(commands, area, "group-role-title-label");
-            spawn_value_label(commands, title_row, role.title.clone(), LABEL_COLOR);
+            let title_row = spawn_labeled_row(commands, area, "group-role-title-label", font_size);
+            spawn_value_label(
+                commands,
+                title_row,
+                role.title.clone(),
+                LABEL_COLOR,
+                font_size,
+            );
         }
         if !role.description.is_empty() {
-            spawn_text_block(commands, area, role.description.clone());
+            spawn_text_block(commands, area, role.description.clone(), font_size);
         }
     }
 
     // Abilities checklist — driven by the powers draft when editable, else the
     // role's stored powers.
-    spawn_section_label(commands, area, "group-role-abilities");
+    spawn_section_label(commands, area, "group-role-abilities", font_size);
     let powers = if can_actions {
         state.role_power_draft
     } else {
@@ -2653,7 +2720,7 @@ fn build_role_details(
     for (bit, key) in ABILITIES {
         let on = has_power(powers, bit);
         let action = can_actions.then_some(GroupProfileAction::ToggleRolePower(bit));
-        spawn_toggle_key_row(commands, area, key, on, action);
+        spawn_toggle_key_row(commands, area, key, on, action, font_size);
     }
     if can_actions {
         let row = spawn_button_row(commands, area);
@@ -2663,6 +2730,7 @@ fn build_role_details(
             "group-role-save-powers",
             GroupProfileAction::SaveRolePowers,
             0,
+            font_size,
         );
     }
     if can_delete {
@@ -2673,6 +2741,7 @@ fn build_role_details(
             "group-role-delete",
             GroupProfileAction::DeleteRole,
             0,
+            font_size,
         );
     }
 }
@@ -2713,6 +2782,7 @@ fn rebuild_compose_area(
 /// nothing. The build [`rebuild_compose_area`] runs once the send power is
 /// known, and the specimen runs for its owner's-eye sample group.
 fn spawn_compose_area(commands: &mut Commands, can_send: bool, ui: &mut GroupProfileUi) {
+    let font_size = ui.font_size;
     ui.compose_can_send = Some(can_send);
     let area = ui.compose_area;
     ui.notice_subject_field = None;
@@ -2720,13 +2790,13 @@ fn spawn_compose_area(commands: &mut Commands, can_send: bool, ui: &mut GroupPro
     if !can_send {
         return;
     }
-    spawn_section_label(commands, area, "group-notice-compose");
-    let subject_row = spawn_labeled_row(commands, area, "group-notice-subject");
+    spawn_section_label(commands, area, "group-notice-compose", font_size);
+    let subject_row = spawn_labeled_row(commands, area, "group-notice-subject", font_size);
     ui.notice_subject_field = Some(spawn_text_input(
         commands,
         subject_row,
         &TextInputSpec {
-            font_size: FONT_SIZE,
+            font_size,
             width_glyphs: 24.0,
             tab_index: 0,
             max_characters: Some(63),
@@ -2737,7 +2807,7 @@ fn spawn_compose_area(commands: &mut Commands, can_send: bool, ui: &mut GroupPro
         commands,
         area,
         &TextInputSpec {
-            font_size: FONT_SIZE,
+            font_size,
             visible_lines: 3.0,
             tab_index: 0,
             max_characters: Some(511),
@@ -2756,6 +2826,7 @@ fn spawn_compose_area(commands: &mut Commands, can_send: bool, ui: &mut GroupPro
         "group-notice-send",
         GroupProfileAction::SendNotice,
         0,
+        font_size,
     );
 }
 
@@ -2787,7 +2858,7 @@ fn rebuild_notice_body(
         ui.notice_body_built = Some(sig);
         let area = ui.notice_body_area;
         commands.entity(area).despawn_related::<Children>();
-        spawn_notice_body(&mut commands, area, state);
+        spawn_notice_body(&mut commands, area, state, ui.font_size);
     }
 }
 
@@ -2795,19 +2866,42 @@ fn rebuild_notice_body(
 /// no notice is selected, else the selected notice's subject and body (or the
 /// loading line) and its attachment note. The build [`rebuild_notice_body`]
 /// runs, and the specimen runs for a window that has just opened.
-fn spawn_notice_body(commands: &mut Commands, area: Entity, state: &GroupProfileState) {
+fn spawn_notice_body(
+    commands: &mut Commands,
+    area: Entity,
+    state: &GroupProfileState,
+    font_size: f32,
+) {
     let Some(index) = state.selected_notice else {
-        spawn_key_label(commands, area, "group-notice-hint", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            area,
+            "group-notice-hint",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
         return;
     };
     let Some(notice) = state.notices.get(index) else {
         return;
     };
-    let subject_row = spawn_labeled_row(commands, area, "group-notice-subject");
-    spawn_value_label(commands, subject_row, notice.subject.clone(), LABEL_COLOR);
+    let subject_row = spawn_labeled_row(commands, area, "group-notice-subject", font_size);
+    spawn_value_label(
+        commands,
+        subject_row,
+        notice.subject.clone(),
+        LABEL_COLOR,
+        font_size,
+    );
     match state.notice_bodies.get(&notice.notice_id) {
-        Some(body) => spawn_text_block(commands, area, body.clone()),
-        None => spawn_key_label(commands, area, "group-profile-loading", DIM_LABEL_COLOR),
+        Some(body) => spawn_text_block(commands, area, body.clone(), font_size),
+        None => spawn_key_label(
+            commands,
+            area,
+            "group-profile-loading",
+            DIM_LABEL_COLOR,
+            font_size,
+        ),
     }
     if notice.has_attachment {
         spawn_key_label(
@@ -2815,6 +2909,7 @@ fn spawn_notice_body(commands: &mut Commands, area: Entity, state: &GroupProfile
             area,
             "group-notice-has-attachment",
             DIM_LABEL_COLOR,
+            font_size,
         );
     }
 }
@@ -3430,7 +3525,12 @@ fn send_accept_notices(
 
 /// The group insignia: request the texture and show a placeholder until it
 /// decodes.
-fn spawn_insignia(commands: &mut Commands, parent: Entity, insignia_id: Option<TextureKey>) {
+fn spawn_insignia(
+    commands: &mut Commands,
+    parent: Entity,
+    insignia_id: Option<TextureKey>,
+    font_size: f32,
+) {
     let node = commands
         .spawn((
             Node {
@@ -3447,35 +3547,57 @@ fn spawn_insignia(commands: &mut Commands, parent: Entity, insignia_id: Option<T
         .id();
     let key = insignia_id.filter(|key| *key != TextureKey::from(Uuid::nil()));
     let Some(key) = key else {
-        spawn_key_label(commands, node, "group-profile-no-insignia", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            node,
+            "group-profile-no-insignia",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
         return;
     };
-    spawn_key_label(commands, node, "group-profile-loading", DIM_LABEL_COLOR);
+    spawn_key_label(
+        commands,
+        node,
+        "group-profile-loading",
+        DIM_LABEL_COLOR,
+        font_size,
+    );
     commands
         .entity(node)
         .insert(PendingUiTexture::over_placeholder(key));
 }
 
 /// A labelled row: the translated label leading, the caller's content after.
-fn spawn_labeled_row(commands: &mut Commands, parent: Entity, label_key: &'static str) -> Entity {
+fn spawn_labeled_row(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    font_size: f32,
+) -> Entity {
     ui_spawn::spawn_labeled_row(
         commands,
         parent,
         LabeledRowSpec::new(UiLabel::key(label_key))
             .label_color(DIM_LABEL_COLOR)
-            .font_size(FONT_SIZE)
+            .font_size(font_size)
             .wrap(),
     )
     .row
 }
 
 /// A translated section label on its own line.
-fn spawn_section_label(commands: &mut Commands, parent: Entity, label_key: &'static str) -> Entity {
+fn spawn_section_label(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    font_size: f32,
+) -> Entity {
     commands
         .spawn((
             Text::default(),
             Translated::new(label_key),
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             TextColor(DIM_LABEL_COLOR),
             Pickable::IGNORE,
             ChildOf(parent),
@@ -3484,10 +3606,16 @@ fn spawn_section_label(commands: &mut Commands, parent: Entity, label_key: &'sta
 }
 
 /// A plain value label.
-fn spawn_value_label(commands: &mut Commands, parent: Entity, value: String, color: Color) {
+fn spawn_value_label(
+    commands: &mut Commands,
+    parent: Entity,
+    value: String,
+    color: Color,
+    font_size: f32,
+) {
     commands.spawn((
         Text::new(value),
-        UiFont::Sans.at(FONT_SIZE),
+        UiFont::Sans.at(font_size),
         TextColor(color),
         Pickable::IGNORE,
         ChildOf(parent),
@@ -3495,12 +3623,18 @@ fn spawn_value_label(commands: &mut Commands, parent: Entity, value: String, col
 }
 
 /// A translated label.
-fn spawn_key_label(commands: &mut Commands, parent: Entity, key: &'static str, color: Color) {
-    ui_spawn::spawn_label(commands, parent, UiLabel::key(key), color, FONT_SIZE);
+fn spawn_key_label(
+    commands: &mut Commands,
+    parent: Entity,
+    key: &'static str,
+    color: Color,
+    font_size: f32,
+) {
+    ui_spawn::spawn_label(commands, parent, UiLabel::key(key), color, font_size);
 }
 
 /// A wrapped read-only text block (charter, descriptions, notice bodies).
-fn spawn_text_block(commands: &mut Commands, parent: Entity, text: String) {
+fn spawn_text_block(commands: &mut Commands, parent: Entity, text: String, font_size: f32) {
     commands
         .spawn((
             Node {
@@ -3512,7 +3646,7 @@ fn spawn_text_block(commands: &mut Commands, parent: Entity, text: String) {
         ))
         .with_child((
             Text::new(text),
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             TextColor(LABEL_COLOR),
             Pickable::IGNORE,
         ));
@@ -3540,6 +3674,7 @@ fn spawn_action_button(
     label_key: &'static str,
     action: GroupProfileAction,
     tab_index: i32,
+    font_size: f32,
 ) {
     let button = ui_spawn::spawn_button(
         commands,
@@ -3551,7 +3686,7 @@ fn spawn_action_button(
         .tab_index(tab_index)
         .colors(BUTTON_BACKGROUND, BUTTON_BORDER)
         .label_color(LABEL_COLOR)
-        .font_size(FONT_SIZE),
+        .font_size(font_size),
     )
     .button;
     commands
@@ -3567,6 +3702,7 @@ fn spawn_cycle_button(
     parent: Entity,
     action: GroupProfileAction,
     tab_index: i32,
+    font_size: f32,
 ) -> Entity {
     let spawned = ui_spawn::spawn_button(
         commands,
@@ -3580,7 +3716,7 @@ fn spawn_cycle_button(
         .compact()
         .colors(BUTTON_BACKGROUND, BUTTON_BORDER)
         .label_color(LABEL_COLOR)
-        .font_size(FONT_SIZE),
+        .font_size(font_size),
     );
     commands
         .entity(spawned.button)
@@ -3601,9 +3737,10 @@ fn spawn_flag_row(
     label_key: &'static str,
     on: bool,
     action: Option<GroupProfileAction>,
+    font_size: f32,
 ) -> Entity {
-    let row_entity = spawn_labeled_row(commands, parent, label_key);
-    spawn_toggle_checkbox(commands, row_entity, label_key, None, on, action)
+    let row_entity = spawn_labeled_row(commands, parent, label_key, font_size);
+    spawn_toggle_checkbox(commands, row_entity, label_key, None, on, action, font_size)
 }
 
 /// A toggle row whose caption is a **runtime** string — a role's name in the
@@ -3614,6 +3751,7 @@ fn spawn_toggle_row(
     label: &str,
     on: bool,
     action: Option<GroupProfileAction>,
+    font_size: f32,
 ) -> Entity {
     spawn_toggle_checkbox(
         commands,
@@ -3622,6 +3760,7 @@ fn spawn_toggle_row(
         Some(Caption::Literal(label.to_owned())),
         on,
         action,
+        font_size,
     )
 }
 
@@ -3633,8 +3772,17 @@ fn spawn_toggle_key_row(
     key: &'static str,
     on: bool,
     action: Option<GroupProfileAction>,
+    font_size: f32,
 ) -> Entity {
-    spawn_toggle_checkbox(commands, parent, key, Some(Caption::Key(key)), on, action)
+    spawn_toggle_checkbox(
+        commands,
+        parent,
+        key,
+        Some(Caption::Key(key)),
+        on,
+        action,
+        font_size,
+    )
 }
 
 /// What a toggle's caption is, where it has one of its own.
@@ -3655,6 +3803,7 @@ fn spawn_toggle_checkbox(
     caption: Option<Caption>,
     on: bool,
     action: Option<GroupProfileAction>,
+    font_size: f32,
 ) -> Entity {
     let (label, translate) = match caption {
         Some(Caption::Key(key)) => (key.to_owned(), true),
@@ -3668,7 +3817,7 @@ fn spawn_toggle_checkbox(
             element,
             label,
             tab_index: 0,
-            font_size: FONT_SIZE,
+            font_size,
             translate_label: translate,
         },
     );
@@ -3712,11 +3861,11 @@ fn set_toggle_marker(
 
 /// Spawn an empty value label under `parent`, returning it so a value-update path
 /// can set its text in place ([`set_value_node`]).
-fn spawn_value_node(commands: &mut Commands, parent: Entity) -> Entity {
+fn spawn_value_node(commands: &mut Commands, parent: Entity, font_size: f32) -> Entity {
     commands
         .spawn((
             Text::new(String::new()),
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             TextColor(LABEL_COLOR),
             Pickable::IGNORE,
             ChildOf(parent),

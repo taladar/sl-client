@@ -100,7 +100,7 @@ use sl_viewer_ui_widgets::ui_slider::{SliderFormat, SliderLabels, SliderStyle, s
 use sl_viewer_ui_widgets::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
 
 use crate::rows::spawn_action_button;
-use crate::style::{DIM_LABEL_COLOR, FONT_SIZE, HEADING_SIZE, LABEL_COLOR};
+use crate::style::{DIM_LABEL_COLOR, LABEL_COLOR, heading_size};
 use sl_viewer_ui_core::skin::{DisabledButtons, set_action_button_enabled, text_role};
 
 /// The element-id prefix every control in a land-environment panel is named by.
@@ -114,6 +114,10 @@ const DAY_LENGTH_HOURS: (f32, f32) = (4.0, 168.0);
 /// (`sld_day_offset`). Negative offsets are the reference's own display
 /// convention: an offset over twelve hours is shown as the negative below it.
 const DAY_OFFSET_HOURS: (f32, f32) = (-11.5, 12.0);
+
+/// The day sliders' track width at the panel's reference font size, in logical
+/// pixels.
+const DAY_SLIDER_WIDTH: f32 = 160.0;
 
 /// Seconds in an hour, as the sliders' unit conversion.
 const SECONDS_PER_HOUR: f32 = 3600.0;
@@ -415,6 +419,32 @@ enum DaySlider {
     Offset,
 }
 
+impl DaySlider {
+    /// The Fluent key of the slider's label.
+    const fn label_key(self) -> &'static str {
+        match self {
+            Self::Length => "land-env-day-length",
+            Self::Offset => "land-env-day-offset",
+        }
+    }
+
+    /// The slider's range, in hours.
+    const fn range(self) -> (f32, f32) {
+        match self {
+            Self::Length => DAY_LENGTH_HOURS,
+            Self::Offset => DAY_OFFSET_HOURS,
+        }
+    }
+
+    /// The slug of the slider's element name.
+    const fn slug(self) -> &'static str {
+        match self {
+            Self::Length => "day-length",
+            Self::Offset => "day-offset",
+        }
+    }
+}
+
 /// A control belonging to one panel: every tag carries its panel, because the
 /// systems below are over all of them at once.
 #[derive(Component, Debug, Clone, Copy)]
@@ -447,6 +477,19 @@ enum LandAction {
     Apply,
     /// Throw the draft away and seed from the grid's answer again.
     Revert,
+}
+
+impl LandAction {
+    /// The slug of the action's button name.
+    const fn slug(self) -> &'static str {
+        match self {
+            Self::UseDefault => "use-default",
+            Self::Edit => "edit",
+            Self::ResetAltitudes => "reset-altitudes",
+            Self::Apply => "apply",
+            Self::Revert => "revert",
+        }
+    }
 }
 
 /// Every override checkbox, with the two markers its looks follow: one alias
@@ -575,6 +618,7 @@ pub fn spawn_land_environment_panel(
     parent: Entity,
     kind: LandPanelKind,
     tab_index: i32,
+    font_size: f32,
 ) -> Entity {
     let panel = commands
         .spawn((
@@ -599,7 +643,7 @@ pub fn spawn_land_environment_panel(
         ))
         .with_child((
             Text::new(String::new()),
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(DIM_LABEL_COLOR),
             Pickable::IGNORE,
         ))
@@ -615,7 +659,7 @@ pub fn spawn_land_environment_panel(
         .id();
 
     let mut tab = tab_index;
-    spawn_heading(commands, controls, "land-env-select-heading");
+    spawn_heading(commands, controls, "land-env-select-heading", font_size);
     let select_row = spawn_row(commands, controls);
     let default_key = match kind {
         LandPanelKind::Region => "land-env-use-default",
@@ -625,10 +669,10 @@ pub fn spawn_land_environment_panel(
         commands,
         select_row,
         panel,
-        "use-default",
         default_key,
         LandAction::UseDefault,
         &mut tab,
+        font_size,
     );
     spawn_picker_button(
         commands,
@@ -637,47 +681,46 @@ pub fn spawn_land_environment_panel(
         None,
         SettingsKind::DayCycle,
         &mut tab,
+        font_size,
     );
     spawn_land_action(
         commands,
         select_row,
         panel,
-        "edit",
         "land-env-edit",
         LandAction::Edit,
         &mut tab,
+        font_size,
     );
     if kind.owns_altitudes() {
-        spawn_override_check(commands, controls, panel);
+        spawn_override_check(commands, controls, panel, font_size);
     }
 
-    spawn_heading(commands, controls, "land-env-day-heading");
+    spawn_heading(commands, controls, "land-env-day-heading", font_size);
     spawn_day_slider(
         commands,
         controls,
         panel,
         DaySlider::Length,
-        "land-env-day-length",
-        DAY_LENGTH_HOURS,
         &mut tab,
+        font_size,
     );
     spawn_day_slider(
         commands,
         controls,
         panel,
         DaySlider::Offset,
-        "land-env-day-offset",
-        DAY_OFFSET_HOURS,
         &mut tab,
+        font_size,
     );
-    let time_row = spawn_labelled_row(commands, controls, "land-env-apparent-time");
-    let apparent_time = spawn_value_node(commands, time_row);
+    let time_row = spawn_labelled_row(commands, controls, "land-env-apparent-time", font_size);
+    let apparent_time = spawn_value_node(commands, time_row, font_size);
 
-    spawn_heading(commands, controls, "land-env-tracks-heading");
+    spawn_heading(commands, controls, "land-env-tracks-heading", font_size);
     let mut track_names = [Entity::PLACEHOLDER; TRACK_MAX];
     for row_spec in TRACK_ROWS {
-        let track_row = spawn_labelled_row(commands, controls, row_spec.label_key);
-        let name = spawn_value_node(commands, track_row);
+        let track_row = spawn_labelled_row(commands, controls, row_spec.label_key, font_size);
+        let name = spawn_value_node(commands, track_row, font_size);
         #[expect(
             clippy::indexing_slicing,
             reason = "every TRACK_ROWS entry's `track` is a wire track number in 0..TRACK_MAX, \
@@ -693,9 +736,11 @@ pub fn spawn_land_environment_panel(
             Some(row_spec.track),
             row_spec.kind,
             &mut tab,
+            font_size,
         );
         if let Some(index) = row_spec.altitude {
-            let field = spawn_altitude_field(commands, track_row, panel, index, &mut tab);
+            let field =
+                spawn_altitude_field(commands, track_row, panel, index, &mut tab, font_size);
             // Called by the track whose altitude it sets.
             commands.entity(field).insert(LabelledBy(track_row));
         }
@@ -706,10 +751,10 @@ pub fn spawn_land_environment_panel(
             commands,
             altitude_row,
             panel,
-            "reset-altitudes",
             "land-env-reset-altitudes",
             LandAction::ResetAltitudes,
             &mut tab,
+            font_size,
         );
     }
 
@@ -718,19 +763,19 @@ pub fn spawn_land_environment_panel(
         commands,
         commit_row,
         panel,
-        "apply",
         "land-env-apply",
         LandAction::Apply,
         &mut tab,
+        font_size,
     );
     spawn_land_action(
         commands,
         commit_row,
         panel,
-        "revert",
         "land-env-revert",
         LandAction::Revert,
         &mut tab,
+        font_size,
     );
 
     commands.entity(panel).insert(LandEnvironmentUi {
@@ -757,12 +802,17 @@ fn spawn_row(commands: &mut Commands, parent: Entity) -> Entity {
 }
 
 /// A wrapping row leading with a translated dim label.
-fn spawn_labelled_row(commands: &mut Commands, parent: Entity, label_key: &'static str) -> Entity {
+fn spawn_labelled_row(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    font_size: f32,
+) -> Entity {
     let row_entity = spawn_row(commands, parent);
     commands.spawn((
         Text::default(),
         Translated::new(label_key),
-        UiFont::Sans.at(FONT_SIZE),
+        UiFont::Sans.at(font_size),
         text_role(DIM_LABEL_COLOR),
         Pickable::IGNORE,
         ChildOf(row_entity),
@@ -771,11 +821,11 @@ fn spawn_labelled_row(commands: &mut Commands, parent: Entity, label_key: &'stat
 }
 
 /// A section heading on its own line.
-fn spawn_heading(commands: &mut Commands, parent: Entity, key: &'static str) {
+fn spawn_heading(commands: &mut Commands, parent: Entity, key: &'static str, font_size: f32) {
     commands.spawn((
         Text::default(),
         Translated::new(key),
-        UiFont::Sans.at(HEADING_SIZE),
+        UiFont::Sans.at(heading_size(font_size)),
         text_role(DIM_LABEL_COLOR),
         Pickable::IGNORE,
         ChildOf(parent),
@@ -783,11 +833,11 @@ fn spawn_heading(commands: &mut Commands, parent: Entity, key: &'static str) {
 }
 
 /// An empty value node the panel writes in place.
-fn spawn_value_node(commands: &mut Commands, parent: Entity) -> Entity {
+fn spawn_value_node(commands: &mut Commands, parent: Entity, font_size: f32) -> Entity {
     commands
         .spawn((
             Text::new(String::new()),
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(LABEL_COLOR),
             Pickable::IGNORE,
             ChildOf(parent),
@@ -800,12 +850,20 @@ fn spawn_land_action(
     commands: &mut Commands,
     parent: Entity,
     panel: Entity,
-    slug: &str,
     label_key: &str,
     action: LandAction,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
-    let button = spawn_action_button(commands, parent, ELEMENT, slug, label_key.to_owned(), tab);
+    let button = spawn_action_button(
+        commands,
+        parent,
+        ELEMENT,
+        action.slug(),
+        label_key.to_owned(),
+        tab,
+        font_size,
+    );
     commands
         .entity(button)
         .insert((PanelOf(panel), action))
@@ -821,6 +879,7 @@ fn spawn_picker_button(
     track: Option<i32>,
     kind: SettingsKind,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
     let slug = match track {
         Some(track) => format!("pick-track-{track}"),
@@ -833,6 +892,7 @@ fn spawn_picker_button(
         &slug,
         "land-env-use-inventory".to_owned(),
         tab,
+        font_size,
     );
     commands
         .entity(button)
@@ -848,12 +908,13 @@ fn spawn_altitude_field(
     panel: Entity,
     index: usize,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
     let field = spawn_text_input(
         commands,
         parent,
         &TextInputSpec {
-            font_size: FONT_SIZE,
+            font_size,
             width_glyphs: 6.0,
             tab_index: *tab,
             max_characters: Some(5),
@@ -869,7 +930,7 @@ fn spawn_altitude_field(
 
 /// The parcel-override checkbox: the shared widget, bound to the parcel's
 /// override flag through a confirmation rather than directly.
-fn spawn_override_check(commands: &mut Commands, parent: Entity, panel: Entity) {
+fn spawn_override_check(commands: &mut Commands, parent: Entity, panel: Entity, font_size: f32) {
     let row_entity = spawn_row(commands, parent);
     let checkbox = spawn_checkbox(
         commands,
@@ -878,7 +939,7 @@ fn spawn_override_check(commands: &mut Commands, parent: Entity, panel: Entity) 
             element: "land-env-allow-override",
             label: "land-env-allow-override".to_owned(),
             tab_index: 0,
-            font_size: FONT_SIZE,
+            font_size,
             translate_label: true,
         },
     );
@@ -894,30 +955,27 @@ fn spawn_day_slider(
     parent: Entity,
     panel: Entity,
     which: DaySlider,
-    label_key: &'static str,
-    range: (f32, f32),
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
-    let (min, max) = range;
-    let row_entity = spawn_labelled_row(commands, parent, label_key);
+    let (min, max) = which.range();
+    let row_entity = spawn_labelled_row(commands, parent, which.label_key(), font_size);
     let readout = commands
         .spawn((
             Text::new(String::new()),
-            UiFont::Sans.at(FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(DIM_LABEL_COLOR),
             Pickable::IGNORE,
             ChildOf(row_entity),
         ))
         .id();
-    let slug = match which {
-        DaySlider::Length => "day-length",
-        DaySlider::Offset => "day-offset",
-    };
+    let slug = which.slug();
     // The day sliders are wider than the shared environment rows', and the only
-    // sliders in this panel, so they carry their own width over the same style.
+    // sliders in this panel, so they carry their own width over the same style,
+    // grown with the font the way the shared rows' column is.
     let style = SliderStyle {
-        track_width: 160.0,
-        ..crate::rows::SLIDER
+        track_width: DAY_SLIDER_WIDTH * (font_size / crate::style::FONT_SIZE).max(1.0),
+        ..crate::rows::slider_style(font_size)
     };
     let track = spawn_slider(
         commands,
@@ -934,7 +992,7 @@ fn spawn_day_slider(
             PanelOf(panel),
             which,
             // Called what its row says: the slider draws no caption.
-            Semantic::new(Role::Slider).name_key(label_key),
+            Semantic::new(Role::Slider).name_key(which.label_key()),
             Name::new(format!("{ELEMENT}-{slug}:slider")),
         ),
     );

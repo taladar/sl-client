@@ -650,8 +650,22 @@ fn spawn_nearby_media_content(
             ChildOf(content),
         ))
         .id();
-    let stop_all = spawn_text_button(commands, top, "nearby-media-stop-all", "stop-all", 1);
-    let start_all = spawn_text_button(commands, top, "nearby-media-start-all", "start-all", 2);
+    let stop_all = spawn_text_button(
+        commands,
+        top,
+        "nearby-media-stop-all",
+        "stop-all",
+        1,
+        font_size,
+    );
+    let start_all = spawn_text_button(
+        commands,
+        top,
+        "nearby-media-start-all",
+        "start-all",
+        2,
+        font_size,
+    );
     let _prefs = spawn_glyph_button(commands, top, glyph::SETTINGS, "preferences", 3, font_size);
 
     // Show: [filter]
@@ -690,7 +704,7 @@ fn spawn_nearby_media_content(
         },
     );
 
-    let table = spawn_table(commands, content, &NEARBY_MEDIA_TABLE);
+    let table = spawn_table(commands, content, &NEARBY_MEDIA_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(5));
 
     let controls = spawn_transport(commands, content, font_size);
@@ -782,6 +796,7 @@ fn spawn_text_button(
     label_key: &'static str,
     action: &'static str,
     tab_index: i32,
+    font_size: f32,
 ) -> Entity {
     let spawned = ui_spawn::spawn_button(
         commands,
@@ -792,7 +807,7 @@ fn spawn_text_button(
         )
         .kind(ButtonKind::Headless)
         .tab_index(tab_index)
-        .font_size(FONT_SIZE)
+        .font_size(font_size)
         .no_wrap(),
     );
     observe_action(commands, spawned.button, action);

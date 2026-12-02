@@ -423,7 +423,7 @@ fn spawn_blacklist_content(commands: &mut Commands, parent: Entity, font_size: f
             ChildOf(body),
         ))
         .id();
-    let table = spawn_table(commands, table_column, &BLACKLIST_TABLE);
+    let table = spawn_table(commands, table_column, &BLACKLIST_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(1));
 
     let count_text = commands

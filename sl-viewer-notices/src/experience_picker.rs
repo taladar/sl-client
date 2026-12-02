@@ -494,7 +494,7 @@ fn build_picker_content(
             ChildOf(content),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, &PICKER_TABLE);
+    let table = spawn_table(commands, wrapper, &PICKER_TABLE, font_size);
 
     let actions = commands
         .spawn((

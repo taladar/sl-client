@@ -1602,7 +1602,7 @@ fn spawn_friends_content(
             ChildOf(content),
         ))
         .id();
-    let table = spawn_table(commands, list_column, &FRIENDS_TABLE);
+    let table = spawn_table(commands, list_column, &FRIENDS_TABLE, font_size);
     let table_root = table.root;
     let viewport = table.viewport;
     commands.entity(viewport).insert(TabIndex(2));
@@ -1612,13 +1612,19 @@ fn spawn_friends_content(
     // The widget owns the Name / Status header cells (labels) — People adds its own
     // sort arrow + click that drives its bespoke 8-way sort — and hands over the two
     // rights groups as empty custom cells for the grouped icon sub-headers.
-    let name_arrow = augment_sortable_header(commands, table.header_cell(0), SortColumn::Name);
-    let status_arrow = augment_sortable_header(commands, table.header_cell(1), SortColumn::Online);
+    let name_arrow =
+        augment_sortable_header(commands, table.header_cell(0), SortColumn::Name, font_size);
+    let status_arrow = augment_sortable_header(
+        commands,
+        table.header_cell(1),
+        SortColumn::Online,
+        font_size,
+    );
     if let Some(cell) = table.header_cell(2) {
-        fill_rights_group_header(commands, cell, GROUP_THEY_KEY, false, icons);
+        fill_rights_group_header(commands, cell, GROUP_THEY_KEY, false, icons, font_size);
     }
     if let Some(cell) = table.header_cell(3) {
-        fill_rights_group_header(commands, cell, GROUP_YOU_KEY, true, icons);
+        fill_rights_group_header(commands, cell, GROUP_YOU_KEY, true, icons, font_size);
     }
 
     // The trailing action column — one button per [`FriendAction`], stacked and
@@ -1658,6 +1664,7 @@ fn augment_sortable_header(
     commands: &mut Commands,
     cell: Option<Entity>,
     column: SortColumn,
+    font_size: f32,
 ) -> Entity {
     let Some(cell) = cell else {
         return Entity::PLACEHOLDER;
@@ -1668,7 +1675,7 @@ fn augment_sortable_header(
         .spawn((
             glyph::glyph_host(
                 glyph::SORT,
-                UiFont::Sans.at(ROW_FONT_SIZE),
+                UiFont::Sans.at(font_size),
                 [TEXT_CLASS, ACCENT_TEXT_CLASS],
             ),
             TextColor(SkinPalette::FALLBACK.accent),
@@ -1704,6 +1711,7 @@ fn fill_rights_group_header(
     group_key: &'static str,
     received: bool,
     icons: &PeopleIcons,
+    font_size: f32,
 ) {
     let group = commands
         .spawn((
@@ -1719,7 +1727,7 @@ fn fill_rights_group_header(
         .id();
     commands.spawn((
         Text::new(String::new()),
-        UiFont::Sans.at(ROW_FONT_SIZE),
+        UiFont::Sans.at(font_size),
         text_role(HEADER_TEXT_COLOR),
         Translated::new(group_key),
         Pickable::IGNORE,

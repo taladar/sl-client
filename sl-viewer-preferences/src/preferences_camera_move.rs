@@ -244,8 +244,13 @@ pub fn register_settings(settings: &mut ViewerSettings) {
 /// Build the tab's content: the camera, mouselook and movement sections per
 /// the module docs, each control bound to the store (global scope — the
 /// reference keeps all of these machine-wide).
-pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-camera-view");
+pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-camera-view",
+        font_size,
+    );
     let fov_row = spawn_pref_slider(
         commands,
         panel,
@@ -253,8 +258,15 @@ pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_CAMERA_ANGLE),
         SliderRange::new(FOV_MIN, FOV_MAX),
         SliderStep(0.01),
+        font_size,
     );
-    spawn_reset_button(commands, fov_row, Scope::Global, SETTING_CAMERA_ANGLE);
+    spawn_reset_button(
+        commands,
+        fov_row,
+        Scope::Global,
+        SETTING_CAMERA_ANGLE,
+        font_size,
+    );
     let offset_row = spawn_pref_slider(
         commands,
         panel,
@@ -262,12 +274,14 @@ pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_CAMERA_OFFSET_SCALE),
         SliderRange::new(0.5, 3.0),
         SliderStep(0.05),
+        font_size,
     );
     spawn_reset_button(
         commands,
         offset_row,
         Scope::Global,
         SETTING_CAMERA_OFFSET_SCALE,
+        font_size,
     );
     let smoothing_row = spawn_pref_slider(
         commands,
@@ -276,12 +290,14 @@ pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_CAMERA_SMOOTHING),
         SliderRange::new(0.0, 1.0),
         SliderStep(0.05),
+        font_size,
     );
     spawn_reset_button(
         commands,
         smoothing_row,
         Scope::Global,
         SETTING_CAMERA_SMOOTHING,
+        font_size,
     );
     let distance_row = spawn_pref_slider(
         commands,
@@ -290,21 +306,24 @@ pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_CAMERA_MAX_DISTANCE),
         SliderRange::new(5.0, 256.0),
         SliderStep(1.0),
+        font_size,
     );
     spawn_reset_button(
         commands,
         distance_row,
         Scope::Global,
         SETTING_CAMERA_MAX_DISTANCE,
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-camera-no-wheel-zoom",
         SettingBinding::global(SETTING_DISABLE_WHEEL_ZOOM),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-mouselook");
+    spawn_pref_section(commands, panel, "preferences-section-mouselook", font_size);
     let sensitivity_row = spawn_pref_slider(
         commands,
         panel,
@@ -312,38 +331,44 @@ pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_MOUSE_SENSITIVITY),
         SliderRange::new(0.1, 15.0),
         SliderStep(0.1),
+        font_size,
     );
     spawn_reset_button(
         commands,
         sensitivity_row,
         Scope::Global,
         SETTING_MOUSE_SENSITIVITY,
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-invert-mouse",
         SettingBinding::global(SETTING_INVERT_MOUSE),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-first-person-avatar",
         SettingBinding::global(SETTING_FIRST_PERSON_AVATAR),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-movement");
+    spawn_pref_section(commands, panel, "preferences-section-movement", font_size);
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-tap-tap-hold-run",
         SettingBinding::global(SETTING_TAP_TAP_HOLD_RUN),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-automatic-fly",
         SettingBinding::global(SETTING_AUTOMATIC_FLY),
+        font_size,
     );
     let turn_row = spawn_pref_slider(
         commands,
@@ -352,8 +377,15 @@ pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_AVATAR_TURN_RATE),
         SliderRange::new(0.5, 8.0),
         SliderStep(0.1),
+        font_size,
     );
-    spawn_reset_button(commands, turn_row, Scope::Global, SETTING_AVATAR_TURN_RATE);
+    spawn_reset_button(
+        commands,
+        turn_row,
+        Scope::Global,
+        SETTING_AVATAR_TURN_RATE,
+        font_size,
+    );
     spawn_pref_combo(
         commands,
         panel,
@@ -364,18 +396,21 @@ pub(crate) fn build_camera_move_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-double-click-teleport", SettingValue::I32(1)),
             // Walk (2) arrives with viewer-autopilot-click-to-walk.
         ],
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-double-click-scripted-objects",
         SettingBinding::global(crate::world_api::SETTING_DOUBLE_CLICK_SCRIPTED_OBJECTS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-block-click-sit",
         SettingBinding::global(crate::world_api::SETTING_BLOCK_CLICK_SIT),
+        font_size,
     );
 }
 
@@ -390,8 +425,9 @@ pub(crate) fn spawn_reset_button(
     row: Entity,
     scope: Scope,
     setting: &'static str,
+    font_size: f32,
 ) {
-    let button = spawn_footer_button(commands, row, "preferences-reset-default", 0);
+    let button = spawn_footer_button(commands, row, "preferences-reset-default", 0, font_size);
     commands.entity(button).observe(
         move |_activate: On<Activate>, settings: Option<ResMut<ViewerSettings>>| {
             if let Some(mut settings) = settings {
@@ -795,7 +831,7 @@ mod tests {
         let panel = app.world_mut().spawn_empty().id();
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, app.world());
-        super::build_camera_move_tab(&mut commands, panel);
+        super::build_camera_move_tab(&mut commands, panel, crate::preferences::FONT);
         queue.apply(app.world_mut());
         let mut rows = app
             .world_mut()

@@ -968,7 +968,7 @@ fn build_top_objects_content(
             ChildOf(content),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, kind.table());
+    let table = spawn_table(commands, wrapper, kind.table(), font_size);
 
     let id_row = spawn_labelled_row(commands, content, "top-objects-object-id", font_size);
     let id_line = spawn_line(commands, id_row, DIM_LABEL_COLOR, font_size);

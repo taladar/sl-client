@@ -1074,6 +1074,27 @@ pub struct FloaterSpec {
     pub caps: FloaterCaps,
 }
 
+/// The font size every [`FloaterSpec`]'s `default_size` and `min_size` are
+/// written for, in logical pixels: the size the live windows build their
+/// content at.
+pub const SPEC_FONT_SIZE: f32 = 13.0;
+
+impl FloaterSpec {
+    /// This spec for content built at `font_size`: its `default_size` and
+    /// `min_size` grown by how much larger than [`SPEC_FONT_SIZE`] the font is,
+    /// so a window whose text, rows and fixed table columns all follow the font
+    /// still holds them. A smaller font keeps the written sizes — the window's
+    /// images, sliders and other fixed-size parts do not shrink with it.
+    #[must_use]
+    pub fn at_font_size(mut self, font_size: f32) -> Self {
+        let scale = (font_size / SPEC_FONT_SIZE).max(1.0);
+        let grow = |size: Vec2| size.mul_add(Vec2::splat(scale), Vec2::ZERO).round();
+        self.default_size = self.default_size.map(grow);
+        self.min_size = self.min_size.map(grow);
+        self
+    }
+}
+
 /// The entities a caller needs after spawning a floater.
 #[derive(Debug, Clone, Copy)]
 pub struct FloaterHandle {
@@ -2557,20 +2578,7 @@ fn clamp_floaters_on_screen(
         }
         if floater.fit_pending {
             floater.fit_pending = false;
-            let resizable = floater.caps.resizable && !floater.minimized;
-            let (position, content_size) = fit_on_open(
-                floater.position,
-                size,
-                floater.content_size.filter(|_| resizable),
-                floater.min_size,
-                snap,
-            );
-            if position != floater.position {
-                floater.position = position;
-            }
-            if resizable && content_size != floater.content_size {
-                floater.content_size = content_size;
-            }
+            fit_floater(&mut floater, size, snap);
             continue;
         }
         let clamped = clamp_position(floater.position, size, snap);
@@ -2580,6 +2588,51 @@ fn clamp_floaters_on_screen(
         if clamped != floater.position {
             floater.position = clamped;
         }
+    }
+}
+
+/// Apply [`fit_on_open`] to one floater `size` big (logical pixels): its
+/// position, and its content size when it can be resized. Shared by the live
+/// clamp and [`fit_floaters_onto`].
+fn fit_floater(floater: &mut Floater, size: Vec2, snap: Rect) {
+    let resizable = floater.caps.resizable && !floater.minimized;
+    let (position, content_size) = fit_on_open(
+        floater.position,
+        size,
+        floater.content_size.filter(|_| resizable),
+        floater.min_size,
+        snap,
+    );
+    if position != floater.position {
+        floater.position = position;
+    }
+    if resizable && content_size != floater.content_size {
+        floater.content_size = content_size;
+    }
+}
+
+/// Fit every shown, free, laid-out floater onto a `viewport` of logical
+/// pixels the way the viewer fits a window as it opens (`fit_on_open`), for a
+/// harness that has no `PrimaryWindow` and so no
+/// `clamp_floaters_on_screen`.
+///
+/// [`register_floater_layout`] deliberately leaves that fit out, so a default
+/// rect that does not fit is reported rather than repaired. This is for the
+/// one case where the live repair is the behaviour to measure: a window grown
+/// by [`FloaterSpec::at_font_size`] for a large UI font, which may be larger
+/// than the screen at any position.
+pub fn fit_floaters_onto(world: &mut World, viewport: Vec2) {
+    let snap = Rect::from_corners(Vec2::ZERO, viewport);
+    let mut floaters = world.query::<(&mut Floater, &ComputedNode, &UiPanelShown)>();
+    for (mut floater, computed, shown) in floaters.iter_mut(world) {
+        if !shown.0 || floater.docked_in.is_some() {
+            continue;
+        }
+        let size = logical_size(computed);
+        if size.x <= 0.0 || size.y <= 0.0 {
+            continue;
+        }
+        fit_floater(&mut floater, size, snap);
     }
 }
 
@@ -2783,9 +2836,10 @@ impl FloaterElement {
     /// check below into a check of nothing.
     ///
     /// The cell's [`ElementCx`] reaches the title, so a long translation or a
-    /// large UI font grows the title bar here exactly as it does live.
+    /// large UI font grows the title bar here exactly as it does live, and its
+    /// font size sizes the window ([`FloaterSpec::at_font_size`]).
     pub fn spawn(&self, commands: &mut Commands, root: Entity, cx: ElementCx) -> FloaterHandle {
-        let mut spec = (self.spec)();
+        let mut spec = (self.spec)().at_font_size(cx.font_size);
         spec.title = cx.text(&spec.title);
         let handle = spawn_floater(commands, root, spec);
         commands.entity(handle.root).insert(UiPanelShown(true));
@@ -2931,6 +2985,23 @@ mod tests {
 
     /// Where the keyed fixture's first instance opens, in logical pixels.
     const KEYED_POSITION: Vec2 = Vec2::new(60.0, 90.0);
+
+    /// A spec built at a larger font grows its sizes by the font's ratio to
+    /// the one specs are written for; a smaller font leaves them alone.
+    #[test]
+    fn a_spec_at_a_larger_font_grows_its_window() {
+        let spec = FloaterSpec {
+            default_size: Some(Vec2::new(400.0, 300.0)),
+            min_size: Some(Vec2::new(200.0, 100.0)),
+            ..keyed_spec()
+        };
+        let doubled = spec.clone().at_font_size(super::SPEC_FONT_SIZE * 2.0);
+        assert_eq!(doubled.default_size, Some(Vec2::new(800.0, 600.0)));
+        assert_eq!(doubled.min_size, Some(Vec2::new(400.0, 200.0)));
+        let smaller = spec.at_font_size(super::SPEC_FONT_SIZE / 2.0);
+        assert_eq!(smaller.default_size, Some(Vec2::new(400.0, 300.0)));
+        assert_eq!(smaller.min_size, Some(Vec2::new(200.0, 100.0)));
+    }
 
     /// The keyed fixture's spec — the same for every instance, which is the
     /// point: what differs between two windows is their [`FloaterKey`], not

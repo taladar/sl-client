@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 325 |
+| ready | 324 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1646 |
+| done | 1647 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2198** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (325)
+## ready (324)
 
 ### protocol
 
@@ -519,9 +519,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   floater + reminders (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-experience-profile-extended-metadata`](ready/viewer-experience-profile-extended-metadata.md)
   — Experience profile — the marketplace link, the logo, and the owning group
-- [`viewer-floater-font-size-threading`](ready/viewer-floater-font-size-threading.md)
-  — Part of several floaters is drawn at a fixed size whatever font size they
-  are built at
 - [`viewer-floater-update-in-place`](ready/viewer-floater-update-in-place.md) —
   Detail/property floaters — update values in place, don't rebuild structure
 - [`viewer-floaters-decoupled-from-the-session`](ready/viewer-floaters-decoupled-from-the-session.md)
@@ -1249,7 +1246,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1646)
+## done (1647)
 
 ### protocol
 
@@ -2201,6 +2198,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-floater-buttons-ignore-keyboard-activate`](done/viewer-floater-buttons-ignore-keyboard-activate.md)
   — The material editor, wearable editor and object contents buttons act on a
   mouse press only
+- [`viewer-floater-font-size-threading`](done/viewer-floater-font-size-threading.md)
+  — Part of several floaters is drawn at a fixed size whatever font size they
+  are built at
 - [`viewer-floater-interaction-tests`](done/viewer-floater-interaction-tests.md)
   — Floater chrome under a real pointer (blocked by
   `viewer-ui-interaction-harness` (done), `viewer-floater-registry` (done))

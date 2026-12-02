@@ -175,6 +175,13 @@ impl NameLinkSpec {
         }
     }
 
+    /// Draw the label at `font_size` — the size of the window it sits in.
+    #[must_use]
+    pub const fn with_font_size(mut self, font_size: f32) -> Self {
+        self.font_size = font_size;
+        self
+    }
+
     /// Annotate a group owner with `key`'s text (after a space) — the parcel
     /// owner field's "(group owned)" suffix.
     #[must_use]

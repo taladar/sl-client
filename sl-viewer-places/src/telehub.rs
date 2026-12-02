@@ -437,7 +437,7 @@ fn spawn_telehub_content(commands: &mut Commands, parent: Entity, font_size: f32
             ChildOf(content),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, &SPAWN_TABLE);
+    let table = spawn_table(commands, wrapper, &SPAWN_TABLE, font_size);
 
     let spawn_row_entity = spawn_row(commands, content);
     spawn_action_button(

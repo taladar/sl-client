@@ -491,7 +491,7 @@ fn spawn_my_environments_content(
 
     let filter_field = spawn_filter_row(commands, content, font_size);
 
-    let table = spawn_table(commands, content, &MY_ENVIRONMENTS_TABLE);
+    let table = spawn_table(commands, content, &MY_ENVIRONMENTS_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(4));
 
     let status_text = commands

@@ -401,7 +401,7 @@ fn spawn_settings_picker_content(
             .insert(Translated::new("settings-picker-filter-placeholder"));
     }
 
-    let table = spawn_table(commands, content, &SETTINGS_PICKER_TABLE);
+    let table = spawn_table(commands, content, &SETTINGS_PICKER_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(1));
 
     let count_text = commands

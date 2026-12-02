@@ -114,8 +114,8 @@ pub const THEME_BASE_KEY: &str = "preferences-theme-base";
 /// Build the tab's content: the skin section (two combos), then one
 /// colour-swatch row per [`COLOR_TOKENS`] entry, grouped into chat / name-tag /
 /// distance sections, each with a reset-to-skin-default.
-pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-skin");
+pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(commands, panel, "preferences-section-skin", font_size);
     let skin_options: Vec<(String, SettingValue)> = SKINS
         .iter()
         .map(|skin| {
@@ -135,6 +135,7 @@ pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-skin",
         SettingBinding::global(SETTING_UI_SKIN),
         &skin_option_refs,
+        font_size,
     );
     // Built with the base option only; `repopulate_theme_combo` fills in the
     // active skin's overlays (and keeps them in step with later skin flips).
@@ -144,10 +145,16 @@ pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-theme",
         SettingBinding::global(SETTING_UI_SKIN_THEME),
         &[(THEME_BASE_KEY, SettingValue::String(String::new()))],
+        font_size,
     );
     commands.entity(theme_anchor).insert(ThemeComboAnchor);
 
-    spawn_pref_section(commands, panel, "preferences-section-chat-colors");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-chat-colors",
+        font_size,
+    );
     for setting in [
         crate::skin_colors::SETTING_CHAT_SELF,
         crate::skin_colors::SETTING_CHAT_OTHERS,
@@ -157,10 +164,15 @@ pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity) {
         crate::skin_colors::SETTING_CHAT_SCRIPT_ERROR,
         crate::skin_colors::SETTING_KEYWORD_ALERT,
     ] {
-        spawn_color_row(commands, panel, setting);
+        spawn_color_row(commands, panel, setting, font_size);
     }
 
-    spawn_pref_section(commands, panel, "preferences-section-name-tag-colors");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-name-tag-colors",
+        font_size,
+    );
     for setting in [
         crate::skin_colors::SETTING_NAME_TAG_DEFAULT,
         crate::skin_colors::SETTING_NAME_TAG_SELF,
@@ -169,13 +181,14 @@ pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity) {
         crate::skin_colors::SETTING_NAME_TAG_LINDEN,
         crate::skin_colors::SETTING_NAME_TAG_MISMATCH,
     ] {
-        spawn_color_row(commands, panel, setting);
+        spawn_color_row(commands, panel, setting, font_size);
     }
 
     spawn_pref_section(
         commands,
         panel,
         "preferences-section-name-tag-distance-colors",
+        font_size,
     );
     for setting in [
         crate::skin_colors::SETTING_NAME_TAG_DISTANCE_WHISPER,
@@ -183,13 +196,18 @@ pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity) {
         crate::skin_colors::SETTING_NAME_TAG_DISTANCE_SHOUT,
         crate::skin_colors::SETTING_NAME_TAG_DISTANCE_BEYOND,
     ] {
-        spawn_color_row(commands, panel, setting);
+        spawn_color_row(commands, panel, setting, font_size);
     }
 
     // The beacon sits in this section rather than one of its own: it is only
     // legible while it wears a colour no dot above it does, so whoever retunes
     // one wants the other on the same screen.
-    spawn_pref_section(commands, panel, "preferences-section-minimap-colors");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-minimap-colors",
+        font_size,
+    );
     for setting in [
         crate::skin_colors::SETTING_MINIMAP_AVATAR,
         crate::skin_colors::SETTING_MINIMAP_AVATAR_FRIEND,
@@ -198,20 +216,21 @@ pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity) {
         crate::skin_colors::SETTING_MINIMAP_AVATAR_LINDEN,
         crate::skin_colors::SETTING_MINIMAP_TRACK,
     ] {
-        spawn_color_row(commands, panel, setting);
+        spawn_color_row(commands, panel, setting, font_size);
     }
 }
 
 /// One palette row: an account-bound colour swatch plus its
 /// reset-to-skin-default button, labelled by [`row_label_key`].
-fn spawn_color_row(commands: &mut Commands, panel: Entity, setting: &'static str) {
+fn spawn_color_row(commands: &mut Commands, panel: Entity, setting: &'static str, font_size: f32) {
     let row = spawn_pref_color(
         commands,
         panel,
         row_label_key(setting),
         SettingBinding::account(setting),
+        font_size,
     );
-    spawn_reset_button(commands, row, Scope::Account, setting);
+    spawn_reset_button(commands, row, Scope::Account, setting, font_size);
 }
 
 /// The Fluent key of a palette row's label, one per
@@ -444,7 +463,7 @@ mod tests {
         let panel = app.world_mut().spawn_empty().id();
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, app.world());
-        build_colors_skins_tab(&mut commands, panel);
+        build_colors_skins_tab(&mut commands, panel, crate::preferences::FONT);
         queue.apply(app.world_mut());
         let mut rows = app
             .world_mut()

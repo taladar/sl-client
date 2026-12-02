@@ -943,7 +943,7 @@ fn build_list_tab(
     font_size: f32,
 ) -> PaneHandles {
     let pane = Pane::List(tab);
-    let handles = spawn_pane_table(commands, panel, pane);
+    let handles = spawn_pane_table(commands, panel, pane, font_size);
     let actions = commands
         .spawn((
             Node {
@@ -1053,7 +1053,7 @@ fn build_search_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> S
         },
     );
 
-    let handles = spawn_pane_table(commands, panel, Pane::Search);
+    let handles = spawn_pane_table(commands, panel, Pane::Search, font_size);
 
     let actions = commands
         .spawn((
@@ -1115,7 +1115,7 @@ fn build_search_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> S
 
 /// Build the events tab: the log table over its Notify / Clear controls.
 fn build_events_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> PaneHandles {
-    let handles = spawn_pane_table(commands, panel, Pane::Events);
+    let handles = spawn_pane_table(commands, panel, Pane::Events, font_size);
     let controls = commands
         .spawn((
             Node {
@@ -1140,7 +1140,12 @@ fn build_events_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> P
 
 /// Spawn one pane's table, tagging its viewport so the shared row pool systems
 /// can tell which pane a recycled row belongs to.
-fn spawn_pane_table(commands: &mut Commands, panel: Entity, pane: Pane) -> PaneHandles {
+fn spawn_pane_table(
+    commands: &mut Commands,
+    panel: Entity,
+    pane: Pane,
+    font_size: f32,
+) -> PaneHandles {
     // A floor, not a size: the tab panels scroll their overflow, and inside a
     // scrolling column a purely `flex_grow` table resolves to **zero** height —
     // and a layout sweep passes on that, because a zero-height widget is still
@@ -1157,7 +1162,7 @@ fn spawn_pane_table(commands: &mut Commands, panel: Entity, pane: Pane) -> PaneH
             ChildOf(panel),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, pane.spec());
+    let table = spawn_table(commands, wrapper, pane.spec(), font_size);
     commands.entity(table.viewport).insert(PaneViewport {
         pane,
         table: table.root,

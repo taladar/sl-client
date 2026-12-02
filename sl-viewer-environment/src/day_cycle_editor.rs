@@ -110,8 +110,8 @@ use sl_viewer_world_scene::environment::{EditPreviewer, EnvironmentState};
 use crate::knobs::{ColorKnob, SkyKnob, TextureKnob, WaterKnob};
 use crate::land_environment::{LandDayCycleEdited, OpenLandDayCycle};
 use crate::rows::{
-    AimTrackball, spawn_action_button, spawn_color_row, spawn_slider_row, spawn_texture_row,
-    spawn_trackball_row, tag_aim_slider,
+    AimTrackball, KnobScale, spawn_action_button, spawn_color_row, spawn_slider_row,
+    spawn_texture_row, spawn_trackball_row, tag_aim_slider,
 };
 use crate::settings_editor::{EditedItem, SETTINGS_CONFIRM_LOSS};
 use crate::style::{CONTROL_BORDER, DIM_LABEL_COLOR, FONT_SIZE, LABEL_COLOR, TRACK_FILL};
@@ -896,6 +896,7 @@ fn spawn_timeline(
             track_slug(track),
             track_label_key(track).to_owned(),
             tab,
+            font_size,
         );
         commands
             .entity(button)
@@ -987,7 +988,7 @@ fn spawn_timeline(
         DayAction::PlayPause,
         DayAction::SkipForward,
     ] {
-        spawn_day_button(commands, transport, action, tab);
+        spawn_day_button(commands, transport, action, tab, font_size);
     }
 
     // The track actions: which track to copy from, and the three verbs.
@@ -1026,7 +1027,7 @@ fn spawn_timeline(
         DayAction::LoadTrack,
         DayAction::ClearTrack,
     ] {
-        spawn_day_button(commands, track_row, action, tab);
+        spawn_day_button(commands, track_row, action, tab, font_size);
     }
 
     // The frame actions.
@@ -1048,7 +1049,7 @@ fn spawn_timeline(
         DayAction::LoadFrame,
         DayAction::DeleteFrame,
     ] {
-        spawn_day_button(commands, frame_row, action, tab);
+        spawn_day_button(commands, frame_row, action, tab, font_size);
     }
 
     (readout, clone_source)
@@ -1190,11 +1191,11 @@ fn spawn_pages(
         };
         if let Some(swatches) = columns.first() {
             for knob in page.colors {
-                let swatch = spawn_color_row(commands, *swatches, element, *knob, tab);
+                let swatch = spawn_color_row(commands, *swatches, element, *knob, tab, font_size);
                 commands.entity(swatch).insert(DayColorSwatch(*knob));
             }
             for knob in page.textures {
-                let swatch = spawn_texture_row(commands, *swatches, element, *knob, tab);
+                let swatch = spawn_texture_row(commands, *swatches, element, *knob, tab, font_size);
                 commands.entity(swatch).insert(DayTextureSwatch(*knob));
             }
         }
@@ -1204,7 +1205,8 @@ fn spawn_pages(
             let Some(column_entity) = slider_columns.get(index) else {
                 continue;
             };
-            let trackball = spawn_trackball_row(commands, *column_entity, element, *knobs, tab);
+            let trackball =
+                spawn_trackball_row(commands, *column_entity, element, *knobs, tab, font_size);
             commands.entity(trackball).observe(on_day_trackball);
         }
         for (index, knob) in page.sky.iter().enumerate() {
@@ -1216,9 +1218,12 @@ fn spawn_pages(
                 column_entity,
                 element,
                 knob.slug(),
-                knob.range(),
-                knob.decimals(),
+                KnobScale {
+                    range: knob.range(),
+                    decimals: knob.decimals(),
+                },
                 tab,
+                font_size,
             );
             commands
                 .entity(track)
@@ -1235,9 +1240,12 @@ fn spawn_pages(
                 column_entity,
                 element,
                 knob.slug(),
-                knob.range(),
-                knob.decimals(),
+                KnobScale {
+                    range: knob.range(),
+                    decimals: knob.decimals(),
+                },
                 tab,
+                font_size,
             );
             commands
                 .entity(track)
@@ -1263,6 +1271,13 @@ fn spawn_columns(
                 // overflows into that scroll rather than being squeezed to
                 // the panel and spilling its columns past its own box.
                 flex_shrink: 0.0,
+                // Side by side while they fit; a narrow window or a large
+                // font puts the columns that no longer fit under the others,
+                // Personal Lighting's arrangement.
+                flex_wrap: FlexWrap::Wrap,
+                align_content: AlignContent::FlexStart,
+                align_items: AlignItems::FlexStart,
+                row_gap: Val::Px(10.0),
                 ..row(Val::Px(10.0))
             },
             Name::new(format!("{element}-{tab_name}:columns")),
@@ -1273,7 +1288,9 @@ fn spawn_columns(
         commands
             .spawn((
                 Node {
-                    min_width: Val::Px(0.0),
+                    // Never narrower than its rows: a column that no longer
+                    // fits wraps onto the next band instead.
+                    flex_shrink: 0.0,
                     ..column(Val::Px(3.0))
                 },
                 ChildOf(strip),
@@ -1318,7 +1335,7 @@ fn spawn_save_row(
         ))
         .id();
     for action in [DayAction::Save, DayAction::SaveAs, DayAction::Revert] {
-        spawn_day_button(commands, holder, action, tab);
+        spawn_day_button(commands, holder, action, tab, font_size);
     }
     commands
         .spawn((
@@ -1337,6 +1354,7 @@ fn spawn_day_button(
     parent: Entity,
     action: DayAction,
     tab: &mut i32,
+    font_size: f32,
 ) -> Entity {
     let (slug, key) = action.labels();
     let button = spawn_action_button(
@@ -1346,6 +1364,7 @@ fn spawn_day_button(
         slug,
         key.to_owned(),
         tab,
+        font_size,
     );
     commands
         .entity(button)

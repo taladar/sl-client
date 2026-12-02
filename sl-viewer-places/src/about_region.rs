@@ -1860,8 +1860,13 @@ fn build_region_content(commands: &mut Commands, content: Entity, font_size: f32
     let estate = build_estate_tab(commands, panel(3), font_size);
     let covenant = build_covenant_tab(commands, panel(4), font_size);
     let access = build_access_tab(commands, panel(5), font_size);
-    let environment =
-        spawn_land_environment_panel(commands, panel(6), LandPanelKind::Region, ENV_TAB_INDEX);
+    let environment = spawn_land_environment_panel(
+        commands,
+        panel(6),
+        LandPanelKind::Region,
+        ENV_TAB_INDEX,
+        font_size,
+    );
     let experiences = build_experiences_tab(commands, panel(7), font_size);
 
     RegionTabs {
@@ -1970,7 +1975,7 @@ fn build_region_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> R
     handles.owner = Some(spawn_name_link(
         commands,
         owner_row,
-        NameLinkSpec::new("about-region-loading", "about-region-none"),
+        NameLinkSpec::new("about-region-loading", "about-region-none").with_font_size(font_size),
     ));
     let grid_row = spawn_labeled_row(commands, panel, "about-region-grid-position", font_size);
     handles.grid_position = Some(spawn_value_node(commands, grid_row, font_size));
@@ -2372,7 +2377,7 @@ fn build_estate_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> E
     handles.owner = Some(spawn_name_link(
         commands,
         owner_row,
-        NameLinkSpec::new("about-region-loading", "about-region-none"),
+        NameLinkSpec::new("about-region-loading", "about-region-none").with_font_size(font_size),
     ));
     let email_row = spawn_labeled_row(commands, panel, "about-region-abuse-email", font_size);
     handles.abuse_email = Some(spawn_value_node(commands, email_row, font_size));
@@ -2492,7 +2497,7 @@ fn build_covenant_tab(commands: &mut Commands, panel: Entity, font_size: f32) ->
     handles.estate_owner = Some(spawn_name_link(
         commands,
         owner_row,
-        NameLinkSpec::new("about-region-loading", "about-region-none"),
+        NameLinkSpec::new("about-region-loading", "about-region-none").with_font_size(font_size),
     ));
     let body = spawn_value_block(commands, panel, font_size);
     commands
@@ -2547,7 +2552,7 @@ fn build_access_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> A
 
     let cell = spawn_list_cell(commands, grid, ACCESS_COLUMN_BASIS, LIST_COLUMN_MIN_WIDTH);
     spawn_section_label(commands, cell, "about-region-managers", font_size);
-    let managers = spawn_bounded_table(commands, cell, &MANAGERS_TABLE);
+    let managers = spawn_bounded_table(commands, cell, &MANAGERS_TABLE, font_size);
     handles.managers_viewport = Some(managers.viewport);
     handles.managers_table = Some(managers.root);
     spawn_row_action_button(
@@ -2561,7 +2566,7 @@ fn build_access_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> A
 
     let cell = spawn_list_cell(commands, grid, ACCESS_COLUMN_BASIS, LIST_COLUMN_MIN_WIDTH);
     spawn_section_label(commands, cell, "about-region-allowed", font_size);
-    let allowed = spawn_bounded_table(commands, cell, &ALLOWED_TABLE);
+    let allowed = spawn_bounded_table(commands, cell, &ALLOWED_TABLE, font_size);
     handles.allowed_viewport = Some(allowed.viewport);
     handles.allowed_table = Some(allowed.root);
     spawn_row_action_button(
@@ -2575,7 +2580,7 @@ fn build_access_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> A
 
     let cell = spawn_list_cell(commands, grid, ACCESS_COLUMN_BASIS, LIST_COLUMN_MIN_WIDTH);
     spawn_section_label(commands, cell, "about-region-allowed-groups", font_size);
-    let groups = spawn_bounded_table(commands, cell, &ALLOWED_GROUPS_TABLE);
+    let groups = spawn_bounded_table(commands, cell, &ALLOWED_GROUPS_TABLE, font_size);
     handles.allowed_groups_viewport = Some(groups.viewport);
     handles.allowed_groups_table = Some(groups.root);
     spawn_row_action_button(
@@ -2589,7 +2594,7 @@ fn build_access_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> A
 
     let cell = spawn_list_cell(commands, grid, ACCESS_COLUMN_BASIS, BANNED_COLUMN_MIN_WIDTH);
     spawn_section_label(commands, cell, "about-region-banned", font_size);
-    let banned = spawn_bounded_table(commands, cell, &BANNED_TABLE);
+    let banned = spawn_bounded_table(commands, cell, &BANNED_TABLE, font_size);
     handles.banned_viewport = Some(banned.viewport);
     handles.banned_table = Some(banned.root);
     spawn_row_action_button(
@@ -2716,7 +2721,7 @@ fn build_experiences_tab(
         );
         spawn_section_label(commands, cell, list.label_key(), font_size);
         spawn_note(commands, cell, list.help_key(), font_size);
-        let table = spawn_experience_table(commands, cell, list);
+        let table = spawn_experience_table(commands, cell, list, font_size);
         if let Some(slot) = handles.viewports.get_mut(list.index()) {
             *slot = Some(table.viewport);
         }
@@ -2746,6 +2751,7 @@ fn spawn_experience_table(
     commands: &mut Commands,
     parent: Entity,
     list: ExperienceList,
+    font_size: f32,
 ) -> BoundedTable {
     let wrapper = commands
         .spawn((
@@ -2766,7 +2772,7 @@ fn spawn_experience_table(
             ChildOf(parent),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, list.spec());
+    let table = spawn_table(commands, wrapper, list.spec(), font_size);
     BoundedTable {
         root: table.root,
         viewport: table.viewport,
@@ -2786,6 +2792,7 @@ fn spawn_bounded_table(
     commands: &mut Commands,
     parent: Entity,
     spec: &'static TableSpec,
+    font_size: f32,
 ) -> BoundedTable {
     let wrapper = commands
         .spawn((
@@ -2804,7 +2811,7 @@ fn spawn_bounded_table(
             ChildOf(parent),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, spec);
+    let table = spawn_table(commands, wrapper, spec, font_size);
     BoundedTable {
         root: table.root,
         viewport: table.viewport,

@@ -123,17 +123,25 @@ const THUMB_FILL: Color = Color::srgb(0.62, 0.72, 0.86);
 /// A footer button's background.
 const BUTTON_BACKGROUND: Color = Color::srgb(0.16, 0.19, 0.25);
 
-/// How this panel's sliders are drawn.
-const SLIDER: SliderStyle = SliderStyle {
-    track_width: 180.0,
-    track_height: 16.0,
-    border: 2.0,
-    border_color: CONTROL_BORDER,
-    track_fill: TRACK_FILL,
-    thumb_width: 14.0,
-    thumb_fill: THUMB_FILL,
-    font_size: FONT,
-};
+/// How this panel's sliders are drawn, their readouts at `font_size`.
+const fn slider_style(font_size: f32) -> SliderStyle {
+    SliderStyle {
+        track_width: 180.0,
+        track_height: 16.0,
+        border: 2.0,
+        border_color: CONTROL_BORDER,
+        track_fill: TRACK_FILL,
+        thumb_width: 14.0,
+        thumb_fill: THUMB_FILL,
+        font_size,
+    }
+}
+
+/// The section heading size that goes with body text at `font_size`: the step
+/// [`SECTION_FONT`] is above [`FONT`], kept at every size.
+fn section_font(font_size: f32) -> f32 {
+    font_size + (SECTION_FONT - FONT)
+}
 
 /// The leading tab strip's fixed width, in logical pixels — near the
 /// reference's 114 px tab column, with room for the divider. Resizable by its
@@ -161,7 +169,7 @@ pub(crate) struct PreferencesTabDef {
     /// the registry stays a `const` (the `ELEMENTS` rationale); a tab needing
     /// runtime data at build time spawns placeholders and populates from its
     /// own module's systems.
-    pub(crate) build: fn(&mut Commands, Entity),
+    pub(crate) build: fn(&mut Commands, Entity, f32),
 }
 
 /// The registered preference tabs, in strip order.
@@ -372,17 +380,27 @@ pub(crate) struct PrefRowLabel;
 fn pref_row_node() -> Node {
     Node {
         align_items: AlignItems::Center,
+        // A label, its control and a reset button share a line while they
+        // fit; at a large UI font or in a long language the control drops
+        // under the label rather than running out of the panel.
+        flex_wrap: FlexWrap::Wrap,
+        row_gap: Val::Px(4.0),
         ..row(Val::Px(ROW_GAP))
     }
 }
 
 /// Spawn a row's translated label, tagged for the filter.
-fn spawn_row_label(commands: &mut Commands, parent: Entity, label_key: &'static str) -> Entity {
+fn spawn_row_label(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    font_size: f32,
+) -> Entity {
     commands
         .spawn((
             Text::default(),
             Translated::new(label_key),
-            UiFont::Sans.at(FONT),
+            UiFont::Sans.at(font_size),
             ClassList::new_with_classes([TEXT_CLASS]),
             PrefRowLabel,
             Pickable::IGNORE,
@@ -399,6 +417,7 @@ pub(crate) fn spawn_pref_checkbox(
     parent: Entity,
     label_key: &'static str,
     binding: SettingBinding,
+    font_size: f32,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -418,7 +437,7 @@ pub(crate) fn spawn_pref_checkbox(
             element: label_key,
             label: label_key.to_owned(),
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_label: true,
         },
     );
@@ -442,9 +461,18 @@ pub(crate) fn spawn_pref_slider(
     binding: SettingBinding,
     range: SliderRange,
     step: SliderStep,
+    font_size: f32,
 ) -> Entity {
     let labels = SliderLabels::beside(SliderFormat::for_step(step.0));
-    spawn_pref_slider_as(commands, parent, label_key, binding, (range, step), labels)
+    spawn_pref_slider_as(
+        commands,
+        parent,
+        label_key,
+        binding,
+        (range, step),
+        labels,
+        font_size,
+    )
 }
 
 /// [`spawn_pref_slider`] with the numbers `labels` asks for — a volume as a
@@ -456,6 +484,7 @@ pub(crate) fn spawn_pref_slider_as(
     binding: SettingBinding,
     (range, step): (SliderRange, SliderStep),
     labels: SliderLabels,
+    font_size: f32,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -464,11 +493,11 @@ pub(crate) fn spawn_pref_slider_as(
             ChildOf(parent),
         ))
         .id();
-    let label = spawn_row_label(commands, row, label_key);
+    let label = spawn_row_label(commands, row, label_key, font_size);
     spawn_slider(
         commands,
         row,
-        SLIDER,
+        slider_style(font_size),
         0,
         0.0,
         labels,
@@ -493,6 +522,7 @@ pub(crate) fn spawn_pref_spinner(
     binding: SettingBinding,
     kind: TextInputKind,
     step: SpinStep,
+    font_size: f32,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -501,13 +531,13 @@ pub(crate) fn spawn_pref_spinner(
             ChildOf(parent),
         ))
         .id();
-    let label = spawn_row_label(commands, row, label_key);
+    let label = spawn_row_label(commands, row, label_key, font_size);
     let field = spawn_spinner(
         commands,
         row,
         &SpinnerSpec {
             input: TextInputSpec {
-                font_size: FONT,
+                font_size,
                 width_glyphs: PREF_SPINNER_GLYPHS,
                 ..TextInputSpec::new(label_key, kind)
             },
@@ -537,9 +567,10 @@ pub(crate) fn spawn_pref_combo(
     label_key: &'static str,
     binding: SettingBinding,
     options: &[(&str, SettingValue)],
+    font_size: f32,
 ) -> Entity {
     let (row, _anchor) =
-        spawn_pref_combo_with_anchor(commands, parent, label_key, binding, options);
+        spawn_pref_combo_with_anchor(commands, parent, label_key, binding, options, font_size);
     row
 }
 
@@ -553,6 +584,7 @@ pub(crate) fn spawn_pref_combo_with_anchor(
     label_key: &'static str,
     binding: SettingBinding,
     options: &[(&str, SettingValue)],
+    font_size: f32,
 ) -> (Entity, Entity) {
     let row = commands
         .spawn((
@@ -561,7 +593,7 @@ pub(crate) fn spawn_pref_combo_with_anchor(
             ChildOf(parent),
         ))
         .id();
-    let label = spawn_row_label(commands, row, label_key);
+    let label = spawn_row_label(commands, row, label_key, font_size);
     let option_labels: Vec<String> = options.iter().map(|(key, _)| String::from(*key)).collect();
     let anchor = spawn_combo(
         commands,
@@ -571,7 +603,7 @@ pub(crate) fn spawn_pref_combo_with_anchor(
             labels: &option_labels,
             active: 0,
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_labels: true,
         },
     );
@@ -597,6 +629,7 @@ pub(crate) fn spawn_pref_text(
     binding: SettingBinding,
     kind: TextInputKind,
     visible_lines: f32,
+    font_size: f32,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -608,7 +641,7 @@ pub(crate) fn spawn_pref_text(
             ChildOf(parent),
         ))
         .id();
-    let label = spawn_row_label(commands, row, label_key);
+    let label = spawn_row_label(commands, row, label_key, font_size);
     let field = spawn_text_input(
         commands,
         row,
@@ -637,6 +670,7 @@ pub(crate) fn spawn_pref_color(
     parent: Entity,
     label_key: &'static str,
     binding: SettingBinding,
+    font_size: f32,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -649,7 +683,7 @@ pub(crate) fn spawn_pref_color(
     // frame (the slider idiom — the initial value is a placeholder).
     let swatch = spawn_color_swatch(commands, row, label_key, 0, Color::BLACK);
     commands.entity(swatch).insert(binding);
-    let label = spawn_row_label(commands, row, label_key);
+    let label = spawn_row_label(commands, row, label_key, font_size);
     // A control that draws no caption of its own is called what the row says.
     commands
         .entity(row)
@@ -665,6 +699,7 @@ pub(crate) fn spawn_pref_action(
     parent: Entity,
     label_key: &'static str,
     button_key: &'static str,
+    font_size: f32,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -673,8 +708,8 @@ pub(crate) fn spawn_pref_action(
             ChildOf(parent),
         ))
         .id();
-    let label = spawn_row_label(commands, row, label_key);
-    let button = spawn_footer_button(commands, row, button_key, 0);
+    let label = spawn_row_label(commands, row, label_key, font_size);
+    let button = spawn_footer_button(commands, row, button_key, 0, font_size);
     // A control that draws no caption of its own is called what the row says.
     commands
         .entity(row)
@@ -683,11 +718,16 @@ pub(crate) fn spawn_pref_action(
 }
 
 /// Spawn a (non-searchable) section heading over a group of rows.
-pub(crate) fn spawn_pref_section(commands: &mut Commands, parent: Entity, key: &'static str) {
+pub(crate) fn spawn_pref_section(
+    commands: &mut Commands,
+    parent: Entity,
+    key: &'static str,
+    font_size: f32,
+) {
     commands.spawn((
         Text::default(),
         Translated::new(key),
-        UiFont::Sans.at(SECTION_FONT),
+        UiFont::Sans.at(section_font(font_size)),
         text_role(SECTION_COLOR),
         Name::new(format!("preferences:section:{key}")),
         ChildOf(parent),
@@ -708,6 +748,7 @@ pub(crate) fn spawn_pref_note(
     parent: Entity,
     key: &'static str,
     shown: bool,
+    font_size: f32,
 ) -> Entity {
     commands
         .spawn((
@@ -718,7 +759,7 @@ pub(crate) fn spawn_pref_note(
             },
             Text::default(),
             Translated::new(key),
-            UiFont::Sans.at(FONT),
+            UiFont::Sans.at(font_size),
             text_meaning(NOTE_COLOR, NOTE_TEXT_CLASS),
             Name::new(format!("preferences:note:{key}")),
             ChildOf(parent),
@@ -840,7 +881,7 @@ fn spawn_preferences_floater(mut commands: Commands, root: Res<UiRoot>) {
 /// First-open content build: the shell's content ([`spawn_preferences_body`]),
 /// the OK / Cancel behaviour, and the [`PreferencesUi`] insert.
 fn build_preferences_content(In(handle): In<FloaterHandle>, mut commands: Commands) {
-    let parts = spawn_preferences_body(&mut commands, handle.content);
+    let parts = spawn_preferences_body(&mut commands, handle.content, FONT);
     commands.entity(parts.ok).observe(on_preferences_ok);
     commands.entity(parts.cancel).observe(on_preferences_cancel);
     commands.insert_resource(PreferencesUi {
@@ -868,7 +909,11 @@ struct PreferencesParts {
 /// container (one panel per `PREF_TABS` entry, each filled by its tab's
 /// builder), and the OK / Cancel footer. Shared by the live floater and its
 /// specimen; the caller attaches the footer's behaviour.
-fn spawn_preferences_body(commands: &mut Commands, slot: Entity) -> PreferencesParts {
+fn spawn_preferences_body(
+    commands: &mut Commands,
+    slot: Entity,
+    font_size: f32,
+) -> PreferencesParts {
     // The content column: search on top, tabs filling the middle, footer last.
     let content = commands
         .spawn((
@@ -890,7 +935,7 @@ fn spawn_preferences_body(commands: &mut Commands, slot: Entity) -> PreferencesP
         content,
         &SearchFieldSpec {
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             min_width: 220.0,
             placeholder: "Search settings".to_owned(),
             search_glyph: true,
@@ -917,7 +962,7 @@ fn spawn_preferences_body(commands: &mut Commands, slot: Entity) -> PreferencesP
             labels: &labels,
             active: 0,
             tab_index: 1,
-            font_size: FONT,
+            font_size,
             strip_width: Some(STRIP_WIDTH),
             ellipsis: DEFAULT_ELLIPSIS,
             translate_labels: true,
@@ -929,7 +974,7 @@ fn spawn_preferences_body(commands: &mut Commands, slot: Entity) -> PreferencesP
         commands
             .entity(panel)
             .insert(Name::new(format!("preferences:tab:{}", tab.id)));
-        (tab.build)(commands, panel);
+        (tab.build)(commands, panel, font_size);
     }
 
     // The footer: OK, then Cancel, trailing-aligned (the reference's order).
@@ -943,8 +988,8 @@ fn spawn_preferences_body(commands: &mut Commands, slot: Entity) -> PreferencesP
             ChildOf(content),
         ))
         .id();
-    let ok = spawn_footer_button(commands, footer, "preferences-ok", 2);
-    let cancel = spawn_footer_button(commands, footer, "preferences-cancel", 3);
+    let ok = spawn_footer_button(commands, footer, "preferences-ok", 2, font_size);
+    let cancel = spawn_footer_button(commands, footer, "preferences-cancel", 3, font_size);
 
     PreferencesParts {
         tab_strip: tabs.strip,
@@ -960,6 +1005,7 @@ pub(crate) fn spawn_footer_button(
     parent: Entity,
     label_key: &'static str,
     tab: i32,
+    font_size: f32,
 ) -> Entity {
     let button = commands
         .spawn((
@@ -980,7 +1026,7 @@ pub(crate) fn spawn_footer_button(
     commands.spawn((
         Text::default(),
         Translated::new(label_key),
-        UiFont::Sans.at(FONT),
+        UiFont::Sans.at(font_size),
         text_role(LABEL_COLOR),
         Pickable::IGNORE,
         ChildOf(button),
@@ -1475,63 +1521,72 @@ fn first_text_descendant(
 /// The **UI & world display** tab — already-registered, live-consumed global
 /// settings no sibling tab task claims: the in-world overlays (property lines,
 /// status-bar coordinates) and the mini-map / world-map display toggles.
-fn build_world_ui_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-world");
+fn build_world_ui_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(commands, panel, "preferences-section-world", font_size);
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-property-lines",
         SettingBinding::global(crate::parcel_borders::SETTING_SHOW_PROPERTY_LINES),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-status-coordinates",
         SettingBinding::global(crate::world_api::SHOW_COORDINATES_KEY),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-hover-text",
         SettingBinding::global(crate::hover_text::SETTING_SHOW_HOVER_TEXT),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-maps");
+    spawn_pref_section(commands, panel, "preferences-section-maps", font_size);
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-minimap-rotate",
         SettingBinding::global(crate::minimap::SETTING_ROTATE),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-minimap-auto-center",
         SettingBinding::global(crate::minimap::SETTING_AUTO_CENTER),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-minimap-objects",
         SettingBinding::global(crate::minimap::SETTING_OBJECTS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-minimap-property-lines",
         SettingBinding::global(crate::minimap::SETTING_PROPERTY_LINES),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-minimap-for-sale",
         SettingBinding::global(crate::minimap::SETTING_FOR_SALE),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-minimap-chat-ring",
         SettingBinding::global(crate::minimap::SETTING_CHAT_RING),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -1543,6 +1598,7 @@ fn build_world_ui_tab(commands: &mut Commands, panel: Entity) {
             crate::minimap_math::MAP_SCALE_MAX,
         ),
         SliderStep(32.0),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -1551,36 +1607,42 @@ fn build_world_ui_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::minimap::SETTING_OPACITY),
         SliderRange::new(0.0, 1.0),
         SliderStep(0.05),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-worldmap-people",
         SettingBinding::global(crate::world_map::SETTING_PEOPLE),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-worldmap-infohubs",
         SettingBinding::global(crate::world_map::SETTING_INFOHUBS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-worldmap-land-sale",
         SettingBinding::global(crate::world_map::SETTING_LAND_SALE),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-worldmap-events",
         SettingBinding::global(crate::world_map::SETTING_EVENTS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-worldmap-region-names",
         SettingBinding::global(crate::world_map::SETTING_REGION_NAMES),
+        font_size,
     );
 }
 
@@ -1605,7 +1667,7 @@ pub fn spawn_preferences_specimen(
     parent: Entity,
     cx: ElementCx,
 ) -> Entity {
-    spawn_preferences_body(commands, parent);
+    spawn_preferences_body(commands, parent, cx.font_size);
     crate::preferences_general::compose_general_specimen(commands);
     crate::preferences_audio::compose_audio_specimen(
         commands,

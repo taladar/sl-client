@@ -448,7 +448,10 @@ mod tests {
         let test = InteractionTest::new();
         let mut failures = Vec::new();
         for floater in FLOATERS {
-            let spec: FloaterSpec = (floater.spec)();
+            // The window is built at the resting cell's font, and its minimum
+            // grows with it (`FloaterSpec::at_font_size`), as the spawn does.
+            let spec: FloaterSpec =
+                (floater.spec)().at_font_size(crate::ui_element::ElementCx::new().font_size);
             if !spec.caps.resizable {
                 continue;
             }

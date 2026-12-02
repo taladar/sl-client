@@ -396,7 +396,7 @@ fn spawn_debug_settings_floater(mut commands: Commands, root: Res<UiRoot>) {
 /// ([`spawn_debug_settings_body`]), the two buttons' behaviour, and the
 /// [`DebugSettingsUi`] insert.
 fn build_debug_settings_content(In(handle): In<FloaterHandle>, mut commands: Commands) {
-    let parts = spawn_debug_settings_body(&mut commands, handle.content);
+    let parts = spawn_debug_settings_body(&mut commands, handle.content, FONT);
     commands
         .entity(parts.copy_button)
         .observe(on_copy_setting_name);
@@ -420,7 +420,11 @@ struct DebugSettingsParts {
 /// Build the editor's content into `slot`: the left search + list pane, the
 /// right detail pane with one editor stack per [`SettingKind`]. Shared by the
 /// live floater and its specimen; the caller attaches the buttons' behaviour.
-fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSettingsParts {
+fn spawn_debug_settings_body(
+    commands: &mut Commands,
+    slot: Entity,
+    font_size: f32,
+) -> DebugSettingsParts {
     // Two panes side by side, filling the content slot.
     let content = commands
         .spawn((
@@ -454,7 +458,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         left,
         &SearchFieldSpec {
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             min_width: 200.0,
             placeholder: "Search settings".to_owned(),
             search_glyph: true,
@@ -485,7 +489,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
             element: "debug-settings:changed-only",
             label: String::new(),
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_label: false,
         },
     );
@@ -496,7 +500,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         .spawn((
             Text::default(),
             Translated::new("debug-settings-changed-only"),
-            UiFont::Sans.at(FONT),
+            UiFont::Sans.at(font_size),
             text_role(CELL_COLOR),
             Pickable::IGNORE,
             ChildOf(changed_only_row),
@@ -506,7 +510,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
     commands
         .entity(changed_only.checkbox)
         .insert(LabelledBy(changed_only_caption));
-    let table = spawn_table(commands, left, &DEBUG_TABLE);
+    let table = spawn_table(commands, left, &DEBUG_TABLE, font_size);
 
     // --- Right pane: the detail read-outs and the per-kind editor stacks. ---
     let right = commands
@@ -537,30 +541,38 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
     let name_text = commands
         .spawn((
             Text::default(),
-            UiFont::Mono.at(FONT),
+            UiFont::Mono.at(font_size),
             text_role(CELL_COLOR),
             Name::new("debug-settings:name"),
             ChildOf(name_row),
         ))
         .id();
-    let copy_button =
-        crate::preferences::spawn_footer_button(commands, name_row, "debug-settings-copy-name", 0);
+    let copy_button = crate::preferences::spawn_footer_button(
+        commands,
+        name_row,
+        "debug-settings-copy-name",
+        0,
+        font_size,
+    );
 
     // The comment and type read-outs.
     let comment_text = commands
         .spawn((
             Text::default(),
-            UiFont::Sans.at(FONT),
+            UiFont::Sans.at(font_size),
             text_role(MUTED_COLOR),
             Name::new("debug-settings:comment"),
             ChildOf(right),
         ))
         .id();
-    let type_text = spawn_detail_value_row(commands, right, "debug-settings-type");
-    let default_value = spawn_detail_value_row(commands, right, "debug-settings-default");
-    let global_value = spawn_detail_value_row(commands, right, "debug-settings-global");
-    let account_value = spawn_detail_value_row(commands, right, "debug-settings-account");
-    let effective_value = spawn_detail_value_row(commands, right, "debug-settings-effective");
+    let type_text = spawn_detail_value_row(commands, right, "debug-settings-type", font_size);
+    let default_value =
+        spawn_detail_value_row(commands, right, "debug-settings-default", font_size);
+    let global_value = spawn_detail_value_row(commands, right, "debug-settings-global", font_size);
+    let account_value =
+        spawn_detail_value_row(commands, right, "debug-settings-account", font_size);
+    let effective_value =
+        spawn_detail_value_row(commands, right, "debug-settings-effective", font_size);
 
     // The scope selector: which layer edits and resets write to.
     let scope_row = commands
@@ -577,7 +589,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
     commands.spawn((
         Text::default(),
         Translated::new("debug-settings-scope"),
-        UiFont::Sans.at(FONT),
+        UiFont::Sans.at(font_size),
         text_role(MUTED_COLOR),
         Pickable::IGNORE,
         ChildOf(scope_label),
@@ -594,7 +606,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
             labels: &scope_labels,
             active: 0,
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_labels: true,
         },
     );
@@ -610,7 +622,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
     commands.spawn((
         Text::default(),
         Translated::new("debug-settings-none-selected"),
-        UiFont::Sans.at(FONT),
+        UiFont::Sans.at(font_size),
         text_role(MUTED_COLOR),
         ChildOf(placeholder_row),
     ));
@@ -626,7 +638,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
             element: "debug-settings:edit:bool",
             label: String::new(),
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_label: false,
         },
     )
@@ -646,6 +658,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         Some(VALUE_NAME_KEY),
         TextInputKind::Line,
         24.0,
+        font_size,
     );
 
     // The three scalar numerics, one pre-spawned field per kind (a numeric
@@ -658,6 +671,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         Some(VALUE_NAME_KEY),
         TextInputKind::Float,
         12.0,
+        font_size,
     );
     let i32_row = spawn_editor_row(commands, right, "debug-settings:edit:i32");
     let i32_field = spawn_editor_field(
@@ -667,6 +681,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         Some(VALUE_NAME_KEY),
         TextInputKind::Integer,
         12.0,
+        font_size,
     );
     let u32_row = spawn_editor_row(commands, right, "debug-settings:edit:u32");
     let u32_field = spawn_editor_field(
@@ -676,13 +691,14 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         Some(VALUE_NAME_KEY),
         TextInputKind::NonNegativeInteger,
         12.0,
+        font_size,
     );
 
     // The 3-vector (Vec3 / Vec3d) and rectangle component fields, labelled
     // with their conventional single-letter axis names.
     let vec_row = spawn_editor_row(commands, right, "debug-settings:edit:vec");
     let vec_fields = ["X", "Y", "Z"].map(|axis| {
-        let label = spawn_component_label(commands, vec_row, axis);
+        let label = spawn_component_label(commands, vec_row, axis, font_size);
         let field = spawn_editor_field(
             commands,
             vec_row,
@@ -690,13 +706,14 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
             None,
             TextInputKind::Float,
             8.0,
+            font_size,
         );
         commands.entity(field).insert(LabelledBy(label));
         field
     });
     let rect_row = spawn_editor_row(commands, right, "debug-settings:edit:rect");
     let rect_fields = ["L", "T", "R", "B"].map(|edge| {
-        let label = spawn_component_label(commands, rect_row, edge);
+        let label = spawn_component_label(commands, rect_row, edge, font_size);
         let field = spawn_editor_field(
             commands,
             rect_row,
@@ -704,6 +721,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
             None,
             TextInputKind::Integer,
             7.0,
+            font_size,
         );
         commands.entity(field).insert(LabelledBy(label));
         field
@@ -716,7 +734,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         .entity(color_swatch)
         .insert(Semantic::new(Role::ColorWell).name_key(VALUE_NAME_KEY));
     let alpha_row = spawn_editor_row(commands, right, "debug-settings:edit:alpha");
-    let alpha_label = spawn_component_label(commands, alpha_row, "A");
+    let alpha_label = spawn_component_label(commands, alpha_row, "A", font_size);
     let alpha_field = spawn_editor_field(
         commands,
         alpha_row,
@@ -724,6 +742,7 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
         None,
         TextInputKind::Float,
         8.0,
+        font_size,
     );
     commands.entity(alpha_field).insert(LabelledBy(alpha_label));
 
@@ -738,8 +757,13 @@ fn spawn_debug_settings_body(commands: &mut Commands, slot: Entity) -> DebugSett
             ChildOf(right),
         ))
         .id();
-    let reset_button =
-        crate::preferences::spawn_footer_button(commands, footer, "debug-settings-reset", 0);
+    let reset_button = crate::preferences::spawn_footer_button(
+        commands,
+        footer,
+        "debug-settings-reset",
+        0,
+        font_size,
+    );
 
     let ui = DebugSettingsUi {
         search_field: search.field,
@@ -786,6 +810,7 @@ fn spawn_detail_value_row(
     commands: &mut Commands,
     parent: Entity,
     label_key: &'static str,
+    font_size: f32,
 ) -> Entity {
     let row_node = commands
         .spawn((
@@ -801,7 +826,7 @@ fn spawn_detail_value_row(
     commands.spawn((
         Text::default(),
         Translated::new(label_key),
-        UiFont::Sans.at(FONT),
+        UiFont::Sans.at(font_size),
         text_role(MUTED_COLOR),
         Pickable::IGNORE,
         ChildOf(label_slot),
@@ -809,7 +834,7 @@ fn spawn_detail_value_row(
     commands
         .spawn((
             Text::default(),
-            UiFont::Mono.at(FONT),
+            UiFont::Mono.at(font_size),
             text_role(CELL_COLOR),
             Name::new(format!("debug-settings:value:{label_key}")),
             ChildOf(row_node),
@@ -859,9 +884,10 @@ fn spawn_editor_field(
     name_key: Option<&'static str>,
     kind: TextInputKind,
     width_glyphs: f32,
+    font_size: f32,
 ) -> Entity {
     let input = TextInputSpec {
-        font_size: FONT,
+        font_size,
         width_glyphs,
         name_key,
         ..TextInputSpec::new(element, kind)
@@ -906,11 +932,16 @@ fn debug_spin_step(element: &str, kind: TextInputKind) -> Option<SpinStep> {
 /// Spawn a component field's single-letter lead-in label (an axis / edge
 /// name, deliberately untranslated — a technical symbol, as in the
 /// reference's spinner labels), returning it: it names the field after it.
-fn spawn_component_label(commands: &mut Commands, parent: Entity, letter: &'static str) -> Entity {
+fn spawn_component_label(
+    commands: &mut Commands,
+    parent: Entity,
+    letter: &'static str,
+    font_size: f32,
+) -> Entity {
     commands
         .spawn((
             Text::new(letter),
-            UiFont::Sans.at(FONT),
+            UiFont::Sans.at(font_size),
             text_role(MUTED_COLOR),
             Pickable::IGNORE,
             ChildOf(parent),
@@ -1839,7 +1870,7 @@ pub fn spawn_debug_settings_specimen(
     parent: Entity,
     cx: ElementCx,
 ) -> Entity {
-    let ui = spawn_debug_settings_body(commands, parent).ui;
+    let ui = spawn_debug_settings_body(commands, parent, cx.font_size).ui;
     commands.queue(move |world: &mut World| {
         let rows = match world.run_system_cached_with(dress_debug_specimen, (ui, cx)) {
             Ok(rows) => rows,

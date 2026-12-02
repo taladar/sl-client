@@ -53,9 +53,6 @@ use sl_viewer_ui_core::semantic::{Role, Semantic};
 /// The public local-chat channel (`0`).
 const PUBLIC_CHANNEL: ChatChannel = ChatChannel(0);
 
-/// The select box's font size, in logical pixels.
-const SELECT_FONT_SIZE: f32 = 13.0;
-
 /// The select box border.
 const SELECT_BORDER: Color = Color::srgb(0.34, 0.40, 0.52);
 
@@ -320,13 +317,13 @@ pub fn spawn_local_chat_input(
     commands.entity(field).insert(LocalChatInput {
         volume: ChatSayVolume::Say,
     });
-    build_volume_select(commands, container, field);
+    build_volume_select(commands, container, field, spec.font_size);
     LocalChatInputHandle { container, field }
 }
 
 /// Build the volume select box (button + dropdown) under the chat box, for
-/// `field`.
-fn build_volume_select(commands: &mut Commands, container: Entity, field: Entity) {
+/// `field`, its text at the chat box's `font_size`.
+fn build_volume_select(commands: &mut Commands, container: Entity, field: Entity, font_size: f32) {
     // The dropdown panel, hidden until the button is clicked, and placed by
     // `bevy_ui_widgets`' popover positioner rather than by hand: `Top` is the
     // side it wants (the chat bar usually sits at the bottom of the screen),
@@ -376,7 +373,7 @@ fn build_volume_select(commands: &mut Commands, container: Entity, field: Entity
         ))
         .id();
     for volume in ChatSayVolume::ALL {
-        spawn_volume_option(commands, dropdown, field, volume);
+        spawn_volume_option(commands, dropdown, field, volume, font_size);
     }
 
     // The button, showing the current volume; its own relative box anchors the
@@ -384,7 +381,7 @@ fn build_volume_select(commands: &mut Commands, container: Entity, field: Entity
     let label = commands
         .spawn((
             Text::new(ChatSayVolume::Say.label()),
-            UiFont::Sans.at(SELECT_FONT_SIZE),
+            UiFont::Sans.at(font_size),
             TextColor(SELECT_TEXT_COLOR),
             ClassList::new_with_classes([VALUE_CLASS]),
             Pickable::IGNORE,
@@ -440,6 +437,7 @@ fn spawn_volume_option(
     dropdown: Entity,
     field: Entity,
     volume: ChatSayVolume,
+    font_size: f32,
 ) {
     let option = commands
         .spawn((
@@ -454,7 +452,7 @@ fn spawn_volume_option(
         ))
         .with_child((
             Text::new(volume.label()),
-            UiFont::Sans.at(SELECT_FONT_SIZE),
+            UiFont::Sans.at(font_size),
             TextColor(SELECT_TEXT_COLOR),
             ClassList::new_with_classes([VALUE_CLASS]),
             Pickable::IGNORE,

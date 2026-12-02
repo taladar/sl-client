@@ -950,7 +950,9 @@ fn build_find_replace(
             let row = spawn_labeled_row(
                 commands,
                 body,
-                LabeledRowSpec::new(UiLabel::key(key)).label_min_width(Val::Px(64.0)),
+                LabeledRowSpec::new(UiLabel::key(key))
+                    .label_min_width(Val::Px(64.0))
+                    .font_size(font_size),
             )
             .row;
             spawn_text_input(
@@ -1445,7 +1447,7 @@ fn build_go_to_line(commands: &mut Commands, parent: Entity, cx: ElementCx) -> E
     let line = spawn_labeled_row(
         commands,
         row,
-        LabeledRowSpec::new(UiLabel::key("go-to-line-label")),
+        LabeledRowSpec::new(UiLabel::key("go-to-line-label")).font_size(cx.font_size),
     )
     .row;
     let field = spawn_text_input(

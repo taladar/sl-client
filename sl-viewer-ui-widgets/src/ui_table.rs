@@ -217,9 +217,14 @@ pub struct TableSpec {
     /// its own column enum: the widget adds no sort observers or arrows and the
     /// consumer wires its own header clicks.
     pub builtin_sort: bool,
-    /// The uniform row height, in logical pixels.
+    /// The uniform row height, in logical pixels, at
+    /// [`font_size`](Self::font_size). A table built at another size scales it
+    /// in proportion ([`TableState::row_height`]).
     pub row_height: f32,
-    /// The font size of header and cell text, in logical pixels.
+    /// The font size the spec's geometry is written for, in logical pixels. A
+    /// table is built at the size its window is built at
+    /// ([`spawn_table`]'s `font_size`); this is only the reference that size
+    /// scales [`row_height`](Self::row_height) against.
     pub font_size: f32,
     /// The header label colour.
     pub header_color: Color,
@@ -510,6 +515,12 @@ fn resize_column_width(current: f32, delta_x: f32, direction_sign: f32) -> f32 {
 pub struct TableState {
     /// The table's specification.
     spec: &'static TableSpec,
+    /// The font size of this table's header and cell text, in logical pixels:
+    /// the size its window was built at, not the spec's reference size.
+    font_size: f32,
+    /// The uniform row height at [`font_size`](Self::font_size), in logical
+    /// pixels.
+    row_height: f32,
     /// The current width of each column, indexed to match
     /// [`TableSpec::columns`]. For a [`TableColumnWidth::Fixed`] column this is
     /// its live pixel width (dragged / persisted); for a
@@ -540,6 +551,20 @@ pub struct TableState {
 }
 
 impl TableState {
+    /// The font size this table's header and cell text is set at, in logical
+    /// pixels — what a consumer filling a [`TableColumnKind::Custom`] cell sets
+    /// its own text at, so the cell matches its neighbours.
+    #[must_use]
+    pub const fn font_size(&self) -> f32 {
+        self.font_size
+    }
+
+    /// The uniform row height of this table, in logical pixels.
+    #[must_use]
+    pub const fn row_height(&self) -> f32 {
+        self.row_height
+    }
+
     /// The current sort order — the consumer reads this (plus [`sort_revision`])
     /// to order its rows.
     ///
@@ -827,21 +852,43 @@ impl TableRowCells {
 // Spawning.
 // ---------------------------------------------------------------------------
 
+/// How far `font_size` is from the size `spec`'s geometry was written for: the
+/// factor its row height and its fixed column widths scale by, so a column
+/// sized for its values at the spec's font still holds them at a larger one.
+fn font_scale(spec: &TableSpec, font_size: f32) -> f32 {
+    if spec.font_size <= 0.0 {
+        return 1.0;
+    }
+    font_size / spec.font_size
+}
+
+/// The row height of a table built from `spec` at `font_size`, rounded to a
+/// whole pixel so the stripes stay crisp.
+fn scaled_row_height(spec: &TableSpec, font_size: f32) -> f32 {
+    (spec.row_height * font_scale(spec, font_size)).round()
+}
+
 /// Spawn a table under `parent`: a column holding the derived header over an
 /// empty virtualized viewport. The consumer pools rows under
 /// [`TableHandle::viewport`] with [`spawn_table_row`] and keeps its
 /// [`VirtualList::item_count`] current.
+///
+/// `font_size` is the size of the window the table lives in. The header, every
+/// row [`spawn_table_row`] builds later and the row height all follow it, so
+/// one `static` spec serves the window at every font size.
 pub fn spawn_table(
     commands: &mut Commands,
     parent: Entity,
     spec: &'static TableSpec,
+    font_size: f32,
 ) -> TableHandle {
+    let row_height = scaled_row_height(spec, font_size);
     let widths = spec
         .columns
         .iter()
         .map(|column| match column.width {
             TableColumnWidth::Flex(grow) => grow,
-            TableColumnWidth::Fixed { default } => default,
+            TableColumnWidth::Fixed { default } => default * font_scale(spec, font_size),
         })
         .collect();
     let root = commands
@@ -856,6 +903,8 @@ pub fn spawn_table(
             },
             TableState {
                 spec,
+                font_size,
+                row_height,
                 widths,
                 sort: TableSort::from_defaults(spec.default_sort),
                 sort_revision: 0,
@@ -869,7 +918,7 @@ pub fn spawn_table(
             ChildOf(parent),
         ))
         .id();
-    let (header, header_cells) = spawn_table_header(commands, root, spec);
+    let (header, header_cells) = spawn_table_header(commands, root, spec, font_size);
     let viewport = commands
         .spawn((
             Node {
@@ -880,7 +929,7 @@ pub fn spawn_table(
                 position_type: PositionType::Relative,
                 ..default()
             },
-            VirtualList::new(spec.row_height),
+            VirtualList::new(row_height),
             VirtualViewport,
             // The rows' FACE, and the widget's rather than each panel's: a
             // dozen tables used to have their consumer insert its own
@@ -930,6 +979,7 @@ fn spawn_table_header(
     commands: &mut Commands,
     root: Entity,
     spec: &'static TableSpec,
+    font_size: f32,
 ) -> (Entity, Vec<Entity>) {
     let header = commands
         .spawn((
@@ -949,7 +999,9 @@ fn spawn_table_header(
         .columns
         .iter()
         .enumerate()
-        .map(|(index, column)| spawn_header_cell(commands, header, root, spec, index, column))
+        .map(|(index, column)| {
+            spawn_header_cell(commands, header, root, spec, font_size, index, column)
+        })
         .collect();
     // A drag handle on each internal column border (between column i and i+1)
     // whose drag would land on a resizable column — parented to the left cell's
@@ -1015,13 +1067,15 @@ fn spawn_header_cell(
     header: Entity,
     root: Entity,
     spec: &'static TableSpec,
+    font_size: f32,
     index: usize,
     column: &TableColumn,
 ) -> Entity {
     let builtin_sort = spec.builtin_sort && column.sortable;
+    let scale = font_scale(spec, font_size);
     let cell = commands
         .spawn((
-            column_cell_node(column, spec.column_gap),
+            column_cell_node(column, spec.column_gap, scale),
             TableColumnCell {
                 table: root,
                 column: index,
@@ -1081,7 +1135,7 @@ fn spawn_header_cell(
         Text::default(),
         Translated::new(column.header_key),
         TextLayout::no_wrap(),
-        UiFont::Sans.at(spec.font_size),
+        UiFont::Sans.at(font_size),
         TextColor(spec.header_color),
         text_role(spec.header_color).1,
         TableHeaderText { table: root, cell },
@@ -1095,7 +1149,7 @@ fn spawn_header_cell(
         // colour — and its greying — from.
         let role = role_class(spec.header_color);
         commands.spawn((
-            glyph::glyph_host(glyph::SORT, UiFont::Sans.at(spec.font_size), role),
+            glyph::glyph_host(glyph::SORT, UiFont::Sans.at(font_size), role),
             TextLayout::no_wrap(),
             TextColor(spec.header_color),
             TableHeaderText { table: root, cell },
@@ -1178,7 +1232,7 @@ fn spawn_border_resizer(
 /// resize handle out of the pointer-pick chain (the handle sits at the cell's
 /// trailing edge). `position_type: Relative` makes the cell the resize handle's
 /// positioning context.
-fn column_cell_node(column: &TableColumn, column_gap: f32) -> Node {
+fn column_cell_node(column: &TableColumn, column_gap: f32, scale: f32) -> Node {
     let base = Node {
         align_items: AlignItems::Center,
         column_gap: Val::Px(column_gap),
@@ -1205,7 +1259,7 @@ fn column_cell_node(column: &TableColumn, column_gap: f32) -> Node {
             ..base
         },
         TableColumnWidth::Fixed { default } => Node {
-            width: Val::Px(default),
+            width: Val::Px(default * scale),
             flex_shrink: 0.0,
             ..base
         },
@@ -1263,14 +1317,72 @@ pub fn spawn_table_row(
         // observer (the group members list) is unaffected.
         .observe(select_table_row_on_press);
     let mut cells = Vec::with_capacity(spec.columns.len());
+    let mut texts = Vec::with_capacity(spec.columns.len().saturating_mul(2));
     for (index, column) in spec.columns.iter().enumerate() {
         cells.push(spawn_body_cell(
-            commands, row_entity, root, spec, index, column,
+            commands, row_entity, root, spec, index, column, &mut texts,
         ));
     }
+    // The row is built from the `static` spec, but the table may have been
+    // built at another size; the table's own state says which, and is in the
+    // world by the time this runs (the table spawns before its rows, and
+    // commands apply in order).
+    commands.queue(move |world: &mut World| {
+        apply_table_metrics(world, root, row_entity, &texts);
+    });
     let row_cells = TableRowCells { cells };
     commands.entity(row_entity).insert(row_cells.clone());
     row_cells
+}
+
+/// Bring a freshly-built row to its table's font size and row height: set each
+/// of `texts` (the row's value and ellipsis-marker text nodes) at the table's
+/// [`TableState::font_size`] and the row node at its
+/// [`TableState::row_height`], and each of its fixed-column cells at the
+/// table's live width for that column, so the first frame already lines up with
+/// the header. A row of a table with no [`TableState`] (a bare test fixture)
+/// keeps the spec's own metrics.
+fn apply_table_metrics(world: &mut World, root: Entity, row: Entity, texts: &[Entity]) {
+    let Some((font_size, row_height, widths)) = world.get::<TableState>(root).map(|state| {
+        let widths: Vec<Option<f32>> = state
+            .spec
+            .columns
+            .iter()
+            .zip(&state.widths)
+            .map(|(column, &width)| {
+                matches!(column.width, TableColumnWidth::Fixed { .. }).then_some(width)
+            })
+            .collect();
+        (state.font_size, state.row_height, widths)
+    }) else {
+        return;
+    };
+    let cells: Vec<(Entity, usize)> = world
+        .get::<Children>(row)
+        .into_iter()
+        .flatten()
+        .filter_map(|&child| {
+            world
+                .get::<TableColumnCell>(child)
+                .map(|cell| (child, cell.column))
+        })
+        .collect();
+    for (cell, column) in cells {
+        let Some(width) = widths.get(column).copied().flatten() else {
+            continue;
+        };
+        if let Some(mut node) = world.get_mut::<Node>(cell) {
+            node.width = Val::Px(width);
+        }
+    }
+    for &text in texts {
+        if let Some(mut font) = world.get_mut::<TextFont>(text) {
+            font.font_size = bevy::text::FontSize::Px(font_size);
+        }
+    }
+    if let Some(mut node) = world.get_mut::<Node>(row) {
+        node.height = Val::Px(row_height);
+    }
 }
 
 /// Spawn one body cell. For a [`TableColumnKind::Text`] column: a sized, clipping
@@ -1286,10 +1398,11 @@ fn spawn_body_cell(
     spec: &'static TableSpec,
     index: usize,
     column: &TableColumn,
+    texts: &mut Vec<Entity>,
 ) -> Entity {
     let cell = commands
         .spawn((
-            column_cell_node(column, spec.column_gap),
+            column_cell_node(column, spec.column_gap, 1.0),
             TableColumnCell {
                 table: root,
                 column: index,
@@ -1349,6 +1462,7 @@ fn spawn_body_cell(
         spec.element
     )));
     commands.entity(clip).insert(RevealEllipsis { marker });
+    texts.extend([text, marker]);
     text
 }
 
@@ -1429,6 +1543,18 @@ pub fn spawn_specimen_table_rows(
     for (index, values) in rows.iter().enumerate() {
         let row = spawn_specimen_row(commands, table.viewport, index, spec.row_height);
         let cells = spawn_table_row(commands, row, table.root, spec);
+        // Placed at the spec's height above; the table's own height is what a
+        // pooling host would place it by, so re-place it there.
+        let root = table.root;
+        commands.queue(move |world: &mut World| {
+            let Some(row_height) = world.get::<TableState>(root).map(TableState::row_height) else {
+                return;
+            };
+            if let Some(mut node) = world.get_mut::<Node>(row) {
+                node.top =
+                    Val::Px(sl_viewer_ui_core::virtual_list::index_to_f32(index) * row_height);
+            }
+        });
         commands.entity(row).insert(ClassList::new_with_classes(
             core::iter::once(ROW_CLASS).chain((index % 2 == 0).then_some(STRIPE_CLASS)),
         ));
@@ -1763,8 +1889,9 @@ fn apply_persisted_widths(state: &mut TableState, encoded: &str) {
         let Ok(width) = value.parse::<f32>() else {
             continue;
         };
+        let scale = font_scale(state.spec, state.font_size);
         if let Some(slot) = state.widths.get_mut(index) {
-            *slot = width.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH);
+            *slot = width.clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH) * scale;
         }
     }
 }
@@ -1780,10 +1907,11 @@ fn encode_widths(state: &TableState) -> String {
             if !matches!(column.width, TableColumnWidth::Fixed { .. }) {
                 return None;
             }
+            let scale = font_scale(state.spec, state.font_size);
             state
                 .widths
                 .get(index)
-                .map(|width| format!("{}:{width:.0}", column.token))
+                .map(|width| format!("{}:{:.0}", column.token, width / scale))
         })
         .collect::<Vec<_>>()
         .join(",")
@@ -2011,10 +2139,11 @@ fn apply_table_selection_highlight(
 mod tests {
     use super::{
         DISABLED_TEXT_CLASS, MAX_COLUMN_WIDTH, MAX_SORT_KEYS, MIN_COLUMN_WIDTH, Ordering,
-        TableAlign, TableColumn, TableColumnKind, TableColumnWidth, TableHandle, TableHeaderText,
-        TableSelectionMode, TableSort, TableSortDefault, TableSpec, TableState, TableWidgetPlugin,
-        apply_persisted_widths, encode_widths, keep_order, order_by_sort_keys, resize_column_width,
-        spawn_table, spawn_table_row,
+        TableAlign, TableColumn, TableColumnCell, TableColumnKind, TableColumnWidth, TableHandle,
+        TableHeaderArrow, TableHeaderText, TableRowCells, TableSelectionMode, TableSort,
+        TableSortDefault, TableSpec, TableState, TableWidgetPlugin, apply_persisted_widths,
+        encode_widths, keep_order, order_by_sort_keys, resize_column_width, spawn_table,
+        spawn_table_row,
     };
     use bevy::camera::NormalizedRenderTarget;
     use bevy::picking::backend::HitData;
@@ -2023,7 +2152,7 @@ mod tests {
     use bevy_flair::style::components::ClassList;
     use pretty_assertions::assert_eq;
     use sl_viewer_ui_core::ui::{UiDirection, UiRoot};
-    use sl_viewer_ui_core::virtual_list::VirtualRow;
+    use sl_viewer_ui_core::virtual_list::{VirtualList, VirtualRow};
 
     /// A boxed error so tests can use `?` instead of the disallowed
     /// `unwrap` / `expect`.
@@ -2190,6 +2319,18 @@ mod tests {
         assert_eq!(state.widths, vec![1.0, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH]);
     }
 
+    /// A table built at twice its spec's font persists its widths at the spec's
+    /// size, so one saved string means the same column at every font size.
+    #[test]
+    fn widths_persist_at_the_spec_font() {
+        let mut state = state(&SINGLE_SPEC);
+        state.font_size = SINGLE_SPEC.font_size * 2.0;
+        state.widths = vec![1.0, 220.0, 128.0];
+        assert_eq!(encode_widths(&state), "title:110,land:64");
+        apply_persisted_widths(&mut state, "title:90");
+        assert_eq!(state.widths, vec![1.0, 180.0, 128.0]);
+    }
+
     /// A malformed or unknown persisted width string changes nothing — each part
     /// is dropped on its own, so one bad field does not lose the good ones.
     #[test]
@@ -2248,6 +2389,8 @@ mod tests {
     fn state(spec: &'static TableSpec) -> TableState {
         TableState {
             spec,
+            font_size: spec.font_size,
+            row_height: spec.row_height,
             widths: Vec::new(),
             sort: TableSort::from_defaults(spec.default_sort),
             sort_revision: 0,
@@ -2368,7 +2511,7 @@ mod tests {
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let handle = {
             let mut commands = Commands::new(&mut queue, app.world());
-            spawn_table(&mut commands, root, &SORTABLE_SPEC)
+            spawn_table(&mut commands, root, &SORTABLE_SPEC, SORTABLE_SPEC.font_size)
         };
         queue.apply(app.world_mut());
         app.update();
@@ -2396,6 +2539,131 @@ mod tests {
         queue.apply(app.world_mut());
         app.update();
         entity
+    }
+
+    /// A table built at another size than its `static` spec was written for
+    /// draws at that size: the header, every row pooled later, each cell's `…`
+    /// marker, the row bands and the list's row stride all follow it. The spec
+    /// is shared by every instance, so the size has to travel with the table.
+    #[test]
+    fn a_table_built_at_a_larger_font_draws_at_it() -> Result<(), TestError> {
+        let mut app = table_app();
+        let parent = app.world().resource::<UiRoot>().0;
+        let built_at = SORTABLE_SPEC.font_size * 2.0;
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let handle = {
+            let mut commands = Commands::new(&mut queue, app.world());
+            spawn_table(&mut commands, parent, &SORTABLE_SPEC, built_at)
+        };
+        queue.apply(app.world_mut());
+        app.update();
+        let row_entity = row(&mut app, &handle, 0, 0);
+
+        let wanted_height = (SORTABLE_SPEC.row_height * 2.0).round();
+        let state = app
+            .world()
+            .get::<TableState>(handle.root)
+            .ok_or("the table root has no TableState")?;
+        assert!((state.font_size() - built_at).abs() < f32::EPSILON);
+        assert!((state.row_height() - wanted_height).abs() < f32::EPSILON);
+        let stride = app
+            .world()
+            .get::<VirtualList>(handle.viewport)
+            .ok_or("the viewport has no VirtualList")?
+            .row_height;
+        assert!(
+            (stride - wanted_height).abs() < f32::EPSILON,
+            "the list strides by the scaled band"
+        );
+        let band = app
+            .world()
+            .get::<Node>(row_entity)
+            .ok_or("the row has no Node")?
+            .height;
+        assert_eq!(
+            band,
+            Val::Px(wanted_height),
+            "the row band is the scaled height"
+        );
+
+        // Every fixed column, header and body alike, is twice its spec width.
+        let mut column_cells = app
+            .world_mut()
+            .query::<(&TableColumnCell, &ChildOf, &Node)>();
+        let mut checked = 0_usize;
+        for (cell, parent, node) in column_cells.iter(app.world()) {
+            let Some(TableColumnWidth::Fixed { default }) = SORTABLE_SPEC
+                .columns
+                .get(cell.column)
+                .map(|column| column.width)
+            else {
+                continue;
+            };
+            if parent.parent() == row_entity {
+                checked = checked.saturating_add(1);
+            }
+            assert_eq!(
+                node.width,
+                Val::Px(default * 2.0),
+                "fixed column {} is scaled",
+                cell.column
+            );
+        }
+        assert!(checked > 0, "the row has a fixed column to check");
+
+        let size_of = |entity: Entity| {
+            app.world()
+                .get::<TextFont>(entity)
+                .map(|font| font.font_size)
+        };
+        let cells = app
+            .world()
+            .get::<TableRowCells>(row_entity)
+            .ok_or("the row has no cells")?
+            .cells
+            .clone();
+        for cell in cells {
+            assert_eq!(
+                size_of(cell),
+                Some(bevy::text::FontSize::Px(built_at)),
+                "a cell value"
+            );
+        }
+        let mut markers = app
+            .world_mut()
+            .query_filtered::<&TextFont, With<sl_viewer_ui_core::i18n::LocaleEllipsisMarker>>();
+        let marker_sizes: Vec<bevy::text::FontSize> = markers
+            .iter(app.world())
+            .map(|font| font.font_size)
+            .collect();
+        assert!(
+            !marker_sizes.is_empty(),
+            "the row spawned no ellipsis markers"
+        );
+        assert!(
+            marker_sizes
+                .iter()
+                .all(|size| *size == bevy::text::FontSize::Px(built_at)),
+            "every `…` marker follows the table: {marker_sizes:?}"
+        );
+        let mut headers = app
+            .world_mut()
+            .query_filtered::<&TextFont, (With<TableHeaderText>, Without<TableHeaderArrow>)>();
+        let header_sizes: Vec<bevy::text::FontSize> = headers
+            .iter(app.world())
+            .map(|font| font.font_size)
+            .collect();
+        assert!(
+            !header_sizes.is_empty(),
+            "the table spawned no header labels"
+        );
+        assert!(
+            header_sizes
+                .iter()
+                .all(|size| *size == bevy::text::FontSize::Px(built_at)),
+            "every header label follows the table: {header_sizes:?}"
+        );
+        Ok(())
     }
 
     /// `spawn_table_row` amends the row node the virtual list owns rather than
@@ -2759,7 +3027,8 @@ mod tests {
                             ChildOf(root.0),
                         ))
                         .id();
-                    let handle = spawn_table(&mut commands, host, &SORTABLE_SPEC);
+                    let handle =
+                        spawn_table(&mut commands, host, &SORTABLE_SPEC, SORTABLE_SPEC.font_size);
                     // The consumer's half of the virtual list: how many items
                     // it is presenting. The pool follows from there.
                     commands

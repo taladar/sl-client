@@ -468,7 +468,7 @@ pub fn rlv_behaviours_floater_spec() -> FloaterSpec {
         id: BEHAVIOURS_FLOATER_ID,
         title: "RLVa Restrictions".to_owned(),
         position: Vec2::new(320.0, 150.0),
-        default_size: Some(Vec2::new(640.0, 360.0)),
+        default_size: Some(Vec2::new(640.0, 376.0)),
         min_size: Some(Vec2::new(420.0, 220.0)),
         dock_host: None,
         caps: FloaterCaps {
@@ -572,7 +572,7 @@ fn spawn_behaviours_content(
         let Some(panel) = tabs.panels.get(index).copied() else {
             continue;
         };
-        let table = spawn_table(commands, panel, list.spec());
+        let table = spawn_table(commands, panel, list.spec(), font_size);
         commands.entity(table.viewport).insert((TabIndex(1), list));
         tables.push((list, table));
     }

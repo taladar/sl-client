@@ -79,8 +79,15 @@ const LICENSE_ROW_CLASS: &str = "sk-list-row";
 const LICENSE_ROW_CLIP_REASON: &str =
     "a license row is one line, cut at the list's edge behind the locale ellipsis";
 
-/// The monospace font size of the support block and license texts.
+/// The monospace font size of the support block and license texts, at the
+/// resting [`FONT`].
 const MONO_FONT: f32 = 12.0;
+
+/// The monospace size that goes with body text at `font_size`: the step
+/// [`MONO_FONT`] is below [`FONT`], kept at every size.
+fn mono_font(font_size: f32) -> f32 {
+    font_size + (MONO_FONT - FONT)
+}
 
 // ---------------------------------------------------------------------------
 // Data model.
@@ -671,7 +678,7 @@ fn build_info_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> Ent
     let support_text = commands
         .spawn((
             Text::default(),
-            UiFont::Mono.at(MONO_FONT),
+            UiFont::Mono.at(mono_font(font_size)),
             text_role(LABEL_COLOR),
             Name::new("about:info:support-block"),
             ChildOf(scroll),
@@ -851,7 +858,7 @@ fn build_licenses_tab(
     let license_text = commands
         .spawn((
             Text::default(),
-            UiFont::Mono.at(MONO_FONT),
+            UiFont::Mono.at(mono_font(font_size)),
             text_role(LABEL_COLOR),
             Name::new("about:licenses:text"),
             ChildOf(text_scroll),

@@ -134,8 +134,6 @@ const LEGACY_SKIES: [(FixedSky, &str); 4] = [
     (FixedSky::Midnight, "quick-prefs-time-midnight"),
 ];
 
-/// The combos' and buttons' font size, in logical pixels.
-const FONT: f32 = 13.0;
 /// A row's label colour.
 const LABEL_COLOR: Color = SkinPalette::FALLBACK.text_primary;
 /// A step button's border.
@@ -348,12 +346,14 @@ struct PresetStepButton {
 /// `seed` is the label each combo opens showing, before `refresh_preset_lists`
 /// has run once — the *Region default* sentinel, which is both what the panel
 /// will almost always be showing and what a combo with nothing in it means.
+/// `font_size` is the hosting window's.
 pub fn spawn_preset_rows(
     commands: &mut Commands,
     parent: Entity,
     host: &PresetHost,
     tab_index: i32,
     seed: &str,
+    font_size: f32,
 ) {
     for (offset, kind) in KINDS.into_iter().enumerate() {
         let index = i32::try_from(offset).unwrap_or(0);
@@ -364,6 +364,7 @@ pub fn spawn_preset_rows(
             kind,
             tab_index.saturating_add(index),
             seed,
+            font_size,
         );
     }
 }
@@ -389,6 +390,7 @@ fn spawn_preset_row(
     kind: SettingsKind,
     tab_index: i32,
     seed: &str,
+    font_size: f32,
 ) -> Entity {
     let element = host.element(kind);
     let row_entity = commands
@@ -397,6 +399,10 @@ fn spawn_preset_row(
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::SpaceBetween,
                 width: Val::Percent(100.0),
+                // The combo drops under its label when the two do not fit a
+                // narrow window at a large UI font.
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: Val::Px(4.0),
                 ..row(Val::Px(8.0))
             },
             Name::new(format!("{}:preset-row:{element}", host.scope)),
@@ -406,7 +412,7 @@ fn spawn_preset_row(
     commands.spawn((
         Text::default(),
         crate::i18n::Translated::new(label_key_of(kind)),
-        UiFont::Sans.at(FONT),
+        UiFont::Sans.at(font_size),
         text_role(LABEL_COLOR),
         Pickable::IGNORE,
         ChildOf(row_entity),
@@ -421,7 +427,7 @@ fn spawn_preset_row(
             ChildOf(row_entity),
         ))
         .id();
-    spawn_step_button(commands, group, host, kind, false);
+    spawn_step_button(commands, group, host, kind, false, font_size);
     // One row to start with, so the combo has something to show before the
     // inventory walk has found anything: the sentinel that says exactly that.
     let labels = vec![seed.to_owned()];
@@ -433,7 +439,7 @@ fn spawn_preset_row(
             labels: &labels,
             active: 0,
             tab_index,
-            font_size: FONT,
+            font_size,
             translate_labels: false,
         },
     );
@@ -441,7 +447,7 @@ fn spawn_preset_row(
         kind,
         scope: host.scope,
     });
-    spawn_step_button(commands, group, host, kind, true);
+    spawn_step_button(commands, group, host, kind, true, font_size);
     anchor
 }
 
@@ -452,6 +458,7 @@ fn spawn_step_button(
     host: &PresetHost,
     kind: SettingsKind,
     forward: bool,
+    font_size: f32,
 ) {
     let element = host.element(kind);
     let side = if forward { "next" } else { "prev" };
@@ -476,7 +483,7 @@ fn spawn_step_button(
         .padding(5.0, 1.0)
         .colors(BUTTON_FILL, BUTTON_BORDER)
         .label_color(LABEL_COLOR)
-        .font_size(FONT)
+        .font_size(font_size)
         .layout(|node| {
             node.align_items = AlignItems::Center;
             node.justify_content = JustifyContent::Center;

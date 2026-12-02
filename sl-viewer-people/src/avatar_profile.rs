@@ -356,6 +356,9 @@ pub(crate) struct ProfileUi {
     /// The six tab panels, in tab order (2nd Life, Web, Picks, Classifieds,
     /// 1st Life, Notes).
     tabs: Vec<Entity>,
+    /// The font size the window was built at, in logical pixels — what every
+    /// tab builder draws its rows at, whenever it runs.
+    font_size: f32,
     /// The About field (own profile only).
     about_field: Option<Entity>,
     /// The profile URL field (own profile only).
@@ -604,7 +607,7 @@ fn build_profile_content(commands: &mut Commands, handle: FloaterHandle, target:
     commands.entity(handle.root).insert((
         ProfileState::new(target),
         initial,
-        ProfileUi::new(handle.title_text, tabs),
+        ProfileUi::new(handle.title_text, tabs, PROFILE_FONT_SIZE),
     ));
 }
 
@@ -646,12 +649,14 @@ fn spawn_profile_tabs(commands: &mut Commands, content: Entity, font_size: f32) 
 }
 
 impl ProfileUi {
-    /// The handles of a window freshly built on the tab `panels`, whose title
-    /// node is `title_text`: nothing drawn into the tabs yet.
-    fn new(title_text: Entity, panels: Vec<Entity>) -> Self {
+    /// The handles of a window freshly built on the tab `panels` at
+    /// `font_size`, whose title node is `title_text`: nothing drawn into the
+    /// tabs yet.
+    fn new(title_text: Entity, panels: Vec<Entity>, font_size: f32) -> Self {
         Self {
             title_text,
             tabs: panels,
+            font_size,
             about_field: None,
             url_field: None,
             web_view: None,
@@ -689,7 +694,7 @@ pub fn spawn_avatar_profile_specimen(
     let tabs = spawn_profile_tabs(commands, parent, cx.font_size);
     // Only the builders below read these handles, and nothing inserts them: a
     // specimen is not a window, so it has no title node of its own either.
-    let mut ui = ProfileUi::new(Entity::PLACEHOLDER, tabs);
+    let mut ui = ProfileUi::new(Entity::PLACEHOLDER, tabs, cx.font_size);
     let target = AgentKey::from(Uuid::from_u128(0x5a11_e000_0000_4000_8000_0000_0000_0020));
     let partner = AgentKey::from(Uuid::from_u128(0x5a11_e000_0000_4000_8000_0000_0000_0021));
     let mut avatars = AvatarState::default();
@@ -1224,12 +1229,19 @@ fn build_second_life_structure(
     build: &BuildContext,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     ui.about_field = None;
     ui.pay_amount_field = None;
-    let name_row = spawn_labeled_row(commands, panel, "profile-name");
-    ui.sl_handles.name = Some(spawn_value_node(commands, name_row, LABEL_COLOR));
-    let key_row = spawn_labeled_row(commands, panel, "profile-key");
-    spawn_value_label(commands, key_row, build.target.to_string(), DIM_LABEL_COLOR);
+    let name_row = spawn_labeled_row(commands, panel, "profile-name", font_size);
+    ui.sl_handles.name = Some(spawn_value_node(commands, name_row, LABEL_COLOR, font_size));
+    let key_row = spawn_labeled_row(commands, panel, "profile-key", font_size);
+    spawn_value_label(
+        commands,
+        key_row,
+        build.target.to_string(),
+        DIM_LABEL_COLOR,
+        font_size,
+    );
 
     // Picture beside the (initially empty) facts column, as the reference lays out.
     let picture_row = commands
@@ -1261,7 +1273,7 @@ fn build_second_life_structure(
     // (double-click opens the group profile) with a visible scrollbar beside it, so
     // a long membership list does not push the rest of the tab down
     // (`viewer-avatar-profile-group-list`).
-    spawn_section_label(commands, panel, "profile-groups");
+    spawn_section_label(commands, panel, "profile-groups", font_size);
     let groups_row = commands
         .spawn((
             Node {
@@ -1299,7 +1311,7 @@ fn build_second_life_structure(
     );
 
     // About — an empty container filled once from properties.
-    spawn_section_label(commands, panel, "profile-about");
+    spawn_section_label(commands, panel, "profile-about", font_size);
     ui.sl_handles.about = Some(
         commands
             .spawn((
@@ -1318,6 +1330,7 @@ fn build_second_life_structure(
             "profile-show-in-search",
             ProfileAction::ToggleShowInSearch,
             false,
+            font_size,
         ));
         let buttons = spawn_button_row(commands, panel);
         spawn_action_button(
@@ -1326,6 +1339,7 @@ fn build_second_life_structure(
             "profile-save",
             ProfileAction::SaveProfile,
             3,
+            font_size,
         );
         spawn_action_button(
             commands,
@@ -1333,16 +1347,25 @@ fn build_second_life_structure(
             "profile-discard",
             ProfileAction::DiscardProfile,
             4,
+            font_size,
         );
     } else {
         let buttons = spawn_button_row(commands, panel);
-        spawn_action_button(commands, buttons, "profile-im", ProfileAction::Im, 3);
+        spawn_action_button(
+            commands,
+            buttons,
+            "profile-im",
+            ProfileAction::Im,
+            3,
+            font_size,
+        );
         spawn_action_button(
             commands,
             buttons,
             "profile-offer-teleport",
             ProfileAction::OfferTeleport,
             4,
+            font_size,
         );
         if build.friends.is_friend(build.target) {
             spawn_action_button(
@@ -1351,6 +1374,7 @@ fn build_second_life_structure(
                 "profile-remove-friend",
                 ProfileAction::RemoveFriend,
                 5,
+                font_size,
             );
         } else {
             spawn_action_button(
@@ -1359,15 +1383,24 @@ fn build_second_life_structure(
                 "profile-add-friend",
                 ProfileAction::AddFriend,
                 5,
+                font_size,
             );
         }
-        spawn_action_button(commands, buttons, "profile-block", ProfileAction::Block, 6);
+        spawn_action_button(
+            commands,
+            buttons,
+            "profile-block",
+            ProfileAction::Block,
+            6,
+            font_size,
+        );
         spawn_action_button(
             commands,
             buttons,
             "profile-add-to-contact-set",
             ProfileAction::AddToContactSet,
             7,
+            font_size,
         );
         spawn_action_button(
             commands,
@@ -1375,24 +1408,38 @@ fn build_second_life_structure(
             "profile-copy-slurl",
             ProfileAction::CopySlurl,
             8,
+            font_size,
         );
-        spawn_disabled_button(commands, buttons, "profile-find-on-map");
-        spawn_disabled_button(commands, buttons, "profile-invite-to-group");
-        spawn_section_label(commands, panel, "profile-share");
-        spawn_key_label(commands, panel, "profile-share-hint", DIM_LABEL_COLOR);
-        let pay_row = spawn_labeled_row(commands, panel, "profile-pay-amount");
+        spawn_disabled_button(commands, buttons, "profile-find-on-map", font_size);
+        spawn_disabled_button(commands, buttons, "profile-invite-to-group", font_size);
+        spawn_section_label(commands, panel, "profile-share", font_size);
+        spawn_key_label(
+            commands,
+            panel,
+            "profile-share-hint",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
+        let pay_row = spawn_labeled_row(commands, panel, "profile-pay-amount", font_size);
         ui.pay_amount_field = Some(spawn_text_input(
             commands,
             pay_row,
             &TextInputSpec {
                 initial: "1".to_owned(),
-                font_size: PROFILE_FONT_SIZE,
+                font_size,
                 width_glyphs: 8.0,
                 tab_index: 7,
                 ..TextInputSpec::new("profile-pay-amount", TextInputKind::NonNegativeInteger)
             },
         ));
-        spawn_action_button(commands, pay_row, "profile-pay", ProfileAction::Pay, 8);
+        spawn_action_button(
+            commands,
+            pay_row,
+            "profile-pay",
+            ProfileAction::Pay,
+            8,
+            font_size,
+        );
     }
 }
 
@@ -1405,6 +1452,7 @@ fn fill_second_life_from_properties(
     state: &ProfileState,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     let Some(props) = state.properties.clone() else {
         return;
     };
@@ -1412,7 +1460,7 @@ fn fill_second_life_from_properties(
     if !ui.sl_handles.picture_requested
         && let Some(node) = ui.sl_handles.picture
     {
-        request_ui_texture(commands, Some(props.image_id), node);
+        request_ui_texture(commands, Some(props.image_id), node, font_size);
         ui.sl_handles.picture_requested = true;
     }
     // Facts (once).
@@ -1421,18 +1469,26 @@ fn fill_second_life_from_properties(
     {
         let online_key = online_caption_key(props.online);
         ui.sl_handles.online = Some((
-            spawn_key_label_node(commands, facts, online_key, LABEL_COLOR),
+            spawn_key_label_node(commands, facts, online_key, LABEL_COLOR, font_size),
             online_key,
         ));
         if !props.born_on.is_empty() {
-            let born_row = spawn_labeled_row(commands, facts, "profile-birthdate");
-            spawn_value_label(commands, born_row, props.born_on.clone(), LABEL_COLOR);
+            let born_row = spawn_labeled_row(commands, facts, "profile-birthdate", font_size);
+            spawn_value_label(
+                commands,
+                born_row,
+                props.born_on.clone(),
+                LABEL_COLOR,
+                font_size,
+            );
         }
-        let account_row = spawn_labeled_row(commands, facts, "profile-account");
+        let account_row = spawn_labeled_row(commands, facts, "profile-account", font_size);
         match account_caption(&props.charter_member) {
-            AccountCaption::Key(key) => spawn_key_label(commands, account_row, key, LABEL_COLOR),
+            AccountCaption::Key(key) => {
+                spawn_key_label(commands, account_row, key, LABEL_COLOR, font_size);
+            }
             AccountCaption::Literal(text) => {
-                spawn_value_label(commands, account_row, text, LABEL_COLOR);
+                spawn_value_label(commands, account_row, text, LABEL_COLOR, font_size);
             }
         }
         spawn_key_label(
@@ -1440,11 +1496,17 @@ fn fill_second_life_from_properties(
             facts,
             payment_caption_key(props.flags),
             DIM_LABEL_COLOR,
+            font_size,
         );
-        let partner_row = spawn_labeled_row(commands, facts, "profile-partner");
+        let partner_row = spawn_labeled_row(commands, facts, "profile-partner", font_size);
         match props.partner_id {
             Some(partner) => {
-                ui.sl_handles.partner = Some(spawn_value_node(commands, partner_row, LABEL_COLOR));
+                ui.sl_handles.partner = Some(spawn_value_node(
+                    commands,
+                    partner_row,
+                    LABEL_COLOR,
+                    font_size,
+                ));
                 if let Some(node) = ui.sl_handles.partner {
                     commands
                         .entity(node)
@@ -1456,6 +1518,7 @@ fn fill_second_life_from_properties(
                 partner_row,
                 "profile-partner-none",
                 DIM_LABEL_COLOR,
+                font_size,
             ),
         }
         ui.sl_handles.facts_built = true;
@@ -1470,7 +1533,7 @@ fn fill_second_life_from_properties(
                 about,
                 &TextInputSpec {
                     initial: props.about_text.clone(),
-                    font_size: PROFILE_FONT_SIZE,
+                    font_size,
                     visible_lines: 5.0,
                     tab_index: 2,
                     max_characters: Some(510),
@@ -1478,7 +1541,7 @@ fn fill_second_life_from_properties(
                 },
             ));
         } else {
-            spawn_text_block(commands, about, props.about_text.clone());
+            spawn_text_block(commands, about, props.about_text.clone(), font_size);
         }
         ui.sl_handles.about_built = true;
     }
@@ -1572,6 +1635,7 @@ fn reconcile_profile_groups(
     groups: Option<&[(GroupKey, String)]>,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     let Some(container) = ui.sl_handles.groups_container else {
         return;
     };
@@ -1614,11 +1678,12 @@ fn reconcile_profile_groups(
             container,
             "profile-groups-none",
             DIM_LABEL_COLOR,
+            font_size,
         ));
         return;
     }
     for (id, name) in sorted {
-        let row = spawn_profile_group_row(commands, container, *id, name);
+        let row = spawn_profile_group_row(commands, container, *id, name, font_size);
         ui.sl_group_rows.push((*id, row));
     }
 }
@@ -1633,10 +1698,11 @@ fn build_web_tab(
     state: &ProfileState,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     ui.url_field = None;
     ui.web_view = None;
     ui.web_status = None;
-    spawn_section_label(commands, panel, "profile-web-url");
+    spawn_section_label(commands, panel, "profile-web-url", font_size);
     let url = state
         .properties
         .as_ref()
@@ -1648,7 +1714,7 @@ fn build_web_tab(
             panel,
             &TextInputSpec {
                 initial: url.clone(),
-                font_size: PROFILE_FONT_SIZE,
+                font_size,
                 width_glyphs: 30.0,
                 tab_index: 2,
                 max_characters: Some(254),
@@ -1662,6 +1728,7 @@ fn build_web_tab(
             "profile-save",
             ProfileAction::SaveProfile,
             3,
+            font_size,
         );
         spawn_action_button(
             commands,
@@ -1669,11 +1736,18 @@ fn build_web_tab(
             "profile-discard",
             ProfileAction::DiscardProfile,
             4,
+            font_size,
         );
     } else if url.is_empty() {
-        spawn_key_label(commands, panel, "profile-web-none", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            panel,
+            "profile-web-none",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
     } else {
-        spawn_text_block(commands, panel, url.clone());
+        spawn_text_block(commands, panel, url.clone(), font_size);
     }
     // The reference renders the profile URL's page in an embedded browser
     // below the URL line (`LLPanelProfileWeb`), with a load-status string —
@@ -1710,7 +1784,7 @@ fn build_web_tab(
                 .spawn((
                     Text::default(),
                     Translated::new("profile-web-loading"),
-                    UiFont::Sans.at(PROFILE_FONT_SIZE),
+                    UiFont::Sans.at(font_size),
                     text_role(DIM_LABEL_COLOR),
                     ChildOf(panel),
                 ))
@@ -1728,9 +1802,16 @@ fn build_picks_tab(
     state: &ProfileState,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     ui.pick_name_field = None;
     ui.pick_desc_field = None;
-    spawn_key_label(commands, panel, "profile-picks-header", DIM_LABEL_COLOR);
+    spawn_key_label(
+        commands,
+        panel,
+        "profile-picks-header",
+        DIM_LABEL_COLOR,
+        font_size,
+    );
     let picks = state.picks.clone().unwrap_or_default();
     if build.own {
         let buttons = spawn_button_row(commands, panel);
@@ -1741,12 +1822,13 @@ fn build_picks_tab(
                 "profile-pick-new",
                 ProfileAction::NewPick,
                 2,
+                font_size,
             );
         } else {
-            spawn_disabled_button(commands, buttons, "profile-pick-new");
+            spawn_disabled_button(commands, buttons, "profile-pick-new", font_size);
         }
         if picks.is_empty() {
-            spawn_disabled_button(commands, buttons, "profile-pick-delete");
+            spawn_disabled_button(commands, buttons, "profile-pick-delete", font_size);
         } else {
             spawn_action_button(
                 commands,
@@ -1754,11 +1836,18 @@ fn build_picks_tab(
                 "profile-pick-delete",
                 ProfileAction::DeletePick,
                 3,
+                font_size,
             );
         }
     }
     if picks.is_empty() {
-        spawn_key_label(commands, panel, "profile-picks-none", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            panel,
+            "profile-picks-none",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
         return;
     }
     let labels: Vec<String> = picks.iter().map(|pick| pick.name.clone()).collect();
@@ -1771,7 +1860,7 @@ fn build_picks_tab(
             labels: &labels,
             active: state.selected_pick,
             tab_index: 4,
-            font_size: PROFILE_FONT_SIZE,
+            font_size,
             strip_width: Some(LIST_STRIP_WIDTH),
             ellipsis: DEFAULT_ELLIPSIS,
             translate_labels: false,
@@ -1788,18 +1877,24 @@ fn build_picks_tab(
         .and_then(|pick| state.pick_info.get(&pick.pick_id))
         .cloned()
     else {
-        spawn_key_label(commands, detail_panel, "profile-loading", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            detail_panel,
+            "profile-loading",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
         return;
     };
-    spawn_snapshot(commands, detail_panel, info.snapshot_id);
-    let name_row = spawn_labeled_row(commands, detail_panel, "profile-pick-name");
+    spawn_snapshot(commands, detail_panel, info.snapshot_id, font_size);
+    let name_row = spawn_labeled_row(commands, detail_panel, "profile-pick-name", font_size);
     if build.own {
         ui.pick_name_field = Some(spawn_text_input(
             commands,
             name_row,
             &TextInputSpec {
                 initial: info.name.clone(),
-                font_size: PROFILE_FONT_SIZE,
+                font_size,
                 width_glyphs: 18.0,
                 tab_index: 5,
                 max_characters: Some(63),
@@ -1807,16 +1902,22 @@ fn build_picks_tab(
             },
         ));
     } else {
-        spawn_value_label(commands, name_row, info.name.clone(), LABEL_COLOR);
+        spawn_value_label(
+            commands,
+            name_row,
+            info.name.clone(),
+            LABEL_COLOR,
+            font_size,
+        );
     }
-    spawn_section_label(commands, detail_panel, "profile-pick-desc");
+    spawn_section_label(commands, detail_panel, "profile-pick-desc", font_size);
     if build.own {
         ui.pick_desc_field = Some(spawn_text_input(
             commands,
             detail_panel,
             &TextInputSpec {
                 initial: info.description.clone(),
-                font_size: PROFILE_FONT_SIZE,
+                font_size,
                 visible_lines: 4.0,
                 tab_index: 6,
                 max_characters: Some(1023),
@@ -1824,9 +1925,10 @@ fn build_picks_tab(
             },
         ));
     } else {
-        spawn_text_block(commands, detail_panel, info.description.clone());
+        spawn_text_block(commands, detail_panel, info.description.clone(), font_size);
     }
-    let location_row = spawn_labeled_row(commands, detail_panel, "profile-pick-location");
+    let location_row =
+        spawn_labeled_row(commands, detail_panel, "profile-pick-location", font_size);
     let moved = state.pick_use_current.contains(&info.pick_id);
     let location = if moved {
         String::new()
@@ -1839,9 +1941,10 @@ fn build_picks_tab(
             location_row,
             "profile-location-pending",
             DIM_LABEL_COLOR,
+            font_size,
         );
     } else {
-        spawn_value_label(commands, location_row, location, LABEL_COLOR);
+        spawn_value_label(commands, location_row, location, LABEL_COLOR, font_size);
     }
     let buttons = spawn_button_row(commands, detail_panel);
     spawn_action_button(
@@ -1850,8 +1953,9 @@ fn build_picks_tab(
         "profile-pick-teleport",
         ProfileAction::TeleportToPick,
         7,
+        font_size,
     );
-    spawn_disabled_button(commands, buttons, "profile-pick-show-on-map");
+    spawn_disabled_button(commands, buttons, "profile-pick-show-on-map", font_size);
     if build.own {
         spawn_action_button(
             commands,
@@ -1859,6 +1963,7 @@ fn build_picks_tab(
             "profile-pick-set-location",
             ProfileAction::SetPickLocation,
             8,
+            font_size,
         );
         spawn_action_button(
             commands,
@@ -1866,6 +1971,7 @@ fn build_picks_tab(
             "profile-pick-save",
             ProfileAction::SavePick,
             9,
+            font_size,
         );
     }
 }
@@ -1880,6 +1986,7 @@ fn build_classifieds_tab(
     state: &mut ProfileState,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     ui.classified_name_field = None;
     ui.classified_desc_field = None;
     ui.classified_price_field = None;
@@ -1893,12 +2000,13 @@ fn build_classifieds_tab(
                 "profile-classified-new",
                 ProfileAction::NewClassified,
                 2,
+                font_size,
             );
         } else {
-            spawn_disabled_button(commands, buttons, "profile-classified-new");
+            spawn_disabled_button(commands, buttons, "profile-classified-new", font_size);
         }
         if classifieds.is_empty() {
-            spawn_disabled_button(commands, buttons, "profile-classified-delete");
+            spawn_disabled_button(commands, buttons, "profile-classified-delete", font_size);
         } else {
             spawn_action_button(
                 commands,
@@ -1906,6 +2014,7 @@ fn build_classifieds_tab(
                 "profile-classified-delete",
                 ProfileAction::DeleteClassified,
                 3,
+                font_size,
             );
         }
     }
@@ -1917,7 +2026,13 @@ fn build_classifieds_tab(
     }
 
     if classifieds.is_empty() {
-        spawn_key_label(commands, panel, "profile-classifieds-none", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            panel,
+            "profile-classifieds-none",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
         return;
     }
     let labels: Vec<String> = classifieds
@@ -1933,7 +2048,7 @@ fn build_classifieds_tab(
             labels: &labels,
             active: state.selected_classified,
             tab_index: 4,
-            font_size: PROFILE_FONT_SIZE,
+            font_size,
             strip_width: Some(LIST_STRIP_WIDTH),
             ellipsis: DEFAULT_ELLIPSIS,
             translate_labels: false,
@@ -1948,10 +2063,16 @@ fn build_classifieds_tab(
         .and_then(|classified| state.classified_info.get(&classified.classified_id))
         .cloned()
     else {
-        spawn_key_label(commands, detail_panel, "profile-loading", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            detail_panel,
+            "profile-loading",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
         return;
     };
-    spawn_snapshot(commands, detail_panel, info.snapshot_id);
+    spawn_snapshot(commands, detail_panel, info.snapshot_id, font_size);
     if build.own {
         // The cycle / toggle edits live in a draft initialised from the stored
         // listing, so a repaint keeps them.
@@ -1961,13 +2082,19 @@ fn build_classifieds_tab(
             .or_insert_with(|| ClassifiedDraft::from_info(&info));
         build_classified_editor(commands, detail_panel, ui, &draft, Some(&info));
         let moved = state.classified_use_current.contains(&info.classified_id);
-        let location_row = spawn_labeled_row(commands, detail_panel, "profile-classified-location");
+        let location_row = spawn_labeled_row(
+            commands,
+            detail_panel,
+            "profile-classified-location",
+            font_size,
+        );
         if moved {
             spawn_key_label(
                 commands,
                 location_row,
                 "profile-location-pending",
                 DIM_LABEL_COLOR,
+                font_size,
             );
         } else {
             spawn_value_label(
@@ -1975,6 +2102,7 @@ fn build_classifieds_tab(
                 location_row,
                 classified_location_label(&info),
                 LABEL_COLOR,
+                font_size,
             );
         }
         let buttons = spawn_button_row(commands, detail_panel);
@@ -1984,14 +2112,16 @@ fn build_classifieds_tab(
             "profile-classified-teleport",
             ProfileAction::TeleportToClassified,
             10,
+            font_size,
         );
-        spawn_disabled_button(commands, buttons, "profile-classified-map");
+        spawn_disabled_button(commands, buttons, "profile-classified-map", font_size);
         spawn_action_button(
             commands,
             buttons,
             "profile-classified-set-location",
             ProfileAction::SetClassifiedLocation,
             11,
+            font_size,
         );
         spawn_action_button(
             commands,
@@ -1999,41 +2129,76 @@ fn build_classifieds_tab(
             "profile-classified-save",
             ProfileAction::SaveClassified,
             12,
+            font_size,
         );
     } else {
         // Read-only detail, as the reference's view panel shows it.
-        spawn_value_label(commands, detail_panel, info.name.clone(), LABEL_COLOR);
-        spawn_text_block(commands, detail_panel, info.description.clone());
-        let location_row = spawn_labeled_row(commands, detail_panel, "profile-classified-location");
+        spawn_value_label(
+            commands,
+            detail_panel,
+            info.name.clone(),
+            LABEL_COLOR,
+            font_size,
+        );
+        spawn_text_block(commands, detail_panel, info.description.clone(), font_size);
+        let location_row = spawn_labeled_row(
+            commands,
+            detail_panel,
+            "profile-classified-location",
+            font_size,
+        );
         spawn_value_label(
             commands,
             location_row,
             classified_location_label(&info),
             LABEL_COLOR,
+            font_size,
         );
-        let category_row = spawn_labeled_row(commands, detail_panel, "profile-classified-category");
-        spawn_category_label(commands, category_row, info.category);
-        let type_row = spawn_labeled_row(commands, detail_panel, "profile-classified-content-type");
+        let category_row = spawn_labeled_row(
+            commands,
+            detail_panel,
+            "profile-classified-category",
+            font_size,
+        );
+        spawn_category_label(commands, category_row, info.category, font_size);
+        let type_row = spawn_labeled_row(
+            commands,
+            detail_panel,
+            "profile-classified-content-type",
+            font_size,
+        );
         spawn_key_label(
             commands,
             type_row,
             content_type_key(classified_mature(info.classified_flags)),
             LABEL_COLOR,
+            font_size,
         );
-        let date_row =
-            spawn_labeled_row(commands, detail_panel, "profile-classified-creation-date");
+        let date_row = spawn_labeled_row(
+            commands,
+            detail_panel,
+            "profile-classified-creation-date",
+            font_size,
+        );
         spawn_value_label(
             commands,
             date_row,
             format_unix_date(i64::from(info.creation_date)),
             LABEL_COLOR,
+            font_size,
         );
-        let price_row = spawn_labeled_row(commands, detail_panel, "profile-classified-price");
+        let price_row = spawn_labeled_row(
+            commands,
+            detail_panel,
+            "profile-classified-price",
+            font_size,
+        );
         spawn_value_label(
             commands,
             price_row,
             format!("L${}", info.price_for_listing.0),
             LABEL_COLOR,
+            font_size,
         );
         let buttons = spawn_button_row(commands, detail_panel);
         spawn_action_button(
@@ -2042,8 +2207,9 @@ fn build_classifieds_tab(
             "profile-classified-teleport",
             ProfileAction::TeleportToClassified,
             10,
+            font_size,
         );
-        spawn_disabled_button(commands, buttons, "profile-classified-map");
+        spawn_disabled_button(commands, buttons, "profile-classified-map", font_size);
     }
 }
 
@@ -2057,20 +2223,21 @@ fn build_classified_editor(
     draft: &ClassifiedDraft,
     info: Option<&ClassifiedInfo>,
 ) {
-    let name_row = spawn_labeled_row(commands, panel, "profile-classified-name");
+    let font_size = ui.font_size;
+    let name_row = spawn_labeled_row(commands, panel, "profile-classified-name", font_size);
     ui.classified_name_field = Some(spawn_text_input(
         commands,
         name_row,
         &TextInputSpec {
             initial: info.map(|info| info.name.clone()).unwrap_or_default(),
-            font_size: PROFILE_FONT_SIZE,
+            font_size,
             width_glyphs: 18.0,
             tab_index: 5,
             max_characters: Some(30),
             ..TextInputSpec::new("profile-classified-name", TextInputKind::Line)
         },
     ));
-    spawn_section_label(commands, panel, "profile-classified-desc");
+    spawn_section_label(commands, panel, "profile-classified-desc", font_size);
     ui.classified_desc_field = Some(spawn_text_input(
         commands,
         panel,
@@ -2078,28 +2245,35 @@ fn build_classified_editor(
             initial: info
                 .map(|info| info.description.clone())
                 .unwrap_or_default(),
-            font_size: PROFILE_FONT_SIZE,
+            font_size,
             visible_lines: 4.0,
             tab_index: 6,
             max_characters: Some(255),
             ..TextInputSpec::new("profile-classified-desc", TextInputKind::Multiline)
         },
     ));
-    let category_row = spawn_labeled_row(commands, panel, "profile-classified-category");
+    let category_row = spawn_labeled_row(commands, panel, "profile-classified-category", font_size);
     spawn_cycle_button(
         commands,
         category_row,
         ProfileAction::CycleCategory,
         7,
         category_label(draft.category),
+        font_size,
     );
-    let type_row = spawn_labeled_row(commands, panel, "profile-classified-content-type");
+    let type_row = spawn_labeled_row(
+        commands,
+        panel,
+        "profile-classified-content-type",
+        font_size,
+    );
     spawn_cycle_button(
         commands,
         type_row,
         ProfileAction::CycleContentType,
         8,
         UiLabel::key(content_type_key(draft.mature)),
+        font_size,
     );
     spawn_check_button(
         commands,
@@ -2107,10 +2281,11 @@ fn build_classified_editor(
         "profile-classified-auto-renew",
         ProfileAction::ToggleAutoRenew,
         draft.auto_renew,
+        font_size,
     );
     if info.is_none() {
         // A new listing: the price is set at publish time.
-        let price_row = spawn_labeled_row(commands, panel, "profile-classified-price");
+        let price_row = spawn_labeled_row(commands, panel, "profile-classified-price", font_size);
         // The reference's `price_for_listing`: a Linden dollar a step, up to
         // L$999 999.
         ui.classified_price_field = Some(
@@ -2120,7 +2295,7 @@ fn build_classified_editor(
                 &SpinnerSpec {
                     input: TextInputSpec {
                         initial: "0".to_owned(),
-                        font_size: PROFILE_FONT_SIZE,
+                        font_size,
                         width_glyphs: 8.0,
                         tab_index: 9,
                         ..TextInputSpec::new(
@@ -2133,12 +2308,14 @@ fn build_classified_editor(
             )
             .field,
         );
-        let location_row = spawn_labeled_row(commands, panel, "profile-classified-location");
+        let location_row =
+            spawn_labeled_row(commands, panel, "profile-classified-location", font_size);
         spawn_key_label(
             commands,
             location_row,
             "profile-location-pending",
             DIM_LABEL_COLOR,
+            font_size,
         );
         let buttons = spawn_button_row(commands, panel);
         spawn_action_button(
@@ -2147,6 +2324,7 @@ fn build_classified_editor(
             "profile-classified-publish",
             ProfileAction::SaveClassified,
             10,
+            font_size,
         );
         spawn_action_button(
             commands,
@@ -2154,6 +2332,7 @@ fn build_classified_editor(
             "profile-classified-cancel",
             ProfileAction::CancelNewClassified,
             11,
+            font_size,
         );
     }
 }
@@ -2166,10 +2345,11 @@ fn build_first_life_tab(
     state: &ProfileState,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     ui.fl_about_field = None;
     let image_id = state.properties.as_ref().map(|props| props.fl_image_id);
-    spawn_profile_image(commands, panel, image_id);
-    spawn_section_label(commands, panel, "profile-first-life-about");
+    spawn_profile_image(commands, panel, image_id, font_size);
+    spawn_section_label(commands, panel, "profile-first-life-about", font_size);
     let about = state
         .properties
         .as_ref()
@@ -2181,7 +2361,7 @@ fn build_first_life_tab(
             panel,
             &TextInputSpec {
                 initial: about,
-                font_size: PROFILE_FONT_SIZE,
+                font_size,
                 visible_lines: 5.0,
                 tab_index: 2,
                 max_characters: Some(253),
@@ -2195,6 +2375,7 @@ fn build_first_life_tab(
             "profile-save",
             ProfileAction::SaveProfile,
             3,
+            font_size,
         );
         spawn_action_button(
             commands,
@@ -2202,9 +2383,10 @@ fn build_first_life_tab(
             "profile-discard",
             ProfileAction::DiscardProfile,
             4,
+            font_size,
         );
     } else {
-        spawn_text_block(commands, panel, about);
+        spawn_text_block(commands, panel, about, font_size);
     }
 }
 
@@ -2215,14 +2397,21 @@ fn build_notes_tab(
     state: &ProfileState,
     ui: &mut ProfileUi,
 ) {
+    let font_size = ui.font_size;
     ui.notes_field = None;
-    spawn_key_label(commands, panel, "profile-notes-hint", DIM_LABEL_COLOR);
+    spawn_key_label(
+        commands,
+        panel,
+        "profile-notes-hint",
+        DIM_LABEL_COLOR,
+        font_size,
+    );
     let notes_field = spawn_text_input(
         commands,
         panel,
         &TextInputSpec {
             initial: state.notes.clone().unwrap_or_default(),
-            font_size: PROFILE_FONT_SIZE,
+            font_size,
             visible_lines: 6.0,
             tab_index: 2,
             max_characters: Some(1023),
@@ -2241,6 +2430,7 @@ fn build_notes_tab(
         "profile-save",
         ProfileAction::SaveNotes,
         3,
+        font_size,
     );
 }
 
@@ -2249,34 +2439,50 @@ fn build_notes_tab(
 // ---------------------------------------------------------------------------
 
 /// A labelled row: the translated label leading, the caller's content after.
-fn spawn_labeled_row(commands: &mut Commands, parent: Entity, label_key: &'static str) -> Entity {
+fn spawn_labeled_row(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    font_size: f32,
+) -> Entity {
     ui_spawn::spawn_labeled_row(
         commands,
         parent,
         LabeledRowSpec::new(UiLabel::key(label_key))
             .label_color(DIM_LABEL_COLOR)
-            .font_size(PROFILE_FONT_SIZE)
+            .font_size(font_size)
             .wrap(),
     )
     .row
 }
 
 /// A translated section label on its own line.
-fn spawn_section_label(commands: &mut Commands, parent: Entity, label_key: &'static str) {
+fn spawn_section_label(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    font_size: f32,
+) {
     commands.spawn((
         Text::default(),
         Translated::new(label_key),
-        UiFont::Sans.at(PROFILE_FONT_SIZE),
+        UiFont::Sans.at(font_size),
         text_role(DIM_LABEL_COLOR),
         ChildOf(parent),
     ));
 }
 
 /// A plain value label.
-fn spawn_value_label(commands: &mut Commands, parent: Entity, value: String, color: Color) {
+fn spawn_value_label(
+    commands: &mut Commands,
+    parent: Entity,
+    value: String,
+    color: Color,
+    font_size: f32,
+) {
     commands.spawn((
         Text::new(value),
-        UiFont::Sans.at(PROFILE_FONT_SIZE),
+        UiFont::Sans.at(font_size),
         text_role(color),
         ChildOf(parent),
     ));
@@ -2284,11 +2490,16 @@ fn spawn_value_label(commands: &mut Commands, parent: Entity, value: String, col
 
 /// An empty value label, returning it so a value-update path can set its text in
 /// place ([`ui_text::set_node_text`]).
-fn spawn_value_node(commands: &mut Commands, parent: Entity, color: Color) -> Entity {
+fn spawn_value_node(
+    commands: &mut Commands,
+    parent: Entity,
+    color: Color,
+    font_size: f32,
+) -> Entity {
     commands
         .spawn((
             Text::new(String::new()),
-            UiFont::Sans.at(PROFILE_FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(color),
             Pickable::IGNORE,
             ChildOf(parent),
@@ -2297,8 +2508,14 @@ fn spawn_value_node(commands: &mut Commands, parent: Entity, color: Color) -> En
 }
 
 /// A translated label.
-fn spawn_key_label(commands: &mut Commands, parent: Entity, key: &'static str, color: Color) {
-    spawn_key_label_node(commands, parent, key, color);
+fn spawn_key_label(
+    commands: &mut Commands,
+    parent: Entity,
+    key: &'static str,
+    color: Color,
+    font_size: f32,
+) {
+    spawn_key_label_node(commands, parent, key, color, font_size);
 }
 
 /// A translated label, returning the node so a caller can remove it later.
@@ -2307,12 +2524,13 @@ fn spawn_key_label_node(
     parent: Entity,
     key: &'static str,
     color: Color,
+    font_size: f32,
 ) -> Entity {
     commands
         .spawn((
             Text::default(),
             Translated::new(key),
-            UiFont::Sans.at(PROFILE_FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(color),
             ChildOf(parent),
         ))
@@ -2320,7 +2538,7 @@ fn spawn_key_label_node(
 }
 
 /// A wrapped read-only text block (about texts, descriptions).
-fn spawn_text_block(commands: &mut Commands, parent: Entity, text: String) {
+fn spawn_text_block(commands: &mut Commands, parent: Entity, text: String, font_size: f32) {
     commands
         .spawn((
             Node {
@@ -2332,7 +2550,7 @@ fn spawn_text_block(commands: &mut Commands, parent: Entity, text: String) {
         ))
         .with_child((
             Text::new(text),
-            UiFont::Sans.at(PROFILE_FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(LABEL_COLOR),
         ));
 }
@@ -2358,6 +2576,7 @@ fn spawn_action_button(
     label_key: &'static str,
     action: ProfileAction,
     tab_index: i32,
+    font_size: f32,
 ) -> Entity {
     let button = ui_spawn::spawn_button(
         commands,
@@ -2369,7 +2588,7 @@ fn spawn_action_button(
         .tab_index(tab_index)
         .colors(BUTTON_BACKGROUND, BUTTON_BORDER)
         .label_color(LABEL_COLOR)
-        .font_size(PROFILE_FONT_SIZE),
+        .font_size(font_size),
     )
     .button;
     commands
@@ -2381,7 +2600,12 @@ fn spawn_action_button(
 
 /// A greyed placeholder button for a feature this viewer does not have yet —
 /// present so the reference layout is complete, never interactive.
-fn spawn_disabled_button(commands: &mut Commands, parent: Entity, label_key: &'static str) {
+fn spawn_disabled_button(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    font_size: f32,
+) {
     commands
         .spawn((
             Node {
@@ -2397,7 +2621,7 @@ fn spawn_disabled_button(commands: &mut Commands, parent: Entity, label_key: &'s
         .with_child((
             Text::default(),
             Translated::new(label_key),
-            UiFont::Sans.at(PROFILE_FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_role(DIM_LABEL_COLOR),
         ));
 }
@@ -2409,6 +2633,7 @@ fn spawn_cycle_button(
     action: ProfileAction,
     tab_index: i32,
     label: UiLabel,
+    font_size: f32,
 ) -> Entity {
     let button = ui_spawn::spawn_button(
         commands,
@@ -2418,7 +2643,7 @@ fn spawn_cycle_button(
             .compact()
             .colors(BUTTON_BACKGROUND, BUTTON_BORDER)
             .label_color(LABEL_COLOR)
-            .font_size(PROFILE_FONT_SIZE),
+            .font_size(font_size),
     )
     .button;
     commands
@@ -2439,6 +2664,7 @@ fn spawn_check_button(
     label_key: &'static str,
     action: ProfileAction,
     on: bool,
+    font_size: f32,
 ) -> Entity {
     let checkbox = spawn_checkbox(
         commands,
@@ -2447,7 +2673,7 @@ fn spawn_check_button(
             element: label_key,
             label: label_key.to_owned(),
             tab_index: 0,
-            font_size: PROFILE_FONT_SIZE,
+            font_size,
             translate_label: true,
         },
     );
@@ -2486,16 +2712,26 @@ fn set_check_marker(
 
 /// A profile picture: request the texture and show a placeholder until it
 /// decodes (the shared [`PendingUiTexture`] poll swaps the image in).
-fn spawn_profile_image(commands: &mut Commands, parent: Entity, image_id: Option<TextureKey>) {
+fn spawn_profile_image(
+    commands: &mut Commands,
+    parent: Entity,
+    image_id: Option<TextureKey>,
+    font_size: f32,
+) {
     let node = spawn_image_box(commands, parent, Vec2::splat(PROFILE_IMAGE_EDGE));
-    request_ui_texture(commands, image_id, node);
+    request_ui_texture(commands, image_id, node, font_size);
 }
 
 /// A pick / classified snapshot node, with the texture requested like the
 /// profile pictures.
-fn spawn_snapshot(commands: &mut Commands, parent: Entity, snapshot_id: Option<TextureKey>) {
+fn spawn_snapshot(
+    commands: &mut Commands,
+    parent: Entity,
+    snapshot_id: Option<TextureKey>,
+    font_size: f32,
+) {
     let node = spawn_image_box(commands, parent, SNAPSHOT_SIZE);
-    request_ui_texture(commands, snapshot_id, node);
+    request_ui_texture(commands, snapshot_id, node, font_size);
 }
 
 /// The empty image box a picture / snapshot fills once decoded.
@@ -2519,13 +2755,30 @@ fn spawn_image_box(commands: &mut Commands, parent: Entity, size: Vec2) -> Entit
 /// Request a (non-nil) texture and queue the node for the decoded image; an
 /// unset image labels the box instead. Editing the images needs the texture
 /// picker (`viewer-profile-image-editing`).
-fn request_ui_texture(commands: &mut Commands, image_id: Option<TextureKey>, node: Entity) {
+fn request_ui_texture(
+    commands: &mut Commands,
+    image_id: Option<TextureKey>,
+    node: Entity,
+    font_size: f32,
+) {
     let key = image_id.filter(|key| *key != TextureKey::from(Uuid::nil()));
     let Some(key) = key else {
-        spawn_key_label(commands, node, "profile-image-none", DIM_LABEL_COLOR);
+        spawn_key_label(
+            commands,
+            node,
+            "profile-image-none",
+            DIM_LABEL_COLOR,
+            font_size,
+        );
         return;
     };
-    spawn_key_label(commands, node, "profile-loading", DIM_LABEL_COLOR);
+    spawn_key_label(
+        commands,
+        node,
+        "profile-loading",
+        DIM_LABEL_COLOR,
+        font_size,
+    );
     commands
         .entity(node)
         .insert(PendingUiTexture::over_placeholder(key));
@@ -2556,6 +2809,7 @@ fn spawn_profile_group_row(
     parent: Entity,
     group_id: GroupKey,
     group_name: &str,
+    font_size: f32,
 ) -> Entity {
     let name = if group_name.is_empty() {
         format!("({group_id})")
@@ -2565,7 +2819,7 @@ fn spawn_profile_group_row(
     commands
         .spawn((
             Text::new(name),
-            UiFont::Sans.at(PROFILE_FONT_SIZE),
+            UiFont::Sans.at(font_size),
             text_meaning(GROUP_LINK_COLOR, ACCENT_TEXT_CLASS),
             ProfileGroupRow(group_id),
             Pickable::default(),
@@ -2615,10 +2869,21 @@ const fn content_type_key(mature: bool) -> &'static str {
 
 /// Label a row with a classified category (a translated key for the named
 /// categories, the raw value for an unknown one).
-fn spawn_category_label(commands: &mut Commands, parent: Entity, category: ClassifiedCategory) {
+fn spawn_category_label(
+    commands: &mut Commands,
+    parent: Entity,
+    category: ClassifiedCategory,
+    font_size: f32,
+) {
     match category_key(category) {
-        Some(key) => spawn_key_label(commands, parent, key, LABEL_COLOR),
-        None => spawn_value_label(commands, parent, category.to_string(), LABEL_COLOR),
+        Some(key) => spawn_key_label(commands, parent, key, LABEL_COLOR, font_size),
+        None => spawn_value_label(
+            commands,
+            parent,
+            category.to_string(),
+            LABEL_COLOR,
+            font_size,
+        ),
     }
 }
 

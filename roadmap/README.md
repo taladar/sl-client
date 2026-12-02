@@ -148,7 +148,7 @@ and commit it yourself, as before.
 
 ```sh
 roadmap/coord.sh heavy -- cargo clippy -p sl-wire
-roadmap/coord.sh heavy --exclusive -- cargo build --release -p sl-client-bevy-viewer
+roadmap/coord.sh heavy -- cargo build --release -p sl-client-bevy-viewer
 ```
 
 Builds, tests and **commits** (the pre-commit hook runs cargo-hack's feature
@@ -161,13 +161,14 @@ cgroups, so a build started straight from the agent's terminal takes the agent
 and every one of its subprocesses down with it when memory runs out. In its own
 scope, the build is the only casualty — it exits 137 and the session survives.
 
-Use `--exclusive` for a full or release build of `sl-client-bevy-viewer`: a
-single rustc for that crate has been measured near 16 GiB, and two of them do
-not fit. A `PreToolUse` hook in `.claude/settings.json` denies an unwrapped
-heavy command and tells you the wrapped form, so this cannot be forgotten;
-`ROADMAP_COORD_BYPASS=1` is the escape hatch. `git push` is not gated — it is
-network-bound and costs nothing worth serialising. Tuning lives in
-`roadmap/coord.conf`.
+There is no `--exclusive` any more (it is accepted and ignored): taking every
+CPU for one command stalled everything else and asked rationd for more than it
+hands out next to its interactive reserve. rationd sizes a viewer build from the
+per-family cost in `coord.conf` and its measured history. A `PreToolUse` hook in
+`.claude/settings.json` denies an unwrapped heavy command and tells you the
+wrapped form, so this cannot be forgotten; `ROADMAP_COORD_BYPASS=1` is the
+escape hatch. `git push` is not gated — it is network-bound and costs nothing
+worth serialising. Tuning lives in `roadmap/coord.conf`.
 
 `heavy` exits with the wrapped command's status and prints
 `coord: '<label>' exited N` when it is non-zero. Watch out for the shape that

@@ -536,7 +536,7 @@ pub(crate) fn spawn_blocked_list(
             ChildOf(body),
         ))
         .id();
-    let table = spawn_table(commands, table_column, &BLOCKED_TABLE);
+    let table = spawn_table(commands, table_column, &BLOCKED_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(2));
 
     let count_text = commands

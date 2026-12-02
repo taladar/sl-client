@@ -67,9 +67,10 @@ const ROW_HEIGHT: f32 = 24.0;
 const FONT: f32 = 13.0;
 
 /// The fixed width of the "Show" checkbox column, in logical pixels: the
-/// checkbox, and room for a short heading over it in any script (the column is
-/// custom, so its heading does not clip like a text column's).
-const SHOW_COL_WIDTH: f32 = 84.0;
+/// checkbox, and room for a short heading over it in any script at the
+/// sweep's resting 15 px (the column is custom, so its heading does not clip
+/// like a text column's; 84 px held it at 13 px and not at 15).
+const SHOW_COL_WIDTH: f32 = 96.0;
 
 /// The popup list's least height, in rows: the tab's rows above it fill a
 /// scrolling panel, and a table left to flex would be squeezed to nothing
@@ -166,36 +167,50 @@ struct AlertRowParts {
 /// Build the alerts tab into its panel: the headline toggles, the popup-list
 /// table, and the hidden snapshot markers (one widgetless [`SettingBinding`]
 /// per suppressible template — see the module doc).
-pub(crate) fn build_alerts_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-alert-headlines");
+pub(crate) fn build_alerts_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-alert-headlines",
+        font_size,
+    );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-friend-online-toasts",
         SettingBinding::account(crate::people::SETTING_FRIEND_NOTIFY),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-contact-set-online-toasts",
         SettingBinding::account(crate::people::SETTING_CONTACT_SET_NOTIFY),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-group-notice-toasts",
         SettingBinding::account(crate::group_notice::SETTING_GROUP_NOTICE_TOASTS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-auto-accept-inventory",
         SettingBinding::account(crate::offers_invites::SETTING_AUTO_ACCEPT_INVENTORY),
+        font_size,
     );
 
     // The radar's enter / leave reports (viewer-avatar-radar): each an opt-in
     // per-avatar toggle, plus the output channel and the young-account alert.
-    spawn_pref_section(commands, panel, "preferences-section-radar-alerts");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-radar-alerts",
+        font_size,
+    );
     for (label_key, setting) in [
         (
             "preferences-row-radar-chat-enter",
@@ -226,7 +241,13 @@ pub(crate) fn build_alerts_tab(commands: &mut Commands, panel: Entity) {
             crate::radar::SETTING_AGE_ALERT,
         ),
     ] {
-        spawn_pref_checkbox(commands, panel, label_key, SettingBinding::account(setting));
+        spawn_pref_checkbox(
+            commands,
+            panel,
+            label_key,
+            SettingBinding::account(setting),
+            font_size,
+        );
     }
     spawn_pref_combo(
         commands,
@@ -243,6 +264,7 @@ pub(crate) fn build_alerts_tab(commands: &mut Commands, panel: Entity) {
                 SettingValue::String("toast".to_owned()),
             ),
         ],
+        font_size,
     );
     // The reference's `RadarAvatarAgeAlertValue` spinner: a day a step, -1
     // switching the alert off.
@@ -253,10 +275,16 @@ pub(crate) fn build_alerts_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(crate::radar::SETTING_AGE_DAYS),
         TextInputKind::Integer,
         SpinStep::new(1.0, -1.0, 100_000.0, 0),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-alert-popups");
-    let table = spawn_table(commands, panel, &ALERTS_TABLE);
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-alert-popups",
+        font_size,
+    );
+    let table = spawn_table(commands, panel, &ALERTS_TABLE, font_size);
     commands
         .entity(table.root)
         .entry::<Node>()
@@ -267,7 +295,7 @@ pub(crate) fn build_alerts_tab(commands: &mut Commands, panel: Entity) {
         commands.spawn((
             Text::default(),
             Translated::new("preferences-alerts-col-show"),
-            crate::ui_font::UiFont::Sans.at(FONT),
+            crate::ui_font::UiFont::Sans.at(font_size),
             text_role(HEADER_COLOR),
             ChildOf(header_cell),
         ));

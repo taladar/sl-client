@@ -110,8 +110,8 @@ use sl_viewer_world_scene::environment::{EditPreviewer, EnvironmentState};
 
 use crate::knobs::{ColorKnob, SkyKnob, TextureKnob, WaterKnob};
 use crate::rows::{
-    AimTrackball, spawn_action_button, spawn_color_row, spawn_slider_row, spawn_texture_row,
-    spawn_trackball_row, tag_aim_slider,
+    AimTrackball, KnobScale, spawn_action_button, spawn_color_row, spawn_slider_row,
+    spawn_texture_row, spawn_trackball_row, tag_aim_slider,
 };
 use crate::style::{DIM_LABEL_COLOR, FONT_SIZE, LABEL_COLOR};
 use crate::tabs::{SKY_TABS, TabPage, WATER_TABS};
@@ -512,7 +512,7 @@ fn editor_floater_spec(editor: EditorKind) -> FloaterSpec {
         // Wide enough for three knob columns beside each other, tall enough for
         // the longest column (each slider with its bounds under it) plus the
         // name row and the buttons.
-        default_size: Some(Vec2::new(560.0, 590.0)),
+        default_size: Some(Vec2::new(560.0, 630.0)),
         min_size: Some(Vec2::new(320.0, 260.0)),
         dock_host: None,
         caps: FloaterCaps {
@@ -647,14 +647,15 @@ fn spawn_editor_content(
         };
         if let Some(swatches) = columns.first() {
             for knob in page.colors {
-                let swatch = spawn_color_row(commands, *swatches, element, *knob, &mut tab);
+                let swatch =
+                    spawn_color_row(commands, *swatches, element, *knob, &mut tab, font_size);
                 commands.entity(swatch).insert(EditorColorSwatch {
                     editor,
                     knob: *knob,
                 });
             }
             for knob in page.textures {
-                spawn_texture_knob(commands, *swatches, editor, *knob, &mut tab);
+                spawn_texture_knob(commands, *swatches, editor, *knob, &mut tab, font_size);
             }
         }
         // A body's trackball opens the column its two angle sliders are in, as
@@ -663,7 +664,8 @@ fn spawn_editor_content(
             let Some(parent) = slider_columns.get(index) else {
                 continue;
             };
-            let trackball = spawn_trackball_row(commands, *parent, element, *knobs, &mut tab);
+            let trackball =
+                spawn_trackball_row(commands, *parent, element, *knobs, &mut tab, font_size);
             commands.entity(trackball).observe(on_editor_trackball);
         }
         // The sliders fill the columns in order, evenly — the reference's own
@@ -673,7 +675,7 @@ fn spawn_editor_content(
             let Some(parent) = slider_column(slider_columns, index, page.sky.len()) else {
                 continue;
             };
-            spawn_sky_knob(commands, parent, editor, *knob, &mut tab);
+            spawn_sky_knob(commands, parent, editor, *knob, &mut tab, font_size);
         }
         for (index, knob) in page.water.iter().enumerate() {
             let Some(parent) = slider_column(slider_columns, index, page.water.len()) else {
@@ -684,9 +686,12 @@ fn spawn_editor_content(
                 parent,
                 element,
                 knob.slug(),
-                knob.range(),
-                knob.decimals(),
+                KnobScale {
+                    range: knob.range(),
+                    decimals: knob.decimals(),
+                },
                 &mut tab,
+                font_size,
             );
             commands
                 .entity(track)
@@ -714,6 +719,13 @@ fn spawn_columns(
                 // overflows into that scroll rather than being squeezed to
                 // the panel and spilling its columns past its own box.
                 flex_shrink: 0.0,
+                // Side by side while they fit; a narrow window or a large
+                // font puts the columns that no longer fit under the others,
+                // Personal Lighting's arrangement.
+                flex_wrap: FlexWrap::Wrap,
+                align_content: AlignContent::FlexStart,
+                align_items: AlignItems::FlexStart,
+                row_gap: Val::Px(10.0),
                 ..row(Val::Px(10.0))
             },
             Name::new(format!("{element}-{tab_name}:columns")),
@@ -724,7 +736,9 @@ fn spawn_columns(
         commands
             .spawn((
                 Node {
-                    min_width: Val::Px(0.0),
+                    // Never narrower than its rows: a column that no longer
+                    // fits wraps onto the next band instead.
+                    flex_shrink: 0.0,
                     ..column(Val::Px(3.0))
                 },
                 ChildOf(strip),
@@ -756,15 +770,19 @@ fn spawn_sky_knob(
     editor: EditorKind,
     knob: SkyKnob,
     tab: &mut i32,
+    font_size: f32,
 ) {
     let track = spawn_slider_row(
         commands,
         parent,
         editor.element(),
         knob.slug(),
-        knob.range(),
-        knob.decimals(),
+        KnobScale {
+            range: knob.range(),
+            decimals: knob.decimals(),
+        },
         tab,
+        font_size,
     );
     commands
         .entity(track)
@@ -780,8 +798,9 @@ fn spawn_texture_knob(
     editor: EditorKind,
     knob: TextureKnob,
     tab: &mut i32,
+    font_size: f32,
 ) {
-    let swatch = spawn_texture_row(commands, parent, editor.element(), knob, tab);
+    let swatch = spawn_texture_row(commands, parent, editor.element(), knob, tab, font_size);
     commands
         .entity(swatch)
         .insert(EditorTextureSwatch { editor, knob });
@@ -879,6 +898,7 @@ fn spawn_button_row(
             slug,
             key.to_owned(),
             tab,
+            font_size,
         );
         commands
             .entity(button)

@@ -394,7 +394,7 @@ fn spawn_locks_content(
         ))
         .id();
 
-    let table = spawn_table(commands, content, &LOCK_TABLE);
+    let table = spawn_table(commands, content, &LOCK_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(0));
 
     let count_text = commands

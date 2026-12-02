@@ -1391,13 +1391,14 @@ fn build_general_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> 
         commands,
         owner_row,
         NameLinkSpec::new("about-land-loading", "about-land-none")
+            .with_font_size(font_size)
             .with_group_suffix("about-land-group-owned"),
     ));
     let group_row = spawn_labeled_row(commands, panel, "about-land-group", font_size);
     handles.group = Some(spawn_name_link(
         commands,
         group_row,
-        NameLinkSpec::new("about-land-loading", "about-land-none"),
+        NameLinkSpec::new("about-land-loading", "about-land-none").with_font_size(font_size),
     ));
     // The reference's "Set…" beside the group name. Only the agent's own groups
     // are offered: the simulator refuses a parcel group the owner is not in.
@@ -1484,7 +1485,7 @@ fn build_objects_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> 
         font_size,
     );
     handles.owners_status = Some(spawn_disabled_value(commands, header, font_size));
-    let table = spawn_bounded_table(commands, panel, &OWNERS_TABLE);
+    let table = spawn_bounded_table(commands, panel, &OWNERS_TABLE, font_size);
     handles.owners_viewport = Some(table.viewport);
     handles.owners_table = Some(table.root);
     handles
@@ -1815,7 +1816,7 @@ fn build_access_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> A
         true,
         font_size,
     );
-    let allow = spawn_bounded_table(commands, panel, &ALLOW_TABLE);
+    let allow = spawn_bounded_table(commands, panel, &ALLOW_TABLE, font_size);
     handles.allow_viewport = Some(allow.viewport);
     handles.allow_table = Some(allow.root);
 
@@ -1836,7 +1837,7 @@ fn build_access_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> A
         true,
         font_size,
     );
-    let ban = spawn_bounded_table(commands, panel, &BAN_TABLE);
+    let ban = spawn_bounded_table(commands, panel, &BAN_TABLE, font_size);
     handles.ban_viewport = Some(ban.viewport);
     handles.ban_table = Some(ban.root);
     handles
@@ -1869,6 +1870,7 @@ fn build_environment_tab(
         panel,
         LandPanelKind::Parcel,
         ENV_TAB_INDEX,
+        font_size,
     ));
     handles
 }
@@ -1886,6 +1888,7 @@ fn spawn_bounded_table(
     commands: &mut Commands,
     parent: Entity,
     spec: &'static TableSpec,
+    font_size: f32,
 ) -> BoundedTable {
     let wrapper = commands
         .spawn((
@@ -1904,7 +1907,7 @@ fn spawn_bounded_table(
             ChildOf(parent),
         ))
         .id();
-    let table = spawn_table(commands, wrapper, spec);
+    let table = spawn_table(commands, wrapper, spec, font_size);
     BoundedTable {
         root: table.root,
         viewport: table.viewport,

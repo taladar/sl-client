@@ -1951,7 +1951,7 @@ fn spawn_category_panels(
             spawn_maturity_checkboxes(commands, maturity, category, font_size);
         }
         let count = spawn_paging_row(commands, panel, category, font_size);
-        let handle = spawn_table(commands, panel, table_spec(category));
+        let handle = spawn_table(commands, panel, table_spec(category), font_size);
         if let Some(slot) = tables.get_mut(order_index) {
             *slot = Some(CatTable {
                 root: handle.root,

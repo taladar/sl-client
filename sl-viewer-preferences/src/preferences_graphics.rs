@@ -459,14 +459,20 @@ pub fn register_settings(settings: &mut ViewerSettings) {
 
 /// Build the graphics tab's content into its panel (the
 /// `crate::preferences::PREF_TABS` `build` hook).
-pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-render-quality");
+pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-render-quality",
+        font_size,
+    );
     let (_row, quality_anchor) = spawn_pref_combo_with_anchor(
         commands,
         panel,
         "preferences-row-render-quality",
         SettingBinding::global(SETTING_RENDER_QUALITY),
         &quality_options(),
+        font_size,
     );
     commands.entity(quality_anchor).insert(QualityTierControl);
     spawn_pref_slider(
@@ -476,6 +482,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::session::SETTING_DRAW_DISTANCE),
         SliderRange::new(32.0, 1024.0),
         SliderStep(8.0),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -487,6 +494,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
             crate::render_priority::LOD_FACTOR_MAX,
         ),
         SliderStep(LOD_FACTOR_STEP),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -495,13 +503,19 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::particles::SETTING_MAX_PARTICLES),
         SliderRange::new(0.0, 8192.0),
         SliderStep(256.0),
+        font_size,
     );
 
     // Avatar complexity limiting (viewer-avatar-complexity-limit): the budget
     // past which an avatar is drawn as a flat jellydoll, how friends are
     // treated, and the attachment surface-area trigger. Owned by
     // `crate::avatar_complexity`, which registers and applies these.
-    spawn_pref_section(commands, panel, "preferences-section-avatar-complexity");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-avatar-complexity",
+        font_size,
+    );
     spawn_pref_slider(
         commands,
         panel,
@@ -509,6 +523,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::avatar_complexity::SETTING_MAX_COMPLEXITY),
         SliderRange::new(0.0, crate::avatar_complexity::MAX_COMPLEXITY_SLIDER_MAX),
         SliderStep(crate::avatar_complexity::MAX_COMPLEXITY_SLIDER_STEP),
+        font_size,
     );
     spawn_pref_combo(
         commands,
@@ -516,6 +531,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-avatar-complexity-mode",
         SettingBinding::global(crate::avatar_complexity::SETTING_COMPLEXITY_MODE),
         &complexity_mode_options(),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -524,15 +540,17 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::avatar_complexity::SETTING_SURFACE_AREA_LIMIT),
         SliderRange::new(0.0, crate::avatar_complexity::SURFACE_AREA_SLIDER_MAX),
         SliderStep(crate::avatar_complexity::SURFACE_AREA_SLIDER_STEP),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-shadows");
+    spawn_pref_section(commands, panel, "preferences-section-shadows", font_size);
     spawn_pref_combo(
         commands,
         panel,
         "preferences-row-shadow-detail",
         SettingBinding::global(SETTING_SHADOW_DETAIL),
         &shadow_detail_options(),
+        font_size,
     );
     spawn_pref_combo(
         commands,
@@ -540,6 +558,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-shadow-map-size",
         SettingBinding::global(SETTING_SHADOW_MAP_SIZE),
         &shadow_map_size_options(),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -548,20 +567,28 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_SHADOW_CASCADES),
         SliderRange::new(1.0, 4.0),
         SliderStep(1.0),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-reflections");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-reflections",
+        font_size,
+    );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-probe-dynamic",
         SettingBinding::global(crate::probes::PROBE_DYNAMIC_SETTING),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-mirrors",
         SettingBinding::global(crate::probes::RENDER_MIRRORS_SETTING),
+        font_size,
     );
     spawn_pref_combo(
         commands,
@@ -569,6 +596,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-mirror-resolution",
         SettingBinding::global(crate::probes::HERO_RESOLUTION_SETTING),
         &mirror_resolution_options(),
+        font_size,
     );
     spawn_pref_combo(
         commands,
@@ -576,14 +604,16 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-mirror-update-rate",
         SettingBinding::global(crate::probes::HERO_UPDATE_RATE_SETTING),
         &mirror_update_rate_options(),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-glow");
+    spawn_pref_section(commands, panel, "preferences-section-glow", font_size);
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-glow",
         SettingBinding::global(crate::glow::SETTING_ENABLED),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -592,6 +622,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::glow::SETTING_STRENGTH),
         SliderRange::new(0.0, GLOW_STRENGTH_MAX),
         SliderStep(GLOW_STRENGTH_STEP),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -600,6 +631,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::glow::SETTING_WIDTH),
         SliderRange::new(0.0, GLOW_WIDTH_MAX),
         SliderStep(GLOW_WIDTH_STEP),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -608,15 +640,17 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::glow::SETTING_ITERATIONS),
         SliderRange::new(GLOW_ITERATIONS_MIN, GLOW_ITERATIONS_MAX),
         SliderStep(1.0),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-tonemap");
+    spawn_pref_section(commands, panel, "preferences-section-tonemap", font_size);
     spawn_pref_combo(
         commands,
         panel,
         "preferences-row-tonemap-type",
         SettingBinding::global(crate::tonemap::SETTING_TONEMAP_TYPE),
         &tonemap_type_options(),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -625,6 +659,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::tonemap::SETTING_TONEMAP_MIX),
         SliderRange::new(0.0, 1.0),
         SliderStep(TONEMAP_MIX_STEP),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -633,21 +668,24 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::tonemap::SETTING_EXPOSURE),
         SliderRange::new(EXPOSURE_MIN, EXPOSURE_MAX),
         SliderStep(EXPOSURE_STEP),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-dynamic-exposure",
         SettingBinding::global(crate::exposure::SETTING_ENABLED),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-auto-adjust-legacy",
         SettingBinding::global(crate::exposure::SETTING_AUTO_ADJUST_LEGACY),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-display");
+    spawn_pref_section(commands, panel, "preferences-section-display", font_size);
     // The bluntest quality lever there is: render the 3D world at 1/n and
     // stretch it over the view, leaving this interface at full resolution.
     // Owned by `sl_viewer_world_scene::resolution_divisor`, which registers it
@@ -658,18 +696,21 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-resolution-divisor",
         SettingBinding::global(SETTING_RENDER_RESOLUTION_DIVISOR),
         &resolution_divisor_options(),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-vsync",
         SettingBinding::global(SETTING_VSYNC),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-limit-framerate",
         SettingBinding::global(SETTING_LIMIT_FRAMERATE),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -678,6 +719,7 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_FPS_LIMIT),
         SliderRange::new(FPS_LIMIT_MIN, FPS_LIMIT_MAX),
         SliderStep(FPS_LIMIT_STEP),
+        font_size,
     );
 }
 

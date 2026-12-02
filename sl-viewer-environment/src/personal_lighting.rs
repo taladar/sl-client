@@ -67,8 +67,8 @@ use sl_viewer_world_scene::sky::day_position;
 
 use crate::knobs::{AimKnobs, ColorKnob, SkyKnob, TextureKnob, WaterKnob};
 use crate::rows::{
-    AimTrackball, spawn_action_button, spawn_color_row, spawn_slider_row, spawn_texture_row,
-    spawn_trackball_row, tag_aim_slider,
+    AimTrackball, KnobScale, spawn_action_button, spawn_color_row, spawn_slider_row,
+    spawn_texture_row, spawn_trackball_row, tag_aim_slider,
 };
 use crate::style::{DIM_LABEL_COLOR, FONT_SIZE, heading_size};
 use sl_viewer_ui_core::skin::text_role;
@@ -328,34 +328,34 @@ fn spawn_personal_lighting_content(
 
     let swatches = spawn_column(commands, content, "personal-lighting-colours", heading);
     for knob in COLOR_KNOBS {
-        spawn_color_swatch_row(commands, swatches, *knob, &mut tab);
+        spawn_color_swatch_row(commands, swatches, *knob, &mut tab, font_size);
     }
     for knob in TEXTURE_KNOBS {
-        spawn_texture_swatch_row(commands, swatches, *knob, &mut tab);
+        spawn_texture_swatch_row(commands, swatches, *knob, &mut tab, font_size);
     }
-    spawn_reset_button(commands, swatches, &mut tab);
+    spawn_reset_button(commands, swatches, &mut tab, font_size);
 
     let atmosphere = spawn_column(commands, content, "personal-lighting-atmosphere", heading);
     for knob in ATMOSPHERE_KNOBS {
-        spawn_sky_slider(commands, atmosphere, *knob, &mut tab);
+        spawn_sky_slider(commands, atmosphere, *knob, &mut tab, font_size);
     }
 
     // Each body opens with its trackball and is followed by the sliders that
     // say the same thing in numbers — the reference's arrangement, and the one
     // that makes it obvious the two drive each other.
     let bodies = spawn_column(commands, content, "personal-lighting-sun-moon", heading);
-    spawn_aim_trackball(commands, bodies, AimKnobs::SUN, &mut tab);
+    spawn_aim_trackball(commands, bodies, AimKnobs::SUN, &mut tab, font_size);
     for knob in SUN_KNOBS {
-        spawn_sky_slider(commands, bodies, *knob, &mut tab);
+        spawn_sky_slider(commands, bodies, *knob, &mut tab, font_size);
     }
-    spawn_aim_trackball(commands, bodies, AimKnobs::MOON, &mut tab);
+    spawn_aim_trackball(commands, bodies, AimKnobs::MOON, &mut tab, font_size);
     for knob in MOON_KNOBS {
-        spawn_sky_slider(commands, bodies, *knob, &mut tab);
+        spawn_sky_slider(commands, bodies, *knob, &mut tab, font_size);
     }
 
     let water = spawn_column(commands, content, "personal-lighting-water", heading);
     for knob in WATER_KNOBS {
-        spawn_water_slider(commands, water, *knob, &mut tab);
+        spawn_water_slider(commands, water, *knob, &mut tab, font_size);
     }
     content
 }
@@ -391,15 +391,24 @@ fn spawn_column(
 }
 
 /// One sky-knob slider row.
-fn spawn_sky_slider(commands: &mut Commands, parent: Entity, knob: SkyKnob, tab: &mut i32) {
+fn spawn_sky_slider(
+    commands: &mut Commands,
+    parent: Entity,
+    knob: SkyKnob,
+    tab: &mut i32,
+    font_size: f32,
+) {
     let track = spawn_slider_row(
         commands,
         parent,
         ELEMENT,
         knob.slug(),
-        knob.range(),
-        knob.decimals(),
+        KnobScale {
+            range: knob.range(),
+            decimals: knob.decimals(),
+        },
         tab,
+        font_size,
     );
     commands
         .entity(track)
@@ -409,21 +418,36 @@ fn spawn_sky_slider(commands: &mut Commands, parent: Entity, knob: SkyKnob, tab:
 }
 
 /// One body's trackball, over the two sliders under it.
-fn spawn_aim_trackball(commands: &mut Commands, parent: Entity, knobs: AimKnobs, tab: &mut i32) {
-    let trackball = spawn_trackball_row(commands, parent, ELEMENT, knobs, tab);
+fn spawn_aim_trackball(
+    commands: &mut Commands,
+    parent: Entity,
+    knobs: AimKnobs,
+    tab: &mut i32,
+    font_size: f32,
+) {
+    let trackball = spawn_trackball_row(commands, parent, ELEMENT, knobs, tab, font_size);
     commands.entity(trackball).observe(on_trackball_aim);
 }
 
 /// One water-knob slider row.
-fn spawn_water_slider(commands: &mut Commands, parent: Entity, knob: WaterKnob, tab: &mut i32) {
+fn spawn_water_slider(
+    commands: &mut Commands,
+    parent: Entity,
+    knob: WaterKnob,
+    tab: &mut i32,
+    font_size: f32,
+) {
     let track = spawn_slider_row(
         commands,
         parent,
         ELEMENT,
         knob.slug(),
-        knob.range(),
-        knob.decimals(),
+        KnobScale {
+            range: knob.range(),
+            decimals: knob.decimals(),
+        },
         tab,
+        font_size,
     );
     commands
         .entity(track)
@@ -432,8 +456,14 @@ fn spawn_water_slider(commands: &mut Commands, parent: Entity, knob: WaterKnob, 
 }
 
 /// One colour-swatch row.
-fn spawn_color_swatch_row(commands: &mut Commands, parent: Entity, knob: ColorKnob, tab: &mut i32) {
-    let swatch = spawn_color_row(commands, parent, ELEMENT, knob, tab);
+fn spawn_color_swatch_row(
+    commands: &mut Commands,
+    parent: Entity,
+    knob: ColorKnob,
+    tab: &mut i32,
+    font_size: f32,
+) {
+    let swatch = spawn_color_row(commands, parent, ELEMENT, knob, tab, font_size);
     commands.entity(swatch).insert(ColorSwatchKnob(knob));
 }
 
@@ -443,13 +473,14 @@ fn spawn_texture_swatch_row(
     parent: Entity,
     knob: TextureKnob,
     tab: &mut i32,
+    font_size: f32,
 ) {
-    let swatch = spawn_texture_row(commands, parent, ELEMENT, knob, tab);
+    let swatch = spawn_texture_row(commands, parent, ELEMENT, knob, tab, font_size);
     commands.entity(swatch).insert(TextureSwatchKnob(knob));
 }
 
 /// The Reset button, which drops the whole local layer after a confirmation.
-fn spawn_reset_button(commands: &mut Commands, parent: Entity, tab: &mut i32) {
+fn spawn_reset_button(commands: &mut Commands, parent: Entity, tab: &mut i32, font_size: f32) {
     let button = spawn_action_button(
         commands,
         parent,
@@ -457,6 +488,7 @@ fn spawn_reset_button(commands: &mut Commands, parent: Entity, tab: &mut i32) {
         "reset",
         "personal-lighting-reset".to_owned(),
         tab,
+        font_size,
     );
     // Only the gap above it is this button's own: the helper's layout — its
     // padding, its alignment, its refusal to shrink — is kept, not replaced.

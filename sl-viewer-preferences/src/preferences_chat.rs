@@ -285,8 +285,13 @@ pub fn register_settings(settings: &mut ViewerSettings) {
 
 /// Build the chat tab's content into its panel (the
 /// `crate::preferences::PREF_TABS` `build` hook).
-pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-chat-display");
+pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-chat-display",
+        font_size,
+    );
     spawn_pref_combo(
         commands,
         panel,
@@ -297,6 +302,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-chat-font-medium", SettingValue::U32(1)),
             ("preferences-chat-font-large", SettingValue::U32(2)),
         ],
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -305,6 +311,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_NEARBY_TOAST_LIFETIME),
         SliderRange::new(3.0, 60.0),
         SliderStep(1.0),
+        font_size,
     );
     // The reference's `max_chat_count` spinner: a line a step, up to fifty
     // (floored at one, the overlay's own floor).
@@ -315,9 +322,15 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_CHAT_MAX_LINES),
         TextInputKind::NonNegativeInteger,
         SpinStep::new(1.0, 1.0, 50.0, 0),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-script-errors");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-script-errors",
+        font_size,
+    );
     spawn_pref_combo(
         commands,
         panel,
@@ -337,74 +350,91 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
                 SettingValue::String("nowhere".to_owned()),
             ),
         ],
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-script-errors-from-others",
         SettingBinding::global(crate::world_api::SETTING_SCRIPT_ERRORS_FROM_OTHERS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-script-errors-owner-say",
         SettingBinding::global(crate::world_api::SETTING_SCRIPT_ERRORS_OWNER_SAY),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-script-errors-clear-on-close",
         SettingBinding::global(crate::world_api::SETTING_SCRIPT_ERRORS_CLEAR_ON_CLOSE),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-chat-logging");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-chat-logging",
+        font_size,
+    );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-log-nearby-chat",
         SettingBinding::account(SETTING_LOG_NEARBY_CHAT),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-log-instant-messages",
         SettingBinding::account(SETTING_LOG_INSTANT_MESSAGES),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-log-timestamp",
         SettingBinding::account(SETTING_LOG_TIMESTAMP),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-log-timestamp-date",
         SettingBinding::account(SETTING_LOG_TIMESTAMP_DATE),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-log-timestamp-seconds",
         SettingBinding::account(SETTING_LOG_TIMESTAMP_SECONDS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-log-filename-date",
         SettingBinding::account(SETTING_LOG_FILENAME_DATE),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-log-legacy-names",
         SettingBinding::account(SETTING_LOG_LEGACY_NAMES),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-conversation-log",
         SettingBinding::account(SETTING_CONVERSATION_LOG),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -413,9 +443,15 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(SETTING_CONVERSATION_LOG_RETENTION),
         SliderRange::new(1.0, 365.0),
         SliderStep(1.0),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-busy-response");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-busy-response",
+        font_size,
+    );
     spawn_pref_text(
         commands,
         panel,
@@ -423,6 +459,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(SETTING_BUSY_RESPONSE),
         TextInputKind::Multiline,
         REPLY_FIELD_LINES,
+        font_size,
     );
     spawn_pref_text(
         commands,
@@ -431,6 +468,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(SETTING_AUTORESPOND_RESPONSE),
         TextInputKind::Multiline,
         REPLY_FIELD_LINES,
+        font_size,
     );
     spawn_pref_text(
         commands,
@@ -439,6 +477,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(SETTING_AUTORESPOND_NON_FRIENDS_RESPONSE),
         TextInputKind::Multiline,
         REPLY_FIELD_LINES,
+        font_size,
     );
     // The two opt-in replies (`viewer-do-not-disturb-away`): each is a toggle
     // plus its text, since neither state — merely away, or blocking the sender
@@ -448,6 +487,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         panel,
         "preferences-row-send-away-response",
         SettingBinding::account(crate::presence::SETTING_SEND_AWAY_RESPONSE),
+        font_size,
     );
     spawn_pref_text(
         commands,
@@ -456,12 +496,14 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(crate::presence::SETTING_AWAY_RESPONSE),
         TextInputKind::Multiline,
         REPLY_FIELD_LINES,
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-send-muted-response",
         SettingBinding::account(crate::presence::SETTING_SEND_MUTED_RESPONSE),
+        font_size,
     );
     spawn_pref_text(
         commands,
@@ -470,6 +512,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(crate::presence::SETTING_MUTED_RESPONSE),
         TextInputKind::Multiline,
         REPLY_FIELD_LINES,
+        font_size,
     );
     // The item every mode reply carries along, as its inventory id — set from an
     // item's own context menu ("Send with Autoresponses"), shown here so it can
@@ -481,23 +524,31 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(crate::world_api::SETTING_AUTORESPONSE_ITEM),
         TextInputKind::Line,
         1.0,
+        font_size,
     );
 
     // The standing auto-reject modes (`crate::auto_reject`). The three mode
     // toggles are also on Comm ▸ Online Status, where the reference keeps them;
     // their replies and exemptions live only here.
-    spawn_pref_section(commands, panel, "preferences-section-auto-reject");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-auto-reject",
+        font_size,
+    );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-reject-teleport-offers",
         SettingBinding::account(crate::auto_reject::SETTING_REJECT_TELEPORT_OFFERS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-dont-reject-teleport-from-friends",
         SettingBinding::account(crate::auto_reject::SETTING_DONT_REJECT_TELEPORT_FROM_FRIENDS),
+        font_size,
     );
     spawn_pref_text(
         commands,
@@ -506,12 +557,14 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(crate::auto_reject::SETTING_REJECT_TELEPORT_RESPONSE),
         TextInputKind::Multiline,
         REPLY_FIELD_LINES,
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-reject-friendship-requests",
         SettingBinding::account(crate::auto_reject::SETTING_REJECT_FRIENDSHIP_REQUESTS),
+        font_size,
     );
     spawn_pref_text(
         commands,
@@ -520,44 +573,51 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::account(crate::auto_reject::SETTING_REJECT_FRIENDSHIP_RESPONSE),
         TextInputKind::Multiline,
         REPLY_FIELD_LINES,
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-reject-group-invites",
         SettingBinding::account(crate::auto_reject::SETTING_REJECT_ALL_GROUP_INVITES),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-show-joined-group-invitations",
         SettingBinding::account(crate::auto_reject::SETTING_SHOW_JOINED_GROUP_INVITATIONS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-ignore-ad-hoc-sessions",
         SettingBinding::account(crate::auto_reject::SETTING_IGNORE_AD_HOC_SESSIONS),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-dont-ignore-ad-hoc-from-friends",
         SettingBinding::account(crate::auto_reject::SETTING_DONT_IGNORE_AD_HOC_FROM_FRIENDS),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-privacy");
+    spawn_pref_section(commands, panel, "preferences-section-privacy", font_size);
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-online-status-hidden",
         SettingBinding::account(SETTING_ONLINE_STATUS_HIDDEN),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-im-via-email",
         SettingBinding::account(SETTING_IM_VIA_EMAIL),
+        font_size,
     );
 }
 

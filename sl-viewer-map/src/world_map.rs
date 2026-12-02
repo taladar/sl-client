@@ -2607,6 +2607,9 @@ fn spawn_region_label(commands: &mut Commands, surface: Entity) -> (Entity, Enti
             Text::default(),
             UiFont::Sans.at(LABEL_FONT_SIZE),
             TextColor(Color::srgba(1.0, 1.0, 1.0, 0.85)),
+            crate::ui_element::TextSizedByGraphic {
+                reason: "a region name labels a map tile, whose size is the zoom's",
+            },
             Pickable::IGNORE,
             ChildOf(wrapper),
         ))

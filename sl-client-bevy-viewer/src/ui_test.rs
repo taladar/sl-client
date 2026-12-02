@@ -22,7 +22,9 @@ mod tests {
     /// a bound on a converging chain of after-layout passes, generous against
     /// the one extra frame the deepest known one needs.
     const ELEMENT_SETTLE_FRAMES: usize = 6;
-    use crate::floater::{FloaterElement, register_floater_layout};
+    use crate::floater::{
+        FloaterElement, SPEC_FONT_SIZE, fit_floaters_onto, register_floater_layout,
+    };
     use crate::floaters::FLOATERS;
     use crate::i18n::Translated;
     use crate::ui::{UiDirection, UiRoot, UiScaffoldSystems};
@@ -717,7 +719,24 @@ mod tests {
             })
             .after(UiScaffoldSystems::SpawnRoot),
         );
-        settle(&mut app);
+        // A window's content converges over a few frames the way an element's
+        // does — a virtual list pools its rows, a scrollbar appears, a cell's
+        // `…` follows — so the same bound applies.
+        settle_until_still(&mut app, ELEMENT_SETTLE_FRAMES);
+        // A window grown for a font above the one its spec is written for
+        // (`FloaterSpec::at_font_size`) can be larger than the screen at any
+        // position, and the viewer fits such a window onto the screen as it
+        // opens. Measure that, not a window no one sees. A window at its
+        // written size is left unfitted, so a default rect that does not fit
+        // is still reported.
+        if cx.font_size > SPEC_FONT_SIZE {
+            let viewport = test
+                .viewport()
+                .as_vec2()
+                .mul_add(Vec2::splat(test.scale_factor().recip()), Vec2::ZERO);
+            fit_floaters_onto(app.world_mut(), viewport);
+            settle_until_still(&mut app, ELEMENT_SETTLE_FRAMES);
+        }
         app
     }
 
@@ -1051,6 +1070,88 @@ mod tests {
         Ok(())
     }
 
+    /// Every floater's text **follows the font size it is built at**.
+    ///
+    /// The font-size axis of the sweeps above only tests what it reaches: a
+    /// node a window's builder spawns at a fixed 13 px stays 13 px in the
+    /// 22 px cell, and a layout that is clean at 13 px says nothing about the
+    /// user who turned the UI font up. So open each window at the sweep's
+    /// largest size and require every text node to be at that size or a
+    /// deliberate step from it — a caption a little smaller, a heading
+    /// larger — never back at a constant that ignores it.
+    #[test]
+    fn every_floater_text_follows_its_font_size() {
+        /// The size each window is built at: the sweep's largest.
+        const BUILT_AT: f32 = 22.0;
+        /// The smallest deliberate step down from the built size. A caption
+        /// or a secondary line is a step smaller; a constant written for the
+        /// 13–15 px resting size is far below this at 22 px.
+        const SMALLEST_STEP: f32 = 0.7;
+
+        let mut failures = Vec::new();
+        for floater in FLOATERS {
+            let cx = ElementCx {
+                font_size: BUILT_AT,
+                ..ElementCx::new()
+            };
+            let mut app = spawn_registered_floater(LayoutTest::new(), floater, cx);
+            let mut texts = app
+                .world_mut()
+                .query_filtered::<(Entity, &Text, &TextFont, Option<&ChildOf>), Without<
+                    sl_viewer_ui_core::ui_element::TextSizedByGraphic,
+                >>();
+            let mut names = app.world_mut().query::<(Option<&Name>, Option<&ChildOf>)>();
+            for (entity, text, font, parent) in texts.iter(app.world()) {
+                let bevy::text::FontSize::Px(size) = font.font_size else {
+                    continue;
+                };
+                // An empty text is a skin glyph's host (a checkbox mark, a
+                // scrollbar arrow): sized to its widget's box, not to prose. A
+                // label on a fixed drawing says so (`TextSizedByGraphic`) and is
+                // filtered out above.
+                if text.0.is_empty() || size >= BUILT_AT * SMALLEST_STEP - 0.01 {
+                    continue;
+                }
+                // The nearest named ancestor says where the node is, and the
+                // window's chrome (title bar, buttons) is the floater
+                // manager's, not the content builder's: only what sits inside
+                // `floater-content` was built at the window's size.
+                let mut at = parent.map(ChildOf::parent);
+                let mut place = None;
+                let mut in_content = false;
+                while let Some(ancestor) = at {
+                    let Ok((name, up)) = names.get(app.world(), ancestor) else {
+                        break;
+                    };
+                    if let Some(name) = name {
+                        if place.is_none() {
+                            place = Some(name.to_string());
+                        }
+                        if name.as_str() == "floater-content" {
+                            in_content = true;
+                            break;
+                        }
+                    }
+                    at = up.map(ChildOf::parent);
+                }
+                if !in_content {
+                    continue;
+                }
+                let place = place.unwrap_or_default();
+                failures.push(format!(
+                    "floater `{}`: {entity} {:?} under `{place}` is {size} px in a {BUILT_AT} px \
+                     window",
+                    floater.id, text.0,
+                ));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "{} text nodes: {failures:#?}",
+            failures.len()
+        );
+    }
+
     /// The floater sweep covers the whole registry, and the registry is not a
     /// list of one.
     #[test]
@@ -1058,17 +1159,20 @@ mod tests {
         assert!(!FLOATERS.is_empty(), "no floaters to sweep");
     }
 
-    /// Every element must fit a **narrow** window, at the longest strings.
+    /// Every element must fit a **laptop** screen, at the longest strings.
     ///
     /// The other end of the viewport axis. A panel is written and eyeballed on
     /// the author's wide monitor, and the person it breaks for is on a laptop
     /// with the UI font turned up and a language that runs long — three axes that
-    /// each look fine alone. 720x600 logical is a small but entirely real window.
+    /// each look fine alone. 1280x800 logical is the same screen
+    /// `every_floater_fits_a_laptop_window` judges the windows against: an
+    /// element lives inside a window, so holding it to a smaller one than its
+    /// window would fail panels whose window fits.
     #[test]
-    fn every_element_fits_a_narrow_window() {
+    fn every_element_fits_a_laptop_window() {
         let mut failures = Vec::new();
         for element in ELEMENTS {
-            let test = LayoutTest::new().with_viewport(720, 600);
+            let test = LayoutTest::new().with_viewport(1280, 800);
             let cx = ElementCx {
                 text: SampleText::Pseudo,
                 font_size: 15.0,

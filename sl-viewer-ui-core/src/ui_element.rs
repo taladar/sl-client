@@ -321,6 +321,23 @@ pub struct TextMayClip {
     pub reason: &'static str,
 }
 
+/// A declared **fixed size**: this text is sized by the graphic it annotates,
+/// not by the font size its window was built at.
+///
+/// A window is built at the user's UI font size, and the layout sweep holds
+/// every text node in it to that size (or a deliberate step from it): a node
+/// left at a constant written for the resting size is a node the font-size
+/// preference never reaches. A few text nodes are not prose but labels *on* a
+/// drawing whose size is fixed in pixels — a trackball's compass letters, the
+/// minimap's compass points, a region name on the world map — and grow out of
+/// the drawing if they follow the font. Like [`TextMayClip`], this is a
+/// **declaration** with a [`reason`](Self::reason) a reviewer can argue with.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextSizedByGraphic {
+    /// What drawing fixes this text's size.
+    pub reason: &'static str,
+}
+
 /// A declared **overflow**: this node's `content_size` may exceed its own box,
 /// because the node does not lay its content out — something else does.
 ///

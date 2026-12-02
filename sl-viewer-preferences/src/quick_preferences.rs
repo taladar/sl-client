@@ -81,17 +81,25 @@ const SECTION_FONT: f32 = 14.0;
 /// The gap between rows in the content column.
 const ROW_GAP: f32 = 8.0;
 
-/// How this panel's setting sliders are drawn.
-const SLIDER: SliderStyle = SliderStyle {
-    track_width: 130.0,
-    track_height: 14.0,
-    border: 2.0,
-    border_color: CONTROL_BORDER,
-    track_fill: TRACK_FILL,
-    thumb_width: 12.0,
-    thumb_fill: THUMB_FILL,
-    font_size: FONT,
-};
+/// How this panel's setting sliders are drawn, their readouts at `font_size`.
+const fn slider_style(font_size: f32) -> SliderStyle {
+    SliderStyle {
+        track_width: 130.0,
+        track_height: 14.0,
+        border: 2.0,
+        border_color: CONTROL_BORDER,
+        track_fill: TRACK_FILL,
+        thumb_width: 12.0,
+        thumb_fill: THUMB_FILL,
+        font_size,
+    }
+}
+
+/// The section heading size that goes with body text at `font_size`: the step
+/// [`SECTION_FONT`] is above [`FONT`], kept at every size.
+fn section_font(font_size: f32) -> f32 {
+    font_size + (SECTION_FONT - FONT)
+}
 
 /// The floater's minimum content size, in logical pixels.
 const MIN_SIZE: Vec2 = Vec2::new(240.0, 160.0);
@@ -671,6 +679,7 @@ fn build_quick_prefs_content(
         handle.content,
         &translator.get(crate::quick_prefs_environment::KEY_REGION_DEFAULT),
         &rows,
+        FONT,
     );
     commands.insert_resource(combos);
 }
@@ -684,6 +693,7 @@ fn spawn_quick_prefs_body(
     slot: Entity,
     region_default: &str,
     rows: &[(QuickPrefEntry, QuickPrefKind)],
+    font_size: f32,
 ) -> QuickPrefEnvCombos {
     let content = commands
         .spawn((
@@ -699,8 +709,8 @@ fn spawn_quick_prefs_body(
         ))
         .id();
 
-    spawn_section(commands, content, "quick-prefs-environment");
-    let (group, time) = spawn_env_rows(commands, content);
+    spawn_section(commands, content, "quick-prefs-environment", font_size);
+    let (group, time) = spawn_env_rows(commands, content, font_size);
     // The three settings-asset tracks, below the group / time pair that works
     // before inventory has loaded — see `crate::quick_prefs_environment`.
     crate::quick_prefs_environment::spawn_preset_rows(
@@ -709,14 +719,15 @@ fn spawn_quick_prefs_body(
         &crate::quick_prefs_environment::QUICK_PREFS_HOST,
         3,
         region_default,
+        font_size,
     );
 
     spawn_divider(commands, content);
 
-    spawn_quality_row(commands, content);
+    spawn_quality_row(commands, content, font_size);
 
     for (entry, kind) in rows {
-        spawn_entry_row(commands, content, entry, *kind);
+        spawn_entry_row(commands, content, entry, *kind, font_size);
     }
     QuickPrefEnvCombos { group, time }
 }
@@ -751,11 +762,11 @@ fn binding_kind(
 }
 
 /// Spawn a section heading.
-fn spawn_section(commands: &mut Commands, parent: Entity, key: &'static str) {
+fn spawn_section(commands: &mut Commands, parent: Entity, key: &'static str, font_size: f32) {
     commands.spawn((
         Text::default(),
         Translated::new(key),
-        UiFont::Sans.at(SECTION_FONT),
+        UiFont::Sans.at(section_font(font_size)),
         text_role(SECTION_COLOR),
         Name::new(format!("quick-prefs:section:{key}")),
         ChildOf(parent),
@@ -788,7 +799,7 @@ fn row_node() -> Node {
 
 /// Spawn the two environment combos (preset group + time of day), returning their
 /// anchor entities.
-fn spawn_env_rows(commands: &mut Commands, parent: Entity) -> (Entity, Entity) {
+fn spawn_env_rows(commands: &mut Commands, parent: Entity, font_size: f32) -> (Entity, Entity) {
     let group = spawn_env_combo_row(
         commands,
         parent,
@@ -796,6 +807,7 @@ fn spawn_env_rows(commands: &mut Commands, parent: Entity) -> (Entity, Entity) {
         ENV_GROUP_ELEMENT,
         &ENV_GROUP_KEYS,
         1,
+        font_size,
     );
     // Every group but the last is a real choice; Custom is shown and refused.
     // The list is fixed, so the states are set once here rather than republished.
@@ -813,6 +825,7 @@ fn spawn_env_rows(commands: &mut Commands, parent: Entity) -> (Entity, Entity) {
         ENV_TIME_ELEMENT,
         &ENV_TIME_KEYS,
         2,
+        font_size,
     );
     (group, time)
 }
@@ -823,7 +836,7 @@ fn spawn_env_rows(commands: &mut Commands, parent: Entity) -> (Entity, Entity) {
 /// pick here applies the tier exactly like the graphics tab's row (one
 /// applier serves both surfaces). Quick prefs has no snapshot / revert, so
 /// the pick simply applies live.
-fn spawn_quality_row(commands: &mut Commands, parent: Entity) {
+fn spawn_quality_row(commands: &mut Commands, parent: Entity, font_size: f32) {
     let row = commands
         .spawn((
             row_node(),
@@ -831,7 +844,7 @@ fn spawn_quality_row(commands: &mut Commands, parent: Entity) {
             ChildOf(parent),
         ))
         .id();
-    spawn_label(commands, row, "quick-prefs-quality");
+    spawn_label(commands, row, "quick-prefs-quality", font_size);
     let labels: Vec<String> = crate::preferences_graphics::QUALITY_OPTION_KEYS
         .iter()
         .map(|key| (*key).to_owned())
@@ -845,7 +858,7 @@ fn spawn_quality_row(commands: &mut Commands, parent: Entity) {
             active: 0,
             // After the three preset combos (3..=5), which sit above this row.
             tab_index: 6,
-            font_size: FONT,
+            font_size,
             translate_labels: true,
         },
     );
@@ -866,6 +879,7 @@ fn spawn_env_combo_row(
     element: &'static str,
     option_keys: &[&str],
     tab_index: i32,
+    font_size: f32,
 ) -> Entity {
     let row = commands
         .spawn((
@@ -874,7 +888,7 @@ fn spawn_env_combo_row(
             ChildOf(parent),
         ))
         .id();
-    spawn_label(commands, row, label_key);
+    spawn_label(commands, row, label_key, font_size);
     let labels: Vec<String> = option_keys.iter().map(|key| (*key).to_owned()).collect();
     spawn_combo(
         commands,
@@ -884,15 +898,21 @@ fn spawn_env_combo_row(
             labels: &labels,
             active: 0,
             tab_index,
-            font_size: FONT,
+            font_size,
             translate_labels: true,
         },
     )
 }
 
 /// Spawn a row's translated label.
-fn spawn_label(commands: &mut Commands, parent: Entity, label_key: &'static str) {
-    ui_spawn::spawn_label(commands, parent, UiLabel::key(label_key), LABEL_COLOR, FONT);
+fn spawn_label(commands: &mut Commands, parent: Entity, label_key: &'static str, font_size: f32) {
+    ui_spawn::spawn_label(
+        commands,
+        parent,
+        UiLabel::key(label_key),
+        LABEL_COLOR,
+        font_size,
+    );
 }
 
 /// Spawn a setting entry's row: a checkbox row or a slider row.
@@ -901,10 +921,11 @@ fn spawn_entry_row(
     parent: Entity,
     entry: &QuickPrefEntry,
     kind: QuickPrefKind,
+    font_size: f32,
 ) {
     match kind {
-        QuickPrefKind::Checkbox => spawn_checkbox_row(commands, parent, entry),
-        QuickPrefKind::Slider => spawn_slider_row(commands, parent, entry),
+        QuickPrefKind::Checkbox => spawn_checkbox_row(commands, parent, entry, font_size),
+        QuickPrefKind::Slider => spawn_slider_row(commands, parent, entry, font_size),
     }
 }
 
@@ -917,10 +938,15 @@ fn entry_binding(entry: &QuickPrefEntry) -> SettingBinding {
 }
 
 /// Spawn an entry's label node (translated key or literal text).
-fn spawn_entry_label(commands: &mut Commands, parent: Entity, entry: &QuickPrefEntry) -> Entity {
+fn spawn_entry_label(
+    commands: &mut Commands,
+    parent: Entity,
+    entry: &QuickPrefEntry,
+    font_size: f32,
+) -> Entity {
     let mut label = commands.spawn((
         Text::default(),
-        UiFont::Sans.at(FONT),
+        UiFont::Sans.at(font_size),
         text_role(LABEL_COLOR),
         Pickable::IGNORE,
         ChildOf(parent),
@@ -937,7 +963,12 @@ fn spawn_entry_label(commands: &mut Commands, parent: Entity, entry: &QuickPrefE
 }
 
 /// Spawn a checkbox row bound to a boolean setting.
-fn spawn_checkbox_row(commands: &mut Commands, parent: Entity, entry: &QuickPrefEntry) {
+fn spawn_checkbox_row(
+    commands: &mut Commands,
+    parent: Entity,
+    entry: &QuickPrefEntry,
+    font_size: f32,
+) {
     let row = commands
         .spawn((
             row_node(),
@@ -961,7 +992,7 @@ fn spawn_checkbox_row(commands: &mut Commands, parent: Entity, entry: &QuickPref
             element: "quick-prefs",
             label,
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_label,
         },
     );
@@ -972,7 +1003,12 @@ fn spawn_checkbox_row(commands: &mut Commands, parent: Entity, entry: &QuickPref
 
 /// Spawn a slider row bound to a numeric setting; the slider writes its own
 /// value readout and bounds, an integer setting's as whole numbers.
-fn spawn_slider_row(commands: &mut Commands, parent: Entity, entry: &QuickPrefEntry) {
+fn spawn_slider_row(
+    commands: &mut Commands,
+    parent: Entity,
+    entry: &QuickPrefEntry,
+    font_size: f32,
+) {
     let row_entity = commands
         .spawn((
             row_node(),
@@ -980,7 +1016,7 @@ fn spawn_slider_row(commands: &mut Commands, parent: Entity, entry: &QuickPrefEn
             ChildOf(parent),
         ))
         .id();
-    let label = spawn_entry_label(commands, row_entity, entry);
+    let label = spawn_entry_label(commands, row_entity, entry, font_size);
     // The slider draws no caption: the row's label names it.
     commands.entity(row_entity).insert(LabelledBy(label));
     let format = if entry.integer {
@@ -991,7 +1027,7 @@ fn spawn_slider_row(commands: &mut Commands, parent: Entity, entry: &QuickPrefEn
     spawn_slider(
         commands,
         row_entity,
-        SLIDER,
+        slider_style(font_size),
         0,
         0.0,
         SliderLabels::beside(format),
@@ -1279,7 +1315,13 @@ pub fn spawn_quick_prefs_specimen(
         .into_iter()
         .filter_map(|entry| binding_kind(None, &entry).map(|kind| (entry, kind)))
         .collect();
-    let combos = spawn_quick_prefs_body(commands, parent, &cx.text("Region default"), &rows);
+    let combos = spawn_quick_prefs_body(
+        commands,
+        parent,
+        &cx.text("Region default"),
+        &rows,
+        cx.font_size,
+    );
     crate::quick_prefs_environment::compose_preset_rows_specimen(
         commands,
         crate::quick_prefs_environment::QUICK_PREFS_HOST.scope,
@@ -1727,7 +1769,7 @@ mod tests {
             .find(|entry| entry.control_name == crate::session::SETTING_DRAW_DISTANCE)
             .ok_or("no draw-distance entry")?;
         let parent = app.world_mut().spawn(Node::default()).id();
-        spawn_slider_row(&mut app.world_mut().commands(), parent, &entry);
+        spawn_slider_row(&mut app.world_mut().commands(), parent, &entry, super::FONT);
         app.world_mut().flush();
         let (track, parts) = app
             .world_mut()

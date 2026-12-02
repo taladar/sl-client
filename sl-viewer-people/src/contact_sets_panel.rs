@@ -810,7 +810,7 @@ pub(crate) fn spawn_contact_sets_list(
             ChildOf(body),
         ))
         .id();
-    let table = spawn_table(commands, table_column, &CONTACT_SETS_TABLE);
+    let table = spawn_table(commands, table_column, &CONTACT_SETS_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(3));
 
     let count_text = commands

@@ -60,8 +60,8 @@ use sl_client_bevy::{EnvironmentAsset, SkySettings};
 use sl_settings::{Scope, SettingKind, SettingValue};
 use sl_viewer_environment::knobs::{AimKnobs, SkyKnob};
 use sl_viewer_environment::rows::{
-    AimTrackball, RowsPlugin, spawn_slider_row as spawn_env_slider_row, spawn_trackball_row,
-    tag_aim_slider,
+    AimTrackball, KnobScale, RowsPlugin, spawn_slider_row as spawn_env_slider_row,
+    spawn_trackball_row, tag_aim_slider,
 };
 use sl_viewer_ui_core::semantic::LabelledBy;
 use sl_viewer_ui_widgets::ui_trackball::TrackballAim;
@@ -102,17 +102,25 @@ const SECTION_FONT: f32 = 14.0;
 /// The gap between rows.
 const ROW_GAP: f32 = 8.0;
 
-/// How this window's sliders are drawn.
-const SLIDER: SliderStyle = SliderStyle {
-    track_width: 120.0,
-    track_height: 14.0,
-    border: 2.0,
-    border_color: CONTROL_BORDER,
-    track_fill: TRACK_FILL,
-    thumb_width: 12.0,
-    thumb_fill: THUMB_FILL,
-    font_size: FONT,
-};
+/// How this window's sliders are drawn, their readouts at `font_size`.
+const fn slider_style(font_size: f32) -> SliderStyle {
+    SliderStyle {
+        track_width: 120.0,
+        track_height: 14.0,
+        border: 2.0,
+        border_color: CONTROL_BORDER,
+        track_fill: TRACK_FILL,
+        thumb_width: 12.0,
+        thumb_fill: THUMB_FILL,
+        font_size,
+    }
+}
+
+/// The section heading size that goes with body text at `font_size`: the step
+/// [`SECTION_FONT`] is above [`FONT`], kept at every size.
+fn section_font(font_size: f32) -> f32 {
+    font_size + (SECTION_FONT - FONT)
+}
 
 /// A section label — the heading role.
 const SECTION_COLOR: Color = SkinPalette::FALLBACK.text_heading;
@@ -197,7 +205,7 @@ struct PhotoTab {
     /// Content built above the sections that is not a settings row — the
     /// environment tab's live controls. The `&str` is the seed label the preset
     /// combos open showing.
-    prologue: Option<fn(&mut Commands, Entity, &str)>,
+    prologue: Option<fn(&mut Commands, Entity, &str, f32)>,
     /// The tab's sections, in order.
     sections: &'static [PhotoSection],
 }
@@ -654,8 +662,8 @@ struct PhotoAimEdit {
 ///
 /// `seed` is the label the three preset combos open showing, before the
 /// inventory walk has filled them.
-fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str) {
-    spawn_section(commands, panel, "phototools-section-fixed-sky");
+fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str, font_size: f32) {
+    spawn_section(commands, panel, "phototools-section-fixed-sky", font_size);
 
     let group_row = commands
         .spawn((
@@ -664,7 +672,7 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
             ChildOf(panel),
         ))
         .id();
-    let _caption = spawn_label(commands, group_row, "phototools-env-group");
+    let _caption = spawn_label(commands, group_row, "phototools-env-group", font_size);
     let labels: Vec<String> = ENV_GROUP_KEYS.iter().map(|key| (*key).to_owned()).collect();
     let group = spawn_combo(
         commands,
@@ -674,7 +682,7 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
             labels: &labels,
             active: 0,
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_labels: true,
         },
     );
@@ -696,7 +704,7 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
         ))
         .id();
     for (sky, label) in ENV_TIMES {
-        let button = spawn_photo_button(commands, times, label, "env-time");
+        let button = spawn_photo_button(commands, times, label, "env-time", font_size);
         commands
             .entity(button)
             .insert((PhotoTimeButton(sky), PhotoEnvGated))
@@ -713,7 +721,13 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
             ChildOf(panel),
         ))
         .id();
-    let shared = spawn_photo_button(commands, actions, "phototools-env-shared", "env-shared");
+    let shared = spawn_photo_button(
+        commands,
+        actions,
+        "phototools-env-shared",
+        "env-shared",
+        font_size,
+    );
     commands
         .entity(shared)
         .insert((PhotoSharedButton, PhotoEnvGated))
@@ -723,6 +737,7 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
         actions,
         "phototools-personal-lighting",
         "personal-lighting",
+        font_size,
     );
     commands
         .entity(personal)
@@ -731,17 +746,18 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
 
     // The three settings-asset tracks, from the same shared rows the Quick
     // Preferences panel hosts — a different `PresetHost`, the same lists.
-    spawn_section(commands, panel, "phototools-section-presets");
+    spawn_section(commands, panel, "phototools-section-presets", font_size);
     crate::quick_prefs_environment::spawn_preset_rows(
         commands,
         panel,
         &crate::quick_prefs_environment::PHOTOTOOLS_HOST,
         0,
         seed,
+        font_size,
     );
 
     // The sun and the moon, each a trackball over its two angle sliders.
-    spawn_section(commands, panel, "phototools-section-sun-moon");
+    spawn_section(commands, panel, "phototools-section-sun-moon", font_size);
     let bodies = commands
         .spawn((
             Node {
@@ -762,7 +778,8 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
                 ChildOf(bodies),
             ))
             .id();
-        let trackball = spawn_trackball_row(commands, column, AIM_ELEMENT, *knobs, &mut tab);
+        let trackball =
+            spawn_trackball_row(commands, column, AIM_ELEMENT, *knobs, &mut tab, font_size);
         commands
             .entity(trackball)
             .insert(PhotoEnvGated)
@@ -773,9 +790,12 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
                 column,
                 AIM_ELEMENT,
                 knob.slug(),
-                knob.range(),
-                knob.decimals(),
+                KnobScale {
+                    range: knob.range(),
+                    decimals: knob.decimals(),
+                },
                 &mut tab,
+                font_size,
             );
             commands
                 .entity(slider)
@@ -1163,7 +1183,7 @@ pub fn phototools_floater_spec() -> FloaterSpec {
         // composed in the rest of it. Tall enough that the Environment tab
         // shows whole, and placed high enough that it still fits a 1280×800
         // laptop.
-        default_size: Some(Vec2::new(400.0, 680.0)),
+        default_size: Some(Vec2::new(424.0, 680.0)),
         min_size: Some(Vec2::new(300.0, 320.0)),
         dock_host: None,
         caps: FloaterCaps {
@@ -1196,7 +1216,13 @@ fn build_phototools_content(
     translator: crate::i18n::Translator,
 ) {
     let seed = translator.get(crate::quick_prefs_environment::KEY_REGION_DEFAULT);
-    spawn_phototools_body(&mut commands, handle.content, settings.as_deref(), &seed);
+    spawn_phototools_body(
+        &mut commands,
+        handle.content,
+        settings.as_deref(),
+        &seed,
+        FONT,
+    );
 }
 
 /// Build the window's content into `slot`: the tab container, one panel per
@@ -1208,6 +1234,7 @@ fn spawn_phototools_body(
     slot: Entity,
     settings: Option<&ViewerSettings>,
     seed: &str,
+    font_size: f32,
 ) {
     let content = commands
         .spawn((
@@ -1232,7 +1259,7 @@ fn spawn_phototools_body(
             labels: &labels,
             active: 0,
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             strip_width: None,
             ellipsis: DEFAULT_ELLIPSIS,
             translate_labels: true,
@@ -1245,13 +1272,13 @@ fn spawn_phototools_body(
             .entity(panel)
             .insert(Name::new(format!("phototools:tab:{}", tab.slug)));
         if let Some(prologue) = tab.prologue {
-            prologue(commands, panel, seed);
+            prologue(commands, panel, seed, font_size);
         }
         for section in tab.sections {
-            spawn_section(commands, panel, section.heading);
+            spawn_section(commands, panel, section.heading, font_size);
             for row_def in section.rows {
                 if bindable(settings, row_def) {
-                    spawn_row(commands, panel, row_def);
+                    spawn_row(commands, panel, row_def, font_size);
                 }
             }
         }
@@ -1306,9 +1333,9 @@ fn row_binding(row_def: &PhotoRow) -> SettingBinding {
 }
 
 /// Spawn one row of the table.
-fn spawn_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) {
+fn spawn_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow, font_size: f32) {
     match row_def.control {
-        PhotoControl::Check => spawn_check_row(commands, parent, row_def),
+        PhotoControl::Check => spawn_check_row(commands, parent, row_def, font_size),
         PhotoControl::Slider {
             min,
             max,
@@ -1326,9 +1353,10 @@ fn spawn_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) {
                 integer,
                 spin,
             },
+            font_size,
         ),
         PhotoControl::Combo(options) => {
-            spawn_combo_row(commands, parent, row_def, &options(), false);
+            spawn_combo_row(commands, parent, row_def, &options(), false, font_size);
         }
         PhotoControl::QualityTier => spawn_combo_row(
             commands,
@@ -1336,6 +1364,7 @@ fn spawn_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) {
             row_def,
             &crate::preferences_graphics::quality_options(),
             true,
+            font_size,
         ),
     }
 }
@@ -1346,16 +1375,20 @@ fn row_node() -> Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::SpaceBetween,
         width: Val::Percent(100.0),
+        // The control drops under its label when the two do not fit the
+        // narrow window at a large UI font or in a long language.
+        flex_wrap: FlexWrap::Wrap,
+        row_gap: Val::Px(4.0),
         ..row(Val::Px(ROW_GAP))
     }
 }
 
 /// Spawn a section heading.
-fn spawn_section(commands: &mut Commands, parent: Entity, key: &'static str) {
+fn spawn_section(commands: &mut Commands, parent: Entity, key: &'static str, font_size: f32) {
     commands.spawn((
         Text::default(),
         Translated::new(key),
-        UiFont::Sans.at(SECTION_FONT),
+        UiFont::Sans.at(section_font(font_size)),
         text_role(SECTION_COLOR),
         Name::new(format!("phototools:section:{key}")),
         ChildOf(parent),
@@ -1363,12 +1396,17 @@ fn spawn_section(commands: &mut Commands, parent: Entity, key: &'static str) {
 }
 
 /// Spawn a row's translated label.
-fn spawn_label(commands: &mut Commands, parent: Entity, key: &'static str) -> Entity {
-    ui_spawn::spawn_label(commands, parent, UiLabel::key(key), LABEL_COLOR, FONT)
+fn spawn_label(
+    commands: &mut Commands,
+    parent: Entity,
+    key: &'static str,
+    font_size: f32,
+) -> Entity {
+    ui_spawn::spawn_label(commands, parent, UiLabel::key(key), LABEL_COLOR, font_size)
 }
 
 /// Spawn a checkbox row.
-fn spawn_check_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) {
+fn spawn_check_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow, font_size: f32) {
     // No row-shell label here: the caption is the widget's own, so that clicking
     // it toggles (a sibling label is not part of the checkbox and would be
     // inert), and so that the box leads the caption the way the reference's
@@ -1382,7 +1420,7 @@ fn spawn_check_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) 
             element: row_def.element,
             label: row_def.label.to_owned(),
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_label: true,
         },
     );
@@ -1418,6 +1456,7 @@ fn spawn_slider_row(
     parent: Entity,
     row_def: &PhotoRow,
     shape: SliderShape,
+    font_size: f32,
 ) {
     let SliderShape {
         min,
@@ -1426,7 +1465,7 @@ fn spawn_slider_row(
         integer,
         spin,
     } = shape;
-    let row_entity = spawn_row_shell(commands, parent, row_def);
+    let row_entity = spawn_row_shell(commands, parent, row_def, font_size);
     // A trailing group keeps the slider and its spinner together, so the label
     // sits at the leading edge and the control at the trailing one.
     let group = commands
@@ -1454,7 +1493,7 @@ fn spawn_slider_row(
     let track = spawn_slider(
         commands,
         group,
-        SLIDER,
+        slider_style(font_size),
         0,
         0.0,
         labels,
@@ -1480,7 +1519,7 @@ fn spawn_slider_row(
             group,
             &SpinnerSpec {
                 input: TextInputSpec {
-                    font_size: FONT,
+                    font_size,
                     width_glyphs: SPIN_FIELD_GLYPHS,
                     ..TextInputSpec::new(row_def.element, kind)
                 },
@@ -1500,8 +1539,9 @@ fn spawn_combo_row(
     row_def: &PhotoRow,
     options: &[(&'static str, SettingValue)],
     quality_tier: bool,
+    font_size: f32,
 ) {
-    let row_entity = spawn_row_shell(commands, parent, row_def);
+    let row_entity = spawn_row_shell(commands, parent, row_def, font_size);
     let labels: Vec<String> = options.iter().map(|(key, _)| (*key).to_owned()).collect();
     let anchor = spawn_combo(
         commands,
@@ -1511,7 +1551,7 @@ fn spawn_combo_row(
             labels: &labels,
             active: 0,
             tab_index: 0,
-            font_size: FONT,
+            font_size,
             translate_labels: true,
         },
     );
@@ -1540,9 +1580,14 @@ fn spawn_row_node(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) -
 }
 
 /// The row node and its leading label, shared by the slider and combo rows.
-fn spawn_row_shell(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) -> Entity {
+fn spawn_row_shell(
+    commands: &mut Commands,
+    parent: Entity,
+    row_def: &PhotoRow,
+    font_size: f32,
+) -> Entity {
     let row_entity = spawn_row_node(commands, parent, row_def);
-    let label = spawn_label(commands, row_entity, row_def.label);
+    let label = spawn_label(commands, row_entity, row_def.label, font_size);
     // The slider or combo draws no caption of its own: the row's names it.
     commands.entity(row_entity).insert(LabelledBy(label));
     row_entity
@@ -1554,6 +1599,7 @@ fn spawn_photo_button(
     parent: Entity,
     label_key: &'static str,
     slug: &str,
+    font_size: f32,
 ) -> Entity {
     let button = commands
         .spawn((
@@ -1576,7 +1622,7 @@ fn spawn_photo_button(
     commands.spawn((
         Text::default(),
         Translated::new(label_key),
-        UiFont::Sans.at(FONT),
+        UiFont::Sans.at(font_size),
         ClassList::new_with_classes([TEXT_CLASS]),
         Pickable::IGNORE,
         ChildOf(button),
@@ -1602,7 +1648,13 @@ fn spawn_photo_button(
 /// under the specimen's own slot are composed: a second Phototools specimen in
 /// the same world keeps its own state.
 pub fn spawn_phototools_specimen(commands: &mut Commands, parent: Entity, cx: ElementCx) -> Entity {
-    spawn_phototools_body(commands, parent, None, &cx.text("Region default"));
+    spawn_phototools_body(
+        commands,
+        parent,
+        None,
+        &cx.text("Region default"),
+        cx.font_size,
+    );
     crate::quick_prefs_environment::compose_preset_rows_specimen(
         commands,
         crate::quick_prefs_environment::PHOTOTOOLS_HOST.scope,

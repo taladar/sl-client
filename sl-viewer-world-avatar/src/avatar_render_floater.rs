@@ -455,7 +455,7 @@ fn spawn_render_settings_content(
             ChildOf(body),
         ))
         .id();
-    let table = spawn_table(commands, table_column, &RENDER_SETTINGS_TABLE);
+    let table = spawn_table(commands, table_column, &RENDER_SETTINGS_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(1));
 
     let count_text = commands

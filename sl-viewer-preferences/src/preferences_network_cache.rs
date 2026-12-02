@@ -232,8 +232,8 @@ fn validated_dir(setting: Option<&str>, what: &str) -> Option<std::path::PathBuf
 /// Build the tab's content: the network, proxy and cache sections per the
 /// module docs (all controls global scope — machine-wide, like the
 /// reference's setup panel).
-pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-network");
+pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(commands, panel, "preferences-section-network", font_size);
     let bandwidth_row = spawn_pref_slider(
         commands,
         panel,
@@ -241,20 +241,23 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_MAX_BANDWIDTH),
         SliderRange::new(BANDWIDTH_MIN_KBPS, BANDWIDTH_MAX_KBPS),
         SliderStep(BANDWIDTH_STEP_KBPS),
+        font_size,
     );
     spawn_reset_button(
         commands,
         bandwidth_row,
         Scope::Global,
         SETTING_MAX_BANDWIDTH,
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-proxy");
+    spawn_pref_section(commands, panel, "preferences-section-proxy", font_size);
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-http-proxy-enabled",
         SettingBinding::global(SETTING_HTTP_PROXY_ENABLED),
+        font_size,
     );
     spawn_pref_text(
         commands,
@@ -263,9 +266,10 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_HTTP_PROXY),
         TextInputKind::Line,
         1.0,
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-cache");
+    spawn_pref_section(commands, panel, "preferences-section-cache", font_size);
     let texture_row = spawn_pref_slider(
         commands,
         panel,
@@ -273,12 +277,14 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_TEXTURE_CACHE_SIZE_MB),
         SliderRange::new(CACHE_SIZE_MIN_MB, CACHE_SIZE_MAX_MB),
         SliderStep(CACHE_SIZE_STEP_MB),
+        font_size,
     );
     spawn_reset_button(
         commands,
         texture_row,
         Scope::Global,
         SETTING_TEXTURE_CACHE_SIZE_MB,
+        font_size,
     );
     let asset_row = spawn_pref_slider(
         commands,
@@ -287,12 +293,14 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_ASSET_CACHE_SIZE_MB),
         SliderRange::new(CACHE_SIZE_MIN_MB, CACHE_SIZE_MAX_MB),
         SliderStep(CACHE_SIZE_STEP_MB),
+        font_size,
     );
     spawn_reset_button(
         commands,
         asset_row,
         Scope::Global,
         SETTING_ASSET_CACHE_SIZE_MB,
+        font_size,
     );
     let location_row = spawn_pref_text(
         commands,
@@ -301,12 +309,14 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_CACHE_LOCATION),
         TextInputKind::Line,
         1.0,
+        font_size,
     );
     spawn_reset_button(
         commands,
         location_row,
         Scope::Global,
         SETTING_CACHE_LOCATION,
+        font_size,
     );
     let chat_log_row = spawn_pref_text(
         commands,
@@ -315,18 +325,21 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_CHAT_LOG_LOCATION),
         TextInputKind::Line,
         1.0,
+        font_size,
     );
     spawn_reset_button(
         commands,
         chat_log_row,
         Scope::Global,
         SETTING_CHAT_LOG_LOCATION,
+        font_size,
     );
     let clear_cache = spawn_pref_action(
         commands,
         panel,
         "preferences-row-clear-cache",
         "preferences-clear-cache",
+        font_size,
     );
     commands.entity(clear_cache).observe(
         |_activate: On<Activate>, mut show: MessageWriter<ShowNotification>| {
@@ -338,6 +351,7 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity) {
         panel,
         "preferences-row-clear-inventory-cache",
         "preferences-clear-inventory-cache",
+        font_size,
     );
     commands.entity(clear_inventory).observe(
         |_activate: On<Activate>, mut show: MessageWriter<ShowNotification>| {
@@ -605,7 +619,7 @@ mod tests {
         let panel = app.world_mut().spawn_empty().id();
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, app.world());
-        super::build_network_cache_tab(&mut commands, panel);
+        super::build_network_cache_tab(&mut commands, panel, crate::preferences::FONT);
         queue.apply(app.world_mut());
         let mut rows = app
             .world_mut()

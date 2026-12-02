@@ -1262,7 +1262,7 @@ fn spawn_radar_content(
             ChildOf(body),
         ))
         .id();
-    let table = spawn_table(commands, table_column, &RADAR_TABLE);
+    let table = spawn_table(commands, table_column, &RADAR_TABLE, font_size);
     commands.entity(table.viewport).insert(TabIndex(1));
 
     // The trailing action buttons, acting on the selection.

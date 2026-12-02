@@ -122,8 +122,8 @@ pub fn register_settings(settings: &mut ViewerSettings) {
 /// Build the general tab's content into its panel (the `PREF_TABS` `build`
 /// hook).
 ///
-pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-language");
+pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(commands, panel, "preferences-section-language", font_size);
     spawn_pref_combo(
         commands,
         panel,
@@ -137,9 +137,15 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-locale-polish", string_value("pl")),
             ("preferences-locale-pseudo", string_value("pseudo")),
         ],
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-content-rating");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-content-rating",
+        font_size,
+    );
     spawn_pref_combo(
         commands,
         panel,
@@ -150,9 +156,15 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-maturity-moderate", string_value("M")),
             ("preferences-maturity-adult", string_value("A")),
         ],
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-start-location");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-start-location",
+        font_size,
+    );
     spawn_pref_combo(
         commands,
         panel,
@@ -162,9 +174,10 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-start-last", string_value("last")),
             ("preferences-start-home", string_value("home")),
         ],
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-interface");
+    spawn_pref_section(commands, panel, "preferences-section-interface", font_size);
     let ui_scale_row = spawn_pref_slider(
         commands,
         panel,
@@ -172,12 +185,13 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(SETTING_UI_SCALE),
         SliderRange::new(UI_SCALE_MIN, UI_SCALE_MAX),
         SliderStep(UI_SCALE_STEP),
+        font_size,
     );
     // The live percentage readout and the reset-to-100% button ride in the
     // same row (the row helper documents that callers may extend it).
     commands.spawn((
         Text::default(),
-        crate::ui_font::UiFont::Sans.at(crate::preferences::FONT),
+        crate::ui_font::UiFont::Sans.at(font_size),
         TextColor(crate::preferences::LABEL_COLOR),
         UiScaleReadout,
         Pickable::IGNORE,
@@ -189,21 +203,24 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
         ui_scale_row,
         "preferences-ui-scale-reset",
         0,
+        font_size,
     );
     commands.entity(reset).observe(reset_ui_scale);
 
-    spawn_pref_section(commands, panel, "preferences-section-name-tags");
+    spawn_pref_section(commands, panel, "preferences-section-name-tags", font_size);
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tags",
         SettingBinding::global(crate::name_tag_billboard::SETTING_SHOW_NAME_TAGS),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-own-name-tag",
         SettingBinding::global(crate::name_tag_billboard::SETTING_SHOW_OWN_NAME_TAG),
+        font_size,
     );
     // The full name-tag toggle set (viewer-name-tags-preferences): line choices,
     // status lines, colouring and the fade distances the billboard renderer and
@@ -213,42 +230,49 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
         panel,
         "preferences-row-name-tag-display-names",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_DISPLAY_NAMES),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-usernames",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_USERNAMES),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-group-titles",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_GROUP_TITLES),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-typing",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_TYPING),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-distance",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_DISTANCE),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-friend-color",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_FRIEND_COLOR),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-color-by-distance",
         SettingBinding::global(crate::name_tag_content::SETTING_COLOR_BY_DISTANCE),
+        font_size,
     );
     // The render-cost (ARC) lines (viewer-name-tags-complexity-distance): the
     // master switch, your own tag's opt-in, and whether other avatars show it
@@ -258,18 +282,21 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
         panel,
         "preferences-row-name-tag-complexity",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_COMPLEXITY),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-own-complexity",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_OWN_COMPLEXITY),
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-name-tag-complexity-limited-only",
         SettingBinding::global(crate::name_tag_content::SETTING_SHOW_COMPLEXITY_WHEN_LIMITED_ONLY),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -278,6 +305,7 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::name_tag_billboard::SETTING_FADE_START),
         SliderRange::new(0.0, 128.0),
         SliderStep(1.0),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -286,6 +314,7 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::name_tag_billboard::SETTING_FADE_RANGE),
         SliderRange::new(0.0, 64.0),
         SliderStep(1.0),
+        font_size,
     );
     spawn_pref_slider(
         commands,
@@ -294,9 +323,10 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
         SettingBinding::global(crate::name_tag_billboard::SETTING_BUBBLE_OPACITY),
         SliderRange::new(0.0, 1.0),
         SliderStep(0.05),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-away");
+    spawn_pref_section(commands, panel, "preferences-section-away", font_size);
     spawn_pref_combo(
         commands,
         panel,
@@ -310,12 +340,14 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-afk-30-min", SettingValue::U32(1_800)),
             ("preferences-afk-60-min", SettingValue::U32(3_600)),
         ],
+        font_size,
     );
     crate::preferences::spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-sit-on-away",
         SettingBinding::global(crate::presence::SETTING_SIT_ON_AWAY),
+        font_size,
     );
     spawn_pref_combo(
         commands,
@@ -330,6 +362,7 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-afk-30-min", SettingValue::U32(1_800)),
             ("preferences-afk-60-min", SettingValue::U32(3_600)),
         ],
+        font_size,
     );
 }
 

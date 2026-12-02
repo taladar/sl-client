@@ -143,8 +143,8 @@ fn device_options(devices: Vec<String>, requested: &str) -> Vec<(String, Setting
 
 /// Build the audio tab's content into its panel (the
 /// `crate::preferences::PREF_TABS` `build` hook).
-pub(crate) fn build_audio_tab(commands: &mut Commands, panel: Entity) {
-    spawn_pref_section(commands, panel, "preferences-section-volumes");
+pub(crate) fn build_audio_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
+    spawn_pref_section(commands, panel, "preferences-section-volumes", font_size);
     for bus in Bus::ALL {
         spawn_pref_slider_as(
             commands,
@@ -153,21 +153,29 @@ pub(crate) fn build_audio_tab(commands: &mut Commands, panel: Entity) {
             SettingBinding::global(bus_volume_setting(bus)),
             (SliderRange::new(0.0, 1.0), SliderStep(VOLUME_STEP)),
             SliderLabels::value_only(SliderFormat::Percent),
+            font_size,
         );
         spawn_pref_checkbox(
             commands,
             panel,
             mute_row_key(bus),
             SettingBinding::global(bus_mute_setting(bus)),
+            font_size,
         );
     }
 
-    spawn_pref_section(commands, panel, "preferences-section-audio-behaviour");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-audio-behaviour",
+        font_size,
+    );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-mute-when-unfocused",
         SettingBinding::global(crate::volume_panel::SETTING_MUTE_WHEN_MINIMIZED),
+        font_size,
     );
     spawn_pref_combo(
         commands,
@@ -178,41 +186,52 @@ pub(crate) fn build_audio_tab(commands: &mut Commands, panel: Entity) {
             ("preferences-ear-camera", SettingValue::U32(0)),
             ("preferences-ear-avatar", SettingValue::U32(1)),
         ],
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-collision-sounds",
         SettingBinding::global(crate::world_sounds::SETTING_COLLISION_SOUNDS),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-streaming");
+    spawn_pref_section(commands, panel, "preferences-section-streaming", font_size);
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-music-autoplay",
         SettingBinding::global(crate::parcel_audio::MUSIC_ENABLED_SETTING),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-media-autoplay",
         SettingBinding::global(crate::media_prim::MEDIA_AUTO_PLAY_SETTING),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-parcel-media-autoplay",
         SettingBinding::global(crate::parcel_media::PARCEL_MEDIA_AUTO_PLAY_SETTING),
+        font_size,
     );
     spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-scripted-media",
         SettingBinding::global(crate::parcel_media::SCRIPTED_MEDIA_SETTING),
+        font_size,
     );
 
-    spawn_pref_section(commands, panel, "preferences-section-audio-device");
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-audio-device",
+        font_size,
+    );
     // The build hook has no resource access, so neither the requested device nor
     // the enumerator is reachable here — and enumerating the host directly
     // instead would be exactly the hardware access this module refuses to do
@@ -230,6 +249,7 @@ pub(crate) fn build_audio_tab(commands: &mut Commands, panel: Entity) {
         "preferences-row-output-device",
         SettingBinding::global(crate::audio::SETTING_OUTPUT_DEVICE),
         &option_refs,
+        font_size,
     );
     commands.entity(anchor).insert(OutputDeviceCombo);
     let note = spawn_pref_note(
@@ -237,6 +257,7 @@ pub(crate) fn build_audio_tab(commands: &mut Commands, panel: Entity) {
         panel,
         "preferences-audio-device-unavailable",
         false,
+        font_size,
     );
     commands.entity(note).insert(OutputDeviceNote);
 }
