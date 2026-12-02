@@ -58,6 +58,9 @@ tracing-journald = "0.3.2"
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
+# Builds the `MapRegionInfo` a map-block test feeds the survey, which
+# `sl-client-tokio` does not re-export.
+sl-proto = { workspace = true }
 
 [lints]
 workspace = true

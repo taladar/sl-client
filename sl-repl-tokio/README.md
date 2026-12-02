@@ -11,6 +11,12 @@ the command grammar/parser, the placeholder context, the symbolizing formatters,
 the read-only smoke battery, the script recorder, and the TOML credentials + MFA
 handling; this crate is the thin tokio binary that wires those to a real socket.
 
+Everything that does not depend on the runtime — the command line, the
+login-URI ladder, the logging, the input threads and the loop body that folds
+events into the context and dispatches typed lines — lives in
+[`sl-repl-cli`](../sl-repl-cli), shared with the other REPL binary, so this
+crate is only the tokio wiring.
+
 ## Running
 
 ```sh

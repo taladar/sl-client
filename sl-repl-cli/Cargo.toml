@@ -1,0 +1,38 @@
+[package]
+name = "sl-repl-cli"
+version = { workspace = true }
+authors = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+description = "The runtime-independent half of the sl-repl-tokio and sl-repl-bevy binaries: their command line, logging, input and driver loop"
+readme = { workspace = true }
+license = { workspace = true }
+
+repository = { workspace = true }
+keywords = ["cli", "client", "opensim", "repl", "secondlife"]
+categories = ["command-line-utilities", "network-programming"]
+publish = { workspace = true }
+
+exclude = { workspace = true }
+
+[dependencies]
+clap = { workspace = true, features = ["cargo", "derive", "env"] }
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }
+# `clippy.toml` disallows `std::fs` so a read error names the file it failed
+# on — here the REPL script the user asked to run.
+fs-err = { workspace = true }
+rustyline = { workspace = true }
+sl-proto = { workspace = true }
+sl-repl = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-appender = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter", "tracing-log"] }
+url = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

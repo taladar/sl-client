@@ -9695,14 +9695,27 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "clap",
+ "crossbeam-channel",
+ "pretty_assertions",
+ "sl-account-dirs",
+ "sl-client-bevy",
+ "sl-repl",
+ "sl-repl-cli",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sl-repl-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
  "clap_complete",
  "clap_mangen",
- "crossbeam-channel",
  "fs-err",
  "pretty_assertions",
  "rustyline",
- "sl-account-dirs",
- "sl-client-bevy",
+ "sl-proto",
  "sl-repl",
  "thiserror 2.0.21",
  "tracing",
@@ -9716,19 +9729,14 @@ name = "sl-repl-tokio"
 version = "0.1.0"
 dependencies = [
  "clap",
- "clap_complete",
- "clap_mangen",
- "fs-err",
  "pretty_assertions",
- "rustyline",
  "sl-account-dirs",
  "sl-client-tokio",
  "sl-repl",
+ "sl-repl-cli",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "tracing-appender",
- "tracing-subscriber",
  "url",
 ]
 
@@ -9794,6 +9802,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sl-client-tokio",
+ "sl-proto",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

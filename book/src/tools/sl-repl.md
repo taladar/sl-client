@@ -12,7 +12,7 @@ avatar, type [commands](../content/index.md) at a prompt, watch the
 [events](../comms/sessions.md) and [diagnostics](#wire-diagnostics) come back
 symbolized for clean reading, and replay the whole thing afterwards.
 
-## The three crates
+## The four crates
 
 The tool is split so the two runtime backends stay at feature parity:
 
@@ -21,6 +21,11 @@ The tool is split so the two runtime backends stay at feature parity:
   placeholder context, the symbolizing formatters, the read-only smoke battery,
   the script recorder, and the TOML credentials + MFA handling. It does no
   networking of its own (the one slice of I/O is running the MFA command).
+- **`sl-repl-cli`** — the runtime-independent half of the two binaries: one
+  command line (named after whichever binary runs it), the login-URI ladder,
+  the logging, the line editor and replay threads, and the `ReplDriver`, the
+  loop body both runtimes run. A runtime feeds the driver what arrived and hands
+  it a closure that sends a command, so the binaries cannot drift apart.
 - **`sl-repl-tokio`** — the thin binary that wires `sl-repl` to a real
   [`sl-client-tokio`](../architecture.md) session and socket.
 - **`sl-repl-bevy`** — the ECS sibling that wires the same library to a
@@ -50,7 +55,10 @@ Key options:
   wins, then `--grid` (`agni`/`aditi`/`localhost`), then the avatar's own
   `login_uri`/`grid`, then the local OpenSim default.
 - `--start <last|home|uri:Region&x&y&z>`, `--channel`, `--version` — login
-  parameters.
+  parameters (the channel defaults to the binary's name).
+- `--http-proxy <host:port>` (or `SL_REPL_HTTP_PROXY`) — send all HTTP traffic
+  (login, capabilities, asset fetches) through a proxy. The UDP circuit is never
+  proxied.
 - `--smoke` — fire the read-only [smoke battery](#smoke-mode) once the region
   handshake lands, then continue interactively.
 - `--script <path>` — replay a `.repl` script instead of reading interactively,
@@ -256,6 +264,10 @@ token folded in; the persistent line editor and the log survive the restart.
 >   `script_verbs.rs` (`ScriptRequest`, `ScriptDriver`, `check_script`) and
 >   `auth.rs` (`Credentials`, the redacting `Secret` newtype,
 >   `acquire_mfa_token` with the window-aligned wait).
+> - The runtime-independent half of the binaries is the `sl-repl-cli` crate:
+>   `options.rs` (`Binary`, `RunArgs`, `resolve_login_uri`), `log.rs` (the
+>   prompt-safe terminal writer), `lines.rs` (the line editor, replay and
+>   transcript recorder) and `session.rs` (`ReplDriver`).
 > - The binaries are `sl-repl-tokio` and `sl-repl-bevy`. Each seeds
 >   `$self`/`$session`/`$circuit`/`$cap:*` from identity facts the `Event`
 >   stream does not carry: the tokio `Client` exposes `session_id` /

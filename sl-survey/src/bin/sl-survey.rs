@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 
 use sl_client_tokio::{
-    Client, Command, Distance, Event, LandArea, LindenAmount, LoginParams, LoginRequest, Maturity,
-    ParcelInfo, ProductType, RegionCoordinates, RegionHandle, RegionIdentity, RegionLimits,
-    StartLocation, Vector, grid_to_handle, handle_to_grid,
+    Client, Command, Diagnostic, Distance, Event, LandArea, LindenAmount, LoginParams,
+    LoginRequest, Maturity, ParcelInfo, ProductType, RegionCoordinates, RegionHandle,
+    RegionIdentity, RegionLimits, StartLocation, Vector, grid_to_handle, handle_to_grid,
 };
 use tokio::sync::mpsc;
 use tracing::{instrument, warn};
@@ -494,6 +494,7 @@ impl Survey {
     async fn run_session(
         &mut self,
         mut events: mpsc::Receiver<Event>,
+        mut diagnostics: mpsc::Receiver<Diagnostic>,
         commands: mpsc::Sender<Command>,
     ) -> Result<SessionOutcome, Error> {
         self.current = None;
@@ -520,6 +521,9 @@ impl Survey {
                     if self.handle_event(event, &commands).await? {
                         break;
                     }
+                }
+                Some(diagnostic) = diagnostics.recv() => {
+                    warn!("{diagnostic}");
                 }
                 () = tick => {
                     self.finalize_current()?;
@@ -573,14 +577,11 @@ impl Survey {
                 }
             }
             Event::MapBlock(region) => {
-                self.names.insert(
-                    region.region_handle.0,
-                    region
-                        .name
-                        .as_ref()
-                        .map(ToString::to_string)
-                        .unwrap_or_default(),
-                );
+                // Only a named block is a re-login target: a nameless one has
+                // nothing a login start location could name.
+                if let Some(name) = &region.name {
+                    self.names.insert(region.region_handle.0, name.to_string());
+                }
                 self.queue_region(
                     region.region_handle.0,
                     region.grid_coordinates.x(),
@@ -1120,11 +1121,11 @@ async fn survey_command(parameters: SurveyParameters) -> Result<(), Error> {
         tracing::info!("logging in for survey");
         let client = Client::connect(params).await?;
         let (event_tx, event_rx) = mpsc::channel::<Event>(256);
-        let (diag_tx, _diag_rx) = mpsc::channel(16);
+        let (diag_tx, diag_rx) = mpsc::channel::<Diagnostic>(16);
         let (command_tx, command_rx) = mpsc::channel::<Command>(64);
         let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
 
-        let outcome = survey.run_session(event_rx, command_tx).await?;
+        let outcome = survey.run_session(event_rx, diag_rx, command_tx).await?;
         run.await??;
 
         match outcome {
@@ -1230,9 +1231,111 @@ async fn main() -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_collection_time;
+    use super::{Bounds, RegionAccum, Survey, TOTAL_SQUARES, parse_collection_time};
     use core::time::Duration;
     use pretty_assertions::assert_eq;
+    use sl_client_tokio::{Event, Maturity, RegionHandle};
+    use sl_proto::{GridCoordinates, MapRegionInfo, RegionName, TextureKey, Uuid};
+    use tokio::sync::mpsc;
+
+    /// A survey of the 3×3 grid around (1000, 1000), writing nowhere.
+    fn survey() -> Survey {
+        let bounds = Bounds {
+            min_x: 999,
+            min_y: 999,
+            max_x: 1001,
+            max_y: 1001,
+        };
+        let start = RegionHandle::from(GridCoordinates::new(1000, 1000)).0;
+        Survey::new(
+            bounds,
+            start,
+            10,
+            Duration::from_secs(1),
+            64.0,
+            Box::new(std::io::sink()),
+        )
+    }
+
+    /// A map block for the region at `(x, y)`, named `name`.
+    fn map_block(x: u32, y: u32, name: Option<&str>) -> Event {
+        let grid_coordinates = GridCoordinates::new(x, y);
+        Event::MapBlock(Box::new(MapRegionInfo {
+            name: name.and_then(|name| RegionName::try_new(name).ok()),
+            grid_coordinates,
+            region_handle: RegionHandle::from(grid_coordinates),
+            maturity: Maturity::Pg,
+            region_flags: 0,
+            size_x: 256,
+            size_y: 256,
+            agents: 0,
+            water_height: 20,
+            map_image_id: TextureKey::from(Uuid::nil()),
+        }))
+    }
+
+    /// A nameless map block is not a re-login target: a teleport to that region
+    /// that fails moves on instead of logging in at a region named `""`.
+    #[tokio::test]
+    async fn a_nameless_map_block_is_no_relogin_target() -> Result<(), String> {
+        let mut survey = survey();
+        let (commands, _command_rx) = mpsc::channel(16);
+        let named = RegionHandle::from(GridCoordinates::new(1001, 1000)).0;
+        let nameless = RegionHandle::from(GridCoordinates::new(999, 1000)).0;
+        for event in [
+            map_block(1001, 1000, Some("Neighbour")),
+            map_block(999, 1000, None),
+        ] {
+            survey
+                .handle_event(event, &commands)
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        assert_eq!(
+            survey.names.get(&named).map(String::as_str),
+            Some("Neighbour")
+        );
+        assert_eq!(survey.names.get(&nameless), None);
+
+        survey.pending_teleport = Some(nameless);
+        let failed = Event::TeleportFailed {
+            reason: "no".to_owned(),
+            alert_info: None,
+        };
+        survey
+            .handle_event(failed, &commands)
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(survey.relog_target, None);
+        Ok(())
+    }
+
+    /// A parcel bitmap is read least-significant bit first: square `n` is bit
+    /// `n % 8` of byte `n / 8`, and only squares not yet covered count.
+    #[test]
+    fn a_parcel_bitmap_covers_its_squares_lsb_first() {
+        let mut region = RegionAccum::new(0);
+        // Squares 0 and 9 (byte 0 bit 0, byte 1 bit 1).
+        assert_eq!(region.merge_bitmap(&[0b0000_0001, 0b0000_0010]), 2);
+        assert_eq!(region.covered.first(), Some(&true));
+        assert_eq!(region.covered.get(1), Some(&false));
+        assert_eq!(region.covered.get(9), Some(&true));
+        assert_eq!(region.first_uncovered(), Some(1));
+        // The same squares again cover nothing new; a new one does.
+        assert_eq!(region.merge_bitmap(&[0b0000_0011]), 1);
+        assert_eq!(region.first_uncovered(), Some(2));
+    }
+
+    /// A full bitmap covers the region; a short one covers only what it holds.
+    #[test]
+    fn a_full_bitmap_covers_the_region_and_a_short_one_only_its_bytes() {
+        let mut region = RegionAccum::new(0);
+        assert_eq!(region.merge_bitmap(&[0xff]), 8);
+        assert_eq!(region.first_uncovered(), Some(8));
+        let full = vec![0xff_u8; TOTAL_SQUARES / 8];
+        assert_eq!(region.merge_bitmap(&full), TOTAL_SQUARES - 8);
+        assert_eq!(region.first_uncovered(), None);
+    }
 
     /// The friendly and ISO forms parse; a negative time and nonsense do not.
     #[test]

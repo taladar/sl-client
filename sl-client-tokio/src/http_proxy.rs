@@ -3,7 +3,7 @@
 //! reqwest can only apply a proxy at client-*build* time, and this crate
 //! builds its clients in several places (login, per-session caps, per
 //! fetcher), so the proxy is a process-global set exactly once, before any
-//! client exists. Binary hosts (sl-repl-tokio, sl-survey) expose it as an
+//! client exists. Binary hosts (the REPLs, sl-survey) expose it as an
 //! `--http-proxy` CLI option and call [`set_proxy`] at startup; every
 //! construction site then goes through [`client_builder`] instead of a bare
 //! `reqwest::Client::builder()`.

@@ -5,7 +5,8 @@
 //! builds its clients in many places (per worker thread, lazily, and once per
 //! login), so the proxy is a process-global set exactly once, before the app
 //! starts. The viewer reads its `HttpProxy` preferences setting during startup
-//! and calls [`set_proxy`]; every construction site then goes through
+//! and `sl-repl-bevy` its `--http-proxy` option, and each calls [`set_proxy`];
+//! every construction site then goes through
 //! [`blocking_client_builder`] / [`async_client_builder`] instead of a bare
 //! `reqwest::…Client::builder()`.
 //!

@@ -39,6 +39,7 @@ members = [
   "sl-proto",
   "sl-repl",
   "sl-repl-bevy",
+  "sl-repl-cli",
   "sl-repl-tokio",
   "sl-rlv",
   "sl-sculpt",
@@ -159,6 +160,7 @@ sl-object-asset = { path = "sl-object-asset", version = "0.1.0" }
 sl-prim = { path = "sl-prim", version = "0.1.0" }
 sl-proto = { path = "sl-proto", version = "0.1.0" }
 sl-repl = { path = "sl-repl", version = "0.1.0" }
+sl-repl-cli = { path = "sl-repl-cli", version = "0.1.0" }
 sl-secret-store = { path = "sl-secret-store", version = "0.1.0" }
 sl-settings = { path = "sl-settings", version = "0.1.0" }
 sl-test-assets = { path = "sl-test-assets", version = "0.1.0" }

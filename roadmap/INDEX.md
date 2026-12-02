@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 322 |
+| ready | 321 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1651 |
+| done | 1652 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2200** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (322)
+## ready (321)
 
 ### protocol
 
@@ -1033,11 +1033,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — render_matrix reuses one render app and GPU device across the cells of an
   axis
 
-### repl
-
-- [`repl-audit-binary-duplication`](ready/repl-audit-binary-duplication.md) —
-  The two REPL binaries share ~400 near-verbatim lines and have already drifted
-
 ### server
 
 - [`server-fake-grid-directory-search`](ready/server-fake-grid-directory-search.md)
@@ -1242,7 +1237,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1651)
+## done (1652)
 
 ### protocol
 
@@ -4516,6 +4511,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Diagnostic type + decode/CAPS surfacing
 - [`repl-a3`](done/repl-a3-expected-reply-missing-diagnostics.md) —
   Expected-reply-missing diagnostics
+- [`repl-audit-binary-duplication`](done/repl-audit-binary-duplication.md) — The
+  two REPL binaries share ~400 near-verbatim lines and have already drifted
 - [`repl-audit-format-registry-parity`](done/repl-audit-format-registry-parity.md)
   — 15 commands the REPL formatter can print cannot be parsed back
 - [`repl-b1`](done/repl-b1-sl-client-tokio-diagnostics-stream.md) —

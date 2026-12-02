@@ -91,9 +91,11 @@ different runtimes.
   walks the map, and collects region/parcel metadata. A good worked example of
   the stack in use.
 
-- **`sl-repl`** / **`sl-repl-tokio`** / **`sl-repl-bevy`** — an interactive REPL
-  test client: a sans-I/O shared library (`sl-repl`) plus a binary per runtime
-  that drives a live session from a console, a script, or a recorded transcript.
+- **`sl-repl`** / **`sl-repl-cli`** / **`sl-repl-tokio`** / **`sl-repl-bevy`** —
+  an interactive REPL test client: a sans-I/O shared library (`sl-repl`), the
+  runtime-independent half of the binaries (`sl-repl-cli`), and a binary per
+  runtime that drives a live session from a console, a script, or a recorded
+  transcript.
   See [The REPL test client](tools/sl-repl.md).
 
 ## The command/event flow
