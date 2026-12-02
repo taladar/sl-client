@@ -2,8 +2,9 @@
 
 libFuzzer targets for the decoders that read unauthenticated network bytes:
 the three LLSD forms (`llsd_binary`, `llsd_notation`, `llsd_xml`), the LLSD
-header dispatch (`llsd_serialized`), the notecard asset (`notecard`), and a
-raw LLUDP datagram decoded the way a session decodes one (`datagram`).
+header dispatch (`llsd_serialized`), binary LLSD written back as notation and
+as XML (`llsd_cross`), the notecard asset (`notecard`), and a raw LLUDP
+datagram decoded the way a session decodes one (`datagram`).
 
 This crate is outside the main workspace on purpose. It needs a nightly
 toolchain and sanitizer instrumentation, and nothing else should pay for

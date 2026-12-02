@@ -468,9 +468,10 @@ impl Llsd {
             }
             Self::Real(value) => {
                 out.push_str("<real>");
-                // Rust's shortest float formatting round-trips for finite reals;
-                // LLSD trees from the wire never carry NaN/infinity.
-                out.push_str(&value.to_string());
+                // Rust's shortest float formatting round-trips for finite reals.
+                // A binary body can carry NaN or an infinity, which XML cannot:
+                // see [`textual_real`].
+                out.push_str(&textual_real(*value).to_string());
                 out.push_str("</real>");
             }
             Self::String(value) => {
@@ -541,8 +542,14 @@ const fn narrow_to_f32(value: f64) -> f32 {
 /// Returns a [`roxmltree::Error`] if the body is not well-formed XML.
 pub fn parse_llsd_xml(xml: &str) -> Result<Llsd, roxmltree::Error> {
     // Nesting is bounded *before* roxmltree, not after — see
-    // [`crate::xml::parse_guarded_xml`].
-    let document = crate::xml::parse_guarded_xml(xml)?;
+    // [`crate::xml::parse_guarded_xml`]. The limit is the one binary and
+    // notation apply to *containers*, plus the two elements an LLSD-XML
+    // document nests that are not containers: the `<llsd>` root and the scalar
+    // leaf inside the deepest container. At the plain limit, a value nested as
+    // deep as the other forms accept was written as XML that could not be read
+    // back (found while doing `protocol-llsd-cross-codec-unwritable-values`).
+    let document =
+        crate::xml::parse_xml_nested_within(xml, crate::MAX_NESTING_DEPTH.saturating_add(2))?;
     let root = document.root_element();
     // The <llsd> root wraps a single value element.
     let value = root
@@ -556,19 +563,26 @@ pub fn parse_llsd_xml(xml: &str) -> Result<Llsd, roxmltree::Error> {
 /// below the document's outermost value.
 ///
 /// A container nested past [`MAX_NESTING_DEPTH`](crate::MAX_NESTING_DEPTH)
-/// becomes [`Llsd::Undef`] rather than recursing further: this walk's depth is
+/// containers becomes [`Llsd::Undef`] rather than recursing further — the
+/// limit binary and notation apply, which count containers and leave the
+/// scalars inside the deepest one alone. This walk's depth is
 /// the thread's stack depth, and a stack overflow aborts the process. Truncating
 /// matches how the rest of this function treats input it cannot represent — an
 /// unrecognised tag is `Undef` too — and keeps the signature free of an error
 /// this crate's XML entry point has no channel for.
 fn node_to_llsd(node: roxmltree::Node<'_, '_>, depth: usize) -> Llsd {
-    if depth >= crate::MAX_NESTING_DEPTH {
+    let name = node.tag_name().name();
+    if depth >= crate::MAX_NESTING_DEPTH && matches!(name, "array" | "map") {
         return Llsd::Undef;
     }
-    match node.tag_name().name() {
+    match name {
         "boolean" => Llsd::Boolean(parse_bool(node.text())),
         "integer" => Llsd::Integer(parse_scalar(node.text(), 0)),
-        "real" => Llsd::Real(parse_scalar(node.text(), 0.0)),
+        // Rust's `f64` parser also takes `NaN`, `inf` and an overflowing
+        // `1e999`; the reference's does not, and reads `0` for the first two.
+        // Reading them as `0` keeps a textual form from ever carrying a real
+        // its writers cannot write — see [`textual_real`].
+        "real" => Llsd::Real(textual_real(parse_scalar(node.text(), 0.0))),
         "string" => Llsd::String(node.text().unwrap_or("").to_owned()),
         "uuid" => Llsd::Uuid(
             node.text()
@@ -660,7 +674,31 @@ pub(crate) fn representable_date(text: Option<&str>) -> Option<String> {
     Some(text.to_owned())
 }
 
+/// The real a textual LLSD form writes for `value`: `value` itself when it is
+/// finite, and `0` when it is NaN or an infinity.
+///
+/// Binary LLSD carries any `f64`; notation and XML have no spelling for a
+/// non-finite one that a reader accepts. The reference writes the C++ stream's
+/// `nan` or `inf` into both, which its notation reader refuses — losing the
+/// whole document — and its XML reader reads as `0`. Writing `0` keeps the
+/// document readable and gives the value the reference's XML path ends up
+/// with. Found by the `llsd_cross` fuzz target.
+#[must_use]
+pub(crate) const fn textual_real(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
 /// Appends `value` to `out`, escaping the XML metacharacters.
+///
+/// A character XML 1.0 does not allow at all — a C0 control other than tab,
+/// newline and carriage return, or U+FFFE / U+FFFF — is written as `?`, which
+/// is what the reference viewer's `escapeString` writes. Not even a character
+/// reference may name one, so there is no faithful spelling, and writing it
+/// raw made a document no XML parser reads: a string that came in as binary
+/// or notation LLSD, which carry any UTF-8, could not be written as XML at
+/// all. (The reference's test is `< 20` where it means `< 0x20`, so it writes
+/// U+0014 to U+001F raw; this substitutes the whole range. Found by the
+/// `llsd_cross` fuzz target.)
 ///
 /// The carriage return is escaped too, as a character reference. An XML
 /// parser normalises every raw `\r` (and `\r\n`) to `\n` before anything else
@@ -677,6 +715,8 @@ pub fn push_escaped(out: &mut String, value: &str) {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
             '\r' => out.push_str("&#xD;"),
+            '\t' | '\n' => out.push(ch),
+            '\u{0}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => out.push('?'),
             other => out.push(other),
         }
     }
@@ -718,6 +758,53 @@ mod tests {
             ]),
         )]));
         assert_eq!(parse_llsd_xml(&value.to_llsd_xml())?, value);
+        Ok(())
+    }
+
+    /// A control character XML cannot carry is written as `?`, the
+    /// reference's substitute, so the document stays one a parser reads; tab,
+    /// newline and carriage return are carried. Written raw, the whole
+    /// document was refused — so a string that arrived as binary or notation
+    /// LLSD could not be written as XML at all.
+    #[test]
+    fn a_control_character_xml_cannot_carry_becomes_a_question_mark() -> Result<(), roxmltree::Error>
+    {
+        let value = Llsd::Map(HashMap::from([(
+            "key\u{1}".to_owned(),
+            Llsd::Array(vec![
+                Llsd::String("a\u{0}b\u{16}c\u{1f}d\te\nf\rg".to_owned()),
+                Llsd::String("\u{fffe}\u{ffff}\u{7f}".to_owned()),
+            ]),
+        )]));
+        let expected = Llsd::Map(HashMap::from([(
+            "key?".to_owned(),
+            Llsd::Array(vec![
+                Llsd::String("a?b?c?d\te\nf\rg".to_owned()),
+                Llsd::String("??\u{7f}".to_owned()),
+            ]),
+        )]));
+        assert_eq!(parse_llsd_xml(&value.to_llsd_xml())?, expected);
+        Ok(())
+    }
+
+    /// A NaN or infinite real, which only binary LLSD carries, is written as
+    /// `0`: XML has no spelling for one a reader accepts. And reading a
+    /// non-finite spelling gives `0` too, as the reference reads it, so no
+    /// value read from XML is one its writer cannot write.
+    #[test]
+    fn a_non_finite_real_is_written_and_read_as_zero() -> Result<(), roxmltree::Error> {
+        for real in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let xml = Llsd::Real(real).to_llsd_xml();
+            assert_eq!(xml, "<llsd><real>0</real></llsd>");
+        }
+        for spelling in ["NaN", "nan", "inf", "-infinity", "1e999"] {
+            let xml = format!("<llsd><real>{spelling}</real></llsd>");
+            assert_eq!(parse_llsd_xml(&xml)?, Llsd::Real(0.0), "{spelling}");
+        }
+        assert_eq!(
+            parse_llsd_xml("<llsd><real>-0.5</real></llsd>")?,
+            Llsd::Real(-0.5)
+        );
         Ok(())
     }
 
@@ -778,6 +865,27 @@ mod tests {
             expected = Llsd::Array(vec![expected]);
         }
         assert_eq!(parse_llsd_xml(&xml), Ok(expected));
+    }
+
+    /// A value nested exactly as deep as binary and notation accept — that
+    /// many containers, with a scalar in the deepest — is written as XML that
+    /// reads back as itself. The `<llsd>` root and the scalar leaf are
+    /// elements too, and the scan counted them against the container limit,
+    /// so this document was refused.
+    #[test]
+    fn a_value_nested_to_the_limit_survives_the_xml_round_trip() -> Result<(), roxmltree::Error> {
+        let mut value = Llsd::Integer(7);
+        for _ in 0..crate::MAX_NESTING_DEPTH {
+            value = Llsd::Array(vec![value]);
+        }
+        assert_eq!(parse_llsd_xml(&value.to_llsd_xml())?, value);
+        let deeper = Llsd::Array(vec![value]);
+        assert_eq!(
+            parse_llsd_xml(&deeper.to_llsd_xml()),
+            Err(roxmltree::Error::NodesLimitReached),
+            "one container more is refused, as the other forms refuse it"
+        );
+        Ok(())
     }
 
     /// The walk keeps its own guard as the backstop for the scan being a scan

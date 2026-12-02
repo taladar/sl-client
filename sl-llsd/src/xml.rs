@@ -29,7 +29,22 @@
 /// refusal is not hidden — and otherwise whatever roxmltree reports for a body
 /// that is not well-formed.
 pub fn parse_guarded_xml(xml: &str) -> Result<roxmltree::Document<'_>, roxmltree::Error> {
-    if !xml_nesting_within(xml, crate::MAX_NESTING_DEPTH) {
+    parse_xml_nested_within(xml, crate::MAX_NESTING_DEPTH)
+}
+
+/// [`parse_guarded_xml`] with an element nesting limit of `limit` rather than
+/// [`MAX_NESTING_DEPTH`](crate::MAX_NESTING_DEPTH), for a format whose
+/// documents wrap their nesting in elements of their own (LLSD-XML's `<llsd>`
+/// root, and its scalar leaves).
+///
+/// # Errors
+///
+/// As [`parse_guarded_xml`].
+pub(crate) fn parse_xml_nested_within(
+    xml: &str,
+    limit: usize,
+) -> Result<roxmltree::Document<'_>, roxmltree::Error> {
+    if !xml_nesting_within(xml, limit) {
         return Err(roxmltree::Error::NodesLimitReached);
     }
     roxmltree::Document::parse(xml)

@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 323 |
+| ready | 322 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 4 |
-| done | 1649 |
+| bugs | 5 |
+| done | 1650 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2199** |
+| **total** | **2200** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (323)
+## ready (322)
 
 ### protocol
 
@@ -325,8 +325,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — SimSession's 54 fields mix the driver's serving stores with the circuit
 - [`protocol-cap-update-agent-information`](ready/protocol-cap-update-agent-information.md)
   — Set the maturity preference over UpdateAgentInformation
-- [`protocol-llsd-cross-codec-unwritable-values`](ready/protocol-llsd-cross-codec-unwritable-values.md)
-  — An LLSD value read in one form can be one another form cannot write
 - [`protocol-sim-profile-messages`](ready/protocol-sim-profile-messages.md) —
   SimSession — decode profile requests and send profile replies
 - [`protocol-sl-llsd-serde`](ready/protocol-sl-llsd-serde.md) — serde
@@ -1231,7 +1229,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (4)
+## bugs (5)
 
 ### viewer
 
@@ -1244,7 +1242,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1649)
+### test
+
+- [`test-inventory-offers-fake-sl-restore-window-flake`](bugs/test-inventory-offers-fake-sl-restore-window-flake.md)
+  — inventory-offers on fake-sl once missed the restore's event-queue removal in
+  a full hook run
+
+## done (1650)
 
 ### protocol
 
@@ -1513,6 +1517,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A late EstablishAgentCommunication may suppress a neighbour's next seed
 - [`protocol-late-teleport-finish-after-failure`](done/protocol-late-teleport-finish-after-failure.md)
   — A TeleportFinish handled after its TeleportFailed starts a phantom teleport
+- [`protocol-llsd-cross-codec-unwritable-values`](done/protocol-llsd-cross-codec-unwritable-values.md)
+  — An LLSD value read in one form can be one another form cannot write
 - [`protocol-login-options-max-agent-groups-unrequested`](done/protocol-login-options-max-agent-groups-unrequested.md)
   — max-agent-groups is never requested at login but is gated on the option
 - [`protocol-logout-during-handover-is-undone`](done/protocol-logout-during-handover-is-undone.md)

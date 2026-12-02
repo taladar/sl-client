@@ -14,6 +14,7 @@ checked on every build.
 | `llsd_notation` | `sl_llsd::parse_llsd_notation` |
 | `llsd_xml` | `sl_llsd::parse_llsd_xml` (UTF-8 input only) |
 | `llsd_serialized` | `sl_llsd::parse_llsd_serialized` (header dispatch) |
+| `llsd_cross` | `sl_llsd::parse_llsd_binary`, then the notation and XML writers |
 | `notecard` | `sl_notecard::Notecard::decode` |
 | `datagram` | a raw LLUDP datagram, through the session's own steps |
 
@@ -32,6 +33,28 @@ comparison is on encoded bytes, not decoded values, so a NaN or a
 non-canonical spelling does not count as a difference. Only a value that does
 not survive the codec's own round trip does. The rules live in one file,
 `fuzz/src/checks.rs`.
+
+`llsd_cross` checks across codecs. It reads binary LLSD, the one form that
+carries any `f64` and any string, and requires the notation and XML writers
+to write each value in a form their own readers accept and read back as the
+same value. Two substitutions are allowed, because a textual form has no
+readable spelling for the original:
+
+- A NaN or infinite real is written, and read back, as `0`. That is what the
+  reference's XML reader makes of the `nan` its writer emits; its notation
+  reader refuses `nan` outright.
+- In XML, a character XML 1.0 forbids (a C0 control other than tab, newline
+  and carriage return, or U+FFFE / U+FFFF) is written as `?`, the reference's
+  substitute. Not even a character reference can name one.
+
+Notation and XML admit nothing binary does not, so this one direction, plus
+each form's own round trip, covers every pairing.
+
+All three forms accept the same nesting, `MAX_NESTING_DEPTH` containers. An
+LLSD-XML document nests two more elements than that (the `<llsd>` root and the
+scalar inside the deepest container), and its pre-scan allows for them. The
+fuzzer is unlikely to grow a value that deep by mutation, so the regression
+`nested-to-the-limit` holds that boundary instead.
 
 ## Running them
 

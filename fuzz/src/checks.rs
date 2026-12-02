@@ -20,6 +20,14 @@
 //! so a NaN real or a non-canonical spelling (a `bool` byte of 2, a quoted
 //! LLSD key) does not count as a difference — only a value the codec cannot
 //! carry across its own round trip does.
+//!
+//! One target crosses codecs: [`Target::LlsdCross`] reads binary LLSD, the
+//! only form that carries any `f64` and any string, and requires the two
+//! textual writers to write it in a form their own readers accept and that
+//! reads back as the same value — except for the two substitutions a textual
+//! form makes for what it cannot carry, which `carried` spells out.
+
+use std::collections::HashMap;
 
 use sl_llsd::{
     Llsd, parse_llsd_binary, parse_llsd_notation, parse_llsd_serialized, parse_llsd_xml,
@@ -41,6 +49,9 @@ pub enum Target {
     LlsdXml,
     /// [`parse_llsd_serialized`], which picks one of the three by its header.
     LlsdSerialized,
+    /// [`parse_llsd_binary`], written back as notation and as XML: a value
+    /// one form reads must be one the others can write.
+    LlsdCross,
     /// [`Notecard::decode`], a notecard asset.
     Notecard,
     /// A raw LLUDP datagram, decoded the way a session decodes one.
@@ -49,11 +60,12 @@ pub enum Target {
 
 impl Target {
     /// Every target, in the order the harnesses run them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::LlsdBinary,
         Self::LlsdNotation,
         Self::LlsdXml,
         Self::LlsdSerialized,
+        Self::LlsdCross,
         Self::Notecard,
         Self::Datagram,
     ];
@@ -67,6 +79,7 @@ impl Target {
             Self::LlsdNotation => "llsd_notation",
             Self::LlsdXml => "llsd_xml",
             Self::LlsdSerialized => "llsd_serialized",
+            Self::LlsdCross => "llsd_cross",
             Self::Notecard => "notecard",
             Self::Datagram => "datagram",
         }
@@ -88,6 +101,7 @@ impl Target {
                 drop(parse_llsd_serialized(data));
                 Ok(())
             }
+            Self::LlsdCross => check_llsd_cross(data),
             Self::Notecard => check_notecard(data),
             Self::Datagram => check_datagram(data),
         }
@@ -136,6 +150,114 @@ fn check_llsd_xml(data: &[u8]) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Checks that whatever binary LLSD accepts, notation and XML each write in a
+/// form they read back as the same value, give or take what [`carried`]
+/// allows.
+///
+/// Binary is the reading side because it is the most permissive form: any
+/// `f64`, any (lossily decoded) UTF-8 string. Notation and XML admit nothing
+/// binary does not, so reading either of them and writing the others is
+/// covered by this one direction plus each form's own round trip.
+fn check_llsd_cross(data: &[u8]) -> Result<(), String> {
+    let Ok(value) = parse_llsd_binary(data) else {
+        return Ok(());
+    };
+    let notation = value.to_llsd_notation();
+    let from_notation = parse_llsd_notation(&notation).map_err(|error| {
+        format!(
+            "the notation writing of an accepted binary value is refused: {error}: {:?}",
+            String::from_utf8_lossy(&notation)
+        )
+    })?;
+    carried(&value, &from_notation, &|text: &str| text.to_owned())
+        .map_err(|difference| format!("notation: {difference}"))?;
+    let xml = value.to_llsd_xml();
+    let from_xml = parse_llsd_xml(&xml).map_err(|error| {
+        format!("the XML writing of an accepted binary value is refused: {error}: {xml:?}")
+    })?;
+    carried(&value, &from_xml, &xml_text).map_err(|difference| format!("XML: {difference}"))
+}
+
+/// What an XML 1.0 document can carry of `text`: every character the format
+/// does not allow — the C0 controls but tab, newline and carriage return, and
+/// U+FFFE and U+FFFF — becomes `?`, the reference viewer's substitute.
+///
+/// Written out here rather than called from `sl-llsd`, so the check is an
+/// independent statement of the rule and not the code under test.
+fn xml_text(text: &str) -> String {
+    text.chars()
+        .map(|ch| match ch {
+            '\t' | '\n' | '\r' => ch,
+            '\u{0}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => '?',
+            other => other,
+        })
+        .collect()
+}
+
+/// Whether `read` is what a textual form must give back for `original`: the
+/// same value, except that
+///
+/// - a non-finite real reads back as `0` — neither text form has a spelling
+///   for NaN or an infinity its reader accepts, and `0` is what the
+///   reference's XML reader makes of the `nan` its writer emits;
+/// - each string, URI, date and map key reads back as `text` maps it, and two
+///   keys `text` maps to one leave the value of the later in sorted order,
+///   which is the one the writer emits last.
+fn carried(original: &Llsd, read: &Llsd, text: &dyn Fn(&str) -> String) -> Result<(), String> {
+    let same = match (original, read) {
+        (Llsd::Real(before), Llsd::Real(after)) => {
+            let expected = if before.is_finite() { *before } else { 0.0 };
+            expected.to_bits() == after.to_bits()
+        }
+        (Llsd::String(before), Llsd::String(after))
+        | (Llsd::Uri(before), Llsd::Uri(after))
+        | (Llsd::Date(before), Llsd::Date(after)) => text(before) == *after,
+        (Llsd::Array(before), Llsd::Array(after)) => {
+            if before.len() != after.len() {
+                return Err(format!(
+                    "an array of {} read back with {}",
+                    before.len(),
+                    after.len()
+                ));
+            }
+            for (index, (element, back)) in before.iter().zip(after).enumerate() {
+                carried(element, back, text)
+                    .map_err(|difference| format!("[{index}] {difference}"))?;
+            }
+            true
+        }
+        (Llsd::Map(before), Llsd::Map(after)) => {
+            let mut entries: Vec<(&String, &Llsd)> = before.iter().collect();
+            entries.sort_by(|left, right| left.0.cmp(right.0));
+            let mut expected: HashMap<String, &Llsd> = HashMap::new();
+            for (key, member) in entries {
+                expected.insert(text(key), member);
+            }
+            if expected.len() != after.len() {
+                return Err(format!(
+                    "a map of {} distinct keys read back with {}",
+                    expected.len(),
+                    after.len()
+                ));
+            }
+            for (key, member) in expected {
+                let back = after
+                    .get(&key)
+                    .ok_or_else(|| format!("map key {key:?} is missing"))?;
+                carried(member, back, text)
+                    .map_err(|difference| format!("{{{key:?}}} {difference}"))?;
+            }
+            true
+        }
+        _ => original == read,
+    };
+    if same {
+        Ok(())
+    } else {
+        Err(format!("{original:?} read back as {read:?}"))
+    }
 }
 
 /// Checks the notecard codec: anything it decodes, it must encode in a form

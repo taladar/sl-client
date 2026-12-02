@@ -48,6 +48,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "llsd_cross"
+path = "fuzz_targets/llsd_cross.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "notecard"
 path = "fuzz_targets/notecard.rs"
 test = false

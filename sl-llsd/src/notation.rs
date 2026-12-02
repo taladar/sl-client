@@ -330,8 +330,9 @@ fn push_notation(value: &Llsd, out: &mut Vec<u8>) {
             // The reference streams a real at the ostream default of six
             // significant digits, which loses precision; Rust's shortest
             // round-tripping form is a deliberate improvement on it (the
-            // parser reads either).
-            out.extend_from_slice(real.to_string().as_bytes());
+            // parser reads either). A non-finite real, which only binary LLSD
+            // carries, is written as `0`: see `textual_real`.
+            out.extend_from_slice(crate::value::textual_real(*real).to_string().as_bytes());
         }
         Llsd::Uuid(uuid) => {
             out.push(b'u');
@@ -1054,6 +1055,19 @@ mod tests {
             .collect(),
         );
         assert_eq!(spelling(&map)?, "{'a':i2,'z':i1}");
+        Ok(())
+    }
+
+    /// A NaN or infinite real, which only binary LLSD carries, is written as
+    /// `r0`. Rust's `Display` gave `rNaN` and `rinf`, which this parser — and
+    /// the reference's — refuses, so the whole document became unreadable.
+    #[test]
+    fn a_non_finite_real_is_written_as_zero() -> Result<(), LlsdError> {
+        for real in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let notation = Llsd::Real(real).to_llsd_notation();
+            assert_eq!(notation, b"r0");
+            assert_eq!(parse_llsd_notation(&notation)?, Llsd::Real(0.0));
+        }
         Ok(())
     }
 
