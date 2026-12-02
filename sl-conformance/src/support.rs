@@ -649,6 +649,28 @@ pub async fn wait_for_own_new_object(
     seen: &HashSet<ScopedObjectId>,
     timeout: Duration,
 ) -> Result<Result<Object, String>, TestFailure> {
+    wait_for_own_new_object_seeing(session, seen, timeout, |_event| {}).await
+}
+
+/// [`wait_for_own_new_object`], handing every other event to `also` on the
+/// way instead of discarding it.
+///
+/// A case that records what the grid told the rezzer *around* a rez needs
+/// this: a [`Session::wait_for`] drops whatever its predicate rejects, so a
+/// message that reaches the session before the object's own update would be
+/// gone before a listen started after the sighting could hear it. The event
+/// queue and the UDP stream are two transports, and nothing orders one
+/// against the other.
+///
+/// # Errors
+///
+/// As [`wait_for_own_new_object`].
+pub async fn wait_for_own_new_object_seeing(
+    session: &mut Session,
+    seen: &HashSet<ScopedObjectId>,
+    timeout: Duration,
+    mut also: impl FnMut(&Event),
+) -> Result<Result<Object, String>, TestFailure> {
     /// One thing the wait can see: our object, or an alert worth reporting.
     enum Sighting {
         /// The object we rezzed.
@@ -675,33 +697,38 @@ pub async fn wait_for_own_new_object(
                 {
                     Some(Sighting::Own(object.clone()))
                 }
-                Event::ObjectAdded(object)
-                    if object.parent_id == RegionLocalObjectId(0)
-                        && !seen.contains(&object.scoped_id()) =>
-                {
-                    tracing::debug!(
-                        id = %object.full_id.uuid(),
-                        owner = %object.owner_id,
-                        flags = object.update_flags,
-                        pcode = object.pcode,
-                        x = object.motion.position.x,
-                        y = object.motion.position.y,
-                        z = object.motion.position.z,
-                        "an unseen object that is not ours appeared while waiting for our rez"
-                    );
-                    None
+                other => {
+                    also(other);
+                    match other {
+                        Event::ObjectAdded(object)
+                            if object.parent_id == RegionLocalObjectId(0)
+                                && !seen.contains(&object.scoped_id()) =>
+                        {
+                            tracing::debug!(
+                                id = %object.full_id.uuid(),
+                                owner = %object.owner_id,
+                                flags = object.update_flags,
+                                pcode = object.pcode,
+                                x = object.motion.position.x,
+                                y = object.motion.position.y,
+                                z = object.motion.position.z,
+                                "an unseen object that is not ours appeared while waiting for our rez"
+                            );
+                            None
+                        }
+                        Event::AlertMessage {
+                            message,
+                            alert_info,
+                            ..
+                        } => Some(Sighting::Alert(
+                            alert_info
+                                .first()
+                                .filter(|_| message.is_empty())
+                                .map_or_else(|| message.clone(), |info| info.message.clone()),
+                        )),
+                        _ => None,
+                    }
                 }
-                Event::AlertMessage {
-                    message,
-                    alert_info,
-                    ..
-                } => Some(Sighting::Alert(
-                    alert_info
-                        .first()
-                        .filter(|_| message.is_empty())
-                        .map_or_else(|| message.clone(), |info| info.message.clone()),
-                )),
-                _ => None,
             })
             .await;
         match sighting {

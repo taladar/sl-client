@@ -76,7 +76,7 @@ use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
     REGION_TIMEOUT, is_opensim, settle_scene, settle_scene_observing, settle_scene_with_avatar,
-    wait_for_own_new_object,
+    wait_for_own_new_object, wait_for_own_new_object_seeing,
 };
 
 /// How far east of A a fake grid's cube is rezzed, in metres: well inside the
@@ -2746,9 +2746,18 @@ async fn no_copy_object(offers: &mut Offers<'_>, metrics: &mut Metrics) -> Resul
             item: rez_params(&back, &spot).item,
         })
         .await?;
-    let restored = wait_for_own_new_object(offers.a, &offers.objects_seen.0, offers.window).await?;
+    // What A is told counts from the request, not from the object's arrival:
+    // the removal comes over the event queue, which nothing orders against
+    // the object's UDP update, and a wait that dropped it on the way would
+    // leave a listen after the object nothing to hear.
     let scene = offers.scene.clone();
-    let mut got = watch(&scene, offers.a, offers.window, |_got| false).await?;
+    let mut got = Got::default();
+    let restored =
+        wait_for_own_new_object_seeing(offers.a, &offers.objects_seen.0, offers.window, |event| {
+            let _read = fold(&scene, &mut got, event);
+        })
+        .await?;
+    got.merge(watch(&scene, offers.a, offers.window, |_got| false).await?);
     let (unread_a, seen_a) = unread_since(offers.a, offers.seen.0);
     offers.seen.0 = seen_a;
     got.unread = unread_a;

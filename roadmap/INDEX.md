@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 322 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1650 |
+| bugs | 4 |
+| done | 1651 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2200** |
@@ -1229,7 +1229,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (4)
 
 ### viewer
 
@@ -1242,13 +1242,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-### test
-
-- [`test-inventory-offers-fake-sl-restore-window-flake`](bugs/test-inventory-offers-fake-sl-restore-window-flake.md)
-  — inventory-offers on fake-sl once missed the restore's event-queue removal in
-  a full hook run
-
-## done (1650)
+## done (1651)
 
 ### protocol
 
@@ -4317,6 +4311,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — refetch with matching version is skipped
 - [`test-inventory-item-ops`](done/test-inventory-item-ops-create-copy-move-link-an-item.md)
   — create / copy / move / link an item
+- [`test-inventory-offers-fake-sl-restore-window-flake`](done/test-inventory-offers-fake-sl-restore-window-flake.md)
+  — inventory-offers on fake-sl once missed the restore's event-queue removal in
+  a full hook run
 - [`test-inventory-tree-crawl`](done/test-inventory-tree-crawl-background-full-tree-fetch-beyond-the-root-record-folder-ite.md)
   — background/full-tree fetch beyond the root; record folder/item totals
 - [`test-keepalive-ping`](done/test-keepalive-ping-observe-start-complete-ping-round-trip-over-the-circuit-reco.md)
