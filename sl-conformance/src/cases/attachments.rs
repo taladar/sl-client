@@ -44,11 +44,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AgentKey, AssetType, AttachmentMode, AttachmentPoint, AvatarAppearance, ChatChannel, ChatType,
-    Command, DeRezDestination, DetachOrder, Event, InventoryItem, InventoryKey, InventoryType,
-    Object, ObjectKey, RegionLocalObjectId, RestoreItem, RezAttachment, RezScriptParams, Rotation,
-    ScopedObjectId, ScriptPermissionRequest, ScriptPermissions, ScriptTarget, ScriptUploadLocation,
-    TransactionId, Uuid, Vector,
+    AssetType, AttachmentMode, AttachmentPoint, AvatarAppearance, ChatChannel, ChatType, Command,
+    DeRezDestination, DetachOrder, Event, InventoryItem, InventoryKey, Object, ObjectKey,
+    RegionLocalObjectId, RezAttachment, Rotation, ScopedObjectId, ScriptPermissionRequest,
+    ScriptPermissions, ScriptTarget, ScriptUploadLocation, TransactionId, Uuid, Vector,
 };
 
 use crate::cases::asset_http::without_ids;
@@ -56,13 +55,15 @@ use crate::cases::groups::names_of;
 use crate::cases::object_rez_derez::{
     Answer, Folders, Pace, REZ_LIFT_M, Residue, Run, SETTLE_WINDOW, clean_up, rez_cube,
 };
-use crate::cases::task_inventory::{hold_to_measured, listing, login_folders};
+use crate::cases::task_inventory::{hold_to_measured, login_folders};
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{ANNOUNCED_BULK, ANNOUNCED_LEGACY, REGION_TIMEOUT, is_opensim};
+use crate::support::{
+    ANNOUNCED_BULK, ANNOUNCED_LEGACY, REGION_TIMEOUT, is_opensim, new_script_named,
+};
 use crate::teleport_trace::{other_region, request_teleport};
 
 /// Where the measurements below are written down.
@@ -1613,44 +1614,7 @@ impl Census<'_> {
                 name: SCRIPTED_NAME.to_owned(),
             })
             .await?;
-        self.a
-            .send(Command::RezScript {
-                target: cube.scoped_id(),
-                params: Box::new(RezScriptParams {
-                    group_id: None,
-                    enabled: true,
-                    item: RestoreItem::new_script(
-                        AgentKey::from(self.actor),
-                        cube.full_id,
-                        PROBE_NAME,
-                        Uuid::new_v4(),
-                    ),
-                }),
-            })
-            .await?;
-        let started = Instant::now();
-        let item = loop {
-            let _heard = listen(
-                self.a,
-                Duration::from_millis(500),
-                Duration::ZERO,
-                |_heard| false,
-            )
-            .await?;
-            let held = listing(self.a, cube.scoped_id(), cube.full_id).await?;
-            if let Some(item) = held
-                .items
-                .iter()
-                .find(|item| item.name == PROBE_NAME && item.inv_type == InventoryType::Script)
-            {
-                break item.item_id;
-            }
-            if started.elapsed() >= STEP {
-                return Err(TestFailure::Assertion(
-                    "the new script never appeared in the cube".to_owned(),
-                ));
-            }
-        };
+        let item = new_script_named(self.a, &cube, PROBE_NAME, true, STEP).await?;
         self.a
             .send(Command::UploadScript {
                 location: ScriptUploadLocation::TaskInventory {

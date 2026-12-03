@@ -109,8 +109,13 @@ const DELIVERY: Duration = Duration::from_secs(10);
 /// How long B listens after a delivery round, for what it was told.
 const AFTERWARDS: Duration = Duration::from_secs(3);
 
-/// How long a grid is given to act on a change before the next leg.
-const SETTLE: Duration = Duration::from_secs(2);
+/// How long A waits after an edit of its list before anything reads it.
+/// OpenSim answers a read taken in the same instant as an edit from the middle
+/// of the edit, the old row and the new one both listed — a list no read-back
+/// can tell from that of a grid that keeps both rows, which is one of the
+/// things the census measures. No viewer reads that soon, so neither does the
+/// census: this is a viewer's pace, not a wait for the edit.
+const EDIT_PAUSE: Duration = Duration::from_secs(2);
 
 /// The datagram that points at a mute file.
 const MUTE_LIST_UPDATE: &str = "MuteListUpdate";
@@ -672,11 +677,21 @@ fn fold(got: &mut Got, event: &Event) -> Option<()> {
 
 /// Listens on `session` for `window`.
 async fn watch(session: &mut Session, window: Duration) -> Result<Got, TestFailure> {
+    watch_until(session, window, |_got| false).await
+}
+
+/// Listens on `session` until `done` holds of what it was sent, or for
+/// `limit` at most.
+async fn watch_until(
+    session: &mut Session,
+    limit: Duration,
+    done: impl Fn(&Got) -> bool,
+) -> Result<Got, TestFailure> {
     let mut got = Got::default();
     let started = Instant::now();
     loop {
-        let remaining = window.saturating_sub(started.elapsed());
-        if remaining.is_zero() {
+        let remaining = limit.saturating_sub(started.elapsed());
+        if remaining.is_zero() || done(&got) {
             return Ok(got);
         }
         match session
@@ -733,23 +748,26 @@ impl Census<'_> {
                 flags: MuteFlags(flags),
             })
             .await?;
-        // OpenSim answers a read taken in the same instant as an edit from
-        // the middle of the edit (the old row and the new one both listed);
-        // no viewer reads that soon, so neither does the census.
-        tokio::time::sleep(SETTLE).await;
+        tokio::time::sleep(EDIT_PAUSE).await;
         Ok(())
     }
 
     /// A removes the entry for `id` under `name`.
     async fn unmute(&self, id: Uuid, name: &str) -> Result<(), TestFailure> {
+        self.send_unmute(id, name).await?;
+        tokio::time::sleep(EDIT_PAUSE).await;
+        Ok(())
+    }
+
+    /// A asks for the entry for `id` under `name` to be removed, and reads
+    /// nothing back.
+    async fn send_unmute(&self, id: Uuid, name: &str) -> Result<(), TestFailure> {
         self.a
             .send(Command::Unmute {
                 id,
                 name: name.to_owned(),
             })
-            .await?;
-        tokio::time::sleep(SETTLE).await;
-        Ok(())
+            .await
     }
 
     /// Leg 1: the empty list, read with no cached copy and with a CRC that
@@ -852,7 +870,16 @@ impl Census<'_> {
                     use_offline_cap: false,
                 })
                 .await?;
-            let _declined = watch(self.b, SETTLE).await?;
+            // B is told of the decline; heard here, it is not taken for part
+            // of the next round.
+            let a = self.scene.a;
+            let _declined = watch_until(self.b, AFTERWARDS, |got| {
+                got.ims.iter().any(|message| {
+                    message.from_agent_id.uuid() == a
+                        && message.dialog == ImDialog::FriendshipDeclined
+                })
+            })
+            .await?;
         }
         Ok(())
     }
@@ -1095,7 +1122,9 @@ impl Census<'_> {
 
     /// Removes every entry the census may have made, under every name it may
     /// have made it under, whatever became of the legs.
-    async fn clean_up(&self) -> Result<(), TestFailure> {
+    /// The removals are sent together and then read back: what a run left is
+    /// gone once the list no longer holds it.
+    async fn clean_up(&mut self) -> Result<(), TestFailure> {
         let b = self.scene.b;
         let a = self.scene.a;
         let mut removals: Vec<(Uuid, String)> = vec![
@@ -1111,10 +1140,21 @@ impl Census<'_> {
                 .map(|(id, name, _word)| (*id, (*name).to_owned())),
         );
         for (id, name) in removals {
-            self.unmute(id, &name).await?;
+            self.send_unmute(id, &name).await?;
         }
-        tokio::time::sleep(SETTLE).await;
-        Ok(())
+        let scene = self.scene.clone();
+        let (read, gone) = read_until(self.a, VERIFY, |entries| {
+            !entries.iter().any(|entry| scene.is_ours(entry))
+        })
+        .await?;
+        if gone {
+            Ok(())
+        } else {
+            Err(TestFailure::Assertion(format!(
+                "the census's entries were still listed after the clean-up: {}",
+                read.road
+            )))
+        }
     }
 }
 
@@ -1212,7 +1252,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
     let started = Instant::now();
     census.clean_up().await?;
     let _drained = watch(census.a, DRAIN).await?;
-    let _drained = watch(census.b, SETTLE).await?;
+    let _drained = watch(census.b, DRAIN).await?;
     let outcome = legs(&mut census, metrics).await;
     let cleaned = census.clean_up().await;
     metrics.set_timing(&secs_metric("census"), started.elapsed().as_secs_f64());

@@ -19,7 +19,7 @@
 //! | what else the recipient is sent | a folder's copy over the event queue, without what it holds; nothing for an item | the copy in a UDP `BulkUpdateInventory`, a folder's without what it holds |
 //! | an accept | nothing | passed on to the giver |
 //! | a decline | nothing: the copy stays where it was filed | passed on to the giver; the copy moved to the Trash and announced |
-//! | an avatar that is away | the copy filed at once; nothing said or kept | the copy filed at once; the giver alerted; the offer kept |
+//! | an avatar that is away | the copy filed at once; the giver told in a message from the recipient; the offer kept under an id of its own | the copy filed at once; the giver alerted; the offer kept |
 //!
 //! On both the giver keeps its original, one whose next owner may not copy it
 //! too, and the copy takes the next owner's masks. An original the giver
@@ -50,19 +50,24 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sl_proto::{
-    AssetType, FolderType, InstantMessage, InventoryFolder, InventoryItem, KeptMessage, SimSession,
-    TransactionId,
+    AssetType, FolderType, ImDialog, InstantMessage, InventoryFolder, InventoryItem, KeptMessage,
+    SimSession, TransactionId,
 };
 use sl_types::key::{AgentKey, InventoryFolderKey, InventoryKey, OwnerKey};
 use sl_wire::{Permissions, Permissions5};
 use uuid::Uuid;
 
 use crate::driver::SharedSim;
+use crate::messages::SECOND_LIFE_GIFT_KEPT_TEXT;
 use crate::runtime::GridCore;
 use crate::social::{Whereabouts, warn_on};
 
 /// What OpenSim alerts the giver of a gift to an avatar that is away with.
 pub const OPENSIM_OFFLINE_GIFT_TEXT: &str = "User not online. Inventory has been saved";
+
+/// The dialog Second Life tells the giver of a gift to an avatar that is away
+/// in (`IM_CONSOLE_AND_CHAT_HISTORY`), which no viewer-facing name covers.
+const IM_CONSOLE_AND_CHAT_HISTORY: u8 = 21;
 
 /// How a grid hands over what one avatar gives another
 /// ([`ImitatedGrid::gift_policy`](crate::ImitatedGrid::gift_policy)).
@@ -133,8 +138,11 @@ pub enum GiftAnswers {
 /// ([`GiftPolicy::away`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AwayGift {
-    /// Nothing: the giver is told nothing and no offer is kept: Second Life.
-    Silent,
+    /// The giver is told in a message from the recipient's id under the
+    /// grid's signature ([`SECOND_LIFE_GIFT_KEPT_TEXT`],
+    /// dialog 21, `IM_CONSOLE_AND_CHAT_HISTORY`), and the offer is kept,
+    /// under an id of its own, for the recipient to ask for: Second Life.
+    ToldAndKept,
     /// The giver is alerted ([`OPENSIM_OFFLINE_GIFT_TEXT`]) and the offer is
     /// kept for the recipient to ask for: OpenSim.
     AlertedAndKept,
@@ -440,22 +448,47 @@ pub(crate) async fn offered(core: &Arc<GridCore>, shared: &SharedSim, im: &Insta
         return;
     }
     core.gifts.lock().held.entry(to).or_default().push(gift);
-    if policy.away == AwayGift::AlertedAndKept {
-        warn_on(
-            shared
-                .with_sim(|sim| {
-                    sim.send_alert_message(OPENSIM_OFFLINE_GIFT_TEXT, &[], &[], shared.now())
-                })
-                .await,
-            "a gift to an avatar that is away",
-        );
-        core.social.lock().keep(
-            to,
-            KeptMessage {
-                message: offer.clone(),
-                record: offer,
-            },
-        );
+    match policy.away {
+        AwayGift::ToldAndKept => {
+            let stamp = core.wall.unix_seconds_u32();
+            let told = core.im_policy.notice(
+                (to, from.agent),
+                ImDialog::Unknown(IM_CONSOLE_AND_CHAT_HISTORY),
+                crate::messages::session_between(from.agent, to),
+                SECOND_LIFE_GIFT_KEPT_TEXT,
+                stamp,
+            );
+            warn_on(
+                shared
+                    .with_sim(|sim| sim.send_instant_message(&told, shared.now()))
+                    .await,
+                "a gift to an avatar that is away",
+            );
+            let offer = InstantMessage {
+                id: Uuid::new_v4(),
+                ..offer
+            };
+            core.social
+                .lock()
+                .keep(to, crate::messages::kept(&from, offer, stamp));
+        }
+        AwayGift::AlertedAndKept => {
+            warn_on(
+                shared
+                    .with_sim(|sim| {
+                        sim.send_alert_message(OPENSIM_OFFLINE_GIFT_TEXT, &[], &[], shared.now())
+                    })
+                    .await,
+                "a gift to an avatar that is away",
+            );
+            core.social.lock().keep(
+                to,
+                KeptMessage {
+                    message: offer.clone(),
+                    record: offer,
+                },
+            );
+        }
     }
 }
 

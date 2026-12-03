@@ -40,9 +40,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use sl_client_tokio::{
-    Command, Event, InventoryType, Object, ObjectFlagSettings, ObjectTransform, PermissionField,
-    Permissions, RegionLocalObjectId, RestoreItem, RezScriptParams, ScopedObjectId, ScriptTarget,
-    ScriptUploadLocation, Uuid, Vector,
+    Command, Event, Object, ObjectFlagSettings, ObjectTransform, PermissionField, Permissions,
+    RegionLocalObjectId, ScopedObjectId, ScriptTarget, ScriptUploadLocation, Vector,
 };
 
 use crate::cases::object_edit::{
@@ -57,7 +56,9 @@ use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, is_opensim, is_own, settle_scene};
+use crate::support::{
+    REGION_TIMEOUT, REPLY_TIMEOUT, is_opensim, is_own, new_script_in, settle_scene,
+};
 
 /// The OpenSim start location: the "Default Region" (1000,1000), centred, where
 /// this workspace's test object stands as the rez placement reference.
@@ -1505,45 +1506,7 @@ async fn ask_told(
 /// Puts [`REPORTER`] into `cube` and returns the window its first report came
 /// in.
 async fn plant(session: &mut Session, run: &Run, cube: &Object) -> Result<Heard, TestFailure> {
-    session
-        .send(Command::RezScript {
-            target: cube.scoped_id(),
-            params: Box::new(RezScriptParams {
-                group_id: None,
-                enabled: true,
-                item: RestoreItem::new_script(
-                    run.owner,
-                    cube.full_id,
-                    "New Script",
-                    Uuid::new_v4(),
-                ),
-            }),
-        })
-        .await?;
-    // The script lands in the contents in its own time.
-    let started = std::time::Instant::now();
-    let item_id = loop {
-        session
-            .send(Command::FetchTaskInventory {
-                target: cube.scoped_id(),
-                held_serial: None,
-            })
-            .await?;
-        let found = crate::support::wait_for_task_listing(session, cube.full_id, STEP_TIMEOUT)
-            .await?
-            .iter()
-            .find(|entry| entry.inv_type == InventoryType::Script)
-            .map(|entry| entry.item_id);
-        if let Some(item_id) = found {
-            break item_id;
-        }
-        if started.elapsed() >= STEP_TIMEOUT {
-            return Err(TestFailure::Assertion(
-                "a new script did not appear in a cube's contents".to_owned(),
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    };
+    let item_id = new_script_in(session, cube, true, STEP_TIMEOUT).await?;
     session
         .send(Command::UploadScript {
             location: ScriptUploadLocation::TaskInventory {

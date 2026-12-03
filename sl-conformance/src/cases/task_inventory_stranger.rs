@@ -29,7 +29,8 @@ use sl_client_tokio::{
 
 use crate::cases::object_edit::count;
 use crate::cases::object_rez_derez::{
-    Answer, Folders, Pace, REZ_LIFT_M, Residue, Run, SETTLE_WINDOW, clean_up, rez_cube,
+    Answer, Folders, Pace, REZ_LIFT_M, Residue, Run, SETTLE_WINDOW, STEP_TIMEOUT, clean_up,
+    rez_cube,
 };
 use crate::cases::task_inventory::{
     DRAIN, Listing, NO_CAPABILITY, OPENSIM_START, Written, cap_get, cap_post, create_item,
@@ -40,7 +41,7 @@ use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, settle_scene};
+use crate::support::{REGION_TIMEOUT, is_opensim, new_script_named, settle_scene};
 
 /// The notecard the owner puts in the cube.
 const OWNERS_NOTE: &str = "SLClientStrangerOwnersNote";
@@ -345,17 +346,8 @@ async fn census(
             item: Box::new(drop_item(&note, task)?),
         })
         .await?;
-    owner
-        .send(Command::RezScript {
-            target: cube.scoped_id(),
-            params: Box::new(RezScriptParams {
-                group_id: None,
-                enabled: true,
-                item: RestoreItem::new_script(owner_id, task, OWNERS_SCRIPT, Uuid::new_v4()),
-            }),
-        })
-        .await?;
-    listen(owner, pace.quiet).await?;
+    // Made after the notecard, so a listing that shows it shows both.
+    let owners_script = new_script_named(owner, &cube, OWNERS_SCRIPT, true, STEP_TIMEOUT).await?;
     let held = listing(owner, cube.scoped_id(), task).await?;
     metrics.set("owner_lists_items", count(held.items.len()));
     let owners_note = held
@@ -366,11 +358,6 @@ async fn census(
         .ok_or_else(|| {
             TestFailure::Assertion("the owner's notecard never landed in its cube".to_owned())
         })?;
-    let owners_script = held
-        .items
-        .iter()
-        .find(|item| item.name == OWNERS_SCRIPT)
-        .map(|item| item.item_id);
 
     // --- 1. The listing, as a stranger reads it. ---
     let theirs = find_object(stranger, task).await?;
@@ -419,18 +406,17 @@ async fn census(
     }
 
     // --- 2. A script's experience. ---
-    match (stranger.cap("GetMetadata"), owners_script) {
-        (Some(url), Some(script)) => {
+    match stranger.cap("GetMetadata") {
+        Some(url) => {
             let answer = cap_post(
                 &http,
                 &url,
-                sl_client_tokio::build_get_metadata_request(task, script),
+                sl_client_tokio::build_get_metadata_request(task, owners_script),
             )
             .await?;
             metrics.set("stranger_asks_the_experience", answer.shape());
         }
-        (None, _) => metrics.set("stranger_asks_the_experience", NO_CAPABILITY),
-        (Some(_), None) => metrics.set("stranger_asks_the_experience", "no script landed"),
+        None => metrics.set("stranger_asks_the_experience", NO_CAPABILITY),
     }
 
     // --- 3. Four writes. ---

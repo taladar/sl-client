@@ -37,7 +37,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    Command, ControlFlags, Event, Object, ObjectKey, PrimShape, RegionCoordinates,
+    ChatSource, Command, ControlFlags, Event, Object, ObjectKey, PrimShape, RegionCoordinates,
     RegionLocalObjectId, Rotation, ScriptTarget, ScriptUploadLocation, Uuid, Vector,
 };
 
@@ -134,9 +134,14 @@ const CLICKED: Vector = Vector {
 };
 
 /// The sit target the script sets: a metre above the seat's centre, turned a
-/// quarter of the way round the vertical.
+/// quarter of the way round the vertical. It says [`SIT_TARGET_READY`] to its
+/// owner once the target is set.
 const SIT_TARGET_SCRIPT: &str = "default\n{\n    state_entry()\n    {\n        \
-     llSitTarget(<0.0, 0.0, 1.0>, llEuler2Rot(<0.0, 0.0, PI_BY_TWO>));\n    }\n}\n";
+     llSitTarget(<0.0, 0.0, 1.0>, llEuler2Rot(<0.0, 0.0, PI_BY_TWO>));\n        \
+     llOwnerSay(\"ST|ready\");\n    }\n}\n";
+
+/// What [`SIT_TARGET_SCRIPT`] says once the seat has its target.
+const SIT_TARGET_READY: &str = "ST|ready";
 
 /// The case's overall budget.
 const CASE_TIMEOUT: Duration = Duration::from_secs(12 * 60);
@@ -724,15 +729,24 @@ async fn move_to(
 /// Creates a script in `seat` that gives it a sit target, and says whether
 /// the grid compiled it.
 async fn plant_sit_target(session: &mut Session, seat: &Object) -> Result<bool, TestFailure> {
-    plant_script(session, seat, SIT_TARGET_SCRIPT).await
+    plant_script(session, seat, SIT_TARGET_SCRIPT, SIT_TARGET_READY).await
 }
 
 /// Creates a script in `seat`, uploads `source` into it as Mono, and says
-/// whether the grid compiled it. The script is given a moment to start.
+/// whether the grid compiled it. A script that compiled is waited for until
+/// it says something to its owner that starts with `ready` — what `source`
+/// says once it has set itself up — in the same wait as the compile's answer,
+/// since a script may speak before its save is answered.
+///
+/// # Errors
+///
+/// [`TestFailure::Assertion`] when the script compiled but never said it was
+/// ready, and the send and wait failures.
 pub(crate) async fn plant_script(
     session: &mut Session,
     seat: &Object,
     source: &str,
+    ready: &str,
 ) -> Result<bool, TestFailure> {
     let item_id = new_script_in(session, seat, false, STEP_TIMEOUT).await?;
     session
@@ -747,16 +761,35 @@ pub(crate) async fn plant_script(
             source: source.as_bytes().to_vec(),
         })
         .await?;
-    let compiled = session
-        .wait_for(STEP_TIMEOUT, |event| match event {
-            Event::ScriptUploaded { compiled, .. } => Some(*compiled),
-            Event::AssetUploadFailed { .. } => Some(false),
-            _other => None,
+    let task = seat.full_id;
+    let mut compiled: Option<bool> = None;
+    let mut said_ready = false;
+    let waited = session
+        .wait_for(STEP_TIMEOUT, |event| {
+            match event {
+                Event::ScriptUploaded { compiled: done, .. } => compiled = Some(*done),
+                Event::AssetUploadFailed { .. } => compiled = Some(false),
+                Event::ChatReceived(chat)
+                    if chat.source == ChatSource::Object(task)
+                        && chat.message.starts_with(ready) =>
+                {
+                    said_ready = true;
+                }
+                _other => {}
+            }
+            (compiled == Some(false) || (compiled.is_some() && said_ready)).then_some(())
         })
-        .await?;
-    // The script has to run before the seat has its target.
-    tokio::time::sleep(PAUSE).await;
-    Ok(compiled)
+        .await;
+    match (waited, compiled) {
+        (Ok(()), Some(done)) => Ok(done),
+        (Err(TestFailure::Timeout(_)), Some(true)) => Err(TestFailure::Assertion(format!(
+            "the script in {task} compiled but never said {ready:?}"
+        ))),
+        (Err(other), _) => Err(other),
+        (Ok(()), None) => Err(TestFailure::State(
+            "the script wait ended without a compile answer".to_owned(),
+        )),
+    }
 }
 
 /// Whether a sit on a seat beside the avatar is answered.

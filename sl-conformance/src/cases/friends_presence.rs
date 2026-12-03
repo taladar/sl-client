@@ -60,7 +60,9 @@ use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, is_opensim, secs_metric};
+use crate::support::{
+    REGION_TIMEOUT, REPLY_TIMEOUT, is_opensim, secs_metric, wait_for_avatar_departure,
+};
 
 /// What every text of the census begins with.
 const TEXT_TAG: &str = "fp-";
@@ -71,7 +73,9 @@ const LISTEN: Duration = Duration::from_secs(6);
 /// How long the acting avatar waits for what a leg came for, at most.
 const ECHO_WINDOW: Duration = Duration::from_secs(20);
 
-/// How long a grid is given to act on a change before the next leg.
+/// How long an avatar is listened to, after a change it may or may not be
+/// told of, before the next leg: a window that ends early on what it waits
+/// for, and runs its length where a grid says nothing.
 const SETTLE: Duration = Duration::from_secs(3);
 
 /// How long the coarse feed is watched after a `TrackAgent`.
@@ -83,9 +87,10 @@ const LOGOUT_WINDOW: Duration = Duration::from_secs(45);
 /// How long A waits to be told that B, which vanished, went.
 const VANISH_WINDOW: Duration = Duration::from_secs(300);
 
-/// How long a grid is given to drop an avatar that logged out, so that an
-/// offer is kept for it rather than sent after a closing session.
-const AWAY_SETTLE: Duration = Duration::from_secs(8);
+/// How long the region is given to drop an avatar that logged out from the
+/// avatars it reports, so that an offer is kept for it rather than sent after
+/// a closing session.
+const AWAY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long an avatar that came back is left alone, to see what it is sent
 /// without asking.
@@ -678,6 +683,20 @@ async fn watch_for(
     }
 }
 
+/// Whether `got` holds an instant message of `dialog` from `from`.
+fn told(got: &Got, from: Uuid, dialog: ImDialog) -> bool {
+    got.ims
+        .iter()
+        .any(|im| im.from_agent_id.uuid() == from && im.dialog == dialog)
+}
+
+/// Whether `got` holds `from`'s grant of the map right to this avatar.
+fn granted_map(got: &Got, from: Uuid) -> bool {
+    got.rights
+        .iter()
+        .any(|(id, rights, to_us)| *id == from && *to_us && FriendRights(*rights).can_see_on_map())
+}
+
 /// Listens on `session` for `window`.
 async fn watch(session: &mut Session, window: Duration) -> Result<Got, TestFailure> {
     watch_for(session, window, window, |_got| false).await
@@ -1056,8 +1075,8 @@ struct Windows {
     echo: Duration,
     /// [`SETTLE`].
     settle: Duration,
-    /// [`AWAY_SETTLE`].
-    away_settle: Duration,
+    /// [`AWAY_TIMEOUT`].
+    away: Duration,
     /// [`UNASKED_WINDOW`].
     unasked: Duration,
     /// [`FETCH_WINDOW`].
@@ -1074,7 +1093,7 @@ impl Windows {
                 listen: Duration::from_secs(2),
                 echo: Duration::from_secs(4),
                 settle: Duration::from_millis(500),
-                away_settle: Duration::from_secs(2),
+                away: Duration::from_secs(10),
                 unasked: Duration::from_secs(4),
                 fetch: Duration::from_secs(4),
                 fetch_quiet: Duration::from_secs(1),
@@ -1084,7 +1103,7 @@ impl Windows {
                 listen: LISTEN,
                 echo: ECHO_WINDOW,
                 settle: SETTLE,
-                away_settle: AWAY_SETTLE,
+                away: AWAY_TIMEOUT,
                 unasked: UNASKED_WINDOW,
                 fetch: FETCH_WINDOW,
                 fetch_quiet: FETCH_QUIET,
@@ -1128,6 +1147,36 @@ impl Census<'_> {
                     .map(|item| (who, item.item_id)),
             );
         }
+    }
+
+    /// Unless `seen` already shows it, listens on `who` until `done` holds of
+    /// what it is sent, for `limit` at most — the condition a change is
+    /// waited on before the next leg, in place of a fixed settle. Where a
+    /// grid may never say it, `limit` is a window and the wait runs out
+    /// quietly.
+    async fn confirm(
+        &mut self,
+        who: Who,
+        seen: &Got,
+        limit: Duration,
+        mut done: impl FnMut(&Got) -> bool,
+    ) -> Result<(), TestFailure> {
+        if done(seen) {
+            return Ok(());
+        }
+        let session = match who {
+            Who::A => &mut *self.a,
+            Who::B => &mut *self.b,
+        };
+        watch_for(session, limit, Duration::ZERO, done)
+            .await
+            .map(drop)
+    }
+
+    /// Waits until the region has dropped B, which logged out, from the
+    /// avatars it reports to A.
+    async fn b_is_gone(&mut self) -> Result<(), TestFailure> {
+        wait_for_avatar_departure(self.a, AgentKey::from(self.scene.b), self.w.away).await
     }
 
     /// Has `who` send `commands` and returns what the two avatars were then
@@ -1269,8 +1318,12 @@ impl Census<'_> {
         });
         metrics.set("friends_before_the_census", was);
         if was {
-            self.act(Who::A, vec![self.end()]).await?;
-            tokio::time::sleep(self.w.settle).await;
+            let brought = self.act(Who::A, vec![self.end()]).await?;
+            let b = self.scene.b;
+            self.confirm(Who::A, &brought.a, self.w.echo, |got| {
+                got.ended.contains(&b)
+            })
+            .await?;
         }
         let brought = self.act(Who::A, vec![self.end()]).await?;
         self.record(metrics, "end_without_a_friendship", &brought, None);
@@ -1309,7 +1362,12 @@ impl Census<'_> {
         self.scene.named.push((offer.id, "the offer's id"));
         let brought = self.act(Who::B, vec![self.accept(&offer, false)]).await?;
         self.record(metrics, "accept", &brought, None);
-        tokio::time::sleep(self.w.settle).await;
+        // The next offer is to a friend once A is told it has one.
+        let b = self.scene.b;
+        self.confirm(Who::A, &brought.a, self.w.echo, |got| {
+            told(got, b, ImDialog::FriendshipAccepted)
+        })
+        .await?;
 
         let text = self.text("to-a-friend");
         let brought = self.act(Who::A, vec![self.offer(&text)]).await?;
@@ -1323,7 +1381,12 @@ impl Census<'_> {
                     use_offline_cap: false,
                 })
                 .await?;
-            watch(self.b, self.w.settle).await?;
+            // Second Life tells A nothing of a decline: a window.
+            let b = self.scene.b;
+            self.confirm(Who::A, &Got::default(), self.w.settle, |got| {
+                told(got, b, ImDialog::FriendshipDeclined)
+            })
+            .await?;
         }
         Ok(())
     }
@@ -1371,7 +1434,9 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "grant_map", &brought, None);
-        tokio::time::sleep(self.w.settle).await;
+        let b = self.scene.b;
+        self.confirm(Who::A, &brought.a, self.w.echo, |got| granted_map(got, b))
+            .await?;
 
         let brought = self.act(Who::A, vec![find]).await?;
         metrics.set(
@@ -1399,7 +1464,11 @@ impl Census<'_> {
                 prey_id: AgentKey::from(Uuid::nil()),
             })
             .await?;
-        watch(self.a, self.w.settle).await?;
+        // The coarse feed points at no one again.
+        self.confirm(Who::A, &Got::default(), self.w.settle, |got| {
+            got.prey.contains(&None)
+        })
+        .await?;
         Ok(())
     }
 
@@ -1528,13 +1597,17 @@ impl Census<'_> {
         if answering == Answering::Udp {
             // Still friends: A is told that B goes, then ends the friendship.
             self.b_goes(metrics, "logout", false, LOGOUT_WINDOW).await?;
-            tokio::time::sleep(self.w.away_settle).await;
+            self.b_is_gone().await?;
             let brought = self.act(Who::A, vec![self.end()]).await?;
             self.record(metrics, "end_while_away", &brought, None);
         } else {
             let brought = self.act(Who::A, vec![self.end()]).await?;
             self.record(metrics, &format!("{round}_end"), &brought, None);
-            tokio::time::sleep(self.w.settle).await;
+            let b = self.scene.b;
+            self.confirm(Who::A, &brought.a, self.w.echo, |got| {
+                got.ended.contains(&b)
+            })
+            .await?;
             self.b_goes(
                 metrics,
                 &format!("{round}_logout_of_a_stranger"),
@@ -1542,7 +1615,7 @@ impl Census<'_> {
                 self.w.listen,
             )
             .await?;
-            tokio::time::sleep(self.w.away_settle).await;
+            self.b_is_gone().await?;
         }
         let text = self.text(&format!("away-{round}"));
         let brought = self.act(Who::A, vec![self.offer(&text)]).await?;
@@ -1597,8 +1670,11 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, &format!("{round}_accept"), &brought, None);
-        tokio::time::sleep(self.w.settle).await;
-        Ok(())
+        let b = self.scene.b;
+        self.confirm(Who::A, &brought.a, self.w.echo, |got| {
+            told(got, b, ImDialog::FriendshipAccepted)
+        })
+        .await
     }
 
     /// B reads the capability itself and declines through the capability.
@@ -1696,7 +1772,9 @@ impl Census<'_> {
             )
             .await?;
         self.record(metrics, "regrant_map", &brought, None);
-        tokio::time::sleep(self.w.settle).await;
+        let b = self.scene.b;
+        self.confirm(Who::A, &brought.a, self.w.echo, |got| granted_map(got, b))
+            .await?;
         self.b_goes(metrics, "vanish", true, VANISH_WINDOW).await?;
         let unasked = self.b_comes(metrics, "vanish_return").await?;
         metrics.set(
@@ -1711,7 +1789,11 @@ impl Census<'_> {
     async fn clean_up(&mut self) -> Result<(), TestFailure> {
         if self.b_is_here || self.a.is_connected() {
             self.a.send(self.end()).await?;
-            watch(self.a, self.w.settle).await?;
+            let b = self.scene.b;
+            self.confirm(Who::A, &Got::default(), self.w.echo, |got| {
+                got.ended.contains(&b)
+            })
+            .await?;
         }
         for who in [Who::A, Who::B] {
             let items: Vec<InventoryKey> = self
@@ -1729,7 +1811,11 @@ impl Census<'_> {
             };
             if session.is_connected() {
                 session.send(Command::RemoveInventoryItems(items)).await?;
-                watch(session, self.w.settle).await?;
+                // A grid need not answer a removal: a window.
+                let _removed = watch_for(session, self.w.settle, Duration::ZERO, |got| {
+                    got.removed > 0
+                })
+                .await?;
             }
         }
         Ok(())

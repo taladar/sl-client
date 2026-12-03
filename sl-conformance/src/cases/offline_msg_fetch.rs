@@ -11,12 +11,8 @@ use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
     REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, count_metric, is_aditi, secs_metric,
+    wait_for_avatar_departure,
 };
-
-/// A short settle after the recipient disconnects, giving the grid time to drop
-/// the presence so the sender's instant message is routed to offline storage
-/// rather than to a session that is on its way down.
-const OFFLINE_SETTLE: Duration = Duration::from_secs(3);
 
 /// How long to keep collecting replayed offline IMs after a fetch before
 /// concluding the store is drained. Short, because loopback replay is sub-second
@@ -191,9 +187,9 @@ impl GridTest for OfflineMsgFetch {
                 !ctx.primary().is_connected(),
                 "primary should be disconnected after disconnect()",
             )?;
-            // Let the grid finish dropping the presence so the next message is
-            // routed to offline storage, not to the closing session.
-            tokio::time::sleep(OFFLINE_SETTLE).await;
+            // Wait until the region has dropped the recipient, so the next
+            // message is routed to offline storage, not to the closing session.
+            wait_for_avatar_departure(ctx.secondary_or_fail()?, primary_id, REPLY_TIMEOUT).await?;
 
             // The sender messages the now-offline recipient; the grid stores it
             // and replies "User is not logged in. Message saved." to the sender.

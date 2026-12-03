@@ -83,8 +83,16 @@ const QUIET: Duration = Duration::from_secs(3);
 /// meanwhile.
 const DRAIN: Duration = Duration::from_secs(1);
 
-/// How long a grid is given to take a write before it is read back.
-const SETTLE: Duration = Duration::from_secs(3);
+/// How long A is listened to after a write, for what the grid tells it about
+/// the write — which may be nothing, so the window runs its length.
+const TOLD_WINDOW: Duration = Duration::from_secs(3);
+
+/// How long a write over the capability is given to read back changed, and
+/// the census's restored profile to read back as it was found.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How often a read-back of a write is repeated.
+const WRITE_POLL: Duration = Duration::from_millis(500);
 
 /// How long the client's own profile image upload is waited for: it tries
 /// three times, as the reference does.
@@ -1500,6 +1508,26 @@ impl Census<'_> {
         })
     }
 
+    /// [`Self::cap_field`] read again until it no longer reads `before` — a
+    /// write over the capability has landed — or for [`WRITE_TIMEOUT`] at
+    /// most; the last read. A write a grid ignores is measured, not refused,
+    /// so a read that never changes is returned rather than failed.
+    async fn cap_field_changed(
+        &self,
+        who: Uuid,
+        key: &str,
+        before: &str,
+    ) -> Result<String, TestFailure> {
+        let started = Instant::now();
+        loop {
+            let read = self.cap_field(who, key).await?;
+            if read != before || read == NO_CAPABILITY || started.elapsed() >= WRITE_TIMEOUT {
+                return Ok(read);
+            }
+            tokio::time::sleep(WRITE_POLL).await;
+        }
+    }
+
     /// Records what B was told while A's leg ran, under `<leg>_told_b`.
     async fn record_b(&mut self, metrics: &mut Metrics, leg: &str) -> Result<(), TestFailure> {
         let got = watch(self.b, DRAIN).await?;
@@ -1642,7 +1670,7 @@ impl Census<'_> {
             }),
         )
         .await?;
-        let told = watch(self.a, SETTLE).await?;
+        let told = watch(self.a, TOLD_WINDOW).await?;
         metrics.set("edit_udp_told_a", self.scene.got_text(&told));
         self.record_b(metrics, "edit_udp").await?;
         let read = self.udp_read(metrics, "edit_udp_read", a).await?;
@@ -1680,6 +1708,7 @@ impl Census<'_> {
         let a = self.scene.a;
         // One key.
         let about = self.scene.text("cap about");
+        let before = self.cap_field(a, "sl_about_text").await?;
         let put = self
             .cap_put(a, vec![("sl_about_text", Llsd::String(about))])
             .await?;
@@ -1687,10 +1716,9 @@ impl Census<'_> {
             self.changed.push(Change::Profile);
         }
         metrics.set("put_one_answer", self.answer_text(put.as_ref()));
-        tokio::time::sleep(SETTLE).await;
         metrics.set(
             "put_one_reads_cap",
-            self.cap_field(a, "sl_about_text").await?,
+            self.cap_field_changed(a, "sl_about_text", &before).await?,
         );
         let read = self.udp_read(metrics, "put_one_read", a).await?;
         metrics.set("put_one_reads_udp", self.about_of(&read, a));
@@ -1698,6 +1726,7 @@ impl Census<'_> {
         // Two keys.
         let about = self.scene.text("cap two about");
         let fl_about = self.scene.text("cap two first life about");
+        let before = self.cap_field(a, "fl_about_text").await?;
         let put = self
             .cap_put(
                 a,
@@ -1708,9 +1737,9 @@ impl Census<'_> {
             )
             .await?;
         metrics.set("put_two_answer", self.answer_text(put.as_ref()));
-        tokio::time::sleep(SETTLE).await;
+        // The first-life text is the key the earlier put did not touch.
+        let fl_about_cap = self.cap_field_changed(a, "fl_about_text", &before).await?;
         let about_cap = self.cap_field(a, "sl_about_text").await?;
-        let fl_about_cap = self.cap_field(a, "fl_about_text").await?;
         metrics.set(
             "put_two_reads_cap",
             if about_cap == NO_CAPABILITY {
@@ -1722,6 +1751,7 @@ impl Census<'_> {
 
         // hide_age, the flag only the capability carries.
         let hide = !self.found_hide_age.unwrap_or(false);
+        let before = self.cap_field(a, "hide_age").await?;
         let put = self
             .cap_put(a, vec![("hide_age", Llsd::Boolean(hide))])
             .await?;
@@ -1729,8 +1759,7 @@ impl Census<'_> {
             self.changed.push(Change::HideAge);
         }
         metrics.set("put_hide_age_answer", self.answer_text(put.as_ref()));
-        tokio::time::sleep(SETTLE).await;
-        let read = self.cap_field(a, "hide_age").await?;
+        let read = self.cap_field_changed(a, "hide_age", &before).await?;
         metrics.set(
             "put_hide_age_reads",
             if read == NO_CAPABILITY {
@@ -1745,14 +1774,14 @@ impl Census<'_> {
 
         // A text longer than the UDP field.
         let long = self.scene.long_text("long about", LONG_TEXT_LENGTH);
+        let before = self.cap_field(a, "sl_about_text").await?;
         let put = self
             .cap_put(a, vec![("sl_about_text", Llsd::String(long))])
             .await?;
         metrics.set("put_long_answer", self.answer_text(put.as_ref()));
-        tokio::time::sleep(SETTLE).await;
         metrics.set(
             "put_long_reads_cap",
-            self.cap_field(a, "sl_about_text").await?,
+            self.cap_field_changed(a, "sl_about_text", &before).await?,
         );
         let read = self.udp_read(metrics, "put_long_read", a).await?;
         metrics.set("put_long_reads_udp", self.about_of(&read, a));
@@ -1800,7 +1829,7 @@ impl Census<'_> {
                 ..update
             }))
             .await?;
-        let told = watch(self.a, SETTLE).await?;
+        let told = watch(self.a, TOLD_WINDOW).await?;
         metrics.set("interests_told_a", self.scene.got_text(&told));
         let read = self.udp_read(metrics, "interests_read", a).await?;
         metrics.set(
@@ -1870,7 +1899,7 @@ impl Census<'_> {
             }),
         )
         .await?;
-        let told = watch(self.a, SETTLE).await?;
+        let told = watch(self.a, TOLD_WINDOW).await?;
         metrics.set("notes_udp_told_a", self.scene.got_text(&told));
         self.record_b(metrics, "notes_udp").await?;
         Self::generic_raw(self.a, "avatarnotesrequest", b).await?;
@@ -1882,11 +1911,12 @@ impl Census<'_> {
         metrics.set("notes_udp_reads_cap", self.cap_field(b, "notes").await?);
 
         let note = self.scene.text("cap note");
+        let before = self.cap_field(b, "notes").await?;
         let put = self.cap_put(b, vec![("notes", Llsd::String(note))]).await?;
         metrics.set("notes_cap_answer", self.answer_text(put.as_ref()));
-        tokio::time::sleep(SETTLE).await;
+        let reads = self.cap_field_changed(b, "notes", &before).await?;
         self.record_b(metrics, "notes_cap").await?;
-        metrics.set("notes_cap_reads_cap", self.cap_field(b, "notes").await?);
+        metrics.set("notes_cap_reads_cap", reads);
         Self::generic_raw(self.a, "avatarnotesrequest", b).await?;
         let got = watch_for(self.a, LISTEN, QUIET, |got| {
             got.notes.iter().any(|(who, _notes)| *who == b)
@@ -1986,7 +2016,7 @@ impl Census<'_> {
         metrics.set("pick_other_reads_info_told_b", self.scene.got_text(&got));
 
         self.a.send(Command::DeletePick(pick)).await?;
-        let got = watch(self.a, SETTLE).await?;
+        let got = watch(self.a, TOLD_WINDOW).await?;
         metrics.set("pick_delete_told_a", self.scene.got_text(&got));
         self.picks.retain(|made| *made != pick);
         Self::generic_raw(self.a, "avatarpicksrequest", a).await?;
@@ -2146,7 +2176,7 @@ impl Census<'_> {
             .map(|(classified, leg)| (leg, classified))
         {
             self.a.send(Command::DeleteClassified(classified)).await?;
-            let got = watch(self.a, SETTLE).await?;
+            let got = watch(self.a, TOLD_WINDOW).await?;
             metrics.set(&format!("{leg}_told_a"), self.scene.got_text(&got));
             self.a
                 .send(Command::RequestClassifiedInfo(classified))
@@ -2224,7 +2254,7 @@ impl Census<'_> {
             self.scene.named.push((*asset, "the uploaded image"));
         }
         metrics.set("image_upload_answer", second.text(&self.scene));
-        let told = watch(self.a, SETTLE).await?;
+        let told = watch(self.a, TOLD_WINDOW).await?;
         metrics.set("image_told_a", self.scene.got_text(&told));
         metrics.set("image_reads_cap", self.cap_field(a, "fl_image_id").await?);
         let read = self.udp_read(metrics, "image_read", a).await?;
@@ -2260,7 +2290,7 @@ impl Census<'_> {
                     ..profile_update(&found)
                 }))
                 .await?;
-            let told = watch(self.a, SETTLE).await?;
+            let told = watch(self.a, TOLD_WINDOW).await?;
             metrics.set("client_edit_told_a", self.scene.got_text(&told));
             let read = self.udp_read(metrics, "client_edit_read", a).await?;
             metrics.set("client_edit_reads_udp", self.about_of(&read, a));
@@ -2283,7 +2313,7 @@ impl Census<'_> {
                 notes: note,
             })
             .await?;
-        let told = watch(self.a, SETTLE).await?;
+        let told = watch(self.a, TOLD_WINDOW).await?;
         metrics.set("client_notes_told_a", self.scene.got_text(&told));
         self.a
             .send(Command::RequestAvatarNotes(AgentKey::from(b)))
@@ -2374,9 +2404,112 @@ impl Census<'_> {
                     .await,
             );
         }
-        // Give the grid the writes before the logout.
-        tokio::time::sleep(SETTLE).await;
+        // The client may write the profile over the capability, in a
+        // request of its own a logout would cut short: read it all back.
+        let restored = self.read_back_restore(profile_changed).await;
+        keep(restored);
         outcome
+    }
+
+    /// Reads A's profile, interests and notes about B back until each the
+    /// census put back reads as it was found, or fails after
+    /// [`WRITE_TIMEOUT`].
+    async fn read_back_restore(&mut self, profile_changed: bool) -> Result<(), TestFailure> {
+        let (a, b) = (self.scene.a, self.scene.b);
+        let about = self
+            .found
+            .as_ref()
+            .filter(|_found| profile_changed)
+            .map(|found| found.about_text.clone());
+        let want_to = self
+            .found_interests
+            .as_ref()
+            .filter(|_found| self.changed.contains(&Change::Interests))
+            .map(|found| found.want_to_text.clone());
+        let notes = self
+            .changed
+            .contains(&Change::Notes)
+            .then(|| self.found_notes.clone().unwrap_or_default());
+        let properties_wanted = about.is_some() || want_to.is_some();
+        if !properties_wanted && notes.is_none() {
+            return Ok(());
+        }
+        let started = Instant::now();
+        loop {
+            if properties_wanted {
+                // Over UDP whichever road the client would take: Second Life's
+                // profile capability answers no interests.
+                let (agent_id, session_id) = ids_of(self.a)?;
+                send_raw(
+                    self.a,
+                    AnyMessage::AvatarPropertiesRequest(AvatarPropertiesRequest {
+                        agent_data: AvatarPropertiesRequestAgentDataBlock {
+                            agent_id,
+                            session_id,
+                            avatar_id: a,
+                        },
+                    }),
+                )
+                .await?;
+            }
+            if notes.is_some() {
+                self.a
+                    .send(Command::RequestAvatarNotes(AgentKey::from(b)))
+                    .await?;
+            }
+            let got = watch_for(self.a, LISTEN, Duration::ZERO, |got| {
+                (!properties_wanted
+                    || (got.has_properties(a)
+                        && (want_to.is_none()
+                            || got
+                                .interests
+                                .iter()
+                                .any(|interests| interests.avatar_id.uuid() == a))))
+                    && (notes.is_none() || got.notes.iter().any(|(who, _notes)| *who == b))
+            })
+            .await?;
+            let about_back = about.as_ref().is_none_or(|about| {
+                got.properties
+                    .iter()
+                    .any(|props| props.avatar_id.uuid() == a && props.about_text == *about)
+            });
+            let want_to_back = want_to.as_ref().is_none_or(|want_to| {
+                got.interests.iter().any(|interests| {
+                    interests.avatar_id.uuid() == a && interests.want_to_text == *want_to
+                })
+            });
+            let notes_back = notes.as_ref().is_none_or(|notes| {
+                got.notes
+                    .iter()
+                    .any(|(who, read)| *who == b && read == notes)
+            });
+            if about_back && want_to_back && notes_back {
+                return Ok(());
+            }
+            if started.elapsed() >= WRITE_TIMEOUT {
+                let read_want_to = got
+                    .interests
+                    .iter()
+                    .rev()
+                    .find(|interests| interests.avatar_id.uuid() == a)
+                    .map_or_else(
+                        || "no interests".to_owned(),
+                        |interests| self.scene.free_text(&interests.want_to_text),
+                    );
+                return Err(TestFailure::Assertion(format!(
+                    "the restored profile did not read back as it was found: about {}, \
+                     interests {} (want to read {read_want_to}, found {}), notes {}",
+                    if about_back { "back" } else { "not back" },
+                    if want_to_back { "back" } else { "not back" },
+                    want_to.as_deref().map_or_else(
+                        || "unchanged".to_owned(),
+                        |found| self.scene.free_text(found)
+                    ),
+                    if notes_back { "back" } else { "not back" },
+                )));
+            }
+            tokio::time::sleep(WRITE_POLL).await;
+        }
     }
 }
 

@@ -46,9 +46,8 @@ use std::time::{Duration, Instant};
 use sl_client_tokio::{
     ChatSource, Command, DeRezDestination, Diagnostic, Event, GroupKey, InventoryFolderKey,
     InventoryKey, LindenAmount, MoneyBalance, MoneyTransactionType, Object, ObjectBuyItem,
-    ObjectKey, PermissionField, Permissions, PrimShape, RegionLocalObjectId, RestoreItem,
-    RezScriptParams, SaleType, ScopedObjectId, ScriptTarget, ScriptUploadLocation, TransactionId,
-    Uuid, Vector,
+    ObjectKey, PermissionField, Permissions, PrimShape, RegionLocalObjectId, SaleType,
+    ScopedObjectId, ScriptTarget, ScriptUploadLocation, TransactionId, Uuid, Vector,
 };
 
 use crate::cases::asset_http::without_ids;
@@ -57,13 +56,15 @@ use crate::cases::groups::names_of;
 use crate::cases::land_transactions::{region_named, teleport};
 use crate::cases::object_edit::hex;
 use crate::cases::object_rez_derez::{Answer, Folders, Pace, REZ_LIFT_M, SETTLE_WINDOW};
-use crate::cases::task_inventory::{OPENSIM_START, hold_to_measured, listing, login_folders};
+use crate::cases::task_inventory::{OPENSIM_START, hold_to_measured, login_folders};
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, settle_scene, wait_for_own_new_object};
+use crate::support::{
+    REGION_TIMEOUT, is_opensim, new_script_named, settle_scene, wait_for_own_new_object,
+};
 
 /// How long both avatars are listened to after a leg's request.
 const WINDOW: Duration = Duration::from_secs(8);
@@ -1097,31 +1098,7 @@ impl Census<'_> {
     /// Makes a new script named `name` in `cube` as A and returns its item,
     /// once the cube's contents list it.
     async fn new_script(&mut self, cube: &Cube, name: &str) -> Result<InventoryKey, TestFailure> {
-        let owner = self.scene.a;
-        self.a
-            .send(Command::RezScript {
-                target: cube.scoped(),
-                params: Box::new(RezScriptParams {
-                    group_id: None,
-                    enabled: true,
-                    item: RestoreItem::new_script(owner.into(), cube.id(), name, Uuid::new_v4()),
-                }),
-            })
-            .await?;
-        let started = Instant::now();
-        loop {
-            let scene = self.scene.clone();
-            let _heard = watch(&scene, self.a, Duration::from_millis(500)).await?;
-            let held = listing(self.a, cube.scoped(), cube.id()).await?;
-            if let Some(item) = held.items.iter().find(|item| item.name == name) {
-                return Ok(item.item_id);
-            }
-            if started.elapsed() >= STEP {
-                return Err(TestFailure::Assertion(
-                    "a new script never appeared in the cube".to_owned(),
-                ));
-            }
-        }
+        new_script_named(self.a, &cube.object, name, true, STEP).await
     }
 
     /// Saves the probe over the script `item` of `cube`, to run, and listens

@@ -46,8 +46,8 @@ use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
     AgentKey, ClickAction, Command, Event, InventoryKey, Object, ObjectFlagSettings,
-    RegionLocalObjectId, RestoreItem, RezScriptParams, Rotation, ScopedObjectId, ScriptTarget,
-    ScriptUploadLocation, SurfaceInfo, Uuid, Vector,
+    RegionLocalObjectId, Rotation, ScopedObjectId, ScriptTarget, ScriptUploadLocation, SurfaceInfo,
+    Uuid, Vector,
 };
 
 use crate::cases::object_edit::{quarter_turn, reread};
@@ -56,15 +56,14 @@ use crate::cases::object_rez_derez::{
     rez_cube,
 };
 use crate::cases::task_inventory::{
-    DRAIN, FAKE_DRAIN, Heard, OPENSIM_START, find_object, hold_to_measured, listen, listing,
-    login_folders,
+    DRAIN, FAKE_DRAIN, Heard, OPENSIM_START, find_object, hold_to_measured, listen, login_folders,
 };
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, settle_scene};
+use crate::support::{REGION_TIMEOUT, is_opensim, new_script_named, settle_scene};
 
 /// What every line the probe says begins with.
 const PROBE_TAG: &str = "SLCTG";
@@ -1484,31 +1483,8 @@ impl Census<'_> {
 
     /// Makes a new script in `prim` and saves `source` over it.
     async fn install(&mut self, prim: &Prim, source: &str) -> Result<Installed, TestFailure> {
-        let target = prim.object.scoped_id();
-        let task = prim.object.full_id;
-        self.owner
-            .send(Command::RezScript {
-                target,
-                params: Box::new(RezScriptParams {
-                    group_id: None,
-                    enabled: true,
-                    item: RestoreItem::new_script(self.owner_id, task, PROBE_NAME, Uuid::new_v4()),
-                }),
-            })
-            .await?;
-        let started = Instant::now();
-        let item = loop {
-            listen(self.owner, Duration::from_millis(500)).await?;
-            let held = listing(self.owner, target, task).await?;
-            if let Some(item) = held.items.iter().find(|item| item.name == PROBE_NAME) {
-                break item.item_id;
-            }
-            if started.elapsed() >= STEP_TIMEOUT {
-                return Err(TestFailure::Assertion(
-                    "the new script never appeared in the cube".to_owned(),
-                ));
-            }
-        };
+        let item =
+            new_script_named(self.owner, &prim.object, PROBE_NAME, true, STEP_TIMEOUT).await?;
         let saved = self.save(prim, item, source).await?;
         Ok(Installed { item, saved })
     }

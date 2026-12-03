@@ -63,9 +63,8 @@ use sl_client_tokio::Permissions;
 use sl_client_tokio::{
     AssetKey, AssetType, ChatChannel, ChatSource, ChatType, Command, DeRezDestination, Event,
     FolderType, InventoryFolder, InventoryFolderKey, InventoryKey, InventoryType, NewInventoryItem,
-    Object, PrimShape, RestoreItem, RezScriptParams, ScopedObjectId, ScriptCompileError,
-    ScriptLanguage, ScriptTarget, ScriptUploadLocation, TaskInventoryItem, TransactionId, Uuid,
-    Vector, WearableType, XferListing,
+    Object, PrimShape, ScopedObjectId, ScriptCompileError, ScriptLanguage, ScriptTarget,
+    ScriptUploadLocation, TaskInventoryItem, TransactionId, Uuid, Vector, WearableType,
 };
 
 use crate::cases::asset_http::without_ids;
@@ -75,8 +74,8 @@ use crate::grid::Grid;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    REGION_TIMEOUT, REPLY_TIMEOUT, content_is_ours, is_opensim, secs_metric, settle_scene,
-    wait_for_own_new_object,
+    REGION_TIMEOUT, REPLY_TIMEOUT, content_is_ours, is_opensim, new_script_named_seeing,
+    secs_metric, settle_scene, wait_for_own_new_object, wait_for_task_listing_seeing,
 };
 
 /// Where the measurements are written down.
@@ -1222,27 +1221,11 @@ impl Run<'_> {
 
     /// Waits for the cube's listing, keeping what the script says meanwhile.
     async fn listing(&mut self, cube: &Object) -> Result<Vec<TaskInventoryItem>, TestFailure> {
-        let task = cube.full_id;
         let heard = &mut self.heard;
-        self.session
-            .wait_for(STEP_TIMEOUT, |event| match event {
-                Event::TaskInventoryContents {
-                    task: got, items, ..
-                } if *got == task => Some(Ok(items.clone())),
-                Event::XferDecodeFailed {
-                    file: XferListing::TaskInventory { task: got, .. },
-                    error,
-                    ..
-                } if *got == task => Some(Err(error.clone())),
-                other => {
-                    keep_heard(heard, other);
-                    None
-                }
-            })
-            .await?
-            .map_err(|error| {
-                TestFailure::Assertion(format!("the cube's listing failed to parse: {error}"))
-            })
+        wait_for_task_listing_seeing(self.session, cube.full_id, STEP_TIMEOUT, |event| {
+            keep_heard(heard, event);
+        })
+        .await
     }
 
     /// The asset the agent's script item names in a fresh fetch of `root`.
@@ -1271,39 +1254,11 @@ impl Run<'_> {
 
     /// Makes a script named `name` in the cube and returns its item id.
     async fn new_script(&mut self, cube: &Object, name: &str) -> Result<InventoryKey, TestFailure> {
-        let agent = self.session.require_agent_id()?;
-        self.session
-            .send(Command::RezScript {
-                target: cube.scoped_id(),
-                params: Box::new(RezScriptParams {
-                    group_id: None,
-                    enabled: false,
-                    item: RestoreItem::new_script(agent, cube.full_id, name, Uuid::new_v4()),
-                }),
-            })
-            .await?;
-        let started = Instant::now();
-        loop {
-            self.session
-                .send(Command::FetchTaskInventory {
-                    target: cube.scoped_id(),
-                    held_serial: None,
-                })
-                .await?;
-            let items = self.listing(cube).await?;
-            if let Some(found) = items
-                .iter()
-                .find(|listed| listed.inv_type == InventoryType::Script && listed.name == name)
-            {
-                return Ok(found.item_id);
-            }
-            if started.elapsed() >= STEP_TIMEOUT {
-                return Err(TestFailure::Assertion(format!(
-                    "the new script {name:?} did not appear in the cube"
-                )));
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        let heard = &mut self.heard;
+        new_script_named_seeing(self.session, cube, name, false, STEP_TIMEOUT, |event| {
+            keep_heard(heard, event);
+        })
+        .await
     }
 
     /// Whether the cube's script runs, as `GetScriptRunning` answers.

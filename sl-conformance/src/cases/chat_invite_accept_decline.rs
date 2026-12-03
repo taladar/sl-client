@@ -65,12 +65,6 @@ use crate::support::{
 #[derive(Debug)]
 pub struct ChatInviteAcceptDecline;
 
-/// How long to let the secondary's group membership settle on the group service
-/// before the primary sends into the session, so the message-distribution pass
-/// lists the secondary as a member and routes it the invitation. Generous
-/// because it bridges the join reply through the Groups V2 backend.
-const MEMBERSHIP_SETTLE: Duration = Duration::from_secs(2);
-
 /// How long each invitation attempt waits before re-sending a fresh marker
 /// (Second Life propagates a fresh group/join through its group service
 /// asynchronously and drops messages into it meanwhile).
@@ -345,10 +339,10 @@ async fn provoke_group_invitation(
                 })
                 .await?;
             check(join_ok, "secondary failed to join the group")?;
-            // Let the membership commit on the group service before the primary
-            // sends, so the distribution pass lists the secondary and routes it
-            // the invitation.
-            tokio::time::sleep(MEMBERSHIP_SETTLE).await;
+            // Wait until the group service lists the membership before the
+            // primary sends, so the distribution pass lists the secondary and
+            // routes it the invitation.
+            support::confirm_group_membership(secondary, group_id).await?;
             true
         }
     };

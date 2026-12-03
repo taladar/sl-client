@@ -59,8 +59,9 @@ const INHERITING_PARCEL_IS_DAYLESS: Measured<bool> = Measured {
     source: "environment on aditi and OpenSim (2026-10-05, book/src/gridspec/environment.md)",
 };
 
-/// How long the region is given to take an estate change.
-const ESTATE_SETTLE: Duration = Duration::from_secs(2);
+/// How often [`set_estate_flags`] reads the estate back while its change has
+/// not shown.
+const ESTATE_POLL: Duration = Duration::from_millis(500);
 
 /// The day length the parcel override sets, in seconds: two hours, which is
 /// neither grid's default.
@@ -341,17 +342,20 @@ async fn reset_parcel(
     reply(session).await
 }
 
-/// Writes the estate's flags and gives the region [`ESTATE_SETTLE`] to take
-/// them.
+/// Writes the estate's flags and waits until the estate reads back with
+/// [`RegionFlags::ALLOW_ENVIRONMENT_OVERRIDE`] as `flags` has it — the one
+/// flag the case changes, and the proof the region has taken the write.
 ///
 /// # Errors
 ///
-/// Propagates the send's failure.
+/// [`TestFailure::Assertion`] when the estate still reads otherwise after
+/// [`REPLY_TIMEOUT`], and the send and wait failures.
 async fn set_estate_flags(
-    session: &Session,
+    session: &mut Session,
     estate: &EstateInfo,
     flags: RegionFlags,
 ) -> Result<(), TestFailure> {
+    let wanted = flags.contains(RegionFlags::ALLOW_ENVIRONMENT_OVERRIDE);
     session
         .send(Command::SetEstateInfo(EstateInfoUpdate {
             estate_name: estate.estate_name.clone(),
@@ -359,8 +363,29 @@ async fn set_estate_flags(
             sun_hour: 0.0,
         }))
         .await?;
-    tokio::time::sleep(ESTATE_SETTLE).await;
-    Ok(())
+    let started = Instant::now();
+    loop {
+        session.send(Command::RequestEstateInfo).await?;
+        let reads = session
+            .wait_for(REPLY_TIMEOUT, |event| match event {
+                Event::EstateInfo(info) => Some(
+                    info.estate_flags
+                        .contains(RegionFlags::ALLOW_ENVIRONMENT_OVERRIDE),
+                ),
+                _ => None,
+            })
+            .await?;
+        if reads == wanted {
+            return Ok(());
+        }
+        if started.elapsed() >= REPLY_TIMEOUT {
+            return Err(TestFailure::Assertion(format!(
+                "the estate never read back with parcel environments {}",
+                if wanted { "allowed" } else { "disallowed" }
+            )));
+        }
+        tokio::time::sleep(ESTATE_POLL).await;
+    }
 }
 
 /// What a grid answered a set with.

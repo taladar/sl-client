@@ -290,6 +290,12 @@ keeps no inventory between sessions); a gift of an object it took carries the
 object along, with the next owner's masks, so the recipient can rez it, and the
 Second Life flavour takes a restored no-copy item away over the event queue.
 
+The gift to an avatar that is offline was measured again on 2026-12-03. Until
+then the census gave the instant the recipient logged out, and Second Life
+handed the offer down the recipient's closing session, where it was lost:
+the October table said Second Life keeps no offer. Given once the region has
+dropped the recipient, it keeps one.
+
 ### An agent's gift
 
 | behaviour | Second Life | OpenSim |
@@ -303,7 +309,7 @@ Second Life flavour takes a restored no-copy item away over the event queue.
 | a decline (`InventoryDeclined`, the Trash in the bucket) | **changes nothing**: the copy stays where it was filed; nobody is sent anything | the copy is moved to the Trash and announced (`UpdateCreateInventoryItem`); the giver is sent `InventoryDeclined` |
 | no answer at all | the copy stays where it was filed | the same |
 | a no-copy notecard, declined | as any decline: the copy stays, the giver keeps its original | as any decline |
-| an offer to an avatar that is offline | the copy is filed at once; the giver is told nothing; **no offer is kept**: none comes at the next login, nor when the offline messages are asked for | the copy is filed at once; the giver is alerted "User not online. Inventory has been saved"; the offer is kept and comes when the offline messages are asked for |
+| an offer to an avatar that is offline | the copy is filed at once; the giver is sent a message from the recipient's id signed "Second Life" (dialog 21), "User not online - inventory has been saved."; the offer is kept, under an id of its own, and comes when the offline messages are asked for | the copy is filed at once; the giver is alerted "User not online. Inventory has been saved"; the offer is kept and comes when the offline messages are asked for |
 
 So on both grids an agent's gift is already in the inventory when its offer
 arrives, and on Second Life nothing the recipient answers changes that: the

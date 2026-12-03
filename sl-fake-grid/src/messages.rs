@@ -84,6 +84,10 @@ pub const OPENSIM_SIGNATURE: &str = "System";
 pub const SECOND_LIFE_KEPT_TEXT: &str =
     "User not online - message will be stored and delivered later.";
 
+/// What Second Life tells the giver of a gift to an avatar that is away,
+/// whose offer it keeps.
+pub const SECOND_LIFE_GIFT_KEPT_TEXT: &str = "User not online - inventory has been saved.";
+
 /// What OpenSim tells the sender of a message it kept.
 pub const OPENSIM_KEPT_TEXT: &str = "User is not logged in. Message saved.";
 
@@ -322,7 +326,7 @@ fn cut(text: &str) -> String {
 
 /// The id of what passes between `from` and `to`: the session of the two, or
 /// the sender's own id for a message to itself, whose session is nil.
-fn session_between(from: AgentKey, to: AgentKey) -> Uuid {
+pub(crate) fn session_between(from: AgentKey, to: AgentKey) -> Uuid {
     let session = session_of(from, to);
     if session.is_nil() {
         from.uuid()
@@ -439,7 +443,7 @@ impl ImPolicy {
 
     /// What the grid says itself to `to`: of `dialog`, from `from` under the
     /// grid's signature, under `id`, from nowhere, at `stamp`.
-    fn notice(
+    pub(crate) fn notice(
         &self,
         (from, to): (AgentKey, AgentKey),
         dialog: ImDialog,
@@ -474,7 +478,7 @@ impl ImPolicy {
 /// with the time it was sent; as Second Life's `ReadOfflineMsgs` record, from
 /// the sender's region and place, estate 1. `stamp` is the grid's UNIX
 /// seconds.
-fn kept(from: &Whereabouts, passed: InstantMessage, stamp: u32) -> KeptMessage {
+pub(crate) fn kept(from: &Whereabouts, passed: InstantMessage, stamp: u32) -> KeptMessage {
     let message = InstantMessage {
         offline: true,
         timestamp: Some(stamp),

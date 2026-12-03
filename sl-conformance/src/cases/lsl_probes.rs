@@ -61,10 +61,9 @@ use sl_client_tokio::{
     ChatSource, ChatType, Command, ControlFlags, DeRezDestination, DisconnectReason, Event,
     FolderType, InstantMessage, InventoryFolder, InventoryFolderKey, InventoryKey, InventoryType,
     LindenAmount, MoneyBalance, MoneyTransactionType, Object, ObjectKey, OwnerKey, PrimShape,
-    RegionHandle, RegionLocalObjectId, RestoreItem, RezScriptParams, Rotation, ScopedObjectId,
-    ScriptDialog, ScriptPermissionRequest, ScriptPermissions, ScriptTarget, ScriptUploadLocation,
-    SimStatId, SurfaceInfo, TaskInventoryItem, TaskInventoryKey, TransactionId, Uuid, Vector,
-    XferListing,
+    RegionHandle, RegionLocalObjectId, Rotation, ScopedObjectId, ScriptDialog,
+    ScriptPermissionRequest, ScriptPermissions, ScriptTarget, ScriptUploadLocation, SimStatId,
+    SurfaceInfo, TaskInventoryItem, TaskInventoryKey, TransactionId, Uuid, Vector,
 };
 use sl_lsl_runtime::probe::{
     Action, By, COMPILE_ERROR_NOTE, Drive, Fetch, Line, PREFIX, ResultFile, Stat, Stimulus, Target,
@@ -83,8 +82,8 @@ use crate::probe_corpus::{
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
     REGION_TIMEOUT, REPLY_TIMEOUT, RETURN_RADIUS_M, created_item_announcement_observing,
-    is_opensim, is_own, return_to, settle_scene, settle_scene_observing, settle_scene_with_avatar,
-    wait_for_own_new_object, within,
+    is_opensim, is_own, new_script_named_seeing, return_to, settle_scene, settle_scene_observing,
+    settle_scene_with_avatar, wait_for_own_new_object, wait_for_task_listing_seeing, within,
 };
 use crate::teleport_trace::{other_region, request_teleport};
 use crate::whereabouts::Sighting;
@@ -3035,29 +3034,11 @@ async fn listing(
     prim: &Object,
     watch: &mut Watch<'_>,
 ) -> Result<Vec<TaskInventoryItem>, TestFailure> {
-    let task = prim.full_id;
-    session
-        .wait_for(STEP_TIMEOUT, |event| match event {
-            Event::TaskInventoryContents {
-                task: got, items, ..
-            } if *got == task => Some(Ok(items.clone())),
-            Event::XferDecodeFailed {
-                file: XferListing::TaskInventory { task: got, .. },
-                error,
-                ..
-            } if *got == task => Some(Err(error.clone())),
-            other => {
-                let _kept = watch.transcript.take(watch.id, watch.prims, other);
-                None
-            }
-        })
-        .await
-        .map_err(|failure| in_step(failure, "listing the prim's inventory"))?
-        .map_err(|error| {
-            TestFailure::Assertion(format!(
-                "the prim's task inventory listing failed to parse: {error}"
-            ))
-        })
+    wait_for_task_listing_seeing(session, prim.full_id, STEP_TIMEOUT, |event| {
+        let _kept = watch.transcript.take(watch.id, watch.prims, event);
+    })
+    .await
+    .map_err(|failure| in_step(failure, "listing the prim's inventory"))
 }
 
 /// What a wait inside a probe's run keeps: the probe's lines from its
@@ -3079,18 +3060,10 @@ async fn new_script(
     name: &str,
     watch: &mut Watch<'_>,
 ) -> Result<InventoryKey, TestFailure> {
-    let agent = session.require_agent_id()?;
-    session
-        .send(Command::RezScript {
-            target: prim.scoped_id(),
-            params: Box::new(RezScriptParams {
-                group_id: None,
-                enabled: false,
-                item: RestoreItem::new_script(agent, prim.full_id, name, Uuid::new_v4()),
-            }),
-        })
-        .await?;
-    await_item(session, prim, InventoryType::Script, name, watch).await
+    new_script_named_seeing(session, prim, name, false, STEP_TIMEOUT, |event| {
+        let _kept = watch.transcript.take(watch.id, watch.prims, event);
+    })
+    .await
 }
 
 /// A wait's timeout as the step of putting an item that timed out.

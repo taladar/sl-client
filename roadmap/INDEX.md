@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 319 |
+| ready | 318 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 4 |
-| done | 1655 |
+| bugs | 5 |
+| done | 1656 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2201** |
+| **total** | **2202** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (319)
+## ready (318)
 
 ### protocol
 
@@ -1010,9 +1010,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-assets-unify-rigged-fixtures`](ready/test-assets-unify-rigged-fixtures.md)
   — Two generators make a rigged fixture; there should be one (blocked by
   `viewer-audit-render-fixtures-crate` (done))
-- [`test-audit-conformance-census-settles`](ready/test-audit-conformance-census-settles.md)
-  — The census cases still settle on fixed sleeps, and twelve cases copy the
-  new-script loop
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
   tests for what only a live grid has
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
@@ -1221,7 +1218,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (4)
+## bugs (5)
 
 ### viewer
 
@@ -1234,7 +1231,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1655)
+### test
+
+- [`test-conformance-live-drift-2026-12`](bugs/test-conformance-live-drift-2026-12.md)
+  — Live conformance runs fail against tables measured in October
+
+## done (1656)
 
 ### protocol
 
@@ -4011,6 +4013,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — rez attachment, then detach into inventory
 - [`test-audit-conformance-boilerplate`](done/test-audit-conformance-boilerplate.md)
   — Factor the repeated session/id acquisition out of the conformance cases
+- [`test-audit-conformance-census-settles`](done/test-audit-conformance-census-settles.md)
+  — The census cases still settle on fixed sleeps, and twelve cases copy the
+  new-script loop
 - [`test-audit-conformance-runner-isolation`](done/test-audit-conformance-runner-isolation.md)
   — A panicking or hung conformance case aborts the run and strands the avatar
 - [`test-audit-conformance-trace-correctness`](done/test-audit-conformance-trace-correctness.md)

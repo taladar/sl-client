@@ -54,9 +54,9 @@ use std::time::{Duration, Instant};
 use sl_client_tokio::{
     AgentKey, AssetType, ChatChannel, ChatSource, ChatType, Command, DeRezDestination, Diagnostic,
     Event, FolderType, ImDialog, InstantMessage, InventoryFolderKey, InventoryItem, InventoryKey,
-    InventoryOffer, InventoryType, NewInventoryItem, Object, Permissions, PrimShape, RestoreItem,
-    RezScriptParams, ScopedObjectId, ScriptTarget, ScriptUploadLocation, TaskInventoryKey,
-    TransactionId, Uuid, Vector, WearableType,
+    InventoryOffer, InventoryType, NewInventoryItem, Object, Permissions, PrimShape,
+    ScopedObjectId, ScriptTarget, ScriptUploadLocation, TaskInventoryKey, TransactionId, Uuid,
+    Vector, WearableType,
 };
 use sl_wire::Llsd;
 
@@ -68,15 +68,16 @@ use crate::cases::inventory_fetch::{
 use crate::cases::inventory_mutations::save_text;
 use crate::cases::land_transactions::{region_named, teleport};
 use crate::cases::object_rez_derez::{Answer, REZ_LIFT_M, SETTLE_IDLE, SETTLE_WINDOW, rez_params};
-use crate::cases::task_inventory::{OPENSIM_START, drop_item, hold_to_measured, listing};
+use crate::cases::task_inventory::{OPENSIM_START, drop_item, hold_to_measured};
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    REGION_TIMEOUT, is_opensim, settle_scene, settle_scene_observing, settle_scene_with_avatar,
-    wait_for_own_new_object, wait_for_own_new_object_seeing,
+    REGION_TIMEOUT, is_opensim, new_script_named, settle_scene, settle_scene_observing,
+    settle_scene_with_avatar, wait_for_avatar_departure, wait_for_own_new_object,
+    wait_for_own_new_object_seeing, wait_for_task_listing,
 };
 
 /// How far east of A a fake grid's cube is rezzed, in metres: well inside the
@@ -735,19 +736,15 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             ),
         ),
     ),
-    (
-        "offline_by_id_after",
-        each(Answer::Text("no offer"), Answer::Text("B's Notecard")),
-    ),
-    (
-        "offline_by_id_at_offer",
-        each(Answer::Text("no id"), Answer::Text("B's Notecard")),
-    ),
+    ("offline_by_id_after", both(Answer::Text("B's Notecard"))),
+    ("offline_by_id_at_offer", both(Answer::Text("B's Notecard"))),
     ("offline_delivered", both(Answer::Text("asked"))),
     (
         "offline_ims",
         each(
-            Answer::Text("nothing"),
+            Answer::Text(
+                "im InventoryOffered from A as \"<A>\" \"conf-off-<run>-offline\", bucket type 7 and B's copy, kept",
+            ),
             Answer::Text(
                 "im InventoryOffered from A as \"<A>\" \"conf-off-<run>-offline\", bucket type 7 and B's copy",
             ),
@@ -755,10 +752,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "offline_named_after",
-        each(
-            Answer::Text("no offer"),
-            Answer::Text("an item in B's Notecard"),
-        ),
+        both(Answer::Text("an item in B's Notecard")),
     ),
     (
         "offline_named_at_offer",
@@ -767,39 +761,34 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     (
         "offline_offer",
         each(
-            Answer::Text("no offer"),
+            Answer::Text(
+                "InventoryOffered from A as \"<A>\", bucket type 7 and B's copy, id another id, kept",
+            ),
             Answer::Text(
                 "InventoryOffered from A as \"<A>\", bucket type 7 and B's copy, id B's copy",
             ),
         ),
     ),
-    (
-        "offline_original_after",
-        each(Answer::Text("no offer"), Answer::Text("A's Notecard")),
-    ),
+    ("offline_original_after", both(Answer::Text("A's Notecard"))),
     (
         "offline_original_at_offer",
         both(Answer::Text("A's Notecard")),
     ),
-    (
-        "offline_readable",
-        each(Answer::Text("no offer"), Answer::Flag(true)),
-    ),
+    ("offline_readable", both(Answer::Flag(true))),
     (
         "offline_reply_told_a",
         each(
-            Answer::Text("no offer"),
+            Answer::Text("nothing"),
             Answer::Text("im InventoryAccepted from B as \"<B>\" \"\", bucket 16 bytes"),
         ),
     ),
-    (
-        "offline_reply_told_b",
-        each(Answer::Text("no offer"), Answer::Text("nothing")),
-    ),
+    ("offline_reply_told_b", both(Answer::Text("nothing"))),
     (
         "offline_told_a",
         each(
-            Answer::Text("nothing"),
+            Answer::Text(
+                "im Unknown(21) from B as \"Second Life\" \"User not online - inventory has been saved.\", bucket type 0 alone",
+            ),
             Answer::Text("alert \"User not online. Inventory has been saved\""),
         ),
     ),
@@ -2282,6 +2271,9 @@ async fn offline(offers: &mut Offers<'_>, metrics: &mut Metrics) -> Result<(), T
         .await?;
     let name = item.name.clone();
     offers.b.disconnect().await?;
+    // The gift goes once the region has dropped B: a grid that still holds
+    // B's closing session hands the offer down it, and it is lost.
+    wait_for_avatar_departure(offers.a, AgentKey::from(offers.scene.b), STEP).await?;
     let transaction = TransactionId::from(Uuid::new_v4());
     offers
         .a
@@ -2432,39 +2424,19 @@ async fn object_gives(offers: &mut Offers<'_>, metrics: &mut Metrics) -> Result<
         .await?;
     offers.settle().await?;
     // The probe, made new in the cube and saved over.
+    let script = new_script_named(offers.a, &cube, PROBE_NAME, true, STEP).await?;
     offers
         .a
-        .send(Command::RezScript {
+        .send(Command::FetchTaskInventory {
             target: cube.scoped_id(),
-            params: Box::new(RezScriptParams {
-                group_id: None,
-                enabled: true,
-                item: RestoreItem::new_script(
-                    AgentKey::from(offers.scene.a),
-                    cube.full_id,
-                    PROBE_NAME,
-                    Uuid::new_v4(),
-                ),
-            }),
+            held_serial: None,
         })
         .await?;
-    let started = Instant::now();
-    let script = loop {
-        offers.settle().await?;
-        let held = listing(offers.a, cube.scoped_id(), cube.full_id).await?;
-        metrics.set(
-            "object_holds_the_notecard",
-            held.items.iter().any(|item| item.name == note.name),
-        );
-        if let Some(item) = held.items.iter().find(|item| item.name == PROBE_NAME) {
-            break item.item_id;
-        }
-        if started.elapsed() >= STEP {
-            return Err(TestFailure::Assertion(
-                "the probe script never appeared in the cube".to_owned(),
-            ));
-        }
-    };
+    let held = wait_for_task_listing(offers.a, cube.full_id, STEP).await?;
+    metrics.set(
+        "object_holds_the_notecard",
+        held.iter().any(|item| item.name == note.name),
+    );
     offers
         .a
         .send(Command::UploadScript {

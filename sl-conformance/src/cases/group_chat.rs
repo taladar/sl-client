@@ -72,7 +72,10 @@ use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, count_metric, is_opensim};
+use crate::support::{
+    REGION_TIMEOUT, confirm_group_departure, confirm_group_membership, count_metric, is_opensim,
+    wait_for_avatar_departure, wait_for_child_circuits,
+};
 
 /// What every text of the census begins with.
 const TEXT_TAG: &str = "gc-";
@@ -80,11 +83,12 @@ const TEXT_TAG: &str = "gc-";
 /// How long the acting avatar listens after a gesture.
 const LISTEN: Duration = Duration::from_secs(6);
 
-/// How long a grid is given to act on a change before the next leg.
-const SETTLE: Duration = Duration::from_secs(3);
+/// How long an arrival is given to open its child circuits.
+const CIRCUITS_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How long a grid is given to drop an avatar that logged out.
-const AWAY_SETTLE: Duration = Duration::from_secs(8);
+/// How long an avatar that left the region is given to drop off the list of
+/// avatars the region reports.
+const AWAY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long an avatar that came back is left alone, to see what it is sent
 /// without asking.
@@ -102,8 +106,17 @@ const BURSTS: [u32; 3] = [10, 20, 30];
 /// The pause between two lines of the burst.
 const BURST_PAUSE: Duration = Duration::from_millis(250);
 
-/// How long B waits before reading the history again.
+/// How long B waits, with nothing said, before it reads the history again: a
+/// window, for whether a grid's answer changes with time alone. Nothing marks
+/// the end of a change that may never come.
 const HISTORY_PAUSE: Duration = Duration::from_secs(10);
+
+/// How long the history is read again after a burst, for the burst's last
+/// line to be in it.
+const HISTORY_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How often the history is read again after a burst.
+const HISTORY_POLL: Duration = Duration::from_secs(1);
 
 /// How far from now a message's time may be and still be now, in seconds:
 /// the two clocks are a grid's and ours.
@@ -1944,7 +1957,10 @@ impl Census<'_> {
         self.scene.group_name = profile;
         if !self.is_member(Who::B).await? {
             self.b.send(Command::JoinGroup(group)).await?;
-            let got = watch_for(self.b, FETCH_WINDOW, SETTLE, |got| !got.joined.is_empty()).await?;
+            let got = watch_for(self.b, FETCH_WINDOW, Duration::ZERO, |got| {
+                !got.joined.is_empty()
+            })
+            .await?;
             if !got
                 .joined
                 .iter()
@@ -1954,10 +1970,13 @@ impl Census<'_> {
                     "B could not join the census group".to_owned(),
                 ));
             }
+            // The group session that follows lists its members as the group
+            // service has them.
+            confirm_group_membership(self.b, group).await?;
         }
         if self.is_member(Who::C).await? {
             self.c.send(Command::LeaveGroup(group)).await?;
-            watch(self.c, SETTLE).await?;
+            confirm_group_departure(self.c, group).await?;
             self.c_rejoins = true;
         }
         metrics.set("c_was_a_member", self.c_rejoins);
@@ -2200,8 +2219,10 @@ impl Census<'_> {
         self.history(metrics, "g_history_again", Who::B, group)
             .await?;
         for (step, lines) in BURSTS.iter().enumerate() {
+            let mut newest = String::new();
             for _line in 0..*lines {
                 let message = self.text("burst");
+                newest.clone_from(&message);
                 self.a
                     .send(Command::SendGroupMessage {
                         group_id: self.group(),
@@ -2224,10 +2245,7 @@ impl Census<'_> {
                 )
                 .unwrap_or(i64::MAX),
             );
-            tokio::time::sleep(HISTORY_PAUSE).await;
-            let answer = self
-                .chat_request(Who::B, request_body("fetch history", group, None))
-                .await?;
+            let answer = self.history_holding(group, &newest).await?;
             metrics.set(
                 &format!("{key}_history"),
                 self.scene.history_span_text(answer.as_ref()),
@@ -2236,12 +2254,41 @@ impl Census<'_> {
         Ok(())
     }
 
+    /// B's read of the group's history over the capability, repeated until
+    /// it holds the line `newest` or for [`HISTORY_TIMEOUT`] at most; the last
+    /// answer. A history that never shows the line is measured, not refused.
+    async fn history_holding(
+        &mut self,
+        group: Uuid,
+        newest: &str,
+    ) -> Result<Option<CapAnswer>, TestFailure> {
+        let started = Instant::now();
+        loop {
+            let answer = self
+                .chat_request(Who::B, request_body("fetch history", group, None))
+                .await?;
+            let holds = answer.as_ref().is_none_or(|answer| match &answer.body {
+                Some(Llsd::Array(records)) => records
+                    .iter()
+                    .any(|record| record.get("message").and_then(Llsd::as_str) == Some(newest)),
+                _ => false,
+            });
+            if holds || started.elapsed() >= HISTORY_TIMEOUT {
+                return Ok(answer);
+            }
+            tokio::time::sleep(HISTORY_POLL).await;
+        }
+    }
+
     /// B logs out and A speaks; B comes back, is left alone, asks for what
     /// was kept and reads the history.
     async fn away(&mut self, metrics: &mut Metrics) -> Result<(), TestFailure> {
+        let b = AgentKey::from(self.scene.b);
         self.b.disconnect().await?;
         self.b_is_here = false;
-        tokio::time::sleep(AWAY_SETTLE).await;
+        // A speaks once the region has dropped B, so what it says is kept for
+        // B rather than sent down a closing session.
+        wait_for_avatar_departure(self.a, b, AWAY_TIMEOUT).await?;
         self.group_says(metrics, "g_while_away", Who::A).await?;
         self.b.relogin().await?;
         self.b_is_here = true;
@@ -2443,11 +2490,11 @@ impl Census<'_> {
         }
         if !self.is_member(Who::B).await? {
             self.b.send(Command::JoinGroup(group)).await?;
-            watch(self.b, SETTLE).await?;
+            confirm_group_membership(self.b, group).await?;
         }
         if self.c_rejoins {
             self.c.send(Command::JoinGroup(group)).await?;
-            watch(self.c, SETTLE).await?;
+            confirm_group_membership(self.c, group).await?;
         }
         Ok(())
     }
@@ -2522,6 +2569,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
                 .to_owned(),
         )
     })?;
+    let opensim = is_opensim(ctx.grid());
     ctx.all_in_region(REGION_TIMEOUT).await?;
     let (a, b, c) = ctx.all_three_or_fail()?;
     let id_of = |session: &Session| session.require_agent_id().map(|agent| agent.uuid());
@@ -2562,7 +2610,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         conference: None,
         http: http_client()?,
     };
-    let outcome = legs(&mut census, metrics, group).await;
+    let outcome = legs(&mut census, metrics, group, opensim).await;
     let cleaned = census.clean_up().await;
     outcome.and(cleaned)
 }
@@ -2572,12 +2620,19 @@ async fn legs(
     census: &mut Census<'_>,
     metrics: &mut Metrics,
     group: GroupKey,
+    opensim: bool,
 ) -> Result<(), TestFailure> {
     for who in [Who::A, Who::B, Who::C] {
         watch(census.session(who), DRAIN).await?;
     }
     census.the_census_group(metrics, group).await?;
-    tokio::time::sleep(SETTLE).await;
+    if opensim {
+        // OpenSim forgets an avatar's group sessions at each child circuit
+        // its arrival opens: every arrival is over before a session starts.
+        for who in [Who::A, Who::B, Who::C] {
+            let _seeded = wait_for_child_circuits(census.session(who), CIRCUITS_TIMEOUT).await?;
+        }
+    }
     census.group_session(metrics).await?;
     census.moderation(metrics).await?;
     census.leaving(metrics).await?;

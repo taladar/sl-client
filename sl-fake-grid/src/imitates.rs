@@ -114,7 +114,7 @@
 //! | the flags beside a home or a landmark teleport's kind ([`TeleportPolicy::kind_flags`]) | none — and within a region no `WITHIN_REGION`, and the kind line all the same | `SET_LAST_TO_TARGET` |
 //! | how an instant message is passed on ([`im_policy`](ImitatedGrid::im_policy)) | stated by the grid but for the viewer's time; a script's dialog from a viewer dropped; fourteen a second; what the grid says signed "Second Life"; an automatic reply to an avatar that is away kept | as the viewer wrote it, the time now; a script's dialog passed on; no limit; signed "System"; an automatic reply to an avatar that is away refused |
 //! | a teleport offer's lure ([`ImPolicy::lures`](crate::ImPolicy::lures)) | an id the grid holds until its first use or a decline, its bucket naming the place and its rating | the place packed into the id, good for ever |
-//! | an agent's gift ([`gift_policy`](ImitatedGrid::gift_policy)) | filed at the offer; offered under the giver's transaction; a folder's copy announced over the event queue; an answer does nothing; nothing said or kept for an avatar that is away | filed at the offer; offered under the copy's id after a UDP announcement; an answer passed on, a declined copy moved to the Trash; the giver alerted and the offer kept for an avatar that is away |
+//! | an agent's gift ([`gift_policy`](ImitatedGrid::gift_policy)) | filed at the offer; offered under the giver's transaction; a folder's copy announced over the event queue; an answer does nothing; the giver told "User not online - inventory has been saved." and the offer kept for an avatar that is away | filed at the offer; offered under the copy's id after a UDP announcement; an answer passed on, a declined copy moved to the Trash; the giver alerted and the offer kept for an avatar that is away |
 //! | a new notecard's and gesture's body (the inventory dialect, `crate::notecards`) | a notecard names no asset until its first save; a gesture the "/hey" default | one zero byte either |
 //! | a notecard over `ViewerAsset` ([`asset_http_policy`](ImitatedGrid::asset_http_policy)) | `503` whatever the asset; read through the item over the UDP transfer | served |
 //! | a saved notecard's embedded items (the inventory dialect) | refused "Internal error from verifier." where the saver holds no item of an embedded asset; each kept item rewritten with a new id and group, everyone and next-owner masks `0x7fffffff`, `0x7fffbfff`, `0x7fffffff` | stored as sent |
@@ -1818,8 +1818,11 @@ impl ImitatedGrid {
     /// in [`crate::gifts`].
     ///
     /// Both file the copy when the offer is made. Second Life offers it under
-    /// the giver's transaction, announces only a folder's copy, and does
-    /// nothing with an answer or for an avatar that is away. OpenSim offers it
+    /// the giver's transaction, announces only a folder's copy, does nothing
+    /// with an answer, and tells the giver of a gift to an avatar that is away
+    /// in a message and keeps the offer under an id of its own (measured again
+    /// 2026-12-03, once the region had dropped the recipient: the October run
+    /// gave into the recipient's closing session). OpenSim offers it
     /// under the copy's id after announcing it, passes an answer on and moves
     /// a declined copy to the Trash, and alerts the giver of a gift to an
     /// avatar that is away and keeps the offer.
@@ -1833,7 +1836,7 @@ impl ImitatedGrid {
                 offer_id: OfferId::Transaction,
                 announcement: GiftAnnouncement::FoldersOverEventQueue,
                 answers: GiftAnswers::Ignored,
-                away: AwayGift::Silent,
+                away: AwayGift::ToldAndKept,
                 object_filing: ObjectGiftFiling::OnAccept,
             },
             Self::OpenSim => GiftPolicy {

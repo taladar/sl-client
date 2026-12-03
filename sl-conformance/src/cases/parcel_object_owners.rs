@@ -98,11 +98,13 @@ const SETTLE_WINDOW: Duration = Duration::from_secs(15);
 /// arrived for this long the initial scene is considered fully streamed.
 const SETTLE_IDLE: Duration = Duration::from_secs(5);
 
-/// How long to let the simulator update its per-parcel object tally after a rez or
-/// return before reading the object owners back. The tally is maintained as
-/// objects enter/leave the parcel; a short settle avoids racing the readback
-/// against the edit.
-const TALLY_SETTLE: Duration = Duration::from_secs(2);
+/// How long the simulator's per-parcel object tally is given to show a rez or
+/// a return before [`owners_until`] gives up on it. The tally is maintained as
+/// objects enter and leave the parcel, in the simulator's own time.
+const TALLY_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How often [`owners_until`] reads the tally again.
+const TALLY_POLL: Duration = Duration::from_millis(500);
 
 /// How long to wait for the rezzed object to appear / be removed.
 const STEP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -204,13 +206,12 @@ impl GridTest for ParcelObjectOwners {
             seen.insert(created_id);
 
             // 4. The tally: the resident now has one prim on the parcel.
-            tokio::time::sleep(TALLY_SETTLE).await;
             let session = ctx.primary();
-            let after_rez = request_object_owners(session, scoped_parcel).await?;
-            let owner_after_rez = owner_count(&after_rez, resident.uuid());
             let expected_after_rez = owner_before.checked_add(1).ok_or_else(|| {
                 TestFailure::Assertion("baseline owner count overflowed i32".to_owned())
             })?;
+            let owner_after_rez =
+                owners_until(session, scoped_parcel, resident.uuid(), expected_after_rez).await?;
             check_eq(
                 "the object-owners tally reflects the rezzed cube (one prim)",
                 &owner_after_rez,
@@ -244,10 +245,9 @@ impl GridTest for ParcelObjectOwners {
             )?;
 
             // 6. Final tally: the resident is back to none.
-            tokio::time::sleep(TALLY_SETTLE).await;
             let session = ctx.primary();
-            let after_return = request_object_owners(session, scoped_parcel).await?;
-            let owner_after_return = owner_count(&after_return, resident.uuid());
+            let owner_after_return =
+                owners_until(session, scoped_parcel, resident.uuid(), owner_before).await?;
             check_eq(
                 "the resident has no objects on the parcel again after the return",
                 &owner_after_return,
@@ -325,6 +325,32 @@ async fn request_object_owners(
             _ => None,
         })
         .await
+}
+
+/// Reads the parcel's object owners until `owner_uuid`'s count is `expected`,
+/// or for [`TALLY_TIMEOUT`] at most, and returns the count last read — the
+/// caller asserts it, so a tally that never moves fails with what it read.
+///
+/// # Errors
+///
+/// Propagates the reads' failures.
+async fn owners_until(
+    session: &mut Session,
+    scoped_parcel: ScopedParcelId,
+    owner_uuid: Uuid,
+    expected: i32,
+) -> Result<i32, TestFailure> {
+    let started = Instant::now();
+    loop {
+        let count = owner_count(
+            &request_object_owners(session, scoped_parcel).await?,
+            owner_uuid,
+        );
+        if count == expected || started.elapsed() >= TALLY_TIMEOUT {
+            return Ok(count);
+        }
+        tokio::time::sleep(TALLY_POLL).await;
+    }
 }
 
 /// The object count the tally reports for `owner_uuid`, or 0 if the owner has no

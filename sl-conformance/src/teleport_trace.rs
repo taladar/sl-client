@@ -365,6 +365,31 @@ pub async fn neighbouring_region(
     session: &mut Session,
     origin: GridCoordinates,
 ) -> Result<MapRegionInfo, TestFailure> {
+    neighbouring_regions(session, origin)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            TestFailure::Assertion(
+                "the world map reported no region next to the agent's own, so there is no \
+                 other region to teleport to"
+                    .to_owned(),
+            )
+        })
+}
+
+/// Every region next to `origin` on the world map: each named block within
+/// one cell whose grid coordinates differ from it, in the order the map
+/// answered.
+///
+/// # Errors
+///
+/// Whatever [`Session::wait_for`] raises other than the timeout that ends the
+/// map's answer.
+pub async fn neighbouring_regions(
+    session: &mut Session,
+    origin: GridCoordinates,
+) -> Result<Vec<MapRegionInfo>, TestFailure> {
     session
         .send(Command::RequestMapBlocks {
             min_x: origin.x().saturating_sub(BLOCK_MARGIN),
@@ -374,17 +399,9 @@ pub async fn neighbouring_region(
             flags: sl_client_tokio::MapRequestFlags(sl_client_tokio::MapRequestFlags::LAYER),
         })
         .await?;
-    drain_map_blocks(session)
-        .await?
-        .into_iter()
-        .find(|block| block.grid_coordinates != origin && block.name.is_some())
-        .ok_or_else(|| {
-            TestFailure::Assertion(
-                "the world map reported no region next to the agent's own, so there is no \
-                 other region to teleport to"
-                    .to_owned(),
-            )
-        })
+    let mut blocks = drain_map_blocks(session).await?;
+    blocks.retain(|block| block.grid_coordinates != origin && block.name.is_some());
+    Ok(blocks)
 }
 
 /// Another region to teleport to: one next to `origin` on the map, or where

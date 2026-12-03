@@ -17,11 +17,7 @@ use crate::context::{TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT};
-
-/// How long to settle after a terminate so the grid's friends cache reflects
-/// it before the next step.
-const SETTLE: Duration = Duration::from_secs(3);
+use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, end_any_friendship};
 
 /// The overall budget: two logins of the primary behind aditi's cooldown.
 const CASE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -69,10 +65,7 @@ impl GridTest for LoginBuddyList {
 
             // Pre-clean, then befriend: the primary offers, the secondary
             // accepts, and the primary sees the acceptance.
-            ctx.primary()
-                .send(Command::TerminateFriendship(secondary_id.uuid().into()))
-                .await?;
-            tokio::time::sleep(SETTLE).await;
+            let _was_friend = end_any_friendship(ctx.primary(), secondary_id).await?;
             ctx.primary()
                 .send(Command::OfferFriendship {
                     to_agent_id: secondary_id,
@@ -140,15 +133,15 @@ impl GridTest for LoginBuddyList {
                 Err(failure) => Err(failure),
             };
 
-            // End the friendship whatever the relogin did, from whichever side
-            // is still connected.
-            let terminate = Command::TerminateFriendship(primary_id.uuid().into());
-            if let Some(secondary) = ctx.secondary() {
-                secondary.send(terminate).await?;
-            }
-            tokio::time::sleep(SETTLE).await;
+            // End the friendship whatever the relogin did, from the side that
+            // is still connected, and wait for the grid to say it has.
+            let ended = match ctx.secondary() {
+                Some(secondary) => end_any_friendship(secondary, primary_id).await.map(drop),
+                None => Ok(()),
+            };
 
             let (present, count, names_secondary) = observed?;
+            ended?;
             let metrics = ctx.metrics();
             metrics.set("buddy_list_present", present);
             metrics.set("buddy_list_count", i64::try_from(count).unwrap_or(-1));

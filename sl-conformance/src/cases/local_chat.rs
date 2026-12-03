@@ -41,9 +41,8 @@
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AgentKey, Camera, ChatAudible, ChatChannel, ChatMessage, ChatSource, ChatType, Command,
-    ControlFlags, Event, Object, ParcelInfo, RegionCoordinates, RestoreItem, RezScriptParams,
-    ScriptTarget, ScriptUploadLocation, Uuid, Vector,
+    Camera, ChatAudible, ChatChannel, ChatMessage, ChatSource, ChatType, Command, ControlFlags,
+    Event, Object, ParcelInfo, RegionCoordinates, ScriptTarget, ScriptUploadLocation, Uuid, Vector,
 };
 
 use crate::cases::effects_sounds::{distance, vector_text};
@@ -52,14 +51,16 @@ use crate::cases::object_rez_derez::{
     rez_cube,
 };
 use crate::cases::task_inventory::{
-    DRAIN, FAKE_DRAIN, find_object, hold_to_measured, listen, listing, login_folders,
+    DRAIN, FAKE_DRAIN, find_object, hold_to_measured, login_folders,
 };
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, settle_scene_with_avatar, walk_within_region};
+use crate::support::{
+    REGION_TIMEOUT, is_opensim, new_script_named, settle_scene_with_avatar, walk_within_region,
+};
 
 /// Where both avatars log in on OpenSim: the flattened square with open sky
 /// above it. The middle of the "Default Region" is roofed, and a climb from
@@ -2059,32 +2060,8 @@ impl Census<'_> {
     /// Makes a new script in `prim`, saves the probe over it and waits for it
     /// to say it runs; the name the probe says its prim has.
     async fn install(&mut self, prim: &Object) -> Result<String, TestFailure> {
-        let target = prim.scoped_id();
         let task = prim.full_id;
-        let owner = AgentKey::from(self.scene.a);
-        self.a
-            .send(Command::RezScript {
-                target,
-                params: Box::new(RezScriptParams {
-                    group_id: None,
-                    enabled: true,
-                    item: RestoreItem::new_script(owner, task, PROBE_NAME, Uuid::new_v4()),
-                }),
-            })
-            .await?;
-        let started = Instant::now();
-        let item = loop {
-            listen(self.a, Duration::from_millis(500)).await?;
-            let held = listing(self.a, target, task).await?;
-            if let Some(item) = held.items.iter().find(|item| item.name == PROBE_NAME) {
-                break item.item_id;
-            }
-            if started.elapsed() >= STEP_TIMEOUT {
-                return Err(TestFailure::Assertion(
-                    "the new script never appeared in the cube".to_owned(),
-                ));
-            }
-        };
+        let item = new_script_named(self.a, prim, PROBE_NAME, true, STEP_TIMEOUT).await?;
         self.a
             .send(Command::UploadScript {
                 location: ScriptUploadLocation::TaskInventory {

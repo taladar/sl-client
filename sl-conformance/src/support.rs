@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
     AgentKey, Camera, Command, ControlFlags, CreateGroupParams, DeRezDestination, Diagnostic,
-    Event, FolderType, GroupKey, InventoryFolderKey, InventoryItem, InventoryKey, InventoryType,
-    LindenAmount, Object, ObjectKey, ParcelInfo, PrimShape, RegionLocalObjectId, RestoreItem,
-    RezScriptParams, Rotation, ScopedObjectId, ScriptTarget, ScriptUploadLocation,
+    Event, FolderType, GridCoordinates, GroupKey, InventoryFolderKey, InventoryItem, InventoryKey,
+    InventoryType, LindenAmount, Object, ObjectKey, ParcelInfo, PrimShape, RegionLocalObjectId,
+    RestoreItem, RezScriptParams, Rotation, ScopedObjectId, ScriptTarget, ScriptUploadLocation,
     TaskInventoryItem, TransactionId, Uuid, Vector, XferListing, pcode, prim_flags,
 };
 
@@ -744,6 +744,104 @@ pub async fn end_any_friendship(
         .await
         .map_err(|failure| waiting_for("the left-over friendship's removal", failure))?;
     Ok(true)
+}
+
+/// Waits until `session`'s region no longer lists `agent` among the avatars
+/// it reports ([`Event::CoarseLocationUpdate`] of the session's own region):
+/// the region has dropped an avatar that logged out or disconnected, which no
+/// fixed settle can know. A simulator sends the list about once a second, and
+/// it drops a closing agent from the list and from the grid's presence in one
+/// close.
+///
+/// # Errors
+///
+/// [`TestFailure::State`] when the session has no region yet, the wait's own
+/// failure otherwise, named as the avatar's departure on a timeout.
+pub async fn wait_for_avatar_departure(
+    session: &mut Session,
+    agent: AgentKey,
+    timeout: Duration,
+) -> Result<(), TestFailure> {
+    let region = session.require_region_handle()?;
+    session
+        .wait_for(timeout, |event| match event {
+            Event::CoarseLocationUpdate {
+                locations,
+                region_handle,
+                ..
+            } if *region_handle == region
+                && !locations.iter().any(|seen| seen.agent_id == agent) =>
+            {
+                Some(())
+            }
+            _ => None,
+        })
+        .await
+        .map_err(|failure| waiting_for("the region to drop the avatar", failure))
+}
+
+/// How long OpenSim waits for a neighbour to take an arriving agent's child
+/// before it gives that neighbour up and informs the next
+/// (`Scene.NewUserConnection`, "still being removed after 10s"), and a little
+/// over: a seeded set that has not grown for this long will not grow.
+const CHILD_CIRCUIT_QUIET: Duration = Duration::from_secs(11);
+
+/// How often [`wait_for_child_circuits`] reads the seeded neighbours again.
+const CHILD_CIRCUIT_POLL: Duration = Duration::from_millis(250);
+
+/// Waits until `session` holds a seeded child circuit in every region next
+/// to its own on the world map, and returns how many it holds.
+///
+/// An arrival is not over when the agent stands in its region: the simulator
+/// then informs each neighbour in turn (OpenSim one every half second), and a
+/// neighbour still dropping the agent's previous visit makes it wait ten
+/// seconds and give that neighbour up. Each child circuit that opens is a new
+/// client to the neighbour, and OpenSim's groups module forgets every group
+/// session the agent was in at a new client (`GroupsMessagingModule`
+/// `OnNewClient`), so a session started before the last circuit opens is
+/// silently left and the agent invited into it again by the next line.
+///
+/// A neighbour the simulator gave up is never seeded, so the wait also ends
+/// once no circuit has been seeded for `CHILD_CIRCUIT_QUIET` (11 s).
+///
+/// # Errors
+///
+/// [`TestFailure::State`] when the session has no region yet, a map request's
+/// failure, and [`TestFailure::Timeout`] when neither end comes within
+/// `timeout`.
+pub async fn wait_for_child_circuits(
+    session: &mut Session,
+    timeout: Duration,
+) -> Result<usize, TestFailure> {
+    let origin = GridCoordinates::from(session.require_region_handle()?);
+    let mut neighbours: Vec<GridCoordinates> =
+        crate::teleport_trace::neighbouring_regions(session, origin)
+            .await?
+            .into_iter()
+            .map(|region| region.grid_coordinates)
+            .collect();
+    neighbours.sort_by_key(|coordinates| (coordinates.x(), coordinates.y()));
+    neighbours.dedup();
+    let started = Instant::now();
+    let mut seeded = session.neighbour_capability_names().len();
+    let mut grew = started;
+    loop {
+        if seeded >= neighbours.len() || grew.elapsed() >= CHILD_CIRCUIT_QUIET {
+            return Ok(seeded);
+        }
+        if started.elapsed() >= timeout {
+            return Err(TestFailure::Timeout(format!(
+                "the agent's child circuits: {seeded} of {} neighbours seeded after {timeout:?}",
+                neighbours.len()
+            )));
+        }
+        tokio::time::sleep(CHILD_CIRCUIT_POLL).await;
+        let now = session.neighbour_capability_names().len();
+        if now != seeded {
+            seeded = now;
+            grew = Instant::now();
+        }
+    }
 }
 
 /// Waits for the grid's answer to a start of `group_id`'s IM session — the
@@ -1880,6 +1978,22 @@ pub async fn wait_for_task_listing(
     task: ObjectKey,
     timeout: Duration,
 ) -> Result<Vec<TaskInventoryItem>, TestFailure> {
+    wait_for_task_listing_seeing(session, task, timeout, |_event| {}).await
+}
+
+/// [`wait_for_task_listing`], handing every other event to `also` on the way
+/// instead of discarding it, for a case that records what the grid says
+/// while it waits.
+///
+/// # Errors
+///
+/// As [`wait_for_task_listing`].
+pub async fn wait_for_task_listing_seeing(
+    session: &mut Session,
+    task: ObjectKey,
+    timeout: Duration,
+    mut also: impl FnMut(&Event),
+) -> Result<Vec<TaskInventoryItem>, TestFailure> {
     session
         .wait_for(timeout, |event| match event {
             Event::TaskInventoryContents {
@@ -1890,7 +2004,10 @@ pub async fn wait_for_task_listing(
                 error,
                 ..
             } if *got == task => Some(Err(error.clone())),
-            _other => None,
+            other => {
+                also(other);
+                None
+            }
         })
         .await?
         .map_err(|error| {
@@ -1900,27 +2017,69 @@ pub async fn wait_for_task_listing(
         })
 }
 
-/// How often [`new_script_in`] asks for a prim's contents again while the
-/// script it made has not shown up yet.
+/// How often [`new_script_named_seeing`] asks for a prim's contents again
+/// while the script it made has not shown up yet.
 const NEW_SCRIPT_POLL: Duration = Duration::from_millis(250);
 
-/// Makes a new script in `prim` — the viewer's object-Contents "New Script":
-/// a [`Command::RezScript`] of a null-asset item, which the simulator fills
-/// with its default body — and the id it is listed under once the prim's
-/// contents show it. `enabled` is whether that default body starts running.
-///
-/// The script lands in the prim's task inventory asynchronously, so the
-/// contents are fetched again until it is there or `timeout` has passed.
+/// The name the viewer's object-Contents "New Script" gives its script, and
+/// the one [`new_script_in`] uses.
+pub const NEW_SCRIPT_NAME: &str = "New Script";
+
+/// Makes a new script named [`NEW_SCRIPT_NAME`] in `prim` — see
+/// [`new_script_named`].
 ///
 /// # Errors
 ///
-/// [`TestFailure::Assertion`] when no script is listed within `timeout`, and
-/// whatever sending or [`wait_for_task_listing`] fails with.
+/// As [`new_script_named`].
 pub async fn new_script_in(
     session: &mut Session,
     prim: &Object,
     enabled: bool,
     timeout: Duration,
+) -> Result<InventoryKey, TestFailure> {
+    new_script_named(session, prim, NEW_SCRIPT_NAME, enabled, timeout).await
+}
+
+/// Makes a new script called `name` in `prim` — the viewer's object-Contents
+/// "New Script": a [`Command::RezScript`] of a null-asset item, which the
+/// simulator fills with its default body — and the id it is listed under once
+/// the prim's contents show a script of that name. `enabled` is whether that
+/// default body starts running.
+///
+/// The script lands in the prim's task inventory asynchronously, so the
+/// contents are fetched again until it is there or `timeout` has passed. Both
+/// grids keep the name the request gave; a prim that already holds a script
+/// of that name would answer with the old one, so a case making several
+/// scripts in one prim names each.
+///
+/// # Errors
+///
+/// As [`new_script_named_seeing`].
+pub async fn new_script_named(
+    session: &mut Session,
+    prim: &Object,
+    name: &str,
+    enabled: bool,
+    timeout: Duration,
+) -> Result<InventoryKey, TestFailure> {
+    new_script_named_seeing(session, prim, name, enabled, timeout, |_event| {}).await
+}
+
+/// [`new_script_named`], handing every event other than the listings it asks
+/// for to `also` instead of discarding it — for a case whose record counts
+/// what the grid said while the script was being made.
+///
+/// # Errors
+///
+/// [`TestFailure::Assertion`] when no such script is listed within `timeout`,
+/// and whatever sending or [`wait_for_task_listing_seeing`] fails with.
+pub async fn new_script_named_seeing(
+    session: &mut Session,
+    prim: &Object,
+    name: &str,
+    enabled: bool,
+    timeout: Duration,
+    mut also: impl FnMut(&Event),
 ) -> Result<InventoryKey, TestFailure> {
     let owner = session.require_agent_id()?;
     let target = prim.scoped_id();
@@ -1930,11 +2089,12 @@ pub async fn new_script_in(
             params: Box::new(RezScriptParams {
                 group_id: None,
                 enabled,
-                item: RestoreItem::new_script(owner, prim.full_id, "New Script", Uuid::new_v4()),
+                item: RestoreItem::new_script(owner, prim.full_id, name, Uuid::new_v4()),
             }),
         })
         .await?;
     let started = Instant::now();
+    let mut held: Vec<String> = Vec::new();
     loop {
         session
             .send(Command::FetchTaskInventory {
@@ -1942,22 +2102,35 @@ pub async fn new_script_in(
                 held_serial: None,
             })
             .await?;
-        let found = wait_for_task_listing(session, prim.full_id, timeout)
-            .await?
+        let remaining = timeout.saturating_sub(started.elapsed());
+        let listing = wait_for_task_listing_seeing(session, prim.full_id, remaining, &mut also)
+            .await
+            .map_err(|failure| match failure {
+                TestFailure::Timeout(_) => missing_new_script(name, prim, &held),
+                other => other,
+            })?;
+        if let Some(entry) = listing
             .iter()
-            .find(|entry| entry.inv_type == InventoryType::Script)
-            .map(|entry| entry.item_id);
-        if let Some(item) = found {
-            return Ok(item);
+            .find(|entry| entry.inv_type == InventoryType::Script && entry.name == name)
+        {
+            return Ok(entry.item_id);
         }
+        held = listing.into_iter().map(|entry| entry.name).collect();
         if started.elapsed() >= timeout {
-            return Err(TestFailure::Assertion(format!(
-                "the new script did not appear in the contents of {}",
-                prim.full_id
-            )));
+            return Err(missing_new_script(name, prim, &held));
         }
+        // A pause the session keeps the events of: the next wait reads them.
         tokio::time::sleep(NEW_SCRIPT_POLL).await;
     }
+}
+
+/// The failure of a [`new_script_named_seeing`] whose script never showed;
+/// `held` names what the prim's last listing held instead.
+fn missing_new_script(name: &str, prim: &Object, held: &[String]) -> TestFailure {
+    TestFailure::Assertion(format!(
+        "the new script {name:?} did not appear in the contents of {}; it holds {held:?}",
+        prim.full_id
+    ))
 }
 
 /// The Trash folder of the login inventory skeleton (the root, failing that),

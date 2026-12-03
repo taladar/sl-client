@@ -46,20 +46,21 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AgentKey, AnimationKey, ChatChannel, ChatType, Command, ControlFlags, Event,
-    InventoryFolderKey, Object, ObjectKey, PlayingAnimation, PrimShape, RegionLocalObjectId,
-    RestoreItem, RezScriptParams, ScopedObjectId, ScriptPermissionRequest, ScriptPermissions,
-    ScriptTarget, ScriptUploadLocation, Uuid, Vector, pcode,
+    AnimationKey, ChatChannel, ChatType, Command, ControlFlags, Event, InventoryFolderKey, Object,
+    ObjectKey, PlayingAnimation, PrimShape, RegionLocalObjectId, ScriptPermissionRequest,
+    ScriptPermissions, ScriptTarget, ScriptUploadLocation, Uuid, Vector, pcode,
 };
 
 use crate::cases::object_rez_derez::{Answer, Residue, clean_up};
-use crate::cases::task_inventory::{hold_to_measured, listing, login_folders};
+use crate::cases::task_inventory::{hold_to_measured, login_folders};
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, is_own, settle_scene_observing};
+use crate::support::{
+    REGION_TIMEOUT, is_opensim, is_own, new_script_named_seeing, settle_scene_observing,
+};
 
 /// Where the measurements below are written down.
 const SOURCE: &str = "book/src/gridspec/avatars.md § Animations (animations, 2026-10-19)";
@@ -1879,38 +1880,13 @@ fn stands_near(object: &Object, spot: &Vector) -> bool {
 /// Makes a new script in `cube`, saves the probe over it and waits for it to
 /// say it runs.
 async fn install(census: &mut Census<'_>, cube: &Object) -> Result<(), TestFailure> {
-    let target: ScopedObjectId = cube.scoped_id();
     let task = cube.full_id;
     let actor = census.actor;
-    census
-        .a
-        .send(Command::RezScript {
-            target,
-            params: Box::new(RezScriptParams {
-                group_id: None,
-                enabled: true,
-                item: RestoreItem::new_script(
-                    AgentKey::from(actor),
-                    task,
-                    PROBE_NAME,
-                    Uuid::new_v4(),
-                ),
-            }),
-        })
-        .await?;
-    let started = Instant::now();
-    let item = loop {
-        listen(census.a, &mut census.own, actor, Duration::from_millis(500)).await?;
-        let held = listing(census.a, target, task).await?;
-        if let Some(item) = held.items.iter().find(|item| item.name == PROBE_NAME) {
-            break item.item_id;
-        }
-        if started.elapsed() >= STEP {
-            return Err(TestFailure::Assertion(
-                "the new script never appeared in the cube".to_owned(),
-            ));
-        }
-    };
+    let own = &mut census.own;
+    let item = new_script_named_seeing(census.a, cube, PROBE_NAME, true, STEP, |event| {
+        own.note(actor, event);
+    })
+    .await?;
     census
         .a
         .send(Command::UploadScript {

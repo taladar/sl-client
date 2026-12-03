@@ -881,7 +881,7 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
         }
     };
     guard.seat = Some(vehicle.scoped_id());
-    let compiled = plant_script(first, &vehicle, VEHICLE_SCRIPT).await?;
+    let compiled = plant_script(first, &vehicle, VEHICLE_SCRIPT, "SC|ready").await?;
     ctx.metrics().set("script_compiled", compiled);
     if !compiled {
         return Err(TestFailure::Assertion(

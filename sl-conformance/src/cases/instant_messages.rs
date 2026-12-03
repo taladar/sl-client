@@ -49,8 +49,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sl_client_tokio::{
     AgentKey, AnyMessage, ChatChannel, ChatMessage, ChatType, Command, Event, ImDialog,
-    InstantMessage, MuteFlags, MuteType, Object, Reliability, RestoreItem, RezScriptParams,
-    ScriptTarget, ScriptUploadLocation, Uuid, Vector,
+    InstantMessage, MuteFlags, MuteType, Object, Reliability, ScriptTarget, ScriptUploadLocation,
+    Uuid, Vector,
 };
 use sl_wire::Llsd;
 use sl_wire::messages::{
@@ -66,15 +66,14 @@ use crate::cases::object_rez_derez::{
     rez_cube,
 };
 use crate::cases::task_inventory::{
-    DRAIN, OPENSIM_START, cap_get, hold_to_measured, http_client, listen, listing, login_folders,
-    shape_of,
+    DRAIN, OPENSIM_START, cap_get, hold_to_measured, http_client, login_folders, shape_of,
 };
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, settle_scene_with_avatar};
+use crate::support::{REGION_TIMEOUT, is_opensim, new_script_named, settle_scene_with_avatar};
 
 /// What every line the probe says to its owner begins with.
 const PROBE_TAG: &str = "SLCIM|";
@@ -1636,32 +1635,8 @@ impl Census<'_> {
     /// Puts the probe script into `prim` and has it run; returns the name
     /// the prim says it has.
     async fn install(&mut self, prim: &Object) -> Result<String, TestFailure> {
-        let target = prim.scoped_id();
         let task = prim.full_id;
-        let owner = AgentKey::from(self.scene.a);
-        self.a
-            .send(Command::RezScript {
-                target,
-                params: Box::new(RezScriptParams {
-                    group_id: None,
-                    enabled: true,
-                    item: RestoreItem::new_script(owner, task, PROBE_NAME, Uuid::new_v4()),
-                }),
-            })
-            .await?;
-        let started = Instant::now();
-        let item = loop {
-            listen(self.a, Duration::from_millis(500)).await?;
-            let held = listing(self.a, target, task).await?;
-            if let Some(item) = held.items.iter().find(|item| item.name == PROBE_NAME) {
-                break item.item_id;
-            }
-            if started.elapsed() >= STEP_TIMEOUT {
-                return Err(TestFailure::Assertion(
-                    "the new script never appeared in the cube".to_owned(),
-                ));
-            }
-        };
+        let item = new_script_named(self.a, prim, PROBE_NAME, true, STEP_TIMEOUT).await?;
         self.a
             .send(Command::UploadScript {
                 location: ScriptUploadLocation::TaskInventory {
