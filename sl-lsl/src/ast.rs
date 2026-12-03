@@ -156,6 +156,24 @@ pub struct FunctionDef {
     pub span: Range<usize>,
 }
 
+impl FunctionDef {
+    /// The one-line signature `[ret ]name(type p, …)` an editor shows for the
+    /// function (hover, the outline's detail).
+    #[must_use]
+    pub fn signature(&self) -> String {
+        let params = self
+            .params
+            .iter()
+            .map(|param| format!("{} {}", param.ty.kind.keyword(), param.name.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        match &self.ret {
+            Some(ret) => format!("{} {}({params})", ret.kind.keyword(), self.name.name),
+            None => format!("{}({params})", self.name.name),
+        }
+    }
+}
+
 /// A single typed parameter of a function or event handler: `type name`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Param {
@@ -186,6 +204,27 @@ pub enum StateName {
     Default(Range<usize>),
     /// A user-defined state, named after the `state` keyword.
     Named(Ident),
+}
+
+impl StateName {
+    /// The state's name — `"default"` for the reserved state.
+    #[must_use]
+    pub const fn name(&self) -> &str {
+        match self {
+            Self::Default(_) => "default",
+            Self::Named(id) => id.name.as_str(),
+        }
+    }
+
+    /// The byte range of the name in the source: the `default` keyword, or the
+    /// identifier after `state`.
+    #[must_use]
+    pub fn span(&self) -> Range<usize> {
+        match self {
+            Self::Default(span) => span.clone(),
+            Self::Named(id) => id.span.clone(),
+        }
+    }
 }
 
 /// An event handler inside a state: `name(params) { body }`.

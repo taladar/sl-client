@@ -136,6 +136,19 @@ fn main() {
 }
 ```
 
+## The scope rules
+
+`sl_lsl::scope::walk(&script, &syntax, &mut visitor)` is LSL's scope rules,
+written once: globals, functions and states are file-scoped and
+order-insensitive, parameters and locals are block-scoped with the innermost
+frame winning, labels belong to their function or event handler, and the first
+declaration of a name owns it. The walk tells a `scope::Visitor` every
+declaration (flagging a redeclaration), every reference already resolved to the
+`Symbol` it names, and the bodies, statements and expressions it passes, each
+with the live `Scope` to query. The semantic pass is one visitor; the language
+server's go-to-definition, references, rename and hover are another, so the two
+cannot disagree on what a name refers to.
+
 ## The type table
 
 `sl_lsl::types` is the compile-time half of LSL's type rules, as pure functions

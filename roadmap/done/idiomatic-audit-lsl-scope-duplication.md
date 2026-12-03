@@ -2,7 +2,7 @@
 id: idiomatic-audit-lsl-scope-duplication
 title: LSL scope resolution is implemented twice, with nothing pinning them equal
 topic: idiomatic
-status: ready
+status: done
 origin: static code audit (2026-08-26)
 points: 5
 ---
@@ -37,3 +37,31 @@ the `sl-lsl` symbol table and `sl-lsl-lsp` can be embedded in-process
 (`Connection::memory`, `sl-lsl-lsp/src/lib.rs`). That wiring is tracked by
 [[viewer-lsl-editor-widget]] and [[viewer-lsl-editor-highlight]]; a public
 scope pass is what the latter would consume.
+
+## Done (2026-12-03)
+
+`sl-lsl/src/scope.rs` is the one implementation: `scope::walk` applies the
+rules and reports to a `scope::Visitor` — each `Declaration` (with `previous`
+set on a redeclaration), each `Reference` resolved to a `Symbol` or to nothing,
+and the bodies, statements and expressions it passes, each with the live
+`Scope` (`value`, `callee`, `state`, `label`) to query. The semantic pass's
+`Analyzer` and the LSP's navigation `Collector` are both visitors of it; the
+scope stacks, the label tables and both `collect_labels` traversals are gone
+from the two consumers.
+
+`state_name`'s three copies became `StateName::name` / `StateName::span`, and
+the two `function_signature` copies `FunctionDef::signature`.
+
+One behaviour changed in the semantic pass: a parameter or local declared twice
+in one scope used to take the **later** declaration's type for later uses, while
+navigation bound to the **first**. Both now bind to the first, as globals,
+functions and states already did. The duplicate is reported either way.
+
+Pinned by unit tests of the walk (shadowing, global initialisers, order
+insensitivity, first-declaration-wins, labels) and a navigation test that checks
+the semantic pass's undefined and duplicate reports against the occurrences. The
+tailslide differential run over its full 193-script corpus gives the same counts
+before and after (0 false positives).
+
+The `navigate.rs` re-resolution per request noted in
+[[viewer-audit-lsp-position-roundtrip]] is untouched.

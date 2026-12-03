@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 320 |
+| ready | 319 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1653 |
+| done | 1654 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2200** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (320)
+## ready (319)
 
 ### protocol
 
@@ -996,8 +996,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### idiomatic
 
-- [`idiomatic-audit-lsl-scope-duplication`](ready/idiomatic-audit-lsl-scope-duplication.md)
-  — LSL scope resolution is implemented twice, with nothing pinning them equal
 - [`idiomatic-audit-session-facade`](ready/idiomatic-audit-session-facade.md) —
   Every embedder hand-writes the MFA login loop and the three session pumps
 
@@ -1235,7 +1233,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1653)
+## done (1654)
 
 ### protocol
 
@@ -3705,6 +3703,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   SystemParam bundle
 - [`idiomatic-audit-dead-forward-api`](done/idiomatic-audit-dead-forward-api.md)
   — Decoded-but-never-read fields and write-only state across the workspace
+- [`idiomatic-audit-lsl-scope-duplication`](done/idiomatic-audit-lsl-scope-duplication.md)
+  — LSL scope resolution is implemented twice, with nothing pinning them equal
 - [`idiomatic-audit-primitive-typed-patterns`](done/idiomatic-audit-primitive-typed-patterns.md)
   — Audit for stringly / integer / boolean typed patterns copied from the
   reference

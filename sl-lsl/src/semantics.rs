@@ -29,7 +29,9 @@
 //!   than guessing.
 //! - Symbol resolution is **order-insensitive**: a name defined anywhere in the
 //!   right scope counts as defined, so LSL's single-pass "defined before use"
-//!   rule can only ever cause a *missed* error here, never a false one.
+//!   rule can only ever cause a *missed* error here, never a false one. The
+//!   resolution itself is [`crate::scope`]'s, which the language server's
+//!   navigation reads too.
 //! - Missing-return-on-a-path is a **warning**, not an error, because the grid's
 //!   own tolerance for falling off the end of a value function is not something
 //!   this pass claims to speak for authoritatively.
@@ -45,10 +47,11 @@ use core::ops::Range;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-use crate::ast::{
-    Block, Expr, FunctionDef, GlobalItem, Script, StateDef, StateName, Stmt, TypeName,
+use crate::ast::{Block, EventHandler, Expr, Script, StateDef, StateName, Stmt, TypeName};
+use crate::scope::{
+    self, Body, Declaration, DeclarationKind, Reference, Scope, Site, Symbol, Visitor,
 };
-use crate::syntax::LslSyntax;
+use crate::syntax::{LslEvent, LslSyntax};
 use crate::types;
 
 /// How seriously to take a [`Diagnostic`]: a definite compile error the grid
@@ -338,8 +341,14 @@ pub struct Diagnostic {
 /// false-positive on library symbols (see the module note).
 #[must_use]
 pub fn analyze(script: &Script, syntax: &LslSyntax) -> Vec<Diagnostic> {
-    let mut analyzer = Analyzer::new(script, syntax);
-    analyzer.run(script);
+    let mut analyzer = Analyzer {
+        current_ret: None,
+        control_depth: 0,
+        seen_events: HashSet::new(),
+        diagnostics: Vec::new(),
+    };
+    let scope = scope::walk(script, syntax, &mut analyzer);
+    analyzer.check_state_reachability(script, &scope);
     analyzer.diagnostics.sort_by(|a, b| {
         a.span
             .start
@@ -349,137 +358,144 @@ pub fn analyze(script: &Script, syntax: &LslSyntax) -> Vec<Diagnostic> {
     analyzer.diagnostics
 }
 
-/// The walker's mutable state: the collected top-level symbol tables, the
-/// current lexical scope stack, the return-type context of the body being
-/// walked, and the accumulating diagnostics.
-struct Analyzer<'a> {
-    /// The grid library the script is checked against.
-    syntax: &'a LslSyntax,
-    /// User functions by name, for call arity/type resolution.
-    functions: HashMap<&'a str, &'a FunctionDef>,
-    /// Global variable types by name, for reference resolution and typing.
-    globals: HashMap<&'a str, TypeName>,
-    /// Defined state names (including `default`), for `state name;` targets.
-    states: HashSet<&'a str>,
-    /// The lexical scope stack: innermost block last. Each frame maps a
-    /// variable name to its declared type.
-    scopes: Vec<HashMap<String, TypeName>>,
-    /// The labels defined in the function or event body currently being walked,
-    /// for `jump` resolution.
-    labels: HashSet<String>,
-    /// Labels *encountered so far* while walking the current body, to report a
-    /// second `@label` with a name already defined ([`Self::labels`] is the full
-    /// deduplicated set and cannot itself detect the repeat).
-    seen_labels: HashSet<String>,
+/// The semantic pass's own state, as a [`Visitor`] of the scope walk: the
+/// return-type context of the body being walked and the accumulating
+/// diagnostics. Which declaration a name refers to is the walk's business.
+struct Analyzer {
     /// The declared return type of the function currently being walked, or
     /// [`None`] inside a `void` function or an event handler.
     current_ret: Option<TypeName>,
     /// How many `if` statements and loops enclose the statement being walked
     /// — a `return` of a void call is legal only when nested in one.
     control_depth: u32,
+    /// The events handled so far in the state being walked, to report a
+    /// second handler for one.
+    seen_events: HashSet<String>,
     /// The accumulating findings.
     diagnostics: Vec<Diagnostic>,
 }
 
-impl<'a> Analyzer<'a> {
-    /// Build an analyzer, collecting the top-level symbol tables (functions,
-    /// globals, states) and reporting duplicates among them up front so the
-    /// later reference-resolution walk sees a complete, order-insensitive view.
-    fn new(script: &'a Script, syntax: &'a LslSyntax) -> Self {
-        let mut analyzer = Self {
-            syntax,
-            functions: HashMap::new(),
-            globals: HashMap::new(),
-            states: HashSet::new(),
-            scopes: Vec::new(),
-            labels: HashSet::new(),
-            seen_labels: HashSet::new(),
-            current_ret: None,
-            control_depth: 0,
-            diagnostics: Vec::new(),
+impl<'a> Visitor<'a> for Analyzer {
+    /// Report a redeclaration within its namespace and scope.
+    fn declaration(&mut self, _scope: &Scope<'a>, declaration: Declaration<'a>) {
+        if declaration.previous.is_none() {
+            return;
+        }
+        let name = declaration.name.to_owned();
+        let kind = match declaration.kind {
+            DeclarationKind::Function(_) => DiagnosticKind::DuplicateFunction { name },
+            DeclarationKind::Global(_) => DiagnosticKind::DuplicateGlobal { name },
+            DeclarationKind::State(_) => DiagnosticKind::DuplicateState { name },
+            DeclarationKind::Param(_) => DiagnosticKind::DuplicateParam { name },
+            DeclarationKind::Local(_) => DiagnosticKind::DuplicateLocal { name },
+            DeclarationKind::Label => DiagnosticKind::DuplicateLabel { name },
         };
-        analyzer.collect_symbols(script);
-        analyzer
+        self.report(kind, declaration.span);
     }
 
-    /// Populate [`Self::functions`], [`Self::globals`] and [`Self::states`],
-    /// reporting a duplicate the moment a name recurs within its own namespace.
-    fn collect_symbols(&mut self, script: &'a Script) {
-        for item in &script.globals {
-            match item {
-                GlobalItem::Function(func) => {
-                    if self.functions.contains_key(func.name.name.as_str()) {
-                        self.report(
-                            DiagnosticKind::DuplicateFunction {
-                                name: func.name.name.clone(),
-                            },
-                            func.name.span.clone(),
-                        );
-                    } else {
-                        let _prev = self.functions.insert(func.name.name.as_str(), func);
-                    }
+    /// Report a name that resolves to nothing, and check a call or an event
+    /// handler against the signature its name resolves to.
+    fn reference(&mut self, scope: &Scope<'a>, reference: Reference<'a>) {
+        let syntax = scope.syntax();
+        match (reference.site, reference.symbol) {
+            // A bare function name used as a value is the grid's error to
+            // report, not ours; and without the constant table every `PI`
+            // would read as undefined.
+            (Site::Value, None) => {
+                if scope.callee(reference.name).is_none() && !syntax.constants.is_empty() {
+                    self.report(
+                        DiagnosticKind::UndefinedVariable {
+                            name: reference.name.to_owned(),
+                        },
+                        reference.span,
+                    );
                 }
-                GlobalItem::Variable(var) => {
-                    if self.globals.contains_key(var.name.name.as_str()) {
-                        self.report(
-                            DiagnosticKind::DuplicateGlobal {
-                                name: var.name.name.clone(),
-                            },
-                            var.name.span.clone(),
-                        );
-                    } else {
-                        let _prev = self.globals.insert(var.name.name.as_str(), var.ty.kind);
+            }
+            (Site::Call { args, span }, Some(Symbol::Function(func))) => {
+                let expected: Vec<Option<TypeName>> = func
+                    .params
+                    .iter()
+                    .map(|param| Some(param.ty.kind))
+                    .collect();
+                self.check_args(scope, reference.name, &expected, args, span.clone());
+            }
+            (Site::Call { args, span }, Some(Symbol::LibraryFunction(func))) => {
+                let expected: Vec<Option<TypeName>> =
+                    func.arguments.iter().map(|arg| arg.arg_type).collect();
+                self.check_args(scope, reference.name, &expected, args, span.clone());
+            }
+            (Site::Call { .. }, None) => {
+                if !syntax.functions.is_empty() {
+                    self.report(
+                        DiagnosticKind::UndefinedFunction {
+                            name: reference.name.to_owned(),
+                        },
+                        reference.span,
+                    );
+                }
+            }
+            (Site::Jump, None) => self.report(
+                DiagnosticKind::UndefinedLabel {
+                    name: reference.name.to_owned(),
+                },
+                reference.span,
+            ),
+            // `state default;` with no `default` state is reported once, as
+            // the missing default state.
+            (Site::StateChange(StateName::Named(id)), None) => self.report(
+                DiagnosticKind::UndefinedState {
+                    name: id.name.clone(),
+                },
+                id.span.clone(),
+            ),
+            (Site::EventHandler(handler), event) => {
+                if !self.seen_events.insert(reference.name.to_owned()) {
+                    self.report(
+                        DiagnosticKind::DuplicateEvent {
+                            name: reference.name.to_owned(),
+                        },
+                        reference.span.clone(),
+                    );
+                }
+                match event {
+                    Some(Symbol::Event(event)) => self.check_event_signature(handler, event),
+                    // An unknown-event report needs a table that lists the
+                    // events.
+                    _ => {
+                        if !syntax.events.is_empty() {
+                            self.report(
+                                DiagnosticKind::UnknownEvent {
+                                    name: reference.name.to_owned(),
+                                },
+                                reference.span,
+                            );
+                        }
                     }
                 }
             }
-        }
-        for state in &script.states {
-            let (name, span) = state_name(&state.name);
-            if self.states.contains(name) {
-                self.report(
-                    DiagnosticKind::DuplicateState {
-                        name: name.to_owned(),
-                    },
-                    span,
-                );
-            } else {
-                let _present = self.states.insert(name);
-            }
+            _ => {}
         }
     }
 
-    /// Walk the whole script: global initialisers, function bodies, state event
-    /// handlers, then the cross-state reachability check.
-    fn run(&mut self, script: &'a Script) {
-        for item in &script.globals {
-            match item {
-                GlobalItem::Variable(var) => {
-                    if let Some(init) = &var.init {
-                        // A global initialiser sees only globals and constants
-                        // (no locals); an empty scope stack models that.
-                        self.analyze_expr(init);
-                    }
-                }
-                GlobalItem::Function(func) => self.analyze_function(func),
-            }
-        }
-        for state in &script.states {
-            self.analyze_state(state);
-        }
-        self.check_state_reachability(script);
+    /// Start a fresh set of handled events.
+    fn enter_state(&mut self, _scope: &Scope<'a>, _state: &'a StateDef) {
+        self.seen_events.clear();
     }
 
-    /// Walk one user function: its parameter scope, its body (with the return
-    /// context set), and the fall-off-the-end check for a value function.
-    fn analyze_function(&mut self, func: &'a FunctionDef) {
-        self.current_ret = func.ret.as_ref().map(|ty| ty.kind);
-        self.labels = collect_labels(&func.body);
-        self.seen_labels.clear();
-        let params = self.param_scope(&func.params);
-        self.scopes = vec![params];
-        self.analyze_block(&func.body);
-        self.scopes.clear();
-        if let Some(ret) = self.current_ret
+    /// Set the return context: a function's declared type, or none for an
+    /// event handler (an event yields no value).
+    fn enter_body(&mut self, _scope: &Scope<'a>, body: Body<'a>) {
+        self.current_ret = match body {
+            Body::Function(func) => func.ret.as_ref().map(|ty| ty.kind),
+            Body::Event(_) => None,
+        };
+        self.control_depth = 0;
+    }
+
+    /// Warn when a value function can fall off its end.
+    fn leave_body(&mut self, _scope: &Scope<'a>, body: Body<'a>) {
+        if let Body::Function(func) = body
+            && let Some(ret) = self.current_ret
             && !block_diverges(&func.body)
         {
             self.report(
@@ -493,50 +509,51 @@ impl<'a> Analyzer<'a> {
         self.current_ret = None;
     }
 
-    /// Walk one state's event handlers: checking each handler's name and
-    /// signature against the grid's event table, and its body as a `void`
-    /// context (an event yields no value).
-    fn analyze_state(&mut self, state: &'a StateDef) {
-        let mut seen_events: HashSet<&str> = HashSet::new();
-        for handler in &state.events {
-            let name = handler.name.name.as_str();
-            if !seen_events.insert(name) {
-                self.report(
-                    DiagnosticKind::DuplicateEvent {
-                        name: name.to_owned(),
-                    },
-                    handler.name.span.clone(),
-                );
+    /// Check a `return`, and count the `if` statements and loops the
+    /// statements inside one are nested in.
+    fn enter_stmt(&mut self, scope: &Scope<'a>, stmt: &'a Stmt) {
+        match stmt {
+            Stmt::Return { value, span } => self.check_return(scope, value.as_ref(), span.clone()),
+            Stmt::If { .. } | Stmt::While { .. } | Stmt::DoWhile { .. } | Stmt::For { .. } => {
+                self.control_depth = self.control_depth.saturating_add(1);
             }
-            self.check_event_signature(handler);
-
-            self.current_ret = None;
-            self.labels = collect_labels(&handler.body);
-            self.seen_labels.clear();
-            let params = self.param_scope(&handler.params);
-            self.scopes = vec![params];
-            self.analyze_block(&handler.body);
-            self.scopes.clear();
+            _ => {}
         }
     }
 
-    /// Check an event handler's name and declared parameters against the grid's
-    /// event table. Gated on a non-empty event table (an unknown-event report
-    /// needs a table that lists the events); the signature check runs only when
-    /// the grid actually knows the event.
-    fn check_event_signature(&mut self, handler: &'a crate::ast::EventHandler) {
+    /// Leave an `if` statement or loop.
+    fn leave_stmt(&mut self, _scope: &Scope<'a>, stmt: &'a Stmt) {
+        if matches!(
+            stmt,
+            Stmt::If { .. } | Stmt::While { .. } | Stmt::DoWhile { .. } | Stmt::For { .. }
+        ) {
+            self.control_depth = self.control_depth.saturating_sub(1);
+        }
+    }
+
+    /// Report an assignment to a name that is only a library constant (a local
+    /// or global of the same name would shadow it and make the assignment
+    /// legal).
+    fn expr(&mut self, scope: &Scope<'a>, expr: &'a Expr) {
+        if let Expr::Assign { target, .. } = expr
+            && let Expr::Variable(id) = target.as_ref()
+            && matches!(scope.value(&id.name), Some(Symbol::LibraryConstant(_)))
+        {
+            self.report(
+                DiagnosticKind::AssignToConstant {
+                    name: id.name.clone(),
+                },
+                id.span.clone(),
+            );
+        }
+    }
+}
+
+impl Analyzer {
+    /// Check an event handler's declared parameters against the grid's
+    /// signature for its event.
+    fn check_event_signature(&mut self, handler: &EventHandler, event: &LslEvent) {
         let name = handler.name.name.as_str();
-        let Some(event) = self.syntax.event(name) else {
-            if !self.syntax.events.is_empty() {
-                self.report(
-                    DiagnosticKind::UnknownEvent {
-                        name: name.to_owned(),
-                    },
-                    handler.name.span.clone(),
-                );
-            }
-            return;
-        };
         if handler.params.len() != event.arguments.len() {
             self.report(
                 DiagnosticKind::WrongEventArgCount {
@@ -565,144 +582,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Build a fresh scope frame from a parameter list, reporting a duplicate
-    /// parameter name within the one list.
-    fn param_scope(&mut self, params: &[crate::ast::Param]) -> HashMap<String, TypeName> {
-        let mut frame = HashMap::new();
-        for param in params {
-            if frame
-                .insert(param.name.name.clone(), param.ty.kind)
-                .is_some()
-            {
-                self.report(
-                    DiagnosticKind::DuplicateParam {
-                        name: param.name.name.clone(),
-                    },
-                    param.name.span.clone(),
-                );
-            }
-        }
-        frame
-    }
-
-    /// Walk a braced block in its own lexical scope.
-    fn analyze_block(&mut self, block: &Block) {
-        self.scopes.push(HashMap::new());
-        for stmt in &block.statements {
-            self.analyze_stmt(stmt);
-        }
-        let _frame = self.scopes.pop();
-    }
-
-    /// Walk one statement, resolving references, checking `return`, `jump` and
-    /// `state` targets, and recording locals into the current scope.
-    fn analyze_stmt(&mut self, stmt: &Stmt) {
-        match stmt {
-            Stmt::Empty(_) | Stmt::Error(_) => {}
-            Stmt::Label { name, .. } => {
-                if !self.seen_labels.insert(name.name.clone()) {
-                    self.report(
-                        DiagnosticKind::DuplicateLabel {
-                            name: name.name.clone(),
-                        },
-                        name.span.clone(),
-                    );
-                }
-            }
-            Stmt::Local { ty, name, init, .. } => {
-                // Insert the name before analysing the initialiser so a
-                // self-reference (`integer x = x;`) resolves rather than being
-                // flagged; a genuinely undefined name on the right still is.
-                if let Some(frame) = self.scopes.last()
-                    && frame.contains_key(name.name.as_str())
-                {
-                    self.report(
-                        DiagnosticKind::DuplicateLocal {
-                            name: name.name.clone(),
-                        },
-                        name.span.clone(),
-                    );
-                }
-                if let Some(frame) = self.scopes.last_mut() {
-                    let _prev = frame.insert(name.name.clone(), ty.kind);
-                }
-                if let Some(init) = init {
-                    self.analyze_expr(init);
-                }
-            }
-            Stmt::Expr { expr, .. } => self.analyze_expr(expr),
-            Stmt::Block(block) => self.analyze_block(block),
-            Stmt::If {
-                cond,
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                self.analyze_expr(cond);
-                self.analyze_nested(then_branch);
-                if let Some(else_branch) = else_branch {
-                    self.analyze_nested(else_branch);
-                }
-            }
-            Stmt::While { cond, body, .. } => {
-                self.analyze_expr(cond);
-                self.analyze_nested(body);
-            }
-            Stmt::DoWhile { body, cond, .. } => {
-                self.analyze_nested(body);
-                self.analyze_expr(cond);
-            }
-            Stmt::For {
-                init,
-                cond,
-                incr,
-                body,
-                ..
-            } => {
-                for expr in init {
-                    self.analyze_expr(expr);
-                }
-                if let Some(cond) = cond {
-                    self.analyze_expr(cond);
-                }
-                for expr in incr {
-                    self.analyze_expr(expr);
-                }
-                self.analyze_nested(body);
-            }
-            Stmt::Return { value, span } => self.analyze_return(value.as_ref(), span.clone()),
-            Stmt::Jump { label, .. } => {
-                if !self.labels.contains(label.name.as_str()) {
-                    self.report(
-                        DiagnosticKind::UndefinedLabel {
-                            name: label.name.clone(),
-                        },
-                        label.span.clone(),
-                    );
-                }
-            }
-            Stmt::StateChange { target, .. } => {
-                if let StateName::Named(id) = target
-                    && !self.states.contains(id.name.as_str())
-                {
-                    self.report(
-                        DiagnosticKind::UndefinedState {
-                            name: id.name.clone(),
-                        },
-                        id.span.clone(),
-                    );
-                }
-            }
-        }
-    }
-
-    /// Walk the body of an `if`, `else` or loop, one control level deeper.
-    fn analyze_nested(&mut self, stmt: &Stmt) {
-        self.control_depth = self.control_depth.saturating_add(1);
-        self.analyze_stmt(stmt);
-        self.control_depth = self.control_depth.saturating_sub(1);
-    }
-
     /// Check a `return` against the current return context: a value where none
     /// is wanted, a bare `return;` where a value is required, or a returned
     /// expression whose type is incompatible with the declared return type.
@@ -711,11 +590,10 @@ impl<'a> Analyzer<'a> {
     /// legal when the `return` is nested in an `if` or a loop (tailslide's
     /// `void_return.lsl`), so nested, only a return whose value type is known
     /// is reported.
-    fn analyze_return(&mut self, value: Option<&Expr>, span: Range<usize>) {
+    fn check_return(&mut self, scope: &Scope<'_>, value: Option<&Expr>, span: Range<usize>) {
         match (self.current_ret, value) {
             (None, Some(expr)) => {
-                self.analyze_expr(expr);
-                if self.control_depth == 0 || self.expr_type(expr).is_some() {
+                if self.control_depth == 0 || expr_type(scope, expr).is_some() {
                     self.report(DiagnosticKind::ReturnValueInVoid, span);
                 }
             }
@@ -723,8 +601,7 @@ impl<'a> Analyzer<'a> {
                 self.report(DiagnosticKind::MissingReturnValue { expected }, span);
             }
             (Some(expected), Some(expr)) => {
-                self.analyze_expr(expr);
-                if let Some(found) = self.expr_type(expr)
+                if let Some(found) = expr_type(scope, expr)
                     && !types::implicitly_converts(found, expected)
                 {
                     self.report(
@@ -737,112 +614,12 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Walk an expression, resolving every referenced name and checking each
-    /// call site's arity and argument types.
-    fn analyze_expr(&mut self, expr: &Expr) {
-        match expr {
-            Expr::Integer { .. } | Expr::Float { .. } | Expr::Str { .. } | Expr::Error(_) => {}
-            Expr::Variable(id) => self.resolve_variable(&id.name, id.span.clone()),
-            Expr::Member { base, .. } => self.resolve_variable(&base.name, base.span.clone()),
-            Expr::Call { callee, args, span } => {
-                for arg in args {
-                    self.analyze_expr(arg);
-                }
-                self.check_call(callee, args, span.clone());
-            }
-            Expr::List { elements, .. } => {
-                for element in elements {
-                    self.analyze_expr(element);
-                }
-            }
-            Expr::Vector { x, y, z, .. } => {
-                self.analyze_expr(x);
-                self.analyze_expr(y);
-                self.analyze_expr(z);
-            }
-            Expr::Rotation { x, y, z, s, .. } => {
-                self.analyze_expr(x);
-                self.analyze_expr(y);
-                self.analyze_expr(z);
-                self.analyze_expr(s);
-            }
-            Expr::Prefix { operand, .. } | Expr::Postfix { operand, .. } => {
-                self.analyze_expr(operand);
-            }
-            Expr::Binary { lhs, rhs, .. } => {
-                self.analyze_expr(lhs);
-                self.analyze_expr(rhs);
-            }
-            Expr::Assign { target, value, .. } => {
-                self.analyze_expr(value);
-                self.analyze_expr(target);
-                if let Expr::Variable(id) = target.as_ref()
-                    && self.is_only_constant(&id.name)
-                {
-                    self.report(
-                        DiagnosticKind::AssignToConstant {
-                            name: id.name.clone(),
-                        },
-                        id.span.clone(),
-                    );
-                }
-            }
-            Expr::Cast { operand, .. } => self.analyze_expr(operand),
-            Expr::Paren { inner, .. } => self.analyze_expr(inner),
-            Expr::Print { arg, .. } => self.analyze_expr(arg),
-        }
-    }
-
-    /// Resolve a bare identifier used as a value. Flags it only when the library
-    /// constant table is populated (so `PI`/`TRUE` are not mistaken for
-    /// undefined) and the name is neither an in-scope variable, a global, a
-    /// constant, nor a callable name (a bare function name is the grid's error
-    /// to report, not ours).
-    fn resolve_variable(&mut self, name: &str, span: Range<usize>) {
-        if self.is_defined_var(name) || self.is_callable(name) {
-            return;
-        }
-        if !self.syntax.constants.is_empty() {
-            self.report(
-                DiagnosticKind::UndefinedVariable {
-                    name: name.to_owned(),
-                },
-                span,
-            );
-        }
-    }
-
-    /// Check a call site: resolve the callee to a user or library signature and
-    /// check arity and argument types against it, or flag it undefined (gated
-    /// on a non-empty function table).
-    fn check_call(&mut self, callee: &crate::ast::Ident, args: &[Expr], span: Range<usize>) {
-        let name = callee.name.as_str();
-        if let Some(func) = self.functions.get(name) {
-            let expected: Vec<Option<TypeName>> = func
-                .params
-                .iter()
-                .map(|param| Some(param.ty.kind))
-                .collect();
-            self.check_args(name, &expected, args, span);
-        } else if let Some(func) = self.syntax.function(name) {
-            let expected: Vec<Option<TypeName>> =
-                func.arguments.iter().map(|arg| arg.arg_type).collect();
-            self.check_args(name, &expected, args, span);
-        } else if !self.syntax.functions.is_empty() {
-            self.report(
-                DiagnosticKind::UndefinedFunction {
-                    name: name.to_owned(),
-                },
-                callee.span.clone(),
-            );
-        }
-    }
-
     /// Check `args` against a resolved parameter-type list: arity first, then —
     /// only when the arity matches — each argument's inferred type against its
     /// parameter, skipping any argument or parameter whose type is unknown.
     fn check_args(
         &mut self,
+        scope: &Scope<'_>,
         callee: &str,
         expected: &[Option<TypeName>],
         args: &[Expr],
@@ -860,7 +637,7 @@ impl<'a> Analyzer<'a> {
             return;
         }
         for (index, (arg, expected_ty)) in args.iter().zip(expected).enumerate() {
-            let (Some(expected_ty), Some(found)) = (*expected_ty, self.expr_type(arg)) else {
+            let (Some(expected_ty), Some(found)) = (*expected_ty, expr_type(scope, arg)) else {
                 continue;
             };
             if !types::implicitly_converts(found, expected_ty) {
@@ -877,103 +654,14 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// The type an expression evaluates to, or [`None`] when it cannot be pinned
-    /// down confidently. Unknown is the safe answer: a caller skips the check
-    /// rather than guessing, so this never manufactures a false type error.
-    fn expr_type(&self, expr: &Expr) -> Option<TypeName> {
-        match expr {
-            Expr::Integer { .. } => Some(TypeName::Integer),
-            // A float literal and a vector/rotation component (`v.x`, always a
-            // float) share the same inferred type.
-            Expr::Float { .. } | Expr::Member { .. } => Some(TypeName::Float),
-            Expr::Str { .. } => Some(TypeName::String),
-            Expr::List { .. } => Some(TypeName::List),
-            Expr::Vector { .. } => Some(TypeName::Vector),
-            Expr::Rotation { .. } => Some(TypeName::Rotation),
-            Expr::Cast { ty, .. } => Some(ty.kind),
-            Expr::Paren { inner, .. } => self.expr_type(inner),
-            Expr::Variable(id) => self.var_type(&id.name),
-            Expr::Call { callee, .. } => self.call_type(&callee.name),
-            Expr::Assign { target, .. } => self.expr_type(target),
-            // `!x` is always an integer; other prefixes and both postfixes keep
-            // the operand's type (`-v` is a vector, `++i` an integer).
-            Expr::Prefix { op, operand, .. } => match op {
-                crate::ast::PrefixOp::Not => Some(TypeName::Integer),
-                _ => self.expr_type(operand),
-            },
-            Expr::Postfix { operand, .. } => self.expr_type(operand),
-            // With both operand types known the compile-time table answers
-            // (`None` for a combination the compiler rejects). With either
-            // unknown, only the operators whose result type is fixed regardless
-            // of operand types are inferred; arithmetic (`+ - * / %`) is
-            // operand-polymorphic (`vector * vector` is a float), so it stays
-            // unknown rather than risk a wrong guess.
-            Expr::Binary { op, lhs, rhs, .. } => match (self.expr_type(lhs), self.expr_type(rhs)) {
-                (Some(left), Some(right)) => types::binary_result(*op, left, right),
-                _ => binary_result_type(*op),
-            },
-            // The grid's compiler types `print(x)` inconsistently (as a string
-            // in some positions, with nothing on the stack), so it stays
-            // unknown rather than feed a type check.
-            Expr::Print { .. } | Expr::Error(_) => None,
-        }
-    }
-
-    /// The return type of a call to `name` (user function or library function),
-    /// or [`None`] if the function is `void` or unknown.
-    fn call_type(&self, name: &str) -> Option<TypeName> {
-        if let Some(func) = self.functions.get(name) {
-            func.ret.as_ref().map(|ty| ty.kind)
-        } else {
-            self.syntax.function(name).and_then(|func| func.return_type)
-        }
-    }
-
-    /// The declared type of a variable name: an in-scope local/parameter first
-    /// (innermost frame wins), then a global, then a library constant.
-    fn var_type(&self, name: &str) -> Option<TypeName> {
-        for frame in self.scopes.iter().rev() {
-            if let Some(ty) = frame.get(name) {
-                return Some(*ty);
-            }
-        }
-        if let Some(ty) = self.globals.get(name) {
-            return Some(*ty);
-        }
-        self.syntax.constant(name).and_then(|c| c.constant_type)
-    }
-
-    /// Whether a name resolves to a variable: an in-scope local/parameter, a
-    /// global, or a library constant.
-    fn is_defined_var(&self, name: &str) -> bool {
-        self.scopes.iter().any(|frame| frame.contains_key(name))
-            || self.globals.contains_key(name)
-            || self.syntax.constant(name).is_some()
-    }
-
-    /// Whether a name resolves to a callable: a user function or a library
-    /// function.
-    fn is_callable(&self, name: &str) -> bool {
-        self.functions.contains_key(name) || self.syntax.function(name).is_some()
-    }
-
-    /// Whether a name resolves *only* to a library constant — a read-only
-    /// symbol that cannot be an assignment target (a local or global of the
-    /// same name would shadow it and make the assignment legal).
-    fn is_only_constant(&self, name: &str) -> bool {
-        let shadowed = self.scopes.iter().any(|frame| frame.contains_key(name))
-            || self.globals.contains_key(name);
-        !shadowed && self.syntax.constant(name).is_some()
-    }
-
-    /// After every state is collected, warn on any state no reachable
-    /// `state name;` can transition to (BFS from `default`), and error if a
-    /// script with states lacks a `default`.
-    fn check_state_reachability(&mut self, script: &'a Script) {
+    /// After the walk, warn on any state no reachable `state name;` can
+    /// transition to (BFS from `default`), and error if a script with states
+    /// lacks a `default`.
+    fn check_state_reachability(&mut self, script: &Script, scope: &Scope<'_>) {
         if script.states.is_empty() {
             return;
         }
-        if !self.states.contains("default") {
+        if scope.state("default").is_none() {
             self.report(
                 DiagnosticKind::MissingDefaultState,
                 script.span.start..script.span.start,
@@ -983,12 +671,11 @@ impl<'a> Analyzer<'a> {
         // Adjacency: each state to the set of states it can switch to.
         let mut edges: HashMap<String, HashSet<String>> = HashMap::new();
         for state in &script.states {
-            let (name, _span) = state_name(&state.name);
             let mut targets = HashSet::new();
             for handler in &state.events {
                 collect_state_targets(&handler.body, &mut targets);
             }
-            let _prev = edges.insert(name.to_owned(), targets);
+            let _prev = edges.insert(state.name.name().to_owned(), targets);
         }
         let mut reachable: HashSet<String> = HashSet::new();
         let mut worklist: Vec<String> = vec!["default".to_owned()];
@@ -1001,20 +688,20 @@ impl<'a> Analyzer<'a> {
                     // Only follow edges to states that actually exist; a
                     // `state name;` to an undefined state is reported
                     // separately and contributes no reachability.
-                    if self.states.contains(target.as_str()) {
+                    if scope.state(target).is_some() {
                         worklist.push(target.clone());
                     }
                 }
             }
         }
         for state in &script.states {
-            let (name, span) = state_name(&state.name);
+            let name = state.name.name();
             if !reachable.contains(name) {
                 self.report(
                     DiagnosticKind::UnreachableState {
                         name: name.to_owned(),
                     },
-                    span,
+                    state.name.span(),
                 );
             }
         }
@@ -1031,11 +718,51 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// The name and span of a state header (`default` or a user state).
-fn state_name(name: &StateName) -> (&str, Range<usize>) {
-    match name {
-        StateName::Default(span) => ("default", span.clone()),
-        StateName::Named(id) => (id.name.as_str(), id.span.clone()),
+/// The type an expression evaluates to under the bindings of `scope`, or
+/// [`None`] when it cannot be pinned down confidently. Unknown is the safe
+/// answer: a caller skips the check rather than guessing, so this never
+/// manufactures a false type error.
+fn expr_type(scope: &Scope<'_>, expr: &Expr) -> Option<TypeName> {
+    match expr {
+        Expr::Integer { .. } => Some(TypeName::Integer),
+        // A float literal and a vector/rotation component (`v.x`, always a
+        // float) share the same inferred type.
+        Expr::Float { .. } | Expr::Member { .. } => Some(TypeName::Float),
+        Expr::Str { .. } => Some(TypeName::String),
+        Expr::List { .. } => Some(TypeName::List),
+        Expr::Vector { .. } => Some(TypeName::Vector),
+        Expr::Rotation { .. } => Some(TypeName::Rotation),
+        Expr::Cast { ty, .. } => Some(ty.kind),
+        Expr::Paren { inner, .. } => expr_type(scope, inner),
+        Expr::Variable(id) => scope.value(&id.name).and_then(|symbol| symbol.value_type()),
+        // A `void` function, or one that is unknown, has no type.
+        Expr::Call { callee, .. } => match scope.callee(&callee.name) {
+            Some(Symbol::Function(func)) => func.ret.as_ref().map(|ty| ty.kind),
+            Some(Symbol::LibraryFunction(func)) => func.return_type,
+            _ => None,
+        },
+        Expr::Assign { target, .. } => expr_type(scope, target),
+        // `!x` is always an integer; other prefixes and both postfixes keep
+        // the operand's type (`-v` is a vector, `++i` an integer).
+        Expr::Prefix { op, operand, .. } => match op {
+            crate::ast::PrefixOp::Not => Some(TypeName::Integer),
+            _ => expr_type(scope, operand),
+        },
+        Expr::Postfix { operand, .. } => expr_type(scope, operand),
+        // With both operand types known the compile-time table answers
+        // (`None` for a combination the compiler rejects). With either
+        // unknown, only the operators whose result type is fixed regardless
+        // of operand types are inferred; arithmetic (`+ - * / %`) is
+        // operand-polymorphic (`vector * vector` is a float), so it stays
+        // unknown rather than risk a wrong guess.
+        Expr::Binary { op, lhs, rhs, .. } => match (expr_type(scope, lhs), expr_type(scope, rhs)) {
+            (Some(left), Some(right)) => types::binary_result(*op, left, right),
+            _ => binary_result_type(*op),
+        },
+        // The grid's compiler types `print(x)` inconsistently (as a string
+        // in some positions, with nothing on the stack), so it stays
+        // unknown rather than feed a type check.
+        Expr::Print { .. } | Expr::Error(_) => None,
     }
 }
 
@@ -1063,52 +790,6 @@ const fn binary_result_type(op: crate::ast::BinaryOp) -> Option<TypeName> {
     }
 }
 
-/// Collect every jump-label name defined anywhere in a body (labels are
-/// function/event-scoped, so a `jump` may target one in a sibling or enclosing
-/// block).
-fn collect_labels(block: &Block) -> HashSet<String> {
-    let mut labels = HashSet::new();
-    collect_labels_into(block, &mut labels);
-    labels
-}
-
-/// Recurse into `block`'s statements, inserting each `@label` name into `out`.
-fn collect_labels_into(block: &Block, out: &mut HashSet<String>) {
-    for stmt in &block.statements {
-        collect_labels_stmt(stmt, out);
-    }
-}
-
-/// Insert the labels defined by one statement (and its nested statements).
-fn collect_labels_stmt(stmt: &Stmt, out: &mut HashSet<String>) {
-    match stmt {
-        Stmt::Label { name, .. } => {
-            let _present = out.insert(name.name.clone());
-        }
-        Stmt::Block(block) => collect_labels_into(block, out),
-        Stmt::If {
-            then_branch,
-            else_branch,
-            ..
-        } => {
-            collect_labels_stmt(then_branch, out);
-            if let Some(else_branch) = else_branch {
-                collect_labels_stmt(else_branch, out);
-            }
-        }
-        Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::For { body, .. } => {
-            collect_labels_stmt(body, out);
-        }
-        Stmt::Empty(_)
-        | Stmt::Error(_)
-        | Stmt::Local { .. }
-        | Stmt::Expr { .. }
-        | Stmt::Return { .. }
-        | Stmt::Jump { .. }
-        | Stmt::StateChange { .. } => {}
-    }
-}
-
 /// Collect the target state names of every `state name;` reachable in a body
 /// (used to build the state-reachability graph).
 fn collect_state_targets(block: &Block, out: &mut HashSet<String>) {
@@ -1121,8 +802,7 @@ fn collect_state_targets(block: &Block, out: &mut HashSet<String>) {
 fn collect_state_targets_stmt(stmt: &Stmt, out: &mut HashSet<String>) {
     match stmt {
         Stmt::StateChange { target, .. } => {
-            let (name, _span) = state_name(target);
-            let _present = out.insert(name.to_owned());
+            let _present = out.insert(target.name().to_owned());
         }
         Stmt::Block(block) => collect_state_targets(block, out),
         Stmt::If {

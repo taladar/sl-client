@@ -34,6 +34,9 @@
 //!   grid-served functions, constants, events and keywords the lexer refuses to
 //!   bake in, decoded (by `sl-wire`) from the `LSLSyntax` capability and read
 //!   here for highlighting, tooltips and the semantic pass.
+//! - [`scope`] — LSL's **scope rules**, implemented once ([`scope::walk`]):
+//!   which declaration every identifier names, reported to a visitor. The
+//!   semantic pass and the language server's navigation both read it.
 //! - [`semantics`] — the **semantic pass** ([`analyze`]): the checks LSL's type
 //!   rules make decidable locally (undefined symbols, call arity and types,
 //!   `return` correctness, duplicate definitions, state reachability), held to a
@@ -62,6 +65,7 @@ pub mod highlight;
 pub mod lexer;
 pub mod parser;
 pub mod render;
+pub mod scope;
 pub mod semantics;
 pub mod syntax;
 pub mod token;

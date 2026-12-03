@@ -31,9 +31,7 @@
 
 use lsp_types::{DocumentSymbol, Location, SymbolInformation, SymbolKind};
 
-use sl_lsl::ast::{
-    Block, EventHandler, FunctionDef, GlobalItem, Param, StateDef, StateName, Stmt, TypeRef,
-};
+use sl_lsl::ast::{Block, EventHandler, GlobalItem, Param, StateDef, Stmt, TypeRef};
 
 use crate::document::Document;
 use crate::position::PositionEncoding;
@@ -74,7 +72,7 @@ fn global_symbol(doc: &Document, item: &GlobalItem, encoding: PositionEncoding) 
         ),
         GlobalItem::Function(func) => make_symbol(
             func.name.name.clone(),
-            Some(function_signature(func)),
+            Some(func.signature()),
             SymbolKind::FUNCTION,
             doc.range(func.span.clone(), encoding),
             doc.range(func.name.span.clone(), encoding),
@@ -87,7 +85,7 @@ fn global_symbol(doc: &Document, item: &GlobalItem, encoding: PositionEncoding) 
 /// event handlers.
 #[must_use]
 fn state_symbol(doc: &Document, state: &StateDef, encoding: PositionEncoding) -> DocumentSymbol {
-    let (name, name_span) = state_name(&state.name);
+    let (name, name_span) = (state.name.name(), state.name.span());
     let children = state
         .events
         .iter()
@@ -260,7 +258,7 @@ pub fn workspace_symbols(
         }
     }
     for state in &script.states {
-        let (state_ident, name_span) = state_name(&state.name);
+        let (state_ident, name_span) = (state.name.name(), state.name.span());
         push_workspace_symbol(
             &mut symbols,
             doc,
@@ -345,15 +343,6 @@ fn name_matches(name: &str, query: &str) -> bool {
         .contains(&query.to_ascii_lowercase())
 }
 
-/// The name and name-span of a state header (`default` or a user-named state).
-#[must_use]
-fn state_name(name: &StateName) -> (&str, core::ops::Range<usize>) {
-    match name {
-        StateName::Default(span) => ("default", span.clone()),
-        StateName::Named(id) => (id.name.as_str(), id.span.clone()),
-    }
-}
-
 /// The one-line detail string for a variable/parameter/local: just its type
 /// keyword (e.g. `"vector"`), which an editor shows dimmed after the name.
 #[must_use]
@@ -361,20 +350,7 @@ fn type_detail(ty: &TypeRef) -> String {
     ty.kind.keyword().to_owned()
 }
 
-/// The signature detail string for a function: `[ret ]name(type p, …)`.
-#[must_use]
-fn function_signature(func: &FunctionDef) -> String {
-    let mut signature = String::new();
-    if let Some(ret) = &func.ret {
-        signature.push_str(ret.kind.keyword());
-        signature.push(' ');
-    }
-    signature.push_str(&param_signature(&func.name.name, &func.params));
-    signature
-}
-
-/// The `name(type p, …)` part shared by a function and an event-handler
-/// signature.
+/// The `name(type p, …)` signature of an event handler.
 #[must_use]
 fn param_signature(name: &str, params: &[Param]) -> String {
     let joined = params
