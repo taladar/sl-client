@@ -99,6 +99,22 @@ pub enum EncodeError {
     Codec(String),
 }
 
+/// The number of pixels in a `width`×`height` image, as a buffer length.
+///
+/// # Errors
+///
+/// Returns [`EncodeError::Codec`] when the count does not fit a `usize`.
+fn texel_count(width: u32, height: u32) -> Result<usize, EncodeError> {
+    let width = usize::try_from(width).map_err(|_| geometry_overflow())?;
+    let height = usize::try_from(height).map_err(|_| geometry_overflow())?;
+    width.checked_mul(height).ok_or_else(geometry_overflow)
+}
+
+/// The error for an image whose buffer length does not fit a `usize`.
+fn geometry_overflow() -> EncodeError {
+    EncodeError::Codec("image geometry overflows usize".to_owned())
+}
+
 /// Encodes `width`×`height` tightly-packed RGBA8 `pixels` to a raw JPEG-2000
 /// (`.j2c`) codestream — the byte form Second Life stores textures as and the
 /// `UploadBakedTexture` capability accepts.
@@ -117,10 +133,9 @@ pub fn encode_rgba8(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, E
     if width == 0 || height == 0 {
         return Err(EncodeError::Empty);
     }
-    let expected = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|texels| texels.checked_mul(RGBA_CHANNELS))
-        .ok_or_else(|| EncodeError::Codec("image geometry overflows usize".to_owned()))?;
+    let expected = texel_count(width, height)?
+        .checked_mul(RGBA_CHANNELS)
+        .ok_or_else(geometry_overflow)?;
     if pixels.len() != expected {
         return Err(EncodeError::PixelLen {
             got: pixels.len(),
@@ -168,12 +183,10 @@ pub fn encode_baked_avatar(
     if width == 0 || height == 0 {
         return Err(EncodeError::Empty);
     }
-    let texels = (width as usize)
-        .checked_mul(height as usize)
-        .ok_or_else(|| EncodeError::Codec("image geometry overflows usize".to_owned()))?;
+    let texels = texel_count(width, height)?;
     let expected = texels
         .checked_mul(RGBA_CHANNELS)
-        .ok_or_else(|| EncodeError::Codec("image geometry overflows usize".to_owned()))?;
+        .ok_or_else(geometry_overflow)?;
     if pixels.len() != expected {
         return Err(EncodeError::PixelLen {
             got: pixels.len(),

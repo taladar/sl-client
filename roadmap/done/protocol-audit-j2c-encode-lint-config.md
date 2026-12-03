@@ -2,7 +2,7 @@
 id: protocol-audit-j2c-encode-lint-config
 title: The one crate with unsafe FFI has the workspace's weakest lint configuration
 topic: protocol
-status: ready
+status: done
 origin: static code audit (2026-08-26)
 points: 3
 ---
@@ -33,3 +33,13 @@ The tests this item also asked for exist now (audit 2026-10-15):
 `sl-j2c-encode`) through `decode_j2c` for an opaque image, one with alpha and
 a five-component bake, and `sl-texture/src/decode.rs` has tests of its own.
 What remains is the lint configuration above.
+
+## Done (2026-12-03)
+
+`sl-j2c-encode/Cargo.toml` now re-denies the same set `sl-cef` does
+(`allow_attributes`, `allow_attributes_without_reason`, `as_conversions`,
+`expect_used`, `indexing_slicing`, `missing_docs_in_private_items`,
+`unwrap_used`) beside `undocumented_unsafe_blocks`. Only the four `as` casts
+tripped them: both entry points now take the pixel count from one
+`texel_count` helper (`usize::try_from` plus `checked_mul`), which also folds
+the two copies of the overflow error into `geometry_overflow`.

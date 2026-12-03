@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 321 |
+| ready | 320 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1652 |
+| done | 1653 |
 | deferred | 30 |
 | wont-do | 24 |
 | **total** | **2200** |
@@ -315,12 +315,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (321)
+## ready (320)
 
 ### protocol
 
-- [`protocol-audit-j2c-encode-lint-config`](ready/protocol-audit-j2c-encode-lint-config.md)
-  — The one crate with unsafe FFI has the workspace's weakest lint configuration
 - [`protocol-audit-sim-session-stores`](ready/protocol-audit-sim-session-stores.md)
   — SimSession's 54 fields mix the driver's serving stores with the circuit
 - [`protocol-cap-update-agent-information`](ready/protocol-cap-update-agent-information.md)
@@ -1237,7 +1235,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1652)
+## done (1653)
 
 ### protocol
 
@@ -1400,6 +1398,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Lost folder replies permanently deadlock the background inventory crawl
 - [`protocol-audit-j2c-dimension-caps`](done/protocol-audit-j2c-dimension-caps.md)
   — No MAX_IMAGE_SIZE / MAX_IMAGE_AREA cap on a JPEG-2000 header
+- [`protocol-audit-j2c-encode-lint-config`](done/protocol-audit-j2c-encode-lint-config.md)
+  — The one crate with unsafe FFI has the workspace's weakest lint configuration
 - [`protocol-audit-legacy-material-date-codec`](done/protocol-audit-legacy-material-date-codec.md)
   — The legacy-material binary LLSD codec writes Date one way and reads it
   another
