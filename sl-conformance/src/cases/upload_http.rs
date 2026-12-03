@@ -2414,9 +2414,7 @@ async fn census(
             "no NewFileAgentInventory capability offered".to_owned(),
         ));
     };
-    let primary_id = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("the primary has no agent id".to_owned()))?;
+    let primary_id = session.require_agent_id()?;
     let prices = prices(session, metrics).await?;
     let destinations = Destinations {
         textures: folder_of(session, FolderType::Texture).await?,
@@ -3450,14 +3448,9 @@ async fn pauper_legs(
     quiet: Duration,
     tag: &str,
 ) -> Result<(), TestFailure> {
-    let no_secondary =
-        || TestFailure::Assertion("two-account test ran without a secondary".to_owned());
-    let secondary = ctx.secondary().ok_or_else(no_secondary)?;
+    let secondary = ctx.secondary_or_fail()?;
     secondary.wait_for_region(REGION_TIMEOUT).await?;
-    let secondary_id = secondary
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("the secondary has no agent id".to_owned()))?
-        .uuid();
+    let secondary_id = secondary.require_agent_id()?.uuid();
     let cap = secondary.cap("NewFileAgentInventory");
     let folder = folder_of(secondary, FolderType::Texture).await?;
     let objects = folder_of(secondary, FolderType::Object).await?;

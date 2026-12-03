@@ -67,20 +67,13 @@ impl GridTest for MoneyTransfer {
         Box::pin(async move {
             // Both avatars must be logged in before a transfer can be routed
             // between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both agent ids: the secondary's while it is borrowed, then
             // release the borrow before reborrowing the primary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             let grid = ctx.grid();
 
@@ -146,12 +139,7 @@ impl GridTest for MoneyTransfer {
                     // Neutrality: gift the same amount back so repeated runs do
                     // not drain one avatar into the other. Best effort — the
                     // assertions above already proved the transfer round-trip.
-                    ctx.secondary()
-                        .ok_or_else(|| {
-                            TestFailure::Assertion(
-                                "two-account test ran without a secondary".to_owned(),
-                            )
-                        })?
+                    ctx.secondary_or_fail()?
                         .send(Command::SendMoneyTransfer {
                             dest: primary_id.uuid(),
                             amount: GIFT_AMOUNT,

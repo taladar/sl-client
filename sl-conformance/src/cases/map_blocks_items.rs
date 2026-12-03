@@ -728,9 +728,7 @@ async fn block_legs(
     metrics: &mut Notes,
     grid: Grid,
 ) -> Result<Place, TestFailure> {
-    let region_handle = session
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("login reported no region handle".to_owned()))?;
+    let region_handle = session.require_region_handle()?;
     let own = GridCoordinates::from(region_handle);
     let origin_m = (
         f64::from(own.x()) * 256.0_f64,
@@ -1253,9 +1251,7 @@ async fn company_legs(
     place: &Place,
 ) -> Result<(), TestFailure> {
     let own_handle = RegionHandle::from(place.own);
-    let (primary, secondary) = ctx.primary_and_secondary().ok_or_else(|| {
-        TestFailure::Assertion("this case needs a second avatar (--secondary)".to_owned())
-    })?;
+    let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
     secondary.wait_for_region(REGION_TIMEOUT).await?;
     let together = secondary.region_handle() == Some(own_handle);
     metrics.set("company.together", together);

@@ -36,7 +36,7 @@
 
 use std::time::{Instant, SystemTime};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{self, REGION_TIMEOUT, REPLY_TIMEOUT, check, secs_metric};
@@ -69,13 +69,7 @@ impl GridTest for GroupJoinLeave {
             // Both avatars must be logged in and active before group membership
             // can be changed: the primary owns the group, the secondary joins and
             // leaves it.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .wait_for_region(REGION_TIMEOUT)
-                .await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
 
             // The group the secondary churns through: a pre-made group on grids
             // that configure one (Second Life), or a throwaway created here (the
@@ -94,9 +88,7 @@ impl GridTest for GroupJoinLeave {
             .await?;
             let group_id = group.group_id;
 
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // The secondary joins the open-enrollment group; the grid acks with a
             // `JoinGroupReply` reporting success.

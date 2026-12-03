@@ -139,9 +139,7 @@ impl GridTest for ModifyLand {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
 
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = session.require_agent_id()?;
 
             // 1. Learn the region-centre parcel's local id and confirm we own it
             //    (terraforming needs land-edit rights). The paint brush ignores

@@ -405,9 +405,7 @@ impl GridTest for MyTest {
     }
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
-            ctx.primary()
-                .wait_for_region(Duration::from_secs(60))
-                .await?;
+            ctx.all_in_region(Duration::from_secs(60)).await?;
             // drive the session, record metrics, return Ok(()) or a TestFailure
             Ok(())
         })
@@ -415,9 +413,13 @@ impl GridTest for MyTest {
 }
 ```
 
-The body receives a `TestContext` whose `primary()` (and, for two-account tests,
-`secondary()`) sessions are already logged in. Drive them with `send` and
-`wait_for`, and record measurements via `ctx.metrics()`:
+The body receives a `TestContext` whose sessions are already logged in:
+`primary()`, and for two- and three-account tests `secondary_or_fail()` and
+`tertiary_or_fail()`, which fail the run with a clear message when it was
+started without that avatar. `all_in_region` waits for every session's region
+at once, and a session's `require_agent_id()` (and `require_session_id()`,
+`require_region_handle()`) read what its login reported. Drive the sessions
+with `send` and `wait_for`, and record measurements via `ctx.metrics()`:
 
 - `set(key, value)` — a neutral count.
 - `set_timing(key, seconds)` — a duration, marked "lower is better" so the
@@ -427,6 +429,14 @@ The body receives a `TestContext` whose `primary()` (and, for two-account tests,
 If the run truncates or aborts but still records useful numbers, call
 `ctx.mark_partial("reason")` so the reporter never compares those counts against
 a complete run's.
+
+Wait on a condition rather than a fixed `sleep`: a settle that is long enough on
+an idle grid is a coin flip on a loaded one. `support` carries the common
+conditions — a created group listed among the creator's memberships, a left-over
+friendship's removal echoed, a group session's start answered, a parcel edit
+reading back (`parcel_until`). A case that needs a scripted object rezzes and
+scripts its own (`support::plant_scripted_cube`) instead of depending on one a
+grid was provisioned with by hand, which a fresh checkout cannot reproduce.
 
 Restrict `grids()` to the grids where the feature exists — e.g. an
 experiences-only test returns `&[Grid::Aditi]`, and the reporter shows `n/a` for

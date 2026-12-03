@@ -89,13 +89,7 @@ impl GridTest for GroupNotice {
             let grid = ctx.grid();
             // Both avatars must be logged in and active before group traffic can
             // be routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .wait_for_region(REGION_TIMEOUT)
-                .await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
 
             // The group the notice is posted to: a pre-made group on grids that
             // configure one (Second Life), or a throwaway created here (the
@@ -120,9 +114,7 @@ impl GridTest for GroupNotice {
             // group's notices.
             let joined_at = Instant::now();
             let join_ok = {
-                let secondary = ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?;
+                let secondary = ctx.secondary_or_fail()?;
                 secondary.send(Command::JoinGroup(group_id)).await?;
                 secondary
                     .wait_for(REPLY_TIMEOUT, |event| match event {
@@ -166,12 +158,7 @@ impl GridTest for GroupNotice {
                     .await?;
                 let wanted = wire_message.clone();
                 match ctx
-                    .secondary()
-                    .ok_or_else(|| {
-                        TestFailure::Assertion(
-                            "two-account test ran without a secondary".to_owned(),
-                        )
-                    })?
+                    .secondary_or_fail()?
                     .wait_for(DELIVERY_ATTEMPT_WINDOW, move |event| match event {
                         Event::InstantMessageReceived(im)
                             if im.dialog == ImDialog::GroupNotice && im.message == wanted =>
@@ -263,12 +250,7 @@ impl GridTest for GroupNotice {
             // throwaway path the group is discarded with the run, so this is
             // unnecessary and skipped.
             if group.source == GroupSource::Premade {
-                ctx.secondary()
-                    .ok_or_else(|| {
-                        TestFailure::Assertion(
-                            "two-account test ran without a secondary".to_owned(),
-                        )
-                    })?
+                ctx.secondary_or_fail()?
                     .send(Command::LeaveGroup(group_id))
                     .await?;
             }

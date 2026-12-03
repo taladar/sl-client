@@ -1298,13 +1298,8 @@ fn gesture_body(line: &str) -> Vec<u8> {
 async fn census(a: &mut Session, metrics: &mut Metrics) -> Result<(), TestFailure> {
     a.wait_for_region(REGION_TIMEOUT).await?;
     wait_for_caps(a).await;
-    let agent = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
-    let session_id = a
-        .session_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+    let agent = a.require_agent_id()?.uuid();
+    let session_id = a.require_session_id()?;
     let login = a
         .login_success()
         .cloned()
@@ -1758,10 +1753,7 @@ async fn relogin(run: &mut Run<'_>, gestures: bool) -> Result<(), TestFailure> {
     }
     run.census.a.relogin_with_options(Some(options)).await?;
     wait_for_caps(run.census.a).await;
-    run.census.session_id =
-        run.census.a.session_id().ok_or_else(|| {
-            TestFailure::Assertion("the relogin reported no session id".to_owned())
-        })?;
+    run.census.session_id = run.census.a.require_session_id()?;
     run.census
         .a
         .send(Command::ProbeCircuits(CircuitProbe::Observe))

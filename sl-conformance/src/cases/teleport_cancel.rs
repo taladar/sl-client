@@ -73,9 +73,7 @@ impl GridTest for TeleportCancel {
             let grid = ctx.grid();
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let origin_handle = session.region_handle().ok_or_else(|| {
-                TestFailure::Assertion("login reported no region handle".to_owned())
-            })?;
+            let origin_handle = session.require_region_handle()?;
             let target = neighbouring_region(session, GridCoordinates::from(origin_handle)).await?;
             let target_handle = RegionHandle::from(target.grid_coordinates);
 

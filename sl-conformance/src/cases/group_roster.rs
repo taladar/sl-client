@@ -38,7 +38,7 @@
 //! `[both]`: a single avatar can run it on Aditi too, but the Aditi run is
 //! batched with the rest of the deferred Aditi records.
 
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use sl_client_tokio::{Command, Event};
 
@@ -48,11 +48,6 @@ use crate::registry::{GridTest, TestFuture};
 use crate::support::{
     self, GroupSource, REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, count_metric, secs_metric,
 };
-
-/// Settle after creating a throwaway group, so its members/roles are persisted
-/// and queryable before the roster requests go out. Only applied on the created
-/// (OpenSim) path; a reused pre-made group is already settled.
-const CREATE_SETTLE: Duration = Duration::from_secs(2);
 
 /// Fetches a group's profile, members, roles, role↔member pairings, and titles,
 /// asserting the five replies describe the same self-consistent group.
@@ -94,11 +89,11 @@ impl GridTest for GroupRoster {
             .await?;
             let group_id = group.group_id;
 
-            // A freshly created group's member/role rows are persisted by the
-            // create itself, but allow a brief settle on that path so the roster
-            // queries do not race the write burst.
+            // A freshly created group's rows are written by the create itself;
+            // wait until the grid lists the creator as a member before the
+            // queries go out, so they cannot race the write.
             if matches!(group.source, GroupSource::Created) {
-                tokio::time::sleep(CREATE_SETTLE).await;
+                support::confirm_group_membership(ctx.primary(), group_id).await?;
             }
 
             let session = ctx.primary();

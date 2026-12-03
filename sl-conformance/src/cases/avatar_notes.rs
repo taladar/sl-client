@@ -91,9 +91,7 @@ impl GridTest for AvatarNotes {
 
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let own = session.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login reported no agent id".to_owned())
-            })?;
+            let own = session.require_agent_id()?;
 
             // A note is *about another* avatar, so the target must not be the
             // logged-in avatar itself.

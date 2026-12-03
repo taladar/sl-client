@@ -195,11 +195,7 @@ impl GridTest for TaskInventoryStranger {
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
             let folders = login_folders(ctx.primary()).await?;
-            let Some(stranger) = ctx.secondary() else {
-                return Err(TestFailure::State(
-                    "task-inventory-stranger needs a secondary avatar".to_owned(),
-                ));
-            };
+            let stranger = ctx.secondary_or_fail()?;
             let strangers_folders = login_folders(stranger).await?;
             let mut residue = Residue::default();
             let mut strangers_residue = Residue::default();
@@ -292,17 +288,9 @@ async fn census(
     let grid = ctx.grid();
     let build_position = ctx.build_position();
     let pace = Pace::of(grid);
-    let Some((owner, stranger)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "task-inventory-stranger needs a secondary avatar".to_owned(),
-        ));
-    };
-    let owner_id = owner
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let stranger_id = stranger
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (owner, stranger) = ctx.primary_and_secondary_or_fail()?;
+    let owner_id = owner.require_agent_id()?;
+    let stranger_id = stranger.require_agent_id()?;
 
     owner.wait_for_region(REGION_TIMEOUT).await?;
     let (seen, anchor) = settle_scene(

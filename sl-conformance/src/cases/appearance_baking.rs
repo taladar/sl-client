@@ -1940,15 +1940,8 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
     } else {
         (WINDOW, SETTLE_IDLE)
     };
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "appearance-baking needs a secondary avatar".to_owned(),
-        ));
-    };
-    let actor = a
-        .agent_id()
-        .map(|agent| agent.uuid())
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let actor = a.require_agent_id().map(|agent| agent.uuid())?;
 
     // --- 1. The service. ---
     let (service, login_cof) = a.login_success().map_or((None, None), |login| {

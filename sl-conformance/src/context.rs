@@ -292,6 +292,48 @@ impl Session {
         self.region_handle
     }
 
+    /// The agent's own id, or a failure naming the avatar whose login did not
+    /// report one — the form a case needs, since it cannot go on without it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestFailure::Assertion`] when the login reported no agent id.
+    pub fn require_agent_id(&self) -> Result<AgentKey, TestFailure> {
+        self.agent_id
+            .ok_or_else(|| self.missing_from_login("an agent id"))
+    }
+
+    /// The agent's login session id, or a failure naming the avatar whose
+    /// login did not report one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestFailure::Assertion`] when the login reported no session
+    /// id.
+    pub fn require_session_id(&self) -> Result<Uuid, TestFailure> {
+        self.login_session_id
+            .ok_or_else(|| self.missing_from_login("a session id"))
+    }
+
+    /// The handle of the agent's present region, or a failure naming the
+    /// avatar whose login did not report one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestFailure::Assertion`] when no region handle is known.
+    pub fn require_region_handle(&self) -> Result<RegionHandle, TestFailure> {
+        self.region_handle
+            .ok_or_else(|| self.missing_from_login("a region handle"))
+    }
+
+    /// The failure for a login that left out `what`, naming the avatar.
+    fn missing_from_login(&self, what: &str) -> TestFailure {
+        TestFailure::Assertion(format!(
+            "{}'s login did not report {what}",
+            self.avatar_legacy_name()
+        ))
+    }
+
     /// The identity of the current root circuit, if known. Kept current across
     /// region handovers as the case drives [`Session::wait_for`], so a case pairs
     /// it with a region-local parcel/object id to build the `ScopedParcelId` a
@@ -1624,6 +1666,85 @@ impl TestContext {
         }
     }
 
+    /// The secondary session, or a failure saying the run has none — the form
+    /// a two-account case needs, since it cannot go on without one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestFailure::State`] when the run has no second avatar.
+    pub fn secondary_or_fail(&mut self) -> Result<&mut Session, TestFailure> {
+        self.secondary
+            .as_mut()
+            .ok_or_else(|| missing_avatar("a second"))
+    }
+
+    /// The tertiary session, or a failure saying the run has none.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestFailure::State`] when the run has no third avatar.
+    pub fn tertiary_or_fail(&mut self) -> Result<&mut Session, TestFailure> {
+        self.tertiary
+            .as_mut()
+            .ok_or_else(|| missing_avatar("a third"))
+    }
+
+    /// Both sessions of a two-account test at once
+    /// ([`TestContext::primary_and_secondary`]), or a failure saying the run
+    /// has no second avatar.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestFailure::State`] when the run has no second avatar.
+    pub fn primary_and_secondary_or_fail(
+        &mut self,
+    ) -> Result<(&mut Session, &mut Session), TestFailure> {
+        self.primary_and_secondary()
+            .ok_or_else(|| missing_avatar("a second"))
+    }
+
+    /// All three sessions of a three-account test at once
+    /// ([`TestContext::all_three`]), or a failure saying which avatar the run
+    /// lacks.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestFailure::State`] when the run has no second or no third
+    /// avatar.
+    pub fn all_three_or_fail(
+        &mut self,
+    ) -> Result<(&mut Session, &mut Session, &mut Session), TestFailure> {
+        match (self.secondary.as_mut(), self.tertiary.as_mut()) {
+            (Some(secondary), Some(tertiary)) => Ok((&mut self.primary, secondary, tertiary)),
+            (None, _) => Err(missing_avatar("a second")),
+            (Some(_), None) => Err(missing_avatar("a third")),
+        }
+    }
+
+    /// Wait until every session of the run — the primary and whichever of the
+    /// secondary and tertiary it has — is in its region
+    /// ([`Session::wait_for_region`]), all at once, so a three-account case
+    /// waits as long as its slowest login rather than the sum of the three.
+    ///
+    /// # Errors
+    ///
+    /// The first failure among the waits.
+    pub async fn all_in_region(&mut self, timeout: Duration) -> Result<(), TestFailure> {
+        /// One optional session's wait; nothing to wait for when it is absent.
+        async fn wait(session: Option<&mut Session>, timeout: Duration) -> Result<(), TestFailure> {
+            match session {
+                Some(session) => session.wait_for_region(timeout).await,
+                None => Ok(()),
+            }
+        }
+        tokio::try_join!(
+            self.primary.wait_for_region(timeout),
+            wait(self.secondary.as_mut(), timeout),
+            wait(self.tertiary.as_mut(), timeout),
+        )?;
+        Ok(())
+    }
+
     /// The metrics collector to record measurements into.
     pub const fn metrics(&mut self) -> &mut Metrics {
         &mut self.metrics
@@ -1743,6 +1864,14 @@ pub fn now_rfc3339() -> Result<String, TestFailure> {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .map_err(|error| TestFailure::State(error.to_string()))
+}
+
+/// The failure for a case that needs `which` avatar ("a second", "a third")
+/// the run was not given — a run set up wrong, not a grid misbehaving.
+fn missing_avatar(which: &str) -> TestFailure {
+    TestFailure::State(format!(
+        "the case needs {which} avatar, and the run has none (--secondary / --tertiary)"
+    ))
 }
 
 /// Each neighbour region's capability map (name → URL), keyed by the

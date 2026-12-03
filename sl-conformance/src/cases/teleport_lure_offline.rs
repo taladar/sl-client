@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use sl_client_tokio::{Command, Event, ImDialog};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::lure::{
     Notice, notice_window, offer_and_receive, offered_id, record_im, record_notices, watch_notices,
@@ -99,13 +99,10 @@ impl GridTest for TeleportLureOffline {
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
             let grid = ctx.grid();
-            let (primary, secondary) = ctx.primary_and_secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            primary.wait_for_region(REGION_TIMEOUT).await?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
-            let primary_id = crate::lure::agent_id(primary, "offerer")?;
-            let secondary_id = crate::lure::agent_id(secondary, "accepter")?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
+            let primary_id = primary.require_agent_id()?;
+            let secondary_id = secondary.require_agent_id()?;
             let (gone_for, stored_window) = if grid.is_fake() {
                 (FAKE_GONE_FOR, FAKE_STORED_WINDOW)
             } else {

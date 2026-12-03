@@ -1275,20 +1275,9 @@ async fn census(
         .build_region()
         .zip(ctx.build_position())
         .map(|(region, point)| (region.to_owned(), point));
-    let Some((a, b, c)) = ctx.all_three() else {
-        return Err(TestFailure::State(
-            "god-tools needs three avatars".to_owned(),
-        ));
-    };
-    for session in [&mut *a, &mut *b, &mut *c] {
-        session.wait_for_region(REGION_TIMEOUT).await?;
-    }
-    let id = |session: &Session| {
-        session
-            .agent_id()
-            .map(|agent| agent.uuid())
-            .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))
-    };
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b, c) = ctx.all_three_or_fail()?;
+    let id = |session: &Session| session.require_agent_id().map(|agent| agent.uuid());
     let (a_id, b_id, c_id) = (id(a)?, id(b)?, id(c)?);
     let mut names: Vec<(String, &'static str)> = Vec::new();
     for (session, word) in [(&*a, "<A>"), (&*b, "<B>"), (&*c, "<C>")] {
@@ -1425,10 +1414,7 @@ async fn legs(
 
     // 2. Refusals: B holds no powers anywhere.
     let (a, b, c) = (census.scene.a, census.scene.b, census.scene.c);
-    let b_session = census
-        .b
-        .session_id()
-        .ok_or_else(|| TestFailure::State("no session id".to_owned()))?;
+    let b_session = census.b.require_session_id()?;
     census
         .leg(
             metrics,
@@ -1585,10 +1571,7 @@ async fn legs(
     }
 
     // 4. God mode.
-    let a_session = census
-        .a
-        .session_id()
-        .ok_or_else(|| TestFailure::State("no session id".to_owned()))?;
+    let a_session = census.a.require_session_id()?;
     census
         .leg(
             metrics,

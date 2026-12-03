@@ -689,9 +689,7 @@ async fn own_spot(
     window: Duration,
     known: Option<Vector>,
 ) -> Result<Spot, TestFailure> {
-    let region = session
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("the avatar is in no region".to_owned()))?;
+    let region = session.require_region_handle()?;
     let mut at = known;
     let outcome = session
         .wait_for(window, |event| {
@@ -778,9 +776,7 @@ async fn to_the_border(
     edge: Edge,
     level: f32,
 ) -> Result<Spot, TestFailure> {
-    let region = session
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("the avatar is in no region".to_owned()))?;
+    let region = session.require_region_handle()?;
     let mut to = inside_from(edge, BY_THE_BORDER_M, beside);
     to.z = level;
     let (stopped, arrived) = steer_towards(
@@ -866,9 +862,7 @@ async fn camera_at(session: &Session, at: &Vector) -> Result<(), TestFailure> {
 /// Teleports the avatar of `session` to `to` in the region it stands in and
 /// returns where it landed.
 async fn place(session: &mut Session, to: &Vector) -> Result<Spot, TestFailure> {
-    let region = session
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("the avatar is in no region".to_owned()))?;
+    let region = session.require_region_handle()?;
     session
         .send(Command::Teleport {
             region_handle: region,
@@ -970,9 +964,7 @@ async fn stand_live(
     (a_id, b_id): (AgentKey, AgentKey),
     grid: Grid,
 ) -> Result<(Spot, Spot, Edge), TestFailure> {
-    let home = a
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("avatar A is in no region".to_owned()))?;
+    let home = a.require_region_handle()?;
     let found = watch_neighbours(a, NEIGHBOUR_WINDOW, NEIGHBOUR_QUIET).await?;
     let own = found.own.clone().ok_or_else(|| {
         TestFailure::Assertion("avatar A never appeared in the object stream".to_owned())
@@ -1084,17 +1076,9 @@ async fn census(
     let grid = ctx.grid();
     let pace = Pace::of(grid);
     let drain = if grid.is_fake() { FAKE_DRAIN } else { DRAIN };
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "chat-border needs a secondary avatar".to_owned(),
-        ));
-    };
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?;
+    let b_id = b.require_agent_id()?;
     a.wait_for_region(REGION_TIMEOUT).await?;
     b.wait_for_region(REGION_TIMEOUT).await?;
     if a.region_handle() != b.region_handle() {

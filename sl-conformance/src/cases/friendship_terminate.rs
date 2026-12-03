@@ -8,7 +8,9 @@ use sl_client_tokio::{Command, Event, ImDialog, InventoryFolderKey, TransactionI
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, secs_metric};
+use crate::support::{
+    REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, end_any_friendship, secs_metric,
+};
 
 /// The two avatars form a friendship, then the primary ends it and both sides
 /// observe the termination — a full friendship-removal round-trip between two
@@ -51,11 +53,6 @@ use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, secs_metric
 #[derive(Debug)]
 pub struct FriendshipTerminate;
 
-/// How long to settle after the pre-clean terminate so the grid's friends cache
-/// reflects the removal before the offer that establishes the friendship under
-/// test (mirrors `friendship-offer-accept`).
-const PRECLEAN_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
-
 impl GridTest for FriendshipTerminate {
     fn name(&self) -> &'static str {
         "friendship-terminate"
@@ -77,30 +74,20 @@ impl GridTest for FriendshipTerminate {
         Box::pin(async move {
             // Both avatars must be logged in and active before a friendship can be
             // formed or torn down between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both agent ids: the secondary's while it is borrowed, then
             // release the borrow before reborrowing the primary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // --- Establish a clean friendship to terminate -------------------
 
-            // Pre-clean any leftover friendship from an earlier aborted run so the
-            // offer below is not rejected as already-friends; settle so the grid's
-            // friends cache reflects the removal before the offer.
-            ctx.primary()
-                .send(Command::TerminateFriendship(secondary_id.uuid().into()))
-                .await?;
-            tokio::time::sleep(PRECLEAN_SETTLE).await;
+            // End any friendship an earlier aborted run left behind, so the offer
+            // below is not rejected as already-friends.
+            let left_over = end_any_friendship(ctx.primary(), secondary_id).await?;
+            ctx.metrics().set("left_over_friendship", left_over);
 
             // The primary offers friendship to the secondary.
             let offer_text = format!("sl-conformance friendship-terminate {primary_id}");
@@ -115,10 +102,7 @@ impl GridTest for FriendshipTerminate {
             // it, quoting the offer's transaction id; OpenSim ignores the
             // calling-card folder, so the nil folder suffices.
             let offer = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id
@@ -129,10 +113,7 @@ impl GridTest for FriendshipTerminate {
                     _ => None,
                 })
                 .await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::AcceptFriendship {
                     transaction_id: TransactionId::from(offer.id),
                     friend_id: primary_id.uuid().into(),
@@ -162,13 +143,8 @@ impl GridTest for FriendshipTerminate {
                 primary_has_secondary,
                 "primary's buddy list does not contain the secondary after accept",
             )?;
-            let secondary_has_primary = friends_contain(
-                ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?,
-                primary_id.uuid(),
-            )
-            .await?;
+            let secondary_has_primary =
+                friends_contain(ctx.secondary_or_fail()?, primary_id.uuid()).await?;
             check(
                 secondary_has_primary,
                 "secondary's buddy list does not contain the primary after accept",
@@ -201,10 +177,7 @@ impl GridTest for FriendshipTerminate {
             // The secondary observes the grid informing it that the primary dropped
             // it, naming the primary as the former friend.
             let secondary_drop = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::FriendshipTerminated { other } if other.uuid() == primary_id.uuid() => {
                         Some(other.uuid())
@@ -224,13 +197,8 @@ impl GridTest for FriendshipTerminate {
                 !primary_still_has_secondary,
                 "primary's buddy list still contains the secondary after terminate",
             )?;
-            let secondary_still_has_primary = friends_contain(
-                ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?,
-                primary_id.uuid(),
-            )
-            .await?;
+            let secondary_still_has_primary =
+                friends_contain(ctx.secondary_or_fail()?, primary_id.uuid()).await?;
             check(
                 !secondary_still_has_primary,
                 "secondary's buddy list still contains the primary after terminate",

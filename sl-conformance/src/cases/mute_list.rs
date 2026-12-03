@@ -527,13 +527,8 @@ impl Read {
 
 /// Asks for the list with `crc` and waits up to `listen` for the answer.
 async fn read(session: &mut Session, crc: u32, listen: Duration) -> Result<Read, TestFailure> {
-    let agent_id = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
-    let session_id = session
-        .session_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+    let agent_id = session.require_agent_id()?.uuid();
+    let session_id = session.require_session_id()?;
     let before = session.diagnostics().len();
     session
         .send(Command::Send {
@@ -1188,19 +1183,10 @@ impl GridTest for MuteList {
 /// The census: both avatars in, the legs, and the clean up whatever became of
 /// them.
 async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), TestFailure> {
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "mute-list needs a secondary avatar".to_owned(),
-        ));
-    };
-    a.wait_for_region(REGION_TIMEOUT).await?;
-    b.wait_for_region(REGION_TIMEOUT).await?;
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?;
+    let b_id = b.require_agent_id()?;
     let scene = Scene {
         a: a_id.uuid(),
         b: b_id.uuid(),

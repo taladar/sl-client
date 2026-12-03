@@ -181,9 +181,7 @@ impl GridTest for ParcelInfoDwell {
             let circuit = session.circuit_id().ok_or_else(|| {
                 TestFailure::Assertion("login established no root circuit id".to_owned())
             })?;
-            let region_handle = session.region_handle().ok_or_else(|| {
-                TestFailure::Assertion("login reported no region handle".to_owned())
-            })?;
+            let region_handle = session.require_region_handle()?;
 
             // 1. Learn the parcel's region-local id from a ParcelProperties reply
             //    (the dwell request is keyed on the region-local id, not the

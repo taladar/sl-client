@@ -62,17 +62,10 @@ impl GridTest for LoginBuddyList {
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
             let grid = ctx.grid();
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // Pre-clean, then befriend: the primary offers, the secondary
             // accepts, and the primary sees the acceptance.
@@ -87,10 +80,7 @@ impl GridTest for LoginBuddyList {
                 })
                 .await?;
             let offer = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id
@@ -101,10 +91,7 @@ impl GridTest for LoginBuddyList {
                     _ => None,
                 })
                 .await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::AcceptFriendship {
                     transaction_id: TransactionId::from(offer),
                     friend_id: primary_id.uuid().into(),

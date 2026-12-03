@@ -751,9 +751,7 @@ async fn census(
     let build_position = ctx.build_position();
     let pace = Pace::of(grid);
     let session = ctx.primary();
-    let owner = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let owner = session.require_agent_id()?;
 
     session.wait_for_region(REGION_TIMEOUT).await?;
     let (seen, anchor) = settle_scene(

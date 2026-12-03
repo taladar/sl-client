@@ -832,11 +832,9 @@ impl GridTest for InventoryMutations {
         Box::pin(async move {
             let grid = ctx.grid();
             let mut metrics = Metrics::new();
-            let outcome = match ctx.primary_and_secondary() {
-                Some((a, b)) => census(grid, a, b, &mut metrics).await,
-                None => Err(TestFailure::Assertion(
-                    "two-account census ran without a secondary".to_owned(),
-                )),
+            let outcome = match ctx.primary_and_secondary_or_fail() {
+                Ok((a, b)) => census(grid, a, b, &mut metrics).await,
+                Err(failure) => Err(failure),
             };
             ctx.metrics().merge(metrics.clone());
             outcome.and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
@@ -1594,13 +1592,8 @@ async fn census(
     while [FID2, FI2].iter().any(|name| a.cap(name).is_none()) && started.elapsed() < CAP_WAIT {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    let agent = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
-    let session_id = a
-        .session_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+    let agent = a.require_agent_id()?.uuid();
+    let session_id = a.require_session_id()?;
     let login = a
         .login_success()
         .cloned()
@@ -3015,10 +3008,7 @@ async fn gift(
     notecards: Uuid,
 ) -> Result<Option<Uuid>, TestFailure> {
     let a_id = AgentKey::from(run.census.agent);
-    let b_id = run
-        .b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("B's login reported no agent id".to_owned()))?;
+    let b_id = run.b.require_agent_id()?;
     let b_notecards = b_notecards(run)?;
     let name = run.census.name(word);
     run.b
@@ -3140,10 +3130,7 @@ async fn give(
     metrics: &mut Metrics,
     notecards: Uuid,
 ) -> Result<(), TestFailure> {
-    let b_id = run
-        .b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("B's login reported no agent id".to_owned()))?;
+    let b_id = run.b.require_agent_id()?;
     let b_notecards = b_notecards(run)?;
     // The other way first, as `give-inventory` gives: A to B.
     let reverse = run.census.name("reverse");

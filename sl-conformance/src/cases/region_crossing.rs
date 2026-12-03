@@ -123,12 +123,8 @@ impl GridTest for RegionCrossing {
             let control = ctx.fake().cloned();
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-            let home = session.region_handle().ok_or_else(|| {
-                TestFailure::Assertion("login established no region handle".to_owned())
-            })?;
+            let agent = session.require_agent_id()?;
+            let home = session.require_region_handle()?;
 
             // The child circuit has to exist before the crossing, or the
             // hand-over is a different path entirely (a fresh circuit to an

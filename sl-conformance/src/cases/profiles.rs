@@ -2382,12 +2382,8 @@ impl Census<'_> {
 
 /// `session`'s agent and session ids, for a message the census builds itself.
 fn ids_of(session: &Session) -> Result<(Uuid, Uuid), TestFailure> {
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let session_id = session
-        .session_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+    let agent = session.require_agent_id()?;
+    let session_id = session.require_session_id()?;
     Ok((agent.uuid(), session_id))
 }
 
@@ -2496,17 +2492,9 @@ impl GridTest for Profiles {
 /// them.
 async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), TestFailure> {
     let ctx_grid = ctx.grid();
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "profiles needs a secondary avatar".to_owned(),
-        ));
-    };
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?;
+    let b_id = b.require_agent_id()?;
     a.wait_for_region(REGION_TIMEOUT).await?;
     b.wait_for_region(REGION_TIMEOUT).await?;
     // The profile replies are low priority: raise the throttle as a viewer

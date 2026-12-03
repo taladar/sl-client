@@ -13,7 +13,7 @@
 //!
 //! The case owns a throwaway script it can freely toggle rather than borrowing a
 //! fixture prim: it rezzes a container cube and creates a **new script directly
-//! in it** with [`Command::RezScript`] + [`RestoreItem::new_script`] (the
+//! in it** with [`Command::RezScript`] + [`RestoreItem::new_script`](sl_client_tokio::RestoreItem::new_script) (the
 //! viewer's object-Contents "New Script"). OpenSim's `RezNewScript` fills a
 //! default body *and starts it*, so the script is running the moment it appears
 //! in the task inventory. The flow:
@@ -36,15 +36,14 @@ use std::time::Duration;
 
 use sl_client_tokio::{
     Command, DeRezDestination, Event, FolderType, InventoryFolder, InventoryFolderKey,
-    InventoryKey, InventoryType, ObjectKey, PrimShape, RestoreItem, RezScriptParams, TransactionId,
-    Uuid, Vector,
+    InventoryKey, ObjectKey, PrimShape, TransactionId, Uuid, Vector,
 };
 
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    REGION_TIMEOUT, REPLY_TIMEOUT, check, is_opensim, secs_metric, settle_scene,
+    REGION_TIMEOUT, REPLY_TIMEOUT, check, is_opensim, new_script_in, secs_metric, settle_scene,
     wait_for_own_new_object,
 };
 
@@ -196,52 +195,7 @@ impl GridTest for ScriptRunning {
             //    object-Contents "New Script". OpenSim's `RezNewScript` fills a
             //    default body and starts it, so the script is running as soon as
             //    it appears in the task inventory.
-            let agent_key = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-            session
-                .send(Command::RezScript {
-                    target: container_id,
-                    params: Box::new(RezScriptParams {
-                        group_id: None,
-                        enabled: true,
-                        item: RestoreItem::new_script(
-                            agent_key,
-                            container.full_id,
-                            "New Script",
-                            Uuid::new_v4(),
-                        ),
-                    }),
-                })
-                .await?;
-
-            // The new script lands in the task inventory asynchronously; poll the
-            // fetched listing until the script appears.
-            let poll_started = std::time::Instant::now();
-            let item_id = loop {
-                session
-                    .send(Command::FetchTaskInventory {
-                        target: container_id,
-                        held_serial: None,
-                    })
-                    .await?;
-                let found =
-                    crate::support::wait_for_task_listing(session, container.full_id, STEP_TIMEOUT)
-                        .await?
-                        .iter()
-                        .find(|entry| entry.inv_type == InventoryType::Script)
-                        .map(|entry| entry.item_id);
-                if let Some(item_id) = found {
-                    break item_id;
-                }
-                if poll_started.elapsed() >= STEP_TIMEOUT {
-                    return Err(TestFailure::Assertion(
-                        "the new script did not appear in the container's task inventory"
-                            .to_owned(),
-                    ));
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            };
+            let item_id = new_script_in(session, &container, true, STEP_TIMEOUT).await?;
 
             // 3. Query the freshly created script's run state → it auto-started,
             //    so it must settle to running.

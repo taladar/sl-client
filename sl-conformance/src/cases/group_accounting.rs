@@ -73,10 +73,6 @@ const TRANSACTIONS_INTERVAL_DAYS: i32 = 7;
 /// 0, and the details/sales tabs start at 0 before the user pages backward.
 const CURRENT_INTERVAL: i32 = 0;
 
-/// Settle after creating a throwaway group so its records are persisted before
-/// the accounting requests go out. Only applied on the created (OpenSim) path.
-const CREATE_SETTLE: Duration = Duration::from_secs(2);
-
 /// How long to keep observing the circuit after the requests on the OpenSim
 /// path. OpenSim acks but never answers them, so acceptance is the *absence* of
 /// failure: a reliable request the simulator never acked would be retransmitted
@@ -141,8 +137,11 @@ impl GridTest for GroupAccounting {
             .await?;
             let group_id = group.group_id;
 
+            // A freshly created group's rows are written by the create itself;
+            // wait until the grid lists the creator as a member before the
+            // queries go out, so they cannot race the write.
             if matches!(group.source, GroupSource::Created) {
-                tokio::time::sleep(CREATE_SETTLE).await;
+                support::confirm_group_membership(ctx.primary(), group_id).await?;
             }
 
             // A fresh correlation id per request, echoed back in the reply.

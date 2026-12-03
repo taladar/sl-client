@@ -163,10 +163,7 @@ impl GridTest for ParcelBanLine {
             let regions = ctx.ban_line_regions().to_vec();
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-                .uuid();
+            let agent = session.require_agent_id()?.uuid();
             let here = own_position(session, agent).await?;
             let mut seen = Seen::arriving(agent, here);
 

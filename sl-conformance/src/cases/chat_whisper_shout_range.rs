@@ -112,21 +112,15 @@ impl GridTest for ChatWhisperShoutRange {
             // Both avatars must be active before either can be repositioned: the
             // primary supplies the region they share, the secondary speaks.
             ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let region = ctx.primary().region_handle().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report a region handle".to_owned())
-            })?;
+            let region = ctx.primary().require_region_handle()?;
 
             // The relayed chat is attributed to the speaker's own agent id, so
             // the case needs it both to recognise messages and to build markers
             // the simulator cannot confuse with other avatars' chat.
             let speaker = {
-                let secondary = ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?;
+                let secondary = ctx.secondary_or_fail()?;
                 secondary.wait_for_region(REGION_TIMEOUT).await?;
-                secondary.agent_id().ok_or_else(|| {
-                    TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-                })?
+                secondary.require_agent_id()?
             };
 
             // Anchor the primary; it stays put for the rest of the case. A
@@ -273,9 +267,7 @@ async fn range_phase(
     // then the in-range sentinel, both on the same circuit so the sentinel is a
     // causal fence after the silent one.
     let sent_at = {
-        let secondary = ctx.secondary().ok_or_else(|| {
-            TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-        })?;
+        let secondary = ctx.secondary_or_fail()?;
         if !teleport_within(secondary, region, LANE_X, ANCHOR_Y + separation, LANE_Z).await? {
             return Ok(None);
         }

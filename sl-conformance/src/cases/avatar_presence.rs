@@ -1285,9 +1285,7 @@ async fn logout_and_login(
     metrics: &mut Metrics,
 ) -> Result<(), TestFailure> {
     let w = Windows::of(ctx.grid());
-    let (mover, watcher) = ctx.primary_and_secondary().ok_or_else(|| {
-        TestFailure::Assertion("this case needs a second avatar (--secondary)".to_owned())
-    })?;
+    let (mover, watcher) = ctx.primary_and_secondary_or_fail()?;
     let asked = feed.now();
     let (logout, watched) = tokio::join!(
         log_out(mover),
@@ -1343,10 +1341,7 @@ async fn logout_and_login(
 
 /// The agent id of `session`.
 pub(crate) fn agent_of(session: &Session) -> Result<Uuid, TestFailure> {
-    session
-        .agent_id()
-        .map(|agent| agent.uuid())
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))
+    session.require_agent_id().map(|agent| agent.uuid())
 }
 
 /// Watches one avatar from another's session.
@@ -1388,13 +1383,8 @@ impl GridTest for AvatarPresence {
             let mut metrics = Metrics::new();
             let started = Instant::now();
             let (listing, killed, mut feed) = {
-                let (mover, watcher) = ctx.primary_and_secondary().ok_or_else(|| {
-                    TestFailure::Assertion(
-                        "this case needs a second avatar (--secondary)".to_owned(),
-                    )
-                })?;
-                mover.wait_for_region(REGION_TIMEOUT).await?;
-                watcher.wait_for_region(REGION_TIMEOUT).await?;
+                ctx.all_in_region(REGION_TIMEOUT).await?;
+                let (mover, watcher) = ctx.primary_and_secondary_or_fail()?;
                 let (mover_id, watcher_id) = (agent_of(mover)?, agent_of(watcher)?);
                 check(
                     mover.region_handle() == watcher.region_handle(),

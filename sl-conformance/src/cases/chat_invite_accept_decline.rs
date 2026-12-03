@@ -169,20 +169,12 @@ impl GridTest for ChatInviteAcceptDecline {
             let grid = ctx.grid();
             // Both avatars must be logged in and active before group traffic can
             // be routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .wait_for_region(REGION_TIMEOUT)
-                .await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
 
             // The invitation is attributed to the primary (the founder who opens
             // the session and sends). Capture its id up front — the secondary's
             // borrow cannot be held across a `ctx.primary()` reborrow.
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // --- Accept path: invite the secondary to a group, then accept. ---
             let accept = match provoke_group_invitation(ctx, primary_id, 0, "accept").await? {
@@ -199,10 +191,7 @@ impl GridTest for ChatInviteAcceptDecline {
             check_invited(&invited, primary_id)?;
 
             // Accept it; the registry entry promotes from `Invited` to `Joined`.
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::AcceptChatInvite {
                     session: accept_session,
                 })
@@ -229,10 +218,7 @@ impl GridTest for ChatInviteAcceptDecline {
             check_invited(&invited, primary_id)?;
 
             // Decline it; the registry entry is removed entirely.
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::DeclineChatInvite {
                     session: decline_session,
                 })
@@ -257,12 +243,7 @@ impl GridTest for ChatInviteAcceptDecline {
                     && !is_aditi(grid)
                 {
                     let group_id = invitation.group_id;
-                    ctx.secondary()
-                        .ok_or_else(|| {
-                            TestFailure::Assertion(
-                                "two-account test ran without a secondary".to_owned(),
-                            )
-                        })?
+                    ctx.secondary_or_fail()?
                         .send(Command::LeaveGroup(group_id))
                         .await?;
                 }
@@ -347,9 +328,7 @@ async fn provoke_group_invitation(
     // Life already has it as a member (it is never left there; see the
     // cleanup), so it joins only when its membership list lacks the group.
     let joined_this_run = {
-        let secondary = ctx.secondary().ok_or_else(|| {
-            TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-        })?;
+        let secondary = ctx.secondary_or_fail()?;
         let already_member = group.source == GroupSource::Premade
             && secondary_memberships(secondary).await?.contains(&group_id);
         if already_member {
@@ -398,10 +377,7 @@ async fn provoke_group_invitation(
             })
             .await?;
         match ctx
-            .secondary()
-            .ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?
+            .secondary_or_fail()?
             .wait_for(DELIVERY_ATTEMPT_WINDOW, move |event| match event {
                 Event::ConferenceInvited {
                     session_id,
@@ -472,22 +448,8 @@ async fn start_group_session(
         attempts = attempts.saturating_add(1);
         let primary = ctx.primary();
         primary.send(Command::StartGroupSession(group_id)).await?;
-        let (success, error) = primary
-            .wait_for(REPLY_TIMEOUT, |event| match event {
-                Event::ChatSessionStarted {
-                    temp_session_id,
-                    session_id,
-                    success,
-                    error,
-                    ..
-                } if GroupKey::from(temp_session_id.get()) == group_id
-                    || GroupKey::from(session_id.get()) == group_id =>
-                {
-                    Some((*success, error.clone()))
-                }
-                _ => None,
-            })
-            .await?;
+        let (success, error) =
+            crate::support::wait_for_group_session_start(primary, group_id, REPLY_TIMEOUT).await?;
         if success {
             return Ok(Ok(attempts));
         }
@@ -510,9 +472,7 @@ async fn query_session(
     ctx: &mut TestContext,
     kind: ChatSessionKind,
 ) -> Result<Option<ChatSessionInfo>, TestFailure> {
-    let secondary = ctx.secondary().ok_or_else(|| {
-        TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-    })?;
+    let secondary = ctx.secondary_or_fail()?;
     secondary.send(Command::QueryChatSessions).await?;
     let sessions = secondary
         .wait_for(REPLY_TIMEOUT, |event| match event {

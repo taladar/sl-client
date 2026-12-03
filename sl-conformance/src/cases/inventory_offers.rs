@@ -1360,13 +1360,8 @@ impl Offers<'_> {
     fn fetcher(&mut self, who: Who) -> Result<Census<'_>, TestFailure> {
         let http = self.http.clone();
         let session = self.session(who);
-        let agent = session
-            .agent_id()
-            .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-            .uuid();
-        let session_id = session
-            .session_id()
-            .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+        let agent = session.require_agent_id()?.uuid();
+        let session_id = session.require_session_id()?;
         Ok(Census {
             a: session,
             agent,
@@ -2086,20 +2081,9 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         .build_region()
         .zip(ctx.build_position())
         .map(|(region, point)| (region.to_owned(), point));
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "inventory-offers needs a secondary avatar".to_owned(),
-        ));
-    };
-    for session in [&mut *a, &mut *b] {
-        session.wait_for_region(REGION_TIMEOUT).await?;
-    }
-    let id = |session: &Session| {
-        session
-            .agent_id()
-            .map(|agent| agent.uuid())
-            .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))
-    };
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let id = |session: &Session| session.require_agent_id().map(|agent| agent.uuid());
     let (a_id, b_id) = (id(a)?, id(b)?);
     let mut names: Vec<(String, &'static str)> = Vec::new();
     for (session, word) in [(&*a, "<A>"), (&*b, "<B>")] {

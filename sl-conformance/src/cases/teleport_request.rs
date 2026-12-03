@@ -2,7 +2,7 @@
 
 use sl_client_tokio::{AgentKey, Command, ImDialog, InstantMessage, Uuid};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::lure::{
     notice_window, offer_and_receive, record_im, record_notices, wait_for_dialog, watch_notices,
@@ -77,13 +77,10 @@ impl GridTest for TeleportRequest {
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
             let grid = ctx.grid();
-            let (primary, secondary) = ctx.primary_and_secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            primary.wait_for_region(REGION_TIMEOUT).await?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
-            let primary_id = crate::lure::agent_id(primary, "asked")?;
-            let secondary_id = crate::lure::agent_id(secondary, "requester")?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
+            let primary_id = primary.require_agent_id()?;
+            let secondary_id = secondary.require_agent_id()?;
 
             let message = format!("sl-conformance teleport-request {secondary_id}");
             secondary

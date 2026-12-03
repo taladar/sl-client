@@ -148,19 +148,13 @@ impl GridTest for ParcelObjectOwners {
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
             let resident = {
-                let secondary = ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("this case needs a secondary avatar".to_owned())
-                })?;
+                let secondary = ctx.secondary_or_fail()?;
                 secondary.wait_for_region(REGION_TIMEOUT).await?;
-                secondary.agent_id().ok_or_else(|| {
-                    TestFailure::Assertion("the secondary's login reported no agent id".to_owned())
-                })?
+                secondary.require_agent_id()?
             };
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = session.require_agent_id()?;
             let circuit = session.circuit_id().ok_or_else(|| {
                 TestFailure::Assertion("login established no root circuit id".to_owned())
             })?;
@@ -189,9 +183,7 @@ impl GridTest for ParcelObjectOwners {
 
             // 3. The resident rezzes a throwaway cube (`ObjectAdd`) at the region
             //    centre, recognised as new against the settled scene.
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("this case needs a secondary avatar".to_owned())
-            })?;
+            let secondary = ctx.secondary_or_fail()?;
             let mut seen = settle_scene(secondary).await?;
             let rez_started = Instant::now();
             secondary
@@ -236,9 +228,7 @@ impl GridTest for ParcelObjectOwners {
                     task_ids: Vec::new(),
                 })
                 .await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("this case needs a secondary avatar".to_owned())
-            })?;
+            let secondary = ctx.secondary_or_fail()?;
             let removed = secondary
                 .wait_for(STEP_TIMEOUT, |event| match event {
                     Event::ObjectRemoved { local_id, .. } if *local_id == created_id => {

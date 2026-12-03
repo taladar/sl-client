@@ -102,9 +102,7 @@ impl GridTest for EstateAccess {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
 
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = session.require_agent_id()?;
 
             // The estate owner can never appear on any list (OpenSim short-circuits
             // `_user == EstateOwner`), so the target must be a different avatar.

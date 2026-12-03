@@ -131,9 +131,7 @@ impl GridTest for DrawDistance {
             let grid = ctx.grid();
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let home = session.region_handle().ok_or_else(|| {
-                TestFailure::Assertion("login established no region handle".to_owned())
-            })?;
+            let home = session.require_region_handle()?;
 
             let found = watch_neighbours(session, NEIGHBOUR_WINDOW, NEIGHBOUR_QUIET).await?;
             let held: Vec<RegionHandle> = found

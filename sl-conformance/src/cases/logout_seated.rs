@@ -252,14 +252,9 @@ async fn sit_down(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<Sea
     let grid = ctx.grid();
     let build_position = ctx.build_position();
     let build_height = build_position.as_ref().map(|position| position.z);
-    let two_accounts =
-        || TestFailure::Assertion("this case needs a second avatar (--secondary)".to_owned());
 
     let sitter = ctx.primary();
-    let sitter_id = sitter
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let sitter_id = sitter.require_agent_id()?.uuid();
     // The Trash folder comes from the login skeleton, which is emitted before
     // the region is ready.
     let folders = sitter
@@ -285,7 +280,7 @@ async fn sit_down(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<Sea
     // settling its scene does not swallow the seat's arrival. From where a
     // login lands on aditi, 70 m off, a camera pointed at the seat was not
     // enough: the cube never entered the observer's stream.
-    let observer = ctx.secondary().ok_or_else(two_accounts)?;
+    let observer = ctx.secondary_or_fail()?;
     observer.wait_for_region(REGION_TIMEOUT).await?;
     let _settled =
         settle_scene_with_avatar(observer, grid, build_position, SETTLE_WINDOW, SETTLE_IDLE)
@@ -310,7 +305,7 @@ async fn sit_down(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<Sea
         .map_err(|reason| TestFailure::Assertion(format!("the seat was not rezzed: {reason}")))?;
     guard.seat = Some(seat.scoped_id());
 
-    let observer = ctx.secondary().ok_or_else(two_accounts)?;
+    let observer = ctx.secondary_or_fail()?;
     look_at(observer, &seat.motion.position).await?;
     let observed_seat = sight_object(observer, seat.full_id, STEP_TIMEOUT)
         .await?
@@ -342,7 +337,7 @@ async fn sit_down(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<Sea
     ctx.metrics().set("sit_autopilot", autopilot);
 
     // The observer sees the sitter as a child of the seat.
-    let observer = ctx.secondary().ok_or_else(two_accounts)?;
+    let observer = ctx.secondary_or_fail()?;
     let seat_local = seat.local_id;
     let avatar = sight_avatar(observer, sitter_id, REPLY_TIMEOUT, |object| {
         object.parent_id == seat_local
@@ -364,9 +359,7 @@ async fn measure(
 ) -> Result<(), TestFailure> {
     let grid = ctx.grid();
     let (logout, watched): (Logout, Watched) = {
-        let (sitter, observer) = ctx.primary_and_secondary().ok_or_else(|| {
-            TestFailure::Assertion("this case needs a second avatar (--secondary)".to_owned())
-        })?;
+        let (sitter, observer) = ctx.primary_and_secondary_or_fail()?;
         let (logout, watched) = tokio::join!(
             log_out(sitter),
             watch_seat(observer, seated.observed_avatar, seated.observed_seat)
@@ -392,11 +385,7 @@ async fn measure(
     );
 
     // The next login, at `last` rather than wherever the case was placed.
-    let sitter_id = ctx
-        .primary()
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let sitter_id = ctx.primary().require_agent_id()?.uuid();
     let answer = ctx
         .primary()
         .attempt_login(&LoginAttempt {

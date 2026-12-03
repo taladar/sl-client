@@ -11,7 +11,9 @@ use sl_client_tokio::{
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, count_metric, secs_metric};
+use crate::support::{
+    REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, count_metric, end_any_friendship, secs_metric,
+};
 
 /// Two befriended avatars exercise the friendship-rights channel: the primary
 /// grants the secondary the full `see-online | see-on-map | modify-objects` set
@@ -39,9 +41,9 @@ use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, count_metri
 ///    accept, confirm the grid's `FriendshipAccepted`) — the precondition for
 ///    `GrantRights`, which only acts on a friend already in the grantor's
 ///    server-side cache. That cache is refreshed asynchronously and races the
-///    `FriendshipAccepted` IM, so the case settles briefly (see `GRANT_SETTLE`)
-///    before granting; without the settle `GrantRights` finds an empty cache and
-///    echoes nothing.
+///    `FriendshipAccepted` IM, and a grant that finds it empty echoes nothing,
+///    so the grant is sent again until the grid echoes it (see
+///    `GRANT_ATTEMPT_WINDOW`).
 /// 2. The primary [`Command::GrantUserRights`]s the secondary the full
 ///    `CAN_SEE_ONLINE | CAN_SEE_ON_MAP | CAN_MODIFY_OBJECTS` bitfield.
 /// 3. The primary observes its own echo as [`Event::FriendRightsChanged`] naming
@@ -65,19 +67,16 @@ use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, count_metri
 #[derive(Debug)]
 pub struct GrantUserRights;
 
-/// How long to settle after the pre-clean terminate so the grid's friends cache
-/// reflects the removal before the offer that establishes the friendship under
-/// test (mirrors the friendship cases).
-const PRECLEAN_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// How long to settle after the `FriendshipAccepted` IM before granting rights.
+/// How long each grant waits for the grantor's echo before it is sent again.
 /// OpenSim's `GrantRights` only acts on a friend present in the *grantor's*
 /// server-side friends cache (`GetFriendsFromCache(requester)`); that cache is
 /// refreshed by `LocalFriendshipApproved` → `RecacheFriends` on the offerer, but
-/// the refresh races the `FriendshipAccepted` IM the primary keys off — granting
-/// the instant the IM lands finds the cache still empty and `GrantRights` returns
-/// without echoing anything. A short settle lets the recache land first.
-const GRANT_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
+/// the refresh races the `FriendshipAccepted` IM the primary keys off — a grant
+/// sent the instant the IM lands finds the cache still empty and `GrantRights`
+/// returns without echoing anything. Nothing the client can see says when the
+/// recache has landed, so the grant is repeated (it is idempotent) until the
+/// echo comes, for at most [`REPLY_TIMEOUT`] in all.
+const GRANT_ATTEMPT_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The full friendship-rights bitfield this case grants: see-online, see-on-map,
 /// and modify-objects together.
@@ -105,30 +104,20 @@ impl GridTest for GrantUserRights {
         Box::pin(async move {
             // Both avatars must be logged in and active before a friendship can be
             // formed and a rights change routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both agent ids: the secondary's while it is borrowed, then
             // release the borrow before reborrowing the primary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // --- Establish a clean friendship (the grant's precondition) -------
 
-            // Pre-clean any leftover friendship from an earlier aborted run so the
-            // offer below is not rejected as already-friends; settle so the grid's
-            // friends cache reflects the removal before the offer.
-            ctx.primary()
-                .send(Command::TerminateFriendship(secondary_id.uuid().into()))
-                .await?;
-            tokio::time::sleep(PRECLEAN_SETTLE).await;
+            // End any friendship an earlier aborted run left behind, so the offer
+            // below is not rejected as already-friends.
+            let left_over = end_any_friendship(ctx.primary(), secondary_id).await?;
+            ctx.metrics().set("left_over_friendship", left_over);
 
             // The primary offers friendship to the secondary.
             let offer_text = format!("sl-conformance grant-user-rights {primary_id}");
@@ -143,10 +132,7 @@ impl GridTest for GrantUserRights {
             // it, quoting the offer's transaction id; OpenSim ignores the
             // calling-card folder, so the nil folder suffices.
             let offer = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id
@@ -157,10 +143,7 @@ impl GridTest for GrantUserRights {
                     _ => None,
                 })
                 .await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::AcceptFriendship {
                     transaction_id: TransactionId::from(offer.id),
                     friend_id: primary_id.uuid().into(),
@@ -186,48 +169,57 @@ impl GridTest for GrantUserRights {
 
             // --- Grant the full rights set -----------------------------------
 
-            // Let the grid's grantor-side friends cache catch up to the freshly
-            // formed friendship before granting (see `GRANT_SETTLE`); otherwise
-            // `GrantRights` finds an empty cache and echoes nothing.
-            tokio::time::sleep(GRANT_SETTLE).await;
-
             // The primary grants the secondary see-online | see-on-map |
-            // modify-objects; time both the grantor echo and the grantee notify.
+            // modify-objects, and observes its own echo: the rights it now grants
+            // the secondary (`granted_to_us = false`). Matching on the friend id
+            // ignores any unrelated rights change. A grant that raced the grid's
+            // friends recache echoes nothing, so it is sent again (see
+            // `GRANT_ATTEMPT_WINDOW`); the round trips are timed from the grant
+            // that was echoed.
             let granted = FriendRights(FULL_RIGHTS);
-            let granted_at = Instant::now();
-            ctx.primary()
-                .send(Command::GrantUserRights {
-                    target: secondary_id.uuid().into(),
-                    rights: granted,
-                })
-                .await?;
-
-            // The primary observes its own echo: the rights it now grants the
-            // secondary (`granted_to_us = false`). Matching on the friend id
-            // ignores any unrelated rights change.
-            let echo = ctx
-                .primary()
-                .wait_for(REPLY_TIMEOUT, |event| match event {
-                    Event::FriendRightsChanged {
-                        friend_id,
-                        rights,
-                        granted_to_us,
-                    } if friend_id.uuid() == secondary_id.uuid() && !*granted_to_us => {
-                        Some(*rights)
+            let first_grant = Instant::now();
+            let mut grants: i64 = 0;
+            let (echo, granted_at) = loop {
+                grants = grants.saturating_add(1);
+                let granted_at = Instant::now();
+                ctx.primary()
+                    .send(Command::GrantUserRights {
+                        target: secondary_id.uuid().into(),
+                        rights: granted,
+                    })
+                    .await?;
+                match ctx
+                    .primary()
+                    .wait_for(GRANT_ATTEMPT_WINDOW, |event| match event {
+                        Event::FriendRightsChanged {
+                            friend_id,
+                            rights,
+                            granted_to_us,
+                        } if friend_id.uuid() == secondary_id.uuid() && !*granted_to_us => {
+                            Some(*rights)
+                        }
+                        _ => None,
+                    })
+                    .await
+                {
+                    Ok(echo) => break (echo, granted_at),
+                    Err(TestFailure::Timeout(_)) if first_grant.elapsed() < REPLY_TIMEOUT => {}
+                    Err(TestFailure::Timeout(reason)) => {
+                        return Err(TestFailure::Timeout(format!(
+                            "no echo of any of {grants} grants: {reason}"
+                        )));
                     }
-                    _ => None,
-                })
-                .await?;
+                    Err(other) => return Err(other),
+                }
+            };
+            ctx.metrics().set(&count_metric("grant"), grants);
             let echo_rtt = granted_at.elapsed();
             check_eq("grantor echo rights", &echo, &granted)?;
 
             // The secondary observes the grid's notification: the rights the
             // primary now grants it (`granted_to_us = true`).
             let notify = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::FriendRightsChanged {
                         friend_id,
@@ -271,18 +263,13 @@ impl GridTest for GrantUserRights {
             // The secondary's primary entry now carries the full set in
             // `rights_received` (what the friend grants this agent); the reverse
             // direction it grants the primary is untouched at the default.
-            let secondary_view = friend_in_snapshot(
-                ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?,
-                primary_id.uuid(),
-            )
-            .await?
-            .ok_or_else(|| {
-                TestFailure::Assertion(
-                    "secondary's buddy list does not contain the primary".to_owned(),
-                )
-            })?;
+            let secondary_view = friend_in_snapshot(ctx.secondary_or_fail()?, primary_id.uuid())
+                .await?
+                .ok_or_else(|| {
+                    TestFailure::Assertion(
+                        "secondary's buddy list does not contain the primary".to_owned(),
+                    )
+                })?;
             // Same tolerance as the notify: the grantee-visible received set
             // must carry the granted map/modify bits; whether the grid also
             // shows it the see-online bit is recorded, not asserted.

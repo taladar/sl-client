@@ -1530,10 +1530,7 @@ impl Census<'_> {
     /// of the dialog `dialog`, flagged as kept or not, and with whatever
     /// `sent` claims.
     fn raw(&self, to: Uuid, dialog: u8, kept: bool, sent: &Sent) -> Result<Command, TestFailure> {
-        let session_id = self
-            .a
-            .session_id()
-            .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+        let session_id = self.a.require_session_id()?;
         let claim = sent.claim.as_ref();
         let mut name = claim
             .map_or(self.scene.a_name.as_str(), |claim| claim.name)
@@ -2460,17 +2457,9 @@ async fn census(
     let grid = ctx.grid();
     let build_position = ctx.build_position();
     let pace = Pace::of(grid);
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "instant-messages needs a secondary avatar".to_owned(),
-        ));
-    };
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?;
+    let b_id = b.require_agent_id()?;
     a.wait_for_region(REGION_TIMEOUT).await?;
     let settled =
         settle_scene_with_avatar(a, grid, build_position, SETTLE_WINDOW, pace.settle_idle).await?;

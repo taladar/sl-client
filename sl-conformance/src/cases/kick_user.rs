@@ -53,9 +53,7 @@ impl GridTest for KickUser {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
 
-            let agent_id = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent_id = session.require_agent_id()?;
 
             // The estate self-kick: the estate owner (the test avatar on the
             // local grid) kicks itself. On a grid where the avatar holds no

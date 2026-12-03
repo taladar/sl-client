@@ -38,19 +38,19 @@
 //! the original local id. Second Life enforces the same message flow. The aditi run
 //! is deferred with the batch.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sl_client_tokio::{Command, Event, ParcelInfo};
 
 use crate::context::{Commander, Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{LONG_TIMEOUT, REGION_TIMEOUT, check, check_eq};
+use crate::support::{
+    LONG_TIMEOUT, PARCEL_EDIT_TIMEOUT, REGION_TIMEOUT, check, check_eq, parcel_at, parcel_until,
+};
 
-/// How long to let the simulator apply a `ParcelDivide` / `ParcelJoin` edit before
-/// reading the reshaped layout back. Neither message has a reply, so we settle
-/// briefly rather than racing the readback against the edit.
-const EDIT_SETTLE: Duration = Duration::from_secs(2);
+/// How often [`restore_single_parcel`] reads the two squares again.
+const RESTORE_POLL: Duration = Duration::from_millis(500);
 
 /// A region-local metre rectangle `(west, south, east, north)`, used both for the
 /// divide/join edits and (as a small centred query square) for reading a parcel
@@ -122,6 +122,10 @@ const SEQ_REMAINDER: i32 = 5156;
 const SEQ_JOINED_CENTRE: i32 = 5157;
 /// Sequence id for the post-join read of the (formerly chopped) corner.
 const SEQ_JOINED_CORNER: i32 = 5158;
+/// Sequence id of [`restore_single_parcel`]'s read of the corner square.
+const SEQ_RESTORE_CORNER: i32 = 5159;
+/// Sequence id of [`restore_single_parcel`]'s read of the centre square.
+const SEQ_RESTORE_CENTRE: i32 = 5160;
 
 /// Subdivides a parcel then joins the pieces back, leaving the region as found.
 #[derive(Debug)]
@@ -216,16 +220,21 @@ impl Drop for RestoreOnDrop {
 }
 
 /// Join the whole region back into a single parcel, the state the case both
-/// starts and ends in.
+/// starts and ends in, and wait until the region reads back joined: the
+/// parcels under [`CORNER_SQUARE`] and [`CENTRE_SQUARE`] are one.
 ///
 /// Idempotent: a join over an already-single parcel is a no-op on the simulator,
-/// so this is safe to issue on the success path as well as the failure one.
+/// so this is safe to issue on the success path as well as the failure one; it
+/// then reads back joined at once. A region that does not read back joined
+/// within [`PARCEL_EDIT_TIMEOUT`] — another owner's parcel between the two
+/// squares, say — is logged rather than failed: the cases that need the region
+/// whole check the parcels they divide.
 ///
 /// # Errors
 ///
 /// Propagates a [`Session::send`] failure (a closed channel or a session that
-/// has already gone down).
-pub(crate) async fn restore_single_parcel(session: &Session) -> Result<(), TestFailure> {
+/// has already gone down) and the reads' failures.
+pub(crate) async fn restore_single_parcel(session: &mut Session) -> Result<(), TestFailure> {
     session
         .send(Command::JoinParcels {
             west: WHOLE_REGION.west,
@@ -234,8 +243,34 @@ pub(crate) async fn restore_single_parcel(session: &Session) -> Result<(), TestF
             north: WHOLE_REGION.north,
         })
         .await?;
-    tokio::time::sleep(EDIT_SETTLE).await;
-    Ok(())
+    let started = Instant::now();
+    loop {
+        let corner = parcel_at(
+            session,
+            (CORNER_SQUARE.west, CORNER_SQUARE.south),
+            SEQ_RESTORE_CORNER,
+        )
+        .await?;
+        let centre = parcel_at(
+            session,
+            (CENTRE_SQUARE.west, CENTRE_SQUARE.south),
+            SEQ_RESTORE_CENTRE,
+        )
+        .await?;
+        if corner.local_id == centre.local_id {
+            return Ok(());
+        }
+        if started.elapsed() >= PARCEL_EDIT_TIMEOUT {
+            tracing::warn!(
+                corner = corner.local_id.0,
+                centre = centre.local_id.0,
+                "the whole-region join did not read back as one parcel within {} s",
+                PARCEL_EDIT_TIMEOUT.as_secs()
+            );
+            return Ok(());
+        }
+        tokio::time::sleep(RESTORE_POLL).await;
+    }
 }
 
 /// The divide-verify-join-verify exercise itself, run by
@@ -249,9 +284,7 @@ async fn exercise(ctx: &mut TestContext) -> Result<(), TestFailure> {
     let session = ctx.primary();
     session.wait_for_region(REGION_TIMEOUT).await?;
 
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let agent = session.require_agent_id()?;
 
     // 0. Defensively join the whole region into a single parcel first, so
     //    the divide/join cycle starts from a known single-parcel baseline
@@ -287,8 +320,17 @@ async fn exercise(ctx: &mut TestContext) -> Result<(), TestFailure> {
             north: CHOP.north,
         })
         .await?;
-    tokio::time::sleep(EDIT_SETTLE).await;
-    let chopped = query_parcel(session, CORNER_SQUARE, SEQ_CHOPPED).await?;
+    // The divide has happened once the corner reads back as a parcel of its
+    // own; the check below then says so in its own words.
+    let chopped = parcel_until(
+        session,
+        (CORNER_SQUARE.west, CORNER_SQUARE.south),
+        SEQ_CHOPPED,
+        PARCEL_EDIT_TIMEOUT,
+        |parcel| parcel.local_id != original_id,
+    )
+    .await?
+    .parcel;
     let remainder = query_parcel(session, CENTRE_SQUARE, SEQ_REMAINDER).await?;
 
     check(

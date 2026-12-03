@@ -78,12 +78,8 @@ impl GridTest for AgentAlert {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
 
-            let agent_id = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-            let session_id = session
-                .session_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+            let agent_id = session.require_agent_id()?;
+            let session_id = session.require_session_id()?;
 
             // Half 1 — Set-Home. Every outcome (stored or refused) is answered
             // with a notice; accept either channel and keep whichever arrives.

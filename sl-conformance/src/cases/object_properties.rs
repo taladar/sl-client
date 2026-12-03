@@ -600,11 +600,7 @@ async fn census(
 ) -> Result<(), TestFailure> {
     let grid = ctx.grid();
     let build_position = ctx.build_position();
-    let Some((primary, secondary)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "object-properties needs a secondary avatar".to_owned(),
-        ));
-    };
+    let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
     let owner = agent_of(primary)?;
     // A loopback grid answers in well under a millisecond, and the case runs
     // against one on every `cargo test`.
@@ -1157,9 +1153,7 @@ async fn find_object(
 
 /// The agent a session logged in as.
 fn agent_of(session: &Session) -> Result<AgentKey, TestFailure> {
-    session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))
+    session.require_agent_id()
 }
 
 /// The two folders of a login skeleton the case files things into.

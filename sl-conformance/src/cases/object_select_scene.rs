@@ -119,9 +119,7 @@ impl GridTest for ObjectSelectScene {
         Box::pin(async move {
             let grid = ctx.grid();
             let session = ctx.primary();
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = session.require_agent_id()?;
             session.wait_for_region(REGION_TIMEOUT).await?;
             let (idle, quiet) = if grid.is_fake() {
                 (FAKE_IDLE, FAKE_IDLE)

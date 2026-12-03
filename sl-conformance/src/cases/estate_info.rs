@@ -73,9 +73,7 @@ impl GridTest for EstateInfoCase {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
 
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = session.require_agent_id()?;
 
             // 1. Request the estate configuration (`getinfo`). OpenSim only
             //    answers a manager/owner, so a reply confirms our rights.

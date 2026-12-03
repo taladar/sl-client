@@ -219,11 +219,7 @@ impl GridTest for ObjectLinkStranger {
         Box::pin(async move {
             let grid = ctx.grid();
             let (owners, strangers) = {
-                let Some((owner, stranger)) = ctx.primary_and_secondary() else {
-                    return Err(TestFailure::Assertion(
-                        "object-link-stranger needs a secondary avatar".to_owned(),
-                    ));
-                };
+                let (owner, stranger) = ctx.primary_and_secondary_or_fail()?;
                 (folders_of(owner).await?, folders_of(stranger).await?)
             };
             let mut left = Left::default();
@@ -271,9 +267,7 @@ async fn arrive(
     folders: Folders,
 ) -> Result<Run, TestFailure> {
     let pace = Pace::of(grid);
-    let owner = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let owner = session.require_agent_id()?;
     session.wait_for_region(REGION_TIMEOUT).await?;
     let (seen, anchor) = settle_scene(
         session,
@@ -329,9 +323,7 @@ async fn measure(
 ) -> Result<(), TestFailure> {
     let grid = ctx.grid();
     let build_position = ctx.build_position();
-    let Some((owner, stranger)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State("the secondary went away".to_owned()));
-    };
+    let (owner, stranger) = ctx.primary_and_secondary_or_fail()?;
     let mut owner_run = arrive(owner, grid, build_position.clone(), owners).await?;
     let mut stranger_run = arrive(stranger, grid, build_position, strangers).await?;
     stranger_run.position = Vector {

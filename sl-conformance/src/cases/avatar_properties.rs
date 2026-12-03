@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use sl_client_tokio::{Command, Event};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
@@ -80,9 +80,7 @@ impl GridTest for AvatarProperties {
 
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let primary = session.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login reported no agent id".to_owned())
-            })?;
+            let primary = session.require_agent_id()?;
 
             // This case reads *another* avatar's profile, so the target must not
             // be the logged-in avatar itself (that would be the `profile-edit`

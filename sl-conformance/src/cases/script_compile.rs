@@ -1271,10 +1271,7 @@ impl Run<'_> {
 
     /// Makes a script named `name` in the cube and returns its item id.
     async fn new_script(&mut self, cube: &Object, name: &str) -> Result<InventoryKey, TestFailure> {
-        let agent = self
-            .session
-            .agent_id()
-            .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+        let agent = self.session.require_agent_id()?;
         self.session
             .send(Command::RezScript {
                 target: cube.scoped_id(),

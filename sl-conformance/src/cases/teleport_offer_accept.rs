@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use sl_client_tokio::{Command, GridCoordinates, RegionHandle, TeleportFlags};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::lure::{
     id_kind, notice_window, offer_and_receive, offered_id, record_im, record_notices, watch_notices,
@@ -149,16 +149,11 @@ impl GridTest for TeleportOfferAccept {
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
             let grid = ctx.grid();
-            let (primary, secondary) = ctx.primary_and_secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            primary.wait_for_region(REGION_TIMEOUT).await?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
-            let offerer_region = primary.region_handle().ok_or_else(|| {
-                TestFailure::Assertion("the offerer's login reported no region handle".to_owned())
-            })?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
+            let offerer_region = primary.require_region_handle()?;
             let started_together = secondary.region_handle() == Some(offerer_region);
-            let primary_id = crate::lure::agent_id(primary, "offerer")?;
+            let primary_id = primary.require_agent_id()?;
             let window = notice_window(grid);
 
             // --- The first offer, as the avatars stand.

@@ -158,11 +158,7 @@ impl GridTest for AttachDetach {
             };
 
             // The agent's own id — the owner of an item worn from its inventory.
-            let owner_id = ctx
-                .primary()
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("no agent id after login".to_owned()))?
-                .uuid();
+            let owner_id = ctx.primary().require_agent_id()?.uuid();
 
             // Settle the initial scene: record every region-local id already
             // present (so the object we rez is recognisable as new) and keep the

@@ -3504,17 +3504,9 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
     let build_position = ctx.build_position();
     let census_group = ctx.census_group();
     let pace = Pace::of(grid);
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "groups needs a secondary avatar".to_owned(),
-        ));
-    };
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?;
+    let b_id = b.require_agent_id()?;
     let folders = login_folders(a).await?;
     a.wait_for_region(REGION_TIMEOUT).await?;
     b.wait_for_region(REGION_TIMEOUT).await?;

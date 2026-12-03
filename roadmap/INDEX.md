@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1654 |
+| done | 1655 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2200** |
+| **total** | **2201** |
 
 ## ideas (130)
 
@@ -1010,8 +1010,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-assets-unify-rigged-fixtures`](ready/test-assets-unify-rigged-fixtures.md)
   — Two generators make a rigged fixture; there should be one (blocked by
   `viewer-audit-render-fixtures-crate` (done))
-- [`test-audit-conformance-boilerplate`](ready/test-audit-conformance-boilerplate.md)
-  — Factor the repeated session/id acquisition out of the conformance cases
+- [`test-audit-conformance-census-settles`](ready/test-audit-conformance-census-settles.md)
+  — The census cases still settle on fixed sleeps, and twelve cases copy the
+  new-script loop
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
   tests for what only a live grid has
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
@@ -1233,7 +1234,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1654)
+## done (1655)
 
 ### protocol
 
@@ -4008,6 +4009,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   sound asset the fake grid can serve
 - [`test-attach-detach`](done/test-attach-detach-rez-attachment-then-detach-into-inventory.md)
   — rez attachment, then detach into inventory
+- [`test-audit-conformance-boilerplate`](done/test-audit-conformance-boilerplate.md)
+  — Factor the repeated session/id acquisition out of the conformance cases
 - [`test-audit-conformance-runner-isolation`](done/test-audit-conformance-runner-isolation.md)
   — A panicking or hung conformance case aborts the run and strands the avatar
 - [`test-audit-conformance-trace-correctness`](done/test-audit-conformance-trace-correctness.md)

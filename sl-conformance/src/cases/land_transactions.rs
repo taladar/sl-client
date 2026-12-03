@@ -1294,9 +1294,7 @@ async fn listing(
 /// The grid-wide id of the parcel at `point` in the region `session` stands
 /// in.
 async fn parcel_id_at(session: &mut Session, point: &Vector) -> Result<ParcelKey, TestFailure> {
-    let region_handle = session
-        .region_handle()
-        .ok_or_else(|| TestFailure::State("no region handle".to_owned()))?;
+    let region_handle = session.require_region_handle()?;
     let location = RegionCoordinates::new(point.x, point.y, point.z);
     session
         .send(Command::RequestRemoteParcelId {
@@ -1402,9 +1400,7 @@ async fn preflight(
     let login = session
         .login_success()
         .ok_or_else(|| TestFailure::State("no login response".to_owned()))?;
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::State("no agent id".to_owned()))?;
+    let agent = session.require_agent_id()?;
     let request = sl_wire::LandPrepRequest {
         agent_id: agent.uuid(),
         secure_session_id: login.secure_session_id,
@@ -1531,21 +1527,10 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         .build_region()
         .zip(ctx.build_position())
         .map(|(region, point)| (region.to_owned(), point));
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "land-transactions needs a secondary avatar".to_owned(),
-        ));
-    };
-    a.wait_for_region(REGION_TIMEOUT).await?;
-    b.wait_for_region(REGION_TIMEOUT).await?;
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?.uuid();
+    let b_id = b.require_agent_id()?.uuid();
     let mut names: Vec<(String, &'static str)> = Vec::new();
     for name in names_of(&a.avatar_legacy_name()) {
         names.push((name, "<A>"));

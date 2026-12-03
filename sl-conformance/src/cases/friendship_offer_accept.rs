@@ -8,7 +8,9 @@ use sl_client_tokio::{Command, Event, ImDialog, InventoryFolderKey, TransactionI
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, secs_metric};
+use crate::support::{
+    REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, end_any_friendship, secs_metric,
+};
 
 /// The primary offers friendship to the secondary; the secondary accepts the
 /// offer; and a buddy-list query on each side then reports the other avatar — a
@@ -29,10 +31,10 @@ use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, secs_metric
 /// 1. Both avatars are pre-cleaned of any leftover friendship from an earlier
 ///    aborted run — OpenSim rejects an offer to an existing friend outright (it
 ///    replies "This person is already your friend" and forwards nothing), so a
-///    stale friendship would make the offer silently never arrive. The primary
-///    `TerminateFriendship`s the secondary (a no-op when they are not friends)
-///    and the run settles briefly so the grid's friends cache reflects the
-///    removal before the offer.
+///    stale friendship would make the offer silently never arrive. When the
+///    primary's buddy list holds the secondary, the primary
+///    `TerminateFriendship`s it and waits for the grid's echo of the removal
+///    ([`crate::support::end_any_friendship`]).
 /// 2. The primary [`Command::OfferFriendship`]s the secondary.
 /// 3. The secondary — a separate session — observes the matching
 ///    [`Event::InstantMessageReceived`] with [`ImDialog::FriendshipOffered`]
@@ -59,12 +61,6 @@ use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, secs_metric
 #[derive(Debug)]
 pub struct FriendshipOfferAccept;
 
-/// How long to settle after the pre-clean terminate so the grid's friends cache
-/// reflects the removal before the offer (OpenSim updates the cache
-/// synchronously on terminate, then notifies the peer; a short grace covers the
-/// peer-notify hop).
-const PRECLEAN_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
-
 impl GridTest for FriendshipOfferAccept {
     fn name(&self) -> &'static str {
         "friendship-offer-accept"
@@ -86,30 +82,19 @@ impl GridTest for FriendshipOfferAccept {
         Box::pin(async move {
             // Both avatars must be logged in and active before a friendship offer
             // can be routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both agent ids: the secondary's while it is borrowed, then
             // release the borrow before reborrowing the primary. The offer is
             // attributed to the primary and addressed to the secondary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
-            // Pre-clean: remove any leftover friendship from an earlier aborted
-            // run so the offer is not rejected as already-friends. Terminate is a
-            // no-op when they are not friends; settle so the grid's friends cache
-            // reflects the removal before the offer.
-            ctx.primary()
-                .send(Command::TerminateFriendship(secondary_id.uuid().into()))
-                .await?;
-            tokio::time::sleep(PRECLEAN_SETTLE).await;
+            // End any friendship an earlier aborted run left behind, so the offer
+            // below is not rejected as already-friends.
+            let left_over = end_any_friendship(ctx.primary(), secondary_id).await?;
+            ctx.metrics().set("left_over_friendship", left_over);
 
             // The primary offers friendship to the secondary; time the delivery.
             let offer_text = format!("sl-conformance friendship-offer-accept {primary_id}");
@@ -126,10 +111,7 @@ impl GridTest for FriendshipOfferAccept {
             // ignores any unrelated background IM. Capture the offer's transaction
             // id (the IM's `id`) to quote it back on accept.
             let offer = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id
@@ -149,10 +131,7 @@ impl GridTest for FriendshipOfferAccept {
             // the primary as the new friend; the calling-card folder is ignored by
             // OpenSim, so the nil folder suffices.
             let accepted_at = Instant::now();
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::AcceptFriendship {
                     transaction_id: TransactionId::from(offer.id),
                     friend_id: primary_id.uuid().into(),
@@ -198,13 +177,8 @@ impl GridTest for FriendshipOfferAccept {
                 primary_has_secondary,
                 "primary's buddy list does not contain the secondary after accept",
             )?;
-            let secondary_has_primary = friends_contain(
-                ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?,
-                primary_id.uuid(),
-            )
-            .await?;
+            let secondary_has_primary =
+                friends_contain(ctx.secondary_or_fail()?, primary_id.uuid()).await?;
             check(
                 secondary_has_primary,
                 "secondary's buddy list does not contain the primary after accept",

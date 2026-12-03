@@ -225,10 +225,7 @@ impl GridTest for InventoryItemOps {
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
-            let agent = ctx
-                .primary()
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = ctx.primary().require_agent_id()?;
 
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;

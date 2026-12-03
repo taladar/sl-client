@@ -138,21 +138,14 @@ impl GridTest for OfflineMsgFetch {
             let grid = ctx.grid();
             // Both avatars must be logged in and active before anything is routed
             // between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both ids up front: the recipient's account id is stable
             // across its logout/login, so the sender can address the offline
             // message and the recipient can recognise the replayed one.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // Tag the marker with a per-run nonce as well as the sender's id, so
             // a stale offline message left by an earlier *failed* run (the store
@@ -205,10 +198,7 @@ impl GridTest for OfflineMsgFetch {
             // The sender messages the now-offline recipient; the grid stores it
             // and replies "User is not logged in. Message saved." to the sender.
             let sent_at = Instant::now();
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::InstantMessage {
                     to_agent_id: primary_id,
                     message: marker.clone(),
@@ -219,10 +209,7 @@ impl GridTest for OfflineMsgFetch {
             // id (the offline module synthesises it as `From: <recipient>`), so
             // it proves the message reached storage before the recipient returns.
             let stored_reply = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id

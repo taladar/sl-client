@@ -578,9 +578,7 @@ impl GridTest for Money {
         Box::pin(async move {
             let a_folders = login_folders(ctx.primary()).await?;
             let b_folders = {
-                let b = ctx.secondary().ok_or_else(|| {
-                    TestFailure::State("money needs a secondary avatar".to_owned())
-                })?;
+                let b = ctx.secondary_or_fail()?;
                 login_folders(b).await?
             };
             let mut metrics = Metrics::new();
@@ -1303,20 +1301,9 @@ async fn census(
         .build_region()
         .zip(ctx.build_position())
         .map(|(region, point)| (region.to_owned(), point));
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "money needs a secondary avatar".to_owned(),
-        ));
-    };
-    for session in [&mut *a, &mut *b] {
-        session.wait_for_region(REGION_TIMEOUT).await?;
-    }
-    let id = |session: &Session| {
-        session
-            .agent_id()
-            .map(|agent| agent.uuid())
-            .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))
-    };
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let id = |session: &Session| session.require_agent_id().map(|agent| agent.uuid());
     let (a_id, b_id) = (id(a)?, id(b)?);
     let mut names: Vec<(String, &'static str)> = Vec::new();
     for (session, word) in [(&*a, "<A>"), (&*b, "<B>")] {

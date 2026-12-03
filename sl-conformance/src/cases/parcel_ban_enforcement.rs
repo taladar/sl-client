@@ -36,7 +36,8 @@
 //! closed parcel there is [`super::parcel_ban_line`]. The fake grid enforces nothing
 //! (`server-fake-grid-parcel-access-enforcement`).
 
-use std::time::Duration;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
     Command, Event, ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope, ParcelCollision,
@@ -48,7 +49,8 @@ use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    Gait, LONG_TIMEOUT, REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq, steer_towards,
+    Gait, LONG_TIMEOUT, PARCEL_EDIT_TIMEOUT, REGION_TIMEOUT, REPLY_TIMEOUT, check, check_eq,
+    parcel_until, steer_towards,
 };
 
 /// The start location of both avatars: the "Default Region" centre, so the
@@ -79,8 +81,8 @@ const STAND_WATCH: Duration = Duration::from_secs(8);
 /// How long the secondary nudges forward after that.
 const NUDGE_BUDGET: Duration = Duration::from_secs(4);
 
-/// How long a list or parcel edit is given to take effect.
-const EDIT_SETTLE: Duration = Duration::from_secs(2);
+/// How often [`write_list`] reads a written list back.
+const LIST_POLL: Duration = Duration::from_millis(500);
 
 /// How long the teleport leg waits for the teleport to end one way or another.
 const TELEPORT_WINDOW: Duration = Duration::from_secs(30);
@@ -156,18 +158,13 @@ async fn enforce(ctx: &mut TestContext) -> Result<(), TestFailure> {
         .primary()
         .circuit_id()
         .ok_or_else(|| TestFailure::Assertion("the owner has no root circuit id".to_owned()))?;
-    let resident = secondary(ctx)?;
+    let resident = ctx.secondary_or_fail()?;
     resident.wait_for_region(REGION_TIMEOUT).await?;
-    let resident_id = resident
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("the resident has no agent id".to_owned()))?
-        .uuid();
+    let resident_id = resident.require_agent_id()?.uuid();
     let resident_circuit = resident
         .circuit_id()
         .ok_or_else(|| TestFailure::Assertion("the resident has no root circuit id".to_owned()))?;
-    let region_handle = resident
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("the resident has no region handle".to_owned()))?;
+    let region_handle = resident.require_region_handle()?;
     let here = own_position(resident, resident_id).await?;
 
     // The plot: everything east of a line a few metres east of the resident.
@@ -182,13 +179,25 @@ async fn enforce(ctx: &mut TestContext) -> Result<(), TestFailure> {
             north: 256.0,
         })
         .await?;
-    tokio::time::sleep(EDIT_SETTLE).await;
     let inside = Vector {
         x: line_x + PLOT_DEPTH_M,
         y: here.y,
         z: here.z,
     };
-    let plot = read_parcel(owner, &inside, SEQUENCE_BASE).await?;
+    // The divide has happened once the plot reads back as a parcel starting at
+    // the line.
+    let plot = parcel_until(
+        owner,
+        (
+            (inside.x / 4.0).floor() * 4.0,
+            (inside.y / 4.0).floor() * 4.0,
+        ),
+        SEQUENCE_BASE,
+        PARCEL_EDIT_TIMEOUT,
+        |parcel| (parcel.aabb_min.x() - line_x).abs() < 1.0,
+    )
+    .await?
+    .parcel;
     let home = read_parcel(owner, &here, SEQUENCE_BASE.saturating_add(1)).await?;
     check(
         plot.request_result.has_data() && plot.local_id != home.local_id,
@@ -210,7 +219,7 @@ async fn enforce(ctx: &mut TestContext) -> Result<(), TestFailure> {
 
     // 1. Banned, flying in.
     write_list(owner, owner_plot, ParcelAccessScope::Ban, banned.clone()).await?;
-    let resident = secondary(ctx)?;
+    let resident = ctx.secondary_or_fail()?;
     resident
         .send(Command::RequestParcelAccessList {
             local_id: resident_plot,
@@ -242,12 +251,12 @@ async fn enforce(ctx: &mut TestContext) -> Result<(), TestFailure> {
         Vec::new(),
     )
     .await?;
-    let resident = secondary(ctx)?;
+    let resident = ctx.secondary_or_fail()?;
     let free_flight = course.approach(resident).await?;
 
     // 4. Banned while standing inside.
     write_list(ctx.primary(), owner_plot, ParcelAccessScope::Ban, banned).await?;
-    let resident = secondary(ctx)?;
+    let resident = ctx.secondary_or_fail()?;
     let standing = course.stand(resident, &free_flight).await?;
     let nudged = course.nudge(resident, &standing).await?;
     write_list(
@@ -257,7 +266,7 @@ async fn enforce(ctx: &mut TestContext) -> Result<(), TestFailure> {
         Vec::new(),
     )
     .await?;
-    let resident = secondary(ctx)?;
+    let resident = ctx.secondary_or_fail()?;
     course.go_home(resident, &nudged).await?;
 
     // 5. Not on the allow list.
@@ -272,7 +281,7 @@ async fn enforce(ctx: &mut TestContext) -> Result<(), TestFailure> {
         }],
     )
     .await?;
-    let resident = secondary(ctx)?;
+    let resident = ctx.secondary_or_fail()?;
     let restricted_flight = course.approach(resident).await?;
     write_list(
         ctx.primary(),
@@ -350,17 +359,6 @@ async fn enforce(ctx: &mut TestContext) -> Result<(), TestFailure> {
             .any(|alert| alert == OPENSIM_RESTRICTED_ALERT),
         "an avatar off the allow list was not alerted at the plot's line",
     )
-}
-
-/// The second avatar's session.
-///
-/// # Errors
-///
-/// Returns [`TestFailure::Assertion`] when the run has no second avatar.
-fn secondary(ctx: &mut TestContext) -> Result<&mut Session, TestFailure> {
-    ctx.secondary().ok_or_else(|| {
-        TestFailure::Assertion("parcel-ban-enforcement needs a second avatar".to_owned())
-    })
 }
 
 /// Where the resident starts, where it aims, and the line between the two.
@@ -665,18 +663,20 @@ async fn watch(
     }
 }
 
-/// Replaces the `scope` list of the plot and gives the region a moment to
-/// take it.
+/// Writes the `scope` list of `plot` and waits until it reads back as written
+/// — the list holds exactly `entries`' agents — in place of a fixed settle.
 ///
 /// # Errors
 ///
-/// Propagates the send failure.
+/// [`TestFailure::Timeout`] when the list has not read back as written within
+/// [`PARCEL_EDIT_TIMEOUT`], and the send and wait failures.
 async fn write_list(
-    session: &Session,
+    session: &mut Session,
     plot: ScopedParcelId,
     scope: ParcelAccessScope,
     entries: Vec<ParcelAccessEntry>,
 ) -> Result<(), TestFailure> {
+    let wanted: BTreeSet<Uuid> = entries.iter().map(|entry| entry.id).collect();
     session
         .send(Command::UpdateParcelAccessList {
             local_id: plot,
@@ -684,8 +684,39 @@ async fn write_list(
             entries,
         })
         .await?;
-    tokio::time::sleep(EDIT_SETTLE).await;
-    Ok(())
+    let started = Instant::now();
+    loop {
+        session
+            .send(Command::RequestParcelAccessList {
+                local_id: plot,
+                scope,
+            })
+            .await?;
+        let held: BTreeSet<Uuid> = session
+            .wait_for(REPLY_TIMEOUT, |event| match event {
+                Event::ParcelAccessList {
+                    local_id,
+                    scope: read,
+                    entries,
+                } if local_id.id() == plot.id() && *read == scope => {
+                    Some(entries.iter().map(|entry| entry.id).collect())
+                }
+                _ => None,
+            })
+            .await?;
+        if held == wanted {
+            return Ok(());
+        }
+        if started.elapsed() >= PARCEL_EDIT_TIMEOUT {
+            return Err(TestFailure::Timeout(format!(
+                "the {scope:?} list still read {} entries, not the {} written, after {} s",
+                held.len(),
+                wanted.len(),
+                PARCEL_EDIT_TIMEOUT.as_secs()
+            )));
+        }
+        tokio::time::sleep(LIST_POLL).await;
+    }
 }
 
 /// Reads the parcel under the 4 m square containing `point`.

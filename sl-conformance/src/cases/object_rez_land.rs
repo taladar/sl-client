@@ -436,10 +436,7 @@ async fn measure(
     let owner_circuit = ctx.primary().circuit_id();
 
     let session = builder(ctx);
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let agent = session.require_agent_id()?.uuid();
     session.wait_for_region(REGION_TIMEOUT).await?;
     let settled = settle_scene_with_avatar(
         session,

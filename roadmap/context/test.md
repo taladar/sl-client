@@ -30,10 +30,15 @@ Three mechanical steps, modelled on the existing cases under
 
 Inside `run()`, drive the live session(s):
 
-- `ctx.primary()` / `ctx.secondary()` / `ctx.tertiary()` yield `Session`
-  handles (the runner selects the extra avatars with `--secondary` /
-  `--tertiary`).
-- `session.wait_for_region(timeout).await?` gates on the region handshake.
+- `ctx.primary()` yields the primary `Session`; `ctx.secondary_or_fail()?` /
+  `ctx.tertiary_or_fail()?` (and `primary_and_secondary_or_fail()?` /
+  `all_three_or_fail()?` for several at once) the extra avatars the runner
+  selects with `--secondary` / `--tertiary`, failing the run when it has none.
+- `ctx.all_in_region(timeout).await?` gates every session on its region
+  handshake at once; `session.wait_for_region(timeout).await?` gates one.
+- `session.require_agent_id()?` / `require_session_id()?` /
+  `require_region_handle()?` read what the login reported, failing when it
+  did not.
 - `session.send(Command::...).await?` issues a command.
 - `session.wait_for(timeout, |event| match event { ... })` awaits a typed
   `Event`. The `Command`/`Event` surface lives in `sl-client-tokio/src/lib.rs`;
@@ -43,6 +48,12 @@ Inside `run()`, drive the live session(s):
 - Fail an assertion with `Err(TestFailure::Assertion("...".to_owned()))`.
 - `ctx.mark_partial("reason")` flags a legitimately incomplete dataset instead
   of failing (e.g. a grid that omits a field).
+- Wait on a condition, never a fixed `sleep`: `support` has the common ones
+  (`confirm_group_membership`, `end_any_friendship`,
+  `wait_for_group_session_start`, `parcel_until`). A case that needs a
+  scripted object plants its own (`support::plant_scripted_cube`, then
+  `wait_for_saved_script` and `derez_to_trash`) rather than relying on one a
+  grid was hand-provisioned with.
 
 Run and record:
 

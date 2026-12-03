@@ -824,9 +824,7 @@ impl GridTest for SeatedCrossing {
 /// Brings both avatars aboard and rides them over the border.
 async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), TestFailure> {
     let first = ctx.primary();
-    let agent: AgentKey = first
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let agent: AgentKey = first.require_agent_id()?;
     let folders = first
         .wait_for(REPLY_TIMEOUT, |event| match event {
             Event::InventorySkeleton(folders) => Some(folders.clone()),
@@ -836,9 +834,7 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
     guard.trash = trash_folder(&folders);
     first.wait_for_region(REGION_TIMEOUT).await?;
     let first = ctx.primary();
-    let home = first
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("login established no region handle".to_owned()))?;
+    let home = first.require_region_handle()?;
     // The child circuits have to exist before the crossing, as on foot.
     let found: Neighbourhood = watch_neighbours(first, NEIGHBOUR_WINDOW, NEIGHBOUR_QUIET).await?;
     found.record("neighbours_", Some(home), ctx.metrics());
@@ -931,9 +927,7 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
     for how in [Carried::Stepped, Carried::Pushed] {
         let (first, second) = match second_ride {
             Some(_) => {
-                let (first, second) = ctx.primary_and_secondary().ok_or_else(|| {
-                    TestFailure::Assertion("the second avatar's session is gone".to_owned())
-                })?;
+                let (first, second) = ctx.primary_and_secondary_or_fail()?;
                 (first, Some(second))
             }
             None => (ctx.primary(), None),

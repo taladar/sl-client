@@ -247,21 +247,14 @@ impl GridTest for GiveInventory {
             let grid = ctx.grid();
             // Both avatars must be logged in and active before an offer can be
             // routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both agent ids: the secondary's while it is borrowed, then
             // release the borrow before reborrowing the primary. The offer is
             // attributed to the primary and addressed to the secondary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // Distinct per-run name so a leftover item from an aborted run cannot
             // be mistaken for this run's, and so concurrent runs do not collide.
@@ -337,10 +330,7 @@ impl GridTest for GiveInventory {
             let wanted_name = item_name.clone();
             let offer_match_name = item_name.clone();
             let offer = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, move |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id
@@ -379,9 +369,7 @@ impl GridTest for GiveInventory {
             // --- Secondary accepts, filing the item into its Notecards folder, and
             // confirms the item physically landed there (never trusting the
             // optimistic cache).
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
+            let secondary = ctx.secondary_or_fail()?;
             let secondary_root = agent_root(secondary).await?;
             let secondary_notecards =
                 find_system_folder(secondary, secondary_root, FolderType::Notecard).await?;
@@ -427,9 +415,7 @@ impl GridTest for GiveInventory {
             // copy at offer time and rewrites the bucket to carry the copy id;
             // Second Life assigns the id on accept, so the id is not knowable
             // up front), and capture the landed id for cleanup.
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
+            let secondary = ctx.secondary_or_fail()?;
             let landed = poll_for_item(
                 secondary,
                 secondary_notecards,

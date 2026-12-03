@@ -2038,10 +2038,7 @@ impl Census<'_> {
         let mut message = text.into_bytes();
         message.push(0);
         let group = self.scene.group;
-        let session_id = self
-            .session(who)
-            .session_id()
-            .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+        let session_id = self.session(who).require_session_id()?;
         let im = AnyMessage::ImprovedInstantMessage(ImprovedInstantMessage {
             agent_data: ImprovedInstantMessageAgentDataBlock {
                 agent_id: agent,
@@ -2525,21 +2522,10 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
                 .to_owned(),
         )
     })?;
-    let Some((a, b, c)) = ctx.all_three() else {
-        return Err(TestFailure::State(
-            "group-chat needs three avatars".to_owned(),
-        ));
-    };
-    let id_of = |session: &Session| {
-        session
-            .agent_id()
-            .map(|agent| agent.uuid())
-            .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))
-    };
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b, c) = ctx.all_three_or_fail()?;
+    let id_of = |session: &Session| session.require_agent_id().map(|agent| agent.uuid());
     let (a_id, b_id, c_id) = (id_of(a)?, id_of(b)?, id_of(c)?);
-    for session in [&mut *a, &mut *b, &mut *c] {
-        session.wait_for_region(REGION_TIMEOUT).await?;
-    }
     let run_tag = format!(
         "{TEXT_TAG}{}-",
         Uuid::new_v4()

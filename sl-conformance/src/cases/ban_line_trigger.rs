@@ -52,7 +52,7 @@ use super::parcel_ban_line::{
     Push, Seen, nearest_square, own_position, restriction, stand, survey, watch,
 };
 use super::terrain_editing::metre;
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::REGION_TIMEOUT;
@@ -108,10 +108,7 @@ impl GridTest for BanLineTrigger {
         Box::pin(async move {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-                .uuid();
+            let agent = session.require_agent_id()?.uuid();
             let region = session
                 .region_identity()
                 .and_then(|identity| identity.sim_name.as_ref())

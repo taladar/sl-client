@@ -878,12 +878,8 @@ async fn cap(session: &Session, name: &str) -> Option<String> {
 
 /// `session`'s agent and session ids, for a message the census builds itself.
 fn ids_of(session: &Session) -> Result<(Uuid, Uuid), TestFailure> {
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let session_id = session
-        .session_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+    let agent = session.require_agent_id()?;
+    let session_id = session.require_session_id()?;
     Ok((agent.uuid(), session_id))
 }
 
@@ -937,13 +933,8 @@ impl GridTest for SearchDirectory {
 
 /// The census: both avatars in, the probe on, the legs.
 async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), TestFailure> {
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "search-directory needs a secondary avatar".to_owned(),
-        ));
-    };
-    a.wait_for_region(REGION_TIMEOUT).await?;
-    b.wait_for_region(REGION_TIMEOUT).await?;
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
     let a_id = ids_of(a)?.0;
     let b_id = ids_of(b)?.0;
     let b_name = search_name(&b.avatar_legacy_name());

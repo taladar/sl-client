@@ -15,7 +15,7 @@
 //!
 //! 1. Rez a throwaway container cube against a reference primitive.
 //! 2. Create a new script **directly in the container** with
-//!    [`Command::RezScript`] and [`RestoreItem::new_script`] (the viewer's
+//!    [`Command::RezScript`] and [`RestoreItem::new_script`](sl_client_tokio::RestoreItem::new_script) (the viewer's
 //!    object-Contents "New Script": a null-id / null-asset item the simulator
 //!    fills with a compilable default body), then fetch the listing for its id.
 //! 3. [`Command::UploadScript`] **valid** source to that task item → assert
@@ -44,17 +44,16 @@
 use std::time::Duration;
 
 use sl_client_tokio::{
-    Command, DeRezDestination, Event, FolderType, InventoryFolder, InventoryFolderKey,
-    InventoryType, Object, PrimShape, RestoreItem, RezScriptParams, ScriptCompileError,
-    ScriptTarget, ScriptUploadLocation, TransactionId, Uuid, Vector,
+    Command, DeRezDestination, Event, FolderType, InventoryFolder, InventoryFolderKey, Object,
+    PrimShape, ScriptCompileError, ScriptTarget, ScriptUploadLocation, TransactionId, Uuid, Vector,
 };
 
 use crate::context::{TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    REGION_TIMEOUT, REPLY_TIMEOUT, check, count_metric, is_opensim, secs_metric, settle_scene,
-    wait_for_own_new_object,
+    REGION_TIMEOUT, REPLY_TIMEOUT, check, count_metric, is_opensim, new_script_in, secs_metric,
+    settle_scene, wait_for_own_new_object,
 };
 
 /// The OpenSim start location: the "Default Region" (1000,1000), centred, whose
@@ -202,52 +201,7 @@ impl GridTest for ScriptUpload {
             //    object-Contents "New Script": [`Command::RezScript`] with a
             //    null-id / null-asset item, so the simulator allocates the item and
             //    fills a compilable default body (no agent-inventory item, no drop).
-            let agent_key = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-            session
-                .send(Command::RezScript {
-                    target: container_id,
-                    params: Box::new(RezScriptParams {
-                        group_id: None,
-                        enabled: false,
-                        item: RestoreItem::new_script(
-                            agent_key,
-                            container.full_id,
-                            "New Script",
-                            Uuid::new_v4(),
-                        ),
-                    }),
-                })
-                .await?;
-
-            // The new script lands in the task inventory asynchronously; poll the
-            // fetched listing until the script appears.
-            let poll_started = std::time::Instant::now();
-            let task_item_id = loop {
-                session
-                    .send(Command::FetchTaskInventory {
-                        target: container_id,
-                        held_serial: None,
-                    })
-                    .await?;
-                let found =
-                    crate::support::wait_for_task_listing(session, container.full_id, STEP_TIMEOUT)
-                        .await?
-                        .iter()
-                        .find(|entry| entry.inv_type == InventoryType::Script)
-                        .map(|entry| entry.item_id);
-                if let Some(item_id) = found {
-                    break item_id;
-                }
-                if poll_started.elapsed() >= STEP_TIMEOUT {
-                    return Err(TestFailure::Assertion(
-                        "the new script did not appear in the container's task inventory"
-                            .to_owned(),
-                    ));
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            };
+            let task_item_id = new_script_in(session, &container, false, STEP_TIMEOUT).await?;
 
             // 3. Upload valid source → expect a clean compile.
             let good = upload_source(session, &container, task_item_id, VALID_SOURCE).await?;

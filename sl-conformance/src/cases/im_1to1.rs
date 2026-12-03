@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use sl_client_tokio::{Command, Event, ImDialog};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, secs_metric};
@@ -61,22 +61,15 @@ impl GridTest for Im1to1 {
         Box::pin(async move {
             // Both avatars must be logged in and active before an IM can be
             // routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Each direction's IM is attributed to its sender and addressed to
             // its recipient; capture both agent ids to build unambiguous markers
             // and to assert delivery. Take the secondary's id while it is borrowed,
             // then release the borrow before reborrowing the primary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             let outbound = format!("sl-conformance im-1to1 ping {primary_id}");
             let reply = format!("sl-conformance im-1to1 pong {secondary_id}");
@@ -94,10 +87,7 @@ impl GridTest for Im1to1 {
             // Filtering on both the sender and the exact text ignores any
             // unrelated background IM.
             let received = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id && im.message == outbound =>
@@ -123,10 +113,7 @@ impl GridTest for Im1to1 {
 
             // The secondary replies; the primary should receive it the same way.
             let replied_at = Instant::now();
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::InstantMessage {
                     to_agent_id: primary_id,
                     message: reply.clone(),

@@ -1275,21 +1275,10 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         .build_region()
         .zip(ctx.build_position())
         .map(|(region, point)| (region.to_owned(), point));
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "estate needs a secondary avatar".to_owned(),
-        ));
-    };
-    a.wait_for_region(REGION_TIMEOUT).await?;
-    b.wait_for_region(REGION_TIMEOUT).await?;
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?.uuid();
+    let b_id = b.require_agent_id()?.uuid();
     let mut names: Vec<(String, &'static str)> = Vec::new();
     for name in names_of(&a.avatar_legacy_name()) {
         names.push((name, "<A>"));
@@ -1805,12 +1794,8 @@ pub(crate) fn raw_estate_message(
     method: &str,
     params: &[&str],
 ) -> Result<AnyMessage, TestFailure> {
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::State("no agent id".to_owned()))?;
-    let session_id = session
-        .session_id()
-        .ok_or_else(|| TestFailure::State("no session id".to_owned()))?;
+    let agent = session.require_agent_id()?;
+    let session_id = session.require_session_id()?;
     let with_nul = |text: &str| {
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(0);

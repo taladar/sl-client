@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use sl_client_tokio::{Command, Event, InventoryFolderKey, TransactionId, Uuid};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, secs_metric};
@@ -72,21 +72,14 @@ impl GridTest for CallingCard {
             // Both avatars must be logged in and in-region: OpenSim only surfaces
             // the offer (rather than forwarding it as a dialog-211 IM) when the
             // recipient is a root agent in the offerer's region.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both agent ids: the secondary's while it is borrowed, then
             // release the borrow before reborrowing the primary. The offer is
             // attributed to the primary and addressed to the secondary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // The primary offers its calling card to the secondary with a fresh
             // correlation id; time the delivery. (OpenSim's in-region path discards
@@ -107,10 +100,7 @@ impl GridTest for CallingCard {
             // background offer; capture the observed transaction (OpenSim sets it to
             // the freshly created card's item id) to quote back on accept.
             let offer = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::CallingCardOffered {
                         offering_agent,
@@ -126,10 +116,7 @@ impl GridTest for CallingCard {
             // folder suffices. This is fire-and-forget: OpenSim's accept handler is a
             // no-op and sends the offerer no confirmation (see the type docs), so
             // there is no offerer-side event to await on this grid.
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::AcceptCallingCard {
                     transaction_id: offer,
                     calling_card_folder: InventoryFolderKey::from(Uuid::nil()),

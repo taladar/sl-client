@@ -129,9 +129,7 @@ impl GridTest for TeleportCrossRegion {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
 
-            let origin_handle = session.region_handle().ok_or_else(|| {
-                TestFailure::Assertion("login reported no region handle".to_owned())
-            })?;
+            let origin_handle = session.require_region_handle()?;
             let origin = GridCoordinates::from(origin_handle);
 
             // Discover a neighbouring region via the world map — a genuinely

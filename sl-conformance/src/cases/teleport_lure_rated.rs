@@ -80,11 +80,8 @@ impl GridTest for TeleportLureRated {
             } else {
                 (ADITI_RATED_REGION, GENERAL_REGION)
             };
-            let (primary, secondary) = ctx.primary_and_secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            primary.wait_for_region(REGION_TIMEOUT).await?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
             let rated = region_named(primary, rated_region).await?;
             let rated_handle = RegionHandle::from(rated.grid_coordinates);
             go_to(primary, rated_handle, RATED_SPOT, "the offerer").await?;
@@ -93,7 +90,7 @@ impl GridTest for TeleportLureRated {
                 &primary.region_handle(),
                 &Some(rated_handle),
             )?;
-            let primary_id = crate::lure::agent_id(primary, "offerer")?;
+            let primary_id = primary.require_agent_id()?;
 
             // The accepter leaves for a General region and lowers its
             // preference there.

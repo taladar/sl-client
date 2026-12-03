@@ -144,12 +144,8 @@ impl GridTest for ServerErrorCase {
                 })
                 .await?;
 
-            let agent_id = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-            let session_id = session
-                .session_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+            let agent_id = session.require_agent_id()?;
+            let session_id = session.require_session_id()?;
 
             // The probe: the deprecated UDP inventory fetch, hand-built and sent
             // raw so the runtime's cap-preferring inventory router cannot

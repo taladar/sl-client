@@ -1635,17 +1635,9 @@ async fn census(
     let build_position = ctx.build_position();
     let pace = Pace::of(grid);
     let drain = if grid.is_fake() { FAKE_DRAIN } else { DRAIN };
-    let Some((primary, secondary)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "object-media needs a secondary avatar".to_owned(),
-        ));
-    };
-    let owner = primary
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let other = secondary.agent_id().ok_or_else(|| {
-        TestFailure::Assertion("the second login reported no agent id".to_owned())
-    })?;
+    let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
+    let owner = primary.require_agent_id()?;
+    let other = secondary.require_agent_id()?;
 
     // Both avatars to the spot, each with its scene settled.
     primary.wait_for_region(REGION_TIMEOUT).await?;

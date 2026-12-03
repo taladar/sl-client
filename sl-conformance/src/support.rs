@@ -15,10 +15,11 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    Camera, Command, ControlFlags, CreateGroupParams, Diagnostic, Event, FolderType, GroupKey,
-    InventoryFolderKey, InventoryItem, InventoryKey, LindenAmount, Object, ObjectKey,
-    RegionLocalObjectId, Rotation, ScopedObjectId, TaskInventoryItem, Uuid, Vector, XferListing,
-    pcode, prim_flags,
+    AgentKey, Camera, Command, ControlFlags, CreateGroupParams, DeRezDestination, Diagnostic,
+    Event, FolderType, GroupKey, InventoryFolderKey, InventoryItem, InventoryKey, InventoryType,
+    LindenAmount, Object, ObjectKey, ParcelInfo, PrimShape, RegionLocalObjectId, RestoreItem,
+    RezScriptParams, Rotation, ScopedObjectId, ScriptTarget, ScriptUploadLocation,
+    TaskInventoryItem, TransactionId, Uuid, Vector, XferListing, pcode, prim_flags,
 };
 
 use crate::context::{Session, TestContext, TestFailure};
@@ -611,6 +612,217 @@ pub async fn confirm_group_departure(
     }
 }
 
+/// How long a parcel edit — a divide, a join, a changed setting — is given to
+/// read back before [`parcel_until`] gives up on it.
+pub const PARCEL_EDIT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How often [`parcel_until`] reads the parcel again.
+const PARCEL_POLL: Duration = Duration::from_millis(500);
+
+/// The parcel under the 4 m square whose south-west corner is `at`
+/// (region-local metres), read with a `ParcelPropertiesRequest` tagged
+/// `sequence_id` — keep each case's ids distinct, so replies never alias.
+///
+/// # Errors
+///
+/// Propagates send/wait failures, a [`TestFailure::Timeout`] when no reply
+/// comes within [`REPLY_TIMEOUT`].
+pub async fn parcel_at(
+    session: &mut Session,
+    at: (f32, f32),
+    sequence_id: i32,
+) -> Result<ParcelInfo, TestFailure> {
+    let (west, south) = at;
+    session
+        .send(Command::RequestParcelProperties {
+            west,
+            south,
+            east: west + 4.0,
+            north: south + 4.0,
+            sequence_id,
+            snap_selection: false,
+        })
+        .await?;
+    session
+        .wait_for(REPLY_TIMEOUT, |event| match event {
+            Event::ParcelProperties(parcel) if parcel.sequence_id == sequence_id => {
+                Some((**parcel).clone())
+            }
+            _ => None,
+        })
+        .await
+        .map_err(|failure| waiting_for("the parcel's properties", failure))
+}
+
+/// What [`parcel_until`] read last, and whether its condition held on it.
+#[derive(Debug)]
+pub struct ParcelRead {
+    /// The last read of the parcel.
+    pub parcel: ParcelInfo,
+    /// Whether the condition held on it; `false` when the wait ran out.
+    pub held: bool,
+}
+
+/// Read the parcel at `at` ([`parcel_at`]) until `done` holds on it or
+/// `timeout` has passed — the condition a parcel edit is waited on, in place
+/// of a fixed settle: a simulator applies an edit when it gets to it, and the
+/// only proof it has is the parcel reading back changed.
+///
+/// A wait that runs out is not an error here: some edits are measured rather
+/// than asserted (does this grid honour the setting at all?), so the caller
+/// decides, from [`ParcelRead::held`], what an unchanged parcel means.
+///
+/// # Errors
+///
+/// Propagates send/wait failures of the reads.
+pub async fn parcel_until(
+    session: &mut Session,
+    at: (f32, f32),
+    sequence_id: i32,
+    timeout: Duration,
+    mut done: impl FnMut(&ParcelInfo) -> bool,
+) -> Result<ParcelRead, TestFailure> {
+    let started = Instant::now();
+    loop {
+        let parcel = parcel_at(session, at, sequence_id).await?;
+        if done(&parcel) {
+            return Ok(ParcelRead { parcel, held: true });
+        }
+        if started.elapsed() >= timeout {
+            return Ok(ParcelRead {
+                parcel,
+                held: false,
+            });
+        }
+        tokio::time::sleep(PARCEL_POLL).await;
+    }
+}
+
+/// Make sure `session`'s agent and `peer` are not friends, for a case about to
+/// offer a friendship: a grid rejects an offer to an existing friend without
+/// forwarding it (OpenSim answers "This person is already your friend"), so a
+/// friendship an aborted earlier run left behind would make the offer silently
+/// never arrive.
+///
+/// Reads the buddy list ([`Command::QueryFriends`]) and, only when `peer` is on
+/// it, terminates the friendship and waits for the grid's echo of the removal
+/// ([`Event::FriendshipTerminated`] naming `peer`) — the grid has dropped the
+/// friendship once it says so, which no fixed settle could know. Returns
+/// whether there was a friendship to end.
+///
+/// # Errors
+///
+/// Propagates send/wait failures, a [`TestFailure::Timeout`] when the echo
+/// does not come within [`REPLY_TIMEOUT`].
+pub async fn end_any_friendship(
+    session: &mut Session,
+    peer: AgentKey,
+) -> Result<bool, TestFailure> {
+    session.send(Command::QueryFriends).await?;
+    let befriended = session
+        .wait_for(REPLY_TIMEOUT, |event| match event {
+            Event::FriendsSnapshot(friends) => Some(
+                friends
+                    .iter()
+                    .any(|presence| presence.friend.id.uuid() == peer.uuid()),
+            ),
+            _ => None,
+        })
+        .await
+        .map_err(|failure| waiting_for("the buddy list", failure))?;
+    if !befriended {
+        return Ok(false);
+    }
+    session
+        .send(Command::TerminateFriendship(peer.uuid().into()))
+        .await?;
+    session
+        .wait_for(REPLY_TIMEOUT, |event| match event {
+            Event::FriendshipTerminated { other } if other.uuid() == peer.uuid() => Some(()),
+            _ => None,
+        })
+        .await
+        .map_err(|failure| waiting_for("the left-over friendship's removal", failure))?;
+    Ok(true)
+}
+
+/// Waits for the grid's answer to a start of `group_id`'s IM session — the
+/// `ChatterBoxSessionStartReply` ([`Event::ChatSessionStarted`]) every grid
+/// sends, OpenSim's group module included — and returns whether the start was
+/// taken and, when it was not, the grid's reason.
+///
+/// # Errors
+///
+/// Propagates the wait's failure, a [`TestFailure::Timeout`] when no answer
+/// comes within `timeout`.
+pub async fn wait_for_group_session_start(
+    session: &mut Session,
+    group_id: GroupKey,
+    timeout: Duration,
+) -> Result<(bool, String), TestFailure> {
+    session
+        .wait_for(timeout, |event| match event {
+            Event::ChatSessionStarted {
+                temp_session_id,
+                session_id,
+                success,
+                error,
+                ..
+            } if GroupKey::from(temp_session_id.get()) == group_id
+                || GroupKey::from(session_id.get()) == group_id =>
+            {
+                Some((*success, error.clone()))
+            }
+            _ => None,
+        })
+        .await
+        .map_err(|failure| waiting_for("the group session's start reply", failure))
+}
+
+/// Confirm `session`'s agent is a member of `group_id` — the condition a case
+/// that has just created a group waits on before it asks about the group's
+/// roster, roles or accounts, in place of a fixed settle.
+///
+/// The mirror of [`confirm_group_departure`]: re-request agent data
+/// ([`Command::RequestAgentDataUpdate`]) until the membership list the grid
+/// sends back holds the group. A creator is the group's first member, so once
+/// the grid lists it the group's records are written.
+///
+/// # Errors
+///
+/// Propagates send/wait failures; times out with [`TestFailure::Timeout`]
+/// when the membership list still lacks the group after [`REPLY_TIMEOUT`].
+pub async fn confirm_group_membership(
+    session: &mut Session,
+    group_id: GroupKey,
+) -> Result<(), TestFailure> {
+    let started = Instant::now();
+    loop {
+        session.send(Command::RequestAgentDataUpdate).await?;
+        match session
+            .wait_for(GROUP_DROP_POLL, |event| match event {
+                Event::GroupMemberships(groups)
+                    if groups.iter().any(|entry| entry.group_id == group_id) =>
+                {
+                    Some(())
+                }
+                _ => None,
+            })
+            .await
+        {
+            Ok(()) => return Ok(()),
+            Err(TestFailure::Timeout(_)) if started.elapsed() < REPLY_TIMEOUT => {}
+            Err(TestFailure::Timeout(_)) => {
+                return Err(TestFailure::Timeout(format!(
+                    "the membership list never listed the created group {}",
+                    group_id.uuid()
+                )));
+            }
+            Err(other) => return Err(other),
+        }
+    }
+}
+
 /// Waits for the next object **this avatar rezzed**: a root prim
 /// ([`Object::parent_id`] zero) owned by the session's agent whose scoped id is
 /// not in `seen` — the region's objects settled before the rez.
@@ -678,10 +890,7 @@ pub async fn wait_for_own_new_object_seeing(
         /// An alert the grid sent meanwhile — the likely refusal.
         Alert(String),
     }
-    let owner = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let owner = session.require_agent_id()?.uuid();
     let root = session.circuit_id();
     let started = Instant::now();
     let mut alert: Option<String> = None;
@@ -1175,10 +1384,7 @@ async fn come_to_rest(
     mut last: Vector,
     mut observe: impl FnMut(&Event),
 ) -> Result<Vector, TestFailure> {
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let agent = session.require_agent_id()?.uuid();
     let started = Instant::now();
     while started.elapsed() < REST_BUDGET {
         match session
@@ -1243,10 +1449,7 @@ async fn steer(
         budget,
         radius,
     } = journey;
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let agent = session.require_agent_id()?.uuid();
     let started = Instant::now();
     tracing::info!(
         from_x = from.x,
@@ -1695,6 +1898,283 @@ pub async fn wait_for_task_listing(
                 "the prim's task inventory listing failed to parse: {error}"
             ))
         })
+}
+
+/// How often [`new_script_in`] asks for a prim's contents again while the
+/// script it made has not shown up yet.
+const NEW_SCRIPT_POLL: Duration = Duration::from_millis(250);
+
+/// Makes a new script in `prim` — the viewer's object-Contents "New Script":
+/// a [`Command::RezScript`] of a null-asset item, which the simulator fills
+/// with its default body — and the id it is listed under once the prim's
+/// contents show it. `enabled` is whether that default body starts running.
+///
+/// The script lands in the prim's task inventory asynchronously, so the
+/// contents are fetched again until it is there or `timeout` has passed.
+///
+/// # Errors
+///
+/// [`TestFailure::Assertion`] when no script is listed within `timeout`, and
+/// whatever sending or [`wait_for_task_listing`] fails with.
+pub async fn new_script_in(
+    session: &mut Session,
+    prim: &Object,
+    enabled: bool,
+    timeout: Duration,
+) -> Result<InventoryKey, TestFailure> {
+    let owner = session.require_agent_id()?;
+    let target = prim.scoped_id();
+    session
+        .send(Command::RezScript {
+            target,
+            params: Box::new(RezScriptParams {
+                group_id: None,
+                enabled,
+                item: RestoreItem::new_script(owner, prim.full_id, "New Script", Uuid::new_v4()),
+            }),
+        })
+        .await?;
+    let started = Instant::now();
+    loop {
+        session
+            .send(Command::FetchTaskInventory {
+                target,
+                held_serial: None,
+            })
+            .await?;
+        let found = wait_for_task_listing(session, prim.full_id, timeout)
+            .await?
+            .iter()
+            .find(|entry| entry.inv_type == InventoryType::Script)
+            .map(|entry| entry.item_id);
+        if let Some(item) = found {
+            return Ok(item);
+        }
+        if started.elapsed() >= timeout {
+            return Err(TestFailure::Assertion(format!(
+                "the new script did not appear in the contents of {}",
+                prim.full_id
+            )));
+        }
+        tokio::time::sleep(NEW_SCRIPT_POLL).await;
+    }
+}
+
+/// The Trash folder of the login inventory skeleton (the root, failing that),
+/// for a case that derezzes what it rezzed.
+///
+/// The skeleton arrives with the login, before the region is ready, so a case
+/// reads it before anything else waits: a [`Session::wait_for`] discards every
+/// event it does not pick.
+///
+/// # Errors
+///
+/// [`TestFailure::Assertion`] when the skeleton has neither folder, and the
+/// wait's own failure when no skeleton arrives.
+pub async fn trash_folder(session: &mut Session) -> Result<InventoryFolderKey, TestFailure> {
+    let folders = session
+        .wait_for(REPLY_TIMEOUT, |event| match event {
+            Event::InventorySkeleton(folders) => Some(folders.clone()),
+            _ => None,
+        })
+        .await?;
+    let of_type = |wanted: FolderType| {
+        folders
+            .iter()
+            .find(|folder| folder.folder_type == wanted.to_code())
+            .map(|folder| folder.folder_id)
+    };
+    let root = || {
+        folders
+            .iter()
+            .find(|folder| folder.parent_id.is_none())
+            .map(|folder| folder.folder_id)
+    };
+    of_type(FolderType::Trash).or_else(root).ok_or_else(|| {
+        TestFailure::Assertion(
+            "inventory skeleton had neither a Trash nor a root folder".to_owned(),
+        )
+    })
+}
+
+/// A scripted cube a case rezzed for itself ([`plant_scripted_cube`]), so that
+/// it depends on nothing standing in the region before it logged in.
+#[derive(Debug)]
+pub struct Planted {
+    /// The cube, as its object update described it.
+    pub cube: Object,
+    /// The script in its contents.
+    pub item: InventoryKey,
+    /// Where [`derez_to_trash`] sends the cube when the case is done.
+    pub trash: InventoryFolderKey,
+}
+
+/// From a fresh login: rez a cube a metre above the settled scene's anchor
+/// (the fixtures' build location, where one is named), make a new script in
+/// it ([`new_script_in`]) and save `source` into that as a running Mono
+/// script. Returns once the save is *sent*: a script may act before the save
+/// is answered, so the case waits for [`Event::ScriptUploaded`] together with
+/// whatever the script does first. `step` bounds each wait on the way.
+///
+/// It reads the inventory skeleton first ([`trash_folder`]), so call it
+/// before anything else waits on the session.
+///
+/// # Errors
+///
+/// A [`TestFailure::Timeout`] naming the step that stalled, and
+/// [`TestFailure::Assertion`] when the region streams no primitive to place
+/// against or refuses the rez.
+pub async fn plant_scripted_cube(
+    session: &mut Session,
+    grid: Grid,
+    build_position: Option<Vector>,
+    source: &str,
+    step: Duration,
+) -> Result<Planted, TestFailure> {
+    let trash = trash_folder(session)
+        .await
+        .map_err(|failure| waiting_for("the inventory skeleton", failure))?;
+    session
+        .wait_for_region(REGION_TIMEOUT)
+        .await
+        .map_err(|failure| waiting_for("the region", failure))?;
+    let (seen, anchor) = settle_scene(
+        session,
+        grid,
+        build_position,
+        Duration::from_secs(15),
+        Duration::from_secs(2),
+    )
+    .await
+    .map_err(|failure| waiting_for("the settled scene", failure))?;
+    let anchor = anchor.ok_or_else(|| {
+        TestFailure::Assertion("the region streamed no primitive to place against".to_owned())
+    })?;
+    session
+        .send(Command::RezObject {
+            shape: PrimShape::cube(Vector {
+                z: anchor.z + 1.0,
+                ..anchor
+            }),
+            group_id: None,
+        })
+        .await?;
+    let cube = wait_for_own_new_object(session, &seen, step)
+        .await
+        .map_err(|failure| waiting_for("the rezzed cube", failure))?
+        .map_err(|reason| TestFailure::Assertion(format!("the cube was not rezzed: {reason}")))?;
+    let item = new_script_in(session, &cube, false, step)
+        .await
+        .map_err(|failure| waiting_for("the new script", failure))?;
+    session
+        .send(Command::UploadScript {
+            location: ScriptUploadLocation::TaskInventory {
+                task_id: cube.full_id,
+                item_id: item,
+                running: true,
+                experience: None,
+            },
+            target: ScriptTarget::Mono,
+            source: source.as_bytes().to_vec(),
+        })
+        .await?;
+    Ok(Planted { cube, item, trash })
+}
+
+/// Wait, for at most `timeout`, until a script [`plant_scripted_cube`] saved
+/// has both compiled and done what `pick` looks for — in one wait, since a
+/// script may act before its save is answered — and return what `pick` found.
+/// `act` names that act in the failure ("the question", "the dialog").
+///
+/// # Errors
+///
+/// [`TestFailure::Assertion`] as soon as the save is refused, and when the
+/// wait times out, saying which of the two never came.
+pub async fn wait_for_saved_script<T>(
+    session: &mut Session,
+    timeout: Duration,
+    act: &str,
+    mut pick: impl FnMut(&Event) -> Option<T>,
+) -> Result<T, TestFailure> {
+    let mut compiled: Option<bool> = None;
+    let mut acted: Option<T> = None;
+    let waited = session
+        .wait_for(timeout, |event| {
+            match event {
+                Event::ScriptUploaded { compiled: done, .. } => compiled = Some(*done),
+                Event::AssetUploadFailed { .. } => compiled = Some(false),
+                other => {
+                    if acted.is_none() {
+                        acted = pick(other);
+                    }
+                }
+            }
+            (compiled == Some(false) || (compiled.is_some() && acted.is_some())).then_some(())
+        })
+        .await;
+    match waited {
+        Ok(()) => {}
+        Err(TestFailure::Timeout(_)) => {
+            return Err(TestFailure::Assertion(format!(
+                "planting the fixture script stalled: the save was {}, and {act} {}",
+                compiled.map_or("never answered", |done| if done {
+                    "compiled"
+                } else {
+                    "refused"
+                }),
+                if acted.is_some() {
+                    "came"
+                } else {
+                    "never came"
+                }
+            )));
+        }
+        Err(other) => return Err(other),
+    }
+    check_eq("fixture script compiled", &compiled, &Some(true))?;
+    acted.ok_or_else(|| TestFailure::Assertion(format!("the fixture script: {act} never came")))
+}
+
+/// Derez `planted`'s cube to its Trash and wait until the region has removed
+/// it, for at most `timeout`.
+///
+/// # Errors
+///
+/// A [`TestFailure::Timeout`] when the cube is still standing at `timeout`,
+/// and whatever sending fails with.
+pub async fn derez_to_trash(
+    session: &mut Session,
+    planted: &Planted,
+    timeout: Duration,
+) -> Result<(), TestFailure> {
+    let local_id = planted.cube.scoped_id();
+    session
+        .send(Command::DerezObjects {
+            local_ids: vec![local_id],
+            destination: DeRezDestination::Trash(planted.trash),
+            transaction_id: TransactionId::from(Uuid::new_v4()),
+            group_id: None,
+        })
+        .await?;
+    session
+        .wait_for(timeout, |event| match event {
+            Event::ObjectRemoved { local_id: gone, .. } if *gone == local_id => Some(()),
+            _ => None,
+        })
+        .await
+        .map_err(|failure| waiting_for("the derezzed cube", failure))
+}
+
+/// `failure`, named after what the case was waiting for when it timed out; any
+/// other failure passes through unchanged.
+#[must_use]
+pub fn waiting_for(what: &str, failure: TestFailure) -> TestFailure {
+    match failure {
+        TestFailure::Timeout(reason) => {
+            TestFailure::Timeout(format!("waiting for {what}: {reason}"))
+        }
+        other => other,
+    }
 }
 
 #[cfg(test)]

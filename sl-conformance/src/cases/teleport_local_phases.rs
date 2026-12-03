@@ -121,9 +121,7 @@ impl GridTest for TeleportLocalPhases {
             // Teleport within the agent's *current* region so the request is
             // intra-region: the destination region handle is the one the agent
             // is already in.
-            let region_handle = session.region_handle().ok_or_else(|| {
-                TestFailure::Assertion("no region handle after the region handshake".to_owned())
-            })?;
+            let region_handle = session.require_region_handle()?;
 
             let started_at = Instant::now();
             request_teleport(session, region_handle, DESTINATION, REQUESTED_LOOK_AT).await?;

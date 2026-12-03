@@ -2686,17 +2686,9 @@ async fn census(
     let build_position = ctx.sound_position().or_else(|| ctx.build_position());
     let pace = Pace::of(grid);
     let drain = if grid.is_fake() { FAKE_DRAIN } else { DRAIN };
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "local-chat needs a secondary avatar".to_owned(),
-        ));
-    };
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?;
+    let b_id = b.require_agent_id()?;
 
     // Both avatars to the spot, each with its scene settled.
     a.wait_for_region(REGION_TIMEOUT).await?;
@@ -2717,9 +2709,7 @@ async fn census(
     let b_at = theirs.avatar.ok_or_else(|| {
         TestFailure::Assertion("avatar B was never sent its own avatar".to_owned())
     })?;
-    let home = a
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("avatar A is in no region".to_owned()))?;
+    let home = a.require_region_handle()?;
     if b.region_handle() != Some(home) {
         return Err(TestFailure::Assertion(
             "the two avatars did not log in to the same region".to_owned(),

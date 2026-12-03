@@ -986,21 +986,10 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         .build_region()
         .zip(ctx.build_position())
         .map(|(region, point)| (region.to_owned(), point));
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "region-info needs a secondary avatar".to_owned(),
-        ));
-    };
-    a.wait_for_region(REGION_TIMEOUT).await?;
-    b.wait_for_region(REGION_TIMEOUT).await?;
-    let a_id = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let a_id = a.require_agent_id()?.uuid();
+    let b_id = b.require_agent_id()?.uuid();
     let mut names: Vec<(String, &'static str)> = Vec::new();
     for name in names_of(&a.avatar_legacy_name()) {
         names.push((name, "<A>"));
@@ -1017,9 +1006,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         teleport(a, handle, &point).await?;
         teleport(b, handle, &point).await?;
     } else if is_opensim(grid) && !grid.is_fake() {
-        let handle = a
-            .region_handle()
-            .ok_or_else(|| TestFailure::State("no region".to_owned()))?;
+        let handle = a.require_region_handle()?;
         teleport(b, handle, &OPENSIM_SPOT).await?;
     }
     let region = a.region_handle();

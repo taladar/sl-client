@@ -89,10 +89,7 @@ impl GridTest for AnimationPlayStop {
             // The agent's own id — the animation broadcast we care about is the
             // one describing this avatar's set, filtered out from any nearby
             // avatars also animating.
-            let me = ctx
-                .primary()
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("no agent id after login".to_owned()))?;
+            let me = ctx.primary().require_agent_id()?;
 
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;

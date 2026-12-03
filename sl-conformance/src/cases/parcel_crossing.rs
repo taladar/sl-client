@@ -41,7 +41,9 @@ use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{LONG_TIMEOUT, REGION_TIMEOUT, is_opensim, walk_within_region};
+use crate::support::{
+    LONG_TIMEOUT, PARCEL_EDIT_TIMEOUT, REGION_TIMEOUT, is_opensim, parcel_until, walk_within_region,
+};
 
 /// The OpenSim start location: the "Default Region" centre, so the divide
 /// below has room on both sides of the avatar.
@@ -62,9 +64,6 @@ const OVERSHOOT_M: f32 = 6.0;
 
 /// How long to keep watching after the walk ends, for a push that comes late.
 const SETTLE: Duration = Duration::from_secs(5);
-
-/// How long the OpenSim divide is given to take effect before the search.
-const EDIT_SETTLE: Duration = Duration::from_secs(2);
 
 /// The first sequence id of this case's parcel queries; each query takes the
 /// next. Distinct from every other case's ids so the replies never alias.
@@ -170,7 +169,16 @@ async fn cross(ctx: &mut TestContext) -> Result<(), TestFailure> {
                 north: 256.0,
             })
             .await?;
-        tokio::time::sleep(EDIT_SETTLE).await;
+        // The divide has happened once the land east of the line reads back
+        // as a parcel starting at it; the search below then finds the line.
+        let _divided = parcel_until(
+            session,
+            (line_x, (here.y / STEP_M).floor() * STEP_M),
+            next(&mut sequence),
+            PARCEL_EDIT_TIMEOUT,
+            |parcel| (parcel.aabb_min.x() - line_x).abs() < 1.0,
+        )
+        .await?;
     }
 
     let home = read_parcel(session, &here, next(&mut sequence)).await?;
@@ -382,10 +390,7 @@ async fn read_parcel(
 /// Returns [`TestFailure::Assertion`] when the login reported no agent id, and
 /// propagates the wait's failures.
 async fn own_position(session: &mut Session) -> Result<Vector, TestFailure> {
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let agent = session.require_agent_id()?.uuid();
     session
         .wait_for(LONG_TIMEOUT, |event| match event {
             Event::ObjectAdded(object) | Event::ObjectUpdated(object)

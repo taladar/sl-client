@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use sl_client_tokio::{Command, Event};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, secs_metric};
@@ -58,30 +58,20 @@ impl GridTest for TypingIndicator {
         Box::pin(async move {
             // Both avatars must be active in the region before the relay can be
             // observed: the secondary to type, the primary to listen.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // The relayed typing signal is attributed to the typist's own agent
             // id, which the primary uses to recognise it and ignore any unrelated
             // background typing. Capture it now so the secondary borrow is released
             // before the primary is reborrowed below.
-            let typist = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
+            let typist = secondary.require_agent_id()?;
 
             // The secondary starts typing; the primary should see a `ChatTyping`
             // with `typing: true` attributed to the typist. Re-acquire the
             // secondary per phase so its borrow does not overlap the primary's.
             let started_at = Instant::now();
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .send(Command::Typing(true))
-                .await?;
+            ctx.secondary_or_fail()?.send(Command::Typing(true)).await?;
             let start = ctx
                 .primary()
                 .wait_for(REPLY_TIMEOUT, |event| match event {
@@ -96,10 +86,7 @@ impl GridTest for TypingIndicator {
             // The secondary stops typing; the primary should see the matching
             // `ChatTyping` with `typing: false`.
             let stopped_at = Instant::now();
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::Typing(false))
                 .await?;
             let stop = ctx

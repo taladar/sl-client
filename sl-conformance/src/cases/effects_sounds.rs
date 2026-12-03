@@ -67,7 +67,9 @@ use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, settle_scene_with_avatar, walk_within_region};
+use crate::support::{
+    PARCEL_EDIT_TIMEOUT, REGION_TIMEOUT, is_opensim, settle_scene_with_avatar, walk_within_region,
+};
 
 /// Where both avatars log in on OpenSim: the flattened square with open sky
 /// above it. The middle of the "Default Region" is roofed, and a climb from
@@ -104,8 +106,8 @@ const SOUND_HEIGHTS_M: [u8; 4] = [15, 40, 90, 110];
 /// The sequence id of the census's parcel requests.
 const PARCEL_SEQUENCE: i32 = 7_700;
 
-/// How long a parcel edit is given to take effect.
-const PARCEL_EDIT_SETTLE: Duration = Duration::from_secs(2);
+/// How often [`Census::parcel_reads`] reads the parcel again.
+const PARCEL_POLL: Duration = Duration::from_millis(500);
 
 /// What a leg that was not asked of a grid records.
 const NOT_ASKED: &str = "not asked";
@@ -2022,14 +2024,44 @@ impl Census<'_> {
         self.sender
             .send(Command::UpdateParcel(Box::new(barring)))
             .await?;
-        tokio::time::sleep(PARCEL_EDIT_SETTLE).await;
+        // Not asserted: the leg asks the sound question either way, and the
+        // record states what the parcel said.
+        let _barred = self
+            .parcel_reads(|record| {
+                record.any_av_sounds == Some(false) && record.group_av_sounds == Some(false)
+            })
+            .await?;
         let outcome = self.sound_on_own_barred_parcel(metrics).await;
         // As it was, whatever became of the leg.
         self.sender
             .send(Command::UpdateParcel(Box::new(parcel.to_update())))
             .await?;
-        tokio::time::sleep(PARCEL_EDIT_SETTLE).await;
+        let _restored = self
+            .parcel_reads(|record| {
+                record.any_av_sounds == parcel.any_av_sounds
+                    && record.group_av_sounds == parcel.group_av_sounds
+            })
+            .await?;
         outcome
+    }
+
+    /// Reads the parcel the sender stands on until `done` holds on its record
+    /// or [`PARCEL_EDIT_TIMEOUT`] has passed — how a parcel edit is waited
+    /// on — and says whether it held.
+    async fn parcel_reads(
+        &mut self,
+        mut done: impl FnMut(&ParcelInfo) -> bool,
+    ) -> Result<bool, TestFailure> {
+        let started = Instant::now();
+        loop {
+            if self.parcel_here().await?.as_ref().is_some_and(&mut done) {
+                return Ok(true);
+            }
+            if started.elapsed() >= PARCEL_EDIT_TIMEOUT {
+                return Ok(false);
+            }
+            tokio::time::sleep(PARCEL_POLL).await;
+        }
     }
 
     /// The question [`bar_own_parcel`](Self::bar_own_parcel) asks while the
@@ -2648,17 +2680,9 @@ async fn census(
     let build_position = sound_position.or_else(|| ctx.build_position());
     let pace = Pace::of(grid);
     let drain = if grid.is_fake() { FAKE_DRAIN } else { DRAIN };
-    let Some((sender, other)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "effects-sounds needs a secondary avatar".to_owned(),
-        ));
-    };
-    let sender_id = sender
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let other_id = other
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (sender, other) = ctx.primary_and_secondary_or_fail()?;
+    let sender_id = sender.require_agent_id()?;
+    let other_id = other.require_agent_id()?;
 
     // Both avatars to the spot, each with its scene settled.
     sender.wait_for_region(REGION_TIMEOUT).await?;
@@ -2680,9 +2704,7 @@ async fn census(
     let other_at = theirs.avatar.ok_or_else(|| {
         TestFailure::Assertion("the watcher was never sent its own avatar".to_owned())
     })?;
-    let home = sender
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("the sender is in no region".to_owned()))?;
+    let home = sender.require_region_handle()?;
     if other.region_handle() != Some(home) {
         return Err(TestFailure::Assertion(
             "the two avatars did not log in to the same region".to_owned(),

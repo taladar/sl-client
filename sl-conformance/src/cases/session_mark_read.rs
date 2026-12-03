@@ -67,22 +67,15 @@ impl GridTest for SessionMarkRead {
         Box::pin(async move {
             // Both avatars must be logged in and active before an IM can be routed
             // between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // The unread will accrue on the primary's `Direct` session keyed by the
             // secondary (the sender). Capture the secondary's id while it is
             // borrowed, then release the borrow before reborrowing the primary to
             // capture the primary's id (the IM recipient).
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
             let direct = ChatSessionKind::Direct { peer: secondary_id };
 
             // The secondary sends two IMs to the primary; the primary waits for each
@@ -93,12 +86,7 @@ impl GridTest for SessionMarkRead {
             let first_sent_at = Instant::now();
             for index in 0..MESSAGES {
                 let marker = format!("sl-conformance session-mark-read {secondary_id} {index}");
-                ctx.secondary()
-                    .ok_or_else(|| {
-                        TestFailure::Assertion(
-                            "two-account test ran without a secondary".to_owned(),
-                        )
-                    })?
+                ctx.secondary_or_fail()?
                     .send(Command::InstantMessage {
                         to_agent_id: primary_id,
                         message: marker.clone(),

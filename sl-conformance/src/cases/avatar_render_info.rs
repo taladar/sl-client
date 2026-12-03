@@ -1179,17 +1179,9 @@ async fn census(
     let grid = ctx.grid();
     let build_position = ctx.build_position();
     let pace = Pace::of(grid);
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "avatar-render-info needs a secondary avatar".to_owned(),
-        ));
-    };
-    let owner = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let b_id = b
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let owner = a.require_agent_id()?;
+    let b_id = b.require_agent_id()?;
     a.wait_for_region(REGION_TIMEOUT).await?;
     b.wait_for_region(REGION_TIMEOUT).await?;
     let settled = crate::support::settle_scene_with_avatar(

@@ -37,9 +37,8 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    Command, ControlFlags, Event, InventoryType, Object, ObjectKey, PrimShape, RegionCoordinates,
-    RegionLocalObjectId, RestoreItem, RezScriptParams, Rotation, ScriptTarget,
-    ScriptUploadLocation, Uuid, Vector,
+    Command, ControlFlags, Event, Object, ObjectKey, PrimShape, RegionCoordinates,
+    RegionLocalObjectId, Rotation, ScriptTarget, ScriptUploadLocation, Uuid, Vector,
 };
 
 use crate::cases::agent_movement::{HOLDING_ANIMATIONS, animation_names, join};
@@ -52,8 +51,8 @@ use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    Gait, REGION_TIMEOUT, REPLY_TIMEOUT, is_fake, is_opensim, settle_scene_with_avatar,
-    steer_towards, wait_for_own_new_object, wait_for_task_listing,
+    Gait, REGION_TIMEOUT, REPLY_TIMEOUT, is_fake, is_opensim, new_script_in,
+    settle_scene_with_avatar, steer_towards, wait_for_own_new_object,
 };
 
 /// Where the measured answers are written down.
@@ -735,42 +734,7 @@ pub(crate) async fn plant_script(
     seat: &Object,
     source: &str,
 ) -> Result<bool, TestFailure> {
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    session
-        .send(Command::RezScript {
-            target: seat.scoped_id(),
-            params: Box::new(RezScriptParams {
-                group_id: None,
-                enabled: false,
-                item: RestoreItem::new_script(agent, seat.full_id, "New Script", Uuid::new_v4()),
-            }),
-        })
-        .await?;
-    let started = Instant::now();
-    let item_id = loop {
-        session
-            .send(Command::FetchTaskInventory {
-                target: seat.scoped_id(),
-                held_serial: None,
-            })
-            .await?;
-        let found = wait_for_task_listing(session, seat.full_id, STEP_TIMEOUT)
-            .await?
-            .iter()
-            .find(|entry| entry.inv_type == InventoryType::Script)
-            .map(|entry| entry.item_id);
-        if let Some(item_id) = found {
-            break item_id;
-        }
-        if started.elapsed() >= STEP_TIMEOUT {
-            return Err(TestFailure::Assertion(
-                "the new script did not appear in the seat's contents".to_owned(),
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    };
+    let item_id = new_script_in(session, seat, false, STEP_TIMEOUT).await?;
     session
         .send(Command::UploadScript {
             location: ScriptUploadLocation::TaskInventory {
@@ -1383,10 +1347,7 @@ async fn set_up(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<Setup
     let grid = ctx.grid();
     let build_position = ctx.build_position();
     let sitter = ctx.primary();
-    let sitter_id = sitter
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?
-        .uuid();
+    let sitter_id = sitter.require_agent_id()?.uuid();
     let folders = sitter
         .wait_for(REPLY_TIMEOUT, |event| match event {
             Event::InventorySkeleton(folders) => Some(folders.clone()),
@@ -1457,9 +1418,7 @@ async fn drive(ctx: &mut TestContext, setup: &Setup, found: &mut Found) -> Resul
     let outcome = async {
         let (session, second_session) = match &setup.second {
             Some(_second) => {
-                let (first, second) = ctx.primary_and_secondary().ok_or_else(|| {
-                    TestFailure::Assertion("the second avatar's session is gone".to_owned())
-                })?;
+                let (first, second) = ctx.primary_and_secondary_or_fail()?;
                 (first, Some(second))
             }
             None => (ctx.primary(), None),

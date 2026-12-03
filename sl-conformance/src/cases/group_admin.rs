@@ -58,11 +58,6 @@ use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{self, GroupSource, REGION_TIMEOUT, REPLY_TIMEOUT, check, secs_metric};
 
-/// Settle after creating a throwaway group, so its roles are persisted and
-/// queryable before the admin requests go out. Only applied on the created
-/// (OpenSim) path; a reused pre-made group is already settled.
-const CREATE_SETTLE: Duration = Duration::from_secs(2);
-
 /// How long a role↔member re-fetch poll keeps re-requesting before giving up.
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -145,13 +140,7 @@ impl GridTest for GroupAdmin {
         Box::pin(async move {
             // Both avatars must be logged in and active: the primary owns the
             // group and administers it, the secondary is the member it acts on.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .wait_for_region(REGION_TIMEOUT)
-                .await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
 
             // The group the primary administers: a pre-made group on grids that
             // configure one (Second Life), or a throwaway created here (the OpenSim
@@ -171,19 +160,17 @@ impl GridTest for GroupAdmin {
             .await?;
             let group_id = group.group_id;
 
-            // A freshly created group's role rows are persisted by the create
-            // itself, but allow a brief settle on that path so the admin queries do
-            // not race the write burst.
+            // A freshly created group's rows are written by the create itself;
+            // wait until the grid lists the creator as a member before the
+            // queries go out, so they cannot race the write.
             if matches!(group.source, GroupSource::Created) {
-                tokio::time::sleep(CREATE_SETTLE).await;
+                support::confirm_group_membership(ctx.primary(), group_id).await?;
             }
 
             // The secondary joins the open-enrollment group; once a member it is a
             // valid subject for a role change and an ejection.
             let secondary_id = {
-                let secondary = ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?;
+                let secondary = ctx.secondary_or_fail()?;
                 secondary.send(Command::JoinGroup(group_id)).await?;
                 let join_ok = secondary
                     .wait_for(REPLY_TIMEOUT, |event| match event {
@@ -195,9 +182,7 @@ impl GridTest for GroupAdmin {
                     })
                     .await?;
                 check(join_ok, "secondary failed to join the group")?;
-                secondary.agent_id().ok_or_else(|| {
-                    TestFailure::Assertion("secondary has no agent id after login".to_owned())
-                })?
+                secondary.require_agent_id()?
             };
 
             // Resolve the role to assign the secondary to. The profile names the
@@ -322,9 +307,7 @@ impl GridTest for GroupAdmin {
             // per-grid signal difference (OpenSim pushes `AgentDropGroup`,
             // Second Life does not) lives in
             // [`support::confirm_group_departure`].
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
+            let secondary = ctx.secondary_or_fail()?;
             support::confirm_group_departure(secondary, group_id).await?;
             let eject_rtt = ejected_at.elapsed();
 

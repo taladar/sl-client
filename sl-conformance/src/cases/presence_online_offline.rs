@@ -5,10 +5,10 @@ use std::time::Instant;
 
 use sl_client_tokio::{Command, Event, ImDialog, InventoryFolderKey, TransactionId, Uuid};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, secs_metric};
+use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, end_any_friendship, secs_metric};
 
 /// Two befriended avatars exchange presence: the secondary goes offline and then
 /// comes back, and the primary — a separate session that holds the see-online
@@ -53,11 +53,6 @@ use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, secs_metric};
 #[derive(Debug)]
 pub struct PresenceOnlineOffline;
 
-/// How long to settle after the pre-clean terminate so the grid's friends cache
-/// reflects the removal before the offer that establishes the friendship under
-/// test (mirrors the friendship cases).
-const PRECLEAN_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
-
 impl GridTest for PresenceOnlineOffline {
     fn name(&self) -> &'static str {
         "presence-online-offline"
@@ -79,31 +74,21 @@ impl GridTest for PresenceOnlineOffline {
         Box::pin(async move {
             // Both avatars must be logged in and active before a friendship can be
             // formed and presence routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // Capture both agent ids: the secondary's while it is borrowed, then
             // release the borrow before reborrowing the primary. The secondary's id
             // is stable across its mid-run logout/login.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // --- Establish a clean friendship (grants see-online both ways) ----
 
-            // Pre-clean any leftover friendship from an earlier aborted run so the
-            // offer below is not rejected as already-friends; settle so the grid's
-            // friends cache reflects the removal before the offer.
-            ctx.primary()
-                .send(Command::TerminateFriendship(secondary_id.uuid().into()))
-                .await?;
-            tokio::time::sleep(PRECLEAN_SETTLE).await;
+            // End any friendship an earlier aborted run left behind, so the offer
+            // below is not rejected as already-friends.
+            let left_over = end_any_friendship(ctx.primary(), secondary_id).await?;
+            ctx.metrics().set("left_over_friendship", left_over);
 
             // The primary offers friendship to the secondary.
             let offer_text = format!("sl-conformance presence-online-offline {primary_id}");
@@ -118,10 +103,7 @@ impl GridTest for PresenceOnlineOffline {
             // it, quoting the offer's transaction id; OpenSim ignores the
             // calling-card folder, so the nil folder suffices.
             let offer = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::InstantMessageReceived(im)
                         if im.from_agent_id == primary_id
@@ -132,10 +114,7 @@ impl GridTest for PresenceOnlineOffline {
                     _ => None,
                 })
                 .await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?
                 .send(Command::AcceptFriendship {
                     transaction_id: TransactionId::from(offer.id),
                     friend_id: primary_id.uuid().into(),
@@ -163,12 +142,7 @@ impl GridTest for PresenceOnlineOffline {
             // The secondary logs out (keeping the identity needed to relogin); the
             // grid's `OnClientClosed` fires `StatusChange(_, false)`, notifying the
             // primary as a see-online friend.
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .disconnect()
-                .await?;
+            ctx.secondary_or_fail()?.disconnect().await?;
 
             // Time the offline notification from *after* the disconnect completes,
             // mirroring the online timing below: the grid emits the notification as
@@ -205,16 +179,8 @@ impl GridTest for PresenceOnlineOffline {
             // presence; the relogin's first attempt evicts it and retries. Once it
             // is a root agent the grid fires `StatusChange(_, true)`.
             let online_at = Instant::now();
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .relogin()
-                .await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+            ctx.secondary_or_fail()?.relogin().await?;
+            ctx.secondary_or_fail()?
                 .wait_for_region(REGION_TIMEOUT)
                 .await?;
 

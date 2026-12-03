@@ -34,7 +34,9 @@ use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{LONG_TIMEOUT, REGION_TIMEOUT, check, secs_metric};
+use crate::support::{
+    LONG_TIMEOUT, PARCEL_EDIT_TIMEOUT, REGION_TIMEOUT, check, parcel_until, secs_metric,
+};
 use crate::teleport_trace::request_teleport;
 
 /// Where the measured answers are written down.
@@ -53,9 +55,6 @@ const INSIDE: (f32, f32, f32) = (32.0, 32.0, 30.0);
 /// Where one stands outside it: back near where both logged in, well clear of
 /// the line.
 const OUTSIDE: (f32, f32, f32) = (120.0, 120.0, 30.0);
-
-/// How long the parcel edits are given to take effect.
-const EDIT_SETTLE: Duration = Duration::from_secs(2);
 
 /// How long the scene is left to arrive before anything is measured.
 const SETTLE: Duration = Duration::from_secs(15);
@@ -153,9 +152,7 @@ struct Sees {
 
 /// Teleports `session` to `to` within its region.
 async fn step_to(session: &Session, to: (f32, f32, f32)) -> Result<(), TestFailure> {
-    let region = session
-        .region_handle()
-        .ok_or_else(|| TestFailure::Assertion("login established no region handle".to_owned()))?;
+    let region = session.require_region_handle()?;
     request_teleport(session, region, to, (1.0, 0.0, 0.0)).await
 }
 
@@ -185,11 +182,8 @@ async fn parcel_at(session: &mut Session, at: (f32, f32)) -> Result<ParcelInfo, 
 /// The measurement itself, run under the case's cleanup guard.
 async fn exercise(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), TestFailure> {
     let grid = ctx.grid();
-    let (owner, other) = ctx.primary_and_secondary().ok_or_else(|| {
-        TestFailure::Assertion("this case needs a second avatar (--secondary)".to_owned())
-    })?;
-    owner.wait_for_region(REGION_TIMEOUT).await?;
-    other.wait_for_region(REGION_TIMEOUT).await?;
+    ctx.all_in_region(REGION_TIMEOUT).await?;
+    let (owner, other) = ctx.primary_and_secondary_or_fail()?;
     let (owner_id, other_id) = (agent_of(owner)?, agent_of(other)?);
 
     restore_single_parcel(owner).await?;
@@ -206,8 +200,15 @@ async fn exercise(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Te
             north: CORNER_M,
         })
         .await?;
-    tokio::time::sleep(EDIT_SETTLE).await;
-    let corner = parcel_at(owner, (INSIDE.0, INSIDE.1)).await?;
+    let corner = parcel_until(
+        owner,
+        (INSIDE.0, INSIDE.1),
+        SEQUENCE_ID,
+        PARCEL_EDIT_TIMEOUT,
+        |parcel| parcel.local_id != whole.local_id,
+    )
+    .await?
+    .parcel;
     check(
         corner.local_id != whole.local_id,
         "the divide made no new parcel of the corner",
@@ -224,8 +225,17 @@ async fn exercise(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Te
     let mut hiding = corner.to_update();
     hiding.see_avs = Some(false);
     owner.send(Command::UpdateParcel(Box::new(hiding))).await?;
-    tokio::time::sleep(EDIT_SETTLE).await;
-    let hidden = parcel_at(owner, (INSIDE.0, INSIDE.1)).await?;
+    // Measured, not asserted: a grid that ignores the setting reads it back
+    // unchanged once the wait runs out, and the record says so.
+    let hidden = parcel_until(
+        owner,
+        (INSIDE.0, INSIDE.1),
+        SEQUENCE_ID,
+        PARCEL_EDIT_TIMEOUT,
+        |parcel| parcel.see_avs == Some(false),
+    )
+    .await?
+    .parcel;
     metrics.set("see_avs_after", format!("{:?}", hidden.see_avs));
 
     let started = Instant::now();

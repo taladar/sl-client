@@ -1073,9 +1073,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
         )
         .await?;
         let trip = if travels {
-            let origin = session
-                .region_handle()
-                .ok_or_else(|| TestFailure::State("the owner is in no region".to_owned()))?;
+            let origin = session.require_region_handle()?;
             Some(Trip {
                 origin,
                 home: settled.avatar.clone().unwrap_or(Vector {
@@ -1097,9 +1095,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
         .iter()
         .any(|probe| probe.drives().contains(&Drive::Contents));
     let (other_active_group, other_trash) = {
-        let other = ctx.secondary().ok_or_else(|| {
-            TestFailure::State("the case runs with a secondary avatar".to_owned())
-        })?;
+        let other = ctx.secondary_or_fail()?;
         let other_trash = if changes_contents {
             let folders = other
                 .wait_for(REPLY_TIMEOUT, |event| match event {
@@ -1150,9 +1146,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
     tracing::info!(?reference, "rezzing the probes' prims against this anchor");
     let date = now_rfc3339()?.chars().take(10).collect::<String>();
     let cast = {
-        let (session, other) = ctx.primary_and_secondary().ok_or_else(|| {
-            TestFailure::State("the case runs with a secondary avatar".to_owned())
-        })?;
+        let (session, other) = ctx.primary_and_secondary_or_fail()?;
         Cast {
             owner: session.agent_id(),
             other: other.agent_id(),
@@ -1164,9 +1158,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
 
     let mut incomplete = Vec::new();
     for probe in &probes {
-        let (session, other) = ctx.primary_and_secondary().ok_or_else(|| {
-            TestFailure::State("the case runs with a secondary avatar".to_owned())
-        })?;
+        let (session, other) = ctx.primary_and_secondary_or_fail()?;
         let started = Instant::now();
         let transcript = run_probe(
             &mut Avatars {
@@ -1196,9 +1188,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
         // the prim it sat on, where the next probe's prim A stands and hears
         // its collisions every frame.
         {
-            let (session, other) = ctx.primary_and_secondary().ok_or_else(|| {
-                TestFailure::State("the case runs with a secondary avatar".to_owned())
-            })?;
+            let (session, other) = ctx.primary_and_secondary_or_fail()?;
             for (home, avatar) in [(&owner_home, session), (&other_home, other)] {
                 if let Some(home) = home {
                     put_back(avatar, home, &probe.id).await?;
@@ -1407,9 +1397,7 @@ async fn put_back(avatar: &mut Session, home: &Home, id: &str) -> Result<(), Tes
     if sighting == Some(Sighting::Seated) {
         tracing::info!(probe = id, "the avatar is still seated after the probe");
         avatar.send(Command::Stand).await?;
-        let agent = avatar
-            .agent_id()
-            .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+        let agent = avatar.require_agent_id()?;
         avatar
             .wait_for(STEP_TIMEOUT, |event| match event {
                 Event::ObjectAdded(object) | Event::ObjectUpdated(object)
@@ -2398,10 +2386,7 @@ async fn await_prim(
 
 /// The owner's agent id, as an object's owner names it.
 fn owner_uuid(session: &Session) -> Result<Uuid, TestFailure> {
-    session
-        .agent_id()
-        .map(|agent| agent.uuid())
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))
+    session.require_agent_id().map(|agent| agent.uuid())
 }
 
 /// Whether `object` is `prim`'s key (`same`) or another (`new`), as a note
@@ -2635,10 +2620,7 @@ async fn restart(
     let scheduled = i32::try_from(seconds).map_err(|_overflow| {
         TestFailure::Assertion(format!("{}: a restart in {seconds} s", probe.id))
     })?;
-    let region = avatars
-        .session
-        .region_handle()
-        .ok_or_else(|| TestFailure::State("the owner is in no region".to_owned()))?;
+    let region = avatars.session.require_region_handle()?;
     let mut manager = match avatars.estate {
         Some(estate) => {
             let mut manager = estate.login().await?;
@@ -3097,9 +3079,7 @@ async fn new_script(
     name: &str,
     watch: &mut Watch<'_>,
 ) -> Result<InventoryKey, TestFailure> {
-    let agent = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let agent = session.require_agent_id()?;
     session
         .send(Command::RezScript {
             target: prim.scoped_id(),

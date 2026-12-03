@@ -205,8 +205,8 @@ pub async fn offer_and_receive(
     target: &mut Session,
     message: &str,
 ) -> Result<InstantMessage, TestFailure> {
-    let offerer_id = agent_id(offerer, "offerer")?;
-    let target_id = agent_id(target, "target")?;
+    let offerer_id = offerer.require_agent_id()?;
+    let target_id = target.require_agent_id()?;
     offerer
         .send(Command::OfferTeleport {
             targets: vec![target_id],
@@ -214,17 +214,6 @@ pub async fn offer_and_receive(
         })
         .await?;
     wait_for_dialog(target, offerer_id, ImDialog::LureUser, message).await
-}
-
-/// The agent id `session` logged in with.
-///
-/// # Errors
-///
-/// [`TestFailure::Assertion`] when the login reported none.
-pub fn agent_id(session: &Session, who: &str) -> Result<AgentKey, TestFailure> {
-    session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion(format!("the {who}'s login reported no agent id")))
 }
 
 /// The lure id an offer carries.

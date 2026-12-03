@@ -76,13 +76,6 @@ impl Delivery {
 #[derive(Debug)]
 pub struct GroupSessionMessage;
 
-/// How long to let the simulator register both avatars as session participants
-/// before the primary sends, so the message takes the UDP `IM_SESSION_SEND`
-/// path. Generous because it bridges two reliable IMs through the
-/// group-messaging service; the dual-path predicate makes correctness not depend
-/// on it.
-const SESSION_SETTLE: Duration = Duration::from_secs(3);
-
 /// How long each delivery attempt waits before re-sending a fresh marker
 /// (Second Life propagates a fresh join through its group service
 /// asynchronously, so an early message can miss the new member).
@@ -113,20 +106,12 @@ impl GridTest for GroupSessionMessage {
             let grid = ctx.grid();
             // Both avatars must be logged in and active before group traffic can
             // be routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .wait_for_region(REGION_TIMEOUT)
-                .await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
 
             // The marker and the delivery predicate are keyed on the primary's
             // agent id (the sender). Capture it up front — the secondary's borrow
             // cannot be held across a `ctx.primary()` reborrow.
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // The group to message over: a pre-made group on grids that
             // configure one (Second Life), or a throwaway created here (the
@@ -150,9 +135,7 @@ impl GridTest for GroupSessionMessage {
             // eligible to receive the group's session traffic.
             let joined_at = Instant::now();
             let join_ok = {
-                let secondary = ctx.secondary().ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?;
+                let secondary = ctx.secondary_or_fail()?;
                 secondary.send(Command::JoinGroup(group_id)).await?;
                 secondary
                     .wait_for(REPLY_TIMEOUT, |event| match event {
@@ -171,16 +154,24 @@ impl GridTest for GroupSessionMessage {
             // as a participant biases delivery toward the canonical UDP
             // `IM_SESSION_SEND` path; the primary opens its own session per the
             // start/send/leave lifecycle under test.
-            ctx.primary()
-                .send(Command::StartGroupSession(group_id))
-                .await?;
-            ctx.secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
-                .send(Command::StartGroupSession(group_id))
-                .await?;
-            tokio::time::sleep(SESSION_SETTLE).await;
+            // Each waits for the grid's answer to its own start rather than a
+            // fixed settle. A refused start is not the end: the marker below is
+            // also accepted by invitation, which is how a member outside the
+            // session hears it, so the answers are recorded, not asserted.
+            let mut starts_taken = 0_i64;
+            let (primary, secondary) = ctx.primary_and_secondary_or_fail()?;
+            for session in [primary, secondary] {
+                session.send(Command::StartGroupSession(group_id)).await?;
+                let (taken, error) =
+                    support::wait_for_group_session_start(session, group_id, REPLY_TIMEOUT).await?;
+                if taken {
+                    starts_taken = starts_taken.saturating_add(1);
+                } else {
+                    tracing::info!(group = %group_id.uuid(), %error, "group session start refused");
+                }
+            }
+            ctx.metrics()
+                .set(&count_metric("session_starts_taken"), starts_taken);
 
             // The primary sends a marker tagged with its own agent id and the
             // attempt number (so the predicate ignores any unrelated background
@@ -204,12 +195,7 @@ impl GridTest for GroupSessionMessage {
                     })
                     .await?;
                 match ctx
-                    .secondary()
-                    .ok_or_else(|| {
-                        TestFailure::Assertion(
-                            "two-account test ran without a secondary".to_owned(),
-                        )
-                    })?
+                    .secondary_or_fail()?
                     .wait_for(DELIVERY_ATTEMPT_WINDOW, move |event| match event {
                         Event::GroupSessionMessage {
                             group_id: group,
@@ -278,12 +264,7 @@ impl GridTest for GroupSessionMessage {
             // run. On the throwaway path the group is discarded with the run, so
             // this is unnecessary and skipped.
             if group.source == GroupSource::Premade {
-                ctx.secondary()
-                    .ok_or_else(|| {
-                        TestFailure::Assertion(
-                            "two-account test ran without a secondary".to_owned(),
-                        )
-                    })?
+                ctx.secondary_or_fail()?
                     .send(Command::LeaveGroup(group_id))
                     .await?;
             }

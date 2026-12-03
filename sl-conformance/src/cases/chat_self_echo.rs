@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use sl_client_tokio::{ChatChannel, ChatSource, ChatType, Command, Event};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, secs_metric};
@@ -59,9 +59,7 @@ impl GridTest for ChatSelfEcho {
             // The echo is attributed to the speaker's own agent id, so the case
             // needs it both to recognise the reply and to build a marker the
             // simulator cannot confuse with other avatars' chat.
-            let own = session.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("login did not report an agent id".to_owned())
-            })?;
+            let own = session.require_agent_id()?;
             let message = format!("sl-conformance chat-self-echo {own}");
 
             // Say it on the public channel and time how long the simulator takes

@@ -1823,14 +1823,8 @@ async fn census(
     let build_position = ctx.build_position();
     let elsewhere = ctx.ban_line_regions().to_vec();
     let pace = Pace::of(grid);
-    let Some((a, b)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State(
-            "attachments needs a secondary avatar".to_owned(),
-        ));
-    };
-    let owner = a
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let (a, b) = ctx.primary_and_secondary_or_fail()?;
+    let owner = a.require_agent_id()?;
     let actor = owner.uuid();
     let benefits_limit = a
         .login_account()
@@ -2484,10 +2478,7 @@ async fn census(
 
     // --- 10. A teleport. ---
     census.put_on("cube1", first).await?;
-    let origin = census
-        .a
-        .region_handle()
-        .ok_or_else(|| TestFailure::State("A is in no region".to_owned()))?;
+    let origin = census.a.require_region_handle()?;
     let target = other_region(census.a, origin, &elsewhere).await?;
     let before = census.own.worn.get("cube1").cloned();
     let avatar_before = census.own.avatar;

@@ -1758,13 +1758,8 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         (WINDOW, ARRIVAL_WINDOW)
     };
     let a = ctx.primary();
-    let actor = a
-        .agent_id()
-        .map(|agent| agent.uuid())
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
-    let session_id = a
-        .session_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no session id".to_owned()))?;
+    let actor = a.require_agent_id().map(|agent| agent.uuid())?;
+    let session_id = a.require_session_id()?;
 
     // --- 1. The arrival. ---
     let login_cof = a.login_success().and_then(|login| login.cof_version);

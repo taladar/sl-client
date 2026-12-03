@@ -156,9 +156,7 @@ impl GridTest for ParcelAccessList {
             let circuit = session.circuit_id().ok_or_else(|| {
                 TestFailure::Assertion("login established no root circuit id".to_owned())
             })?;
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = session.require_agent_id()?;
 
             let mut sequence = SEQUENCE_BASE;
             let parcel = read_parcel(session, next(&mut sequence)).await?;

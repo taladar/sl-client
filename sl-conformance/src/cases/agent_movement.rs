@@ -183,9 +183,7 @@ impl GridTest for AgentMovement {
             };
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let agent = session
-                .agent_id()
-                .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+            let agent = session.require_agent_id()?;
             let mut watch = Watch::new(agent);
             let mut found = Found::default();
             let outcome = drive_all(session, &mut watch, &mut found, settle).await;

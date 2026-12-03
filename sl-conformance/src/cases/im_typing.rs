@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use sl_client_tokio::{ChatSessionKind, Command, Event};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, secs_metric};
@@ -61,22 +61,15 @@ impl GridTest for ImTyping {
         Box::pin(async move {
             // Both avatars must be logged in and active before a typing
             // notification can be routed between them.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // The typing notification is attributed to the primary and addressed
             // to the secondary; capture both agent ids to build the marker and to
             // assert delivery. Take the secondary's id while it is borrowed, then
             // release the borrow before reborrowing the primary.
-            let secondary_id = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
-            let primary_id = ctx.primary().agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login did not report an agent id".to_owned())
-            })?;
+            let secondary_id = secondary.require_agent_id()?;
+            let primary_id = ctx.primary().require_agent_id()?;
 
             // The 1:1 IM session id is symmetric (`agent_id XOR to_agent_id`), so
             // the id the secondary observes is the canonical id of its own
@@ -94,10 +87,7 @@ impl GridTest for ImTyping {
                 })
                 .await?;
             let start = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::ImTyping {
                         from_agent_id,
@@ -120,10 +110,7 @@ impl GridTest for ImTyping {
                 })
                 .await?;
             let stop = ctx
-                .secondary()
-                .ok_or_else(|| {
-                    TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-                })?
+                .secondary_or_fail()?
                 .wait_for(REPLY_TIMEOUT, |event| match event {
                     Event::ImTyping {
                         from_agent_id,

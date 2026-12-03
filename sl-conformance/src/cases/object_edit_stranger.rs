@@ -688,11 +688,7 @@ impl GridTest for ObjectEditStranger {
         Box::pin(async move {
             let grid = ctx.grid();
             let (owners, strangers) = {
-                let Some((owner, stranger)) = ctx.primary_and_secondary() else {
-                    return Err(TestFailure::Assertion(
-                        "object-edit-stranger needs a secondary avatar".to_owned(),
-                    ));
-                };
+                let (owner, stranger) = ctx.primary_and_secondary_or_fail()?;
                 (folders_of(owner).await?, folders_of(stranger).await?)
             };
             let mut left = Left::default();
@@ -745,9 +741,7 @@ async fn arrive(
     folders: Folders,
 ) -> Result<Run, TestFailure> {
     let pace = Pace::of(grid);
-    let owner = session
-        .agent_id()
-        .ok_or_else(|| TestFailure::Assertion("login reported no agent id".to_owned()))?;
+    let owner = session.require_agent_id()?;
     session.wait_for_region(REGION_TIMEOUT).await?;
     let (seen, anchor) = settle_scene(
         session,
@@ -808,9 +802,7 @@ async fn measure(
 ) -> Result<(), TestFailure> {
     let grid = ctx.grid();
     let build_position = ctx.build_position();
-    let Some((owner, stranger)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State("the secondary went away".to_owned()));
-    };
+    let (owner, stranger) = ctx.primary_and_secondary_or_fail()?;
     let mut owner_run = arrive(owner, grid, build_position.clone(), owners).await?;
     let mut stranger_run = arrive(stranger, grid, build_position, strangers).await?;
     // The stranger's own cubes stand in a row beside the owner's.
@@ -1145,9 +1137,7 @@ async fn measure(
     let Some(group) = group else {
         return Ok(());
     };
-    let Some((_owner, stranger)) = ctx.primary_and_secondary() else {
-        return Err(TestFailure::State("the secondary went away".to_owned()));
-    };
+    let (_owner, stranger) = ctx.primary_and_secondary_or_fail()?;
     let cube = rez_cube(stranger, &mut stranger_run, &mut left.strangers, 2).await?;
     let local_id = cube.scoped_id();
     stranger
@@ -1198,9 +1188,7 @@ async fn group_without_the_power(
     metrics: &mut Metrics,
 ) -> Result<Option<GroupKey>, TestFailure> {
     let grid = ctx.grid();
-    let Some(stranger) = ctx.secondary() else {
-        return Err(TestFailure::State("the secondary went away".to_owned()));
-    };
+    let stranger = ctx.secondary_or_fail()?;
     stranger.send(Command::RequestAgentDataUpdate).await?;
     let memberships = match stranger
         .wait_for(REPLY_TIMEOUT, |event| match event {
@@ -1235,9 +1223,7 @@ async fn group_without_the_power(
     )
     .await?
     .group_id;
-    let Some(stranger) = ctx.secondary() else {
-        return Err(TestFailure::State("the secondary went away".to_owned()));
-    };
+    let stranger = ctx.secondary_or_fail()?;
     stranger.send(Command::JoinGroup(group)).await?;
     let joined = stranger
         .wait_for(REPLY_TIMEOUT, |event| match event {

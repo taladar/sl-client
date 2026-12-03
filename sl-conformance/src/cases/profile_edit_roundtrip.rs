@@ -82,9 +82,7 @@ impl GridTest for ProfileEditRoundtrip {
         Box::pin(async move {
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
-            let own = session.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("primary login reported no agent id".to_owned())
-            })?;
+            let own = session.require_agent_id()?;
 
             // Read the current profile (and the interests that ride alongside it
             // on grids that send them) so the edit replaces only the about-text

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use sl_client_tokio::{ChatAudible, ChatChannel, ChatSource, ChatType, Command, Event};
 
-use crate::context::{TestContext, TestFailure};
+use crate::context::TestContext;
 use crate::grid::Grid;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, REPLY_TIMEOUT, check_eq, secs_metric};
@@ -59,18 +59,13 @@ impl GridTest for ChatHearOther {
         Box::pin(async move {
             // Both avatars must be active in the region before the relay can be
             // observed: the secondary to speak, the primary to listen.
-            ctx.primary().wait_for_region(REGION_TIMEOUT).await?;
-            let secondary = ctx.secondary().ok_or_else(|| {
-                TestFailure::Assertion("two-account test ran without a secondary".to_owned())
-            })?;
-            secondary.wait_for_region(REGION_TIMEOUT).await?;
+            ctx.all_in_region(REGION_TIMEOUT).await?;
+            let secondary = ctx.secondary_or_fail()?;
 
             // The relayed chat is attributed to the speaker's own agent id, so the
             // case needs it both to recognise the message and to build a marker the
             // simulator cannot confuse with other avatars' chat.
-            let speaker = secondary.agent_id().ok_or_else(|| {
-                TestFailure::Assertion("secondary login did not report an agent id".to_owned())
-            })?;
+            let speaker = secondary.require_agent_id()?;
             let message = format!("sl-conformance chat-hear-other {speaker}");
 
             // The secondary says it on the public channel and we time how long the
