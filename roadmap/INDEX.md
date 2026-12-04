@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 315 |
+| ready | 314 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1660 |
+| done | 1661 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
@@ -315,12 +315,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (315)
+## ready (314)
 
 ### protocol
 
-- [`protocol-audit-sim-session-stores`](ready/protocol-audit-sim-session-stores.md)
-  — SimSession's 54 fields mix the driver's serving stores with the circuit
 - [`protocol-cap-update-agent-information`](ready/protocol-cap-update-agent-information.md)
   — Set the maturity preference over UpdateAgentInformation
 - [`protocol-sim-profile-messages`](ready/protocol-sim-profile-messages.md) —
@@ -1225,7 +1223,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1660)
+## done (1661)
 
 ### protocol
 
@@ -1423,6 +1421,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`protocol-audit-sim-session-lifecycle`](done/protocol-audit-sim-session-lifecycle.md)
   — SimSession accepts identity rebinding, never validates a session id, and
   frees nothing on close
+- [`protocol-audit-sim-session-stores`](done/protocol-audit-sim-session-stores.md)
+  — SimSession's 54 fields mix the driver's serving stores with the circuit
 - [`protocol-audit-texture-download-completeness`](done/protocol-audit-texture-download-completeness.md)
   — A texture download completes on a chunk count, not on the chunk indices
 - [`protocol-audit-tokio-caps-refetch`](done/protocol-audit-tokio-caps-refetch.md)

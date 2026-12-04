@@ -281,7 +281,9 @@ methods into per-area modules: the workspace lints set
 So the only way to shrink either type is to extract a **type** that owns a
 group of fields and the behaviour over them, the way
 [[protocol-audit-extract-lludp-transport]] did with `ReliableLink`,
-[[protocol-audit-session-god-object]] with `WorldCache` and `Transfers`.
+[[protocol-audit-session-god-object]] with `WorldCache` and `Transfers`, and
+[[protocol-audit-sim-session-stores]] with `SimSession`'s `ServingStores`,
+`GridBehaviour`, `SimTransfers`, `ParkedUploads` and `PeriodicFeeds`.
 Each extraction is its own task-sized piece of work: name the group, give
 it the operations that have to touch all of it at once, and leave the I/O
 (events, diagnostics, sends) on the session.

@@ -880,13 +880,18 @@ existed inverse-paired from the voice service-pairing task.
 >   fetch caps' constants are `CAP_FETCH_INVENTORY_ITEM`
 >   (`"FetchInventory2"`) and `CAP_FETCH_LIBRARY_ITEM` (`"FetchLib2"`) in
 >   `sl-proto/src/session.rs`, requested alongside the descendents caps.
-> - The region/object-information serving stores are inline `SimSession`
->   fields with `set_*` driver setters (`set_simulator_features`,
+> - The region/object-information serving stores live in one
+>   `ServingStores` (`sl-proto/src/sim_session/stores.rs`) beside the
+>   circuit state, with the environment's parcel → region fallback and the
+>   advertised `LSLSyntax` id kept there. The driver fills them through
+>   `SimSession`'s `set_*` setters (`set_simulator_features`,
 >   `set_lsl_syntax`, `set_environment`, `set_object_cost`,
->   `set_object_physics`, `set_selection_cost`, `set_region_id` +
->   `add_parcel` (`SimParcel`), `set_attachment_resources`,
->   `set_land_resource_summary`, `set_land_resource_details`) in
->   `sl-proto/src/sim_session.rs`. The client-side EEP **write** path is
+>   `set_object_physics`, `set_selection_cost`, `add_parcel` (`SimParcel`),
+>   `set_attachment_resources`, `set_land_resource_summary`,
+>   `set_land_resource_details`); `set_region_id` is the region's identity
+>   and stays on the session. The knobs that pick a grid's answer where
+>   Second Life and OpenSim differ are `sim_session/behaviour.rs`'s
+>   `GridBehaviour`. The client-side EEP **write** path is
 >   `Command::SetEnvironment` → `build_environment_update_request` →
 >   an `ExtEnvironment` PUT (`put_caps_llsd` / `run_put_caps_llsd`),
 >   folded back through the ordinary `Event::Environment`.

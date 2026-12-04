@@ -174,6 +174,19 @@ use sl_wire::{
 };
 use uuid::Uuid;
 
+mod behaviour;
+mod feeds;
+mod stores;
+mod transfers;
+mod uploads;
+
+use self::behaviour::{GridBehaviour, ParcelEnvironments};
+use self::feeds::PeriodicFeeds;
+use self::stores::ServingStores;
+use self::transfers::{
+    SimTransferServe, SimTransfers, SimXferReceive, SimXferReceivePurpose, SimXferSend,
+};
+use self::uploads::ParkedUploads;
 use crate::AssetKey;
 use crate::appearance::{MAX_FACES, decode_texture_entry};
 use crate::bookkeeping_ids::{
@@ -557,16 +570,6 @@ const fn severity_of(message: &AnyMessage) -> ReliableSeverity {
     }
 }
 
-/// A `TransferRequest` parked for the driver to serve, with the deadline past
-/// which the simulator answers it itself.
-#[derive(Debug, Clone)]
-struct SimTransferServe {
-    /// The raw request params, echoed back in the `TransferInfo`.
-    params: Vec<u8>,
-    /// When the request is answered as unanswerable and dropped.
-    expires: Instant,
-}
-
 /// The lifecycle state of a [`SimSession`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum SimState {
@@ -577,74 +580,6 @@ enum SimState {
     Active,
     /// The session is finished (the client logged out or the link timed out).
     Closed,
-}
-
-/// An outbound server-side `Xfer` file send in flight — the mirror of the
-/// client's inbound [`Session::request_xfer`](crate::Session::request_xfer)
-/// download. The registered file bytes are streamed one `SendXferPacket` at a
-/// time, each released by the client's `ConfirmXferPacket` (the same
-/// one-packet-in-flight pacing the client's own upload side uses).
-#[derive(Debug)]
-struct SimXferSend {
-    /// The filename the file was registered (and requested) under.
-    filename: String,
-    /// The complete file bytes being streamed.
-    data: Vec<u8>,
-    /// How many bytes of [`data`](Self::data) have already been sent.
-    sent: usize,
-    /// The sequence number of the next `SendXferPacket` (the first is 0).
-    next_sequence: u32,
-    /// Whether the final packet (high-bit end-of-file marker) has been sent
-    /// and is only awaiting its confirmation.
-    last_sent: bool,
-    /// When the send is abandoned for lack of a confirmation.
-    expires: Instant,
-}
-
-/// What an inbound server-side `Xfer` pull becomes once its final packet is
-/// confirmed — the mirror of the client's download purpose tag.
-#[derive(Debug)]
-enum SimXferReceivePurpose {
-    /// The byte stream of an oversized legacy asset upload
-    /// ([`Session::save_inventory_asset`](crate::Session::save_inventory_asset))
-    /// the simulator requested from the client by its predicted `VFileID`;
-    /// completes with an `AssetUploadComplete` and
-    /// [`ServerEvent::AssetUploaded`].
-    AssetUpload {
-        /// The predicted stored asset id,
-        /// `combine(transaction_id, secure_session_id)`.
-        asset_id: Uuid,
-        /// The asset type declared by the `AssetUploadRequest`.
-        asset_type: AssetType,
-        /// The upload's transaction id, echoed on
-        /// [`ServerEvent::AssetUploaded`].
-        transaction_id: TransactionId,
-    },
-    /// A named file the simulator pulled from the client
-    /// ([`SimSession::request_xfer_upload`]) — the terrain RAW upload;
-    /// completes with [`ServerEvent::XferReceived`].
-    NamedFile {
-        /// The filename the pull named (the client's viewer-side name).
-        filename: String,
-        /// An alert sent as the last packet is taken, before it is
-        /// confirmed ([`SimSession::request_xfer_upload_announced`]).
-        completion_alert: Option<String>,
-    },
-}
-
-/// An inbound server-side `Xfer` pull in flight.
-#[derive(Debug)]
-struct SimXferReceive {
-    /// What the assembled bytes become.
-    purpose: SimXferReceivePurpose,
-    /// The file bytes accumulated so far (the seq-0 length prefix stripped).
-    buffer: Vec<u8>,
-    /// The packet number the next `SendXferPacket` must carry. `Xfer` is a
-    /// strictly ordered, one-packet-in-flight stream, so anything else is a
-    /// duplicate or a gap and is refused rather than concatenated blindly.
-    next_packet: u32,
-    /// When the pull is abandoned for lack of a packet.
-    expires: Instant,
 }
 
 /// The maximum number of asset bytes carried in a single outbound
@@ -770,17 +705,6 @@ impl UpdateOwner {
     }
 }
 
-/// What a simulator states of an object's owner in its updates
-/// ([`SimSession::set_update_owner`], [`SimSession::set_owner_modify_to_others`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-struct UpdateOwnership {
-    /// Which owner an update states.
-    owner: UpdateOwner,
-    /// Whether a viewer that does not own an object is told its owner may
-    /// modify it.
-    owner_modify_to_others: bool,
-}
-
 /// How long after an agent arrives the first of the region's periodic
 /// messages goes out: both live grids' came about a second in.
 const TELEMETRY_FIRST_DELAY: Duration = Duration::from_secs(1);
@@ -848,22 +772,6 @@ pub struct RegionTelemetry {
     pub coarse_interval: Option<Duration>,
     /// How the agent's own position is cut down to its entry.
     pub coarse_rounding: CoarseRounding,
-}
-
-/// A [`RegionTelemetry`] in force: when it was set, and when each of its
-/// messages is next due (`None` while the agent is not a root agent).
-#[derive(Debug)]
-struct ArmedTelemetry {
-    /// What is sent.
-    telemetry: RegionTelemetry,
-    /// When it was set: the instant its clock counts from.
-    since: Instant,
-    /// When the next `SimStats` is due.
-    stats_due: Option<Instant>,
-    /// When the next `SimulatorViewerTimeMessage` is due.
-    time_due: Option<Instant>,
-    /// When the next `CoarseLocationUpdate` is due.
-    coarse_due: Option<Instant>,
 }
 
 /// A message kept for an agent while it was offline, in the two forms a grid
@@ -974,16 +882,6 @@ pub enum TransferRequestSource {
 /// The size of one `ParcelOverlay` chunk: a simulator splits the region's
 /// per-4 m-cell ownership map into 1024-byte pieces (four for a 256 m region).
 pub const PARCEL_OVERLAY_CHUNK_BYTES: usize = 1024;
-
-/// What a read of a parcel's environment answers with
-/// ([`SimSession::set_serves_parcel_environments`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ParcelEnvironments {
-    /// The parcel's own environment, where one is stored.
-    Served,
-    /// `is_default` for every parcel, whatever is stored.
-    Inherited,
-}
 
 /// The decoded camera/control state carried by a client `AgentUpdate`, surfaced
 /// as [`ServerEvent::AgentUpdate`]. The simulator uses this to move the agent
@@ -3557,54 +3455,6 @@ pub enum ServerEvent {
 pub struct SimSession {
     /// The current lifecycle state.
     state: SimState,
-    /// Whether an **update** capability's completion names the item it wrote —
-    /// the one grid divergence this session models as a knob rather than a
-    /// behaviour. Defaults to `false`, the stricter (Second Life) answer; see
-    /// [`SimSession::set_update_completion_names_item`].
-    update_completion_names_item: bool,
-    /// Which grid's wire types the event-queue `ParcelProperties` uses; see
-    /// [`SimSession::set_parcel_dialect`].
-    parcel_dialect: crate::ParcelLlsdDialect,
-    /// Which grid's inventory answers this session gives; see
-    /// [`SimSession::set_inventory_dialect`].
-    inventory_dialect: crate::InventoryDialect,
-    /// Whether an `ExtEnvironment` PUT or DELETE is answered with a bare
-    /// verdict in place of the settings now in force; see
-    /// [`SimSession::set_bare_environment_replies`].
-    bare_environment_replies: bool,
-    /// Whether a parcel's own environment is served, or every parcel read
-    /// answers `is_default`; see
-    /// [`SimSession::set_serves_parcel_environments`].
-    parcel_environments: ParcelEnvironments,
-    /// [`SimSession::set_withholds_logout_reply`].
-    withholds_logout_reply: bool,
-    /// What a root agent is told when its circuit times out; see
-    /// [`SimSession::set_timeout_kick`].
-    timeout_kick: Option<String>,
-    /// The agent's outfit as the grid last baked it; see
-    /// [`SimSession::set_baked_outfit`].
-    baked_outfit: Option<crate::BakedOutfit>,
-    /// What the root agent is told about the region on a timer, with the
-    /// instant it was set and when each message is next due; see
-    /// [`SimSession::set_region_telemetry`].
-    telemetry: Option<Box<ArmedTelemetry>>,
-    /// The wind this simulator goes on sending, and when the next message is
-    /// due ([`set_wind_feed`](Self::set_wind_feed)).
-    wind: Option<(WindFeed, Instant)>,
-    /// The other avatars the periodic `CoarseLocationUpdate` lists
-    /// ([`SimSession::set_coarse_others`]).
-    coarse_others: Vec<CoarseLocation>,
-    /// The avatar the agent tracks and where it stands, which the periodic
-    /// `CoarseLocationUpdate` lists and points its `Prey` at
-    /// ([`SimSession::set_coarse_prey`]).
-    coarse_prey: Option<(AgentKey, RegionCoordinates)>,
-    /// How an `ObjectUpdate` body is put on the wire; see
-    /// [`SimSession::set_short_zero_tails`].
-    object_update_coding: BodyCoding,
-    /// What an `ObjectUpdate` states of an object's owner; see
-    /// [`SimSession::set_update_owner`] and
-    /// [`SimSession::set_owner_modify_to_others`].
-    ownership: UpdateOwnership,
     /// The region handle this simulator serves (echoed in `AgentMovementComplete`).
     region_handle: RegionHandle,
     /// The channel/version string reported in `AgentMovementComplete`.
@@ -3631,29 +3481,11 @@ pub struct SimSession {
     /// The id of the next `EventQueueGet` batch (echoed as the client's next
     /// `ack`).
     event_queue_id: i32,
-    /// Files registered for the client to download over the legacy `Xfer`
-    /// path, keyed by filename. An entry is consumed by the `RequestXfer`
-    /// that starts its download (requests ask for delete-on-completion), so
-    /// re-serving a name needs a fresh
-    /// [`SimSession::register_xfer_file`].
-    xfer_files: BTreeMap<String, Vec<u8>>,
-    /// Outbound `Xfer` file sends in flight, keyed by the client-chosen id.
-    xfer_sends: BTreeMap<XferId, SimXferSend>,
-    /// Inbound `Xfer` asset pulls in flight (oversized legacy uploads),
-    /// keyed by the simulator-assigned id.
-    xfer_receives: BTreeMap<XferId, SimXferReceive>,
-    /// The next simulator-assigned `Xfer` id for an asset pull (never zero).
-    next_xfer_id: XferId,
     /// The account's secure session id — the extra entropy the legacy asset
     /// upload path combines with a transaction id to derive the stored asset
     /// id. `None` until [`SimSession::set_secure_session_id`]; an upload
     /// arriving while unset is refused with a failed `AssetUploadComplete`.
     secure_session_id: Option<Uuid>,
-    /// Asset Transfer requests awaiting the driver's answer, keyed by the
-    /// client-minted [`TransferId`] and holding the raw request params to echo
-    /// back in the `TransferInfo` (as the reference serving side does) plus the
-    /// deadline past which the simulator answers the request itself.
-    transfer_serves: BTreeMap<TransferId, SimTransferServe>,
     /// Whether this circuit hosts a child or the root agent: `Child` from
     /// `UseCircuitCode`, promoted to `Root` by `CompleteAgentMovement`.
     agent_presence: AgentPresence,
@@ -3689,15 +3521,6 @@ pub struct SimSession {
     /// (a group session's id **is** the group id) —
     /// [`SimSession::chat_session`].
     chat_sessions: BTreeMap<ImSessionId, SimChatSession>,
-    /// Instant messages stored while the agent was offline, awaiting the
-    /// deliver-once `ReadOfflineMsgs` fetch ([`SimSession::take_offline_messages`]).
-    offline_messages: Vec<KeptMessage>,
-    /// The people-service display-name store the `GetDisplayNames` capability
-    /// serves from, keyed by agent ([`SimSession::set_display_name`]).
-    display_names: BTreeMap<AgentKey, DisplayName>,
-    /// The agent's server-stored preferences, served and updated by the
-    /// `AgentPreferences` capability ([`SimSession::agent_preferences`]).
-    agent_preferences: AgentPreferences,
     /// Which objects the client asked to be sent
     /// ([`SimSession::interest_list_mode`]).
     interest_list_mode: InterestListMode,
@@ -3708,28 +3531,6 @@ pub struct SimSession {
     /// Whether a `TeleportCancel` has arrived since the client's last teleport
     /// request ([`SimSession::take_teleport_cancel`]).
     teleport_cancel: TeleportCancelState,
-    /// An abuse report parked by the first `SendUserReportWithScreenshot` step
-    /// until the second step delivers the screenshot bytes.
-    pending_report_screenshot: Option<Box<AbuseReport>>,
-    /// Two-stage CAPS uploads parked between step 1 (the metadata POST, which
-    /// mints the uploader URL) and step 2 (the raw-bytes POST that completes
-    /// them), keyed by capability name — one in-flight upload per cap, the same
-    /// shape as [`pending_report_screenshot`](Self::pending_report_screenshot)
-    /// generalised across the whole `Update*`/`NewFile*` family.
-    pending_caps_uploads: BTreeMap<(&'static str, u128), CapsUploadMetadata>,
-    /// The first requests of the two-step uploads that are not asset uploads
-    /// (a thumbnail, a postcard), parked by ticket until the bytes arrive.
-    pending_side_uploads: BTreeMap<u128, crate::sim_new_file::SideUpload>,
-    /// What each parked `NewFileAgentInventory` upload said it would cost and
-    /// what its first answer quoted, by ticket — what the bytes are held to
-    /// on a grid that holds them to anything.
-    upload_expectations: BTreeMap<u128, (crate::sim_new_file::Expected, i32)>,
-    /// The agent's L$ balance, where the grid this session imitates states
-    /// one in its upload answers; see [`SimSession::set_money_balance`].
-    money_balance: Option<i64>,
-    /// Whether the `NewFileAgentInventory` uploader is stuck, as OpenSim's is
-    /// after an object that is no mesh model.
-    uploader: crate::sim_new_file::UploaderState,
     /// A monotonic source for the ids the two-stage uploader mints on
     /// completion (`new_asset` / `new_inventory_item`) and the `ObjectMedia`
     /// version serials — a sim-server simplification. A real grid mints random
@@ -3737,103 +3538,23 @@ pub struct SimSession {
     /// structure is immaterial, and a deterministic counter keeps `SimSession`
     /// pure (no clock, no RNG).
     next_sim_serial: u128,
-    /// The GLTF/legacy materials the `RenderMaterials` query serves, keyed by
-    /// material id ([`SimSession::set_region_material`]). Driver-populated: the
-    /// authoritative prim/material database is out of scope, so this is a small
-    /// serving store like [`display_names`](Self::display_names).
-    region_materials: BTreeMap<Uuid, LegacyMaterial>,
-    /// The per-object media the `ObjectMedia` GET serves, keyed by object
-    /// ([`SimSession::set_object_media`]). Driver-populated.
-    object_media: BTreeMap<ObjectKey, ObjectMediaState>,
-    /// The agent's inventory tree the inventory capabilities
-    /// (`FetchInventoryDescendents2`, `FetchInventory2`, `InventoryAPIv3`,
-    /// `CreateInventoryCategory`) serve from. Driver-populated
-    /// ([`SimSession::agent_inventory_mut`]) like
-    /// [`display_names`](Self::display_names), but the AIS3 mutations apply
-    /// to it — fixture state, not world authority — so follow-up fetches
-    /// observe them.
-    agent_inventory: SimInventoryTree,
-    /// What the simulator holds the agent to be wearing, and the serial it
-    /// stamps that state with — the `AgentWearablesUpdate` an
-    /// `AgentWearablesRequest` is answered from
-    /// ([`SimSession::set_agent_wearables`]). Held rather than derived from
-    /// [`agent_inventory`](Self::agent_inventory) because a simulator holds it
-    /// too: the outfit is appearance state the viewer updates with
-    /// `AgentIsNowWearing`, and the Current Outfit Folder is the inventory
-    /// record that shadows it.
-    agent_wearables: (u32, Vec<Wearable>),
-    /// The read-only shared-Library tree the `FetchLibDescendents2` /
-    /// `FetchLib2` / `LibraryAPIv3` capabilities serve from.
-    /// Driver-populated ([`SimSession::library_inventory_mut`]); the
-    /// mutation caps never touch it (`LibraryAPIv3` is GET-only).
-    library_inventory: SimInventoryTree,
-    /// The feature document the `SimulatorFeatures` capability serves.
-    /// Driver-populated ([`SimSession::set_simulator_features`]); its
-    /// `lsl_syntax_id` is owned by [`SimSession::set_lsl_syntax`] so the
-    /// advertised id always matches the served `LSLSyntax` document.
-    simulator_features: SimulatorFeatures,
-    /// The LSL syntax document the `LSLSyntax` capability serves, rendered
-    /// once, and the id advertised for it; [`None`] serves an empty table.
-    /// Driver-populated ([`SimSession::set_lsl_syntax`],
-    /// [`SimSession::set_lsl_syntax_document`]).
-    lsl_syntax: Option<(Uuid, Arc<str>)>,
-    /// The environment settings the `ExtEnvironment` capability serves and
-    /// updates, keyed by parcel id (`-1` = the region entry, seeded at
-    /// construction and never removed; a parcel without its own entry falls
-    /// back to the region's — SL parcels inherit the region environment).
-    environments: BTreeMap<i32, EnvironmentSettings>,
-    /// The agent's own environment, which the `ExtEnvironment` capability
-    /// serves for the region and every parcel in place of theirs
-    /// ([`SimSession::set_agent_environment`]); `None` for none.
-    agent_environment: Option<EnvironmentSettings>,
-    /// The per-object costs the `GetObjectCost` capability serves, keyed by
-    /// object ([`SimSession::set_object_cost`]). Driver-populated.
-    object_costs: BTreeMap<ObjectKey, ObjectCost>,
-    /// The per-object physics data the `GetObjectPhysicsData` capability
-    /// serves, keyed by object ([`SimSession::set_object_physics`]).
-    /// Driver-populated.
-    object_physics: BTreeMap<ObjectKey, ObjectPhysicsData>,
-    /// The per-object selection costs the `ResourceCostSelected` capability
-    /// sums over, keyed by object ([`SimSession::set_selection_cost`]).
-    /// Driver-populated; the request's roots/prims distinction validates the
-    /// body but does not change the arithmetic — the driver stores whichever
-    /// contributions it wants summed.
-    selection_costs: BTreeMap<ObjectKey, SelectedResourceCost>,
     /// This region's id, matched against `RemoteParcelRequest` lookups (and
     /// useful to seed [`EnvironmentSettings::region_id`]). Nil until the
     /// driver sets it ([`SimSession::set_region_id`]).
     region_id: Uuid,
-    /// The parcel-cover rectangles the `RemoteParcelRequest` capability
-    /// resolves locations against ([`SimSession::add_parcel`]).
-    /// Driver-populated, first containing rectangle wins.
-    parcels: Vec<SimParcel>,
-    /// The agent's scripted-attachment report the `AttachmentResources`
-    /// capability serves ([`SimSession::set_attachment_resources`]).
-    /// Driver-populated.
-    attachment_resources: AttachmentResourcesReport,
-    /// How the `AttachmentResources` answer is labelled
-    /// ([`SimSession::set_attachment_resources_label`]).
-    attachment_resources_label: crate::sim_caps::LlsdLabel,
-    /// The parcel script-resource summary the `LandResources` follow-up
-    /// summary GET serves ([`SimSession::set_land_resource_summary`]).
-    /// Driver-populated; the POST's parcel id is validated but the stored
-    /// report is served as-is — its scope is the driver's choice.
-    land_resource_summary: ResourceSummary,
-    /// The per-parcel script-resource details the `LandResources` follow-up
-    /// details GET serves ([`SimSession::set_land_resource_details`]).
-    /// Driver-populated.
-    land_resource_details: Vec<ParcelScriptResources>,
-    /// The experience fixture set the thirteen experience capabilities serve
-    /// from. Driver-populated ([`SimSession::experiences_mut`]) like
-    /// [`display_names`](Self::display_names), but the three mutating caps
-    /// (`ExperiencePreferences`, `UpdateExperience`, the
-    /// `RegionExperiences` POST) apply to it — fixture state, not world
-    /// authority — so follow-up reads observe them.
-    experiences: SimExperiences,
-    /// The voice signalling stub the three voice capabilities serve from
-    /// ([`SimSession::voice_mut`] to enable a backend and seed parcel
-    /// channels; the live WebRTC connections are its mutable state).
-    voice: SimVoice,
+    /// The answers this simulator gives where the two live grids differ —
+    /// knobs a driver sets once, read by the handlers.
+    grid: GridBehaviour,
+    /// The driver-seeded stores this simulator answers from: they outlive
+    /// the circuit, where the rest of this struct dies with it.
+    stores: ServingStores,
+    /// The legacy `Xfer` and asset `Transfer` streams in flight.
+    transfers: SimTransfers,
+    /// The first halves of the two-step uploads, held for their bytes.
+    uploads: ParkedUploads,
+    /// The region's statistics, clock, coarse locations and wind, sent on a
+    /// timer.
+    feeds: PeriodicFeeds,
     /// Pending events for the driver.
     events: VecDeque<ServerEvent>,
 }
@@ -3978,26 +3699,6 @@ enum TeleportCancelState {
     Pending,
 }
 
-/// The `AgentPreferences` set a fresh session starts from — OpenSim's stored
-/// defaults (`IAgentPreferencesService.cs`): hover height `0.0`, zero default
-/// permission masks, access ceiling `"M"`, language `"en-us"` marked public,
-/// and god level `0`. Every field is `Some` so the capability always echoes a
-/// full set.
-fn default_agent_preferences() -> AgentPreferences {
-    AgentPreferences {
-        hover_height: Some(0.0),
-        default_object_perm_masks: Some(ObjectPermMasks {
-            group: 0,
-            everyone: 0,
-            next_owner: 0,
-        }),
-        max_access_pref: Some("M".to_owned()),
-        language: Some("en-us".to_owned()),
-        language_is_public: Some(true),
-        god_level: Some(0),
-    }
-}
-
 impl SimSession {
     /// Creates a simulator session serving `region_handle`, armed with the
     /// inactivity timer at `now`. The session awaits the circuit until the
@@ -4006,20 +3707,6 @@ impl SimSession {
     pub fn new(region_handle: RegionHandle, now: Instant) -> Self {
         Self {
             state: SimState::AwaitingCircuit,
-            update_completion_names_item: false,
-            parcel_dialect: crate::ParcelLlsdDialect::SecondLife,
-            inventory_dialect: crate::InventoryDialect::SecondLife,
-            bare_environment_replies: false,
-            parcel_environments: ParcelEnvironments::Served,
-            withholds_logout_reply: false,
-            timeout_kick: None,
-            baked_outfit: None,
-            telemetry: None,
-            wind: None,
-            coarse_others: Vec::new(),
-            coarse_prey: None,
-            object_update_coding: BodyCoding::Plain,
-            ownership: UpdateOwnership::default(),
             region_handle,
             channel_version: b"sl-proto SimSession".to_vec(),
             client_addr: None,
@@ -4030,12 +3717,7 @@ impl SimSession {
             ping: None,
             caps_events: Vec::new(),
             event_queue_id: 1,
-            xfer_files: BTreeMap::new(),
-            xfer_sends: BTreeMap::new(),
-            xfer_receives: BTreeMap::new(),
-            next_xfer_id: XferId(1),
             secure_session_id: None,
-            transfer_serves: BTreeMap::new(),
             agent_presence: AgentPresence::Child,
             arrival: ArrivalPlacement::default(),
             arrival_greeting: None,
@@ -4045,39 +3727,16 @@ impl SimSession {
             script_grants: BTreeMap::new(),
             script_dialog_replies: BTreeMap::new(),
             chat_sessions: BTreeMap::new(),
-            offline_messages: Vec::new(),
-            display_names: BTreeMap::new(),
-            agent_preferences: default_agent_preferences(),
             interest_list_mode: InterestListMode::Default,
             handshake_reply_flags: None,
             teleport_cancel: TeleportCancelState::None,
-            pending_report_screenshot: None,
-            pending_caps_uploads: BTreeMap::new(),
-            pending_side_uploads: BTreeMap::new(),
-            upload_expectations: BTreeMap::new(),
-            money_balance: None,
-            uploader: crate::sim_new_file::UploaderState::Ready,
             next_sim_serial: 0,
-            region_materials: BTreeMap::new(),
-            object_media: BTreeMap::new(),
-            agent_inventory: SimInventoryTree::default(),
-            agent_wearables: (0, Vec::new()),
-            library_inventory: SimInventoryTree::default(),
-            simulator_features: SimulatorFeatures::default(),
-            lsl_syntax: None,
-            environments: BTreeMap::from([(-1, EnvironmentSettings::default_region())]),
-            agent_environment: None,
-            object_costs: BTreeMap::new(),
-            object_physics: BTreeMap::new(),
-            selection_costs: BTreeMap::new(),
             region_id: Uuid::nil(),
-            parcels: Vec::new(),
-            attachment_resources: AttachmentResourcesReport::nothing_scripted(),
-            attachment_resources_label: crate::sim_caps::LlsdLabel::Llsd,
-            land_resource_summary: ResourceSummary::default(),
-            land_resource_details: Vec::new(),
-            experiences: SimExperiences::default(),
-            voice: SimVoice::default(),
+            grid: GridBehaviour::default(),
+            stores: ServingStores::default(),
+            transfers: SimTransfers::default(),
+            uploads: ParkedUploads::default(),
+            feeds: PeriodicFeeds::default(),
             events: VecDeque::new(),
         }
     }
@@ -4153,28 +3812,28 @@ impl SimSession {
     /// over the `ReadOfflineMsgs` capability or handed over by the driver —
     /// the driver API feeding [`SimSession::take_offline_messages`].
     pub fn store_offline_message(&mut self, message: KeptMessage) {
-        self.offline_messages.push(message);
+        self.stores.offline_messages.push(message);
     }
 
     /// Drains the stored offline messages, oldest-first — deliver-once: the
     /// `ReadOfflineMsgs` handler serves the batch, and a repeated fetch, by
     /// either road, yields an empty list.
     pub fn take_offline_messages(&mut self) -> Vec<KeptMessage> {
-        std::mem::take(&mut self.offline_messages)
+        std::mem::take(&mut self.stores.offline_messages)
     }
 
     /// Registers (or replaces) an avatar's display-name record in the store
     /// the `GetDisplayNames` capability serves from, keyed by the record's
     /// [`id`](DisplayName::id) — the driver API for the people service.
     pub fn set_display_name(&mut self, name: DisplayName) {
-        self.display_names.insert(name.id, name);
+        self.stores.display_names.insert(name.id, name);
     }
 
     /// The stored display-name record for `agent`, if the people-service store
     /// knows one ([`SimSession::set_display_name`]).
     #[must_use]
     pub fn display_name(&self, agent: AgentKey) -> Option<&DisplayName> {
-        self.display_names.get(&agent)
+        self.stores.display_names.get(&agent)
     }
 
     /// The display-name records matching `names` — the `AvatarPickerSearch`
@@ -4189,25 +3848,7 @@ impl SimSession {
     /// space before sending, and this normalises the stored side the same way.
     /// A blank query matches nobody rather than everybody.
     pub(crate) fn search_display_names(&self, names: &str, page_size: u32) -> Vec<DisplayName> {
-        let needle = names.to_lowercase();
-        let tokens: Vec<&str> = needle.split_whitespace().collect();
-        if tokens.is_empty() {
-            return Vec::new();
-        }
-        self.display_names
-            .values()
-            .filter(|name| {
-                let haystack = format!(
-                    "{} {} {} {}",
-                    name.username, name.display_name, name.legacy_first_name, name.legacy_last_name
-                )
-                .to_lowercase()
-                .replace('.', " ");
-                tokens.iter().all(|token| haystack.contains(token))
-            })
-            .take(usize::try_from(page_size).unwrap_or(usize::MAX))
-            .cloned()
-            .collect()
+        self.stores.search_display_names(names, page_size)
     }
 
     /// The agent's server-stored preferences — the full set the
@@ -4217,7 +3858,7 @@ impl SimSession {
     /// public, god level `0`.
     #[must_use]
     pub const fn agent_preferences(&self) -> &AgentPreferences {
-        &self.agent_preferences
+        &self.stores.agent_preferences
     }
 
     /// The `Flags` of the client's `RegionHandshakeReply` — whether it wants
@@ -4254,21 +3895,7 @@ impl SimSession {
     /// seed a session from the account, and to carry the stored set over to
     /// the session a teleport lands in.
     pub fn merge_agent_preferences(&mut self, update: &AgentPreferences) {
-        if let Some(hover_height) = update.hover_height {
-            self.agent_preferences.hover_height = Some(hover_height);
-        }
-        if let Some(masks) = update.default_object_perm_masks {
-            self.agent_preferences.default_object_perm_masks = Some(masks);
-        }
-        if let Some(max_access_pref) = &update.max_access_pref {
-            self.agent_preferences.max_access_pref = Some(max_access_pref.clone());
-        }
-        if let Some(language) = &update.language {
-            self.agent_preferences.language = Some(language.clone());
-        }
-        if let Some(language_is_public) = update.language_is_public {
-            self.agent_preferences.language_is_public = Some(language_is_public);
-        }
+        self.stores.merge_agent_preferences(update);
     }
 
     /// Accepts a chat-session invitation on behalf of this circuit's agent
@@ -4416,13 +4043,13 @@ impl SimSession {
     /// until the second step delivers the screenshot bytes; a re-POST
     /// replaces the pending report.
     pub(crate) fn set_pending_screenshot_report(&mut self, report: AbuseReport) {
-        self.pending_report_screenshot = Some(Box::new(report));
+        self.uploads.park_screenshot_report(report);
     }
 
     /// Takes the parked screenshot-bearing report, if a first
     /// `SendUserReportWithScreenshot` step stored one.
     pub(crate) const fn take_pending_screenshot_report(&mut self) -> Option<Box<AbuseReport>> {
-        self.pending_report_screenshot.take()
+        self.uploads.take_screenshot_report()
     }
 
     /// Routes a completed two-step `SendUserReportWithScreenshot` upload to
@@ -4465,7 +4092,7 @@ impl SimSession {
         metadata: CapsUploadMetadata,
     ) -> u128 {
         let ticket = self.next_serial();
-        self.pending_caps_uploads.insert((cap, ticket), metadata);
+        self.uploads.park_caps(cap, ticket, metadata);
         ticket
     }
 
@@ -4473,7 +4100,7 @@ impl SimSession {
     /// the ticket its uploader is minted under.
     pub(crate) fn park_side_upload(&mut self, upload: crate::sim_new_file::SideUpload) -> u128 {
         let ticket = self.next_serial();
-        let _previous = self.pending_side_uploads.insert(ticket, upload);
+        self.uploads.park_side(ticket, upload);
         ticket
     }
 
@@ -4482,7 +4109,7 @@ impl SimSession {
         &mut self,
         ticket: u128,
     ) -> Option<crate::sim_new_file::SideUpload> {
-        self.pending_side_uploads.remove(&ticket)
+        self.uploads.take_side(ticket)
     }
 
     /// Routes a completed thumbnail or postcard upload to the driver.
@@ -4498,7 +4125,7 @@ impl SimSession {
         expected: crate::sim_new_file::Expected,
         quoted: i32,
     ) {
-        let _previous = self.upload_expectations.insert(ticket, (expected, quoted));
+        self.uploads.note_expectation(ticket, expected, quoted);
     }
 
     /// Takes what the upload parked under `ticket` said it would cost, if
@@ -4507,7 +4134,7 @@ impl SimSession {
         &mut self,
         ticket: u128,
     ) -> Option<(crate::sim_new_file::Expected, i32)> {
-        self.upload_expectations.remove(&ticket)
+        self.uploads.take_expectation(ticket)
     }
 
     /// A fresh id from the session's deterministic serial, for an answer that
@@ -4519,7 +4146,7 @@ impl SimSession {
     /// The agent's L$ balance, where one is kept.
     #[must_use]
     pub const fn money_balance(&self) -> Option<i64> {
-        self.money_balance
+        self.stores.money_balance
     }
 
     /// Sets the agent's L$ balance, or that none is kept (the default).
@@ -4529,7 +4156,7 @@ impl SimSession {
     /// price from it; with no balance kept it states none and refuses
     /// nobody. Nothing else reads it: this is not a money ledger.
     pub const fn set_money_balance(&mut self, balance: Option<i64>) {
-        self.money_balance = balance;
+        self.stores.money_balance = balance;
     }
 
     /// Takes `amount` L$ from the balance, where one is kept, outside an
@@ -4605,20 +4232,18 @@ impl SimSession {
 
     /// Takes `amount` L$ from the balance, where one is kept.
     pub(crate) fn charge(&mut self, amount: i32) {
-        if let Some(balance) = self.money_balance {
-            self.money_balance = Some(balance.saturating_sub(i64::from(amount)));
-        }
+        self.stores.charge(amount);
     }
 
     /// Whether the `NewFileAgentInventory` uploader is stuck.
     pub(crate) const fn uploader_stuck(&self) -> bool {
-        matches!(self.uploader, crate::sim_new_file::UploaderState::Stuck)
+        self.uploads.uploader_stuck()
     }
 
     /// Leaves the `NewFileAgentInventory` uploader stuck for the rest of the
     /// session.
     pub(crate) const fn stick_uploader(&mut self) {
-        self.uploader = crate::sim_new_file::UploaderState::Stuck;
+        self.uploads.stick_uploader();
     }
 
     /// Takes the step-1 metadata parked for `cap` under `ticket`, if a first
@@ -4628,7 +4253,7 @@ impl SimSession {
         cap: &'static str,
         ticket: u128,
     ) -> Option<CapsUploadMetadata> {
-        self.pending_caps_uploads.remove(&(cap, ticket))
+        self.uploads.take_caps(cap, ticket)
     }
 
     /// Completes a two-stage CAPS upload: mints the stored asset id (and, for
@@ -4665,7 +4290,7 @@ impl SimSession {
         });
         (
             new_asset,
-            if self.update_completion_names_item {
+            if self.grid.update_completion_names_item {
                 metadata.replaced_item().or(minted)
             } else {
                 minted
@@ -4694,7 +4319,7 @@ impl SimSession {
     /// A *create* names its item either way: it minted the id, so the client
     /// cannot know it.
     pub const fn set_update_completion_names_item(&mut self, names: bool) {
-        self.update_completion_names_item = names;
+        self.grid.update_completion_names_item = names;
     }
 
     /// Sets which grid's LLSD types
@@ -4702,7 +4327,7 @@ impl SimSession {
     /// (default Second Life's). The grids send the same keys as different
     /// types, so a grid imitating one of them sends its types.
     pub const fn set_parcel_dialect(&mut self, dialect: crate::ParcelLlsdDialect) {
-        self.parcel_dialect = dialect;
+        self.grid.parcel_dialect = dialect;
     }
 
     /// Sets which grid's inventory answers this session gives (default
@@ -4711,20 +4336,20 @@ impl SimSession {
     /// `FetchInventory` is answered, and whether a script's asset id is
     /// listed ([`InventoryDialect::lists_asset_of`](crate::InventoryDialect::lists_asset_of)).
     pub const fn set_inventory_dialect(&mut self, dialect: crate::InventoryDialect) {
-        self.inventory_dialect = dialect;
+        self.grid.inventory_dialect = dialect;
     }
 
     /// Which grid's inventory answers this session gives.
     #[must_use]
     pub const fn inventory_dialect(&self) -> crate::InventoryDialect {
-        self.inventory_dialect
+        self.grid.inventory_dialect
     }
 
     /// Registers (or replaces) a material in the store the `RenderMaterials`
     /// query serves from, keyed by material id — the driver API for the
     /// materials service.
     pub fn set_region_material(&mut self, material_id: Uuid, material: LegacyMaterial) {
-        self.region_materials.insert(material_id, material);
+        self.stores.region_materials.insert(material_id, material);
     }
 
     /// The materials the `RenderMaterials` query asks for: the subset of the
@@ -4732,32 +4357,19 @@ impl SimSession {
     /// region materials" form) — every stored material. Unknown ids are
     /// omitted.
     pub(crate) fn region_materials(&self, ids: &[Uuid]) -> Vec<RenderMaterialEntry> {
-        let entry = |(id, material): (&Uuid, &LegacyMaterial)| RenderMaterialEntry {
-            material_id: *id,
-            material: material.clone(),
-        };
-        if ids.is_empty() {
-            return self.region_materials.iter().map(entry).collect();
-        }
-        ids.iter()
-            .filter_map(|id| {
-                self.region_materials
-                    .get_key_value(id)
-                    .map(|(id, material)| entry((id, material)))
-            })
-            .collect()
+        self.stores.region_materials(ids)
     }
 
     /// Registers (or replaces) an object's per-face media in the store the
     /// `ObjectMedia` GET serves from — the driver API for media-on-a-prim.
     pub fn set_object_media(&mut self, object_id: ObjectKey, state: ObjectMediaState) {
-        self.object_media.insert(object_id, state);
+        self.stores.object_media.insert(object_id, state);
     }
 
     /// The stored media for `object_id`, if the `ObjectMedia` store knows it
     /// ([`SimSession::set_object_media`]).
     pub(crate) fn object_media(&self, object_id: ObjectKey) -> Option<&ObjectMediaState> {
-        self.object_media.get(&object_id)
+        self.stores.object_media.get(&object_id)
     }
 
     /// Records an `ObjectMedia` UPDATE: stores the new per-face media under a
@@ -4770,13 +4382,8 @@ impl SimSession {
         faces: Vec<Option<MediaEntry>>,
     ) {
         let version = self.mint_media_version(object_id);
-        self.object_media.insert(
-            object_id,
-            ObjectMediaState {
-                version,
-                faces: faces.clone(),
-            },
-        );
+        self.stores
+            .update_object_media(object_id, version, faces.clone());
         self.events
             .push_back(ServerEvent::ObjectMediaSet { object_id, faces });
     }
@@ -4786,13 +4393,7 @@ impl SimSession {
     /// navigation to the driver as [`ServerEvent::ObjectMediaNavigated`].
     pub(crate) fn navigate_object_media(&mut self, object_id: ObjectKey, face: u8, url: String) {
         let version = self.mint_media_version(object_id);
-        self.object_media
-            .entry(object_id)
-            .or_insert_with(|| ObjectMediaState {
-                version: String::new(),
-                faces: Vec::new(),
-            })
-            .version = version;
+        self.stores.advance_object_media(object_id, version);
         self.events.push_back(ServerEvent::ObjectMediaNavigated {
             object_id,
             face,
@@ -4812,17 +4413,14 @@ impl SimSession {
     /// [`SimSession::set_lsl_syntax_document`]) its id replaces the
     /// document's `lsl_syntax_id`, whichever was set first, so the advertised
     /// id always names the served `LSLSyntax` document.
-    pub fn set_simulator_features(&mut self, mut features: SimulatorFeatures) {
-        if let Some((id, _document)) = &self.lsl_syntax {
-            features.lsl_syntax_id = Some(*id);
-        }
-        self.simulator_features = features;
+    pub fn set_simulator_features(&mut self, features: SimulatorFeatures) {
+        self.stores.set_simulator_features(features);
     }
 
     /// The feature document the `SimulatorFeatures` capability serves.
     #[must_use]
     pub const fn simulator_features(&self) -> &SimulatorFeatures {
-        &self.simulator_features
+        self.stores.simulator_features()
     }
 
     /// Replaces the LSL syntax document the `LSLSyntax` capability serves and
@@ -4839,21 +4437,20 @@ impl SimSession {
     /// document as the live grid wrote it rather than as a table renders, or
     /// one shared by every session without a copy.
     pub fn set_lsl_syntax_document(&mut self, syntax_id: Uuid, document: Arc<str>) {
-        self.simulator_features.lsl_syntax_id = Some(syntax_id);
-        self.lsl_syntax = Some((syntax_id, document));
+        self.stores.set_lsl_syntax_document(syntax_id, document);
     }
 
     /// The LSL syntax document the `LSLSyntax` capability serves, or [`None`]
     /// when none was set.
     pub(crate) fn lsl_syntax_document(&self) -> Option<&str> {
-        self.lsl_syntax.as_ref().map(|(_id, document)| &**document)
+        self.stores.lsl_syntax_document()
     }
 
     /// Stores (or replaces) the environment served for
     /// `environment.parcel_id` (`-1` = the region entry) — the driver API the
     /// `ExtEnvironment` GET serves from.
     pub fn set_environment(&mut self, environment: EnvironmentSettings) {
-        self.environments.insert(environment.parcel_id, environment);
+        self.stores.set_environment(environment);
     }
 
     /// Forgets the environment stored for the parcel `parcel_id`, so it is
@@ -4861,9 +4458,7 @@ impl SimSession {
     /// the client did not. The region entry stays: replace it with
     /// [`set_environment`](Self::set_environment).
     pub fn forget_environment(&mut self, parcel_id: i32) {
-        if parcel_id != -1 {
-            drop(self.environments.remove(&parcel_id));
-        }
+        self.stores.forget_environment(parcel_id);
     }
 
     /// Sets the agent's own environment, which the `ExtEnvironment`
@@ -4871,7 +4466,7 @@ impl SimSession {
     /// (OpenSim's `ScenePresence.Environment`, an `osReplaceAgentEnvironment`),
     /// or with `None` drops it.
     pub fn set_agent_environment(&mut self, environment: Option<EnvironmentSettings>) {
-        self.agent_environment = environment;
+        self.stores.agent_environment = environment;
     }
 
     /// The environment stored for `parcel_id` (`-1` = the region), or
@@ -4879,7 +4474,7 @@ impl SimSession {
     /// after the client changed one.
     #[must_use]
     pub fn stored_environment(&self, parcel_id: i32) -> Option<&EnvironmentSettings> {
-        self.environments.get(&parcel_id)
+        self.stores.stored_environment(parcel_id)
     }
 
     /// Sets whether a parcel's own environment is served (default `true`).
@@ -4888,7 +4483,7 @@ impl SimSession {
     /// parcel environments (`RegionAllowEnvironmentOverride`); the stored
     /// environment comes back when it is turned on again.
     pub const fn set_serves_parcel_environments(&mut self, serves: bool) {
-        self.parcel_environments = if serves {
+        self.grid.parcel_environments = if serves {
             ParcelEnvironments::Served
         } else {
             ParcelEnvironments::Inherited
@@ -4900,7 +4495,7 @@ impl SimSession {
     /// ids beside it for a reset — in place of the settings now in force
     /// (default `false`). A client talking to such a grid has to ask for them.
     pub const fn set_bare_environment_replies(&mut self, bare: bool) {
-        self.bare_environment_replies = bare;
+        self.grid.bare_environment_replies = bare;
     }
 
     /// Sets whether a `LogoutRequest` closes the session **without** its
@@ -4910,7 +4505,7 @@ impl SimSession {
     /// request that is neither answered nor acknowledged, and ends the session
     /// on its own timeout.
     pub const fn set_withholds_logout_reply(&mut self, withholds: bool) {
-        self.withholds_logout_reply = withholds;
+        self.grid.withholds_logout_reply = withholds;
     }
 
     /// Replaces the numbers this session's circuit runs its reliability on —
@@ -4939,16 +4534,7 @@ impl SimSession {
     /// the time that has passed since this call.
     pub fn set_region_telemetry(&mut self, telemetry: Option<RegionTelemetry>, now: Instant) {
         let root = matches!(self.agent_presence, AgentPresence::Root);
-        self.telemetry = telemetry.map(|telemetry| {
-            let first = root.then(|| deadline(now, TELEMETRY_FIRST_DELAY));
-            Box::new(ArmedTelemetry {
-                stats_due: first.filter(|_| telemetry.stats_interval.is_some()),
-                telemetry,
-                since: now,
-                time_due: first,
-                coarse_due: first,
-            })
-        });
+        self.feeds.arm_telemetry(telemetry, root, now);
     }
 
     /// Restates the region flags the periodic `SimStats` carries
@@ -4958,13 +4544,7 @@ impl SimSession {
     /// floater's Debug tab, which no other message mentions. A session with no
     /// telemetry has nothing to restate.
     pub fn set_region_stats_flags(&mut self, flags: RegionFlags) {
-        if let Some(armed) = self.telemetry.as_mut() {
-            let stats = &mut armed.telemetry.stats;
-            stats.region_flags = RegionFlags::from_legacy(flags.legacy_bits());
-            if stats.region_flags_extended.is_some() {
-                stats.region_flags_extended = Some(flags);
-            }
-        }
+        self.feeds.set_region_stats_flags(flags);
     }
 
     /// Sets the other avatars the periodic `CoarseLocationUpdate` lists
@@ -4972,7 +4552,7 @@ impl SimSession {
     /// agent's own entry is not among them: it is added from where the agent
     /// last arrived.
     pub fn set_coarse_others(&mut self, others: Vec<CoarseLocation>) {
-        self.coarse_others = others;
+        self.feeds.coarse_others = others;
     }
 
     /// Sets the avatar the agent tracks (`TrackAgent`) and where it stands, or
@@ -4981,7 +4561,7 @@ impl SimSession {
     /// points its `Prey` at it. Whether the agent may track it at all is the
     /// driver's to decide.
     pub const fn set_coarse_prey(&mut self, prey: Option<(AgentKey, RegionCoordinates)>) {
-        self.coarse_prey = prey;
+        self.feeds.coarse_prey = prey;
     }
 
     /// How this simulator cuts a position down to a coarse entry: its
@@ -4989,11 +4569,7 @@ impl SimSession {
     /// where none is set.
     #[must_use]
     pub fn coarse_rounding(&self) -> CoarseRounding {
-        self.telemetry
-            .as_ref()
-            .map_or_else(CoarseRounding::default, |armed| {
-                armed.telemetry.coarse_rounding
-            })
+        self.feeds.coarse_rounding()
     }
 
     /// Sets what a **root** agent is told when its circuit is closed for
@@ -5004,14 +4580,14 @@ impl SimSession {
     /// from for a minute; Second Life just stops sending. A child agent's
     /// circuit is closed without a word on both.
     pub fn set_timeout_kick(&mut self, reason: Option<String>) {
-        self.timeout_kick = reason;
+        self.grid.timeout_kick = reason;
     }
 
     /// Sets which owner a full `ObjectUpdate` states for each object
     /// ([`UpdateOwner`]): the object's own `owner_id` as given (the default),
     /// or the owner of its sound alone, as a simulator states it.
     pub const fn set_update_owner(&mut self, owner: UpdateOwner) {
-        self.ownership.owner = owner;
+        self.grid.ownership.owner = owner;
     }
 
     /// Sets whether a viewer that does not own an object is told, in the
@@ -5021,14 +4597,14 @@ impl SimSession {
     /// `book/src/gridspec/building.md`). The flags are the simulator's to
     /// work out per viewer; this is what it asks.
     pub const fn set_owner_modify_to_others(&mut self, told: bool) {
-        self.ownership.owner_modify_to_others = told;
+        self.grid.ownership.owner_modify_to_others = told;
     }
 
     /// Whether a viewer that does not own an object is told its owner may
     /// modify it ([`set_owner_modify_to_others`](Self::set_owner_modify_to_others)).
     #[must_use]
     pub const fn owner_modify_to_others(&self) -> bool {
-        self.ownership.owner_modify_to_others
+        self.grid.ownership.owner_modify_to_others
     }
 
     /// Sets whether an `ObjectUpdate` goes out zero-coded with its final run
@@ -5037,7 +4613,7 @@ impl SimSession {
     /// it was, as the reference viewer does
     /// ([`Reader::with_zero_tail`](sl_wire::Reader::with_zero_tail)).
     pub const fn set_short_zero_tails(&mut self, short: bool) {
-        self.object_update_coding = if short {
+        self.grid.object_update_coding = if short {
             BodyCoding::ZeroCodedShortTail
         } else {
             BodyCoding::Plain
@@ -5047,7 +4623,7 @@ impl SimSession {
     /// Whether [`set_bare_environment_replies`](Self::set_bare_environment_replies)
     /// is on.
     pub(crate) const fn bare_environment_replies(&self) -> bool {
-        self.bare_environment_replies
+        self.grid.bare_environment_replies
     }
 
     /// The `ExtEnvironment` reply body for `parcel_id` as things stand: its
@@ -5058,39 +4634,8 @@ impl SimSession {
     /// a viewer drops a reply naming another region as a leftover from the one
     /// it left, and a driver may store settings recorded somewhere else.
     pub(crate) fn environment_body(&self, parcel_id: i32) -> Llsd {
-        if let Some(own) = &self.agent_environment {
-            let mut own = own.clone();
-            own.parcel_id = parcel_id;
-            own.region_id = self.region_id;
-            return crate::session::environment_to_llsd(&own);
-        }
-        if parcel_id == -1
-            || (self.parcel_environments == ParcelEnvironments::Served
-                && self.environments.contains_key(&parcel_id))
-        {
-            let mut served = self.environment(parcel_id);
-            served.region_id = self.region_id;
-            return crate::session::environment_to_llsd(&served);
-        }
-        let region = self.environment(-1);
-        crate::session::inheriting_environment_to_llsd(
-            parcel_id,
-            self.region_id,
-            &region.track_altitudes,
-        )
-    }
-
-    /// The environment served for `parcel_id`: its own entry when the driver
-    /// stored one, else the region entry (parcels inherit the region
-    /// environment). The region entry is seeded at construction and never
-    /// removed; the final fallback only fires if a driver somehow displaced
-    /// it, and serves a fresh default rather than panicking.
-    pub(crate) fn environment(&self, parcel_id: i32) -> EnvironmentSettings {
-        self.environments
-            .get(&parcel_id)
-            .or_else(|| self.environments.get(&-1))
-            .cloned()
-            .unwrap_or_else(EnvironmentSettings::default_region)
+        self.stores
+            .environment_body(parcel_id, self.region_id, self.grid.parcel_environments)
     }
 
     /// Applies an `ExtEnvironment` PUT to the store: merges the update's
@@ -5105,23 +4650,7 @@ impl SimSession {
         track_no: Option<i32>,
         update: EnvironmentUpdate,
     ) -> EnvironmentSettings {
-        let mut environment = self.environment(parcel_id);
-        environment.parcel_id = parcel_id;
-        if let Some(day_length) = update.day_length {
-            environment.day_length = day_length;
-        }
-        if let Some(day_offset) = update.day_offset {
-            environment.day_offset = day_offset;
-        }
-        if let Some(track_altitudes) = update.track_altitudes {
-            environment.track_altitudes = track_altitudes;
-        }
-        if let Some(day_cycle) = &update.day_cycle {
-            environment.day_cycle = day_cycle.clone();
-        }
-        environment.flags = update.flags;
-        environment.env_version = environment.env_version.saturating_add(1);
-        self.environments.insert(parcel_id, environment.clone());
+        let environment = self.stores.apply_environment_update(parcel_id, &update);
         self.events.push_back(ServerEvent::EnvironmentUpdated {
             parcel_id,
             track_no,
@@ -5144,70 +4673,48 @@ impl SimSession {
         parcel_id: i32,
         track_no: Option<i32>,
     ) -> EnvironmentSettings {
-        if parcel_id == -1 {
-            let version = self.environment(-1).env_version.saturating_add(1);
-            let mut region = EnvironmentSettings {
-                env_version: version,
-                ..EnvironmentSettings::default_region()
-            };
-            region.parcel_id = -1;
-            drop(self.environments.insert(-1, region));
-        } else {
-            drop(self.environments.remove(&parcel_id));
-        }
+        let environment = self.stores.reset_environment(parcel_id);
         self.events.push_back(ServerEvent::EnvironmentReset {
             parcel_id,
             track_no,
         });
-        self.environment(parcel_id)
+        environment
     }
 
     /// Stores (or replaces) an object's `GetObjectCost` record — the driver
     /// API the cost capability serves from.
     pub fn set_object_cost(&mut self, object_id: ObjectKey, cost: ObjectCost) {
-        self.object_costs.insert(object_id, cost);
+        self.stores.object_costs.insert(object_id, cost);
     }
 
     /// The stored costs for the requested objects, in id order. Unknown ids
     /// are omitted — the capability's "no such object" signal.
     pub(crate) fn object_costs(&self, ids: &[ObjectKey]) -> Vec<(ObjectKey, ObjectCost)> {
-        ids.iter()
-            .filter_map(|id| self.object_costs.get(id).map(|cost| (*id, cost.clone())))
-            .collect()
+        self.stores.object_costs(ids)
     }
 
     /// Stores (or replaces) an object's `GetObjectPhysicsData` record — the
     /// driver API the physics-data capability serves from.
     pub fn set_object_physics(&mut self, object_id: ObjectKey, data: ObjectPhysicsData) {
-        self.object_physics.insert(object_id, data);
+        self.stores.object_physics.insert(object_id, data);
     }
 
     /// The stored physics data for the requested objects, in id order.
     /// Unknown ids are omitted — the capability's "no such object" signal.
     pub(crate) fn object_physics(&self, ids: &[ObjectKey]) -> Vec<(ObjectKey, ObjectPhysicsData)> {
-        ids.iter()
-            .filter_map(|id| self.object_physics.get(id).map(|data| (*id, *data)))
-            .collect()
+        self.stores.object_physics(ids)
     }
 
     /// Stores (or replaces) an object's `ResourceCostSelected` contribution —
     /// the driver API the selection-cost capability sums over.
     pub fn set_selection_cost(&mut self, object_id: ObjectKey, cost: SelectedResourceCost) {
-        self.selection_costs.insert(object_id, cost);
+        self.stores.selection_costs.insert(object_id, cost);
     }
 
     /// The component-wise sum of the stored selection costs of the requested
     /// objects; unknown ids contribute zero.
     pub(crate) fn selection_cost(&self, ids: &[ObjectKey]) -> SelectedResourceCost {
-        ids.iter()
-            .filter_map(|id| self.selection_costs.get(id))
-            .fold(SelectedResourceCost::default(), |sum, cost| {
-                SelectedResourceCost {
-                    physics: sum.physics + cost.physics,
-                    streaming: sum.streaming + cost.streaming,
-                    simulation: sum.simulation + cost.simulation,
-                }
-            })
+        self.stores.selection_cost(ids)
     }
 
     /// Sets this region's id, matched against `RemoteParcelRequest` lookups
@@ -5253,7 +4760,7 @@ impl SimSession {
     /// store. Rectangles are checked in insertion order; the first containing
     /// one wins.
     pub fn add_parcel(&mut self, parcel: SimParcel) {
-        self.parcels.push(parcel);
+        self.stores.parcels.push(parcel);
     }
 
     /// Resolves a `RemoteParcelRequest` against the parcel-cover store: the
@@ -5269,81 +4776,75 @@ impl SimSession {
         if !by_id && !by_handle {
             return None;
         }
-        let x = request.location.x();
-        let y = request.location.y();
-        self.parcels
-            .iter()
-            .find(|parcel| {
-                parcel.west <= x && x < parcel.east && parcel.south <= y && y < parcel.north
-            })
-            .map(|parcel| parcel.parcel_id)
+        self.stores
+            .parcel_at(request.location.x(), request.location.y())
     }
 
     /// Replaces the agent's scripted-attachment report the
     /// `AttachmentResources` capability serves.
     pub fn set_attachment_resources(&mut self, report: AttachmentResourcesReport) {
-        self.attachment_resources = report;
+        self.stores.attachment_resources = report;
     }
 
     /// The stored `AttachmentResources` report.
     pub(crate) const fn attachment_resources(&self) -> &AttachmentResourcesReport {
-        &self.attachment_resources
+        &self.stores.attachment_resources
     }
 
     /// Sets how the `AttachmentResources` answer is labelled (default
     /// [`LlsdLabel::Llsd`](crate::LlsdLabel::Llsd), Second Life's; OpenSim's
     /// handler states none, so its HTTP server's default stands).
     pub const fn set_attachment_resources_label(&mut self, label: crate::sim_caps::LlsdLabel) {
-        self.attachment_resources_label = label;
+        self.grid.attachment_resources_label = label;
     }
 
     /// How the `AttachmentResources` answer is labelled
     /// ([`set_attachment_resources_label`](Self::set_attachment_resources_label)).
     pub(crate) const fn attachment_resources_label(&self) -> crate::sim_caps::LlsdLabel {
-        self.attachment_resources_label
+        self.grid.attachment_resources_label
     }
 
     /// Replaces the script-resource summary the `LandResources` follow-up
     /// summary GET serves.
     pub fn set_land_resource_summary(&mut self, summary: ResourceSummary) {
-        self.land_resource_summary = summary;
+        self.stores.land_resource_summary = summary;
     }
 
     /// The stored `LandResources` summary report.
     pub(crate) const fn land_resource_summary(&self) -> &ResourceSummary {
-        &self.land_resource_summary
+        &self.stores.land_resource_summary
     }
 
     /// Replaces the per-parcel script-resource details the `LandResources`
     /// follow-up details GET serves.
     pub fn set_land_resource_details(&mut self, parcels: Vec<ParcelScriptResources>) {
-        self.land_resource_details = parcels;
+        self.stores.land_resource_details = parcels;
     }
 
     /// The stored `LandResources` per-parcel detail reports.
     pub(crate) fn land_resource_details(&self) -> &[ParcelScriptResources] {
-        &self.land_resource_details
+        &self.stores.land_resource_details
     }
 
     /// The experience serving store — read access for the experience
     /// capability handlers and for tests asserting post-mutation state.
     #[must_use]
     pub const fn experiences(&self) -> &SimExperiences {
-        &self.experiences
+        &self.stores.experiences
     }
 
     /// Mutable access to the experience serving store — the driver/test
     /// population API ([`SimExperiences::insert`] and the `set_*` list
     /// setters).
     pub const fn experiences_mut(&mut self) -> &mut SimExperiences {
-        &mut self.experiences
+        &mut self.stores.experiences
     }
 
     /// The voice signalling stub — read access for the voice capability
     /// handlers and for tests asserting the live connections.
     #[must_use]
     pub const fn voice(&self) -> &SimVoice {
-        &self.voice
+        &self.stores.voice
     }
 
     /// Mutable access to the voice signalling stub — the driver/test
@@ -5351,7 +4852,7 @@ impl SimSession {
     /// [`SimVoice::set_vivox_account`], [`SimVoice::set_parcel_voice_info`],
     /// [`SimVoice::set_agent_parcel`], [`SimVoice::set_channel_credentials`]).
     pub const fn voice_mut(&mut self) -> &mut SimVoice {
-        &mut self.voice
+        &mut self.stores.voice
     }
 
     /// Serves one `ProvisionVoiceAccountRequest` from the voice stub and
@@ -5362,7 +4863,7 @@ impl SimSession {
         &mut self,
         request: VoiceProvisionRequest,
     ) -> Result<VoiceAccountInfo, VoiceProvisionRefusal> {
-        let (result, outcome) = self.voice.provision(&request);
+        let (result, outcome) = self.stores.voice.provision(&request);
         self.events.push_back(ServerEvent::VoiceProvisionRequested {
             request: Box::new(request),
             outcome,
@@ -5380,6 +4881,7 @@ impl SimSession {
         completed: bool,
     ) -> bool {
         let known = self
+            .stores
             .voice
             .record_signaling(&viewer_session, &candidates, completed);
         self.events.push_back(ServerEvent::VoiceSignalingReceived {
@@ -5394,7 +4896,7 @@ impl SimSession {
     /// Serves one `ParcelVoiceInfoRequest` from the voice stub's parcel
     /// table and surfaces [`ServerEvent::ParcelVoiceInfoRequested`].
     pub(crate) fn parcel_voice_info(&mut self) -> ParcelVoiceInfo {
-        let info = self.voice.parcel_voice_info();
+        let info = self.stores.voice.parcel_voice_info();
         self.events
             .push_back(ServerEvent::ParcelVoiceInfoRequested {
                 parcel_local_id: info.parcel_local_id,
@@ -5412,12 +4914,14 @@ impl SimSession {
         experience_id: ExperienceKey,
         permission: ExperiencePermission,
     ) -> (Vec<ExperienceKey>, Vec<ExperienceKey>) {
-        self.experiences.set_preference(experience_id, permission);
+        self.stores
+            .experiences
+            .set_preference(experience_id, permission);
         self.events.push_back(ServerEvent::ExperiencePermissionSet {
             experience_id,
             permission,
         });
-        self.experiences.agent_permissions()
+        self.stores.experiences.agent_permissions()
     }
 
     /// Applies one `UpdateExperience` edit to the serving store's record
@@ -5428,7 +4932,7 @@ impl SimSession {
         &mut self,
         update: ExperienceUpdate,
     ) -> Option<ExperienceInfo> {
-        let updated = self.experiences.apply_update(&update)?;
+        let updated = self.stores.experiences.apply_update(&update)?;
         self.events.push_back(ServerEvent::ExperienceUpdated {
             update: Box::new(update),
         });
@@ -5446,9 +4950,11 @@ impl SimSession {
         blocked: Vec<ExperienceKey>,
         trusted: Vec<ExperienceKey>,
     ) -> RegionExperienceLists {
-        let stored =
-            self.experiences
-                .apply_region_lists(allowed.clone(), blocked.clone(), trusted.clone());
+        let stored = self.stores.experiences.apply_region_lists(
+            allowed.clone(),
+            blocked.clone(),
+            trusted.clone(),
+        );
         self.events.push_back(ServerEvent::RegionExperiencesSet {
             allowed,
             blocked,
@@ -5471,27 +4977,27 @@ impl SimSession {
     /// `cof_raw` and `debug_cof` ([`BakedOutfit`](crate::BakedOutfit)).
     /// `None` (the default) answers without them.
     pub fn set_baked_outfit(&mut self, outfit: Option<crate::BakedOutfit>) {
-        self.baked_outfit = outfit;
+        self.stores.baked_outfit = outfit;
     }
 
     /// The agent's outfit as the grid last baked it, if it baked one.
     #[must_use]
     pub const fn baked_outfit(&self) -> Option<&crate::BakedOutfit> {
-        self.baked_outfit.as_ref()
+        self.stores.baked_outfit.as_ref()
     }
 
     /// The agent's inventory serving tree — read access for the fetch
     /// handlers and for tests asserting post-mutation state.
     #[must_use]
     pub const fn agent_inventory(&self) -> &SimInventoryTree {
-        &self.agent_inventory
+        &self.stores.agent_inventory
     }
 
     /// Mutable access to the agent's inventory serving tree — the driver/test
     /// population API ([`SimInventoryTree::insert_folder`] /
     /// [`SimInventoryTree::insert_item`]).
     pub const fn agent_inventory_mut(&mut self) -> &mut SimInventoryTree {
-        &mut self.agent_inventory
+        &mut self.stores.agent_inventory
     }
 
     /// What the simulator holds this agent to be wearing, and the serial that
@@ -5500,8 +5006,7 @@ impl SimSession {
     /// answers an `AgentWearablesRequest` with.
     #[must_use]
     pub fn agent_wearables(&self) -> (u32, &[Wearable]) {
-        let (serial, ref wearables) = self.agent_wearables;
-        (serial, wearables)
+        self.stores.agent_wearables()
     }
 
     /// Replaces what the simulator holds this agent to be wearing, advancing
@@ -5512,20 +5017,19 @@ impl SimSession {
     /// serial is not newer than the last it applied, so a fixture that changes
     /// the outfit without moving it on would have its change ignored.
     pub fn set_agent_wearables(&mut self, wearables: Vec<Wearable>) {
-        let (serial, _previous) = &self.agent_wearables;
-        self.agent_wearables = (serial.saturating_add(1), wearables);
+        self.stores.set_agent_wearables(wearables);
     }
 
     /// The read-only shared-Library serving tree.
     #[must_use]
     pub const fn library_inventory(&self) -> &SimInventoryTree {
-        &self.library_inventory
+        &self.stores.library_inventory
     }
 
     /// Mutable access to the Library serving tree — the driver/test
     /// population API (the capabilities themselves never mutate it).
     pub const fn library_inventory_mut(&mut self) -> &mut SimInventoryTree {
-        &mut self.library_inventory
+        &mut self.stores.library_inventory
     }
 
     /// Creates an inventory folder for an AIS3 `POST /category/<parent>`:
@@ -5549,7 +5053,10 @@ impl SimSession {
             folder_type: i8::try_from(create.folder_type).unwrap_or(-1),
             version: 1,
         };
-        let update = self.agent_inventory.create_category(folder.clone())?;
+        let update = self
+            .stores
+            .agent_inventory
+            .create_category(folder.clone())?;
         self.events
             .push_back(ServerEvent::InventoryCategoryCreated {
                 folder: Box::new(folder.clone()),
@@ -5573,7 +5080,10 @@ impl SimSession {
         links: &[sl_wire::AisLinkCreate],
     ) -> Result<(sl_wire::AisUpdate, Vec<InventoryItem>), SimInventoryError> {
         let items = self.link_items(parent, links);
-        let update = self.agent_inventory.create_links(parent, items.clone())?;
+        let update = self
+            .stores
+            .agent_inventory
+            .create_links(parent, items.clone())?;
         self.events.push_back(ServerEvent::InventoryLinksCreated {
             links: items.clone(),
         });
@@ -5586,13 +5096,16 @@ impl SimSession {
     /// everything in it, stepping its parent on Second Life and not on OpenSim
     /// (`book/src/gridspec/inventory.md` § Fetching).
     fn remove_folder_udp(&mut self, folder: InventoryFolderKey) {
-        if !self.agent_inventory.is_removable(folder) {
+        if !self.stores.agent_inventory.is_removable(folder) {
             tracing::debug!("a UDP removal of folder {folder}, outside the Trash, is ignored");
             return;
         }
-        let outcome = match self.inventory_dialect {
-            crate::InventoryDialect::SecondLife => self.agent_inventory.remove_category(folder),
+        let outcome = match self.grid.inventory_dialect {
+            crate::InventoryDialect::SecondLife => {
+                self.stores.agent_inventory.remove_category(folder)
+            }
             crate::InventoryDialect::OpenSim => self
+                .stores
                 .agent_inventory
                 .remove_category_keeping_parent_version(folder),
         };
@@ -5615,7 +5128,7 @@ impl SimSession {
     /// `RemoveInventoryObjects`): the item goes wherever it is, and its folder
     /// steps.
     fn remove_item_udp(&mut self, item: InventoryKey) {
-        match self.agent_inventory.remove_item(item) {
+        match self.stores.agent_inventory.remove_item(item) {
             Ok(_update) => self
                 .events
                 .push_back(ServerEvent::InventoryItemRemoved { item_id: item }),
@@ -5638,15 +5151,16 @@ impl SimSession {
         now: Instant,
     ) {
         let Some(original) = self
+            .stores
             .agent_inventory
             .item(source)
-            .or_else(|| self.library_inventory.item(source))
+            .or_else(|| self.stores.library_inventory.item(source))
             .cloned()
         else {
             tracing::debug!("a UDP copy named item {source}, which nobody holds");
             return;
         };
-        if self.agent_inventory.folder(folder).is_none() {
+        if self.stores.agent_inventory.folder(folder).is_none() {
             tracing::debug!("a UDP copy of {source} named the unknown folder {folder}");
             return;
         }
@@ -5658,8 +5172,8 @@ impl SimSession {
             owner: OwnerKey::Agent(owner),
             ..original
         };
-        let _update = self.agent_inventory.add_item(copy.clone());
-        let answered = match self.inventory_dialect {
+        let _update = self.stores.agent_inventory.add_item(copy.clone());
+        let answered = match self.grid.inventory_dialect {
             crate::InventoryDialect::OpenSim => self
                 .send_inventory_items_created(
                     &[(copy, callback)],
@@ -5692,7 +5206,7 @@ impl SimSession {
         callback: InventoryCallbackId,
         now: Instant,
     ) {
-        if self.inventory_dialect == crate::InventoryDialect::SecondLife {
+        if self.grid.inventory_dialect == crate::InventoryDialect::SecondLife {
             if let Err(error) =
                 self.send_alert_message("Cannot create requested inventory.", &[], &[], now)
             {
@@ -5700,7 +5214,7 @@ impl SimSession {
             }
             return;
         }
-        if self.agent_inventory.folder(link.folder_id).is_none() {
+        if self.stores.agent_inventory.folder(link.folder_id).is_none() {
             tracing::debug!("a UDP link named the unknown folder {}", link.folder_id);
             return;
         }
@@ -5732,7 +5246,7 @@ impl SimSession {
                 next_owner: all_and_export,
             },
         };
-        let _update = self.agent_inventory.add_item(item.clone());
+        let _update = self.stores.agent_inventory.add_item(item.clone());
         if let Err(error) = self.send_inventory_items_created(
             &[(item, callback)],
             TransactionId::from(Uuid::nil()),
@@ -5761,7 +5275,7 @@ impl SimSession {
     ) -> Result<(sl_wire::AisUpdate, Vec<InventoryKey>, Vec<InventoryItem>), SimInventoryError>
     {
         let items = self.link_items(folder, links);
-        let (update, updated, result) = self.agent_inventory.slam_links(folder, items)?;
+        let (update, updated, result) = self.stores.agent_inventory.slam_links(folder, items)?;
         let created: Vec<InventoryItem> = result
             .iter()
             .filter(|link| update.created_items.contains(&link.item_id))
@@ -5824,6 +5338,7 @@ impl SimSession {
         destination: InventoryFolderKey,
     ) -> Result<(sl_wire::AisUpdate, InventoryListing), SimInventoryError> {
         let original = self
+            .stores
             .library_inventory
             .listing_to_depth(source, 0, None)
             .ok_or(SimInventoryError::UnknownTarget)?;
@@ -5835,7 +5350,10 @@ impl SimSession {
             folder_type: original.folder.folder_type,
             version: 1,
         };
-        let mut update = self.agent_inventory.create_category(folder.clone())?;
+        let mut update = self
+            .stores
+            .agent_inventory
+            .create_category(folder.clone())?;
         let mut items = Vec::new();
         for held in original
             .children
@@ -5849,12 +5367,16 @@ impl SimSession {
                 last_owner_id: held.owner.uuid(),
                 ..held
             };
-            update
-                .created_items
-                .extend(self.agent_inventory.add_item(item.clone()).created_items);
+            update.created_items.extend(
+                self.stores
+                    .agent_inventory
+                    .add_item(item.clone())
+                    .created_items,
+            );
             items.push(item);
         }
         let folder = self
+            .stores
             .agent_inventory
             .folder(folder.folder_id)
             .cloned()
@@ -5886,7 +5408,10 @@ impl SimSession {
         id: InventoryFolderKey,
         name: String,
     ) -> Result<sl_wire::AisUpdate, SimInventoryError> {
-        let update = self.agent_inventory.rename_category(id, name.clone())?;
+        let update = self
+            .stores
+            .agent_inventory
+            .rename_category(id, name.clone())?;
         self.events
             .push_back(ServerEvent::InventoryCategoryRenamed {
                 folder_id: id,
@@ -5906,13 +5431,13 @@ impl SimSession {
         id: InventoryKey,
         update_fields: &sl_wire::AisItemUpdate,
     ) -> Result<sl_wire::AisUpdate, SimInventoryError> {
-        let update = self.agent_inventory.update_item(
+        let update = self.stores.agent_inventory.update_item(
             id,
             update_fields.name.clone(),
             update_fields.description.clone(),
         )?;
         if let Some(mask) = update_fields.next_owner_mask {
-            let _set = self.agent_inventory.set_next_owner_mask(id, mask);
+            let _set = self.stores.agent_inventory.set_next_owner_mask(id, mask);
         }
         self.events.push_back(ServerEvent::InventoryItemUpdated {
             item_id: id,
@@ -5933,7 +5458,7 @@ impl SimSession {
         &mut self,
         id: InventoryFolderKey,
     ) -> Result<sl_wire::AisUpdate, SimInventoryError> {
-        let update = self.agent_inventory.remove_category(id)?;
+        let update = self.stores.agent_inventory.remove_category(id)?;
         self.events
             .push_back(ServerEvent::InventoryCategoryRemoved {
                 folder_id: id,
@@ -5954,7 +5479,7 @@ impl SimSession {
         &mut self,
         id: InventoryFolderKey,
     ) -> Result<sl_wire::AisUpdate, SimInventoryError> {
-        let update = self.agent_inventory.purge_category(id)?;
+        let update = self.stores.agent_inventory.purge_category(id)?;
         self.events.push_back(ServerEvent::InventoryCategoryPurged {
             folder_id: id,
             removed_folders: update.categories_removed.clone(),
@@ -5973,7 +5498,7 @@ impl SimSession {
         &mut self,
         id: InventoryKey,
     ) -> Result<sl_wire::AisUpdate, SimInventoryError> {
-        let update = self.agent_inventory.remove_item(id)?;
+        let update = self.stores.agent_inventory.remove_item(id)?;
         self.events
             .push_back(ServerEvent::InventoryItemRemoved { item_id: id });
         Ok(update)
@@ -5998,7 +5523,10 @@ impl SimSession {
             folder_type: i8::try_from(request.folder_type).unwrap_or(-1),
             version: 1,
         };
-        let update = self.agent_inventory.create_category(folder.clone())?;
+        let update = self
+            .stores
+            .agent_inventory
+            .create_category(folder.clone())?;
         self.events
             .push_back(ServerEvent::InventoryCategoryCreated {
                 folder: Box::new(folder),
@@ -6079,7 +5607,7 @@ impl SimSession {
             return Ok(());
         }
         let coding = if matches!(message, AnyMessage::ObjectUpdate(_)) {
-            self.object_update_coding
+            self.grid.object_update_coding
         } else {
             BodyCoding::Plain
         };
@@ -8385,7 +7913,7 @@ impl SimSession {
     pub fn enqueue_parcel_properties(&mut self, info: &ParcelInfo) {
         self.enqueue_caps_event(
             "ParcelProperties",
-            parcel_properties_to_llsd(info, self.parcel_dialect),
+            parcel_properties_to_llsd(info, self.grid.parcel_dialect),
         );
     }
 
@@ -8560,23 +8088,16 @@ impl SimSession {
     /// arrival. A simulator that sends the wind with the ground as well does
     /// so itself, through [`send_layer_data`](Self::send_layer_data).
     pub fn set_wind_feed(&mut self, feed: Option<WindFeed>, now: Instant) {
-        self.wind = feed.map(|feed| {
-            let due = deadline(now, feed.interval);
-            (feed, due)
-        });
+        self.feeds.set_wind(feed, now);
     }
 
     /// Sends the wind if it is due and arms the next one
     /// ([`set_wind_feed`](Self::set_wind_feed)). Nothing is sent before the
     /// circuit is open.
     fn send_due_wind(&mut self, now: Instant) {
-        let Some((feed, due)) = self.wind.take() else {
+        let Some(feed) = self.feeds.take_due_wind(now) else {
             return;
         };
-        if now < due {
-            self.wind = Some((feed, due));
-            return;
-        }
         if self.client_addr.is_some()
             && let Err(error) = self.send_layer_data(
                 TerrainLayerType::Wind,
@@ -8588,8 +8109,7 @@ impl SimSession {
         {
             tracing::warn!(%error, "failed to send the region's wind");
         }
-        let next = deadline(now, feed.interval);
-        self.wind = Some((feed, next));
+        self.feeds.resume_wind(feed, now);
     }
 
     /// Sends a full `ObjectUpdate` carrying `objects` (every object in this
@@ -8624,7 +8144,7 @@ impl SimSession {
             .iter()
             .map(|object| {
                 let mut block = full_update_block(object);
-                block.owner_id = self.ownership.owner.stated(object);
+                block.owner_id = self.grid.ownership.owner.stated(object);
                 block
             })
             .collect();
@@ -8846,10 +8366,10 @@ impl SimSession {
         if !matches!(self.agent_presence, AgentPresence::Root) || self.client_addr.is_none() {
             return Ok(false);
         }
-        let Some(armed) = self.telemetry.as_ref() else {
+        let Some(telemetry) = self.feeds.telemetry() else {
             return Ok(false);
         };
-        let mut stats = armed.telemetry.stats.clone();
+        let mut stats = telemetry.stats.clone();
         for (id, value) in &mut stats.stats {
             match id {
                 crate::SimStatId::TimeDilation => *value = load.dilation.get(),
@@ -10236,7 +9756,7 @@ impl SimSession {
                 everyone_mask: item.permissions.everyone.bits(),
                 next_owner_mask: item.permissions.next_owner.bits(),
                 group_owned: item.owner.is_group(),
-                asset_id: self.inventory_dialect.listed_asset_id(item),
+                asset_id: self.grid.inventory_dialect.listed_asset_id(item),
                 r#type: item.item_type,
                 inv_type: item.inv_type,
                 flags: item.flags,
@@ -10296,7 +9816,7 @@ impl SimSession {
                 everyone_mask: item.permissions.everyone.bits(),
                 next_owner_mask: item.permissions.next_owner.bits(),
                 group_owned: item.owner.is_group(),
-                asset_id: self.inventory_dialect.listed_asset_id(item),
+                asset_id: self.grid.inventory_dialect.listed_asset_id(item),
                 r#type: item.item_type,
                 inv_type: item.inv_type,
                 flags: item.flags,
@@ -10365,10 +9885,11 @@ impl SimSession {
         // to route on — a client fetching the Library with its own id in that
         // field is asking about a folder that exists, and gets it.
         let listing = self
+            .stores
             .agent_inventory
             .descendents(folder_id, fetch_folders, fetch_items, sort_order)
             .or_else(|| {
-                self.library_inventory.descendents(
+                self.stores.library_inventory.descendents(
                     folder_id,
                     fetch_folders,
                     fetch_items,
@@ -10412,7 +9933,7 @@ impl SimSession {
                 everyone_mask: item.permissions.everyone.bits(),
                 next_owner_mask: item.permissions.next_owner.bits(),
                 group_owned: item.owner.is_group(),
-                asset_id: self.inventory_dialect.listed_asset_id(item),
+                asset_id: self.grid.inventory_dialect.listed_asset_id(item),
                 r#type: item.item_type,
                 inv_type: item.inv_type,
                 flags: item.flags,
@@ -10495,7 +10016,7 @@ impl SimSession {
     ) -> Result<(), sl_wire::WireError> {
         let listed: Vec<InventoryItem> = items
             .iter()
-            .map(|item| self.inventory_dialect.listed_item(item))
+            .map(|item| self.grid.inventory_dialect.listed_item(item))
             .collect();
         let body = crate::bulk_update_inventory_to_llsd(transaction.get(), folders, &listed)?;
         self.enqueue_caps_event("BulkUpdateInventory", body);
@@ -10550,7 +10071,7 @@ impl SimSession {
                 everyone_mask: item.permissions.everyone.bits(),
                 next_owner_mask: item.permissions.next_owner.bits(),
                 group_owned: item.owner.is_group(),
-                asset_id: self.inventory_dialect.listed_asset_id(item),
+                asset_id: self.grid.inventory_dialect.listed_asset_id(item),
                 r#type: item.item_type,
                 inv_type: item.inv_type,
                 flags: item.flags,
@@ -10791,7 +10312,7 @@ impl SimSession {
     /// transfers ask for delete-on-completion — so re-serving the same name
     /// needs a fresh registration.
     pub fn register_xfer_file(&mut self, filename: impl Into<String>, data: Vec<u8>) {
-        let _prev = self.xfer_files.insert(filename.into(), data);
+        let _prev = self.transfers.xfer_files.insert(filename.into(), data);
     }
 
     /// Serves an in-world object's task inventory — the full server side of the
@@ -10827,7 +10348,7 @@ impl SimSession {
         let filename = format!("inventory_{}.tmp", task.uuid());
         let listed: Vec<TaskInventoryItem> = items
             .iter()
-            .map(|item| self.inventory_dialect.listed_task_item(item))
+            .map(|item| self.grid.inventory_dialect.listed_task_item(item))
             .collect();
         let listing = build_task_inventory(task, &listed);
         self.register_xfer_file(filename.clone(), listing.into_bytes());
@@ -10930,8 +10451,8 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let xfer_id = self.alloc_xfer_id();
-        self.xfer_receives.insert(
+        let xfer_id = self.transfers.mint_xfer_id();
+        self.transfers.xfer_receives.insert(
             xfer_id,
             SimXferReceive {
                 purpose: SimXferReceivePurpose::NamedFile {
@@ -10972,8 +10493,8 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let send = self.xfer_sends.remove(&xfer_id);
-        let receive = self.xfer_receives.remove(&xfer_id);
+        let send = self.transfers.xfer_sends.remove(&xfer_id);
+        let receive = self.transfers.xfer_receives.remove(&xfer_id);
         if send.is_none() && receive.is_none() {
             return Err(Error::UnknownXfer);
         }
@@ -10987,14 +10508,6 @@ impl SimSession {
         Ok(())
     }
 
-    /// Allocates the next simulator-assigned `Xfer` id (used for asset pulls),
-    /// mirroring the client's own mint: monotonically increasing, never zero.
-    fn alloc_xfer_id(&mut self) -> XferId {
-        let id = self.next_xfer_id;
-        self.next_xfer_id = XferId(self.next_xfer_id.get().checked_add(1).unwrap_or(1));
-        id
-    }
-
     /// Streams the next chunk of the outbound `Xfer` send `xfer_id` as a
     /// `SendXferPacket` — the server side of the strictly one-packet-in-flight
     /// pacing, the mirror of the client's `send_next_xfer_upload_packet`,
@@ -11006,7 +10519,7 @@ impl SimSession {
     /// Returns [`Error::UnknownXfer`] if no send with that id is in flight, or
     /// a wire error if the message fails to encode.
     fn send_next_xfer_send_packet(&mut self, xfer_id: XferId, now: Instant) -> Result<(), Error> {
-        let Some(send) = self.xfer_sends.get_mut(&xfer_id) else {
+        let Some(send) = self.transfers.xfer_sends.get_mut(&xfer_id) else {
             return Err(Error::UnknownXfer);
         };
         let sequence = send.next_sequence;
@@ -11052,7 +10565,8 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let Some(SimTransferServe { params, .. }) = self.transfer_serves.remove(&transfer_id)
+        let Some(SimTransferServe { params, .. }) =
+            self.transfers.transfer_serves.remove(&transfer_id)
         else {
             return Err(Error::UnknownTransfer);
         };
@@ -11119,7 +10633,8 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let Some(SimTransferServe { params, .. }) = self.transfer_serves.remove(&transfer_id)
+        let Some(SimTransferServe { params, .. }) =
+            self.transfers.transfer_serves.remove(&transfer_id)
         else {
             return Err(Error::UnknownTransfer);
         };
@@ -11514,10 +11029,7 @@ impl SimSession {
     pub fn make_child_agent(&mut self) {
         self.agent_presence = AgentPresence::Child;
         // A child circuit carries no statistics and no clock.
-        if let Some(armed) = self.telemetry.as_mut() {
-            armed.stats_due = None;
-            armed.time_due = None;
-        }
+        self.feeds.disarm_for_child();
     }
 
     /// Starts the region's coarse feed down a **child** circuit, the first a
@@ -11529,12 +11041,7 @@ impl SimSession {
     /// region's coordinates. A session with no coarse feed, or one already
     /// sending it, is left as it is.
     pub fn start_child_coarse_feed(&mut self, now: Instant) {
-        if let Some(armed) = self.telemetry.as_mut()
-            && armed.telemetry.coarse_interval.is_some()
-            && armed.coarse_due.is_none()
-        {
-            armed.coarse_due = Some(deadline(now, TELEMETRY_FIRST_DELAY));
-        }
+        self.feeds.start_child_coarse(now);
     }
 
     /// Queues a `ChatterBoxInvitation` on the event queue — invites this
@@ -12126,12 +11633,7 @@ impl SimSession {
                     self.send_region_handshake(&identity, now)?;
                 }
                 self.send_agent_movement_complete(now)?;
-                if let Some(armed) = self.telemetry.as_mut() {
-                    let first = Some(deadline(now, TELEMETRY_FIRST_DELAY));
-                    armed.stats_due = first.filter(|_| armed.telemetry.stats_interval.is_some());
-                    armed.time_due = first;
-                    armed.coarse_due = first;
-                }
+                self.feeds.arm_for_arrival(now);
                 self.events.push_back(ServerEvent::AgentArrived);
             }
             AnyMessage::RegionHandshakeReply(reply) => {
@@ -12871,7 +12373,11 @@ impl SimSession {
                         let item_id = InventoryKey::from(block.item_id);
                         Wearable {
                             item_id,
-                            asset_id: self.agent_inventory.item(item_id).map(|item| item.asset_id),
+                            asset_id: self
+                                .stores
+                                .agent_inventory
+                                .item(item_id)
+                                .map(|item| item.asset_id),
                             wearable_type: WearableType::from_code(block.wearable_type),
                         }
                     })
@@ -13644,8 +13150,8 @@ impl SimSession {
                 // is not left hanging.
                 let xfer_id = XferId(request.xfer_id.id);
                 let filename = trimmed_string(&request.xfer_id.filename);
-                let served = if let Some(data) = self.xfer_files.remove(&filename) {
-                    self.xfer_sends.insert(
+                let served = if let Some(data) = self.transfers.xfer_files.remove(&filename) {
+                    self.transfers.xfer_sends.insert(
                         xfer_id,
                         SimXferSend {
                             filename: filename.clone(),
@@ -13680,9 +13186,9 @@ impl SimSession {
                 // file send; release the next one, or finish if that was the
                 // final packet (strictly one packet in flight).
                 let xfer_id = XferId(confirm.xfer_id.id);
-                if let Some(send) = self.xfer_sends.get(&xfer_id) {
+                if let Some(send) = self.transfers.xfer_sends.get(&xfer_id) {
                     if send.last_sent {
-                        if let Some(send) = self.xfer_sends.remove(&xfer_id) {
+                        if let Some(send) = self.transfers.xfer_sends.remove(&xfer_id) {
                             self.events.push_back(ServerEvent::XferServed {
                                 xfer_id,
                                 filename: send.filename,
@@ -13721,8 +13227,8 @@ impl SimSession {
                             data: block.asset_data.clone(),
                         });
                     } else {
-                        let xfer_id = self.alloc_xfer_id();
-                        self.xfer_receives.insert(
+                        let xfer_id = self.transfers.mint_xfer_id();
+                        self.transfers.xfer_receives.insert(
                             xfer_id,
                             SimXferReceive {
                                 purpose: SimXferReceivePurpose::AssetUpload {
@@ -13761,7 +13267,7 @@ impl SimSession {
                 // high-bit end-of-file marker.
                 let xfer_id = XferId(packet.xfer_id.id);
                 let packet_id = XferPacketId::from_raw(packet.xfer_id.packet);
-                if self.xfer_receives.contains_key(&xfer_id) {
+                if self.transfers.xfer_receives.contains_key(&xfer_id) {
                     let chunk = decode_xfer_chunk(packet_id, &packet.data_packet.data);
                     // `Xfer` is a strictly ordered, one-packet-in-flight stream:
                     // a packet that is not the one expected is a duplicate or a
@@ -13770,17 +13276,21 @@ impl SimSession {
                     // the buffer past what any real upload needs — the two
                     // bounds that keep a network-driven buffer from growing
                     // without limit.
-                    let refusal = self.xfer_receives.get(&xfer_id).and_then(|receive| {
-                        if packet_id.sequence() != receive.next_packet {
-                            Some(RejectionReason::OutOfOrder)
-                        } else if receive.buffer.len().saturating_add(chunk.payload.len())
-                            > MAX_XFER_RECEIVE_BYTES
-                        {
-                            Some(RejectionReason::LimitExceeded)
-                        } else {
-                            None
-                        }
-                    });
+                    let refusal = self
+                        .transfers
+                        .xfer_receives
+                        .get(&xfer_id)
+                        .and_then(|receive| {
+                            if packet_id.sequence() != receive.next_packet {
+                                Some(RejectionReason::OutOfOrder)
+                            } else if receive.buffer.len().saturating_add(chunk.payload.len())
+                                > MAX_XFER_RECEIVE_BYTES
+                            {
+                                Some(RejectionReason::LimitExceeded)
+                            } else {
+                                None
+                            }
+                        });
                     if let Some(reason) = refusal {
                         self.reject(message, reason);
                         // An oversized stream is over: drop it and tell the
@@ -13790,7 +13300,7 @@ impl SimSession {
                         // client nothing, letting its own retry find the stream
                         // again.
                         if matches!(reason, RejectionReason::LimitExceeded) {
-                            let _receive = self.xfer_receives.remove(&xfer_id);
+                            let _receive = self.transfers.xfer_receives.remove(&xfer_id);
                             let abort = AnyMessage::AbortXfer(AbortXfer {
                                 xfer_id: AbortXferXferIDBlock {
                                     id: xfer_id.get(),
@@ -13805,7 +13315,7 @@ impl SimSession {
                         }
                         return Ok(());
                     }
-                    if let Some(receive) = self.xfer_receives.get_mut(&xfer_id) {
+                    if let Some(receive) = self.transfers.xfer_receives.get_mut(&xfer_id) {
                         receive.buffer.extend_from_slice(chunk.payload);
                         receive.next_packet = receive.next_packet.saturating_add(1);
                         receive.expires = deadline(now, XFER_STALL_TIMEOUT);
@@ -13814,7 +13324,7 @@ impl SimSession {
                     // ahead of the confirmation.
                     let announcement = packet_id
                         .is_last()
-                        .then(|| self.xfer_receives.get(&xfer_id))
+                        .then(|| self.transfers.xfer_receives.get(&xfer_id))
                         .flatten()
                         .and_then(|receive| match &receive.purpose {
                             SimXferReceivePurpose::NamedFile {
@@ -13833,7 +13343,7 @@ impl SimSession {
                     });
                     self.send(&confirm, Reliability::Reliable, now)?;
                     if packet_id.is_last()
-                        && let Some(receive) = self.xfer_receives.remove(&xfer_id)
+                        && let Some(receive) = self.transfers.xfer_receives.remove(&xfer_id)
                     {
                         match receive.purpose {
                             SimXferReceivePurpose::AssetUpload {
@@ -13864,8 +13374,8 @@ impl SimSession {
                 // The client aborted an in-flight transfer in either direction;
                 // drop the state and surface the reason.
                 let xfer_id = XferId(abort.xfer_id.id);
-                let aborted = self.xfer_sends.remove(&xfer_id).is_some()
-                    || self.xfer_receives.remove(&xfer_id).is_some();
+                let aborted = self.transfers.xfer_sends.remove(&xfer_id).is_some()
+                    || self.transfers.xfer_receives.remove(&xfer_id).is_some();
                 if aborted {
                     self.events.push_back(ServerEvent::XferAborted {
                         xfer_id,
@@ -13903,7 +13413,7 @@ impl SimSession {
                     _unknown => None,
                 };
                 if let Some(source) = source {
-                    let _prev = self.transfer_serves.insert(
+                    let _prev = self.transfers.transfer_serves.insert(
                         transfer_id,
                         SimTransferServe {
                             params: block.params.clone(),
@@ -13931,7 +13441,12 @@ impl SimSession {
             }
             AnyMessage::TransferAbort(abort) => {
                 let transfer_id = TransferId::new(abort.transfer_info.transfer_id);
-                if self.transfer_serves.remove(&transfer_id).is_some() {
+                if self
+                    .transfers
+                    .transfer_serves
+                    .remove(&transfer_id)
+                    .is_some()
+                {
                     self.events
                         .push_back(ServerEvent::TransferAborted { transfer_id });
                 }
@@ -14020,7 +13535,7 @@ impl SimSession {
                     folder_type: block.r#type,
                     version: 1,
                 };
-                match self.agent_inventory.create_category(folder.clone()) {
+                match self.stores.agent_inventory.create_category(folder.clone()) {
                     Ok(_update) => self
                         .events
                         .push_back(ServerEvent::InventoryCategoryCreated {
@@ -14038,10 +13553,11 @@ impl SimSession {
                     let parent_id = InventoryFolderKey::from(block.parent_id);
                     let name = trimmed_string(&block.name);
                     let moved = self
+                        .stores
                         .agent_inventory
                         .folder(folder_id)
                         .is_some_and(|folder| folder.parent_id != Some(parent_id));
-                    match self.agent_inventory.update_category(
+                    match self.stores.agent_inventory.update_category(
                         folder_id,
                         parent_id,
                         block.r#type,
@@ -14070,7 +13586,11 @@ impl SimSession {
                 for block in &moved.inventory_data {
                     let folder_id = InventoryFolderKey::from(block.folder_id);
                     let parent_id = InventoryFolderKey::from(block.parent_id);
-                    match self.agent_inventory.move_category(folder_id, parent_id) {
+                    match self
+                        .stores
+                        .agent_inventory
+                        .move_category(folder_id, parent_id)
+                    {
                         Ok(_update) => self.events.push_back(ServerEvent::InventoryCategoryMoved {
                             folder_id,
                             parent_id,
@@ -14105,10 +13625,10 @@ impl SimSession {
             }
             AnyMessage::PurgeInventoryDescendents(purge) => {
                 let folder = InventoryFolderKey::from(purge.inventory_data.folder_id);
-                if !self.agent_inventory.is_removable(folder) {
+                if !self.stores.agent_inventory.is_removable(folder) {
                     tracing::debug!("a UDP purge of {folder}, outside the Trash, is ignored");
                 } else {
-                    match self.agent_inventory.purge_category(folder) {
+                    match self.stores.agent_inventory.purge_category(folder) {
                         Ok(update) => {
                             self.events.push_back(ServerEvent::InventoryCategoryPurged {
                                 folder_id: folder,
@@ -14138,11 +13658,13 @@ impl SimSession {
                 // OpenSim has no handler; Second Life steps the item's folder
                 // and leaves the flags as they were — the `inventory-mutations`
                 // census never read a flag back changed.
-                if self.inventory_dialect == crate::InventoryDialect::SecondLife {
+                if self.grid.inventory_dialect == crate::InventoryDialect::SecondLife {
                     for block in &change.inventory_data {
                         let item = InventoryKey::from(block.item_id);
-                        if let Some(folder) = self.agent_inventory.item(item).map(|i| i.folder_id) {
-                            self.agent_inventory.step_version(folder);
+                        if let Some(folder) =
+                            self.stores.agent_inventory.item(item).map(|i| i.folder_id)
+                        {
+                            self.stores.agent_inventory.step_version(folder);
                         }
                     }
                 }
@@ -14156,12 +13678,13 @@ impl SimSession {
                 // module — so a Library item is left out, and a fetch of
                 // nothing but Library items gets no reply at all (measured on
                 // the local OpenSim, 2026-11-26).
-                if self.inventory_dialect == crate::InventoryDialect::OpenSim {
+                if self.grid.inventory_dialect == crate::InventoryDialect::OpenSim {
                     let items: Vec<InventoryItem> = fetch
                         .inventory_data
                         .iter()
                         .filter_map(|block| {
-                            self.agent_inventory
+                            self.stores
+                                .agent_inventory
                                 .item(InventoryKey::from(block.item_id))
                                 .cloned()
                         })
@@ -14180,7 +13703,7 @@ impl SimSession {
                     let folder = InventoryFolderKey::from(block.folder_id);
                     let name = trimmed_string(&block.new_name);
                     let new_name = (!name.is_empty()).then_some(name);
-                    if let Err(error) = self.agent_inventory.move_item(item, folder) {
+                    if let Err(error) = self.stores.agent_inventory.move_item(item, folder) {
                         tracing::debug!(
                             "a UDP move of item {item} into {folder} failed: {error:?}"
                         );
@@ -14188,12 +13711,14 @@ impl SimSession {
                     }
                     if let Some(name) = &new_name {
                         let description = self
+                            .stores
                             .agent_inventory
                             .item(item)
                             .map(|held| held.description.clone())
                             .unwrap_or_default();
                         if let Err(error) =
-                            self.agent_inventory
+                            self.stores
+                                .agent_inventory
                                 .update_item(item, name.clone(), description)
                         {
                             tracing::debug!("renaming item {item} failed: {error:?}");
@@ -14209,7 +13734,7 @@ impl SimSession {
                 // (`book/src/gridspec/inventory.md` § Changing inventory).
                 let moved: Vec<InventoryItem> = moves
                     .iter()
-                    .filter_map(|moved| self.agent_inventory.item(moved.item).cloned())
+                    .filter_map(|moved| self.stores.agent_inventory.item(moved.item).cloned())
                     .collect();
                 if !moved.is_empty()
                     && let Err(error) = self.enqueue_bulk_update_inventory(
@@ -14662,7 +14187,7 @@ impl SimSession {
                 // Closing drops the acknowledgements still owed, the
                 // `LogoutRequest`'s among them: a withheld reply leaves the
                 // request unacknowledged too, as it is on OpenSim.
-                if !self.withholds_logout_reply {
+                if !self.grid.withholds_logout_reply {
                     self.send_logout_reply(now)?;
                 }
                 self.close(ServerEvent::LoggedOut);
@@ -14778,63 +14303,31 @@ impl SimSession {
     /// Sends whichever of the region's periodic messages is due and arms its
     /// next one ([`set_region_telemetry`](Self::set_region_telemetry)).
     fn send_due_telemetry(&mut self, now: Instant) {
-        let Some(mut armed) = self.telemetry.take() else {
-            return;
-        };
-        if let Some(interval) = armed.telemetry.stats_interval
-            && armed.stats_due.is_some_and(|due| now >= due)
+        let due = self.feeds.take_due_telemetry(now);
+        if let Some(stats) = &due.stats
+            && let Err(error) = self.send_sim_stats(stats, now)
         {
-            armed.stats_due = Some(deadline(now, interval));
-            if let Err(error) = self.send_sim_stats(&armed.telemetry.stats, now) {
-                tracing::warn!(%error, "failed to send the region's statistics");
-            }
+            tracing::warn!(%error, "failed to send the region's statistics");
         }
-        if armed.time_due.is_some_and(|due| now >= due) {
-            armed.time_due = Some(deadline(now, armed.telemetry.time_interval));
-            let elapsed = now.saturating_duration_since(armed.since);
-            let mut time = armed.telemetry.time.clone();
-            time.usec_since_start = time
-                .usec_since_start
-                .saturating_add(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX));
-            if let Err(error) = self.send_simulator_time(&time, now) {
-                tracing::warn!(%error, "failed to send the region's time");
-            }
-        }
-        if let Some(interval) = armed.telemetry.coarse_interval
-            && armed.coarse_due.is_some_and(|due| now >= due)
+        if let Some(time) = &due.time
+            && let Err(error) = self.send_simulator_time(time, now)
         {
-            armed.coarse_due = Some(deadline(now, interval));
-            let mut locations = self.coarse_others.clone();
-            let prey = self.coarse_prey.as_ref().map(|(prey, position)| {
-                locations
-                    .iter()
-                    .position(|location| location.agent_id == *prey)
-                    .unwrap_or_else(|| {
-                        locations.push(coarse_location(
-                            *prey,
-                            position,
-                            armed.telemetry.coarse_rounding,
-                        ));
-                        locations.len().saturating_sub(1)
-                    })
-            });
+            tracing::warn!(%error, "failed to send the region's time");
+        }
+        if let Some(rounding) = due.coarse {
             // A child circuit's agent stands in another region: it has no
             // entry here, and `You` points at nobody.
-            let root = matches!(self.agent_presence, AgentPresence::Root);
-            let mut you = None;
-            if root && let Some(agent_id) = self.agent_id() {
-                locations.push(coarse_location(
-                    agent_id,
-                    &self.arrival.position,
-                    armed.telemetry.coarse_rounding,
-                ));
-                you = locations.len().checked_sub(1);
-            }
-            if let Err(error) = self.send_coarse_location_update(&locations, you, prey, now) {
+            let own = match (self.agent_presence, self.agent_id()) {
+                (AgentPresence::Root, Some(agent_id)) => Some((agent_id, &self.arrival.position)),
+                (AgentPresence::Root | AgentPresence::Child, _) => None,
+            };
+            let list = self.feeds.coarse_locations(rounding, own);
+            if let Err(error) =
+                self.send_coarse_location_update(&list.locations, list.you, list.prey, now)
+            {
                 tracing::warn!(%error, "failed to send the region's coarse locations");
             }
         }
-        self.telemetry = Some(armed);
     }
 
     /// Closes a circuit the client has gone silent on, telling a root agent
@@ -14842,7 +14335,7 @@ impl SimSession {
     /// ([`set_timeout_kick`](Self::set_timeout_kick)).
     fn close_for_silence(&mut self, now: Instant) {
         if let (Some(reason), Some(agent), AgentPresence::Root) = (
-            self.timeout_kick.clone(),
+            self.grid.timeout_kick.clone(),
             self.agent_id,
             self.agent_presence,
         ) && let Err(error) = self.send_kick_user(&Kick { agent, reason }, now)
@@ -14885,16 +14378,7 @@ impl SimSession {
     /// elapsed, so a driver that never serves one does not leave the client
     /// waiting (and the request parked) forever.
     fn expire_transfers(&mut self, now: Instant) {
-        let expired: Vec<TransferId> = self
-            .transfer_serves
-            .iter()
-            .filter(|(_id, serve)| now >= serve.expires)
-            .map(|(id, _serve)| *id)
-            .collect();
-        for transfer_id in expired {
-            let Some(serve) = self.transfer_serves.remove(&transfer_id) else {
-                continue;
-            };
+        for (transfer_id, params) in self.transfers.take_expired_serves(now) {
             let refuse = AnyMessage::TransferInfo(TransferInfo {
                 transfer_info: TransferInfoTransferInfoBlock {
                     transfer_id: transfer_id.get(),
@@ -14902,7 +14386,7 @@ impl SimSession {
                     target_type: 0,
                     status: TransferStatus::UnknownSource.to_code(),
                     size: 0,
-                    params: serve.params,
+                    params,
                 },
             });
             if let Err(error) = self.send(&refuse, Reliability::Reliable, now) {
@@ -14922,22 +14406,8 @@ impl SimSession {
     /// Returns a wire error if an `AbortXfer` fails to encode; the transfer is
     /// dropped either way.
     fn expire_xfers(&mut self, now: Instant) -> Result<(), WireError> {
-        let expired: Vec<XferId> = self
-            .xfer_sends
-            .iter()
-            .filter(|(_id, send)| now >= send.expires)
-            .map(|(id, _send)| *id)
-            .chain(
-                self.xfer_receives
-                    .iter()
-                    .filter(|(_id, receive)| now >= receive.expires)
-                    .map(|(id, _receive)| *id),
-            )
-            .collect();
         let mut result = Ok(());
-        for xfer_id in expired {
-            let _send = self.xfer_sends.remove(&xfer_id);
-            let _receive = self.xfer_receives.remove(&xfer_id);
+        for xfer_id in self.transfers.take_expired_xfers(now) {
             let message = AnyMessage::AbortXfer(AbortXfer {
                 xfer_id: AbortXferXferIDBlock {
                     id: xfer_id.get(),
@@ -14982,26 +14452,8 @@ impl SimSession {
         merge_deadline(&mut earliest, self.ping);
         merge_deadline(&mut earliest, self.next_resend_deadline());
         merge_deadline(&mut earliest, self.sit_expires);
-        merge_deadline(&mut earliest, self.wind.as_ref().map(|(_, due)| *due));
-        if let Some(armed) = self.telemetry.as_ref() {
-            merge_deadline(&mut earliest, armed.stats_due);
-            merge_deadline(&mut earliest, armed.time_due);
-            if armed.telemetry.coarse_interval.is_some() {
-                merge_deadline(&mut earliest, armed.coarse_due);
-            }
-        }
-        merge_deadline(
-            &mut earliest,
-            self.transfer_serves.values().map(|s| s.expires).min(),
-        );
-        merge_deadline(
-            &mut earliest,
-            self.xfer_sends
-                .values()
-                .map(|send| send.expires)
-                .chain(self.xfer_receives.values().map(|receive| receive.expires))
-                .min(),
-        );
+        merge_deadline(&mut earliest, self.feeds.next_deadline());
+        merge_deadline(&mut earliest, self.transfers.next_deadline());
         earliest
     }
 
@@ -15025,21 +14477,15 @@ impl SimSession {
         self.state = SimState::Closed;
         self.ping = None;
         self.sit_expires = None;
-        self.telemetry = None;
+        self.feeds.stop_telemetry();
         self.link.quiesce();
         self.caps_events = Vec::new();
-        self.xfer_files = BTreeMap::new();
-        self.xfer_sends = BTreeMap::new();
-        self.xfer_receives = BTreeMap::new();
-        self.transfer_serves = BTreeMap::new();
+        self.transfers.release();
         self.chat_sessions = BTreeMap::new();
         self.script_questions = BTreeMap::new();
         self.script_grants = BTreeMap::new();
-        self.offline_messages = Vec::new();
-        self.pending_report_screenshot = None;
-        self.pending_caps_uploads = BTreeMap::new();
-        self.upload_expectations = BTreeMap::new();
-        self.pending_side_uploads = BTreeMap::new();
+        self.stores.offline_messages = Vec::new();
+        self.uploads.release();
         self.events.push_back(reason);
     }
 }
