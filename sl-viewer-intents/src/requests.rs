@@ -629,6 +629,18 @@ pub fn issue_teleport(
     }));
 }
 
+/// Open the world-map floater centred on a global position. The minimap's
+/// double-click **World Map** action, an about-landmark **Show on Map**, a
+/// `secondlife:///app/worldmap` link and a search result's **Show on Map** all
+/// write this; `sl-viewer-map` answers it.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct OpenWorldMap {
+    /// Global metres east of the point to centre on.
+    pub east: f64,
+    /// Global metres north of the point to centre on.
+    pub north: f64,
+}
+
 /// Ask for the add-to-set floater. The avatar pie's **Add ▸ Add to Set**, the
 /// panel's **Move to Set…** and the minimap's multi-avatar **Add to Set** all
 /// write this.

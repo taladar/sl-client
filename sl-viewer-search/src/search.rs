@@ -58,6 +58,7 @@ use crate::floater::{
 use crate::i18n::{TransArgs, Translated, Translator, UiLocale};
 use crate::intents::OpenAvatarProfile;
 use crate::intents::OpenGroupProfile;
+use crate::intents::OpenWorldMap;
 use crate::intents::RequestFriendship;
 use crate::intents::{ConversationKey, OpenConversation};
 use crate::media_engine::MediaSurfaces;
@@ -82,7 +83,6 @@ use crate::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
 use crate::virtual_list::{VirtualList, VirtualRow};
 use crate::world_api::ui_texture::{PendingUiTexture, UiTexturePlugin};
 use crate::world_api::{MaturityCeiling, highest_shown_maturity};
-use crate::world_map::OpenWorldMap;
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::scrollbar::{ScrollTarget, spawn_scrollbar};
 use sl_viewer_ui_core::semantic::{LabelledBy, Role, Semantic};

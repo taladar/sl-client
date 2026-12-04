@@ -23,7 +23,6 @@ sl-client-bevy = { workspace = true, features = [
 ] }
 sl-settings = { path = "../sl-settings", version = "0.1.0" }
 sl-viewer-intents = { workspace = true }
-sl-viewer-map = { workspace = true }
 sl-viewer-media = { workspace = true }
 sl-viewer-settings = { workspace = true }
 sl-viewer-ui-core = { workspace = true }

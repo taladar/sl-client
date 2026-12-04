@@ -33,7 +33,6 @@ pub(crate) use sl_viewer_environment::land_environment;
 pub(crate) use sl_viewer_intents as intents;
 pub(crate) use sl_viewer_inventory::inventory;
 pub(crate) use sl_viewer_inventory::inventory_properties;
-pub(crate) use sl_viewer_map::world_map;
 pub(crate) use sl_viewer_notices::linkified_text;
 pub(crate) use sl_viewer_notices::ui_name_link;
 pub(crate) use sl_viewer_notifications as notifications;

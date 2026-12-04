@@ -1239,7 +1239,7 @@ struct ClickOut<'w> {
     /// The teleport flow a double-click begins.
     begin: MessageWriter<'w, crate::intents::BeginTeleportFlow>,
     /// The world map an expand opens.
-    world_map: MessageWriter<'w, crate::world_map::OpenWorldMap>,
+    world_map: MessageWriter<'w, crate::intents::OpenWorldMap>,
 }
 
 /// The names a minimap context menu labels itself with, bundled as one
@@ -2992,7 +2992,7 @@ fn on_minimap_click(
     if action == DoubleClickAction::WorldMap {
         // Hand off to the world-map floater, centred on the clicked point
         // (the beacon above still places, as in the reference).
-        world_map.write(crate::world_map::OpenWorldMap {
+        world_map.write(crate::intents::OpenWorldMap {
             east: global_e,
             north: global_n,
         });

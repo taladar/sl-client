@@ -71,6 +71,7 @@ use crate::intents::DispatchSlurl;
 use crate::intents::OpenAvatarProfile;
 use crate::intents::OpenGroupProfile;
 use crate::intents::OpenWebBrowser;
+use crate::intents::OpenWorldMap;
 use crate::intents::RequestFriendship;
 use crate::intents::{BeginTeleportFlow, TeleportTarget, issue_teleport};
 use crate::intents::{ConversationKey, OpenConversation};
@@ -78,7 +79,6 @@ use crate::intents::{RequestBlock, RequestUnblock};
 use crate::linkified_text::LinkActivated;
 use crate::notifications::{NotificationResponse, OkCancel, ShowNotification, TemplateRef};
 use crate::world_api::AvatarState;
-use crate::world_map::OpenWorldMap;
 use sl_viewer_platform::system_browser::{ExternalUrl, open_in_system_browser};
 use sl_viewer_platform::url_linkify::{LinkTarget, LocationCoords, LocationKind, TextRun, linkify};
 

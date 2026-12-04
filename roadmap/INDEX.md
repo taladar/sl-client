@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 313 |
+| ready | 312 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1662 |
+| done | 1663 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (313)
+## ready (312)
 
 ### protocol
 
@@ -358,8 +358,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`viewer-audit-preferences-restart-note`](ready/viewer-audit-preferences-restart-note.md)
   — There is no restart-note idiom, so 'restart required' is baked into labels
-- [`viewer-audit-search-map-edge`](ready/viewer-audit-search-map-edge.md) —
-  sl-viewer-search depends on sl-viewer-map for one two-field struct
 - [`viewer-audit-web-auth-preference`](ready/viewer-audit-web-auth-preference.md)
   — Whether the grid session cookie is injected into the browser is a CLI flag,
   not a preference
@@ -1220,7 +1218,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1662)
+## done (1663)
 
 ### protocol
 
@@ -1753,6 +1751,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   sky
 - [`viewer-audit-scene-live-daycycle-fixture`](done/viewer-audit-scene-live-daycycle-fixture.md)
   — A test fixture that advances the day cycle between samples
+- [`viewer-audit-search-map-edge`](done/viewer-audit-search-map-edge.md) —
+  sl-viewer-search depends on sl-viewer-map for one two-field struct
 - [`viewer-audit-search-sentinel-row`](done/viewer-audit-search-sentinel-row.md)
   — The directory 'there is more' sentinel row is rendered as a result
 - [`viewer-audit-settings-write-race`](done/viewer-audit-settings-write-race.md)

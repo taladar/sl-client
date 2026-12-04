@@ -50,6 +50,7 @@ use crate::floater::{
 };
 use crate::i18n::{Translated, Translator};
 use crate::intents::NotecardSource;
+use crate::intents::OpenWorldMap;
 use crate::inventory::OpenAboutLandmark;
 use crate::inventory_properties::{
     LandmarkAsset, format_unix_date, parse_landmark, send_item_update,
@@ -62,7 +63,6 @@ use crate::ui_spawn::{self, ButtonSpec, LabeledRowSpec, UiLabel};
 use crate::ui_text::set_node_text;
 use crate::world_api::AvatarState;
 use crate::world_api::ui_texture::{PendingUiTexture, UiTexturePlugin};
-use crate::world_map::OpenWorldMap;
 use bevy_flair::style::components::ClassList;
 use sl_viewer_ui_core::skin::{IMAGE_WELL_CLASS, text_role};
 

@@ -57,7 +57,7 @@ use crate::floater::{
     DeferredFloaterContent, FloaterCaps, FloaterHandle, FloaterSpec, spawn_floater,
 };
 use crate::i18n::{TransArgs, Translated, Translator};
-use crate::intents::{BeginTeleportFlow, TeleportTarget, issue_teleport};
+use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
 use crate::menu::{MenuCommand, MenuDef, MenuItemDef, OpenContextMenu};
 use crate::minimap_math::{self, REGION_WIDTH_METRES, Rgba, Surface};
 use crate::settings::{AccountContext, ViewerSettings};
@@ -202,16 +202,6 @@ pub(crate) struct WorldMapUi {
     field_z: Entity,
     /// The pooled region-name label nodes (wrapper, text), grown on demand.
     labels: Vec<(Entity, Entity)>,
-}
-
-/// Open the world-map floater centred on a global position — the hand-off
-/// another surface (the minimap's double-click "world map" action) writes.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct OpenWorldMap {
-    /// Global metres east of the point to centre on.
-    pub east: f64,
-    /// Global metres north of the point to centre on.
-    pub north: f64,
 }
 
 /// A layer-filter checkbox: which setting it mirrors, and the [`UiAction`] a
