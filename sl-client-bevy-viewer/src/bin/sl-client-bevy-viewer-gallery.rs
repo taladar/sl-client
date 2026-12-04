@@ -1,8 +1,8 @@
 //! The UI gallery binary: a thin shell over [`sl_viewer_gallery::gallery::run`].
 //!
 //! See that module for what the gallery is for. What this shell adds is the
-//! four things a gallery cannot resolve for itself, because each of them is
-//! composition: the element and floater registries, the `assets/` root (whose
+//! five things a gallery cannot resolve for itself, because each of them is
+//! composition: the element and floater registries, the settings registrars, the `assets/` root (whose
 //! development fallback is *this* crate's compile-time directory), and the
 //! tracing subscriber the viewer's `profile-*` features configure.
 
@@ -22,6 +22,7 @@ fn main() -> bevy::app::AppExit {
         sl_viewer_gallery::gallery::GalleryRegistry {
             elements: sl_client_bevy_viewer::ui_elements::ELEMENTS,
             floaters: sl_client_bevy_viewer::floaters::FLOATERS,
+            settings: sl_client_bevy_viewer::REGISTRARS,
         },
     )
 }

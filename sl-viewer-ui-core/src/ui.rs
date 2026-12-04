@@ -111,11 +111,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin};
 use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, Button};
 
-use crate::skin::text_role;
-use crate::skin_palette::SkinPalette;
-use crate::ui_font::{UiFont, register_ui_fonts};
+use crate::ui_font::register_ui_fonts;
 
 /// A node that is **fixed to the screen**: permanent chrome the user cannot drag
 /// aside, dismiss, or close — the top menu bar, the bottom toolbar and the
@@ -211,9 +208,6 @@ impl Plugin for ViewerUiPlugin {
             // apps, which is exactly how the live viewer came to panic on it).
             .add_message::<crate::ui_element::UiAction>()
             .insert_resource(UiDirection::from_env())
-            .insert_resource(UiDemoVisible::from_env())
-            .init_resource::<UiDemoLabelLong>()
-            .init_resource::<UiDemoTextSize>()
             .add_systems(
                 Startup,
                 (
@@ -222,7 +216,6 @@ impl Plugin for ViewerUiPlugin {
                     // `PostUpdate`.
                     register_ui_fonts,
                     spawn_ui_root.in_set(UiScaffoldSystems::SpawnRoot),
-                    setup_ui_demo.after(UiScaffoldSystems::SpawnRoot),
                 ),
             )
             // `PostStartup`, because that is where `InputFocusPlugin` parks focus
@@ -230,14 +223,6 @@ impl Plugin for ViewerUiPlugin {
             .add_systems(
                 PostStartup,
                 clear_initial_window_focus.after(bevy::input_focus::set_initial_focus),
-            )
-            .add_systems(
-                Update,
-                (
-                    toggle_ui_demo,
-                    apply_ui_demo_visibility.after(toggle_ui_demo),
-                    update_ui_demo_text,
-                ),
             )
             .add_systems(
                 PostUpdate,
@@ -1171,396 +1156,6 @@ pub fn row(gap: Val) -> Node {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The scaffold's proof surface.
-//
-// A toggleable panel (`F5`, or `SL_VIEWER_UI_DEMO` for the screenshot harness)
-// that exercises every part of the scaffold by hand, in the pattern the
-// neighbouring foundations already use (`crate::ui_text`'s `F4` text panel,
-// `diagnostics`' `F3` pipeline overlay). It is not a widget library —
-// the generic primitives come from `bevy_ui_widgets`, and the viewer-domain
-// composites are each their own task — it is the thing that makes the
-// scaffold's four claims falsifiable:
-//
-// - **Tab navigation works.** Two `bevy_ui_widgets` buttons carry a `TabIndex`;
-//   `Tab` / `Shift+Tab` cycle them (and `crate::ui_text`'s editor, when that
-//   panel is open too), `Enter` / `Space` activate the focused one. With one
-//   focusable node in the whole viewer this could not be tested at all.
-// - **RTL mirroring works, live.** The direction button flips [`UiDirection`] at
-//   runtime, so the whole tree re-mirrors — a stronger claim than the
-//   start-up-only `SL_VIEWER_UI_DIRECTION`, and the one downstream panels rely
-//   on when a locale changes.
-// - **Logical boxes mirror.** The sample label's accent bar and hanging indent
-//   are asymmetric, so which side they land on is visible at a glance.
-// - **Layout is content-driven.** The label button swaps the sample text
-//   between short and long; the panel regrows around it with no size to update.
-// ---------------------------------------------------------------------------
-
-/// The key that toggles the scaffold demo panel on and off.
-const UI_DEMO_TOGGLE_KEY: KeyCode = KeyCode::F5;
-
-/// The environment variable that starts the demo panel shown, for the offline
-/// screenshot harness (which cannot press [`UI_DEMO_TOGGLE_KEY`]).
-const UI_DEMO_ENV: &str = "SL_VIEWER_UI_DEMO";
-
-/// The demo panel's instruction-line font size, in logical pixels.
-const DEMO_TITLE_FONT_SIZE: f32 = 13.0;
-
-/// The demo panel's margin, in logical pixels, from the leading inline edge of
-/// [`UiRoot`] — clear of the top-leading pipeline overlay, like the text panel.
-const DEMO_PANEL_MARGIN: f32 = 90.0;
-
-/// The width, in logical pixels, of the sample label's leading accent bar.
-const ACCENT_BAR_WIDTH: f32 = 4.0;
-
-/// The sample label's hanging indent, in logical pixels: a wide leading padding
-/// against a narrow trailing one, so the asymmetry is unmistakable when it
-/// mirrors.
-const HANGING_INDENT: f32 = 24.0;
-
-/// The one-line instruction shown above the demo's controls.
-const UI_DEMO_TITLE: &str = "UI scaffold demo (F5) - Tab / Shift+Tab walk the three buttons in \
-     order (and F4's editor, when that panel is open); Enter or Space activates the focused one. \
-     Flip the direction and watch the panel, the button order and the accent bar all mirror; grow \
-     the text or the label and watch the panel reflow around it.";
-
-/// The sample label's short text.
-const SAMPLE_SHORT: &str = "A short label.";
-
-/// The sample label's long text — long enough to wrap inside the panel's
-/// `max_width`, so the panel visibly regrows around it.
-const SAMPLE_LONG: &str = "A much longer label, of the length a translated string reaches when the \
-     original was written in English and measured once, which is exactly the case a fixed pixel \
-     rect gets wrong.";
-
-/// Whether the scaffold demo panel is currently shown. Toggled by
-/// [`UI_DEMO_TOGGLE_KEY`]; hidden by default so it stays out of the way.
-#[derive(Resource, Debug, Clone, Copy, Default)]
-struct UiDemoVisible(bool);
-
-impl UiDemoVisible {
-    /// The initial visibility, seeded from [`UI_DEMO_ENV`]: set to start shown,
-    /// unset to start hidden (the interactive default).
-    fn from_env() -> Self {
-        Self(std::env::var_os(UI_DEMO_ENV).is_some())
-    }
-}
-
-/// Whether the demo's sample label is currently showing its long text.
-#[derive(Resource, Debug, Clone, Copy, Default)]
-struct UiDemoLabelLong(bool);
-
-/// The size the demo's own text is set at, cycled by its third button.
-///
-/// A step on the same cross-cutting claim as the label-length swap, from the
-/// other side: a panel must reflow around a **font-size** change as readily as
-/// around a longer string, because the two break a fixed pixel rect the same
-/// way. A viewer UI font-size preference (`viewer-preferences-graphics-tab`) is
-/// exactly this, applied for real.
-///
-/// An enum of named steps rather than an index into a table of sizes: the cycle
-/// is then total and needs no arithmetic or bounds check to advance.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum UiDemoTextSize {
-    /// The demo's resting size.
-    #[default]
-    Medium,
-    /// Large enough that the button row outgrows the panel and wraps.
-    Large,
-    /// Large enough to be obviously wrong for a fixed rect.
-    Huge,
-    /// Back down the other side of the cycle.
-    Small,
-}
-
-impl UiDemoTextSize {
-    /// This step, in logical pixels.
-    const fn px(self) -> f32 {
-        match self {
-            Self::Small => 11.0,
-            Self::Medium => 15.0,
-            Self::Large => 22.0,
-            Self::Huge => 30.0,
-        }
-    }
-
-    /// The next step in the cycle.
-    const fn next(self) -> Self {
-        match self {
-            Self::Medium => Self::Large,
-            Self::Large => Self::Huge,
-            Self::Huge => Self::Small,
-            Self::Small => Self::Medium,
-        }
-    }
-
-    /// This step's button label.
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Small => "Text: 11 px",
-            Self::Medium => "Text: 15 px",
-            Self::Large => "Text: 22 px",
-            Self::Huge => "Text: 30 px",
-        }
-    }
-}
-
-/// A marker on the demo panel's root node.
-#[derive(Component, Debug, Clone, Copy)]
-struct UiDemoRoot;
-
-/// A marker on both of the demo's buttons, so a test can find them (e.g. to
-/// assert each carries a `TabIndex`).
-#[derive(Component, Debug, Clone, Copy)]
-struct UiDemoButton;
-
-/// Which of the demo's four pieces of live text a `Text` node is.
-///
-/// One marker carrying a discriminant rather than four marker components, so
-/// [`update_ui_demo_text`] is a single query instead of four mutually
-/// `Without`-filtered ones over the same `&mut Text`.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-enum UiDemoText {
-    /// The direction button's label, reporting the live [`UiDirection`].
-    DirectionButton,
-    /// The length button's label, reporting the live [`UiDemoLabelLong`].
-    LengthButton,
-    /// The size button's label, reporting the live [`UiDemoTextSize`].
-    SizeButton,
-    /// The sample label whose length the length button swaps.
-    Sample,
-}
-
-/// The demo panel's translucent backdrop, matching the text panel's.
-const DEMO_PANEL_BACKGROUND: Color = Color::srgba(0.0, 0.0, 0.0, 0.7);
-
-/// The demo's instruction line — the primary role.
-const DEMO_TITLE_COLOR: Color = SkinPalette::FALLBACK.text_primary;
-
-/// A demo button's background.
-const DEMO_BUTTON_BACKGROUND: Color = Color::srgb(0.16, 0.19, 0.25);
-
-/// A demo button's border. The keyboard focus ring is now the shared outline
-/// the skin draws on any focusable widget (`viewer-ui-focus-ring-visible`), not
-/// a recolour of this border.
-const DEMO_BUTTON_BORDER: Color = Color::srgb(0.40, 0.50, 0.62);
-
-/// The sample label's leading accent bar.
-const DEMO_ACCENT_COLOR: Color = Color::srgb(0.36, 0.72, 0.98);
-
-/// Startup system: spawn the demo panel under [`UiRoot`], so it must run after
-/// [`UiScaffoldSystems::SpawnRoot`].
-fn setup_ui_demo(mut commands: Commands, visible: Res<UiDemoVisible>, root: Res<UiRoot>) {
-    let display = if visible.0 {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    commands
-        .spawn((
-            Node {
-                display,
-                padding: UiRect::all(Val::Px(12.0)),
-                // A bound, not a size: the long sample text wraps here, and the
-                // panel is narrower than this when the short one is showing.
-                max_width: Val::Px(560.0),
-                ..column(Val::Px(8.0))
-            },
-            // Asymmetric, so flipping the direction visibly walks the whole panel
-            // across the window.
-            LogicalMargin(LogicalRect {
-                inline_start: Val::Px(DEMO_PANEL_MARGIN),
-                block_start: Val::Px(DEMO_PANEL_MARGIN),
-                ..LogicalRect::ZERO
-            }),
-            BackgroundColor(DEMO_PANEL_BACKGROUND),
-            UiPanelShown(visible.0),
-            UiDemoRoot,
-            ChildOf(root.0),
-        ))
-        .with_children(|panel| {
-            panel.spawn((
-                Text::new(UI_DEMO_TITLE),
-                UiFont::Sans.at(DEMO_TITLE_FONT_SIZE),
-                text_role(DEMO_TITLE_COLOR),
-            ));
-            // A `row`, so the buttons flow in text order: under RTL they swap
-            // ends with no code here saying so. It wraps rather than overflowing
-            // once the text size outgrows the panel — the row-level half of
-            // convention 2, and `row_gap` (the space *between* wrapped lines) is
-            // the one gap `row`'s own `column_gap` cannot mean.
-            panel
-                .spawn(Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    row_gap: Val::Px(8.0),
-                    ..row(Val::Px(8.0))
-                })
-                .with_children(|buttons| {
-                    buttons
-                        .spawn(demo_button(1))
-                        .with_child((
-                            Text::default(),
-                            UiFont::Sans.at(UiDemoTextSize::default().px()),
-                            text_role(DEMO_TITLE_COLOR),
-                            UiDemoText::DirectionButton,
-                        ))
-                        .observe(flip_ui_direction);
-                    buttons
-                        .spawn(demo_button(2))
-                        .with_child((
-                            Text::default(),
-                            UiFont::Sans.at(UiDemoTextSize::default().px()),
-                            text_role(DEMO_TITLE_COLOR),
-                            UiDemoText::LengthButton,
-                        ))
-                        .observe(flip_sample_length);
-                    buttons
-                        .spawn(demo_button(3))
-                        .with_child((
-                            Text::default(),
-                            UiFont::Sans.at(UiDemoTextSize::default().px()),
-                            text_role(DEMO_TITLE_COLOR),
-                            UiDemoText::SizeButton,
-                        ))
-                        .observe(cycle_text_size);
-                });
-            // The decoration goes on a container and the text is a plain child —
-            // do not collapse the two back together. Padding or a border applied
-            // *directly* to a `Text` node makes `bevy_ui`'s text measure resolve
-            // the wrong available width: it came out 12 logical px too wide (the
-            // trailing padding plus the border), which cost the wrap one line, so
-            // the node was laid out one line shorter than the text it drew and
-            // the last line's descenders hung out below the panel. Measured on
-            // this very panel: the text node reported `size.y = 94` against
-            // `content_size.y = 121` (physical), and wrapping it here made the two
-            // agree. Decorating a container rather than a text run is the right
-            // structure anyway — a text run is not a box.
-            panel
-                .spawn((
-                    Node::default(),
-                    // An accent bar on the leading edge only — a border on one
-                    // side, which is exactly the kind of thing a physical
-                    // `UiRect::left` would silently strand on the wrong side of
-                    // an RTL layout.
-                    LogicalBorder(LogicalRect {
-                        inline_start: Val::Px(ACCENT_BAR_WIDTH),
-                        ..LogicalRect::ZERO
-                    }),
-                    // A hanging indent: wide on the leading side, narrow elsewhere.
-                    LogicalPadding(LogicalRect {
-                        inline_start: Val::Px(HANGING_INDENT),
-                        ..LogicalRect::axes(Val::Px(8.0), Val::Px(4.0))
-                    }),
-                    BorderColor::all(DEMO_ACCENT_COLOR),
-                ))
-                .with_child((
-                    Text::default(),
-                    UiFont::Sans.at(UiDemoTextSize::default().px()),
-                    text_role(DEMO_TITLE_COLOR),
-                    UiDemoText::Sample,
-                ));
-        });
-}
-
-/// The bundle shared by both demo buttons: a headless `bevy_ui_widgets` button
-/// that is focusable at `tab_index`, sized to its label.
-fn demo_button(tab_index: i32) -> impl Bundle {
-    (
-        Button,
-        TabIndex(tab_index),
-        UiDemoButton,
-        Node {
-            padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
-            border: UiRect::all(Val::Px(2.0)),
-            ..default()
-        },
-        BorderColor::all(DEMO_BUTTON_BORDER),
-        BackgroundColor(DEMO_BUTTON_BACKGROUND),
-    )
-}
-
-/// Observer: flip [`UiDirection`] when the direction button is activated —
-/// clicked, or `Enter` / `Space` while it holds focus.
-///
-/// The whole tree re-mirrors from this one write, which is the claim the
-/// scaffold is making.
-fn flip_ui_direction(_activate: On<Activate>, mut direction: ResMut<UiDirection>) {
-    *direction = match *direction {
-        UiDirection::Ltr => UiDirection::Rtl,
-        UiDirection::Rtl => UiDirection::Ltr,
-    };
-}
-
-/// Observer: swap the sample label between its short and long text, so the panel
-/// visibly regrows around content it was never sized for.
-fn flip_sample_length(_activate: On<Activate>, mut long: ResMut<UiDemoLabelLong>) {
-    long.0 = !long.0;
-}
-
-/// Observer: step the demo's text size, so the panel — and, at the larger steps,
-/// the button row that wraps — reflows around type it was never measured for.
-fn cycle_text_size(_activate: On<Activate>, mut size: ResMut<UiDemoTextSize>) {
-    *size = size.next();
-}
-
-/// Keep the demo's live text in step with the state it reports: each button says
-/// what it currently is, the sample label shows the text the length button
-/// selected, and all four are set at the size the size button selected.
-///
-/// Text and size are one system because they are one query over the same
-/// `&mut Text` entities, and both are why the panel reflows.
-fn update_ui_demo_text(
-    direction: Res<UiDirection>,
-    long: Res<UiDemoLabelLong>,
-    size: Res<UiDemoTextSize>,
-    mut texts: Query<(&mut Text, &mut TextFont, &UiDemoText)>,
-) {
-    if !direction.is_changed() && !long.is_changed() && !size.is_changed() {
-        return;
-    }
-    let font_size = FontSize::Px(size.px());
-    for (mut text, mut font, which) in &mut texts {
-        let wanted = match *which {
-            UiDemoText::DirectionButton if direction.is_rtl() => "Direction: RTL",
-            UiDemoText::DirectionButton => "Direction: LTR",
-            UiDemoText::LengthButton if long.0 => "Label: long",
-            UiDemoText::LengthButton => "Label: short",
-            UiDemoText::SizeButton => size.label(),
-            UiDemoText::Sample if long.0 => SAMPLE_LONG,
-            UiDemoText::Sample => SAMPLE_SHORT,
-        };
-        if text.0 != wanted {
-            wanted.clone_into(&mut text.0);
-        }
-        if font.font_size != font_size {
-            font.font_size = font_size;
-        }
-    }
-}
-
-/// Toggle the demo panel when [`UI_DEMO_TOGGLE_KEY`] is pressed.
-fn toggle_ui_demo(keyboard: Res<ButtonInput<KeyCode>>, mut visible: ResMut<UiDemoVisible>) {
-    if keyboard.just_pressed(UI_DEMO_TOGGLE_KEY) {
-        visible.0 = !visible.0;
-    }
-}
-
-/// Drive the demo panel's [`UiPanelShown`] from [`UiDemoVisible`], leaving
-/// [`apply_panel_visibility`] to do the actual hiding.
-fn apply_ui_demo_visibility(
-    visible: Res<UiDemoVisible>,
-    mut panels: Query<&mut UiPanelShown, With<UiDemoRoot>>,
-) {
-    if !visible.is_changed() {
-        return;
-    }
-    for mut shown in &mut panels {
-        if shown.0 != visible.0 {
-            shown.0 = visible.0;
-        }
-    }
-}
-
 /// Whether `focused` is `viewport` or a descendant of it — the focus gate a
 /// list's keyboard shortcuts use so only the list actually clicked-into responds
 /// (its rows focus themselves, so a plain `focus == viewport` test would miss).
@@ -1590,11 +1185,10 @@ pub const BOTTOM_BAR_Z: i32 = 9_000;
 mod tests {
     use super::{
         LogicalBorder, LogicalInset, LogicalMargin, LogicalPadding, LogicalRect,
-        TabStopsFollowVisibility, UiDemoButton, UiDemoLabelLong, UiDemoRoot, UiDemoTextSize,
-        UiDemoVisible, UiDirection, UiPanelShown, UiRoot, UiRootNode, ViewerUiPlugin,
+        TabStopsFollowVisibility, UiDirection, UiPanelShown, UiRoot, UiRootNode, ViewerUiPlugin,
         apply_panel_visibility, apply_ui_direction, column, invalidate_logical_boxes,
         park_new_tab_stops_in_hidden_subtrees, resolve_logical_boxes, reveal_delta, row,
-        setup_ui_demo, spawn_ui_root,
+        spawn_ui_root,
     };
     use bevy::input_focus::tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin};
     use bevy::input_focus::{FocusCause, InputFocus};
@@ -2234,89 +1828,6 @@ mod tests {
             app.world().get::<TabIndex>(left_alone).copied(),
             Some(TabIndex(5)),
             "a subtree that did not opt in owns its own stops: taking one is unrecoverable"
-        );
-        Ok(())
-    }
-
-    /// The demo's text-size cycle visits every step and closes: four `next`s
-    /// return to the start, no step repeats, and no two steps are the same size.
-    /// A cycle written as an index into a size table could silently skip or
-    /// repeat a step; the enum cannot, and this is what says so.
-    #[test]
-    fn the_text_size_cycle_visits_every_step_and_closes() {
-        let mut size = UiDemoTextSize::default();
-        let mut steps = Vec::new();
-        for _step in 0..4 {
-            steps.push(size);
-            size = size.next();
-        }
-        assert_eq!(
-            size,
-            UiDemoTextSize::default(),
-            "four steps must close the cycle"
-        );
-
-        let mut distinct = steps.clone();
-        distinct.dedup();
-        assert_eq!(
-            distinct.len(),
-            4,
-            "the cycle must not repeat a step: {steps:?}"
-        );
-
-        // Compared as bits, so distinctness is exact and no float comparison is
-        // involved.
-        let mut sizes: Vec<u32> = steps.iter().map(|step| step.px().to_bits()).collect();
-        sizes.sort_unstable();
-        sizes.dedup();
-        assert_eq!(
-            sizes.len(),
-            4,
-            "every step must be a distinct size: {steps:?}"
-        );
-    }
-
-    /// The demo panel offers three tab stops, at consecutive indices after the
-    /// text panel's editor (which takes 0).
-    ///
-    /// Three is the point, not two: with only two focusable nodes a cycle is its
-    /// own reverse, so `Tab` and `Shift+Tab` are indistinguishable and neither
-    /// order nor direction is observable. The third button is what makes the
-    /// scaffold's tab navigation actually testable by hand.
-    #[test]
-    fn the_demo_panel_offers_three_ordered_tab_stops() -> Result<(), TestError> {
-        let mut app = App::new();
-        app.insert_resource(UiDirection::Ltr)
-            .insert_resource(UiDemoVisible(true))
-            .init_resource::<UiDemoLabelLong>()
-            .init_resource::<UiDemoTextSize>()
-            .add_systems(Startup, (spawn_ui_root, setup_ui_demo).chain());
-        app.update();
-
-        let mut state = app
-            .world_mut()
-            .query_filtered::<&TabIndex, With<UiDemoButton>>();
-        let mut indices: Vec<i32> = state.iter(app.world()).map(|index| index.0).collect();
-        indices.sort_unstable();
-        assert_eq!(
-            indices,
-            vec![1, 2, 3],
-            "the demo's buttons must take 1, 2, 3 — three distinct stops, after the text \
-             panel's editor at 0"
-        );
-
-        let root = app
-            .world()
-            .get_resource::<UiRoot>()
-            .ok_or("`spawn_ui_root` did not publish the `UiRoot` resource")?
-            .0;
-        let mut panels = app
-            .world_mut()
-            .query_filtered::<&ChildOf, With<UiDemoRoot>>();
-        assert_eq!(
-            panels.single(app.world()).map(ChildOf::parent).ok(),
-            Some(root),
-            "the demo panel must hang off the `UiRoot`, not float loose in the window"
         );
         Ok(())
     }

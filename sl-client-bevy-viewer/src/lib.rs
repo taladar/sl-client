@@ -61,7 +61,11 @@ mod secrets;
 /// `settings_golden` pins the surface this produces; adding a registrar
 /// without updating that golden file fails the test, and dropping one
 /// silently would otherwise revert a user's saved value to its default.
-pub(crate) const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
+///
+/// Public for the gallery binary, which hands it to the gallery so its
+/// bound specimens (and its `F7` demo panel) edit the settings the viewer
+/// declares, in a store that is never loaded or saved.
+pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::spacenav::register_settings,
     crate::minimap::register_settings,
     crate::double_click_teleport::register_settings,
@@ -414,7 +418,6 @@ pub(crate) use sl_viewer_map::world_map;
 pub(crate) use sl_viewer_media::web_auth;
 pub(crate) use sl_viewer_media::web_floater;
 pub(crate) use sl_viewer_pickers::ui_texture_picker;
-pub(crate) use sl_viewer_ui_core::ui_text;
 pub(crate) use sl_viewer_ui_core::virtual_list;
 pub(crate) use sl_viewer_ui_widgets::ui_spinner;
 pub(crate) use sl_viewer_ui_widgets::ui_text_input;

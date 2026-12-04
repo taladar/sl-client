@@ -276,7 +276,7 @@ pub(crate) struct PreferencesExtraHits(pub(crate) HashMap<usize, bool>);
 
 /// Debug: the `PREF_TABS` id to select once the floater's content builds —
 /// for the offline screenshot harness, which cannot click the tab strip (the
-/// `SL_VIEWER_UI_DEMO` idiom). Combine with the persisted open state
+/// gallery demo panels' `SL_VIEWER_*_DEMO` idiom). Combine with the persisted open state
 /// (`preferences_visible`) to land a headless run on a chosen tab.
 const PREFERENCES_TAB_ENV: &str = "SL_VIEWER_PREFERENCES_TAB";
 

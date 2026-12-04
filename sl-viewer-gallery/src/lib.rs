@@ -66,5 +66,6 @@ pub(crate) use sl_viewer_world_scene::probes;
 pub(crate) use sl_viewer_world_scene::render_overrides;
 pub(crate) use sl_viewer_world_scene::viewer_camera;
 
+pub mod demo_panels;
 pub mod gallery;
 pub mod render_gallery;

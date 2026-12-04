@@ -64,29 +64,19 @@
 //! Reference (Firestorm, read-only): `llui` `control_name` handling, `lluictrl`
 //! `setControlName`, `llviewercontrol` connections.
 
-use bevy::ecs::relationship::RelatedSpawnerCommands;
 use bevy::input_focus::InputFocus;
-use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use bevy::ui::Checked;
-use bevy::ui_widgets::{
-    Activate, Button, Checkbox, Slider, SliderRange, SliderStep, SliderValue, ValueChange,
-};
+use bevy::ui_widgets::{Checkbox, Slider, SliderRange, SliderStep, SliderValue, ValueChange};
 use sl_settings::{Scope, SettingKind, SettingValue};
 use tracing::warn;
 
 use crate::ui_color_picker::{ColorPicked, ColorSwatchValue};
 use crate::ui_combo::{ComboChanged, ComboSelection};
-use crate::ui_slider::{SliderStyle, SliderWidgetPlugin, slider_thumb, slider_track};
+use crate::ui_slider::SliderWidgetPlugin;
 use crate::ui_spinner::Spinner;
 use sl_viewer_settings::ViewerSettings;
-use sl_viewer_ui_core::skin::text_role;
-use sl_viewer_ui_core::skin_palette::SkinPalette;
-use sl_viewer_ui_core::ui::{
-    LogicalMargin, LogicalRect, UiPanelShown, UiRoot, UiScaffoldSystems, column, row,
-};
-use sl_viewer_ui_core::ui_font::UiFont;
 
 /// Names a setting a widget edits, and the override [`Scope`] a user edit is
 /// written to.
@@ -145,7 +135,8 @@ pub struct ComboBindingValues(pub Vec<SettingValue>);
 
 /// The bundle for a checkbox bound to a boolean setting: the headless
 /// [`Checkbox`] widget plus its [`SettingBinding`]. The caller adds the node's
-/// styling, a [`TabIndex`] and any label.
+/// styling, a [`TabIndex`](bevy::input_focus::tab_navigation::TabIndex) and
+/// any label.
 #[must_use]
 pub fn bound_checkbox(binding: SettingBinding) -> impl Bundle {
     (Checkbox, binding)
@@ -154,7 +145,8 @@ pub fn bound_checkbox(binding: SettingBinding) -> impl Bundle {
 /// The bundle for a slider bound to a numeric setting: the headless [`Slider`]
 /// widget with its range and step, seeded at the range start, plus its
 /// [`SettingBinding`]. The initial value is corrected to the stored one on the
-/// first sync pass; the caller adds the track/thumb nodes and a [`TabIndex`].
+/// first sync pass; the caller adds the track/thumb nodes and a
+/// [`TabIndex`](bevy::input_focus::tab_navigation::TabIndex).
 #[must_use]
 pub fn bound_slider(binding: SettingBinding, range: SliderRange, step: SliderStep) -> impl Bundle {
     (
@@ -170,8 +162,8 @@ pub fn bound_slider(binding: SettingBinding, range: SliderRange, step: SliderSte
 /// idempotent read/react-side sync passes.
 ///
 /// Every system tolerates a missing [`ViewerSettings`] (an app without the store,
-/// e.g. the gallery) by early-returning, so adding the plugin is always safe. It
-/// also owns the `F7` demo panel, the live proof of the mechanism.
+/// e.g. a test app) by early-returning, so adding the plugin is always safe. The
+/// mechanism's by-hand proof surface is the gallery's `F7` demo panel.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SettingsBindingPlugin;
 
@@ -185,21 +177,11 @@ impl Plugin for SettingsBindingPlugin {
         // to add standalone (tests).
         app.add_message::<ComboChanged>()
             .add_message::<ColorPicked>()
-            .insert_resource(SettingsBindingDemoVisible::from_env())
             .add_observer(on_bound_checkbox_change)
             .add_observer(on_bound_slider_change)
             .add_systems(
-                Startup,
-                (
-                    register_demo_settings,
-                    setup_settings_binding_demo.after(UiScaffoldSystems::SpawnRoot),
-                ),
-            )
-            .add_systems(
                 Update,
                 (
-                    toggle_settings_binding_demo,
-                    apply_settings_binding_demo_visibility.after(toggle_settings_binding_demo),
                     sync_bound_checkboxes,
                     sync_bound_sliders,
                     write_bound_combo_changes,
@@ -208,8 +190,6 @@ impl Plugin for SettingsBindingPlugin {
                     sync_bound_text_inputs.after(write_bound_text_edits),
                     write_bound_swatch_picks,
                     sync_bound_color_swatches.after(write_bound_swatch_picks),
-                    drive_demo_checkbox_visual.after(sync_bound_checkboxes),
-                    update_settings_binding_demo_labels,
                 ),
             );
     }
@@ -725,340 +705,6 @@ fn f32_to_u32(value: f32) -> u32 {
         u32::MAX
     } else {
         rounded as u32
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The `F7` demo panel: a live proof of the mechanism (in the pattern of the
-// `F5` scaffold and `F6` i18n demos). A checkbox and a slider are each bound to
-// a runtime-only setting; a "Reset" button drives them from outside to show the
-// react-to-external-change path. Modelled on `ui`'s `setup_ui_demo`.
-// ---------------------------------------------------------------------------
-
-/// The key that toggles the demo panel on and off.
-const DEMO_TOGGLE_KEY: KeyCode = KeyCode::F7;
-
-/// The environment variable that starts the demo shown, for the offline
-/// screenshot harness (as `SL_VIEWER_UI_DEMO` does for the scaffold demo).
-const DEMO_ENV: &str = "SL_VIEWER_SETTINGS_BINDING_DEMO";
-
-/// The boolean demo setting the checkbox is bound to (a global preference).
-const DEMO_FLAG_SETTING: &str = "DemoBindingFlag";
-
-/// The float demo setting the slider is bound to (a per-account preference, so
-/// the two scopes are both exercised).
-const DEMO_LEVEL_SETTING: &str = "DemoBindingLevel";
-
-/// The default of [`DEMO_LEVEL_SETTING`], and the value "Reset" returns to.
-const DEMO_LEVEL_DEFAULT: f32 = 40.0;
-
-/// The inclusive slider range for [`DEMO_LEVEL_SETTING`].
-const DEMO_LEVEL_MIN: f32 = 0.0;
-/// The upper bound of the demo slider; see [`DEMO_LEVEL_MIN`].
-const DEMO_LEVEL_MAX: f32 = 100.0;
-
-/// How the demo slider is drawn.
-const DEMO_SLIDER: SliderStyle = SliderStyle {
-    track_width: 220.0,
-    track_height: 16.0,
-    border: 2.0,
-    border_color: DEMO_CONTROL_BORDER,
-    track_fill: DEMO_TRACK_FILL,
-    thumb_width: 14.0,
-    thumb_fill: DEMO_THUMB_FILL,
-    font_size: DEMO_FONT_SIZE,
-};
-
-/// The demo checkbox box's side length, in logical pixels.
-const DEMO_CHECK_SIZE: f32 = 18.0;
-
-/// The demo panel's inset from the top-leading corner, clear of the
-/// `F3`/`F4`/`F5`/`F6` overlays.
-const DEMO_PANEL_MARGIN: f32 = 260.0;
-
-/// The demo panel's instruction-line font size, in logical pixels.
-const DEMO_TITLE_FONT_SIZE: f32 = 13.0;
-/// The demo panel's body font size, in logical pixels.
-const DEMO_FONT_SIZE: f32 = 15.0;
-
-/// The one-line instruction shown above the demo's controls.
-const DEMO_TITLE: &str = "Settings binding demo (F7) - toggle / drag to write the store; Reset \
-    drives both from outside";
-
-/// The demo panel's translucent backdrop, matching the other demos'.
-const DEMO_PANEL_BACKGROUND: Color = Color::srgba(0.0, 0.0, 0.0, 0.7);
-/// The demo panel's body text — the primary role.
-const DEMO_TEXT_COLOR: Color = SkinPalette::FALLBACK.text_primary;
-/// A demo control's border. The keyboard focus ring is the shared outline the
-/// skin draws on any focusable widget (`viewer-ui-focus-ring-visible`), not a
-/// recolour of this border.
-const DEMO_CONTROL_BORDER: Color = Color::srgb(0.40, 0.50, 0.62);
-/// The checkbox box's fill when unchecked.
-const DEMO_CHECK_OFF: Color = Color::srgb(0.12, 0.14, 0.18);
-/// The checkbox box's fill when checked.
-const DEMO_CHECK_ON: Color = Color::srgb(0.30, 0.70, 0.45);
-/// The slider track's fill.
-const DEMO_TRACK_FILL: Color = Color::srgb(0.16, 0.19, 0.25);
-/// The slider thumb's fill.
-const DEMO_THUMB_FILL: Color = Color::srgb(0.62, 0.72, 0.86);
-/// The reset button's background.
-const DEMO_BUTTON_BACKGROUND: Color = Color::srgb(0.16, 0.19, 0.25);
-
-/// Whether the demo panel is currently shown.
-#[derive(Resource, Debug, Clone, Copy, Default)]
-struct SettingsBindingDemoVisible(bool);
-
-impl SettingsBindingDemoVisible {
-    /// Seed from `DEMO_ENV`: any non-empty value starts the panel shown.
-    fn from_env() -> Self {
-        Self(std::env::var_os(DEMO_ENV).is_some_and(|value| !value.is_empty()))
-    }
-}
-
-/// A marker on the demo panel's root node.
-#[derive(Component, Debug, Clone, Copy)]
-struct SettingsBindingDemoRoot;
-
-/// A marker on the demo checkbox's box node, so its fill tracks `Checked`.
-#[derive(Component, Debug, Clone, Copy)]
-struct DemoCheckboxBox;
-
-/// Which of the demo's live labels a `Text` node is.
-#[derive(Component, Debug, Clone, Copy)]
-enum DemoLabel {
-    /// Reports [`DEMO_FLAG_SETTING`]'s current value.
-    Flag,
-    /// Reports [`DEMO_LEVEL_SETTING`]'s current value.
-    Level,
-}
-
-/// Startup: register the two runtime-only demo settings (never persisted, so the
-/// demo writes no junk to the user's config).
-fn register_demo_settings(settings: Option<ResMut<ViewerSettings>>) {
-    let Some(mut settings) = settings else {
-        return;
-    };
-    settings.register_transient(
-        DEMO_FLAG_SETTING,
-        SettingValue::Bool(true),
-        "setting-desc-DemoBindingFlag",
-    );
-    settings.register_transient(
-        DEMO_LEVEL_SETTING,
-        SettingValue::F32(DEMO_LEVEL_DEFAULT),
-        "setting-desc-DemoBindingLevel",
-    );
-}
-
-/// Startup: spawn the demo panel under [`UiRoot`] (after the root exists).
-fn setup_settings_binding_demo(
-    mut commands: Commands,
-    visible: Res<SettingsBindingDemoVisible>,
-    root: Res<UiRoot>,
-) {
-    let display = if visible.0 {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    commands
-        .spawn((
-            Node {
-                display,
-                padding: UiRect::all(Val::Px(12.0)),
-                max_width: Val::Px(420.0),
-                ..column(Val::Px(10.0))
-            },
-            LogicalMargin(LogicalRect {
-                inline_start: Val::Px(DEMO_PANEL_MARGIN),
-                block_start: Val::Px(DEMO_PANEL_MARGIN),
-                ..LogicalRect::ZERO
-            }),
-            BackgroundColor(DEMO_PANEL_BACKGROUND),
-            UiPanelShown(visible.0),
-            SettingsBindingDemoRoot,
-            ChildOf(root.0),
-        ))
-        .with_children(|panel| {
-            panel.spawn((
-                Text::new(DEMO_TITLE),
-                UiFont::Sans.at(DEMO_TITLE_FONT_SIZE),
-                text_role(DEMO_TEXT_COLOR),
-            ));
-            spawn_demo_checkbox_row(panel);
-            spawn_demo_slider_row(panel);
-            spawn_demo_reset_button(panel);
-        });
-}
-
-/// The checkbox row: the bound [`Checkbox`] (whose box fill shows `Checked`) and
-/// a live label of the bound setting.
-fn spawn_demo_checkbox_row(panel: &mut RelatedSpawnerCommands<'_, ChildOf>) {
-    panel
-        .spawn(Node {
-            align_items: AlignItems::Center,
-            ..row(Val::Px(8.0))
-        })
-        .with_children(|check_row| {
-            check_row.spawn((
-                bound_checkbox(SettingBinding::global(DEMO_FLAG_SETTING)),
-                Node {
-                    width: Val::Px(DEMO_CHECK_SIZE),
-                    height: Val::Px(DEMO_CHECK_SIZE),
-                    border: UiRect::all(Val::Px(2.0)),
-                    ..default()
-                },
-                BorderColor::all(DEMO_CONTROL_BORDER),
-                BackgroundColor(DEMO_CHECK_OFF),
-                TabIndex(0),
-                DemoCheckboxBox,
-            ));
-            check_row.spawn((
-                Text::default(),
-                UiFont::Sans.at(DEMO_FONT_SIZE),
-                text_role(DEMO_TEXT_COLOR),
-                DemoLabel::Flag,
-            ));
-        });
-}
-
-/// The slider row: the bound [`Slider`] track with a thumb that slides to the
-/// bound value, and a live numeric label.
-fn spawn_demo_slider_row(panel: &mut RelatedSpawnerCommands<'_, ChildOf>) {
-    panel
-        .spawn(Node {
-            align_items: AlignItems::Center,
-            ..row(Val::Px(8.0))
-        })
-        .with_children(|slider_row| {
-            slider_row
-                .spawn((
-                    bound_slider(
-                        SettingBinding::account(DEMO_LEVEL_SETTING),
-                        SliderRange::new(DEMO_LEVEL_MIN, DEMO_LEVEL_MAX),
-                        SliderStep(1.0),
-                    ),
-                    slider_track(DEMO_SLIDER, 0),
-                ))
-                .with_child(slider_thumb(DEMO_SLIDER, 0.0));
-            slider_row.spawn((
-                Text::default(),
-                UiFont::Sans.at(DEMO_FONT_SIZE),
-                text_role(DEMO_TEXT_COLOR),
-                DemoLabel::Level,
-            ));
-        });
-}
-
-/// The "Reset" button: an external writer that returns both demo settings to
-/// their defaults, so the widgets visibly follow a change they did not make.
-fn spawn_demo_reset_button(panel: &mut RelatedSpawnerCommands<'_, ChildOf>) {
-    panel
-        .spawn((
-            Button,
-            TabIndex(0),
-            Node {
-                padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
-                border: UiRect::all(Val::Px(2.0)),
-                ..default()
-            },
-            BorderColor::all(DEMO_CONTROL_BORDER),
-            BackgroundColor(DEMO_BUTTON_BACKGROUND),
-        ))
-        .observe(reset_demo_settings)
-        .with_child((
-            Text::new("Reset to defaults"),
-            UiFont::Sans.at(DEMO_FONT_SIZE),
-            text_role(DEMO_TEXT_COLOR),
-        ));
-}
-
-/// Observer: reset both demo settings, in their own scopes, so the sync passes
-/// drive the checkbox and slider back to the declared defaults.
-fn reset_demo_settings(_activate: On<Activate>, settings: Option<ResMut<ViewerSettings>>) {
-    let Some(mut settings) = settings else {
-        return;
-    };
-    settings.reset(Scope::Global, DEMO_FLAG_SETTING);
-    settings.reset(Scope::Account, DEMO_LEVEL_SETTING);
-}
-
-/// Toggle the demo panel when `DEMO_TOGGLE_KEY` is pressed.
-fn toggle_settings_binding_demo(
-    keyboard: Res<ButtonInput<KeyCode>>,
-    mut visible: ResMut<SettingsBindingDemoVisible>,
-) {
-    if keyboard.just_pressed(DEMO_TOGGLE_KEY) {
-        visible.0 = !visible.0;
-    }
-}
-
-/// Drive the demo panel's [`UiPanelShown`] from [`SettingsBindingDemoVisible`],
-/// leaving `ui::apply_panel_visibility` to do the hiding.
-fn apply_settings_binding_demo_visibility(
-    visible: Res<SettingsBindingDemoVisible>,
-    mut panels: Query<&mut UiPanelShown, With<SettingsBindingDemoRoot>>,
-) {
-    if !visible.is_changed() {
-        return;
-    }
-    for mut shown in &mut panels {
-        if shown.0 != visible.0 {
-            shown.0 = visible.0;
-        }
-    }
-}
-
-/// Colour the demo checkbox's box from its `Checked` state.
-///
-/// The keyboard focus ring these controls once painted by hand is now the shared
-/// outline the skin draws on every focusable widget
-/// (`viewer-ui-focus-ring-visible`), so nothing here touches the border.
-fn drive_demo_checkbox_visual(
-    mut boxes: Query<(&mut BackgroundColor, Has<Checked>), With<DemoCheckboxBox>>,
-) {
-    for (mut fill, checked) in &mut boxes {
-        let target = BackgroundColor(if checked {
-            DEMO_CHECK_ON
-        } else {
-            DEMO_CHECK_OFF
-        });
-        if fill.0 != target.0 {
-            *fill = target;
-        }
-    }
-}
-
-/// Keep the demo's two labels showing the settings' current values, so the
-/// store's state is visible independently of the widgets.
-fn update_settings_binding_demo_labels(
-    settings: Option<Res<ViewerSettings>>,
-    mut labels: Query<(&mut Text, &DemoLabel)>,
-) {
-    let Some(settings) = settings else {
-        return;
-    };
-    for (mut text, which) in &mut labels {
-        let wanted = match which {
-            DemoLabel::Flag => {
-                let on = settings
-                    .store()
-                    .get_bool(DEMO_FLAG_SETTING)
-                    .unwrap_or(false);
-                format!("Flag (global): {}", if on { "on" } else { "off" })
-            }
-            DemoLabel::Level => {
-                let level = settings
-                    .store()
-                    .get(DEMO_LEVEL_SETTING)
-                    .and_then(setting_as_slider_value)
-                    .unwrap_or(DEMO_LEVEL_DEFAULT);
-                format!("Level (account): {level:.0}")
-            }
-        };
-        if text.0 != wanted {
-            text.0 = wanted;
-        }
     }
 }
 

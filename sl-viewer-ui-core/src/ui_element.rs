@@ -55,10 +55,11 @@
 //! so that the mechanism is load-bearing from the first one rather than
 //! retrofitted at the hundredth.
 //!
-//! The `F4` / `F5` demo panels (`crate::ui_text`, `crate::ui`) are deliberately
-//! *not* registered: they are hand-driven demonstrations of the scaffold whose
-//! text is written every frame from resources, so they cannot show a
-//! pseudolocalised or CJK string and would test the demo rather than the UI.
+//! The gallery's `F4`–`F8` demo panels (`sl-viewer-gallery`'s `demo_panels`)
+//! are deliberately *not* registered: they are hand-driven demonstrations of
+//! the foundations whose text is written every frame from resources, so they
+//! cannot show a pseudolocalised or CJK string and would test the demo rather
+//! than the UI.
 
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;

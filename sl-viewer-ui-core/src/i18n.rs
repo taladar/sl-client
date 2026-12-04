@@ -55,11 +55,8 @@
 //! on.
 
 use bevy::asset::{LoadState, LoadedFolder};
-use bevy::ecs::observer::IntoEntityObserver;
 use bevy::ecs::system::SystemParam;
-use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, Button};
 use bevy_fluent::{FluentPlugin, Locale, Localization, LocalizationBuilder};
 use fluent::{FluentArgs, FluentValue};
 use fluent_content::{Content as _, Request};
@@ -67,12 +64,7 @@ use sl_l10n::{CivilDateTime, DateTimeLength, DateTimeStyle, LocaleFormatters};
 use sl_viewer_settings::env_pins::{EnvPinnedSettings, PinKind};
 use unic_langid::{LanguageIdentifier, langid};
 
-use crate::skin::text_role;
-use crate::skin_palette::SkinPalette;
-use crate::ui::{
-    LogicalMargin, LogicalRect, UiDirection, UiPanelShown, UiRoot, UiScaffoldSystems, column, row,
-};
-use crate::ui_font::UiFont;
+use crate::ui::UiDirection;
 use crate::ui_pseudoloc::pseudolocalise;
 
 /// The key the truncation ellipsis is stored under in every bundle. Read by
@@ -139,7 +131,7 @@ const PSEUDO_LOCALE_VALUE: &str = "pseudo";
 pub struct ViewerI18nPlugin;
 
 impl Plugin for ViewerI18nPlugin {
-    /// Wire the Fluent asset pipeline, the locale resources, and the `F6` demo.
+    /// Wire the Fluent asset pipeline and the locale resources.
     fn build(&self, app: &mut App) {
         let choice = LocaleChoice::from_env();
         app.add_plugins(FluentPlugin)
@@ -153,11 +145,7 @@ impl Plugin for ViewerI18nPlugin {
             .init_resource::<Localization>()
             .init_resource::<LocaleFormatting>()
             .insert_resource(DirectionOverride::from_env())
-            .init_resource::<I18nDemoVisible>()
-            .init_resource::<I18nDemoCount>()
-            .init_resource::<I18nDemoGender>()
             .add_systems(Startup, load_locale_folder)
-            .add_systems(Startup, setup_i18n_demo.after(UiScaffoldSystems::SpawnRoot))
             .add_systems(
                 Update,
                 (
@@ -173,14 +161,6 @@ impl Plugin for ViewerI18nPlugin {
                     apply_locale_ellipsis,
                     apply_translations,
                     apply_setting_descriptions,
-                    toggle_i18n_demo,
-                    apply_i18n_demo_visibility.after(toggle_i18n_demo),
-                    // The demo panel is hidden by default (F6 toggles it), so
-                    // gate its per-frame text rebuild on visibility: otherwise
-                    // it recomputes ~14 translated/formatted lines every frame
-                    // (profiled at 0.1–2.9 ms of frame time) only to discard
-                    // them against the change guard while nothing is on screen.
-                    update_i18n_demo_text.run_if(i18n_demo_visible),
                 ),
             );
     }
@@ -1013,302 +993,53 @@ fn apply_translations(
     }
 }
 
-// ---------------------------------------------------------------------------
-// The `F6` i18n demo panel.
-//
-// A live consumer that makes the whole scaffold load-bearing rather than dead
-// code: it switches locale at runtime (proving the asset rebuild, the direction
-// flip and the ellipsis refresh), and it drives `Translator::format` with a
-// live count and gender (proving typed arguments and per-locale plural / gender
-// selection). Modelled on the `F5` scaffold demo (`crate::ui`).
-// ---------------------------------------------------------------------------
+/// The one write path that moves the active locale: [`UiLocale`]'s derived
+/// conventions and the Fluent negotiation input together, so
+/// `maintain_localization` rebuilds the lookup and `refresh_locale_ellipsis`
+/// re-reads the ellipsis.
+///
+/// The persisted language setting goes through it, and so does the gallery's
+/// `F6` locale cycle, which moves the locale without touching the setting.
+#[derive(SystemParam, Debug)]
+pub struct LocaleSwitch<'w> {
+    /// The active locale and its conventions.
+    locale: ResMut<'w, UiLocale>,
+    /// The negotiation input `bevy_fluent` rebuilds the lookup from.
+    fluent: ResMut<'w, Locale>,
+}
 
-/// The key that toggles the demo panel.
-const I18N_DEMO_TOGGLE_KEY: KeyCode = KeyCode::F6;
-
-/// The counts the demo cycles through, chosen to land in a different CLDR plural
-/// category: `1` is `one`, `2` is `few` in Polish / `two` in Arabic, `5` is
-/// `many` in Polish, `0` is `many` in Polish / `zero` in Arabic.
-const DEMO_COUNTS: [i64; 5] = [1, 2, 5, 22, 0];
-
-/// The name inserted into the `greeting` string — never translated, only placed.
-const DEMO_NAME: &str = "Ada";
-
-/// The panel's inset from the top-leading corner, clear of the `F3`/`F4`/`F5`
-/// overlays.
-const DEMO_PANEL_MARGIN: f32 = 130.0;
-
-/// The demo panel's translucent backdrop, matching the scaffold demos'.
-const DEMO_PANEL_BACKGROUND: Color = Color::srgba(0.0, 0.0, 0.0, 0.7);
-
-/// The demo panel's body text — the primary role.
-const DEMO_TEXT_COLOR: Color = SkinPalette::FALLBACK.text_primary;
-
-/// A demo button's background.
-const DEMO_BUTTON_BACKGROUND: Color = Color::srgb(0.16, 0.19, 0.25);
-
-/// A demo button's border.
-const DEMO_BUTTON_BORDER: Color = Color::srgb(0.40, 0.50, 0.62);
-
-/// The demo's text size, in logical pixels.
-const DEMO_FONT_SIZE: f32 = 15.0;
-
-/// Whether the demo panel is currently shown.
-#[derive(Resource, Debug, Clone, Copy, Default)]
-struct I18nDemoVisible(bool);
-
-/// Which of [`DEMO_COUNTS`] the demo's plural line is currently showing.
-#[derive(Resource, Debug, Clone, Copy, Default)]
-struct I18nDemoCount(usize);
-
-impl I18nDemoCount {
-    /// The current count value. The index is kept in range by [`next`](Self::next),
-    /// so the lookup is always in bounds; the fallback is unreachable defensive
-    /// code that keeps this off the indexing / panic path.
-    fn value(self) -> i64 {
-        DEMO_COUNTS.get(self.0).copied().unwrap_or(0)
+impl LocaleSwitch<'_> {
+    /// The active choice.
+    #[must_use]
+    pub fn current(&self) -> LocaleChoice {
+        self.locale.choice
     }
 
-    /// Advance to the next count, wrapping without arithmetic that can overflow
-    /// or index out of range.
-    const fn next(&mut self) {
-        let advanced = self.0.saturating_add(1);
-        self.0 = if advanced < DEMO_COUNTS.len() {
-            advanced
-        } else {
-            0
-        };
-    }
-}
-
-/// Which gender the demo's `friend-status` selector is currently showing.
-#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum I18nDemoGender {
-    /// Selector key `female`.
-    #[default]
-    Female,
-    /// Selector key `male`.
-    Male,
-    /// Selector key `other` (also the `*` default branch).
-    Other,
-}
-
-impl I18nDemoGender {
-    /// The Fluent selector key this gender passes as the `$gender` argument.
-    const fn key(self) -> &'static str {
-        match self {
-            Self::Female => "female",
-            Self::Male => "male",
-            Self::Other => "other",
-        }
+    /// Switch the active locale to `choice`.
+    pub fn select(&mut self, choice: LocaleChoice) {
+        let lang = choice.language();
+        self.locale.choice = choice;
+        self.locale.direction = direction_of(&lang);
+        self.locale.pseudo = choice.is_pseudo();
+        self.locale.lang = lang.clone();
+        *self.fluent = Locale::new(lang).with_default(langid!("en"));
     }
 
-    /// The next gender in the cycle.
-    const fn next(self) -> Self {
-        match self {
-            Self::Female => Self::Male,
-            Self::Male => Self::Other,
-            Self::Other => Self::Female,
-        }
+    /// Advance the active locale one step around the switcher's cycle.
+    pub fn cycle(&mut self) {
+        let next = self.current().next();
+        self.select(next);
     }
-}
-
-/// A marker on the demo panel's root node.
-#[derive(Component, Debug, Clone, Copy)]
-struct I18nDemoRoot;
-
-/// Which live line of the demo a `Text` node is, so one system rewrites them all.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-enum I18nDemoLine {
-    /// The panel title (`i18n-demo-title`).
-    Title,
-    /// The locale-switch button, naming the active locale in its own script.
-    LocaleButton,
-    /// The layout direction and the resolved truncation ellipsis.
-    Conventions,
-    /// The `greeting` string with the inserted name.
-    Greeting,
-    /// The `items-selected` plural line at the live count.
-    Plural,
-    /// The count-cycle button.
-    CountButton,
-    /// The `friend-status` gender line.
-    Gender,
-    /// The gender-cycle button.
-    GenderButton,
-    /// A grouped integer (an object / item count) — the number-formatting demo.
-    Number,
-    /// A grouped L$ balance — the currency-formatting demo.
-    Currency,
-    /// A fractional value (a coordinate) — the decimal-mark demo.
-    Coordinate,
-    /// A formatted date + time — the date/time-formatting demo.
-    DateTime,
-    /// The locale-formatted coordinate parsed back to its canonical value — the
-    /// input-parsing demo (a localized float field reads `128,75` as `128.75`).
-    ParseRoundTrip,
-}
-
-/// The count the demo's grouping line formats, big enough to show the locale's
-/// grouping separator (and, in Polish, the minimum-grouping rule).
-const DEMO_NUMBER: i64 = 1_234_567;
-
-/// The L$ balance the demo's currency line formats.
-const DEMO_BALANCE: i64 = 2_048_576;
-
-/// A coordinate-style fractional value the demo formats to two places, to show
-/// the locale's decimal mark (a dot in English, a comma in German / Polish).
-const DEMO_COORDINATE: f64 = 128.75;
-
-/// The date-time the demo formats, showing the locale's field order and digits.
-const DEMO_WHEN: CivilDateTime = CivilDateTime {
-    year: 2026,
-    month: 7,
-    day: 19,
-    hour: 14,
-    minute: 30,
-    second: 5,
-};
-
-/// Startup: spawn the demo panel under [`UiRoot`], hidden until `F6`.
-fn setup_i18n_demo(mut commands: Commands, root: Res<UiRoot>) {
-    let panel = commands
-        .spawn((
-            Node {
-                display: Display::None,
-                padding: UiRect::all(Val::Px(12.0)),
-                max_width: Val::Px(460.0),
-                ..column(Val::Px(6.0))
-            },
-            // Asymmetric and logical, so switching to an RTL locale visibly walks
-            // the panel to the other side of the window.
-            LogicalMargin(LogicalRect {
-                inline_start: Val::Px(DEMO_PANEL_MARGIN),
-                block_start: Val::Px(DEMO_PANEL_MARGIN),
-                ..LogicalRect::ZERO
-            }),
-            BackgroundColor(DEMO_PANEL_BACKGROUND),
-            UiPanelShown(false),
-            I18nDemoRoot,
-            ChildOf(root.0),
-        ))
-        .id();
-    demo_line(&mut commands, panel, I18nDemoLine::Title);
-    demo_line(&mut commands, panel, I18nDemoLine::Conventions);
-    demo_line(&mut commands, panel, I18nDemoLine::Greeting);
-    demo_line(&mut commands, panel, I18nDemoLine::Plural);
-    demo_line(&mut commands, panel, I18nDemoLine::Gender);
-    demo_line(&mut commands, panel, I18nDemoLine::Number);
-    demo_line(&mut commands, panel, I18nDemoLine::Currency);
-    demo_line(&mut commands, panel, I18nDemoLine::Coordinate);
-    demo_line(&mut commands, panel, I18nDemoLine::DateTime);
-    demo_line(&mut commands, panel, I18nDemoLine::ParseRoundTrip);
-    // The buttons flow in text order, so they swap ends under RTL with no code
-    // here saying so; they wrap rather than overflow when a label runs long.
-    let buttons = commands
-        .spawn((
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                row_gap: Val::Px(6.0),
-                ..row(Val::Px(6.0))
-            },
-            ChildOf(panel),
-        ))
-        .id();
-    demo_button(
-        &mut commands,
-        buttons,
-        1,
-        I18nDemoLine::LocaleButton,
-        cycle_locale,
-    );
-    demo_button(
-        &mut commands,
-        buttons,
-        2,
-        I18nDemoLine::CountButton,
-        cycle_count,
-    );
-    demo_button(
-        &mut commands,
-        buttons,
-        3,
-        I18nDemoLine::GenderButton,
-        cycle_gender,
-    );
-}
-
-/// Spawn one of the demo's live text lines under `parent`.
-fn demo_line(commands: &mut Commands, parent: Entity, line: I18nDemoLine) {
-    commands.spawn((
-        Text::default(),
-        UiFont::Sans.at(DEMO_FONT_SIZE),
-        text_role(DEMO_TEXT_COLOR),
-        line,
-        ChildOf(parent),
-    ));
-}
-
-/// Spawn one focusable demo button, its live label carried on an [`I18nDemoLine`]
-/// child, wired to `on_activate`.
-fn demo_button<M>(
-    commands: &mut Commands,
-    parent: Entity,
-    tab_index: i32,
-    line: I18nDemoLine,
-    on_activate: impl IntoEntityObserver<M>,
-) {
-    commands
-        .spawn((
-            Button,
-            TabIndex(tab_index),
-            Node {
-                padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
-                border: UiRect::all(Val::Px(2.0)),
-                ..default()
-            },
-            BorderColor::all(DEMO_BUTTON_BORDER),
-            BackgroundColor(DEMO_BUTTON_BACKGROUND),
-            ChildOf(parent),
-        ))
-        .with_child((
-            Text::default(),
-            UiFont::Sans.at(DEMO_FONT_SIZE),
-            text_role(DEMO_TEXT_COLOR),
-            line,
-        ))
-        .observe(on_activate);
-}
-
-/// Observer: advance the active locale one step around [`LocaleChoice::next`].
-fn cycle_locale(_activate: On<Activate>, mut locale: ResMut<UiLocale>, mut fluent: ResMut<Locale>) {
-    let choice = locale.choice.next();
-    set_locale_choice(&mut locale, &mut fluent, choice);
-}
-
-/// Switch the active locale to `choice`: update [`UiLocale`]'s derived
-/// conventions and drive the Fluent negotiation input, so
-/// `maintain_localization` rebuilds the lookup and
-/// [`refresh_locale_ellipsis`] re-reads the ellipsis. The one write path both
-/// the `F6` cycle and the persisted language setting go through.
-fn set_locale_choice(locale: &mut UiLocale, fluent: &mut Locale, choice: LocaleChoice) {
-    let lang = choice.language();
-    locale.choice = choice;
-    locale.direction = direction_of(&lang);
-    locale.pseudo = choice.is_pseudo();
-    locale.lang = lang.clone();
-    *fluent = Locale::new(lang).with_default(langid!("en"));
 }
 
 /// Apply the persisted [`SETTING_UI_LANGUAGE`] override when its stored value
 /// *changes* (a combo pick, a Cancel revert, the account scope loading). The
-/// stored-string change guard keeps this from fighting the `F6` cycle, which
-/// moves the locale without touching the setting; an empty or unknown value
+/// stored-string change guard keeps this from fighting a [`LocaleSwitch`] that
+/// moved the locale without touching the setting; an empty or unknown value
 /// changes nothing, leaving the environment seed in charge.
 fn apply_locale_setting(
     settings: Option<Res<sl_viewer_settings::ViewerSettings>>,
-    mut locale: ResMut<UiLocale>,
-    mut fluent: ResMut<Locale>,
+    mut switch: LocaleSwitch,
     mut last_seen: Local<Option<String>>,
 ) {
     let Some(settings) = settings else {
@@ -1324,113 +1055,9 @@ fn apply_locale_setting(
     let choice = LocaleChoice::from_setting(&stored);
     *last_seen = Some(stored);
     if let Some(choice) = choice
-        && locale.choice != choice
+        && switch.current() != choice
     {
-        set_locale_choice(&mut locale, &mut fluent, choice);
-    }
-}
-
-/// Observer: advance the demo's plural count.
-fn cycle_count(_activate: On<Activate>, mut count: ResMut<I18nDemoCount>) {
-    count.next();
-}
-
-/// Observer: advance the demo's gender selector.
-fn cycle_gender(_activate: On<Activate>, mut gender: ResMut<I18nDemoGender>) {
-    *gender = gender.next();
-}
-
-/// Run condition: the i18n demo panel is currently shown. Gates
-/// [`update_i18n_demo_text`] so its per-frame line rebuild only runs while the
-/// panel is visible.
-fn i18n_demo_visible(visible: Res<I18nDemoVisible>) -> bool {
-    visible.0
-}
-
-/// Toggle the demo panel on `F6`.
-fn toggle_i18n_demo(keyboard: Res<ButtonInput<KeyCode>>, mut visible: ResMut<I18nDemoVisible>) {
-    if keyboard.just_pressed(I18N_DEMO_TOGGLE_KEY) {
-        visible.0 = !visible.0;
-    }
-}
-
-/// Drive the demo panel's [`UiPanelShown`] from [`I18nDemoVisible`].
-fn apply_i18n_demo_visibility(
-    visible: Res<I18nDemoVisible>,
-    mut panels: Query<&mut UiPanelShown, With<I18nDemoRoot>>,
-) {
-    if !visible.is_changed() {
-        return;
-    }
-    for mut shown in &mut panels {
-        if shown.0 != visible.0 {
-            shown.0 = visible.0;
-        }
-    }
-}
-
-/// Rewrite the demo's live lines each frame from the [`Translator`] and the
-/// current demo state — the one place the scaffold's whole API is exercised
-/// against a running app.
-fn update_i18n_demo_text(
-    translator: Translator,
-    locale: Res<UiLocale>,
-    count: Res<I18nDemoCount>,
-    gender: Res<I18nDemoGender>,
-    mut lines: Query<(&I18nDemoLine, &mut Text)>,
-) {
-    for (line, mut text) in &mut lines {
-        let next = match line {
-            I18nDemoLine::Title => translator.get("i18n-demo-title"),
-            I18nDemoLine::LocaleButton => {
-                format!("Locale (F6): {}", translator.get("language-name"))
-            }
-            I18nDemoLine::Conventions => {
-                let dir = if locale.direction.is_rtl() {
-                    "RTL"
-                } else {
-                    "LTR"
-                };
-                format!("Direction: {dir}   Ellipsis: {}", locale.ellipsis)
-            }
-            I18nDemoLine::Greeting => {
-                translator.format("greeting", &TransArgs::new().text("name", DEMO_NAME))
-            }
-            I18nDemoLine::Plural => translator.format(
-                "items-selected",
-                &TransArgs::new().int("count", count.value()),
-            ),
-            I18nDemoLine::CountButton => format!("Count: {}", count.value()),
-            I18nDemoLine::Gender => translator.format(
-                "friend-status",
-                &TransArgs::new().text("gender", gender.key()),
-            ),
-            I18nDemoLine::GenderButton => format!("Gender: {}", gender.key()),
-            I18nDemoLine::Number => format!("Number: {}", translator.integer(DEMO_NUMBER)),
-            I18nDemoLine::Currency => {
-                format!("Balance: {}", translator.currency_l(DEMO_BALANCE))
-            }
-            I18nDemoLine::Coordinate => {
-                format!("Position X: {}", translator.decimal(DEMO_COORDINATE, 2))
-            }
-            I18nDemoLine::DateTime => format!(
-                "When: {}",
-                translator.datetime(DEMO_WHEN, DateTimeStyle::DateTime, DateTimeLength::Medium)
-            ),
-            I18nDemoLine::ParseRoundTrip => {
-                // Format the coordinate for the locale, then parse that localized
-                // text back — the input-field path. The parsed value is the same
-                // canonical number regardless of locale.
-                let localized = translator.decimal(DEMO_COORDINATE, 2);
-                let parsed = translator
-                    .parse_number(&localized)
-                    .map_or_else(|| "?".to_owned(), |value| format!("{value}"));
-                format!("Parse: {localized} → {parsed}")
-            }
-        };
-        if text.0 != next {
-            text.0 = next;
-        }
+        switch.select(choice);
     }
 }
 

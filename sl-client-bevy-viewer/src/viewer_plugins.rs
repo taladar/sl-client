@@ -1043,14 +1043,8 @@ impl Plugin for ViewerUiPlugins {
             // skip-rate meter that says whether the gate is behaving with it.
             // `SL_VIEWER_LOG_UI_DIRTY=1` names what tripped it per frame.
             .add_plugins(crate::ui_perf::UiLayoutGatePlugin)
-            // The on-screen nearby-chat overlay, and the two demo panels the
-            // screenshot harness captures (`SL_VIEWER_TEXT_DEMO`, F4;
-            // `SL_VIEWER_TEXT_INPUT_DEMO`, F8).
-            .add_plugins((
-                crate::chat::ChatOverlayPlugin,
-                crate::ui_text::TextDemoPlugin,
-                crate::ui_text_input::TextInputDemoPlugin,
-            ));
+            // The on-screen nearby-chat overlay.
+            .add_plugins(crate::chat::ChatOverlayPlugin);
     }
 }
 

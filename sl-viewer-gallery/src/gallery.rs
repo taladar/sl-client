@@ -41,6 +41,7 @@
 //! | `D` | flip the layout direction (LTR / RTL) — the whole tree mirrors |
 //! | `L` | cycle the strings: native, pseudolocalised, each script in turn |
 //! | `S` | cycle the UI font size |
+//! | `F4`–`F8` | toggle a foundation's demo panel (see [`crate::demo_panels`]) |
 //! | `Escape` | quit |
 //!
 //! The **floater switcher** at the top of the page is the other half: one chip
@@ -75,6 +76,7 @@ use crate::ui::{
 };
 use crate::ui_element::{ElementCx, SCRIPTS, SampleText, UiAction, UiElement};
 use crate::ui_font::{UiFont, register_ui_fonts};
+use sl_viewer_settings::ViewerSettings;
 use sl_viewer_ui_core::scrollbar::{
     ScrollTarget, scrollbar_corner, spawn_horizontal_scrollbar, spawn_scrollbar,
 };
@@ -216,6 +218,12 @@ pub struct GalleryRegistry {
     pub elements: &'static [UiElement],
     /// Every floater to spawn, in registry order.
     pub floaters: &'static [FloaterElement],
+    /// The registrars that declare the viewer's settings. The gallery builds
+    /// its store from them — every setting at its declared default, nothing
+    /// loaded from disk and nothing ever saved — so a bound specimen edits a
+    /// real setting, and a second widget bound to the same one follows it, as
+    /// in the viewer.
+    pub settings: &'static [fn(&mut ViewerSettings)],
 }
 
 /// Run the gallery: a window, the viewer's real UI scaffold, and every
@@ -255,6 +263,11 @@ pub fn run(assets: AssetPlugin, registry: GalleryRegistry) -> AppExit {
         // The user's directories, as the viewer's own: the web-media profile
         // and the asset caches the specimens read land where the viewer's do.
         .insert_resource(sl_viewer_platform::paths::ViewerPaths::platform())
+        // The viewer's declared settings, in memory only: a gallery that wrote
+        // a setting back would be editing the user's preferences from a
+        // surface meant to be clicked through. No `SettingsPersistPlugin`, so
+        // nothing flushes, and `declared_for_test` loads nothing.
+        .insert_resource(ViewerSettings::declared_for_test(registry.settings))
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
@@ -350,8 +363,8 @@ pub fn run(assets: AssetPlugin, registry: GalleryRegistry) -> AppExit {
         // The settings binding's write half: bevy's headless slider only
         // *announces* a drag, and a bound slider's observer here is what writes
         // the value back — so without it every preferences, quick-preferences
-        // and audio slider in the gallery stayed where it was drawn. Every
-        // system tolerates the gallery's missing settings store.
+        // and audio slider in the gallery stayed where it was drawn. It writes
+        // to the in-memory store inserted above.
         .add_plugins(sl_viewer_ui_widgets::settings_binding::SettingsBindingPlugin)
         // The text-input widget's runtime half: the numeric fields' whole-string
         // validator, so a bad arrangement reverts in the gallery too.
@@ -412,6 +425,10 @@ pub fn run(assets: AssetPlugin, registry: GalleryRegistry) -> AppExit {
         // And the code editor's gutter over it, so the script editor's specimen
         // numbers its lines.
         .add_plugins(sl_viewer_ui_widgets::ui_code_editor::CodeEditorPlugin)
+        // The `F4`–`F8` demo panels: hand-driven proof surfaces for the text,
+        // scaffold, i18n, settings-binding and text-input foundations, over the
+        // page. They used to ship in the viewer.
+        .add_plugins(crate::demo_panels::DemoPanelsPlugin)
         // Seeded from `SL_VIEWER_UI_DIRECTION`, as the viewer does, so the gallery
         // can be started straight into RTL rather than only reached by pressing `D`.
         .insert_resource(UiDirection::from_env())

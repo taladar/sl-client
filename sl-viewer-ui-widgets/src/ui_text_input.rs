@@ -123,8 +123,8 @@
 //! `Changed<EditableText>`); a consumer that wants the typed number calls
 //! [`TextInputKind::parse`]. The gallery registers one element per variant
 //! (`spawn_line_specimen` and friends) so every field is swept by
-//! `ui_test`, and an `F8` demo panel exercises live typing, rejection
-//! and the IME by hand.
+//! `ui_test`, and the gallery's `F8` demo panel exercises live typing,
+//! rejection and the IME by hand.
 //!
 //! Reference (Firestorm, read-only): `lllineeditor`, `lltexteditor`,
 //! `lltextvalidate` (`LLTextValidate::validate*`), `llpreeditor` (the IME model).
@@ -148,7 +148,6 @@ use sl_viewer_ui_core::skin::{
     FOCUS_WITHIN_CLASS, READ_ONLY_CLASS, SkinTextCaret, set_state_class,
 };
 use sl_viewer_ui_core::skin_palette::SkinPalette;
-use sl_viewer_ui_core::ui::{LogicalMargin, LogicalRect, UiPanelShown, UiRoot, column, row};
 use sl_viewer_ui_core::ui_element::{ElementCx, TextMayClip};
 use sl_viewer_ui_core::ui_font::UiFont;
 
@@ -185,7 +184,7 @@ const DEFAULT_VISIBLE_LINES: f32 = 3.0;
 /// The widest a multi-line field's text is allowed to get before it wraps, in
 /// logical pixels — a *bound*, not a size (the content-driven convention): the
 /// field wraps its prose here rather than overflowing.
-const MULTILINE_MAX_WIDTH: f32 = 360.0;
+pub const MULTILINE_MAX_WIDTH: f32 = 360.0;
 
 /// The width a **filling** multi-line field opens at, in `"0"`-glyph advances —
 /// about the same reading measure as [`MULTILINE_MAX_WIDTH`], expressed as an
@@ -234,7 +233,8 @@ impl TextInputKind {
 
     /// Whether this is one of the numeric variants — the ones that carry a
     /// [`NumericField`] and are enforced by `enforce_numeric_intermediate`.
-    const fn is_numeric(self) -> bool {
+    #[must_use]
+    pub const fn is_numeric(self) -> bool {
         matches!(self, Self::Float | Self::Integer | Self::NonNegativeInteger)
     }
 
@@ -1511,7 +1511,7 @@ fn apply_password_edits(
 
 /// The sample prose a free-text field's specimen shows — long enough that a
 /// multi-line field wraps and a single-line field scrolls.
-const SAMPLE_TEXT: &str = "The quick brown fox jumps over the lazy dog.";
+pub const SAMPLE_TEXT: &str = "The quick brown fox jumps over the lazy dog.";
 
 /// Spawn the single-line free-text field specimen.
 pub fn spawn_line_specimen(commands: &mut Commands, parent: Entity, cx: ElementCx) -> Entity {
@@ -1613,339 +1613,6 @@ pub fn spawn_password_specimen(commands: &mut Commands, parent: Entity, cx: Elem
             ..TextInputSpec::new("text-input-password", TextInputKind::Password)
         },
     )
-}
-
-// ---------------------------------------------------------------------------
-// The live demo panel (`F6`, or `SL_VIEWER_TEXT_INPUT_DEMO` for the screenshot
-// harness) — the by-hand proof surface, in the pattern of `ui_text`'s `F4`
-// text panel and `ui`'s `F5` scaffold panel. It is where the numeric
-// rejection, the IME and the single- / multi-line behaviours are exercised by a
-// human, which no headless test reaches. Not registered in `ELEMENTS`: it is a
-// hand-driven demonstration, not a swept element.
-// ---------------------------------------------------------------------------
-
-/// The key that toggles the text-input demo panel (F8).
-const DEMO_TOGGLE_KEY: KeyCode = KeyCode::F8;
-
-/// The environment variable that starts the demo panel shown, for the offline
-/// screenshot harness (which cannot press `DEMO_TOGGLE_KEY`).
-const DEMO_ENV: &str = "SL_VIEWER_TEXT_INPUT_DEMO";
-
-/// The demo panel's margin, in logical pixels, from the leading and top edges of
-/// the [`UiRoot`] — clear of the top-leading pipeline overlay, like the F4 / F5
-/// panels.
-const DEMO_PANEL_MARGIN: f32 = 90.0;
-
-/// The demo panel's instruction-line font size, in logical pixels.
-const DEMO_TITLE_FONT_SIZE: f32 = 13.0;
-
-/// A demo row's label font size, in logical pixels.
-const DEMO_LABEL_FONT_SIZE: f32 = 14.0;
-
-/// The demo panel's translucent backdrop, matching the F4 / F5 panels.
-const DEMO_PANEL_BACKGROUND: Color = Color::srgba(0.0, 0.0, 0.0, 0.7);
-
-/// The demo panel's instruction line — the primary role.
-const DEMO_TITLE_COLOR: Color = SkinPalette::FALLBACK.text_primary;
-
-/// A demo row's label — the muted role.
-const DEMO_LABEL_COLOR: Color = SkinPalette::FALLBACK.text_muted;
-
-/// The one-line instruction shown above the demo's fields.
-const DEMO_TITLE: &str = "Text-input demo (F8) - Tab between the fields and type / use your IME. \
-     The numeric fields reject a bad character as you type, and revert a bad arrangement (a \
-     second '.', a misplaced '-'); the single-line field scrolls, the multi-line one wraps. The \
-     read-only field can be selected and copied (Ctrl+C) but never typed into; the disabled one \
-     takes nothing at all, and must not flash a selection when double-clicked.";
-
-/// Which of the three stances (see the [module documentation](self)) a demo row's
-/// field is spawned in — the hand-testable half of the read-only / disabled
-/// split, which no headless test can check the *look* of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DemoStance {
-    /// An ordinary editable field.
-    Editable,
-    /// Greyed, selectable, copyable, unchangeable ([`ReadOnlyField`]).
-    ReadOnly,
-    /// Greyed and inert ([`InteractionDisabled`](bevy::ui::InteractionDisabled)).
-    Disabled,
-}
-
-/// Whether the demo panel is currently shown. Toggled by `DEMO_TOGGLE_KEY`;
-/// hidden by default.
-#[derive(Resource, Debug, Clone, Copy, Default)]
-pub struct TextInputDemoVisible(pub bool);
-
-/// The reusable text-input widget's demo panel
-/// (`viewer-ui-text-input-widget`): single- / multi-line and numeric fields,
-/// seeded shown or hidden from the environment for the screenshot harness and
-/// toggled live.
-///
-/// Separate from [`TextInputPlugin`] for the same reason the text demo is
-/// separate from the UI scaffold: the widget is machinery every host wants, the
-/// panel is a specimen only some do.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct TextInputDemoPlugin;
-
-impl Plugin for TextInputDemoPlugin {
-    fn build(&self, app: &mut App) {
-        app.insert_resource(TextInputDemoVisible::from_env())
-            .add_systems(
-                Startup,
-                // Parented to the scaffold's `UiRoot`, so it must see it.
-                setup_text_input_demo.after(sl_viewer_ui_core::ui::UiScaffoldSystems::SpawnRoot),
-            )
-            .add_systems(
-                Update,
-                (
-                    toggle_text_input_demo,
-                    apply_text_input_demo_visibility
-                        .run_if(resource_changed::<TextInputDemoVisible>)
-                        .after(toggle_text_input_demo),
-                    // Keep the numeric rows' live parsed-value read-outs current.
-                    update_demo_value_readouts.run_if(text_input_demo_active),
-                ),
-            );
-    }
-}
-
-/// Run condition for [`update_demo_value_readouts`]: only while the demo panel
-/// is shown — the parsed-value read-outs are invisible otherwise, and they
-/// re-derive from the live field state on the first shown frame.
-#[must_use]
-pub fn text_input_demo_active(visible: Res<TextInputDemoVisible>) -> bool {
-    visible.0
-}
-
-impl TextInputDemoVisible {
-    /// The initial visibility, seeded from `DEMO_ENV`: set to start shown, unset
-    /// to start hidden (the interactive default).
-    #[must_use]
-    pub fn from_env() -> Self {
-        Self(std::env::var_os(DEMO_ENV).is_some())
-    }
-}
-
-/// A marker on the demo panel's root node, so the toggle system can show / hide
-/// the whole subtree.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct TextInputDemoRoot;
-
-/// A live read-out beside a numeric demo field, showing what
-/// [`TextInputKind::parse`] currently makes of the field's text — the committed
-/// value, or `(incomplete)` for an intermediate state a number is not reached yet.
-/// Present only on the demo's numeric rows; it is what exercises `parse` and
-/// [`TextInputValue`] against live input.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct DemoValueReadout {
-    /// The field whose value this read-out parses.
-    field: Entity,
-    /// The field's kind, so the read-out parses it the same way the field
-    /// validates it.
-    kind: TextInputKind,
-}
-
-/// Startup system: spawn the demo panel — a title over one labelled row per field
-/// kind — starting shown or hidden per [`TextInputDemoVisible`]. Parents itself to
-/// the scaffold's [`UiRoot`], so it must run after
-/// `ui::UiScaffoldSystems::SpawnRoot`.
-pub fn setup_text_input_demo(
-    mut commands: Commands,
-    visible: Res<TextInputDemoVisible>,
-    root: Res<UiRoot>,
-) {
-    let display = if visible.0 {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    let panel = commands
-        .spawn((
-            Node {
-                display,
-                padding: UiRect::all(Val::Px(12.0)),
-                max_width: Val::Px(MULTILINE_MAX_WIDTH + 80.0),
-                ..column(Val::Px(8.0))
-            },
-            LogicalMargin(LogicalRect {
-                inline_start: Val::Px(DEMO_PANEL_MARGIN),
-                block_start: Val::Px(DEMO_PANEL_MARGIN),
-                ..LogicalRect::ZERO
-            }),
-            BackgroundColor(DEMO_PANEL_BACKGROUND),
-            UiPanelShown(visible.0),
-            TextInputDemoRoot,
-            ChildOf(root.0),
-        ))
-        .with_child((
-            Text::new(DEMO_TITLE),
-            UiFont::Sans.at(DEMO_TITLE_FONT_SIZE),
-            TextColor(DEMO_TITLE_COLOR),
-        ))
-        .id();
-
-    // One labelled row per kind, tab-ordered top to bottom. The multi-line field
-    // is prefilled with prose; the numeric ones with valid sample values.
-    let rows = [
-        (
-            "Single line",
-            TextInputKind::Line,
-            String::new(),
-            DemoStance::Editable,
-        ),
-        (
-            "Multi line",
-            TextInputKind::Multiline,
-            SAMPLE_TEXT.to_owned(),
-            DemoStance::Editable,
-        ),
-        (
-            "Float (+/-)",
-            TextInputKind::Float,
-            "-3.5".to_owned(),
-            DemoStance::Editable,
-        ),
-        (
-            "Integer (+/-)",
-            TextInputKind::Integer,
-            "-42".to_owned(),
-            DemoStance::Editable,
-        ),
-        (
-            "Positive integer",
-            TextInputKind::NonNegativeInteger,
-            "128".to_owned(),
-            DemoStance::Editable,
-        ),
-        (
-            "Read-only",
-            TextInputKind::Line,
-            SAMPLE_TEXT.to_owned(),
-            DemoStance::ReadOnly,
-        ),
-        (
-            "Disabled",
-            TextInputKind::Line,
-            SAMPLE_TEXT.to_owned(),
-            DemoStance::Disabled,
-        ),
-    ];
-    for (index, (label, kind, initial, stance)) in rows.into_iter().enumerate() {
-        let tab_index = i32::try_from(index).unwrap_or(0);
-        spawn_demo_row(
-            &mut commands,
-            panel,
-            label,
-            kind,
-            initial,
-            tab_index,
-            stance,
-        );
-    }
-}
-
-/// Spawn one labelled demo row: the label beside a field of `kind` in `stance`,
-/// prefilled with `initial` and slotted at `tab_index` in the panel's tab order.
-fn spawn_demo_row(
-    commands: &mut Commands,
-    panel: Entity,
-    label: &str,
-    kind: TextInputKind,
-    initial: String,
-    tab_index: i32,
-    stance: DemoStance,
-) {
-    let row_entity = commands
-        .spawn((
-            Node {
-                align_items: AlignItems::Center,
-                ..row(Val::Px(8.0))
-            },
-            Name::new(format!("text-input-demo-row:{label}")),
-            ChildOf(panel),
-        ))
-        .with_child((
-            Text::new(label.to_owned()),
-            UiFont::Sans.at(DEMO_LABEL_FONT_SIZE),
-            TextColor(DEMO_LABEL_COLOR),
-        ))
-        .id();
-    let field = spawn_text_input(
-        commands,
-        row_entity,
-        &TextInputSpec {
-            initial,
-            tab_index,
-            read_only: stance == DemoStance::ReadOnly,
-            ..TextInputSpec::new("text-input-demo", kind)
-        },
-    );
-    if stance == DemoStance::Disabled {
-        commands.entity(field).insert(bevy::ui::InteractionDisabled);
-    }
-    // A numeric row carries a live read-out of its parsed value, so the by-hand
-    // tester can see what `parse` makes of what they type (and that an
-    // intermediate state has no value yet).
-    if kind.is_numeric() {
-        commands.spawn((
-            Text::new("= (incomplete)"),
-            UiFont::Mono.at(DEMO_LABEL_FONT_SIZE),
-            TextColor(DEMO_LABEL_COLOR),
-            DemoValueReadout { field, kind },
-            Name::new("text-input-demo-readout"),
-            ChildOf(row_entity),
-        ));
-    }
-}
-
-/// Keep each numeric demo row's [`DemoValueReadout`] showing the live result of
-/// [`TextInputKind::parse`] on its field's text. Inert where there is no demo (the
-/// gallery has no read-outs), so it is safe to run everywhere.
-pub fn update_demo_value_readouts(
-    fields: Query<&EditableText>,
-    mut readouts: Query<(&DemoValueReadout, &mut Text)>,
-) {
-    for (readout, mut text) in &mut readouts {
-        let Ok(editable) = fields.get(readout.field) else {
-            continue;
-        };
-        let value = editable.value().to_string();
-        let shown = match readout.kind.parse(&value) {
-            Some(TextInputValue::Float(number)) => format!("= {number}"),
-            Some(TextInputValue::Integer(number)) => format!("= {number}"),
-            Some(TextInputValue::Unsigned(number)) => format!("= {number}"),
-            None => "= (incomplete)".to_owned(),
-        };
-        if text.0 != shown {
-            shown.clone_into(&mut text.0);
-        }
-    }
-}
-
-/// Toggle the demo panel when `DEMO_TOGGLE_KEY` is pressed.
-pub fn toggle_text_input_demo(
-    keyboard: Res<ButtonInput<KeyCode>>,
-    mut visible: ResMut<TextInputDemoVisible>,
-) {
-    if keyboard.just_pressed(DEMO_TOGGLE_KEY) {
-        visible.0 = !visible.0;
-    }
-}
-
-/// Drive the demo panel's [`UiPanelShown`] from [`TextInputDemoVisible`] whenever
-/// it changes, leaving the scaffold's `apply_panel_visibility` to do the hiding.
-pub fn apply_text_input_demo_visibility(
-    visible: Res<TextInputDemoVisible>,
-    mut panels: Query<&mut UiPanelShown, With<TextInputDemoRoot>>,
-) {
-    if !visible.is_changed() {
-        return;
-    }
-    for mut shown in &mut panels {
-        if shown.0 != visible.0 {
-            shown.0 = visible.0;
-        }
-    }
 }
 
 #[cfg(test)]

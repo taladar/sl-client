@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 314 |
+| ready | 313 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1661 |
+| done | 1662 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (314)
+## ready (313)
 
 ### protocol
 
@@ -356,9 +356,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-attachment-align`](ready/viewer-attachment-align.md) — Attachment
   alignment tool (avatar align) (blocked by `viewer-object-edit-floater-shell`
   (done))
-- [`viewer-audit-demo-panels-in-release`](ready/viewer-audit-demo-panels-in-release.md)
-  — Five developer demo panels ship in the release binary from inside library
-  crates
 - [`viewer-audit-preferences-restart-note`](ready/viewer-audit-preferences-restart-note.md)
   — There is no restart-note idiom, so 'restart required' is baked into labels
 - [`viewer-audit-search-map-edge`](ready/viewer-audit-search-map-edge.md) —
@@ -1223,7 +1220,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1661)
+## done (1662)
 
 ### protocol
 
@@ -1677,6 +1674,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The bevy command dispatcher discards 300 protocol send results with no log
 - [`viewer-audit-decoded-texture-uploaders`](done/viewer-audit-decoded-texture-uploaders.md)
   — Eight independent DecodedTexture uploaders each re-decide colour space
+- [`viewer-audit-demo-panels-in-release`](done/viewer-audit-demo-panels-in-release.md)
+  — Five developer demo panels ship in the release binary from inside library
+  crates
 - [`viewer-audit-diagnostic-stream-unread`](done/viewer-audit-diagnostic-stream-unread.md)
   — The viewer collects protocol diagnostics and drains none of them
 - [`viewer-audit-display-name-accessor-sweep`](done/viewer-audit-display-name-accessor-sweep.md)
