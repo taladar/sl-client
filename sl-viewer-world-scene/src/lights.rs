@@ -250,6 +250,35 @@ fn update_local_light(commands: &mut Commands, child: Entity, light: &ObjectLigh
     }
 }
 
+/// Choose which prim lights get one of the `budget` render slots, seen from the
+/// camera at `eye`: score each by its luminance over its squared distance (the
+/// distance floored at a metre, so a light the camera sits inside does not score
+/// infinite), skip one that gives no light (black, zero intensity or zero radius),
+/// and keep the highest scores. Returns the kept `(key, score)` pairs, best first,
+/// and how many lights were candidates at all, for the budget log line.
+fn rank_local_lights<'light, K>(
+    eye: Vec3,
+    lights: impl IntoIterator<Item = (K, &'light ObjectLight, Vec3)>,
+    budget: usize,
+) -> (Vec<(K, f32)>, usize) {
+    let mut ranked: Vec<(K, f32)> = lights
+        .into_iter()
+        .filter_map(|(key, light, position)| {
+            let brightness = luminance(light.effective_linear_color());
+            if brightness <= f32::EPSILON || light.radius <= f32::EPSILON {
+                return None;
+            }
+            let distance2 = eye.distance_squared(position).max(1.0);
+            Some((key, brightness / distance2))
+        })
+        .collect();
+    let candidates = ranked.len();
+    // Highest score first, then keep only the budget.
+    ranked.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+    ranked.truncate(budget);
+    (ranked, candidates)
+}
+
 /// Render the nearest / brightest light-flagged prims as Bevy lights (P25.2).
 ///
 /// Ranks every light-flagged prim by its emitted luminance attenuated by camera
@@ -275,23 +304,13 @@ pub(crate) fn drive_local_lights(
     };
     let eye = camera.translation();
 
-    let mut ranked: Vec<(Entity, f32)> = lights
-        .iter()
-        .filter_map(|(entity, light, transform)| {
-            let brightness = luminance(light.effective_linear_color());
-            if brightness <= f32::EPSILON || light.radius <= f32::EPSILON {
-                return None;
-            }
-            // Clamp the denominator so a light the camera sits inside does not
-            // score infinite; nearer / brighter still ranks higher.
-            let distance2 = eye.distance_squared(transform.translation()).max(1.0);
-            Some((entity, brightness / distance2))
-        })
-        .collect();
-    // Highest score first, then keep only the budget.
-    let candidates = ranked.len();
-    ranked.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
-    ranked.truncate(MAX_LOCAL_LIGHTS);
+    let (ranked, candidates) = rank_local_lights(
+        eye,
+        lights
+            .iter()
+            .map(|(entity, light, transform)| (entity, light, transform.translation())),
+        MAX_LOCAL_LIGHTS,
+    );
 
     if ranked.len() != *last_rendered {
         debug!(
@@ -342,7 +361,10 @@ pub(crate) fn drive_local_lights(
 
 #[cfg(test)]
 mod tests {
-    use super::{ObjectLight, legacy_distance_attenuation, local_light_lumens, luminance};
+    use super::{
+        ObjectLight, legacy_distance_attenuation, local_light_lumens, luminance, rank_local_lights,
+    };
+    use bevy::math::Vec3;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{LightData, LightImage, Object, TextureKey, Uuid, Vector};
     use sl_viewer_world_api::light_from_object;
@@ -652,5 +674,80 @@ mod tests {
         assert!(green > red);
         assert!(red > blue);
         assert!(close(luminance([0.0, 0.0, 0.0]), 0.0));
+    }
+
+    /// A point light of `color` at full intensity and `radius`.
+    const fn point_light(color: [f32; 3], radius: f32) -> ObjectLight {
+        ObjectLight {
+            linear_color: color,
+            intensity: 1.0,
+            radius,
+            falloff: 0.0,
+            cutoff: 0.0,
+            projection: None,
+        }
+    }
+
+    /// The budget goes to the lights that matter most from the camera: brighter
+    /// and nearer first, a light that gives none (black, zero intensity, zero
+    /// radius) never competes, and only the budget's worth is kept — while the
+    /// candidate count still says how many there were.
+    #[test]
+    fn local_lights_rank_by_luminance_over_distance_and_truncate() {
+        let white = point_light([1.0, 1.0, 1.0], 10.0);
+        let dim = point_light([0.2, 0.2, 0.2], 10.0);
+        let black = point_light([0.0, 0.0, 0.0], 10.0);
+        let no_radius = point_light([1.0, 1.0, 1.0], 0.0);
+        let mut off = white;
+        off.intensity = 0.0;
+        let lights = [
+            ("far white", &white, Vec3::new(0.0, 0.0, 10.0)),
+            ("near dim", &dim, Vec3::new(0.0, 0.0, 2.0)),
+            ("near white", &white, Vec3::new(0.0, 0.0, 3.0)),
+            ("black", &black, Vec3::ZERO),
+            ("no radius", &no_radius, Vec3::ZERO),
+            ("off", &off, Vec3::ZERO),
+        ];
+
+        let (ranked, candidates) = rank_local_lights(Vec3::ZERO, lights, 8);
+        let order: Vec<&str> = ranked.iter().map(|&(name, _score)| name).collect();
+        assert_eq!(order, ["near white", "near dim", "far white"]);
+        assert_eq!(candidates, 3, "the three dark lights are not candidates");
+
+        let (kept, candidates) = rank_local_lights(Vec3::ZERO, lights, 2);
+        let kept: Vec<&str> = kept.iter().map(|&(name, _score)| name).collect();
+        assert_eq!(
+            kept,
+            ["near white", "near dim"],
+            "the budget keeps the best"
+        );
+        assert_eq!(
+            candidates, 3,
+            "and the count is of candidates, not of the kept"
+        );
+    }
+
+    /// A light the camera stands inside scores as if a metre away rather than
+    /// infinitely, so it ties with one at exactly a metre instead of swamping
+    /// every brighter light.
+    #[test]
+    fn a_light_at_the_eye_scores_as_one_metre_away() {
+        let white = point_light([1.0, 1.0, 1.0], 10.0);
+        let (ranked, _candidates) = rank_local_lights(
+            Vec3::ZERO,
+            [
+                ("inside", &white, Vec3::ZERO),
+                ("a metre off", &white, Vec3::new(1.0, 0.0, 0.0)),
+            ],
+            8,
+        );
+        let scores: Vec<f32> = ranked.iter().map(|&(_name, score)| score).collect();
+        assert!(
+            scores.iter().all(|score| score.is_finite())
+                && scores
+                    .windows(2)
+                    .all(|pair| matches!(pair, [a, b] if close(*a, *b))),
+            "{ranked:?}"
+        );
     }
 }

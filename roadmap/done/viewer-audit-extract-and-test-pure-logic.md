@@ -2,7 +2,7 @@
 id: viewer-audit-extract-and-test-pure-logic
 title: Extract the pure logic trapped inside viewer systems and test it
 topic: viewer
-status: ready
+status: done
 origin: static code audit (2026-08-26)
 points: 8
 refs: [viewer-audit-collider-settle-treadmill]
@@ -107,3 +107,63 @@ Everything else listed is still untested (e.g. `scroll_notches`,
 `gpu_pick/render.rs` with zero tests, `InventoryFilter::passes` at 4 tests,
 `parse_sl_vec3` / `resolve_login_uri` now at `lib.rs:816` / `:850`, and the
 local-light ranking still inline in `lights.rs`).
+
+## Done (2026-12-04)
+
+Two of the items were defects rather than gaps, and are fixed:
+
+- **A physical flexi, grass or tree got the wrong collider.**
+  `gather_object_geometry` multiplied every vertex by the object scale, but
+  only a rigid prim's geometry holder carries that scale: a flexi prim's and a
+  grass clump's geometry is already in metres under an identity holder, and a
+  tree's holder carries the reference's magnitude-of-scale radius, its yaw and
+  its trunk nudge. It now carries each vertex through the holder's own
+  `Transform`, which is what the faces render through. Pinned by three ECS
+  tests (scale once and linkset children skipped, identity holder, tree
+  holder).
+- **A screenshot run ran on the default when a setting did not parse.**
+  `ScreenshotSchedule` read `SL_VIEWER_SCREENSHOT_{DELAY,INTERVAL,FRAMES}` and
+  `SL_VIEWER_LOGIN_TIMEOUT` with `.parse().ok().unwrap_or(default)`, and took a
+  negative or non-finite number as given. A set but unusable value is now a
+  refused configuration: the run ends before its first frame with
+  `harness-status.json` `ok: false` naming every bad variable, the way
+  Firestorm's harness refuses one. The cadence is `ScreenshotSchedule::step`
+  (a `ScheduleStep` per frame, over a `SceneReading`), tested for the settle
+  hold, the interval, exactly `max_frames` captures, `HoldForSaves` before
+  `Finish`, the busy-scene timeout, the login timeout and the grid-less replay.
+
+The rest is tests, with these extractions:
+
+- `on_avatar_ground_floor` (the landing check behind `avatar_at_ground_floor`),
+  `clip_axis`, `collider_extents`;
+- `primary_face_fold` takes the drag's objects rather than the whole drag
+  (`GizmoDrag::primary_rot` folded into it); tests for it, `clamp_corner_factor`
+  (a saturating object clamps the selection, nobody leaves the limits),
+  `off_line_distance`, both tick ladders, and `parent_local_point` /
+  `parent_local_rotation` through a hierarchy built the way the object spawn
+  builds it (a part on the root and one a level down);
+- `edit_undo`'s owner-mask decode (modify alone, move alone, neither, mixed);
+- `InventoryFilter::passes`: each box alone against every type, the cutoff
+  instant, the AND of all dimensions, the spinner sum and cap;
+- `prettify`, and the wearable header the Save path writes from the item;
+- `step_highlight`'s wrap;
+- `rank_local_lights` extracted from `drive_local_lights` (ranking, the dark
+  skip, the budget, the one-metre floor);
+- `GpuPickPipeline::new` so a test can specialize it: reverse-Z
+  `GreaterEqual`, no culling, the one `Rgba32Uint` target at the readback's
+  16-byte stride, and the skinned variant refusing a mesh without joints;
+- `parse_sl_vec3` now refuses a non-finite coordinate and names the bad one;
+  `replay_camera_start_at` is tested.
+
+`resolve_login_uri` was no longer duplicated between the two REPL binaries (they
+share `sl-repl-cli`), but the viewer still had its own copy and its own grid
+table. Both now live in `sl-repl::login_grids` beside `Avatar`
+(`BUILTIN_GRIDS`, `builtin_login_uri`, `resolve_login_uri`, `UnknownGrid`),
+which the viewer's login screen re-exports and both binaries call.
+
+Already covered before this round (no change): `Page::append_reply`,
+`WorldMapTiles::{request,drain,state}`, `parcel_owner_label`, the parcel-audio
+autoplay decision, `edit_texture_align`'s functions, and `menu.rs`'s
+navigation (end to end). Gone since the audit: `arrow_scroll_delta`,
+`day_cycle_summary`. `expiry_text`'s translator-free half is `expiry_date`,
+tested.

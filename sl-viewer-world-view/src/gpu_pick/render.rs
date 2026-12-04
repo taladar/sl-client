@@ -144,27 +144,35 @@ impl SpecializedMeshPipeline for GpuPickPipeline {
 
 /// Create the pick bind-group layouts.
 fn init_gpu_pick_pipeline(mut commands: Commands) {
-    let static_layout = BindGroupLayoutDescriptor::new(
-        "gpu_pick_static_layout",
-        &BindGroupLayoutEntries::sequential(
-            ShaderStages::VERTEX_FRAGMENT,
-            (uniform_buffer::<GpuPickUniform>(true),),
-        ),
-    );
-    let skinned_layout = BindGroupLayoutDescriptor::new(
-        "gpu_pick_skinned_layout",
-        &BindGroupLayoutEntries::sequential(
-            ShaderStages::VERTEX_FRAGMENT,
-            (
-                uniform_buffer::<GpuPickUniform>(true),
-                storage_buffer_read_only_sized(false, None),
+    commands.insert_resource(GpuPickPipeline::new());
+}
+
+impl GpuPickPipeline {
+    /// The two bind-group layouts, as descriptors: building them needs no render
+    /// device, which is what lets a test specialize the pipelines.
+    fn new() -> Self {
+        let static_layout = BindGroupLayoutDescriptor::new(
+            "gpu_pick_static_layout",
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::VERTEX_FRAGMENT,
+                (uniform_buffer::<GpuPickUniform>(true),),
             ),
-        ),
-    );
-    commands.insert_resource(GpuPickPipeline {
-        static_layout,
-        skinned_layout,
-    });
+        );
+        let skinned_layout = BindGroupLayoutDescriptor::new(
+            "gpu_pick_skinned_layout",
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::VERTEX_FRAGMENT,
+                (
+                    uniform_buffer::<GpuPickUniform>(true),
+                    storage_buffer_read_only_sized(false, None),
+                ),
+            ),
+        );
+        Self {
+            static_layout,
+            skinned_layout,
+        }
+    }
 }
 
 /// The reusable GPU-side pieces: the per-draw uniform buffer and the (lazily
@@ -554,4 +562,130 @@ pub(crate) fn build_render_app(render_app: &mut bevy::app::SubApp) {
             // pass samples them (§6.3).
             run_gpu_pick_pass.in_set(Core3dSystems::PostProcess),
         );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GpuPickKey, GpuPickPipeline};
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Mesh, MeshVertexBufferLayouts, PrimitiveTopology};
+    use bevy::render::render_resource::{
+        CompareFunction, RenderPipelineDescriptor, SpecializedMeshPipeline as _, TextureFormat,
+    };
+    use pretty_assertions::assert_eq;
+
+    /// The boxed error the tests report through.
+    type TestError = Box<dyn core::error::Error>;
+
+    /// Specialize the pick pipeline for `key` over a one-triangle mesh, skinned
+    /// (with joint indices and weights) or position-only.
+    fn specialize(skinned_mesh: bool, key: GpuPickKey) -> Result<RenderPipelineDescriptor, String> {
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0_f32, 0.0, 0.0]; 3]);
+        if skinned_mesh {
+            mesh = mesh
+                .with_inserted_attribute(
+                    Mesh::ATTRIBUTE_JOINT_INDEX,
+                    bevy::mesh::VertexAttributeValues::Uint16x4(vec![[0, 0, 0, 0]; 3]),
+                )
+                .with_inserted_attribute(
+                    Mesh::ATTRIBUTE_JOINT_WEIGHT,
+                    vec![[1.0_f32, 0.0, 0.0, 0.0]; 3],
+                );
+        }
+        let layout = mesh.get_mesh_vertex_buffer_layout(&mut MeshVertexBufferLayouts::default());
+        GpuPickPipeline::new()
+            .specialize(key, &layout)
+            .map_err(|error| error.to_string())
+    }
+
+    /// The pick pass's render state, which nothing on screen would reveal if it
+    /// changed: the depth test keeps the **nearest** surface under reverse-Z
+    /// (`GreaterEqual`; a `Less` would pick the farthest, silently), nothing is
+    /// culled (clothing and prim interiors pick from both sides), and the one
+    /// target is the `Rgba32Uint` the readback decodes 16 bytes a texel of.
+    #[test]
+    fn the_pick_pipelines_keep_the_nearest_surface_from_both_sides() -> Result<(), TestError> {
+        for (skinned, label) in [(false, "static"), (true, "skinned")] {
+            let descriptor = specialize(skinned, GpuPickKey { skinned })?;
+            let depth = descriptor
+                .depth_stencil
+                .as_ref()
+                .ok_or("the pick pass tests depth")?;
+            assert_eq!(
+                depth.depth_compare,
+                Some(CompareFunction::GreaterEqual),
+                "{label}"
+            );
+            assert_eq!(depth.depth_write_enabled, Some(true), "{label}");
+            assert_eq!(depth.format, TextureFormat::Depth32Float, "{label}");
+            assert_eq!(descriptor.primitive.cull_mode, None, "{label}");
+            let fragment = descriptor.fragment.as_ref().ok_or("the pick pass shades")?;
+            let formats: Vec<Option<TextureFormat>> = fragment
+                .targets
+                .iter()
+                .map(|target| target.as_ref().map(|target| target.format))
+                .collect();
+            assert_eq!(formats, vec![Some(TextureFormat::Rgba32Uint)], "{label}");
+            assert!(
+                fragment
+                    .targets
+                    .iter()
+                    .flatten()
+                    .all(|target| target.blend.is_none())
+            );
+        }
+        assert_eq!(
+            TextureFormat::Rgba32Uint.block_copy_size(None),
+            u32::try_from(super::super::ID_TEXEL_BYTES).ok(),
+            "the readback's texel stride is the target format's"
+        );
+        Ok(())
+    }
+
+    /// The skinned variant reads joint indices and weights, so a mesh without
+    /// them is refused rather than drawn unskinned; with them it takes the
+    /// `SKINNED` path and the skinned bind-group layout.
+    #[test]
+    fn the_skinned_pick_needs_a_skinned_mesh() -> Result<(), TestError> {
+        assert!(
+            specialize(false, GpuPickKey { skinned: true }).is_err(),
+            "a position-only layout cannot feed the skinned variant"
+        );
+        let skinned = specialize(true, GpuPickKey { skinned: true })?;
+        assert!(
+            skinned
+                .vertex
+                .shader_defs
+                .iter()
+                .any(|def| format!("{def:?}").contains("SKINNED"))
+        );
+        assert_eq!(
+            skinned
+                .vertex
+                .buffers
+                .iter()
+                .map(|buffer| buffer.attributes.len())
+                .sum::<usize>(),
+            3
+        );
+        let static_pick = specialize(true, GpuPickKey { skinned: false })?;
+        assert!(
+            static_pick.vertex.shader_defs.is_empty(),
+            "the static variant ignores the joints"
+        );
+        assert_eq!(
+            static_pick
+                .vertex
+                .buffers
+                .iter()
+                .map(|buffer| buffer.attributes.len())
+                .sum::<usize>(),
+            1
+        );
+        Ok(())
+    }
 }

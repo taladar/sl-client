@@ -3215,6 +3215,7 @@ mod tests {
         MenuConditions, MenuDef, MenuDynamicPick, MenuDynamicSlots, MenuEntryAction, MenuHost,
         MenuItemDef, MenuKeyboard, MenuMnemonic, MenuSource, MnemonicSpan, SetMenuDynamicLabels,
         Translator, action_paths, assign_jump_keys, build_menu_popup, spawn_menu_bar_specimen,
+        step_highlight,
     };
     use bevy::input_focus::{FocusCause, InputFocus};
     use bevy::picking::hover::HoverMap;
@@ -3231,6 +3232,47 @@ mod tests {
     use sl_viewer_ui_core::i18n::{LocaleChoice, UiLocale};
     use sl_viewer_ui_core::ui::{UiDirection, UiRoot, UiScaffoldSystems};
     use sl_viewer_ui_core::ui_element::{ElementCx, UiAction};
+
+    /// The arrows walk the rows and wrap at both ends; with nothing highlighted
+    /// the first press lands on the first row going down and the last going up,
+    /// and a highlight no longer among the rows (a row that just went disabled)
+    /// counts as none.
+    #[test]
+    fn step_highlight_wraps_and_starts_at_the_ends() {
+        let mut world = World::new();
+        let rows: Vec<Entity> = core::iter::repeat_with(|| world.spawn_empty().id())
+            .take(3)
+            .collect();
+        let (first, middle, last) = (
+            rows.first().copied(),
+            rows.get(1).copied(),
+            rows.last().copied(),
+        );
+        let gone = Some(world.spawn_empty().id());
+
+        assert_eq!(step_highlight(&rows, None, true), first);
+        assert_eq!(step_highlight(&rows, None, false), last);
+        assert_eq!(step_highlight(&rows, first, true), middle);
+        assert_eq!(step_highlight(&rows, middle, false), first);
+        assert_eq!(
+            step_highlight(&rows, last, true),
+            first,
+            "down off the end wraps"
+        );
+        assert_eq!(
+            step_highlight(&rows, first, false),
+            last,
+            "up off the top wraps"
+        );
+        assert_eq!(step_highlight(&rows, gone, true), first);
+        assert_eq!(step_highlight(&rows, gone, false), last);
+        assert_eq!(step_highlight(&[], first, true), None, "an empty menu");
+        let single = [rows.first().copied().unwrap_or(Entity::PLACEHOLDER)];
+        assert_eq!(
+            step_highlight(&single, single.first().copied(), true),
+            single.first().copied()
+        );
+    }
 
     /// The fixture bar's entire action table, pinned against a hand-written list.
     ///

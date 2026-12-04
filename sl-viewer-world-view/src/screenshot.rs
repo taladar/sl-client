@@ -452,6 +452,38 @@ const DEFAULT_LOGIN_TIMEOUT_SECS: f32 = 180.0;
 /// out on a capture that is never coming back.
 const DRAIN_TIMEOUT_SECS: f32 = 30.0;
 
+/// What [`ScreenshotSchedule::step`] reads of the scene each frame: whether the
+/// region is up, whether nothing is loading, and how much still is (for the log
+/// line of a capture the timeout forced).
+#[derive(Clone, Copy, Debug, Default)]
+struct SceneReading {
+    /// The agent's region has come up.
+    region_up: bool,
+    /// No fetch or decode is outstanding.
+    quiet: bool,
+    /// How many fetches are outstanding.
+    outstanding: usize,
+}
+
+/// What one frame of a screenshot run does, as [`ScreenshotSchedule::step`]
+/// decides it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScheduleStep {
+    /// Nothing yet: not settled, not past the timeout, or between captures.
+    Wait,
+    /// Capture the frame of this index.
+    Capture(usize),
+    /// Every frame is captured (or the run failed), but some are still being
+    /// read back or written; keep the viewer up until they land.
+    HoldForSaves,
+    /// Every frame was captured and has an outcome: write the status and leave.
+    Finish,
+    /// The run failed (a refused configuration, a login that never landed, a
+    /// frame that did not reach the disk) and nothing is outstanding: write the
+    /// status and leave.
+    Abort,
+}
+
 impl ScreenshotSchedule {
     /// A schedule writing `SL_VIEWER_SCREENSHOT_FRAMES` frames (default 30) at
     /// `SL_VIEWER_SCREENSHOT_INTERVAL` s (default 0.5), the first once the
@@ -461,23 +493,55 @@ impl ScreenshotSchedule {
     /// permanently-busy scene from hanging the run.
     #[must_use]
     pub(crate) fn new(dir: PathBuf, grid_expected: bool) -> Self {
-        let env_f32 = |key: &str, default: f32| {
-            std::env::var(key)
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(default)
+        Self::from_settings(dir, grid_expected, |key| std::env::var(key).ok())
+    }
+
+    /// [`Self::new`] over any source of settings: `lookup` answers a variable's
+    /// value, or `None` when it is unset.
+    ///
+    /// An unset variable takes its default; one that is set but is not a usable
+    /// value — not a number, negative or not finite, or a frame count that is not
+    /// a whole number — is a refused configuration: the schedule keeps the
+    /// default and carries the refusal as its failure, which ends the run before
+    /// its first frame with the reason in the status file. Falling back quietly
+    /// made a typo look like a run that ignored its settings.
+    fn from_settings(
+        dir: PathBuf,
+        grid_expected: bool,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Self {
+        let mut refusals: Vec<String> = Vec::new();
+        let mut seconds = |key: &str, default: f32| match lookup(key) {
+            None => default,
+            Some(text) => match text.trim().parse::<f32>() {
+                Ok(value) if value.is_finite() && value >= 0.0 => value,
+                _unusable => {
+                    refusals.push(format!("{key}={text:?} is not a number of seconds"));
+                    default
+                }
+            },
         };
-        let env_usize = |key: &str, default: usize| {
-            std::env::var(key)
-                .ok()
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(default)
+        let start_delay = seconds("SL_VIEWER_SCREENSHOT_DELAY", 25.0);
+        let interval = seconds("SL_VIEWER_SCREENSHOT_INTERVAL", 0.5);
+        let login_timeout = seconds("SL_VIEWER_LOGIN_TIMEOUT", DEFAULT_LOGIN_TIMEOUT_SECS);
+        let max_frames = match lookup("SL_VIEWER_SCREENSHOT_FRAMES") {
+            None => 30,
+            Some(text) => text.trim().parse::<usize>().unwrap_or_else(|_error| {
+                refusals.push(format!(
+                    "SL_VIEWER_SCREENSHOT_FRAMES={text:?} is not a frame count"
+                ));
+                30
+            }),
         };
+        let failure = (!refusals.is_empty()).then(|| refusals.join("; "));
+        if let Some(reason) = &failure {
+            error!("screenshot: refused configuration: {reason}");
+        }
         Self {
             dir,
-            start_delay: env_f32("SL_VIEWER_SCREENSHOT_DELAY", 25.0),
-            interval: env_f32("SL_VIEWER_SCREENSHOT_INTERVAL", 0.5),
-            max_frames: env_usize("SL_VIEWER_SCREENSHOT_FRAMES", 30),
+            start_delay,
+            interval,
+            max_frames,
             next_at: None,
             index: 0,
             written: 0,
@@ -485,13 +549,97 @@ impl ScreenshotSchedule {
             drain_started_at: None,
             region_seen_at: None,
             quiet_frames: 0,
-            login_timeout: env_f32("SL_VIEWER_LOGIN_TIMEOUT", DEFAULT_LOGIN_TIMEOUT_SECS),
-            failure: None,
+            login_timeout,
+            failure,
             settled: false,
             status_written: false,
             grid_expected,
             day_position: None,
         }
+    }
+
+    /// Advance the schedule to `now`, given what the scene looks like this frame,
+    /// and say what the frame should do. Captures nothing and writes nothing
+    /// itself: a [`ScheduleStep::Capture`] is committed with
+    /// [`Self::record_capture`] once the frame really has been asked for.
+    ///
+    /// The first capture waits for the scene to settle — region up at least
+    /// [`MIN_SETTLE_SECS`], then [`QUIET_HOLD_FRAMES`] quiet frames in a row —
+    /// or for the start delay, whichever comes first. After that one frame is due
+    /// every interval until the count is reached, and the run then holds until
+    /// every captured frame has an outcome before it finishes.
+    fn step(&mut self, now: f32, scene: SceneReading) -> ScheduleStep {
+        // A run that cannot capture is over, once its frames have outcomes.
+        if self.failure.is_some() {
+            return if self.drained(now) {
+                ScheduleStep::Abort
+            } else {
+                ScheduleStep::HoldForSaves
+            };
+        }
+        if self.next_at.is_none() {
+            if scene.region_up && self.region_seen_at.is_none() {
+                self.region_seen_at = Some(now);
+            }
+            // Nothing was ever in front of the camera, so there is nothing to
+            // photograph: a run that captured here would write a full set of empty
+            // frames and report them as a successful comparison. Only for a run
+            // that logs in; a `--replay` run has no grid and never will.
+            if self.grid_expected && self.region_seen_at.is_none() {
+                if now < self.login_timeout {
+                    return ScheduleStep::Wait;
+                }
+                let reason = format!(
+                    "login not completed within {:.0} s; nothing was captured",
+                    self.login_timeout
+                );
+                error!("screenshot: {reason}");
+                self.failure = Some(reason);
+                return ScheduleStep::Abort;
+            }
+            self.quiet_frames = if scene.quiet {
+                self.quiet_frames.saturating_add(1)
+            } else {
+                0
+            };
+            let settled = self
+                .region_seen_at
+                .is_some_and(|at| now - at >= MIN_SETTLE_SECS)
+                && self.quiet_frames >= QUIET_HOLD_FRAMES;
+            if !settled {
+                if now < self.start_delay {
+                    return ScheduleStep::Wait;
+                }
+                info!(
+                    "screenshot: the scene did not go quiet within {:.0} s ({} fetch(es) \
+                     outstanding); capturing anyway",
+                    self.start_delay, scene.outstanding
+                );
+            }
+            self.settled = settled;
+            self.next_at = Some(now);
+        }
+        if self.next_at.is_some_and(|next_at| now < next_at) {
+            return ScheduleStep::Wait;
+        }
+        if self.index >= self.max_frames {
+            // Never finish while a frame is still being read back or written:
+            // dropping its task at exit would truncate the file, and the status
+            // would count one frame fewer than the disk holds.
+            return if self.drained(now) {
+                ScheduleStep::Finish
+            } else {
+                ScheduleStep::HoldForSaves
+            };
+        }
+        ScheduleStep::Capture(self.index)
+    }
+
+    /// The frame a [`ScheduleStep::Capture`] named has been asked for at `now`:
+    /// count it, and put the next one an interval later.
+    fn record_capture(&mut self, now: f32) {
+        self.index = self.index.saturating_add(1);
+        self.next_at = Some(now + self.interval);
     }
 
     /// Fold what the environment currently makes of the run's pinned sun into
@@ -1041,111 +1189,51 @@ pub(crate) fn capture_screenshots(
     if let Some(environment) = environment.as_deref() {
         schedule.observe_day_position(environment.day_position_pin());
     }
-    // A run that cannot capture is over: say so in the status file and log out,
-    // rather than filling the directory with frames of whatever is on screen.
-    if schedule.failure.is_some() {
-        // Hold the logout until every captured frame has an outcome, as the
-        // normal end of a run does: an abrupt exit truncates the last PNG, and a
-        // truncated frame is a rendering bug that never happened.
-        if schedule.drained(now) {
-            schedule.write_status();
-            request_logout(&mut rig.session, &mut rig.sl_commands, now);
-        }
-        return;
-    }
-    if schedule.next_at.is_none() {
-        // The first capture waits for the scene to settle: region up for a
-        // while, and quiet for a run of frames. The configured delay is the
-        // timeout that lets a permanently-busy scene still produce a frame.
-        if quiescence.region_is_up() && schedule.region_seen_at.is_none() {
-            schedule.region_seen_at = Some(now);
-        }
-        // Nothing was ever in front of the camera, so there is nothing to
-        // photograph and no point starting the schedule: a run that captures
-        // here writes a full set of empty frames and reports them as a
-        // successful comparison. Wait for the login timeout and fail the run.
-        //
-        // Only for a run that logs in. A `--replay` run has no grid and never
-        // will, and its frames — a bundle's avatar, rebuilt offline — are the
-        // whole point of it.
-        if schedule.grid_expected && schedule.region_seen_at.is_none() {
-            if now < schedule.login_timeout {
-                return;
-            }
-            let reason = format!(
-                "login not completed within {:.0} s; nothing was captured",
-                schedule.login_timeout
-            );
-            error!("screenshot: {reason}");
-            schedule.failure = Some(reason);
+    let scene = SceneReading {
+        region_up: quiescence.region_is_up(),
+        quiet: quiescence.is_quiet(),
+        outstanding: quiescence.outstanding(),
+    };
+    let index = match schedule.step(now, scene) {
+        ScheduleStep::Wait | ScheduleStep::HoldForSaves => return,
+        // A run that cannot capture is over: say so in the status file and log
+        // out, rather than filling the directory with frames of whatever is on
+        // screen.
+        ScheduleStep::Abort => {
             schedule.write_status();
             request_logout(&mut rig.session, &mut rig.sl_commands, now);
             return;
         }
-        schedule.quiet_frames = if quiescence.is_quiet() {
-            schedule.quiet_frames.saturating_add(1)
-        } else {
-            0
-        };
-        let settled = schedule
-            .region_seen_at
-            .is_some_and(|at| now - at >= MIN_SETTLE_SECS)
-            && schedule.quiet_frames >= QUIET_HOLD_FRAMES;
-        if !settled {
-            if now < schedule.start_delay {
-                return;
+        ScheduleStep::Finish => {
+            // This branch is reached on every frame of the logout; say it once.
+            if !schedule.status_written {
+                info!(
+                    "screenshot: captured {} frames ({} written); logging out",
+                    schedule.index, schedule.written
+                );
             }
-            info!(
-                "screenshot: the scene did not go quiet within {:.0} s ({} fetch(es) \
-                 outstanding); capturing anyway",
-                schedule.start_delay,
-                quiescence.outstanding()
-            );
-        }
-        schedule.settled = settled;
-        schedule.next_at = Some(now);
-    }
-    let next_at = schedule.next_at.unwrap_or(now);
-    if now < next_at {
-        return;
-    }
-    if schedule.index >= schedule.max_frames {
-        // Don't log out (and so quit) while a frame is still being read back or
-        // its PNG written off-thread — dropping the task at exit would truncate
-        // the file, and the status would count one frame fewer than the disk.
-        // A save task only exists once its readback arrives, so the wait is on
-        // the schedule's own count of frames without an outcome.
-        if !schedule.drained(now) {
+            // Before the logout, not after it: a harness reads this file to tell
+            // a run that happened from one that did not, and a viewer that dies
+            // during its logout must leave the run looking like what it was.
+            schedule.write_status();
+            // And the scene the last frame was taken from, if this run writes
+            // one. The dump itself is written at the end of this frame (`Last`),
+            // where the transforms it reads back are the ones the frame was
+            // rendered with.
+            if let Some(dump) = rig.scene_dump.as_mut() {
+                dump.request();
+            }
+            // Every frame is written: give the window back to the world camera,
+            // so the logout's grace period is watchable.
+            if let Some(pinned) = rig.pinned.as_mut() {
+                unpin_capture_target(&mut rig.commands, pinned, &rig.overlays);
+            }
+            request_logout(&mut rig.session, &mut rig.sl_commands, now);
             return;
         }
-        // This branch is reached on every frame of the logout; say it once.
-        if !schedule.status_written {
-            info!(
-                "screenshot: captured {} frames ({} written); logging out",
-                schedule.index, schedule.written
-            );
-        }
-        // Before the logout, not after it: a harness reads this file to tell a
-        // run that happened from one that did not, and a viewer that dies during
-        // its logout must leave the run looking like what it was.
-        schedule.write_status();
-        // And the scene the last frame was taken from, if this run writes one.
-        // The dump itself is written at the end of this frame (`Last`), where
-        // the transforms it reads back are the ones the frame was rendered with.
-        if let Some(dump) = rig.scene_dump.as_mut() {
-            dump.request();
-        }
-        // Every frame is written: give the window back to the world camera, so the
-        // logout's grace period is watchable.
-        if let Some(pinned) = rig.pinned.as_mut() {
-            unpin_capture_target(&mut rig.commands, pinned, &rig.overlays);
-        }
-        request_logout(&mut rig.session, &mut rig.sl_commands, now);
-        return;
-    }
-    let path = schedule
-        .dir
-        .join(format!("frame_{:03}.png", schedule.index));
+        ScheduleStep::Capture(index) => index,
+    };
+    let path = schedule.dir.join(format!("frame_{index:03}.png"));
     info!("screenshot: capturing {}", path.display());
     let screenshot = match target.0 {
         // The cameras of the capture already point at the pinned target every
@@ -1166,8 +1254,7 @@ pub(crate) fn capture_screenshots(
     rig.commands
         .spawn(screenshot)
         .observe(save_off_thread(path));
-    schedule.index = schedule.index.saturating_add(1);
-    schedule.next_at = Some(now + schedule.interval);
+    schedule.record_capture(now);
 }
 
 /// Build the [`ScreenshotCaptured`] observer that writes one captured frame to
@@ -1250,8 +1337,9 @@ mod tests {
     use sl_viewer_world_scene::viewer_camera::apply_world_ui_visibility;
 
     use super::{
-        CaptureContent, CaptureSize, CaptureTarget, MAX_CAPTURE_DIMENSION, ScreenshotPlugin,
-        ScreenshotSchedule, parse_capture_size,
+        CaptureContent, CaptureSize, CaptureTarget, MAX_CAPTURE_DIMENSION, MIN_SETTLE_SECS,
+        QUIET_HOLD_FRAMES, SceneReading, ScheduleStep, ScreenshotPlugin, ScreenshotSchedule,
+        parse_capture_size,
     };
     use sl_viewer_world_scene::environment::DayPositionPin;
 
@@ -1582,5 +1670,200 @@ mod tests {
             "1920x1080 is 16:9, got {aspect}"
         );
         Ok(())
+    }
+
+    /// A schedule built from exactly these settings, as if they were the whole
+    /// environment.
+    fn schedule_with(settings: &[(&str, &str)], grid_expected: bool) -> ScreenshotSchedule {
+        let settings: Vec<(String, String)> = settings
+            .iter()
+            .map(|&(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+        ScreenshotSchedule::from_settings(std::env::temp_dir(), grid_expected, move |key| {
+            settings
+                .iter()
+                .find(|(name, _value)| name == key)
+                .map(|(_name, value)| value.clone())
+        })
+    }
+
+    /// A settled scene: region up and nothing loading.
+    const SETTLED: SceneReading = SceneReading {
+        region_up: true,
+        quiet: true,
+        outstanding: 0,
+    };
+
+    /// A scene still loading.
+    const BUSY: SceneReading = SceneReading {
+        region_up: true,
+        quiet: false,
+        outstanding: 3,
+    };
+
+    /// Unset variables take their defaults, and set ones are read.
+    #[test]
+    fn the_schedule_reads_its_settings_and_defaults_the_rest() {
+        let defaults = schedule_with(&[], true);
+        assert!(defaults.failure.is_none());
+        assert_eq!(defaults.max_frames, 30);
+        assert!((defaults.interval - 0.5).abs() < f32::EPSILON);
+        assert!((defaults.start_delay - 25.0).abs() < f32::EPSILON);
+
+        let set = schedule_with(
+            &[
+                ("SL_VIEWER_SCREENSHOT_FRAMES", "3"),
+                ("SL_VIEWER_SCREENSHOT_INTERVAL", " 2 "),
+                ("SL_VIEWER_SCREENSHOT_DELAY", "40"),
+                ("SL_VIEWER_LOGIN_TIMEOUT", "60"),
+            ],
+            true,
+        );
+        assert!(set.failure.is_none());
+        assert_eq!(set.max_frames, 3);
+        assert!((set.interval - 2.0).abs() < f32::EPSILON);
+        assert!((set.start_delay - 40.0).abs() < f32::EPSILON);
+        assert!((set.login_timeout - 60.0).abs() < f32::EPSILON);
+    }
+
+    /// A value that is set but unusable is a refused configuration: the run
+    /// fails before its first frame, naming every bad variable, rather than
+    /// quietly running on the default — and the status says so.
+    #[test]
+    fn an_unusable_setting_refuses_the_run() {
+        for (key, value) in [
+            ("SL_VIEWER_SCREENSHOT_INTERVAL", "half a second"),
+            ("SL_VIEWER_SCREENSHOT_INTERVAL", "-1"),
+            ("SL_VIEWER_SCREENSHOT_DELAY", "NaN"),
+            ("SL_VIEWER_SCREENSHOT_DELAY", "inf"),
+            ("SL_VIEWER_LOGIN_TIMEOUT", ""),
+            ("SL_VIEWER_SCREENSHOT_FRAMES", "2.5"),
+            ("SL_VIEWER_SCREENSHOT_FRAMES", "-3"),
+        ] {
+            let mut schedule = schedule_with(&[(key, value)], true);
+            let reason = schedule.failure.clone().unwrap_or_default();
+            assert!(reason.contains(key), "{key}={value:?}: {reason:?}");
+            assert_eq!(
+                schedule.step(0.0, SETTLED),
+                ScheduleStep::Abort,
+                "{key}={value:?} ends the run at once"
+            );
+            let status = schedule.status();
+            assert!(!status.ok, "{key}={value:?}");
+            assert_eq!(status.reason, reason);
+        }
+
+        let both = schedule_with(
+            &[
+                ("SL_VIEWER_SCREENSHOT_FRAMES", "lots"),
+                ("SL_VIEWER_SCREENSHOT_DELAY", "soon"),
+            ],
+            true,
+        );
+        let reason = both.failure.unwrap_or_default();
+        assert!(
+            reason.contains("SL_VIEWER_SCREENSHOT_FRAMES")
+                && reason.contains("SL_VIEWER_SCREENSHOT_DELAY"),
+            "{reason:?}"
+        );
+    }
+
+    /// The cadence of a settled run: the first frame once the region has been up
+    /// for the settle time and the scene quiet for the hold, then one frame per
+    /// interval exactly, `max_frames` of them, and a hold — not the finish —
+    /// while any is still on its way to the disk.
+    #[test]
+    fn a_settled_run_captures_on_the_interval_and_holds_for_its_saves() {
+        let mut schedule = schedule_with(
+            &[
+                ("SL_VIEWER_SCREENSHOT_FRAMES", "3"),
+                ("SL_VIEWER_SCREENSHOT_INTERVAL", "2"),
+                ("SL_VIEWER_SCREENSHOT_DELAY", "100"),
+            ],
+            true,
+        );
+        // Region up at 1 s; quiet every frame from then on, four frames a second.
+        let mut now = 1.0_f32;
+        let mut step = schedule.step(now, SETTLED);
+        while step == ScheduleStep::Wait && now < 50.0 {
+            now += 0.25;
+            step = schedule.step(now, SETTLED);
+        }
+        assert_eq!(step, ScheduleStep::Capture(0));
+        assert!(
+            now - 1.0 >= MIN_SETTLE_SECS,
+            "not before the settle time: {now}"
+        );
+        assert_eq!(
+            schedule.quiet_frames, QUIET_HOLD_FRAMES,
+            "on the first frame the hold is met"
+        );
+        let first_at = now;
+        schedule.record_capture(first_at);
+        assert!(
+            schedule.settled,
+            "the first frame waited for a settled scene"
+        );
+
+        assert_eq!(schedule.step(first_at + 1.999, SETTLED), ScheduleStep::Wait);
+        assert_eq!(
+            schedule.step(first_at + 2.0, BUSY),
+            ScheduleStep::Capture(1)
+        );
+        schedule.record_capture(first_at + 2.0);
+        assert_eq!(
+            schedule.step(first_at + 4.0, SETTLED),
+            ScheduleStep::Capture(2)
+        );
+        schedule.record_capture(first_at + 4.0);
+
+        // Three captured, none written yet: hold rather than finish.
+        assert_eq!(
+            schedule.step(first_at + 6.0, SETTLED),
+            ScheduleStep::HoldForSaves
+        );
+        schedule.record_written();
+        schedule.record_written();
+        assert_eq!(
+            schedule.step(first_at + 6.5, SETTLED),
+            ScheduleStep::HoldForSaves
+        );
+        schedule.record_written();
+        assert_eq!(schedule.step(first_at + 7.0, SETTLED), ScheduleStep::Finish);
+        assert_eq!(schedule.index, 3, "exactly max_frames captures");
+        assert!(schedule.status().ok);
+    }
+
+    /// A scene that never goes quiet is captured anyway once the start delay
+    /// runs out, and the run says it was not settled.
+    #[test]
+    fn a_busy_scene_is_captured_at_the_start_delay() {
+        let mut schedule = schedule_with(&[("SL_VIEWER_SCREENSHOT_DELAY", "25")], true);
+        assert_eq!(schedule.step(1.0, BUSY), ScheduleStep::Wait);
+        assert_eq!(schedule.step(24.9, BUSY), ScheduleStep::Wait);
+        assert_eq!(schedule.step(25.0, BUSY), ScheduleStep::Capture(0));
+        assert!(!schedule.settled);
+    }
+
+    /// A login that never lands fails the run at the login timeout, capturing
+    /// nothing; a grid-less replay run has no login to wait for and captures at
+    /// the start delay.
+    #[test]
+    fn no_region_means_no_frames_unless_there_is_no_grid() {
+        let nowhere = SceneReading::default();
+        let mut login = schedule_with(&[("SL_VIEWER_LOGIN_TIMEOUT", "60")], true);
+        assert_eq!(login.step(59.0, nowhere), ScheduleStep::Wait);
+        assert_eq!(login.step(60.0, nowhere), ScheduleStep::Abort);
+        assert!(
+            login
+                .failure
+                .as_deref()
+                .is_some_and(|reason| reason.contains("login"))
+        );
+        assert_eq!(login.index, 0);
+
+        let mut replay = schedule_with(&[("SL_VIEWER_SCREENSHOT_DELAY", "5")], false);
+        assert_eq!(replay.step(4.0, nowhere), ScheduleStep::Wait);
+        assert_eq!(replay.step(5.0, nowhere), ScheduleStep::Capture(0));
     }
 }

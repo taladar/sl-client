@@ -4,7 +4,8 @@
 //! ([`ViewerPaths::grids_file`](crate::assembly::ViewerPaths::grids_file)).
 //!
 //! The built-ins are the local OpenSim test grid (the default), Second Life
-//! and the Second Life beta grid, and they cannot be removed — Firestorm
+//! and the Second Life beta grid — `sl_repl::login_grids`' table, which every
+//! binary resolves `--grid` through — and they cannot be removed — Firestorm
 //! protects its system grids the same way. A user grid is a display name and
 //! a login URI, the name filled in from the grid's own `get_grid_info` when it
 //! is added (`crate::login_screen`).
@@ -17,58 +18,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use url::Url;
 
-/// A grid the viewer knows without being told.
-#[derive(Debug, Clone, Copy)]
-pub struct BuiltinGrid {
-    /// The names `--grid` and a credentials file's `grid` accept for it, the
-    /// first of them its own.
-    pub nicks: &'static [&'static str],
-    /// What the login screen calls it.
-    pub name: &'static str,
-    /// Its login URI.
-    pub login_uri: &'static str,
-}
-
-impl BuiltinGrid {
-    /// Whether `nick` names this grid, in any case.
-    fn answers_to(&self, nick: &str) -> bool {
-        self.nicks
-            .iter()
-            .any(|known| known.eq_ignore_ascii_case(nick))
-    }
-}
-
-/// The local OpenSim test grid's login URI: the default grid, and the one a
-/// credentials entry naming none logs in to.
-pub const DEFAULT_LOGIN_URI: &str = "http://127.0.0.1:9000/";
-
-/// The built-in grids, the default first.
-pub const BUILTIN_GRIDS: &[BuiltinGrid] = &[
-    BuiltinGrid {
-        nicks: &["localhost", "local", "opensim"],
-        name: "Local OpenSim",
-        login_uri: DEFAULT_LOGIN_URI,
-    },
-    BuiltinGrid {
-        nicks: &["agni", "secondlife", "sl"],
-        name: "Second Life",
-        login_uri: "https://login.agni.lindenlab.com/cgi-bin/login.cgi",
-    },
-    BuiltinGrid {
-        nicks: &["aditi", "beta"],
-        name: "Second Life Beta",
-        login_uri: "https://login.aditi.lindenlab.com/cgi-bin/login.cgi",
-    },
-];
-
-/// The login URI of the built-in grid `nick` names, or `None`.
-#[must_use]
-pub fn builtin_login_uri(nick: &str) -> Option<&'static str> {
-    BUILTIN_GRIDS
-        .iter()
-        .find(|grid| grid.answers_to(nick))
-        .map(|grid| grid.login_uri)
-}
+pub use sl_repl::login_grids::{BUILTIN_GRIDS, BuiltinGrid, DEFAULT_LOGIN_URI, builtin_login_uri};
 
 /// One grid the login screen offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,38 +246,11 @@ fn read_grids_file(path: &Path) -> Vec<GridsFileEntry> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUILTIN_GRIDS, GridList, GridListError, builtin_login_uri};
+    use super::{BUILTIN_GRIDS, GridList, GridListError};
     use pretty_assertions::assert_eq;
 
     /// The test's error type.
     type TestError = Box<dyn core::error::Error>;
-
-    /// Every nick `--grid` took before the grid list existed still answers.
-    #[test]
-    fn the_builtin_nicks_answer_as_they_always_did() {
-        for (nick, expected) in [
-            ("agni", "https://login.agni.lindenlab.com/cgi-bin/login.cgi"),
-            (
-                "SecondLife",
-                "https://login.agni.lindenlab.com/cgi-bin/login.cgi",
-            ),
-            ("sl", "https://login.agni.lindenlab.com/cgi-bin/login.cgi"),
-            (
-                "aditi",
-                "https://login.aditi.lindenlab.com/cgi-bin/login.cgi",
-            ),
-            (
-                "beta",
-                "https://login.aditi.lindenlab.com/cgi-bin/login.cgi",
-            ),
-            ("localhost", "http://127.0.0.1:9000/"),
-            ("local", "http://127.0.0.1:9000/"),
-            ("opensim", "http://127.0.0.1:9000/"),
-        ] {
-            assert_eq!(builtin_login_uri(nick), Some(expected), "{nick}");
-        }
-        assert_eq!(builtin_login_uri("osgrid"), None);
-    }
 
     /// A user grid survives a reload, a second add at its URI renames it
     /// rather than listing it twice, and only a user grid can be removed.

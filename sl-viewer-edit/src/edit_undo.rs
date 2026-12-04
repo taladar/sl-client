@@ -223,12 +223,60 @@ fn drive_undo_redo(
 
 #[cfg(test)]
 mod tests {
-    use super::{can_redo, can_undo, land_undo_is_active, undo_ids};
+    use super::{can_redo, can_undo, land_undo_is_active, node_modifiable, node_movable, undo_ids};
     use crate::edit_land::{LandAction, LandToolState};
     use crate::world_api::{EditTool, EditToolState, SelectionSet};
     use bevy::prelude::Entity;
     use pretty_assertions::assert_eq;
-    use sl_client_bevy::{CircuitId, ObjectKey, RegionLocalObjectId, ScopedObjectId, Uuid};
+    use sl_client_bevy::{
+        AgentKey, CircuitId, InventoryKey, LindenAmount, ObjectKey, ObjectProperties, OwnerKey,
+        Permissions, Permissions5, RegionLocalObjectId, ScopedObjectId, Uuid,
+    };
+
+    /// The `ObjectProperties` reply for object `id` granting its owner `owner`,
+    /// and every *other* mask everything — so a test that reads the wrong mask
+    /// sees a permission the owner was never given.
+    fn properties_granting(id: u128, owner: Permissions) -> Box<ObjectProperties> {
+        Box::new(ObjectProperties {
+            object_id: full(id),
+            creator_id: AgentKey::from(Uuid::nil()),
+            owner: OwnerKey::Agent(AgentKey::from(Uuid::nil())),
+            group: None,
+            last_owner_id: Uuid::nil(),
+            creation_date: 0,
+            permissions: Permissions5 {
+                base: Permissions::from_bits(u32::MAX),
+                owner,
+                group: Permissions::from_bits(u32::MAX),
+                everyone: Permissions::from_bits(u32::MAX),
+                next_owner: Permissions::from_bits(u32::MAX),
+            },
+            ownership_cost: LindenAmount(0),
+            sale_type: 0,
+            sale_price: None,
+            category: 0,
+            inventory_serial: 0,
+            item_id: InventoryKey::from(Uuid::nil()),
+            folder_id: None,
+            from_task_id: None,
+            aggregate_perms: 0,
+            aggregate_perm_textures: 0,
+            aggregate_perm_textures_owner: 0,
+            name: String::new(),
+            description: String::new(),
+            touch_name: String::new(),
+            sit_name: String::new(),
+            texture_ids: Vec::new(),
+        })
+    }
+
+    /// A one-object selection whose properties reply granted its owner `owner`.
+    fn selection_granting(owner: Permissions) -> SelectionSet {
+        let mut set = SelectionSet::default();
+        set.insert(scoped(11), full(11), Entity::PLACEHOLDER);
+        assert!(set.apply_properties(properties_granting(11, owner)));
+        set
+    }
 
     /// A scoped id for tests.
     fn scoped(id: u32) -> ScopedObjectId {
@@ -280,6 +328,44 @@ mod tests {
     fn properties_less_node_is_optimistically_permitted() {
         let mut set = SelectionSet::default();
         set.insert(scoped(9), full(9), Entity::PLACEHOLDER);
+        assert!(can_undo(&set, &active_tool()));
+        assert!(can_redo(&set, &active_tool()));
+    }
+
+    /// Once the properties reply is in, the decision reads the **owner** mask:
+    /// MODIFY alone allows undo and redo, MOVE alone allows undo (which also
+    /// reverts a move) but not redo, and neither allows nothing, however
+    /// generous the base, group, everyone and next-owner masks are.
+    #[test]
+    fn the_owner_mask_decides_undo_and_redo() {
+        let modify = selection_granting(Permissions::MODIFY);
+        let node = modify.primary().ok_or("one node selected");
+        assert!(node.is_ok_and(|node| node_modifiable(node) && !node_movable(node)));
+        assert!(can_undo(&modify, &active_tool()), "modify allows undo");
+        assert!(can_redo(&modify, &active_tool()), "and redo");
+
+        let movable = selection_granting(Permissions::MOVE);
+        let node = movable.primary().ok_or("one node selected");
+        assert!(node.is_ok_and(|node| !node_modifiable(node) && node_movable(node)));
+        assert!(can_undo(&movable, &active_tool()), "move alone allows undo");
+        assert!(!can_redo(&movable, &active_tool()), "but redo needs modify");
+
+        let neither = selection_granting(Permissions::COPY | Permissions::TRANSFER);
+        assert!(
+            !can_undo(&neither, &active_tool()),
+            "no modify, no move: no undo"
+        );
+        assert!(!can_redo(&neither, &active_tool()), "and no redo");
+    }
+
+    /// One permitted object is enough: a selection mixing a locked object with a
+    /// modifiable one can still be undone.
+    #[test]
+    fn any_permitted_node_enables_undo() {
+        let mut set = selection_granting(Permissions::empty());
+        assert!(!can_undo(&set, &active_tool()));
+        set.insert(scoped(12), full(12), Entity::PLACEHOLDER);
+        assert!(set.apply_properties(properties_granting(12, Permissions::MODIFY)));
         assert!(can_undo(&set, &active_tool()));
         assert!(can_redo(&set, &active_tool()));
     }

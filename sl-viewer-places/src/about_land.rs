@@ -4226,11 +4226,13 @@ fn coord_text(coord: &RegionCoordinates) -> String {
 
 /// An access entry's expiry display: "Always" for `0`, else the date.
 fn expiry_text(time: i32, translator: &Translator) -> String {
-    if time == 0 {
-        translator.get("about-land-always")
-    } else {
-        format_unix_date(i64::from(time))
-    }
+    expiry_date(time).unwrap_or_else(|| translator.get("about-land-always"))
+}
+
+/// The date an access entry expires on, or `None` for an entry that never does
+/// (the wire's `0`).
+fn expiry_date(time: i32) -> Option<String> {
+    (time != 0).then(|| format_unix_date(i64::from(time)))
 }
 
 // ---------------------------------------------------------------------------
@@ -4706,7 +4708,7 @@ fn set_check_marker(commands: &mut Commands, entity: Entity, is_ticked: bool, on
 mod tests {
     use super::{
         AboutLandState, CheckKind, LandSequence, ParcelFlags, ParcelUpdate, TallyStatus,
-        merge_access_reply,
+        expiry_date, merge_access_reply,
     };
     use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_bevy::{ParcelAccessEntry, ParcelAccessFlags, Uuid};
@@ -4723,6 +4725,19 @@ mod tests {
     /// The ids of a list, in order.
     fn ids(list: &[ParcelAccessEntry]) -> Vec<Uuid> {
         list.iter().map(|entry| entry.id).collect()
+    }
+
+    /// An access entry's `0` time never expires; any other is a UTC date and
+    /// time, a negative one (before 1970) included.
+    #[test]
+    fn an_access_entry_expires_on_its_date_or_never() {
+        assert_eq!(expiry_date(0), None);
+        assert_eq!(
+            expiry_date(1_733_270_400).as_deref(),
+            Some("2024-12-04 00:00")
+        );
+        assert_eq!(expiry_date(90).as_deref(), Some("1970-01-01 00:01"));
+        assert_eq!(expiry_date(-60).as_deref(), Some("1969-12-31 23:59"));
     }
 
     /// **A tally that has not arrived never reads as "no objects".** The

@@ -1659,33 +1659,39 @@ fn append_triangles(out: &mut Vec<[u32; 3]>, indices: &Indices, base: u32) {
     }
 }
 
-/// Gather a physical object's own tessellated geometry — the faces under its
+/// Gather an object's own tessellated geometry — the faces under its
 /// `GeometryHolder` child, **excluding** the linkset child prims that also parent
 /// to the object entity — as a point cloud plus a triangle index buffer, each
-/// vertex scaled by the object scale into the object entity's local frame (the
-/// frame its avian [`Collider`] lives in, matching how the same faces render
-/// through the geometry holder's scale). Empty until the geometry has been spawned
-/// and its meshes uploaded (an object still waiting on a mesh / sculpt fetch).
+/// vertex carried through the holder's own [`Transform`] into the object entity's
+/// local frame (the frame its collision [`SharedShape`] lives in). Empty until the
+/// geometry has been spawned and its meshes uploaded (an object still waiting on a
+/// mesh / sculpt fetch).
+///
+/// The holder's transform, not the object scale, is what puts the vertices in
+/// metres, because that is what the faces render through: a rigid prim's holder
+/// carries the object scale, but a flexi prim's or a grass clump's geometry is
+/// already in metres under an identity holder, and a tree's holder carries the
+/// reference's magnitude-of-scale radius, its fixed yaw and its trunk nudge.
+/// Multiplying by the object scale here scaled a physical flexi twice and a tree by
+/// the wrong amount.
 fn gather_object_geometry(
     object_entity: Entity,
-    scale: [f32; 3],
     children_q: &Query<&Children>,
-    holders: &Query<(), With<GeometryHolder>>,
+    holders: &Query<&Transform, With<GeometryHolder>>,
     mesh_handles: &Query<&Mesh3d>,
     meshes: &Assets<Mesh>,
 ) -> (Vec<Vec3>, Vec<[u32; 3]>) {
     let mut points = Vec::new();
     let mut indices = Vec::new();
-    let [sx, sy, sz] = scale;
     let Ok(object_children) = children_q.get(object_entity) else {
         return (points, indices);
     };
     // The object's own geometry hangs off its single geometry-holder child; its
     // linkset children (separate `SceneObject`s with their own holders/scales) are
     // skipped so a root prim's collider is its own shape, not the whole linkset.
-    let Some(holder) = object_children
+    let Some((holder, holder_transform)) = object_children
         .iter()
-        .find(|&child| holders.get(child).is_ok())
+        .find_map(|child| holders.get(child).ok().map(|transform| (child, *transform)))
     else {
         return (points, indices);
     };
@@ -1705,10 +1711,11 @@ fn gather_object_geometry(
             continue;
         };
         let base = u32::try_from(points.len()).unwrap_or(u32::MAX);
-        for position in positions {
-            let [x, y, z] = *position;
-            points.push(Vec3::new(x * sx, y * sy, z * sz));
-        }
+        points.extend(
+            positions
+                .iter()
+                .map(|&position| holder_transform.transform_point(Vec3::from_array(position))),
+        );
         if let Some(mesh_indices) = mesh.indices() {
             append_triangles(&mut indices, mesh_indices, base);
         }
@@ -1734,7 +1741,7 @@ pub(crate) struct ColliderSources<'w, 's> {
     /// Hierarchy links, walked from the object to its geometry holder.
     children_q: Query<'w, 's, &'static Children>,
     /// Which child is that holder.
-    holders: Query<'w, 's, (), With<GeometryHolder>>,
+    holders: Query<'w, 's, &'static Transform, With<GeometryHolder>>,
     /// The face entities' mesh handles.
     mesh_handles: Query<'w, 's, &'static Mesh3d>,
 }
@@ -1850,7 +1857,6 @@ pub(crate) fn refine_physical_colliders(
                 // object's own tessellated geometry.
                 let (points, indices) = gather_object_geometry(
                     entity,
-                    scale,
                     &sources.children_q,
                     &sources.holders,
                     &sources.mesh_handles,
@@ -1894,8 +1900,9 @@ pub(crate) fn refine_physical_colliders(
 
 /// Scale a point cloud (mesh-local `[f32; 3]`) into an object entity's local frame
 /// by the object scale — the frame its collision [`SharedShape`] lives in (the
-/// entity carries no scale; that rides the geometry holder). Mirrors how
-/// [`gather_object_geometry`] scales the visual vertices.
+/// entity carries no scale; that rides the geometry holder). A mesh's physics
+/// shape is authored in the same unit box its visual geometry is, which a mesh's
+/// holder scales by exactly this.
 fn scaled_points(points: impl Iterator<Item = [f32; 3]>, scale: [f32; 3]) -> Vec<Vec3> {
     let [sx, sy, sz] = scale;
     points
@@ -2303,7 +2310,6 @@ pub(crate) fn build_static_colliders(
             None => {
                 let (points, indices) = gather_object_geometry(
                     item.entity,
-                    item.scale,
                     &sources.children_q,
                     &sources.holders,
                     &sources.mesh_handles,
@@ -2610,11 +2616,20 @@ pub(crate) fn avatar_at_ground_floor(
     terrain: &TerrainState,
     margin: f32,
 ) -> bool {
-    avatar_ground_floor(
+    on_avatar_ground_floor(
+        motion.position.z,
         terrain.land_height(motion.region_handle, motion.position.x, motion.position.y),
         motion.height,
+        margin,
     )
-    .is_some_and(|floor| motion.position.z <= floor + margin)
+}
+
+/// The decision behind [`avatar_at_ground_floor`], over plain numbers: whether an
+/// avatar `height` metres tall at Second Life height `z` stands at or within
+/// `margin` above its [`avatar_ground_floor`] over `land_height`. An unknown land
+/// height is never the ground.
+fn on_avatar_ground_floor(z: f32, land_height: Option<f32>, height: f32, margin: f32) -> bool {
+    avatar_ground_floor(land_height, height).is_some_and(|floor| z <= floor + margin)
 }
 
 #[cfg(test)]
@@ -2624,11 +2639,11 @@ mod tests {
         PhysicsInterp, REGION_MAX_HEIGHT_M, REGION_WIDTH_M, ROTATION_SMOOTHING_TAU_SECS,
         TRANSLATION_SNAP_DISTANCE_M, advance_motion, angular_step, append_triangles,
         avatar_collision_floor, avatar_facing_target, avatar_ground_floor, bevy_position_of,
-        bevy_rotation_of, category_gets_collider, clamp_dilation, clamp_prediction, dead_reckon,
-        eased_translation, extents_differ, ground_floor, mesh_physics_collider, neighbours_known,
-        phase_out_factor, place_smoothed, prim_geometry_collider, reaim_residual,
-        rotation_smoothing_alpha, shape_wants_geometry, smoothing_alpha, submesh_trimesh,
-        to_parry_points,
+        bevy_rotation_of, category_gets_collider, clamp_dilation, clamp_prediction, clip_axis,
+        collider_extents, dead_reckon, eased_translation, extents_differ, ground_floor,
+        mesh_physics_collider, neighbours_known, on_avatar_ground_floor, phase_out_factor,
+        place_smoothed, prim_geometry_collider, reaim_residual, rotation_smoothing_alpha,
+        shape_wants_geometry, smoothing_alpha, submesh_trimesh, to_parry_points,
     };
     use crate::physics::{ObjectPhysicsShapes, RegionTimeDilation};
     use bevy::ecs::world::CommandQueue;
@@ -3186,6 +3201,101 @@ mod tests {
             avatar_ground_floor(None, 2.0).is_none(),
             "no floor without a known land height"
         );
+    }
+
+    /// The landing check that auto-stops flying: at or within the margin above the
+    /// avatar floor is the ground, above it is the air, and an unknown land height
+    /// never forces a landing.
+    #[test]
+    fn landing_needs_a_known_floor_within_the_margin() {
+        // Land 20, height 2: the floor is 21.
+        assert!(
+            on_avatar_ground_floor(21.0, Some(20.0), 2.0, 0.1),
+            "on the floor"
+        );
+        assert!(
+            on_avatar_ground_floor(20.5, Some(20.0), 2.0, 0.1),
+            "below it"
+        );
+        assert!(
+            on_avatar_ground_floor(21.09, Some(20.0), 2.0, 0.1),
+            "within the margin"
+        );
+        assert!(
+            !on_avatar_ground_floor(21.2, Some(20.0), 2.0, 0.1),
+            "above the margin"
+        );
+        assert!(
+            !on_avatar_ground_floor(-100.0, None, 2.0, 0.1),
+            "no land height, no landing, however low"
+        );
+    }
+
+    /// One horizontal axis against the region bounds: inside is untouched, past
+    /// an edge with a known neighbour is a crossing that keeps the coordinate, and
+    /// past an edge into the void clips to that edge.
+    #[test]
+    fn clip_axis_tells_crossings_from_voids() {
+        let inside = clip_axis(128.0, false, false);
+        approx(inside.coordinate, 128.0);
+        assert!(!inside.into_void && !inside.crossing, "inside the region");
+
+        for edge in [0.0, REGION_WIDTH_M] {
+            let on_edge = clip_axis(edge, false, false);
+            approx(on_edge.coordinate, edge);
+            assert!(
+                !on_edge.into_void && !on_edge.crossing,
+                "{edge} is still in the region"
+            );
+        }
+
+        let crossing_low = clip_axis(-1.0, true, false);
+        approx(crossing_low.coordinate, -1.0);
+        assert!(
+            crossing_low.crossing && !crossing_low.into_void,
+            "into the -x neighbour"
+        );
+        let void_low = clip_axis(-1.0, false, true);
+        approx(void_low.coordinate, 0.0);
+        assert!(
+            void_low.into_void && !void_low.crossing,
+            "the upper neighbour is no help"
+        );
+
+        let crossing_high = clip_axis(REGION_WIDTH_M + 1.0, false, true);
+        approx(crossing_high.coordinate, REGION_WIDTH_M + 1.0);
+        assert!(
+            crossing_high.crossing && !crossing_high.into_void,
+            "into the +x neighbour"
+        );
+        let void_high = clip_axis(REGION_WIDTH_M + 1.0, true, false);
+        approx(void_high.coordinate, REGION_WIDTH_M);
+        assert!(
+            void_high.into_void && !void_high.crossing,
+            "the lower neighbour is no help"
+        );
+    }
+
+    /// A collider's extents are the prim's scale, each axis floored so a flat or
+    /// zero-size prim still yields a non-degenerate shape.
+    #[test]
+    fn collider_extents_floor_each_axis() {
+        let [x, y, z] = collider_extents(&Vector {
+            x: 2.0,
+            y: 0.0,
+            z: 0.5,
+        });
+        approx(x, 2.0);
+        approx(y, super::MIN_COLLIDER_EXTENT_M);
+        approx(z, 0.5);
+        let [x, y, z] = collider_extents(&Vector {
+            x: -1.0,
+            y: 0.001,
+            z: 64.0,
+        });
+        approx(x, super::MIN_COLLIDER_EXTENT_M);
+        approx(y, super::MIN_COLLIDER_EXTENT_M);
+        approx(z, 64.0);
     }
 
     #[test]
@@ -3759,6 +3869,146 @@ mod tests {
                 "{answered:?} is an answer, so the stand-in is rebuilt once and settles"
             );
         }
+    }
+
+    /// A gathered point cloud and its triangles, as `gather_object_geometry`
+    /// returns them.
+    type GatheredGeometry = (Vec<Vec3>, Vec<[u32; 3]>);
+
+    /// Gather an object's collider geometry out of a hand-built hierarchy: the
+    /// object entity, its geometry holder (at `holder`) with one triangle face, and
+    /// a linkset child prim parented to the object with a holder and face of its
+    /// own, which must not be gathered.
+    fn gather_from_holder(
+        holder: Transform,
+    ) -> Result<GatheredGeometry, Box<dyn core::error::Error>> {
+        use super::gather_object_geometry;
+        use bevy::asset::{Assets, RenderAssetUsages};
+        use bevy::ecs::system::RunSystemOnce as _;
+        use bevy::mesh::{Mesh, Mesh3d, PrimitiveTopology};
+        use bevy::prelude::{ChildOf, Children, Query, Res, With};
+        use sl_viewer_world_objects::objects::GeometryHolder;
+
+        let triangle = |corner: f32| {
+            Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::default(),
+            )
+            .with_inserted_attribute(
+                Mesh::ATTRIBUTE_POSITION,
+                vec![[corner, 0.0, 0.0], [0.0, corner, 0.0], [0.0, 0.0, corner]],
+            )
+            .with_inserted_indices(Indices::U32(vec![0, 1, 2]))
+        };
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        let (own, linked) = {
+            let mut meshes = world.resource_mut::<Assets<Mesh>>();
+            (meshes.add(triangle(0.5)), meshes.add(triangle(7.0)))
+        };
+        let object = world.spawn_empty().id();
+        let own_holder = world.spawn((GeometryHolder, holder, ChildOf(object))).id();
+        world.spawn((Mesh3d(own), ChildOf(own_holder)));
+        // A linkset child: a prim of its own under the object entity, with its own
+        // (differently scaled) holder and face.
+        let child_prim = world.spawn(ChildOf(object)).id();
+        let child_holder = world
+            .spawn((
+                GeometryHolder,
+                Transform::from_scale(Vec3::splat(10.0)),
+                ChildOf(child_prim),
+            ))
+            .id();
+        world.spawn((Mesh3d(linked), ChildOf(child_holder)));
+
+        let gathered = world.run_system_once(
+            move |children: Query<&Children>,
+                  holders: Query<&Transform, With<GeometryHolder>>,
+                  handles: Query<&Mesh3d>,
+                  meshes: Res<Assets<Mesh>>| {
+                gather_object_geometry(object, &children, &holders, &handles, &meshes)
+            },
+        );
+        let gathered = gathered.map_err(|error| -> Box<dyn core::error::Error> {
+            format!("gathering the geometry: {error}").into()
+        })?;
+        Ok(gathered)
+    }
+
+    /// Assert two point clouds agree vertex by vertex within a float tolerance.
+    fn assert_points(actual: &[Vec3], expected: &[Vec3]) {
+        assert_eq!(
+            actual.len(),
+            expected.len(),
+            "{actual:?} against {expected:?}"
+        );
+        for (got, want) in actual.iter().zip(expected) {
+            assert!(
+                got.distance(*want) < 1e-5,
+                "{got:?} should be {want:?} (all: {actual:?})"
+            );
+        }
+    }
+
+    /// The holder's transform reaches each gathered vertex exactly once, and the
+    /// linkset child's faces are not gathered at all. A rigid prim's holder carries
+    /// the object scale, so its unit-box vertices come out in metres.
+    #[test]
+    fn gathered_geometry_takes_the_holder_scale_once_and_skips_linkset_children()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let (points, indices) =
+            gather_from_holder(Transform::from_scale(Vec3::new(2.0, 3.0, 4.0)))?;
+        assert_points(
+            &points,
+            &[
+                Vec3::new(1.0, 0.0, 0.0),
+                Vec3::new(0.0, 1.5, 0.0),
+                Vec3::new(0.0, 0.0, 2.0),
+            ],
+        );
+        assert_eq!(indices, vec![[0, 1, 2]], "only the object's own triangle");
+        Ok(())
+    }
+
+    /// A flexi prim (and a grass clump) is tessellated in metres already, under an
+    /// identity holder. Its collider geometry must be the drawn geometry, not that
+    /// scaled a second time by the object scale — which is what a physical flexi
+    /// got while the gather multiplied by the object scale itself.
+    #[test]
+    fn an_identity_holder_leaves_metre_geometry_unscaled() -> Result<(), Box<dyn core::error::Error>>
+    {
+        let (points, _indices) = gather_from_holder(Transform::IDENTITY)?;
+        assert_points(
+            &points,
+            &[
+                Vec3::new(0.5, 0.0, 0.0),
+                Vec3::new(0.0, 0.5, 0.0),
+                Vec3::new(0.0, 0.0, 0.5),
+            ],
+        );
+        Ok(())
+    }
+
+    /// A tree's holder carries a uniform radius scale, a fixed yaw and a trunk
+    /// nudge; all three reach the collider geometry the way they reach the frame.
+    #[test]
+    fn a_tree_holder_rotates_and_offsets_the_geometry_too()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let holder = Transform {
+            translation: Vec3::new(0.0, 0.0, -0.1),
+            rotation: Quat::from_rotation_z(90_f32.to_radians()),
+            scale: Vec3::splat(2.0),
+        };
+        let (points, _indices) = gather_from_holder(holder)?;
+        assert_points(
+            &points,
+            &[
+                Vec3::new(0.0, 1.0, -0.1),
+                Vec3::new(-1.0, 0.0, -0.1),
+                Vec3::new(0.0, 0.0, 0.9),
+            ],
+        );
+        Ok(())
     }
 
     /// The moving-collider set must hold each physical prim's *current-frame*

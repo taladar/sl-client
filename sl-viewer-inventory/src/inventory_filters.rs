@@ -838,7 +838,8 @@ fn sync_toggle_ticks(
 
 #[cfg(test)]
 mod tests {
-    use super::{DateDirection, ItemFilter, TypeFilter, TypeFilterSet};
+    use super::{DateDirection, InventoryFilterState, ItemFilter, TypeFilter, TypeFilterSet};
+    use pretty_assertions::assert_eq;
     use sl_client_bevy::{
         AgentKey, AssetType, InventoryFolderKey, InventoryKey, InventoryType, ItemInfo,
         Permissions5, Uuid,
@@ -932,5 +933,143 @@ mod tests {
         };
         assert!(older.passes(&old_item, false, 10_000, 0));
         assert!(!older.passes(&new_item, false, 10_000, 0));
+    }
+
+    /// Ticking exactly one box shows exactly the inventory types filed under it:
+    /// every box against every type the filter knows how to file.
+    #[test]
+    fn each_box_alone_shows_exactly_its_own_types() {
+        let types = [
+            InventoryType::Animation,
+            InventoryType::CallingCard,
+            InventoryType::Wearable,
+            InventoryType::Gesture,
+            InventoryType::Landmark,
+            InventoryType::Material,
+            InventoryType::Notecard,
+            InventoryType::Object,
+            InventoryType::Attachment,
+            InventoryType::Mesh,
+            InventoryType::Script,
+            InventoryType::Sound,
+            InventoryType::Texture,
+            InventoryType::Snapshot,
+            InventoryType::Settings,
+            InventoryType::Category,
+        ];
+        for only in TypeFilter::ALL {
+            let mut filter = ItemFilter {
+                types: TypeFilterSet::none(),
+                ..ItemFilter::default()
+            };
+            filter.types.set(only, true);
+            for inv_type in types {
+                assert_eq!(
+                    filter.passes(&item(inv_type, 0), false, 0, 0),
+                    TypeFilter::of(inv_type) == Some(only),
+                    "{inv_type:?} with only {only:?} ticked"
+                );
+            }
+        }
+    }
+
+    /// The cutoff instant itself is "newer", not "older", so the two directions
+    /// split the timeline without overlap or gap; and the same goes for the login
+    /// instant under since-login.
+    #[test]
+    fn the_cutoff_instant_belongs_to_newer() {
+        let at_cutoff = item(InventoryType::Texture, 10_000 - 2 * 3600);
+        let newer = ItemFilter {
+            cutoff_hours: 2,
+            direction: DateDirection::Newer,
+            ..ItemFilter::default()
+        };
+        let older = ItemFilter {
+            direction: DateDirection::Older,
+            ..newer
+        };
+        assert!(newer.passes(&at_cutoff, false, 10_000, 0));
+        assert!(!older.passes(&at_cutoff, false, 10_000, 0));
+
+        let since_login = ItemFilter {
+            since_login: true,
+            ..ItemFilter::default()
+        };
+        assert!(since_login.passes(&item(InventoryType::Texture, 800), false, 1_000, 800));
+    }
+
+    /// The dimensions combine with AND: an item has to clear every one that is
+    /// switched on, and failing any single one hides it.
+    #[test]
+    fn every_switched_on_dimension_must_pass() {
+        let mut filter = ItemFilter {
+            worn_only: true,
+            since_login: true,
+            cutoff_hours: 1,
+            direction: DateDirection::Newer,
+            ..ItemFilter::default()
+        };
+        filter.types.set(TypeFilter::Texture, false);
+        let (now, login) = (100_000_i32, 98_200_i32);
+        let (now_unix, login_unix) = (i64::from(now), i64::from(login));
+        let fresh_wearable = item(InventoryType::Wearable, now - 60);
+        assert!(
+            filter.passes(&fresh_wearable, true, now_unix, login_unix),
+            "clears all four"
+        );
+        assert!(
+            !filter.passes(&fresh_wearable, false, now_unix, login_unix),
+            "not worn"
+        );
+        assert!(
+            !filter.passes(
+                &item(InventoryType::Texture, now - 60),
+                true,
+                now_unix,
+                login_unix
+            ),
+            "an unticked type"
+        );
+        assert!(
+            !filter.passes(
+                &item(InventoryType::Wearable, login - 1),
+                true,
+                now_unix,
+                login_unix
+            ),
+            "before login, though inside the hour"
+        );
+        let mut wide_login = filter;
+        wide_login.since_login = false;
+        assert!(
+            !wide_login.passes(
+                &item(InventoryType::Wearable, now - 7200),
+                true,
+                now_unix,
+                login_unix
+            ),
+            "outside the hour"
+        );
+    }
+
+    /// The finder's days and hours spinners add up to one cutoff, which is capped
+    /// rather than overflowing, and Reset clears both parts with it.
+    #[test]
+    fn the_spinners_add_up_to_a_capped_cutoff() {
+        let mut state = InventoryFilterState {
+            days: 2,
+            hours: 5,
+            ..InventoryFilterState::default()
+        };
+        state.recompute_cutoff();
+        assert_eq!(state.filter.cutoff_hours, 53);
+
+        state.days = u32::MAX;
+        state.recompute_cutoff();
+        assert_eq!(state.filter.cutoff_hours, 1_000_000, "capped, not wrapped");
+
+        state.reset();
+        assert_eq!(state.filter, ItemFilter::default());
+        assert_eq!((state.days, state.hours), (0, 0));
     }
 }

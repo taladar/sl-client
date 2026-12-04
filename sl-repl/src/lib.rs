@@ -11,6 +11,8 @@
 //! - [`auth`] — TOML credentials, the redacting [`Secret`] newtype, and
 //!   wall-clock-aligned MFA-token acquisition ([`Credentials`],
 //!   [`acquire_mfa_token`]).
+//! - [`login_grids`] — the grids known by nickname and the login-URI ladder
+//!   every binary resolves through ([`resolve_login_uri`]).
 //! - [`cooldown`] — the per-avatar login cooldown every unattended harness
 //!   shares on a rate-limited grid ([`LoginCooldown`]).
 //! - [`parse`] — the line classifier ([`parse_line`]).
@@ -36,6 +38,7 @@ pub mod context;
 pub mod cooldown;
 pub mod error;
 pub mod format;
+pub mod login_grids;
 pub mod meta;
 pub mod parse;
 pub mod record;
@@ -50,6 +53,10 @@ pub use context::{NoContext, ReplContext, SessionContext};
 pub use cooldown::{ADITI_LOGIN_COOLDOWN, CooldownError, LoginCooldown};
 pub use error::ReplError;
 pub use format::{format_command, format_diagnostic, format_event, hexdump};
+pub use login_grids::{
+    BUILTIN_GRIDS, BuiltinGrid, DEFAULT_LOGIN_URI, UnknownGrid, builtin_login_uri,
+    resolve_login_uri,
+};
 pub use meta::MetaCommand;
 pub use parse::{PendingCommand, ReplAction, parse_line};
 pub use record::ScriptRecorder;

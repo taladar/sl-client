@@ -14,7 +14,7 @@ use sl_repl::{Avatar, ScriptLine, check_script_file};
 use crate::error::Error;
 
 /// The local OpenSim grid login URI used when none is otherwise resolved.
-pub const DEFAULT_LOGIN_URI: &str = "http://127.0.0.1:9000/";
+pub use sl_repl::DEFAULT_LOGIN_URI;
 
 /// The parameters of an interactive REPL session (the default, sub-command-less
 /// invocation).
@@ -254,40 +254,24 @@ fn check_script(file: &Path, syntax: Option<&Path>) -> Result<(), Error> {
     }
 }
 
-/// Map a grid nickname to its XML-RPC login URI, or `None` if unknown.
+/// Map a grid nickname to its XML-RPC login URI, or `None` if unknown — the
+/// built-in table every binary shares ([`sl_repl::builtin_login_uri`]).
 #[must_use]
 pub fn grid_login_uri(grid: &str) -> Option<&'static str> {
-    match grid.to_ascii_lowercase().as_str() {
-        "agni" | "secondlife" | "sl" => Some("https://login.agni.lindenlab.com/cgi-bin/login.cgi"),
-        "aditi" | "beta" => Some("https://login.aditi.lindenlab.com/cgi-bin/login.cgi"),
-        "localhost" | "local" | "opensim" => Some(DEFAULT_LOGIN_URI),
-        _other => None,
-    }
+    sl_repl::builtin_login_uri(grid)
 }
 
-/// Resolve the login URI from (in priority order) the explicit `--login-uri`,
-/// `--grid`, the avatar's own `login_uri`/`grid`, and finally the local default.
+/// Resolve the login URI through the one ladder every binary shares
+/// ([`sl_repl::resolve_login_uri`]): `--login-uri`, `--grid`, the avatar's own
+/// `login_uri`/`grid`, and finally the local default.
 ///
 /// # Errors
 ///
 /// Returns [`Error::UnknownGrid`] if a grid nickname has no known login URI,
 /// and [`Error::LoginUri`] if the URI it settles on is not a URL.
 pub fn resolve_login_uri(args: &RunArgs, avatar: &Avatar) -> Result<url::Url, Error> {
-    /// A nickname's URI, or the error naming it.
-    fn by_grid(grid: &str) -> Result<&'static str, Error> {
-        grid_login_uri(grid).ok_or_else(|| Error::UnknownGrid(grid.to_owned()))
-    }
-    let uri = if let Some(uri) = &args.login_uri {
-        uri.as_str()
-    } else if let Some(grid) = &args.grid {
-        by_grid(grid)?
-    } else if let Some(uri) = avatar.login_uri() {
-        uri
-    } else if let Some(grid) = avatar.grid() {
-        by_grid(grid)?
-    } else {
-        DEFAULT_LOGIN_URI
-    };
+    let uri = sl_repl::resolve_login_uri(args.login_uri.as_deref(), args.grid.as_deref(), avatar)
+        .map_err(|sl_repl::UnknownGrid(grid)| Error::UnknownGrid(grid))?;
     Ok(uri.parse()?)
 }
 

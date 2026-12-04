@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 317 |
+| ready | 316 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1658 |
+| done | 1659 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (317)
+## ready (316)
 
 ### protocol
 
@@ -361,8 +361,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-audit-demo-panels-in-release`](ready/viewer-audit-demo-panels-in-release.md)
   — Five developer demo panels ship in the release binary from inside library
   crates
-- [`viewer-audit-extract-and-test-pure-logic`](ready/viewer-audit-extract-and-test-pure-logic.md)
-  — Extract the pure logic trapped inside viewer systems and test it
 - [`viewer-audit-preferences-restart-note`](ready/viewer-audit-preferences-restart-note.md)
   — There is no restart-note idiom, so 'restart required' is baked into labels
 - [`viewer-audit-search-map-edge`](ready/viewer-audit-search-map-edge.md) —
@@ -1229,7 +1227,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1658)
+## done (1659)
 
 ### protocol
 
@@ -1691,6 +1689,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Environment variables silently override live graphics preferences
 - [`viewer-audit-environment-parcel-reply`](done/viewer-audit-environment-parcel-reply.md)
   — A parcel environment reply is accepted as the shared one
+- [`viewer-audit-extract-and-test-pure-logic`](done/viewer-audit-extract-and-test-pure-logic.md)
+  — Extract the pure logic trapped inside viewer systems and test it
 - [`viewer-audit-gpu-pick-slot-lifecycle`](done/viewer-audit-gpu-pick-slot-lifecycle.md)
   — Pick slots are recycled with no generation, and a lost try_insert leaks one
 - [`viewer-audit-inventory-delete-guard-parity`](done/viewer-audit-inventory-delete-guard-parity.md)

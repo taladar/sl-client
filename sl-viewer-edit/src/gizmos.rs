@@ -1081,14 +1081,6 @@ struct GizmoDrag {
 }
 
 impl GizmoDrag {
-    /// The primary (last-selected) object's world rotation at drag start —
-    /// what a face stretch folds through onto a local scale axis.
-    fn primary_rot(&self) -> Quat {
-        self.objects
-            .last()
-            .map_or(Quat::IDENTITY, |object| object.start_world_rot)
-    }
-
     /// A corner handle's drag direction: through the actual bounding-box
     /// corner (the extents-weighted diagonal), in Second Life world space —
     /// the reference's `mScaleDir = box_corner - center`.
@@ -2007,7 +1999,7 @@ pub(crate) fn drive_gizmo_interaction(
                     let dir = vscale(drag.frame.mul_vec3(axis.unit()), sign);
                     let camera_forward = sl_vec3(bevy_to_sl_vec(*camera_transform.forward()));
                     if let Some(normal) = manip_plane_normal(dir, camera_forward) {
-                        let (_axis, p_extent, p_align) = primary_face_fold(drag, dir);
+                        let (_axis, p_extent, p_align) = primary_face_fold(&drag.objects, dir);
                         // Stretch-both-sides halves the cursor travel per
                         // unit of size, so the ruler compresses to match.
                         let per_size = if tool.stretch_both {
@@ -2388,7 +2380,7 @@ fn update_drag(
             // The PRIMARY's fold of the (possibly world-frame) drag onto its
             // nearest local scale axis — what the snap ladder and read-out
             // are labelled in.
-            let (_fold_axis, p_extent, p_align) = primary_face_fold(drag, dir);
+            let (_fold_axis, p_extent, p_align) = primary_face_fold(&drag.objects, dir);
             // Stretch-both-sides moves BOTH box faces equally, so the same
             // cursor travel produces twice the size change.
             let size_mult = if tool.stretch_both { 2.0 } else { 1.0 };
@@ -2492,18 +2484,20 @@ fn update_drag(
 /// onto its own nearest local scale axis: the axis, its start extent, and the
 /// (guarded) alignment — the reference's `nearestAxis` half of `stretchFace`,
 /// shared by the drag, the snap ladder, and the read-out.
-fn primary_face_fold(drag: &GizmoDrag, world_dir: Vec3) -> (GizmoAxis, f32, f32) {
-    let local_dir = drag.primary_rot().inverse().mul_vec3(world_dir);
+///
+/// It reads only the drag's objects (the primary is the last), which is all a
+/// test needs to build.
+fn primary_face_fold(objects: &[DragObject], world_dir: Vec3) -> (GizmoAxis, f32, f32) {
+    let primary = objects.last();
+    let primary_rot = primary.map_or(Quat::IDENTITY, |object| object.start_world_rot);
+    let local_dir = primary_rot.inverse().mul_vec3(world_dir);
     let (index, _sign, alignment) = nearest_local_axis(local_dir);
     let axis = match index {
         0 => GizmoAxis::X,
         1 => GizmoAxis::Y,
         _other => GizmoAxis::Z,
     };
-    let extent = drag
-        .objects
-        .last()
-        .map_or(1.0, |object| axis_component(&object.start_scale, axis));
+    let extent = primary.map_or(1.0, |object| axis_component(&object.start_scale, axis));
     (axis, extent, alignment.max(1.0e-4))
 }
 
@@ -3053,11 +3047,337 @@ fn tint_gizmo_handles(
 #[cfg(test)]
 mod tests {
     use super::{
-        EditPerm, GizmoAxis, GizmoPart, arms_duplicate, corner_direction, perm_notice, ring_axes,
+        DragObject, EditPerm, GizmoAxis, GizmoPart, arms_duplicate, clamp_corner_factor,
+        corner_direction, corner_scale_ticks, face_scale_ticks, off_line_distance,
+        parent_local_point, parent_local_rotation, perm_notice, primary_face_fold, ring_axes,
         sl_world_rotation,
     };
+    use crate::edit_math::{MAX_PRIM_SCALE, MIN_PRIM_SCALE, vadd, vsub};
     use bevy::math::{Quat, Vec3};
+    use bevy::prelude::Entity;
     use pretty_assertions::assert_eq;
+    use sl_client_bevy::{CircuitId, RegionLocalObjectId, ScopedObjectId, Vector};
+
+    /// A dragged object with the given start scale and world rotation, parented
+    /// to `parent` when one is given; the fields the pure helpers do not read are
+    /// placeholders.
+    fn drag_object(scale: [f32; 3], rotation: Quat, parent: Option<Entity>) -> DragObject {
+        let [x, y, z] = scale;
+        DragObject {
+            scoped: ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId(7)),
+            entity: Entity::PLACEHOLDER,
+            geometry: None,
+            is_root: parent.is_none(),
+            parent,
+            start_scale: Vector { x, y, z },
+            start_world_pos: Vec3::ZERO,
+            start_world_rot: rotation,
+        }
+    }
+
+    /// Whether every scale component of `objects`, multiplied by `factor`, stays
+    /// within the prim size limits (a hair of float slack at the bounds).
+    fn all_within_limits(objects: &[DragObject], factor: f32) -> bool {
+        objects.iter().all(|object| {
+            [
+                object.start_scale.x,
+                object.start_scale.y,
+                object.start_scale.z,
+            ]
+            .into_iter()
+            .all(|component| {
+                let scaled = component * factor;
+                (MIN_PRIM_SCALE * 0.999..=MAX_PRIM_SCALE * 1.001).contains(&scaled)
+            })
+        })
+    }
+
+    /// The corner stretch's shared clamp: no object leaves the prim size limits,
+    /// and one object reaching a limit stops the whole selection there, so the
+    /// selection keeps its proportions instead of the saturating object
+    /// flattening while the rest grow on.
+    #[test]
+    fn one_saturating_object_clamps_the_whole_corner_stretch() {
+        let objects = [
+            drag_object([1.0, 1.0, 1.0], Quat::IDENTITY, None),
+            drag_object([128.0, 2.0, 0.5], Quat::IDENTITY, None),
+        ];
+        let grown = clamp_corner_factor(5.0, &objects);
+        assert!(
+            (grown - 2.0).abs() < 1.0e-5,
+            "128 m reaches 256 m at x2, got {grown}"
+        );
+        assert!(all_within_limits(&objects, grown));
+
+        let tiny = [
+            drag_object([1.0, 1.0, 1.0], Quat::IDENTITY, None),
+            drag_object([0.004, 3.0, 3.0], Quat::IDENTITY, None),
+        ];
+        let shrunk = clamp_corner_factor(0.01, &tiny);
+        assert!(
+            (shrunk - 0.25).abs() < 1.0e-5,
+            "4 mm reaches 1 mm at x0.25, got {shrunk}"
+        );
+        assert!(all_within_limits(&tiny, shrunk));
+
+        assert!(
+            (clamp_corner_factor(1.5, &objects) - 1.5).abs() < f32::EPSILON,
+            "a factor inside the range is left alone"
+        );
+        let unclampable = [drag_object([0.0005, 300.0, 1.0], Quat::IDENTITY, None)];
+        let factor = clamp_corner_factor(3.0, &unclampable);
+        assert!(
+            factor.is_finite() && factor > 0.0,
+            "an object outside the limits from the start still yields a usable factor, got {factor}"
+        );
+    }
+
+    /// The face stretch folds the drag direction onto the primary's nearest local
+    /// axis: the primary is the **last** object, its rotation decides the axis,
+    /// and the extent is that axis of its start scale.
+    #[test]
+    fn a_face_stretch_folds_onto_the_primary_objects_own_axis() {
+        let turned = Quat::from_rotation_z(core::f32::consts::FRAC_PI_2);
+        let objects = [
+            drag_object([9.0, 9.0, 9.0], Quat::IDENTITY, None),
+            drag_object([1.0, 2.0, 3.0], turned, None),
+        ];
+        // World +X is the primary's local -Y after its quarter turn.
+        let (axis, extent, alignment) = primary_face_fold(&objects, Vec3::X);
+        assert_eq!(axis, GizmoAxis::Y);
+        assert!(
+            (extent - 2.0).abs() < 1.0e-6,
+            "the primary's Y size, got {extent}"
+        );
+        assert!(
+            (alignment - 1.0).abs() < 1.0e-5,
+            "fully aligned, got {alignment}"
+        );
+
+        let (axis, extent, _alignment) = primary_face_fold(&objects, Vec3::Z);
+        assert_eq!(axis, GizmoAxis::Z);
+        assert!((extent - 3.0).abs() < 1.0e-6);
+
+        let (axis, extent, alignment) = primary_face_fold(&[], Vec3::ONE.normalize());
+        assert_eq!(axis, GizmoAxis::X, "no objects: the identity frame");
+        assert!((extent - 1.0).abs() < f32::EPSILON, "and a unit extent");
+        assert!(
+            alignment > 0.5 && alignment < 0.6,
+            "a diagonal is 1/sqrt(3) aligned"
+        );
+    }
+
+    /// The cursor's distance off a drag line, measured in the camera-facing plane
+    /// through it; a line pointing at the camera has no such plane.
+    #[test]
+    fn off_line_distance_measures_in_the_camera_facing_plane() {
+        let looking_down = Vec3::NEG_Z;
+        let distance =
+            off_line_distance(Vec3::new(3.0, 2.0, 10.0), looking_down, Vec3::ZERO, Vec3::X);
+        assert!(
+            distance.is_some_and(|distance| (distance - 2.0).abs() < 1.0e-5),
+            "2 m off the X axis, got {distance:?}"
+        );
+        let on_line = off_line_distance(
+            Vec3::new(-4.0, 0.0, 10.0),
+            looking_down,
+            Vec3::ZERO,
+            Vec3::X,
+        );
+        assert!(
+            on_line.is_some_and(|distance| distance.abs() < 1.0e-5),
+            "on the line, whatever the along-line offset, got {on_line:?}"
+        );
+        assert_eq!(
+            off_line_distance(Vec3::new(0.0, 0.0, 10.0), looking_down, Vec3::ZERO, Vec3::Z),
+            None,
+            "a line straight at the camera"
+        );
+    }
+
+    /// A face stretch's ruler: the original size carries the largest mark, at the
+    /// start of the drag; the x0.5 marks sit where those sizes are reached through
+    /// the alignment; and the absolute grid marks every 10th unit longer.
+    #[test]
+    fn face_scale_ticks_place_the_size_grid_and_the_factor_marks() {
+        let at = |ticks: &[super::ScaleTick], along: f32, length: f32| {
+            ticks.iter().any(|tick| {
+                (tick.along - along).abs() < 1.0e-4 && (tick.length - length).abs() < 1.0e-4
+            })
+        };
+        let ticks = face_scale_ticks(1.0, 2.0, 0.5, 1.0);
+        assert!(at(&ticks, 1.0, 0.30), "x1.0 at the start param");
+        assert!(at(&ticks, 0.0, 0.20), "x0.5 (1 m) one metre back");
+        assert!(at(&ticks, 2.0, 0.20), "x1.5 (3 m) one metre on");
+        assert!(
+            at(&ticks, 4.0, 0.17),
+            "the 5 m grid line (10 x 0.5) is a long tick"
+        );
+        assert!(
+            at(&ticks, 1.5, 0.12),
+            "the 2.5 m grid line (5 x 0.5) a medium one"
+        );
+        assert!(at(&ticks, -0.5, 0.07), "the 0.5 m one a short one");
+        assert!(
+            ticks
+                .iter()
+                .all(|tick| tick.along >= 1.0 - 2.0 + 0.5 - 1.0e-4),
+            "no grid tick below the smallest size, one step"
+        );
+
+        let stretched = face_scale_ticks(1.0, 2.0, 0.5, 2.0);
+        assert!(
+            at(&stretched, -1.0, 0.20),
+            "a metre of size is two of cursor travel"
+        );
+
+        let degenerate = face_scale_ticks(0.0, 1.0, 0.0, 0.0);
+        assert!(
+            !degenerate.is_empty() && degenerate.len() <= 408,
+            "a zero grid and alignment are guarded, and the ladder is bounded: {}",
+            degenerate.len()
+        );
+    }
+
+    /// A corner stretch's ruler in factor space: twelve quarter steps when both
+    /// sides stretch; with the halved mapping the steps at or below x0.5 would sit
+    /// behind the pivot, so they are left out, and x1.0 still lands on the start.
+    #[test]
+    fn corner_scale_ticks_follow_the_stretch_mapping() {
+        let both = corner_scale_ticks(2.0, true);
+        assert_eq!(both.len(), 12);
+        let length_at = |ticks: &[super::ScaleTick], along: f32| {
+            ticks
+                .iter()
+                .find(|tick| (tick.along - along).abs() < 1.0e-4)
+                .map(|tick| tick.length)
+        };
+        assert_eq!(length_at(&both, 2.0), Some(0.30), "x1.0");
+        assert_eq!(length_at(&both, 4.0), Some(0.22), "x2.0");
+        assert_eq!(length_at(&both, 1.0), Some(0.13), "x0.5");
+        assert_eq!(length_at(&both, 0.5), Some(0.07), "x0.25");
+
+        let one_side = corner_scale_ticks(2.0, false);
+        assert_eq!(one_side.len(), 10, "x0.25 and x0.5 dropped");
+        assert_eq!(
+            length_at(&one_side, 2.0),
+            Some(0.30),
+            "x1.0 still at the start"
+        );
+        assert_eq!(
+            length_at(&one_side, 6.0),
+            Some(0.22),
+            "x2.0 at (2 - 0.5) * 2 * 2"
+        );
+        assert!(one_side.iter().all(|tick| tick.along > 0.0));
+    }
+
+    /// Carry a world point and rotation into a linked part's parent frame through
+    /// a hand-built hierarchy shaped the way the object spawn builds it: the root
+    /// carries the one Second Life to Bevy basis change, a link below it is pure
+    /// Second Life space. Returns the (point, rotation) a part parented to the root
+    /// gets, then the same for a part parented to the link.
+    fn into_parent_frames(
+        root_position: Vec3,
+        root_rotation: Quat,
+        link_offset: Vec3,
+        link_rotation: Quat,
+        world_point: Vec3,
+        world_rotation: Quat,
+    ) -> Result<[(Vec3, Quat); 2], Box<dyn core::error::Error>> {
+        use crate::coords::{sl_rotation_to_quat, sl_to_bevy_rotation, sl_to_bevy_vec};
+        use bevy::ecs::system::RunSystemOnce as _;
+        use bevy::ecs::world::World;
+        use bevy::prelude::{GlobalTransform, Query, Transform};
+
+        let root = Transform {
+            translation: sl_to_bevy_vec(&super::vec3_sl(root_position)),
+            rotation: sl_to_bevy_rotation().mul_quat(root_rotation),
+            scale: Vec3::ONE,
+        };
+        let link = Transform {
+            translation: link_offset,
+            rotation: link_rotation,
+            scale: Vec3::ONE,
+        };
+        let mut world = World::new();
+        let root_entity = world.spawn(GlobalTransform::from(root)).id();
+        let link_entity = world
+            .spawn(GlobalTransform::from(root).mul_transform(link))
+            .id();
+        let answer = world.run_system_once(move |globals: Query<&GlobalTransform>| {
+            [root_entity, link_entity].map(|parent| {
+                let part = drag_object([1.0; 3], Quat::IDENTITY, Some(parent));
+                let point = parent_local_point(&part, world_point, &globals);
+                let rotation = parent_local_rotation(&part, world_rotation, &globals);
+                point.zip(rotation.map(|rotation| sl_rotation_to_quat(&rotation)))
+            })
+        });
+        let answer = answer.map_err(|error| -> Box<dyn core::error::Error> {
+            format!("reading the parent frames: {error}").into()
+        })?;
+        let [Some(on_root), Some(on_link)] = answer else {
+            return Err("a part with a parent always has a parent frame".into());
+        };
+        Ok([on_root, on_link])
+    }
+
+    /// Whether two rotations are the same orientation (`q` and `-q` are).
+    fn same_rotation(a: Quat, b: Quat) -> bool {
+        a.dot(b).abs() > 1.0 - 1.0e-5
+    }
+
+    /// A linked part's drag lands in its parent's **Second Life** frame. The two
+    /// functions get there only because the basis change the conversion applies
+    /// cancels against the one the root's `GlobalTransform` carries, which holds
+    /// while the root is the one entity of the chain that converts; this pins the
+    /// answer for a part on the root and one a level further down.
+    #[test]
+    fn a_linked_part_edit_lands_in_its_parents_second_life_frame()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let root_position = Vec3::new(10.0, 20.0, 30.0);
+        let root_rotation = Quat::from_euler(bevy::math::EulerRot::ZYX, 0.6, 0.2, -0.3);
+        let link_offset = Vec3::new(1.0, -2.0, 0.5);
+        let link_rotation = Quat::from_rotation_x(0.9);
+        let world_point = Vec3::new(13.0, 18.0, 31.0);
+        let world_rotation = Quat::from_rotation_y(0.4).mul_quat(Quat::from_rotation_z(1.1));
+
+        let [(on_root, on_root_rot), (on_link, on_link_rot)] = into_parent_frames(
+            root_position,
+            root_rotation,
+            link_offset,
+            link_rotation,
+            world_point,
+            world_rotation,
+        )?;
+
+        let expected_on_root = root_rotation
+            .inverse()
+            .mul_vec3(vsub(world_point, root_position));
+        assert!(
+            on_root.abs_diff_eq(expected_on_root, 1.0e-4),
+            "{on_root:?} should be {expected_on_root:?}"
+        );
+        assert!(same_rotation(
+            on_root_rot,
+            root_rotation.inverse().mul_quat(world_rotation)
+        ));
+
+        let link_world_position = vadd(root_position, root_rotation.mul_vec3(link_offset));
+        let link_world_rotation = root_rotation.mul_quat(link_rotation);
+        let expected_on_link = link_world_rotation
+            .inverse()
+            .mul_vec3(vsub(world_point, link_world_position));
+        assert!(
+            on_link.abs_diff_eq(expected_on_link, 1.0e-4),
+            "{on_link:?} should be {expected_on_link:?}"
+        );
+        assert!(same_rotation(
+            on_link_rot,
+            link_world_rotation.inverse().mul_quat(world_rotation)
+        ));
+        Ok(())
+    }
 
     /// The axis units and indices line up.
     #[test]

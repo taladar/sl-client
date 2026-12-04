@@ -1654,6 +1654,95 @@ mod tests {
         Ok(())
     }
 
+    /// An `avatar_lad` layer name reads as words: each underscore-separated part
+    /// capitalised, joined by single spaces, the rest of each part kept as is.
+    #[test]
+    fn prettify_turns_layer_names_into_labels() {
+        use super::prettify;
+        assert_eq!(prettify("upper_bodypaint"), "Upper Bodypaint");
+        assert_eq!(prettify("head"), "Head");
+        assert_eq!(prettify("lower_tattoo_2"), "Lower Tattoo 2");
+        assert_eq!(prettify("eyes_iris"), "Eyes Iris");
+        assert_eq!(prettify(""), "");
+        assert_eq!(
+            prettify("skirt__x"),
+            "Skirt  X",
+            "an empty part keeps its gap"
+        );
+    }
+
+    /// What the Save path writes into the `LLWearable` header comes from the
+    /// item, field for field: the five masks in eight hex digits, the four ids,
+    /// and the sale terms under the asset's own sale keywords — and the result
+    /// still parses back to the asset it was written from.
+    #[test]
+    fn the_saved_header_carries_the_items_permissions_and_sale() -> Result<(), TestError> {
+        use super::wearable_permissions;
+        use sl_client_bevy::{GroupKey, LindenAmount, SaleInfo, SaleType};
+
+        let mut item = shirt();
+        item.permissions = Permissions5 {
+            base: Permissions::from_bits(0x0008_e000),
+            owner: Permissions::from_bits(0x0000_a000),
+            group: Permissions::from_bits(0x0000_0010),
+            everyone: Permissions::empty(),
+            next_owner: Permissions::from_bits(0x0008_2000),
+        };
+        item.creator_id = AgentKey::from(Uuid::from_u128(0xC0));
+        item.owner = OwnerKey::Agent(AgentKey::from(Uuid::from_u128(0x0E)));
+        item.last_owner_id = Uuid::from_u128(0x1A);
+        item.group = Some(GroupKey::from(Uuid::from_u128(0x6E)));
+        item.sale = SaleInfo {
+            sale_type: SaleType::Copy,
+            price: LindenAmount(250),
+        };
+        let wearable = asset("A shirt", WearableType::Shirt);
+        let text = wearable.to_text(&wearable_permissions(&item));
+
+        for line in [
+            "\t\tbase_mask\t0008e000".to_owned(),
+            "\t\towner_mask\t0000a000".to_owned(),
+            "\t\tgroup_mask\t00000010".to_owned(),
+            "\t\teveryone_mask\t00000000".to_owned(),
+            "\t\tnext_owner_mask\t00082000".to_owned(),
+            format!("\t\tcreator_id\t{}", Uuid::from_u128(0xC0)),
+            format!("\t\towner_id\t{}", Uuid::from_u128(0x0E)),
+            format!("\t\tlast_owner_id\t{}", Uuid::from_u128(0x1A)),
+            format!("\t\tgroup_id\t{}", Uuid::from_u128(0x6E)),
+            "\t\tsale_type\tcopy".to_owned(),
+            "\t\tsale_price\t250".to_owned(),
+        ] {
+            assert!(
+                text.lines().any(|written| written == line),
+                "{line:?} missing from\n{text}"
+            );
+        }
+        assert_eq!(WearableAsset::parse(&text)?, wearable);
+
+        // No group writes the nil id; each inventory sale type has its keyword.
+        item.group = None;
+        for (sale_type, keyword) in [
+            (SaleType::NotForSale, "not"),
+            (SaleType::Original, "orig"),
+            (SaleType::Copy, "copy"),
+            (SaleType::Contents, "cntn"),
+        ] {
+            item.sale.sale_type = sale_type;
+            let text = wearable.to_text(&wearable_permissions(&item));
+            assert!(
+                text.lines()
+                    .any(|written| written == format!("\t\tsale_type\t{keyword}")),
+                "{sale_type:?} should write {keyword}"
+            );
+            assert!(
+                text.lines()
+                    .any(|written| written == format!("\t\tgroup_id\t{}", Uuid::nil())),
+                "no group is the nil group"
+            );
+        }
+        Ok(())
+    }
+
     /// The worn wearable item `id` of `slot`.
     fn wearable(id: u128, slot: WearableType) -> ItemInfo {
         ItemInfo {

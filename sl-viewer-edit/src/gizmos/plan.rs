@@ -339,7 +339,7 @@ fn plan(
         (GizmoPart::ScaleFace(axis, positive), ManipulatorAmount::Distance(change)) => {
             let sign = if positive { 1.0 } else { -1.0 };
             let dir = vscale(drag.frame.mul_vec3(axis.unit()), sign);
-            let (_fold, extent, alignment) = primary_face_fold(drag, dir);
+            let (_fold, extent, alignment) = primary_face_fold(&drag.objects, dir);
             let size_mult = if tool.stretch_both { 2.0 } else { 1.0 };
             let travel = change * alignment / size_mult;
             let on_line = vadd(drag.pivot, vscale(dir, drag.start_param + travel));

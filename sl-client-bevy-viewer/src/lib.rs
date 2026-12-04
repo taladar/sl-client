@@ -895,15 +895,23 @@ fn parse_ui_scale(value: &str) -> Result<f32, String> {
 /// map as [`crate::coords::sl_to_bevy_vec`] so the operator can think in Second
 /// Life region coordinates.
 fn parse_sl_vec3(value: &str) -> Result<Vec3, String> {
+    /// One coordinate, named in the refusal when it is not a finite number.
+    fn coordinate(axis: &str, text: &str) -> Result<f32, String> {
+        match text.trim().parse::<f32>() {
+            Ok(value) if value.is_finite() => Ok(value),
+            Ok(_not_finite) => Err(format!("the {axis} coordinate {text:?} is not finite")),
+            Err(error) => Err(format!("the {axis} coordinate {text:?}: {error}")),
+        }
+    }
     let parts: Vec<&str> = value.split(',').collect();
     let [x, y, z] = parts.as_slice() else {
         return Err(format!(
             "expected three comma-separated numbers `x,y,z`, got {value:?}"
         ));
     };
-    let x = x.trim().parse::<f32>().map_err(|error| error.to_string())?;
-    let y = y.trim().parse::<f32>().map_err(|error| error.to_string())?;
-    let z = z.trim().parse::<f32>().map_err(|error| error.to_string())?;
+    let x = coordinate("x", x)?;
+    let y = coordinate("y", y)?;
+    let z = coordinate("z", z)?;
     // Second Life Z-up region-local -> Bevy Y-up: (x, y, z) -> (x, z, -y).
     Ok(Vec3::new(x, z, -y))
 }
@@ -916,31 +924,21 @@ pub fn grid_login_uri(grid: &str) -> Option<&'static str> {
     crate::login_grids::builtin_login_uri(grid)
 }
 
-/// Resolve the login URI from (in priority order) the explicit `--login-uri`,
-/// `--grid`, the avatar's own `login_uri` / `grid`, and finally the local
-/// default.
+/// Resolve the login URI through the one ladder every binary shares
+/// ([`sl_repl::resolve_login_uri`]): `--login-uri`, `--grid`, the avatar's own
+/// `login_uri` / `grid`, and finally the local default.
 ///
 /// # Errors
 ///
 /// Returns [`Error::UnknownGrid`] if a grid nickname has no known login URI.
 fn resolve_login_uri(options: &Options, avatar: &Avatar) -> Result<String, Error> {
-    if let Some(uri) = &options.login_uri {
-        return Ok(uri.clone());
-    }
-    if let Some(grid) = &options.grid {
-        return grid_login_uri(grid)
-            .map(str::to_owned)
-            .ok_or_else(|| Error::UnknownGrid(grid.clone()));
-    }
-    if let Some(uri) = avatar.login_uri() {
-        return Ok(uri.to_owned());
-    }
-    if let Some(grid) = avatar.grid() {
-        return grid_login_uri(grid)
-            .map(str::to_owned)
-            .ok_or_else(|| Error::UnknownGrid(grid.to_owned()));
-    }
-    Ok(DEFAULT_LOGIN_URI.to_owned())
+    sl_repl::resolve_login_uri(
+        options.login_uri.as_deref(),
+        options.grid.as_deref(),
+        avatar,
+    )
+    .map(str::to_owned)
+    .map_err(|sl_repl::UnknownGrid(grid)| Error::UnknownGrid(grid))
 }
 
 /// The vendored static-asset directories (`viewer-assets/static_assets/` and
@@ -1353,7 +1351,13 @@ fn run_replay(options: &Options, bundle_dir: &Path) -> Result<(), Error> {
 /// view — placed in front of and above the avatar's chest, looking back at it —
 /// or the default (login-snapped) start when no avatar object was captured.
 fn replay_camera_start(config: &crate::avatar_replay::ReplayConfig) -> CameraStart {
-    let Some(avatar) = config.primary_position() else {
+    replay_camera_start_at(config.primary_position())
+}
+
+/// [`replay_camera_start`] for the primary avatar standing at `avatar` (Bevy
+/// space, the object root at its feet), or `None` when none was captured.
+fn replay_camera_start_at(avatar: Option<Vec3>) -> CameraStart {
+    let Some(avatar) = avatar else {
         return CameraStart::default();
     };
     // Aim at the chest (~1 m above the object root, which sits at the feet).
@@ -1561,6 +1565,71 @@ pub fn run() -> Result<(), Error> {
         return run_replay(&options, &bundle_dir);
     }
     run_viewer(&options)
+}
+
+#[cfg(test)]
+mod camera_option_tests {
+    use super::{parse_sl_vec3, replay_camera_start_at};
+    use bevy::math::Vec3;
+    use pretty_assertions::assert_eq;
+
+    /// A `--camera-position` is Second Life region coordinates, Z up, and lands
+    /// in Bevy's Y-up frame through the same `(x, y, z) -> (x, z, -y)` map the
+    /// rest of the viewer uses — the flip a regression would silently undo.
+    #[test]
+    fn a_camera_coordinate_triple_maps_into_bevy_space() {
+        assert_eq!(
+            parse_sl_vec3("128,120,27.5"),
+            Ok(Vec3::new(128.0, 27.5, -120.0))
+        );
+        assert_eq!(parse_sl_vec3(" 1 , -2 , 3 "), Ok(Vec3::new(1.0, 3.0, 2.0)));
+        assert_eq!(
+            parse_sl_vec3("1,2,3").map(crate::coords::bevy_to_sl_vec),
+            Ok(sl_client_bevy::Vector {
+                x: 1.0,
+                y: 2.0,
+                z: 3.0
+            }),
+            "and back"
+        );
+    }
+
+    /// Anything but three finite numbers is refused, naming what was wrong.
+    #[test]
+    fn a_malformed_camera_coordinate_is_refused() {
+        let refused = |value: &str, because: &str| {
+            parse_sl_vec3(value).is_err_and(|error| error.contains(because))
+        };
+        assert!(refused("1,2", "three comma-separated"));
+        assert!(refused("1,2,3,4", "three comma-separated"));
+        assert!(refused("", "three comma-separated"));
+        assert!(refused("1,up,3", "the y coordinate"));
+        assert!(refused("NaN,2,3", "the x coordinate \"NaN\" is not finite"));
+        assert!(refused("1,2,inf", "the z coordinate"));
+    }
+
+    /// A replay frames the captured avatar from in front, above and to the side,
+    /// looking back at its chest; with no avatar captured it keeps the default.
+    #[test]
+    fn a_replay_frames_the_avatars_chest() {
+        let avatar = Vec3::new(10.0, 20.0, -30.0);
+        let start = replay_camera_start_at(Some(avatar));
+        let position = start.position.unwrap_or(Vec3::NAN);
+        assert!(
+            position.abs_diff_eq(Vec3::new(11.8, 21.4, -27.8), 1.0e-5),
+            "{position:?}"
+        );
+        let look = start.look.unwrap_or(Vec3::NAN);
+        assert!(
+            // The chest is a metre above the feet, at (10, 21, -30).
+            look.normalize()
+                .abs_diff_eq(Vec3::new(-1.8, -0.4, -2.2).normalize(), 1.0e-5),
+            "aimed at the chest: {look:?}"
+        );
+
+        let none = replay_camera_start_at(None);
+        assert_eq!((none.position, none.look), (None, None));
+    }
 }
 
 #[cfg(test)]
