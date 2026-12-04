@@ -897,16 +897,21 @@ impl DerenderList {
     /// Re-derendering an id already listed **upgrades** it: a temporary entry
     /// that is blacklisted becomes permanent, never the other way round, which
     /// is what the reference's `addNewItemToBlacklist` overwrite amounts to for
-    /// the only two paths that reach it.
+    /// the only two paths that reach it. It also fills in a name the first
+    /// entry was made without.
     pub fn add(&mut self, entry: DerenderEntry) {
         if let Some(existing) = self.entries.iter_mut().find(|held| held.id == entry.id) {
             let upgraded = entry.permanent && !existing.permanent;
             existing.permanent |= entry.permanent;
-            if existing.name.is_empty() {
+            // A derender made before the object's properties landed has no
+            // name, and a later one may bring it: a change the floater has to
+            // show and, for a permanent entry, the file has to keep.
+            let named = existing.name.is_empty() && !entry.name.is_empty();
+            if named {
                 existing.name.clone_from(&entry.name);
             }
-            if upgraded {
-                self.dirty = true;
+            if upgraded || named {
+                self.dirty |= existing.permanent;
                 self.revision = self.revision.wrapping_add(1);
             }
             return;
@@ -1099,9 +1104,17 @@ impl AgentRegionPosition {
 
 #[cfg(test)]
 mod tests {
-    use super::AgentRegionPosition;
+    use super::{
+        AgentRegionPosition, CameraRig, DerenderEntry, DerenderKind, DerenderList, HiddenBy,
+        OrbitSeed, WorldUiHider, WorldUiVisibility,
+    };
+    use crate::settings::{MAX_DISTANCE, MAX_PITCH, MOUSELOOK_CROSS_DISTANCE};
+    use bevy::prelude::Vec3;
     use pretty_assertions::assert_eq;
-    use sl_client_bevy::{RegionHandle, Vector};
+    use sl_client_bevy::{
+        CircuitId, RegionHandle, RegionLocalObjectId, ScopedObjectId, Uuid, Vector,
+    };
+    use std::collections::HashSet;
 
     /// The region the agent leaves.
     const OLD: RegionHandle = RegionHandle::new((256_000_u64 << 32) | 256_000);
@@ -1168,5 +1181,315 @@ mod tests {
         assert_eq!(position.position(), None);
         position.enter_region(Some(OLD));
         assert_eq!(position.position(), None);
+    }
+
+    /// Whether two floats agree to well inside what any test here measures.
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1.0e-5
+    }
+
+    /// The default rig is the reference's rear view — dead behind, raised and
+    /// distanced by `CAMERA_OFFSET` — and not yet seeded, so the first frame
+    /// snaps.
+    #[test]
+    fn the_default_rig_is_the_rear_view() {
+        let rig = CameraRig::default();
+        assert!(close(rig.azimuth, 0.0));
+        assert!(close(rig.elevation, 0.75_f32.atan2(3.0)));
+        assert!(close(rig.distance, 3.0_f32.hypot(0.75)));
+        assert!(!rig.seeded);
+    }
+
+    /// A debug framing's seed sets what it names and clamps it into the
+    /// rig's range; an empty seed leaves the rear view standing, and a reset
+    /// brings the rear view back without touching the aim.
+    #[test]
+    fn an_orbit_seed_is_clamped_and_a_reset_undoes_it() {
+        let mut rig = CameraRig::default();
+        rig.seed_orbit(OrbitSeed::default());
+        assert_eq!((rig.azimuth, rig.elevation, rig.distance), {
+            let default = CameraRig::default();
+            (default.azimuth, default.elevation, default.distance)
+        });
+
+        rig.seed_orbit(OrbitSeed {
+            azimuth_deg: Some(90.0),
+            elevation_deg: Some(120.0),
+            distance: Some(500.0),
+        });
+        assert!(close(rig.azimuth, core::f32::consts::FRAC_PI_2));
+        assert_eq!((rig.elevation, rig.distance), (MAX_PITCH, MAX_DISTANCE));
+        rig.seed_orbit(OrbitSeed {
+            azimuth_deg: None,
+            elevation_deg: Some(-120.0),
+            distance: Some(0.0),
+        });
+        assert_eq!(
+            (rig.elevation, rig.distance),
+            (-MAX_PITCH, MOUSELOOK_CROSS_DISTANCE)
+        );
+
+        rig.yaw = 1.0;
+        rig.reset_orbit();
+        let default = CameraRig::default();
+        assert_eq!(
+            (rig.azimuth, rig.elevation, rig.distance, rig.yaw),
+            (default.azimuth, default.elevation, default.distance, 1.0)
+        );
+    }
+
+    /// Aiming along a direction and reading the aim back as a rotation
+    /// round-trips (pitch clamped short of the pole), and a zero direction is
+    /// ignored rather than aiming at NaN.
+    #[test]
+    fn an_aim_round_trips_through_the_aim_rotation() {
+        let mut rig = CameraRig::default();
+        for direction in [
+            Vec3::NEG_Z,
+            Vec3::X,
+            Vec3::new(-1.0, 0.5, 2.0),
+            Vec3::new(0.3, -0.8, -0.1),
+        ] {
+            rig.aim_along(direction);
+            let aimed = rig.aim_quat() * Vec3::NEG_Z;
+            let wanted = direction.normalize();
+            assert!(
+                aimed.distance(wanted) < 1.0e-5,
+                "{direction} aimed along {aimed}"
+            );
+        }
+        rig.aim_along(Vec3::Y);
+        assert!(
+            close(rig.pitch, MAX_PITCH),
+            "straight up stops short of the pole"
+        );
+        let (yaw, pitch) = (rig.yaw, rig.pitch);
+        rig.aim_along(Vec3::ZERO);
+        assert_eq!((rig.yaw, rig.pitch), (yaw, pitch));
+    }
+
+    /// A plain point offset clears a held camera up; the media zoom's view
+    /// sets both.
+    #[test]
+    fn a_point_offset_clears_the_held_up() {
+        let mut rig = CameraRig::default();
+        rig.set_point_view(Vec3::X, Vec3::Z);
+        assert_eq!((rig.point_offset, rig.point_up), (Vec3::X, Some(Vec3::Z)));
+        rig.set_point_offset(Vec3::Y);
+        assert_eq!((rig.point_offset, rig.point_up), (Vec3::Y, None));
+    }
+
+    /// The world-anchored UI shows only while no hider holds it: one hider
+    /// letting go leaves it hidden for another, and holding twice is holding
+    /// once.
+    #[test]
+    fn the_world_ui_shows_once_every_hider_lets_go() {
+        let mut visibility = WorldUiVisibility::default();
+        assert!(visibility.shown());
+        visibility.hide(WorldUiHider::Capture);
+        visibility.hide(WorldUiHider::Snapshot);
+        visibility.hide(WorldUiHider::Snapshot);
+        visibility.release(WorldUiHider::Snapshot);
+        assert!(!visibility.shown(), "the capture still holds it");
+        visibility.release(WorldUiHider::Capture);
+        assert!(visibility.shown());
+    }
+
+    /// The scoped id of region-local object `local` on circuit 1.
+    fn scoped(local: u32) -> ScopedObjectId {
+        ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId::new(local))
+    }
+
+    /// A blacklist entry for `id`.
+    fn entry(id: u128, name: &str, kind: DerenderKind, permanent: bool) -> DerenderEntry {
+        DerenderEntry {
+            id: Uuid::from_u128(id),
+            name: name.to_owned(),
+            region: "Ahern".to_owned(),
+            kind,
+            permanent,
+            added_epoch_secs: 0,
+        }
+    }
+
+    /// An entry blacklists its id as the kind it was added as and no other,
+    /// queues the scene purge, and only an in-world kind hides an object.
+    #[test]
+    fn an_entry_blacklists_its_id_as_its_own_kind() {
+        let mut list = DerenderList::default();
+        list.add(entry(1, "Spinner", DerenderKind::Object, false));
+        list.add(entry(2, "", DerenderKind::Sound, true));
+        let (object, sound) = (Uuid::from_u128(1), Uuid::from_u128(2));
+
+        assert!(list.blacklists(object, DerenderKind::Object));
+        assert!(!list.blacklists(object, DerenderKind::Texture));
+        assert!(list.hides_in_world(object));
+        assert!(
+            !list.hides_in_world(sound),
+            "a sound is refused where it plays"
+        );
+        assert_eq!(
+            list.ids_of_kind(DerenderKind::Sound),
+            HashSet::from([sound])
+        );
+        assert_eq!(
+            list.pending_ids,
+            vec![HiddenBy::Blacklist(object), HiddenBy::Blacklist(sound)]
+        );
+        assert!(list.dirty, "a permanent entry is written out");
+    }
+
+    /// Derendering an id already on the list upgrades a temporary entry to a
+    /// permanent one and never the reverse, fills in a name the first entry
+    /// lacked, and keeps one entry; each such change is shown and saved, and
+    /// a repeat that changes nothing is neither.
+    #[test]
+    fn a_repeat_derender_upgrades_and_names_but_never_duplicates() {
+        let mut list = DerenderList::default();
+        list.add(entry(1, "", DerenderKind::Object, false));
+        assert!(!list.dirty, "a temporary entry is not written out");
+        let revision = list.revision();
+
+        list.add(entry(1, "Spinner", DerenderKind::Object, false));
+        assert_eq!(list.entries().len(), 1);
+        assert_eq!(
+            list.entries().first().map(|held| held.name.as_str()),
+            Some("Spinner")
+        );
+        assert!(list.revision() > revision, "the floater shows the name");
+        assert!(!list.dirty, "still only temporary");
+
+        let revision = list.revision();
+        list.add(entry(1, "Other Name", DerenderKind::Object, true));
+        assert_eq!(
+            list.entries()
+                .first()
+                .map(|held| (held.name.as_str(), held.permanent)),
+            Some(("Spinner", true))
+        );
+        assert!(list.dirty && list.revision() > revision);
+
+        let revision = list.revision();
+        list.dirty = false;
+        list.add(entry(1, "Spinner", DerenderKind::Object, false));
+        assert_eq!(
+            list.entries().first().map(|held| held.permanent),
+            Some(true),
+            "a permanent entry is never downgraded"
+        );
+        assert_eq!((list.dirty, list.revision()), (false, revision));
+        assert_eq!(list.pending_ids.len(), 1, "one purge for one id");
+    }
+
+    /// A permanent entry made without a name and named later is written out
+    /// again, so the name survives a relog.
+    #[test]
+    fn naming_a_permanent_entry_rewrites_the_file() {
+        let mut list = DerenderList::default();
+        list.add(entry(1, "", DerenderKind::Resident, true));
+        list.dirty = false;
+        list.add(entry(1, "Some Resident", DerenderKind::Resident, false));
+        assert!(list.dirty);
+    }
+
+    /// Removing an entry frees exactly what it suppressed — its own object and
+    /// everything inheriting from it — and queues those for a re-fetch, while
+    /// another entry's subtree and the friends-only filter's stay hidden.
+    #[test]
+    fn removing_an_entry_frees_only_its_own_subtree() {
+        let mut list = DerenderList::default();
+        list.add(entry(1, "A", DerenderKind::Object, true));
+        list.add(entry(2, "B", DerenderKind::Object, true));
+        let (first, second, stranger) =
+            (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(9));
+        list.note_hidden([scoped(10), scoped(11)], HiddenBy::Blacklist(first));
+        list.note_hidden([scoped(20)], HiddenBy::Blacklist(second));
+        list.note_hidden([scoped(30)], HiddenBy::FriendsOnly(stranger));
+
+        list.remove(first);
+        assert!(!list.hides_in_world(first));
+        let mut refetch = list.pending_refetch.clone();
+        refetch.sort();
+        assert_eq!(refetch, vec![scoped(10), scoped(11)]);
+        for still in [scoped(20), scoped(30)] {
+            assert!(list.is_suppressed(still), "{still:?}");
+        }
+
+        let revision = list.revision();
+        list.remove(Uuid::from_u128(77));
+        assert_eq!(
+            list.revision(),
+            revision,
+            "removing nothing changes nothing"
+        );
+    }
+
+    /// Clearing the temporary entries frees their subtrees and keeps the
+    /// permanent entries' and the friends-only filter's.
+    #[test]
+    fn clearing_the_temporary_entries_keeps_the_permanent_ones() {
+        let mut list = DerenderList::default();
+        list.add(entry(1, "Temporary", DerenderKind::Object, false));
+        list.add(entry(2, "Permanent", DerenderKind::Object, true));
+        list.note_hidden([scoped(10)], HiddenBy::Blacklist(Uuid::from_u128(1)));
+        list.note_hidden([scoped(20)], HiddenBy::Blacklist(Uuid::from_u128(2)));
+        list.note_hidden([scoped(30)], HiddenBy::FriendsOnly(Uuid::from_u128(9)));
+
+        list.clear_temporary();
+        assert_eq!(list.entries().len(), 1);
+        assert_eq!(list.pending_refetch, vec![scoped(10)]);
+        assert!(list.is_suppressed(scoped(20)) && list.is_suppressed(scoped(30)));
+    }
+
+    /// An object that waited in the backlog is dropped when it is itself on
+    /// the list, or when it hangs off something suppressed, and is recorded so
+    /// its children are caught too; anything else goes through.
+    #[test]
+    fn a_queued_object_inherits_its_parents_suppression() {
+        let mut list = DerenderList::default();
+        let blocked = Uuid::from_u128(1);
+        list.add(entry(1, "Blocked", DerenderKind::Object, true));
+
+        assert!(list.suppresses_queued(scoped(10), blocked, None));
+        assert_eq!(
+            list.suppressing_root(scoped(10)),
+            Some(HiddenBy::Blacklist(blocked))
+        );
+        assert!(list.suppresses_queued(scoped(11), Uuid::from_u128(11), Some(scoped(10))));
+        assert_eq!(
+            list.suppressing_root(scoped(11)),
+            Some(HiddenBy::Blacklist(blocked))
+        );
+        assert!(!list.suppresses_queued(scoped(20), Uuid::from_u128(20), Some(scoped(99))));
+        assert!(!list.suppresses_queued(scoped(21), Uuid::from_u128(21), None));
+        assert!(!list.is_suppressed(scoped(20)));
+    }
+
+    /// The friends-only filter hides everyone but the agent and its friends,
+    /// only while on; turning it off, or befriending someone, frees what it
+    /// hid for a re-fetch, and turning it on queues a purge per stranger.
+    #[test]
+    fn the_friends_only_filter_hides_strangers_and_lets_go_of_friends() {
+        let (me, friend, stranger) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let mut list = DerenderList {
+            own_agent: Some(me),
+            friends: HashSet::from([friend]),
+            ..DerenderList::default()
+        };
+        assert!(!list.friends_only_hides(stranger), "the filter is off");
+
+        list.friends_only = true;
+        assert!(list.hides_in_world(stranger));
+        assert!(!list.friends_only_hides(me) && !list.friends_only_hides(friend));
+        list.resync_friends_only(&[me, friend, stranger]);
+        assert_eq!(list.pending_ids, vec![HiddenBy::FriendsOnly(stranger)]);
+
+        list.note_hidden([scoped(30), scoped(31)], HiddenBy::FriendsOnly(stranger));
+        list.friends.insert(stranger);
+        list.resync_friends_only(&[me, friend, stranger]);
+        let mut refetch = list.pending_refetch.clone();
+        refetch.sort();
+        assert_eq!(refetch, vec![scoped(30), scoped(31)]);
+        assert!(!list.is_suppressed(scoped(30)));
     }
 }

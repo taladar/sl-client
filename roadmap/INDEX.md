@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 316 |
+| ready | 315 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1659 |
+| done | 1660 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (316)
+## ready (315)
 
 ### protocol
 
@@ -368,8 +368,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-audit-web-auth-preference`](ready/viewer-audit-web-auth-preference.md)
   — Whether the grid session cookie is injected into the browser is a CLI flag,
   not a preference
-- [`viewer-audit-world-api-query-tests`](ready/viewer-audit-world-api-query-tests.md)
-  — sl-viewer-world-api has 214 functions and 5 tests
 - [`viewer-autopilot-click-to-walk`](ready/viewer-autopilot-click-to-walk.md) —
   Autopilot core + click-to-walk (blocked by `viewer-input-action-map` (done))
 - [`viewer-avatar-alignment-tools`](ready/viewer-avatar-alignment-tools.md) —
@@ -1227,7 +1225,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1659)
+## done (1660)
 
 ### protocol
 
@@ -1801,6 +1799,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The recycling virtual list re-binds every pooled row on a one-row scroll
 - [`viewer-audit-water-state-purge`](done/viewer-audit-water-state-purge.md) —
   WaterState is not purged on a teleport, and leaks spawned water planes
+- [`viewer-audit-world-api-query-tests`](done/viewer-audit-world-api-query-tests.md)
+  — sl-viewer-world-api has 214 functions and 5 tests
 - [`viewer-audit-world-api-split`](done/viewer-audit-world-api-split.md) —
   sl-viewer-world-api is a 6892-line god-module and the workspace's shared-types
   dump

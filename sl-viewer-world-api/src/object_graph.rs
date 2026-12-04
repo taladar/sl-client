@@ -1449,15 +1449,92 @@ pub fn despawn_prim_faces(face_entities: &[Entity], commands: &mut Commands) {
     }
 }
 
+/// A minimal decoded [`sl_client_bevy::Object`] with the given `pcode`, at a
+/// root position, no sculpt — the shared seed every test fixture mutates into
+/// shape (the object-graph queries' tests here, the object layer's and the
+/// viewer's fixture world all build on it, so "a bare object" means the same
+/// thing in every tier).
+#[doc(hidden)]
+#[must_use]
+pub fn fixture_object(pcode: u8) -> sl_client_bevy::Object {
+    /// The zero vector (`Vector` does not derive `Default`).
+    const ZERO: sl_client_bevy::Vector = sl_client_bevy::Vector {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+    sl_client_bevy::Object {
+        region_handle: sl_client_bevy::RegionHandle(0),
+        local_id: sl_client_bevy::RegionLocalObjectId(1),
+        circuit: sl_client_bevy::CircuitId::new(1),
+        full_id: sl_client_bevy::Uuid::from_u128(1).into(),
+        parent_id: sl_client_bevy::RegionLocalObjectId(0),
+        pcode,
+        state: 0,
+        crc: 0,
+        material: 0,
+        click_action: 0,
+        update_flags: 0,
+        scale: sl_client_bevy::Vector {
+            x: 2.0,
+            y: 3.0,
+            z: 4.0,
+        },
+        motion: sl_client_bevy::ObjectMotion {
+            position: sl_client_bevy::Vector {
+                x: 10.0,
+                y: 20.0,
+                z: 30.0,
+            },
+            velocity: ZERO,
+            acceleration: ZERO,
+            rotation: sl_client_bevy::Rotation {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                s: 1.0,
+            },
+            angular_velocity: ZERO,
+            collision_plane: None,
+        },
+        owner_id: sl_client_bevy::Uuid::from_u128(0),
+        sound: sl_client_bevy::Uuid::from_u128(0),
+        gain: 0.0,
+        sound_flags: 0,
+        sound_radius: 0.0,
+        text: String::new(),
+        text_color: [0; 4],
+        name_value: String::new(),
+        media_url: None,
+        texture_entry: Vec::new(),
+        texture_anim: Vec::new(),
+        texture_animation: None,
+        shape: sl_client_bevy::PrimShapeParams::default(),
+        particle_system: Vec::new(),
+        particles: None,
+        data: Vec::new(),
+        extra_params: Vec::new(),
+        extra: sl_client_bevy::ObjectExtraParams::default(),
+        properties: None,
+        joint_type: 0,
+        joint_pivot: ZERO,
+        joint_axis_or_anchor: ZERO,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{INITIAL_TREE_TIER, ObjectState, ShapeFingerprint, TrackedObject};
+    use super::{
+        INITIAL_TREE_TIER, ObjectPickSummary, ObjectState, ShapeFingerprint, TrackedObject,
+        fixture_object,
+    };
     use bevy::ecs::world::CommandQueue;
-    use bevy::prelude::{Commands, Vec3, World};
-    use pretty_assertions::assert_eq;
+    use bevy::prelude::{Commands, Entity, Vec3, World};
+    use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_bevy::{
-        AgentKey, CircuitId, ObjectExtraParams, ObjectKey, PrimLod, PrimShapeParams,
-        RegionLocalObjectId, ScopedObjectId, Uuid, pcode,
+        AgentKey, CircuitId, FlexibleData, LightData, ObjectExtraParams, ObjectKey, PrimLod,
+        PrimShapeParams, RegionLocalObjectId, ScopedObjectId, TextureAnimation, Uuid, Vector,
+        pcode,
     };
 
     /// The circuit every fixture object is streamed on. The queries under test
@@ -1549,6 +1626,26 @@ mod tests {
                 tracked.parent = parent;
                 tracked.is_root = is_root;
             }
+        }
+
+        /// Give a tracked object its own `PrimFlags` bits, as an update that
+        /// carried them would.
+        fn flag(&mut self, scoped: ScopedObjectId, update_flags: u32) {
+            if let Some(mut tracked) = self.state.tracked_mut(&scoped) {
+                tracked.update_flags = update_flags;
+            }
+        }
+
+        /// Make a tracked object an avatar (`pcode` 47).
+        fn make_avatar(&mut self, scoped: ScopedObjectId) {
+            if let Some(mut tracked) = self.state.tracked_mut(&scoped) {
+                tracked.shape.pcode = pcode::AVATAR;
+            }
+        }
+
+        /// The entity the fixture spawned for a tracked object.
+        fn entity(&self, scoped: ScopedObjectId) -> Option<Entity> {
+            self.state.entity_by_scoped(&scoped)
         }
 
         /// Run `act` with a [`Commands`] over the fixture world, applying its
@@ -1919,5 +2016,321 @@ mod tests {
         assert_eq!(fixture.state.linkset_members(&root), vec![root]);
         let dropped = fixture.with_commands(|state, commands| state.remove_object(root, commands));
         assert_eq!(dropped, vec![root]);
+    }
+
+    /// The minimap's object layer holds every in-world prim, a linkset child
+    /// carrying its root's agent-relative bits — and leaves out avatars (they
+    /// belong to the avatar layer, once per agent rather than once per region
+    /// streaming them) and everything worn, an attachment's own children too.
+    #[test]
+    fn the_minimap_holds_in_world_prims_with_their_roots_flags() {
+        let mut fixture = Fixture::new();
+        let root = fixture.track(10, 10, None);
+        let child = fixture.track(11, 10, None);
+        let lone = fixture.track(20, 20, None);
+        let avatar = fixture.track(1, 1, None);
+        fixture.make_avatar(avatar);
+        let worn = fixture.track(30, 1, Some(2));
+        let worn_child = fixture.track(31, 30, None);
+        fixture.flag(root, 0b0100);
+        fixture.flag(child, 0b0001);
+        fixture.flag(lone, 0b1000);
+        for skipped in [worn, worn_child] {
+            fixture.flag(skipped, 0b0010);
+        }
+
+        let mut plotted = fixture.state.minimap_objects();
+        plotted.sort_by_key(|(entity, _flags)| *entity);
+        let mut expected: Vec<(Entity, u32)> = [(root, 0b0100), (child, 0b0101), (lone, 0b1000)]
+            .into_iter()
+            .filter_map(|(scoped, flags)| fixture.entity(scoped).map(|entity| (entity, flags)))
+            .collect();
+        expected.sort_by_key(|(entity, _flags)| *entity);
+        assert_eq!(plotted, expected);
+    }
+
+    /// A child whose root has not arrived yet is still on the map, with its own
+    /// bits only: nothing says it is worn, and leaving it off would lose a
+    /// visible object to a stream ordering.
+    #[test]
+    fn a_child_without_its_root_is_on_the_minimap_with_its_own_flags() {
+        let mut fixture = Fixture::new();
+        let orphan = fixture.track(11, 10, None);
+        fixture.flag(orphan, 0b0001);
+        let expected: Vec<(Entity, u32)> = fixture
+            .entity(orphan)
+            .map(|entity| (entity, 0b0001))
+            .into_iter()
+            .collect();
+        assert_eq!(fixture.state.minimap_objects(), expected);
+    }
+
+    /// A pick on a linkset child resolves to the linkset root for the derez
+    /// actions, keeps the child as the touch target, and unions the two prims'
+    /// flags while also reporting the root's alone.
+    #[test]
+    fn a_pick_on_a_child_resolves_its_root_and_unions_the_flags() {
+        let mut fixture = Fixture::new();
+        let root = fixture.track(10, 10, None);
+        let child = fixture.track(11, 10, None);
+        fixture.flag(root, 0b0100);
+        fixture.flag(child, 0b0001);
+        if let Some(mut tracked) = fixture.state.tracked_mut(&child) {
+            tracked.click_action = 1;
+        }
+
+        assert_eq!(
+            fixture.state.pick_summary(child),
+            Some(ObjectPickSummary {
+                picked_scoped: child,
+                picked_full: ObjectKey::from(Uuid::from_u128(11)),
+                root_scoped: root,
+                root_full: ObjectKey::from(Uuid::from_u128(10)),
+                flags: 0b0101,
+                root_flags: 0b0100,
+                picked_click_action: 1,
+                root_click_action: 0,
+                attachment: false,
+                wearer: None,
+            })
+        );
+    }
+
+    /// A pick on a worn object's child stops at the attachment root — the
+    /// object carrying the attachment point — and names the avatar it hangs
+    /// on, never walking on into the avatar itself.
+    #[test]
+    fn a_pick_on_a_worn_child_stops_at_the_attachment_root() {
+        let mut fixture = Fixture::new();
+        let avatar = fixture.track(1, 1, None);
+        fixture.make_avatar(avatar);
+        let worn = fixture.track(30, 1, Some(2));
+        let worn_child = fixture.track(31, 30, None);
+        fixture.flag(avatar, 0b1000);
+
+        let summary = fixture.state.pick_summary(worn_child);
+        assert_eq!(
+            summary.map(|summary| (summary.root_scoped, summary.attachment, summary.wearer)),
+            Some((worn, true, Some(avatar)))
+        );
+        assert_eq!(
+            summary.map(|summary| summary.flags),
+            Some(0),
+            "the wearer's bits are not the attachment's"
+        );
+        assert_eq!(
+            fixture
+                .state
+                .pick_summary(worn)
+                .map(|summary| (summary.root_scoped, summary.wearer)),
+            Some((worn, Some(avatar)))
+        );
+    }
+
+    /// Picking an object the viewer does not track resolves to nothing, and a
+    /// child whose root has not arrived is its own root until it does.
+    #[test]
+    fn an_untracked_pick_is_none_and_an_orphan_is_its_own_root() {
+        let mut fixture = Fixture::new();
+        let orphan = fixture.track(11, 10, None);
+        assert_eq!(fixture.state.pick_summary(scoped(99)), None);
+        assert_eq!(
+            fixture
+                .state
+                .pick_summary(orphan)
+                .map(|summary| summary.root_scoped),
+            Some(orphan)
+        );
+    }
+
+    /// Two objects naming each other as parent, neither a root, are malformed;
+    /// the parent walks are bounded and still answer.
+    #[test]
+    fn a_parent_cycle_does_not_hang_the_pick_or_the_minimap() {
+        let mut fixture = Fixture::new();
+        let first = fixture.track(10, 11, None);
+        let _second = fixture.track(11, 10, None);
+        assert_eq!(
+            fixture
+                .state
+                .pick_summary(first)
+                .map(|summary| summary.attachment),
+            Some(false)
+        );
+        assert_eq!(fixture.state.minimap_objects().len(), 2);
+    }
+
+    /// The tracked record of a root prim exactly as the last applied update,
+    /// `object`, left it.
+    fn tracked_from(object: &sl_client_bevy::Object) -> TrackedObject {
+        TrackedObject {
+            entity: Entity::PLACEHOLDER,
+            full_key: object.full_id,
+            geometry: Entity::PLACEHOLDER,
+            shape: ShapeFingerprint::of(object),
+            parent: scoped(1),
+            is_root: true,
+            parented: true,
+            attachment_point: None,
+            attachment_item: None,
+            owner_id: AgentKey::from(Uuid::nil()),
+            update_flags: object.update_flags,
+            click_action: object.click_action,
+            material: object.material,
+            extra: object.extra.clone(),
+            texture_animation: object.texture_animation,
+            text: object.text.clone(),
+            text_color: object.text_color,
+            face_entities: Vec::new(),
+            prim_lod: PrimLod::Low,
+            tree_tier: INITIAL_TREE_TIER,
+            animated: false,
+            texture_entry: Vec::new(),
+            media_url: None,
+            scale: Vec3::ONE,
+            local_echo: false,
+        }
+    }
+
+    /// An update that only moves the object changes no non-motion block, so
+    /// the component refresh is skipped; the same update with the identity it
+    /// was applied under is not a change either.
+    #[test]
+    fn a_motion_only_update_changes_no_non_motion_block() {
+        let applied = fixture_object(pcode::PRIMITIVE);
+        let tracked = tracked_from(&applied);
+        let mut moved = applied.clone();
+        moved.motion.position = Vector {
+            x: 99.0,
+            y: 1.0,
+            z: 2.0,
+        };
+        moved.motion.velocity = Vector {
+            x: 1.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        moved.scale = Vector {
+            x: 9.0,
+            y: 9.0,
+            z: 9.0,
+        };
+        assert!(!tracked.non_motion_blocks_changed(&applied, true, scoped(1), None));
+        assert!(!tracked.non_motion_blocks_changed(&moved, true, scoped(1), None));
+    }
+
+    /// A named edit to an object update.
+    type Edit = (&'static str, fn(&mut sl_client_bevy::Object));
+
+    /// Every input the component helpers read is a change on its own: the
+    /// flags, the material, the floating text and its colour, the texture
+    /// animation, the extra parameters, and the object's place in a linkset or
+    /// on an avatar.
+    #[test]
+    fn each_non_motion_input_is_a_change_on_its_own() {
+        let applied = fixture_object(pcode::PRIMITIVE);
+        let tracked = tracked_from(&applied);
+        let edits: [Edit; 6] = [
+            ("flags", |object| object.update_flags = 0x10),
+            ("material", |object| object.material = 3),
+            ("text", |object| object.text = "for sale".to_owned()),
+            ("text colour", |object| object.text_color = [255, 0, 0, 255]),
+            ("texture animation", |object| {
+                object.texture_animation = Some(TextureAnimation {
+                    mode: 1,
+                    face: -1,
+                    size_x: 2,
+                    size_y: 2,
+                    start: 0.0,
+                    length: 4.0,
+                    rate: 1.0,
+                });
+            }),
+            ("extra parameters", |object| {
+                object.extra.light = Some(LightData {
+                    color: [255; 4],
+                    radius: 5.0,
+                    cutoff: 0.0,
+                    falloff: 1.0,
+                });
+            }),
+        ];
+        for (what, edit) in edits {
+            let mut update = applied.clone();
+            edit(&mut update);
+            assert!(
+                tracked.non_motion_blocks_changed(&update, true, scoped(1), None),
+                "a changed {what} must refresh the components"
+            );
+        }
+        assert!(
+            tracked.non_motion_blocks_changed(&applied, false, scoped(7), None),
+            "linked into another object"
+        );
+        assert!(
+            tracked.non_motion_blocks_changed(&applied, true, scoped(1), Some(2)),
+            "now worn"
+        );
+    }
+
+    /// A build-floater echo made the tracked values the edited ones, so the
+    /// simulator's confirming update compares equal to them; the echo flag is
+    /// what still lets that update through to the scene's components.
+    #[test]
+    fn a_local_echo_lets_an_equal_update_through() {
+        let applied = fixture_object(pcode::PRIMITIVE);
+        let mut state = ObjectState::default();
+        let id = scoped(1);
+        let _replaced = state.insert_tracked(id, tracked_from(&applied));
+        state.apply_local_material_edit(&id, 3);
+        let mut confirmed = applied;
+        confirmed.material = 3;
+        assert_eq!(
+            state
+                .objects()
+                .get(&id)
+                .map(|tracked| tracked.non_motion_blocks_changed(&confirmed, true, id, None)),
+            Some(true)
+        );
+    }
+
+    /// The shape fingerprint ignores a plain prim's scale (it rides the
+    /// geometry holder), rebuilds a grass clump on a resize of 1 mm or more,
+    /// and rebuilds a flexi prim on its softness alone, not on its live
+    /// tension or gravity.
+    #[test]
+    fn the_fingerprint_rebuilds_only_on_geometry_inputs() {
+        let prim = fixture_object(pcode::PRIMITIVE);
+        let mut resized = prim.clone();
+        resized.scale.x = 7.0;
+        assert_eq!(ShapeFingerprint::of(&prim), ShapeFingerprint::of(&resized));
+
+        let grass = fixture_object(pcode::GRASS);
+        let mut nudged = grass.clone();
+        nudged.scale.x += 0.000_4;
+        let mut grown = grass.clone();
+        grown.scale.x += 0.002;
+        assert_eq!(ShapeFingerprint::of(&grass), ShapeFingerprint::of(&nudged));
+        assert_ne!(ShapeFingerprint::of(&grass), ShapeFingerprint::of(&grown));
+
+        let flexi = |softness: u8, tension: f32| {
+            let mut object = fixture_object(pcode::PRIMITIVE);
+            object.extra.flexible = Some(FlexibleData {
+                softness,
+                tension,
+                air_friction: 2.0,
+                gravity: 0.3,
+                wind_sensitivity: 0.0,
+                user_force: Vector {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            });
+            ShapeFingerprint::of(&object)
+        };
+        assert_eq!(flexi(2, 1.0), flexi(2, 5.0));
+        assert_ne!(flexi(2, 1.0), flexi(3, 1.0));
+        assert_ne!(flexi(2, 1.0), ShapeFingerprint::of(&prim));
     }
 }

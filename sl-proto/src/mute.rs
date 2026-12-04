@@ -292,7 +292,7 @@ pub fn chat_text_muted(mutes: &MuteList, message: &ChatMessage) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{MuteList, chat_text_muted};
+    use super::{MUTE_LIST_LIMIT, MuteList, chat_text_muted};
     use crate::types::{
         ChatAudible, ChatMessage, ChatSource, ChatType, Event, ImDialog, InstantMessage, MuteEntry,
         MuteFlags, MuteType,
@@ -563,5 +563,64 @@ mod tests {
         for name in ["", "sign.object", "Sign Object", "trolls"] {
             assert!(!list.agent_named(name), "{name}");
         }
+    }
+
+    /// By-name entries share the nil id, so the name is what tells them apart:
+    /// two of them stand side by side, a re-block of one replaces it, an
+    /// unblock by name takes only that one off, and neither is ever on the id
+    /// index. A by-name block of a name a resident is blocked under by id is
+    /// still allowed, since the reference keeps the two sets apart.
+    #[test]
+    fn by_name_entries_are_told_apart_by_name() {
+        let troll = Uuid::from_u128(0x77);
+        let mut list = MuteList::new();
+        list.note_mute(mute(troll, "Same Name", MuteType::Agent, 0));
+        assert!(!list.has_by_name("same name"));
+        list.note_mute(mute(Uuid::nil(), "Same Name", MuteType::ByName, 0));
+        list.note_mute(mute(Uuid::nil(), "Ad Spammer", MuteType::ByName, 0));
+        list.note_mute(mute(
+            Uuid::nil(),
+            "ad spammer",
+            MuteType::ByName,
+            MuteFlags::ALLOW_TEXT_CHAT,
+        ));
+        assert_eq!(list.entries().len(), 3);
+        assert!(list.has_by_name("AD SPAMMER"));
+        assert_eq!(
+            list.entry(Uuid::nil(), "Ad Spammer")
+                .map(|entry| entry.flags),
+            Some(MuteFlags(MuteFlags::ALLOW_TEXT_CHAT)),
+            "the re-block replaced the entry"
+        );
+        assert!(!list.is_muted(Uuid::nil()), "a nil id is never indexed");
+
+        list.note_unmute(Uuid::nil(), "same name");
+        assert!(!list.has_by_name("Same Name"));
+        assert!(list.is_muted(troll), "the by-id block of that name stays");
+        assert_eq!(list.entries().len(), 2);
+    }
+
+    /// The list refuses further mutes once it holds the reference's limit,
+    /// and every change moves the revision a view rebuilds on.
+    #[test]
+    fn the_list_is_full_at_the_limit_and_every_change_is_a_revision() {
+        let mut list = MuteList::new();
+        let before = list.revision();
+        let entries: Vec<MuteEntry> = (1..u128::try_from(MUTE_LIST_LIMIT).unwrap_or(0))
+            .map(|id| mute(Uuid::from_u128(id), "Someone", MuteType::Agent, 0))
+            .collect();
+        list.replace(entries);
+        assert!(!list.is_full());
+        assert!(list.revision() > before);
+
+        let before = list.revision();
+        list.note_mute(mute(Uuid::from_u128(0xFFFF), "Last", MuteType::Agent, 0));
+        assert!(list.is_full());
+        assert!(list.revision() > before);
+
+        let before = list.revision();
+        list.note_unmute(Uuid::from_u128(0xFFFF), "");
+        assert!(!list.is_full());
+        assert!(list.revision() > before);
     }
 }

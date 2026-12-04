@@ -1248,3 +1248,352 @@ impl PipelineStats {
         self.by_label.iter().map(|(&label, &stats)| (label, stats))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        BOX_FALLOFF, MIN_NEAR_CLIP, MotionState, SPHERE_FALLOFF, SurfaceFrame, bevy_rotation_of,
+        light_from_object, particles_from_object, reflection_probe_from_object,
+        surface_info_from_hit,
+    };
+    use crate::object_graph::fixture_object;
+    use crate::world_state::ObjectParticleSystem;
+    use bevy::picking::mesh_picking::ray_cast::RayMeshHit;
+    use bevy::prelude::{GlobalTransform, Quat, Transform, Vec2, Vec3};
+    use pretty_assertions::assert_eq;
+    use sl_client_bevy::{
+        LightData, LightImage, Object, ParticleSystem, PrimFaceId, ReflectionProbe,
+        ReflectionProbeFlags, RegionHandle, Rotation, TextureFace, TextureKey, Uuid, Vector, pcode,
+    };
+
+    /// The zero vector (`Vector` does not derive `Default`).
+    const ZERO: Vector = Vector {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
+
+    /// Whether two floats agree to well inside what any test here measures.
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1.0e-5
+    }
+
+    /// Whether two surface coordinates agree component-wise (see [`close`]).
+    fn close2(a: [f32; 2], b: [f32; 2]) -> bool {
+        let ([a0, a1], [b0, b1]) = (a, b);
+        close(a0, b0) && close(a1, b1)
+    }
+
+    /// Whether two vectors agree component-wise (see [`close`]).
+    fn close3(a: Vec3, b: Vec3) -> bool {
+        close(a.x, b.x) && close(a.y, b.y) && close(a.z, b.z)
+    }
+
+    /// A 4 × 2 × 6 m prim carrying a reflection probe with `flags`.
+    fn probe(flags: ReflectionProbeFlags, clip_distance: f32) -> Object {
+        let mut object = fixture_object(pcode::PRIMITIVE);
+        object.scale = Vector {
+            x: 4.0,
+            y: 2.0,
+            z: 6.0,
+        };
+        object.extra.reflection_probe = Some(ReflectionProbe {
+            ambiance: 1.0,
+            clip_distance,
+            flags,
+        });
+        object
+    }
+
+    /// A prim is a probe exactly when it carries the block, and the probe
+    /// keeps the prim's metre scale for its volume.
+    #[test]
+    fn a_probe_is_lifted_with_the_prims_scale() {
+        assert_eq!(
+            reflection_probe_from_object(&fixture_object(pcode::PRIMITIVE)),
+            None
+        );
+        let lifted = reflection_probe_from_object(&probe(ReflectionProbeFlags::BOX_VOLUME, 0.0));
+        assert_eq!(lifted.map(|probe| probe.scale), Some([4.0, 2.0, 6.0]));
+    }
+
+    /// A box probe's volume is the prim's own box, a hard falloff and the
+    /// half-diagonal for a radius; a sphere's is the cube around the sphere of
+    /// half the X extent, with the soft falloff.
+    #[test]
+    fn box_and_sphere_probes_take_their_volume_from_the_prim() {
+        let boxed = reflection_probe_from_object(&probe(ReflectionProbeFlags::BOX_VOLUME, 0.0));
+        assert_eq!(
+            boxed.map(|probe| (probe.volume_scale(), probe.falloff(), probe.is_mirror())),
+            Some((Vec3::new(4.0, 2.0, 6.0), Vec3::splat(BOX_FALLOFF), false))
+        );
+        let half_diagonal = Vec3::new(2.0, 1.0, 3.0).length();
+        assert!(boxed.is_some_and(|probe| close(probe.radius(), half_diagonal)));
+
+        let sphere = reflection_probe_from_object(&probe(ReflectionProbeFlags::MIRROR, 0.0));
+        assert_eq!(
+            sphere.map(|probe| (
+                probe.volume_scale(),
+                probe.falloff(),
+                probe.radius(),
+                probe.is_mirror()
+            )),
+            Some((Vec3::splat(4.0), Vec3::splat(SPHERE_FALLOFF), 2.0, true))
+        );
+    }
+
+    /// The capture's near clip is the probe's own, floored at the reference's
+    /// minimum.
+    #[test]
+    fn the_near_clip_is_floored() {
+        let near = |clip: f32| {
+            reflection_probe_from_object(&probe(ReflectionProbeFlags::BOX_VOLUME, clip))
+                .map(|probe| probe.near_clip())
+        };
+        assert_eq!(near(0.0), Some(MIN_NEAR_CLIP));
+        assert_eq!(near(2.5), Some(2.5));
+    }
+
+    /// A light's colour bytes are linear channels and its alpha is the
+    /// intensity; a light-image block makes it a spotlight with the projector
+    /// parameters in the reference's order.
+    #[test]
+    fn a_light_decodes_its_colour_intensity_and_projector() {
+        assert_eq!(light_from_object(&fixture_object(pcode::PRIMITIVE)), None);
+
+        let mut object = fixture_object(pcode::PRIMITIVE);
+        object.extra.light = Some(LightData {
+            color: [255, 0, 51, 102],
+            radius: 10.0,
+            cutoff: 45.0,
+            falloff: 0.75,
+        });
+        let point = light_from_object(&object);
+        assert_eq!(
+            point.map(|light| (
+                light.linear_color,
+                light.intensity,
+                light.radius,
+                light.falloff,
+                light.cutoff,
+                light.is_spotlight()
+            )),
+            Some(([1.0, 0.0, 0.2], 0.4, 10.0, 0.75, 45.0, false))
+        );
+        assert!(point.is_some_and(|light| {
+            let [red, green, blue] = light.effective_linear_color();
+            close(red, 0.4) && close(green, 0.0) && close(blue, 0.08)
+        }));
+
+        let texture = TextureKey::from(Uuid::from_u128(0x7E));
+        object.extra.light_image = Some(LightImage {
+            texture,
+            params: Vector {
+                x: 1.2,
+                y: 0.5,
+                z: 0.25,
+            },
+        });
+        let spot = light_from_object(&object).and_then(|light| light.projection);
+        assert_eq!(
+            spot.map(|projection| (
+                projection.texture,
+                projection.fov,
+                projection.focus,
+                projection.ambiance
+            )),
+            Some((texture, 1.2, 0.5, 0.25))
+        );
+    }
+
+    /// A particle system with the given CRC and otherwise neutral values.
+    fn particle_system(crc: u32) -> ParticleSystem {
+        ParticleSystem {
+            crc,
+            flags: 0,
+            pattern: 0,
+            max_age: 0.0,
+            start_age: 0.0,
+            inner_angle: 0.0,
+            outer_angle: 0.0,
+            burst_rate: 0.1,
+            burst_radius: 0.0,
+            burst_speed_min: 1.0,
+            burst_speed_max: 1.0,
+            burst_part_count: 1,
+            angular_velocity: ZERO,
+            acceleration: ZERO,
+            texture_id: None,
+            target_id: None,
+            part_flags: 0,
+            part_max_age: 1.0,
+            part_start_color: [255; 4],
+            part_end_color: [255; 4],
+            part_start_scale: [1.0, 1.0],
+            part_end_scale: [1.0, 1.0],
+            part_start_glow: 0.0,
+            part_end_glow: 0.0,
+            part_blend_func_source: 0,
+            part_blend_func_dest: 0,
+        }
+    }
+
+    /// An object is a particle source only with a live system: no block, or
+    /// the zero-CRC stop sentinel `llParticleSystem([])` sends, is none.
+    #[test]
+    fn only_a_live_particle_system_is_a_source() {
+        let mut object = fixture_object(pcode::PRIMITIVE);
+        assert_eq!(particles_from_object(&object), None);
+        object.particles = Some(particle_system(0));
+        assert_eq!(particles_from_object(&object), None);
+        object.particles = Some(particle_system(0x00C0_FFEE));
+        assert_eq!(
+            particles_from_object(&object),
+            Some(ObjectParticleSystem {
+                system: particle_system(0x00C0_FFEE)
+            })
+        );
+    }
+
+    /// A predicted pose's Bevy orientation applies the basis change after the
+    /// Second Life rotation: an object turned 90° about Second Life's up (Z)
+    /// faces, in Bevy, 90° about Bevy's up (Y).
+    #[test]
+    fn a_predicted_rotation_lands_in_the_bevy_frame() {
+        let half = core::f32::consts::FRAC_1_SQRT_2;
+        let motion = MotionState::new(
+            &ZERO,
+            &ZERO,
+            &ZERO,
+            &Rotation {
+                x: 0.0,
+                y: 0.0,
+                z: half,
+                s: half,
+            },
+            &ZERO,
+            RegionHandle(0),
+        );
+        let rotation = bevy_rotation_of(&motion);
+        // Second Life +X (east) turned 90° about up is +Y (north), which is
+        // Bevy -Z.
+        assert!(close3(rotation * Vec3::X, Vec3::NEG_Z));
+        // Up stays up: Second Life +Z is Bevy +Y whatever the yaw.
+        assert!(close3(rotation * Vec3::Z, Vec3::Y));
+        assert!(close3(
+            bevy_rotation_of(&MotionState::new(
+                &ZERO,
+                &ZERO,
+                &ZERO,
+                &Rotation {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                    s: 1.0,
+                },
+                &ZERO,
+                RegionHandle(0),
+            )) * Vec3::Z,
+            Vec3::Y
+        ));
+    }
+
+    /// A hit on a floor-like triangle, at Bevy `point`, with mesh UV `uv`.
+    fn floor_hit(point: Vec3, uv: Vec2) -> RayMeshHit {
+        RayMeshHit {
+            point,
+            normal: Vec3::Y,
+            barycentric_coords: Vec3::ZERO,
+            distance: 1.0,
+            // An edge running along Bevy +X.
+            triangle: Some([point, Vec3::new(point.x + 1.0, point.y, point.z), point]),
+            uv: Some(uv),
+            triangle_index: Some(0),
+        }
+    }
+
+    /// A touch in the world states the hit in the agent's region, Z up: the
+    /// position and normal go through the axis map, the binormal is
+    /// perpendicular to the normal along the surface, the face index is the
+    /// picked one, and ST is the mesh coordinate flipped back bottom-up.
+    #[test]
+    fn a_world_touch_is_stated_in_region_coordinates() {
+        // Bevy (10, 25, -40) is Second Life (10, 40, 25).
+        let hit = floor_hit(Vec3::new(10.0, 25.0, -40.0), Vec2::new(0.25, 0.25));
+        let info =
+            surface_info_from_hit(&hit, Some(PrimFaceId::new(3)), None, SurfaceFrame::Region);
+        assert_eq!(info.face_index, 3);
+        assert_eq!(
+            (info.position.x, info.position.y, info.position.z),
+            (10.0, 40.0, 25.0)
+        );
+        assert_eq!(
+            (info.normal.x, info.normal.y, info.normal.z),
+            (0.0, 0.0, 1.0)
+        );
+        let binormal = Vec3::new(info.binormal.x, info.binormal.y, info.binormal.z);
+        assert!(close(binormal.length(), 1.0));
+        assert!(close(binormal.z, 0.0), "the binormal lies in the surface");
+        assert!(close2(info.st, [0.25, 0.75]), "{:?}", info.st);
+        assert!(close2(info.uv, info.st), "no placement: UV is ST");
+    }
+
+    /// With no face under the ray the index is the reference's `-1`, and a
+    /// face's texture placement turns ST into the UV it is sampled at: two
+    /// repeats about the centre take ST (0.25, 0.75) to (0, 1).
+    #[test]
+    fn the_uv_carries_the_faces_placement() {
+        let hit = floor_hit(Vec3::ZERO, Vec2::new(0.25, 0.25));
+        let mut face = TextureFace::new(TextureKey::from(Uuid::nil()));
+        face.scale_s = 2.0;
+        face.scale_t = 2.0;
+        let info = surface_info_from_hit(&hit, None, Some(&face), SurfaceFrame::Region);
+        assert_eq!(info.face_index, -1);
+        assert!(close2(info.st, [0.25, 0.75]), "{:?}", info.st);
+        assert!(
+            close(info.uv[0], 0.0) && close(info.uv[1], 1.0),
+            "{:?}",
+            info.uv
+        );
+    }
+
+    /// A HUD touch is stated in the object's own frame: the inverse of its
+    /// world transform, translation and rotation both.
+    #[test]
+    fn a_hud_touch_is_stated_in_the_objects_frame() {
+        let object = GlobalTransform::from(
+            Transform::from_xyz(5.0, 0.0, 0.0)
+                .with_rotation(Quat::from_rotation_y(core::f32::consts::FRAC_PI_2)),
+        );
+        // One metre along the object's own +X: rotated 90° about Y that is
+        // world -Z, from the object at (5, 0, 0).
+        let hit = floor_hit(Vec3::new(5.0, 0.0, -1.0), Vec2::ZERO);
+        let info = surface_info_from_hit(&hit, None, None, SurfaceFrame::Object(&object));
+        assert!(close3(
+            Vec3::new(info.position.x, info.position.y, info.position.z),
+            Vec3::X
+        ));
+        assert!(close3(
+            Vec3::new(info.normal.x, info.normal.y, info.normal.z),
+            Vec3::Y
+        ));
+    }
+
+    /// A hit with no triangle still gets a unit binormal perpendicular to the
+    /// normal, rather than a zero vector a script would read as nonsense.
+    #[test]
+    fn a_hit_without_a_triangle_still_has_a_binormal() {
+        let mut hit = floor_hit(Vec3::ZERO, Vec2::ZERO);
+        hit.triangle = None;
+        hit.uv = None;
+        let info = surface_info_from_hit(&hit, None, None, SurfaceFrame::Region);
+        let binormal = Vec3::new(info.binormal.x, info.binormal.y, info.binormal.z);
+        let normal = Vec3::new(info.normal.x, info.normal.y, info.normal.z);
+        assert!(close(binormal.length(), 1.0));
+        assert!(close(binormal.dot(normal), 0.0));
+        assert!(
+            close2(info.st, [0.0, 1.0]),
+            "a hit with no UV reads as the origin"
+        );
+    }
+}

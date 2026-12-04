@@ -666,8 +666,66 @@ mod tests {
     use bevy::prelude::Entity;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{
-        CircuitId, ObjectKey, PrimFaceId, RegionLocalObjectId, ScopedObjectId, Uuid,
+        AgentKey, CircuitId, InventoryKey, LindenAmount, ObjectKey, ObjectProperties, OwnerKey,
+        Permissions5, PrimFaceId, RegionLocalObjectId, ScopedObjectId, Uuid,
     };
+
+    /// The scoped id of fixture object `local`.
+    fn scoped(local: u32) -> ScopedObjectId {
+        ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId::new(local))
+    }
+
+    /// The full key of fixture object `local`.
+    fn full(local: u32) -> ObjectKey {
+        ObjectKey::from(Uuid::from_u128(u128::from(local)))
+    }
+
+    /// Select fixture object `local` the plain way (no face set).
+    fn insert(set: &mut SelectionSet, local: u32) {
+        set.insert(scoped(local), full(local), Entity::PLACEHOLDER);
+    }
+
+    /// The selection, as region-local ids in selection order (primary last).
+    fn order(set: &SelectionSet) -> Vec<u32> {
+        set.iter().map(|node| node.scoped.id.0).collect()
+    }
+
+    /// The `ObjectProperties` reply for fixture object `local`, named `name`.
+    fn properties(local: u32, name: &str) -> Box<ObjectProperties> {
+        let owner = AgentKey::from(Uuid::from_u128(0x0A));
+        Box::new(ObjectProperties {
+            object_id: full(local),
+            creator_id: owner,
+            owner: OwnerKey::Agent(owner),
+            group: None,
+            last_owner_id: Uuid::nil(),
+            creation_date: 0,
+            permissions: Permissions5::default(),
+            ownership_cost: LindenAmount(0),
+            sale_type: 0,
+            sale_price: None,
+            category: 0,
+            inventory_serial: 0,
+            item_id: InventoryKey::from(Uuid::nil()),
+            folder_id: None,
+            from_task_id: None,
+            aggregate_perms: 0,
+            aggregate_perm_textures: 0,
+            aggregate_perm_textures_owner: 0,
+            name: name.to_owned(),
+            description: String::new(),
+            touch_name: String::new(),
+            sit_name: String::new(),
+            texture_ids: Vec::new(),
+        })
+    }
+
+    /// The primary's name, as its properties reply gave it.
+    fn primary_name(set: &SelectionSet) -> Option<&str> {
+        set.primary()
+            .and_then(|node| node.properties())
+            .map(|properties| properties.name.as_str())
+    }
 
     /// A node's `last_face` follows the reference's `mLastTESelected`: it starts
     /// at face `0` for a whole-object selection, moves to every picked face, and
@@ -711,5 +769,150 @@ mod tests {
             Some(1),
             "un-picking face 5 leaves only face 3 selected"
         );
+    }
+
+    /// Selecting adds to the end, so the last selected is primary; selecting
+    /// an object already in the set promotes it rather than listing it twice.
+    #[test]
+    fn a_reselect_promotes_rather_than_duplicates() {
+        let mut set = SelectionSet::default();
+        for local in [1, 2, 3] {
+            insert(&mut set, local);
+        }
+        insert(&mut set, 1);
+        assert_eq!(order(&set), vec![2, 3, 1]);
+        assert_eq!(set.len(), 3);
+        assert!(set.is_selected(scoped(2)) && !set.is_selected(scoped(4)));
+    }
+
+    /// A plain click replaces the selection, but an object that was already
+    /// selected keeps its node — and with it the properties the simulator will
+    /// not send again — so re-clicking it does not blank the floater. The face
+    /// tool's plain click does the same.
+    #[test]
+    fn a_plain_click_on_a_selected_object_keeps_its_properties() {
+        let mut set = SelectionSet::default();
+        insert(&mut set, 1);
+        insert(&mut set, 2);
+        assert!(set.apply_properties(properties(1, "Kept")));
+
+        set.select_only(scoped(1), full(1), Entity::PLACEHOLDER);
+        assert_eq!(order(&set), vec![1]);
+        assert_eq!(primary_name(&set), Some("Kept"));
+
+        set.select_only_face(scoped(1), full(1), Entity::PLACEHOLDER, PrimFaceId::new(2));
+        assert_eq!(primary_name(&set), Some("Kept"));
+        assert_eq!(
+            set.primary_faces().cloned(),
+            Some(HashSet::from([PrimFaceId::new(2)]))
+        );
+
+        set.select_only(scoped(3), full(3), Entity::PLACEHOLDER);
+        assert_eq!(order(&set), vec![3]);
+        assert_eq!(primary_name(&set), None, "a new object waits for its reply");
+        assert_eq!(set.primary_faces(), None, "a plain selection is every face");
+    }
+
+    /// The face tool's shift-click adds an unselected object with just that
+    /// face, toggles a face on a selected one (promoting it), and drops the
+    /// object once its last face is taken away.
+    #[test]
+    fn a_face_toggle_that_empties_an_object_drops_it() {
+        let mut set = SelectionSet::default();
+        set.toggle_face(scoped(1), full(1), Entity::PLACEHOLDER, PrimFaceId::new(0));
+        set.toggle_face(scoped(2), full(2), Entity::PLACEHOLDER, PrimFaceId::new(4));
+        set.toggle_face(scoped(1), full(1), Entity::PLACEHOLDER, PrimFaceId::new(1));
+        assert_eq!(order(&set), vec![2, 1]);
+        assert_eq!(
+            set.primary_faces().cloned(),
+            Some(HashSet::from([PrimFaceId::new(0), PrimFaceId::new(1)]))
+        );
+
+        set.toggle_face(scoped(2), full(2), Entity::PLACEHOLDER, PrimFaceId::new(4));
+        assert_eq!(order(&set), vec![1]);
+    }
+
+    /// A shift-click on an object selected whole starts a face set of its
+    /// own rather than toggling a face out of "every face": the whole-object
+    /// selection is not a set of faces to take one from.
+    #[test]
+    fn a_face_toggle_on_a_whole_object_selects_just_that_face() {
+        let mut set = SelectionSet::default();
+        insert(&mut set, 1);
+        set.toggle_face(scoped(1), full(1), Entity::PLACEHOLDER, PrimFaceId::new(3));
+        assert_eq!(
+            set.primary_faces().cloned(),
+            Some(HashSet::from([PrimFaceId::new(3)]))
+        );
+    }
+
+    /// A properties reply lands on the node with its key and nowhere else, and
+    /// one for an object no longer selected is refused.
+    #[test]
+    fn a_properties_reply_lands_on_its_own_node() {
+        let mut set = SelectionSet::default();
+        insert(&mut set, 1);
+        insert(&mut set, 2);
+        assert!(set.apply_properties(properties(1, "First")));
+        assert!(!set.apply_properties(properties(9, "Gone")));
+        let names: Vec<Option<String>> = set
+            .iter()
+            .map(|node| node.properties().map(|properties| properties.name.clone()))
+            .collect();
+        assert_eq!(names, vec![Some("First".to_owned()), None]);
+    }
+
+    /// The name / description echo writes the primary's properties only, and
+    /// only the fields given; before the reply there is nothing to write to.
+    #[test]
+    fn the_name_echo_writes_the_primary_only() {
+        let mut set = SelectionSet::default();
+        insert(&mut set, 1);
+        set.set_primary_name_description(Some("Lost"), None);
+        assert_eq!(primary_name(&set), None);
+
+        insert(&mut set, 2);
+        assert!(set.apply_properties(properties(1, "First")));
+        assert!(set.apply_properties(properties(2, "Second")));
+        set.set_primary_name_description(Some("Renamed"), Some("Described"));
+        set.set_primary_name_description(None, None);
+        assert_eq!(primary_name(&set), Some("Renamed"));
+        assert_eq!(
+            set.primary()
+                .and_then(|node| node.properties())
+                .map(|properties| properties.description.as_str()),
+            Some("Described")
+        );
+        assert_eq!(
+            set.nodes()
+                .first()
+                .and_then(|node| node.properties())
+                .map(|properties| properties.name.as_str()),
+            Some("First")
+        );
+    }
+
+    /// The derender path drops every node for a full id, and a clear empties
+    /// the tentative rubber-band sweep along with the selection.
+    #[test]
+    fn removal_by_full_id_and_clear_empty_what_they_name() {
+        let mut set = SelectionSet::default();
+        insert(&mut set, 1);
+        insert(&mut set, 2);
+        // The same object streamed on a second circuit (a neighbour region).
+        set.insert(
+            ScopedObjectId::new(CircuitId::new(2), RegionLocalObjectId::new(7)),
+            full(1),
+            Entity::PLACEHOLDER,
+        );
+        set.remove_by_full_id(full(1).uuid());
+        assert_eq!(order(&set), vec![2]);
+        set.remove(scoped(9));
+        assert_eq!(order(&set), vec![2]);
+
+        set.rect_pending_mut()
+            .push((scoped(5), Entity::PLACEHOLDER));
+        set.clear();
+        assert!(set.is_empty() && set.rect_pending().is_empty());
     }
 }
