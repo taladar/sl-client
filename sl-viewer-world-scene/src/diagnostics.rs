@@ -20,12 +20,14 @@
 //! makes the LOD and priority work watchable live. Reference: Firestorm's
 //! `LLTextureFetch` / `LLMeshRepository` queue stats.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use bevy_flair::style::components::ClassList;
 use sl_viewer_kit::geometry_cache::{GeometryCache, GeometryCacheStats};
 use sl_viewer_platform::environment_assets::EnvironmentAssetManager;
 use sl_viewer_platform::sound_cache::SoundCache;
+use sl_viewer_platform::ui_perf::FixedSlotContentSize;
 use sl_viewer_ui_core::skin::OVERLAY_TEXT_CLASS;
 use sl_viewer_ui_core::ui::{UiRoot, UiScaffoldSystems};
 use sl_viewer_ui_core::ui_font::UiFont;
@@ -105,43 +107,84 @@ impl PipelineOverlayVisible {
 #[derive(Component, Debug, Clone, Copy)]
 pub(crate) struct PipelineStatusText;
 
-/// Startup system: spawn the persistent pipeline-status text node, pinned to the
+/// A marker component tagging the box the pipeline-status text sits in: the
+/// node whose visibility the toggle drives.
+#[derive(Component, Debug, Clone, Copy)]
+pub(crate) struct PipelineStatusPanel;
+
+/// Startup system: spawn the persistent pipeline-status panel, pinned to the
 /// top-left corner (clear of the top-right frame overlay and the bottom-left
 /// chat overlay). It starts [`Visibility::Hidden`] — the panel is opt-in via
-/// `PIPELINE_TOGGLE_KEY` — and is rewritten each frame it is visible from the
-/// live store snapshots.
-pub(crate) fn setup_pipeline_overlay(mut commands: Commands, roots: Query<Entity, With<UiRoot>>) {
-    let node = commands
+/// `PIPELINE_TOGGLE_KEY` — and its text is rewritten from the live store
+/// snapshots on each frame it is visible and they have changed.
+///
+/// The counters tick on most frames while assets load, and a text node whose
+/// measure changes trips the UI layout gate (`ui_perf::ui_layout_dirty`) into a
+/// full-tree relayout — on exactly the frames a developer has the panel open to
+/// read frame times. So the text is a [`FixedSlotContentSize`] node: it sits in
+/// a box stretched from its corner to the root's far edges, which is as big as
+/// it is whatever the text says, clips what does not fit, and so cannot be
+/// resized by it. The text never wraps, because between relayouts its glyphs
+/// are laid out against its last computed width, which is stale; unwrapped, a
+/// longer line runs on to the right instead of breaking into a line too many.
+/// The box is stretched rather than given a pixel size so that a skin which
+/// enlarges the overlay font (it reaches the text through its class) is not
+/// clipped by a guess at the panel's size.
+pub(crate) fn setup_pipeline_overlay(mut commands: Commands, root: Option<Res<UiRoot>>) {
+    let panel = commands
         .spawn((
-            Text::new(String::new()),
-            // Monospace, as for the frame overlay above: the panel is tabular
-            // per-pipeline counters.
-            UiFont::Mono.at(DIAG_FONT_SIZE),
-            // Read against the world rather than a panel, so it takes the
-            // overlay class instead of a text role. A class rather than a bare
-            // colour because a skin may want more than the tint — `font-size`,
-            // `font-weight` and `letter-spacing` all reach a text node through
-            // one, and a counter panel is exactly the kind of thing someone
-            // wants bigger.
-            TextColor(Color::WHITE),
-            ClassList::new_with_classes([OVERLAY_TEXT_CLASS]),
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(DIAG_TOP_INSET),
                 left: Val::Px(DIAG_INSET),
+                right: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                overflow: Overflow::clip(),
                 ..default()
             },
             Visibility::Hidden,
-            PipelineStatusText,
+            // A read-only heads-up overlay must never eat clicks, and this box
+            // covers most of the window: without it the world could not be
+            // clicked while the panel is shown.
+            Pickable::IGNORE,
+            PipelineStatusPanel,
+            Name::new("pipeline-overlay"),
         ))
         .id();
+    commands.spawn((
+        Text::new(String::new()),
+        // Monospace, as for the frame overlay above: the panel is tabular
+        // per-pipeline counters.
+        UiFont::Mono.at(DIAG_FONT_SIZE),
+        // Read against the world rather than a panel, so it takes the
+        // overlay class instead of a text role. A class rather than a bare
+        // colour because a skin may want more than the tint — `font-size`,
+        // `font-weight` and `letter-spacing` all reach a text node through
+        // one, and a counter panel is exactly the kind of thing someone
+        // wants bigger.
+        TextColor(Color::WHITE),
+        ClassList::new_with_classes([OVERLAY_TEXT_CLASS]),
+        TextLayout::no_wrap(),
+        Node {
+            flex_shrink: 0.0,
+            ..default()
+        },
+        Pickable::IGNORE,
+        FixedSlotContentSize,
+        PipelineStatusText,
+        ChildOf(panel),
+    ));
     // Parented to the UI root rather than left at the top level, because that is
     // where the stylesheet reaches: bevy_flair styles the tree under the styled
     // root, and a class on an orphan node would resolve to nothing at all. The
     // node is absolutely positioned either way, so nothing about where it lands
     // changes.
-    if let Some(root) = roots.iter().next() {
-        commands.entity(node).insert(ChildOf(root));
+    //
+    // [`UiRoot`] is the resource naming that node. (This once queried
+    // `With<UiRoot>`, which matches the entity the *resource* lives on, not
+    // the root node, so the panel was parented to a non-UI entity.)
+    if let Some(root) = root {
+        commands.entity(panel).insert(ChildOf(root.0));
     }
 }
 
@@ -163,22 +206,36 @@ pub(crate) fn pipeline_overlay_active(visible: Res<PipelineOverlayVisible>) -> b
     visible.0 || visible.is_changed()
 }
 
-/// Drive the pipeline-status node's visibility from [`PipelineOverlayVisible`],
-/// and — while it is shown — rewrite it from the live texture / mesh store and
-/// gate snapshots (P19.2). The stats are only sampled when the panel is visible,
-/// so the hidden default costs nothing beyond the toggle check.
+/// Where the pipeline panel's figures come from, grouped so the update system
+/// takes one param rather than five.
+#[derive(SystemParam)]
+pub(crate) struct PipelineSources<'w> {
+    /// The object layer's five stores, as that layer publishes them — the
+    /// overlay does not name (or depend on) any of them.
+    published: Res<'w, PipelineStats>,
+    /// The platform layer's settings / environment asset store.
+    environment: Res<'w, EnvironmentAssetManager>,
+    /// The platform layer's sound store.
+    sounds: Res<'w, SoundCache>,
+    /// The cross-instance geometry cache.
+    geometry: Res<'w, GeometryCache>,
+    /// The cross-instance face-material cache.
+    material: Res<'w, MaterialCache>,
+}
+
+/// Drive the pipeline-status panel's visibility from [`PipelineOverlayVisible`],
+/// and — while it is shown — rewrite its text from the live texture / mesh store
+/// and gate snapshots (P19.2), only when the text they make differs from what is
+/// shown, so an idle pipeline marks nothing changed. The stats are only sampled
+/// when the panel is visible, so the hidden default costs nothing beyond the
+/// toggle check.
 pub(crate) fn update_pipeline_overlay(
     visible: Res<PipelineOverlayVisible>,
-    // The object layer's five stores, as that layer publishes them — the overlay
-    // does not name (or depend on) any of them.
-    published: Res<PipelineStats>,
-    environment: Res<EnvironmentAssetManager>,
-    sounds: Res<SoundCache>,
-    geometry: Res<GeometryCache>,
-    material: Res<MaterialCache>,
-    mut panels: Query<(&mut Text, &mut Visibility), With<PipelineStatusText>>,
+    sources: PipelineSources,
+    mut panels: Query<&mut Visibility, With<PipelineStatusPanel>>,
+    mut texts: Query<&mut Text, With<PipelineStatusText>>,
 ) {
-    let Ok((mut text, mut visibility)) = panels.single_mut() else {
+    let (Ok(mut visibility), Ok(mut text)) = (panels.single_mut(), texts.single_mut()) else {
         return;
     };
     if !visible.0 {
@@ -190,6 +247,13 @@ pub(crate) fn update_pipeline_overlay(
     if *visibility != Visibility::Visible {
         *visibility = Visibility::Visible;
     }
+    let PipelineSources {
+        published,
+        environment,
+        sounds,
+        geometry,
+        material,
+    } = sources;
     // The asset stores added since the overlay was built get one condensed line
     // each (a full two-line block per store would make the debug panel too tall).
     // `gmat` is the glTF-material *asset* store, distinct from the interned
@@ -217,13 +281,13 @@ pub(crate) fn update_pipeline_overlay(
         ("wear", published.get(WEARABLE_LABEL).unwrap_or_default()),
         ("gmat", published.get(MATERIAL_LABEL).unwrap_or_default()),
     ];
-    *text = Text::new(format_pipeline(
+    text.set_if_neq(Text::new(format_pipeline(
         published.get(TEXTURE_LABEL).unwrap_or_default(),
         published.get(MESH_LABEL).unwrap_or_default(),
         &condensed,
         geometry.stats(),
         material.stats(),
-    ));
+    )));
 }
 
 /// Tell the asset stores' own layers whether anything is displaying their
@@ -359,13 +423,60 @@ fn format_pipeline(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        GeometryCacheStats, MaterialCacheStats, StorePipelineStats, format_bytes,
-        format_geometry_block, format_material_block, format_pipeline, format_store_block,
-        format_store_line,
-    };
+    use bevy::ecs::query::QuerySingleError;
+    use bevy::prelude::*;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{GateStats, StoreStats};
+    use sl_viewer_platform::ui_perf::FixedSlotContentSize;
+    use sl_viewer_ui_core::ui::UiRoot;
+
+    use super::{
+        GeometryCacheStats, MaterialCacheStats, PipelineStatusPanel, PipelineStatusText,
+        StorePipelineStats, format_bytes, format_geometry_block, format_material_block,
+        format_pipeline, format_store_block, format_store_line, setup_pipeline_overlay,
+    };
+
+    /// The panel the start-up system builds keeps its text from moving the UI
+    /// layout: the text is a fixed-slot, unwrapped node inside a hidden box
+    /// that is pinned to the root's edges and clips, and neither of them takes
+    /// a click from the world.
+    #[test]
+    fn the_panel_text_cannot_move_the_layout() -> Result<(), QuerySingleError> {
+        let mut app = App::new();
+        let root = app.world_mut().spawn(Node::default()).id();
+        app.insert_resource(UiRoot(root));
+        app.add_systems(Startup, setup_pipeline_overlay);
+        app.update();
+        let world = app.world_mut();
+
+        let mut panels = world.query_filtered::<(
+            Entity,
+            &Node,
+            &Visibility,
+            &Pickable,
+            &ChildOf,
+        ), With<PipelineStatusPanel>>();
+        let (panel, node, visibility, pickable, parent) = panels.single(world)?;
+        assert_eq!(parent.parent(), root);
+        assert_eq!(*visibility, Visibility::Hidden);
+        assert_eq!(node.position_type, PositionType::Absolute);
+        assert_eq!((node.right, node.bottom), (Val::Px(0.0), Val::Px(0.0)));
+        assert_eq!(node.overflow, Overflow::clip());
+        assert_eq!(*pickable, Pickable::IGNORE);
+
+        let mut texts = world.query_filtered::<(
+            &TextLayout,
+            &Pickable,
+            &ChildOf,
+            Has<FixedSlotContentSize>,
+        ), With<PipelineStatusText>>();
+        let (layout, pickable, parent, fixed) = texts.single(world)?;
+        assert_eq!(parent.parent(), panel);
+        assert!(fixed, "the text is a fixed slot");
+        assert_eq!(layout.linebreak, TextLayout::no_wrap().linebreak);
+        assert_eq!(*pickable, Pickable::IGNORE);
+        Ok(())
+    }
 
     /// Bytes render as MiB with one decimal via integer math, flooring the
     /// fraction and handling the zero case.

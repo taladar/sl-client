@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 310 |
+| ready | 309 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 4 |
-| done | 1665 |
+| bugs | 5 |
+| done | 1666 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2203** |
+| **total** | **2204** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (310)
+## ready (309)
 
 ### protocol
 
@@ -732,8 +732,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Minimap / world-map hover tooltips write Node + Visibility unconditionally
 - [`viewer-perf-minimap-compass-visibility-writes`](ready/viewer-perf-minimap-compass-visibility-writes.md)
   — Minimap minor-compass labels write Visibility unconditionally
-- [`viewer-perf-pipeline-overlay-text-churn`](ready/viewer-perf-pipeline-overlay-text-churn.md)
-  — Pipeline debug overlay rewrites its Text unconditionally every frame
 - [`viewer-perf-probe-capture-content`](ready/viewer-perf-probe-capture-content.md)
   — Cheaper probe captures — layer exclusions (honour DYNAMIC), draw distance
 - [`viewer-perf-probe-filter-on-capture`](ready/viewer-perf-probe-filter-on-capture.md)
@@ -1200,7 +1198,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (4)
+## bugs (5)
 
 ### viewer
 
@@ -1212,8 +1210,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
+- [`viewer-skin-ui-sounds-never-read`](bugs/viewer-skin-ui-sounds-never-read.md)
+  — A skin's UI-sound overrides are never read — the query looks on the wrong
+  entity
 
-## done (1665)
+## done (1666)
 
 ### protocol
 
@@ -2949,6 +2950,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Tune main-view shadow specialization + clustered lighting during rez
 - [`viewer-perf-pick-warm-set-scales-with-crowd`](done/viewer-perf-pick-warm-set-scales-with-crowd.md)
   — collect_pick_warm_set scales with the crowd (touches un-pickable copies)
+- [`viewer-perf-pipeline-overlay-text-churn`](done/viewer-perf-pipeline-overlay-text-churn.md)
+  — Pipeline debug overlay rewrites its Text unconditionally every frame
 - [`viewer-perf-pipeline-specialization-stalls`](done/viewer-perf-pipeline-specialization-stalls.md)
   — Reflection-probe capture drives periodic shadow re-specialization stalls
 - [`viewer-perf-prim-tessellation-cache`](done/viewer-perf-prim-tessellation-cache.md)
