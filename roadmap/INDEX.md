@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 318 |
+| ready | 317 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1657 |
+| done | 1658 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (318)
+## ready (317)
 
 ### protocol
 
@@ -363,8 +363,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   crates
 - [`viewer-audit-extract-and-test-pure-logic`](ready/viewer-audit-extract-and-test-pure-logic.md)
   — Extract the pure logic trapped inside viewer systems and test it
-- [`viewer-audit-lsp-position-roundtrip`](ready/viewer-audit-lsp-position-roundtrip.md)
-  — The LSP position-to-byte direction has zero tests
 - [`viewer-audit-preferences-restart-note`](ready/viewer-audit-preferences-restart-note.md)
   — There is no restart-note idiom, so 'restart required' is baked into labels
 - [`viewer-audit-search-map-edge`](ready/viewer-audit-search-map-edge.md) —
@@ -1231,7 +1229,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1657)
+## done (1658)
 
 ### protocol
 
@@ -1702,6 +1700,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   no cycle guard
 - [`viewer-audit-kit-single-consumer-split`](done/viewer-audit-kit-single-consumer-split.md)
   — sl-viewer-kit is a grab-bag: 39% of it has exactly one consumer
+- [`viewer-audit-lsp-position-roundtrip`](done/viewer-audit-lsp-position-roundtrip.md)
+  — The LSP position-to-byte direction has zero tests
 - [`viewer-audit-map-tile-transient-error`](done/viewer-audit-map-tile-transient-error.md)
   — A transient map-tile fetch error is cached as permanently missing
 - [`viewer-audit-media-url-scheme-allowlist`](done/viewer-audit-media-url-scheme-allowlist.md)

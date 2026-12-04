@@ -13,7 +13,7 @@ use lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
 
 use crate::docs;
 use crate::document::Document;
-use crate::navigation::{Binding, SymbolClass, declaration_of, occurrence_at, resolve};
+use crate::navigation::{Binding, SymbolClass, declaration_of, occurrence_at};
 use crate::position::PositionEncoding;
 
 /// The hover for the identifier at `position` in `document`, against the grid
@@ -27,13 +27,13 @@ pub fn hover(
     encoding: PositionEncoding,
 ) -> Option<Hover> {
     let offset = document.offset(position, encoding);
-    let occurrences = resolve(&document.parse().script, syntax);
-    let target = occurrence_at(&occurrences, offset)?;
+    let occurrences = document.occurrences(syntax);
+    let target = occurrence_at(occurrences, offset)?;
 
     let markdown = match &target.binding {
         Binding::Library => library_markdown(syntax, &target.name, target.class)?,
         Binding::User { .. } => {
-            let detail = declaration_of(&occurrences, target)?.detail.as_deref()?;
+            let detail = declaration_of(occurrences, target)?.detail.as_deref()?;
             docs::user_markdown(detail)
         }
     };

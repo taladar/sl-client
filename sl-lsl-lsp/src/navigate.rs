@@ -2,8 +2,9 @@
 //! requests — `textDocument/definition`, `references`, `documentHighlight` and
 //! `rename` — for a single [`Document`].
 //!
-//! Every request here resolves the whole document once and reads the same
-//! occurrence list, so the four answers stay consistent: rename edits exactly
+//! Every request here reads the same occurrence list — the document's cached
+//! [`Document::occurrences`], resolved once per version of the buffer and shared
+//! with hover and the diagnostics push — so the four answers stay consistent: rename edits exactly
 //! the spans find-references reports, go-to-definition lands on the declaration
 //! highlight marks. This is the LSP-facing half; the scope rules and grouping
 //! live in [`crate::navigation`], which knows nothing about [`Document`] or LSP
@@ -16,9 +17,7 @@ use lsp_types::{
 };
 
 use crate::document::Document;
-use crate::navigation::{
-    Binding, Occurrence, declaration_of, occurrence_at, references_of, resolve,
-};
+use crate::navigation::{Binding, Occurrence, declaration_of, occurrence_at, references_of};
 use crate::position::PositionEncoding;
 
 /// The definition location of the symbol at `position`: the declaration span of
@@ -32,9 +31,9 @@ pub fn goto_definition(
     encoding: PositionEncoding,
 ) -> Option<Location> {
     let offset = document.offset(position, encoding);
-    let occurrences = resolve(&document.parse().script, syntax);
-    let target = occurrence_at(&occurrences, offset)?;
-    let declaration = declaration_of(&occurrences, target)?;
+    let occurrences = document.occurrences(syntax);
+    let target = occurrence_at(occurrences, offset)?;
+    let declaration = declaration_of(occurrences, target)?;
     Some(Location {
         uri: document.uri().clone(),
         range: document.range(declaration.span.clone(), encoding),
@@ -54,11 +53,11 @@ pub fn references(
     encoding: PositionEncoding,
 ) -> Vec<Location> {
     let offset = document.offset(position, encoding);
-    let occurrences = resolve(&document.parse().script, syntax);
-    let Some(target) = occurrence_at(&occurrences, offset) else {
+    let occurrences = document.occurrences(syntax);
+    let Some(target) = occurrence_at(occurrences, offset) else {
         return Vec::new();
     };
-    references_of(&occurrences, target)
+    references_of(occurrences, target)
         .into_iter()
         .filter(|occ| include_declaration || !occ.is_declaration())
         .map(|occ| Location {
@@ -79,11 +78,11 @@ pub fn document_highlights(
     encoding: PositionEncoding,
 ) -> Vec<DocumentHighlight> {
     let offset = document.offset(position, encoding);
-    let occurrences = resolve(&document.parse().script, syntax);
-    let Some(target) = occurrence_at(&occurrences, offset) else {
+    let occurrences = document.occurrences(syntax);
+    let Some(target) = occurrence_at(occurrences, offset) else {
         return Vec::new();
     };
-    references_of(&occurrences, target)
+    references_of(occurrences, target)
         .into_iter()
         .map(|occ| DocumentHighlight {
             range: document.range(occ.span.clone(), encoding),
@@ -156,12 +155,12 @@ pub fn rename(
         });
     }
     let offset = document.offset(position, encoding);
-    let occurrences = resolve(&document.parse().script, syntax);
-    let target = occurrence_at(&occurrences, offset).ok_or(RenameError::NotASymbol)?;
+    let occurrences = document.occurrences(syntax);
+    let target = occurrence_at(occurrences, offset).ok_or(RenameError::NotASymbol)?;
     if matches!(target.binding, Binding::Library) {
         return Err(RenameError::LibrarySymbol);
     }
-    let edits: Vec<TextEdit> = references_of(&occurrences, target)
+    let edits: Vec<TextEdit> = references_of(occurrences, target)
         .into_iter()
         .map(|occ: &Occurrence| TextEdit {
             range: document.range(occ.span.clone(), encoding),

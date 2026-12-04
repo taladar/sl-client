@@ -121,8 +121,14 @@ impl Server {
 
     /// Replace the grid library table — called by an embedding client when it
     /// fetches a fresher `LSLSyntax` document from the grid.
+    ///
+    /// Every open document's cached name resolution was computed against the
+    /// old table, so each is dropped and re-resolved by its next request.
     pub fn set_syntax(&mut self, syntax: LslSyntax) {
         self.syntax = syntax;
+        for document in self.documents.values_mut() {
+            document.forget_resolution();
+        }
     }
 
     /// The grid library table the server currently holds.
@@ -549,5 +555,68 @@ fn parse_notification<P: DeserializeOwned>(notification: Notification) -> Option
             tracing::warn!(%method, error = %err, "ignoring notification with malformed params");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::str::FromStr as _;
+
+    use lsp_types::{DidOpenTextDocumentParams, Position, TextDocumentItem, Uri};
+    use sl_lsl::ast::TypeName;
+    use sl_lsl::{LslArgument, LslFunction, LslSyntax};
+
+    use super::Server;
+    use crate::hover;
+
+    /// A library holding only `llSay`.
+    fn library_with_say() -> LslSyntax {
+        let mut syntax = LslSyntax::default();
+        let _prev = syntax.functions.insert(
+            "llSay".to_owned(),
+            LslFunction {
+                arguments: vec![LslArgument {
+                    name: "msg".to_owned(),
+                    arg_type: Some(TypeName::String),
+                    tooltip: None,
+                }],
+                ..LslFunction::default()
+            },
+        );
+        syntax
+    }
+
+    /// Replacing the library re-resolves the open documents: a call the old
+    /// table did not know gains its hover once the new table names it, rather
+    /// than the document answering from the resolution cached against the old.
+    #[test]
+    fn set_syntax_drops_each_documents_cached_resolution() -> Result<(), String> {
+        let uri = Uri::from_str("file:///test.lsl").map_err(|err| err.to_string())?;
+        let mut server = Server::new(LslSyntax::default());
+        server.did_open(DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri.clone(),
+                language_id: "lsl".to_owned(),
+                version: 1,
+                text: "default { state_entry() { llSay(\"hi\"); } }\n".to_owned(),
+            },
+        });
+        let on_say = Position {
+            line: 0,
+            character: 27,
+        };
+        let hover_now = |server: &Server| {
+            server
+                .document(&uri)
+                .and_then(|doc| hover::hover(doc, on_say, server.syntax(), server.encoding()))
+        };
+        if let Some(found) = hover_now(&server) {
+            return Err(format!("the empty library documented llSay: {found:?}"));
+        }
+        server.set_syntax(library_with_say());
+        if hover_now(&server).is_none() {
+            return Err("llSay has no hover after the library named it".to_owned());
+        }
+        Ok(())
     }
 }

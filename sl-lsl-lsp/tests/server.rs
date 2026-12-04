@@ -51,6 +51,17 @@ mod tests {
         /// returning a ready harness. The grid library is what the
         /// language-intelligence handlers (hover, completion, the lints) read.
         fn start_with(syntax: LslSyntax) -> Result<Self, String> {
+            Self::start_negotiating(syntax, json!({})).map(|(harness, _init)| harness)
+        }
+
+        /// Spin up a server as [`start_with`](Self::start_with) does, with the
+        /// client advertising `capabilities` in its `initialize` request, and
+        /// return the `initialize` result alongside the ready harness — for the
+        /// tests that negotiate a position encoding.
+        fn start_negotiating(
+            syntax: LslSyntax,
+            capabilities: JsonValue,
+        ) -> Result<(Self, JsonValue), String> {
             let (server_conn, client_conn) = Connection::memory();
             let server = std::thread::spawn(move || sl_lsl_lsp::run(server_conn, syntax));
             let mut harness = Self {
@@ -59,9 +70,9 @@ mod tests {
                 next_id: 0,
             };
             // The handshake: initialize request, then the initialized notification.
-            let _init = harness.request("initialize", json!({ "capabilities": {} }))?;
+            let init = harness.request("initialize", json!({ "capabilities": capabilities }))?;
             harness.notify("initialized", json!({}))?;
-            Ok(harness)
+            Ok((harness, init))
         }
 
         /// Allocate the next request id.
@@ -596,5 +607,115 @@ mod tests {
             "expected a sleep-cost hint, got {hints:?}"
         );
         harness.shutdown()
+    }
+
+    /// The column of byte `offset` in `line` counted in the LSP position
+    /// encoding named `encoding` (`utf-8`, `utf-16` or `utf-32`).
+    fn column(line: &str, offset: usize, encoding: &str) -> Result<u32, String> {
+        let prefix = line.get(..offset).ok_or("offset off a char boundary")?;
+        let units: usize = match encoding {
+            "utf-8" => prefix.len(),
+            "utf-16" => prefix.chars().map(char::len_utf16).sum(),
+            _ => prefix.chars().count(),
+        };
+        u32::try_from(units).map_err(|err| err.to_string())
+    }
+
+    /// The `line` and `character` of a JSON LSP position.
+    fn line_and_character(position: Option<&JsonValue>) -> Option<(i64, i64)> {
+        let position = position?;
+        Some((
+            position.get("line")?.as_i64()?,
+            position.get("character")?.as_i64()?,
+        ))
+    }
+
+    /// A document with non-ASCII text on every line and `\r\n` line ends
+    /// answers go-to-definition and hover on its **last** line correctly under
+    /// each position encoding a client can negotiate: the cursor's column and
+    /// the returned range are both counted in the negotiated unit, so neither
+    /// lands on a neighbouring identifier nor drifts by the emoji's width.
+    #[test]
+    fn non_ascii_document_navigates_on_a_later_line_in_every_encoding() -> Result<(), String> {
+        let lines = [
+            "integer counter; // zähler",
+            "string e = \"😀é中\"; string s;",
+            "default { state_entry() { e = \"👋🏽\"; s = e; counter = 1; llSay(0, s); } }",
+        ];
+        let source = lines.map(|line| format!("{line}\r\n")).concat();
+        let [_, decl_line, use_line] = lines;
+        for encoding in ["utf-8", "utf-16", "utf-32"] {
+            let (mut harness, init) = Harness::start_negotiating(
+                test_library(),
+                json!({ "general": { "positionEncodings": [encoding] } }),
+            )?;
+            let negotiated = init
+                .get("capabilities")
+                .and_then(|caps| caps.get("positionEncoding"))
+                .and_then(JsonValue::as_str);
+            assert_eq!(negotiated, Some(encoding));
+            let uri = "file:///test.lsl";
+            harness.did_open(uri, 1, &source)?;
+
+            // `s` used after the hand emoji on line 2 goes to its declaration
+            // after the grinning emoji on line 1.
+            let s_use = use_line.find("s = e").ok_or("no use of s")?;
+            let s_decl = decl_line.find("s;").ok_or("no declaration of s")?;
+            let definition = harness.request(
+                "textDocument/definition",
+                json!({
+                    "textDocument": { "uri": uri },
+                    "position": { "line": 2, "character": column(use_line, s_use, encoding)? },
+                }),
+            )?;
+            let range = definition.get("range");
+            let start = column(decl_line, s_decl, encoding)?;
+            assert_eq!(
+                line_and_character(range.and_then(|r| r.get("start"))),
+                Some((1, i64::from(start))),
+                "{encoding}: {definition}"
+            );
+            assert_eq!(
+                line_and_character(range.and_then(|r| r.get("end"))),
+                Some((1, i64::from(start).saturating_add(1))),
+                "{encoding}: {definition}"
+            );
+
+            // `counter`, later on the same line, still goes to line 0.
+            let counter_use = use_line.find("counter").ok_or("no use of counter")?;
+            let definition = harness.request(
+                "textDocument/definition",
+                json!({
+                    "textDocument": { "uri": uri },
+                    "position": { "line": 2, "character": column(use_line, counter_use, encoding)? },
+                }),
+            )?;
+            assert_eq!(
+                line_and_character(definition.get("range").and_then(|r| r.get("start"))),
+                Some((0, 8)),
+                "{encoding}: {definition}"
+            );
+
+            // Hover on `llSay` at the end of the line documents the call.
+            let say = use_line.find("llSay").ok_or("no llSay")?;
+            let hover = harness.request(
+                "textDocument/hover",
+                json!({
+                    "textDocument": { "uri": uri },
+                    "position": { "line": 2, "character": column(use_line, say, encoding)? },
+                }),
+            )?;
+            let value = hover
+                .get("contents")
+                .and_then(|c| c.get("value"))
+                .and_then(JsonValue::as_str)
+                .ok_or_else(|| format!("{encoding}: no hover markup in {hover}"))?;
+            assert!(
+                value.contains("llSay(integer channel, string msg)"),
+                "{encoding}: {value}"
+            );
+            harness.shutdown()?;
+        }
+        Ok(())
     }
 }

@@ -2,7 +2,7 @@
 id: viewer-audit-lsp-position-roundtrip
 title: The LSP position-to-byte direction has zero tests
 topic: viewer
-status: ready
+status: done
 origin: static code audit (2026-08-26)
 points: 3
 ---
@@ -41,3 +41,37 @@ Perf note for the same file set: `sl-lsl-lsp/src/navigate.rs:35`, `:57`, `:82`,
 `:159` each call `resolve(&document.parse().script, syntax)` from scratch, so
 four requests on one cursor position re-walk the whole tree four times; nothing
 caches the occurrence list on `Document`.
+
+## Done (2026-12-04)
+
+The tests found two real gaps, both fixed in `position.rs`:
+
+- **Line ends.** `LineIndex` split lines only at `\n`, but LSP names `\n`,
+  `\r\n` and a lone `\r` as the line ends client and server must agree on. A
+  document with lone `\r`s had every later line misnumbered, and a character
+  past the end of a `\r\n` line clamped to *after* the `\r`, a byte no
+  position may name. Lines now end at all three, and a past-the-end character
+  clamps to the end of the line's text, before its terminator.
+- **Off-boundary input.** `position()` read an offset inside a multi-byte
+  character, or past the end of the text, as column 0. It now floors to the
+  character's start and clamps to the document's end. `offset_at` resolved a
+  column inside a character (the low half of a surrogate pair, a UTF-8
+  continuation byte) to the *next* character; it now resolves to that
+  character's start, so it never lands past the column it was given.
+
+Pinned by both round trips over every char boundary (and every character
+start and line end) of a document mixing an astral emoji, two- and three-byte
+BMP characters, `\r\n`, lone `\r`, `\n`, an empty line and an unterminated last
+line, under all three encodings; by the clamping cases listed above; and by
+`non_ascii_document_navigates_on_a_later_line_in_every_encoding` in
+`tests/server.rs`, which negotiates each encoding and asks for definition and
+hover on the last line of a non-ASCII `\r\n` document.
+
+The perf note is done as well: `Document::occurrences` resolves the parse once
+per version of the buffer, and the diagnostics push, hover and the four
+navigation requests share it. An edit drops it, and `Server::set_syntax` drops
+every open document's copy, since it was resolved against the old library
+(`set_syntax_drops_each_documents_cached_resolution`).
+
+`sl-lsl`'s thin spots (`render.rs`, `syntax.rs`) are recorded above for the
+record only and were left alone.

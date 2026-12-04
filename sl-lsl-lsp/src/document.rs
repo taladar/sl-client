@@ -20,18 +20,23 @@
 //! swaps it in. Incremental sync (byte-ranged edits) is a later optimisation the
 //! parser's speed does not yet justify.
 
-use lsp_types::Uri;
-use sl_lsl::{Parse, parse};
+use core::cell::OnceCell;
 
+use lsp_types::Uri;
+use sl_lsl::{LslSyntax, Parse, parse};
+
+use crate::navigation::{Occurrence, resolve};
 use crate::position::{LineIndex, PositionEncoding};
 
 /// One open document: its URI, the editor's version counter, the current text,
 /// the [`LineIndex`] over that text and the [`Parse`] of it.
 ///
-/// The three derived fields ([`line_index`](Self::line_index),
-/// [`parse`](Self::parse)) are always kept consistent with
-/// [`text`](Self::text): they are recomputed together whenever the text changes,
-/// so a handler never sees a line index or tree that disagrees with the buffer.
+/// The derived fields ([`line_index`](Self::line_index),
+/// [`parse`](Self::parse), and the [`occurrences`](Self::occurrences) resolved
+/// from that parse) are always kept consistent with [`text`](Self::text): they
+/// are recomputed or dropped together whenever the text changes, so a handler
+/// never sees a line index, tree or name resolution that disagrees with the
+/// buffer.
 #[derive(Debug, Clone)]
 pub struct Document {
     /// The document's URI, as the client sent it.
@@ -48,6 +53,12 @@ pub struct Document {
     /// The error-tolerant parse of [`text`](Self::text): the syntax tree plus any
     /// recovered parse errors.
     parse: Parse,
+    /// The name resolution of [`parse`](Self::parse) against the grid library,
+    /// computed by the first request that needs it and shared by every later
+    /// one until the text or the library changes — so the diagnostics push,
+    /// hover, and the four navigation requests on one version of the buffer walk
+    /// the tree once between them rather than once each.
+    resolution: OnceCell<Vec<Occurrence>>,
 }
 
 impl Document {
@@ -63,6 +74,7 @@ impl Document {
             text,
             line_index,
             parse,
+            resolution: OnceCell::new(),
         }
     }
 
@@ -72,7 +84,30 @@ impl Document {
         self.version = version;
         self.line_index = LineIndex::new(&text);
         self.parse = parse(&text);
+        self.resolution = OnceCell::new();
         self.text = text;
+    }
+
+    /// Every identifier mention in the document resolved against the grid
+    /// library `syntax` (see [`resolve`]), computed on first use and cached
+    /// until the text changes or [`forget_resolution`](Self::forget_resolution)
+    /// is called.
+    ///
+    /// The cache does not record which library it was resolved against, so
+    /// every call must pass the same `syntax`, and whoever replaces the library
+    /// must call [`forget_resolution`](Self::forget_resolution) on each open
+    /// document — [`Server::set_syntax`](crate::server::Server::set_syntax) does.
+    #[must_use]
+    pub fn occurrences(&self, syntax: &LslSyntax) -> &[Occurrence] {
+        self.resolution
+            .get_or_init(|| resolve(&self.parse.script, syntax))
+    }
+
+    /// Drop the cached [`occurrences`](Self::occurrences), so the next request
+    /// resolves the document afresh — for when the grid library it was resolved
+    /// against is replaced.
+    pub fn forget_resolution(&mut self) {
+        self.resolution = OnceCell::new();
     }
 
     /// The document's URI.

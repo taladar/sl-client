@@ -30,7 +30,7 @@ use lsp_types::{
 use sl_lsl::{Severity, analyze};
 
 use crate::document::Document;
-use crate::navigation::{Binding, SymbolClass, resolve};
+use crate::navigation::{Binding, SymbolClass};
 use crate::position::PositionEncoding;
 
 /// The diagnostic `source` label every finding carries, so an editor showing
@@ -127,7 +127,7 @@ fn lint_library_use(
     encoding: PositionEncoding,
     out: &mut Vec<Diagnostic>,
 ) {
-    for occ in resolve(&document.parse().script, syntax) {
+    for occ in document.occurrences(syntax) {
         if occ.binding != Binding::Library {
             continue;
         }
