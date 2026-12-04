@@ -50,9 +50,10 @@ use std::time::{Duration, Instant};
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use sl_client_tokio::{
-    AttachmentMode, AttachmentPoint, Command, Event, InventoryKey, Object, Rotation, ScriptTarget,
-    ScriptUploadLocation, Uuid, Vector,
+    AgentKey, AttachmentMode, AttachmentPoint, Command, Event, InventoryKey, MapItem, MapItemType,
+    Object, RegionHandle, Rotation, ScriptTarget, ScriptUploadLocation, Uuid, Vector,
 };
+use sl_types::map::GridCoordinates;
 use sl_wire::{AttachmentResourcesReport, Llsd, ResourceAmount};
 
 use crate::cases::asset_http::without_ids;
@@ -66,7 +67,7 @@ use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, is_opensim, new_script_named};
-use crate::teleport_trace::{region_named, request_teleport, watch_teleport};
+use crate::teleport_trace::{region_named, regions_around, request_teleport, watch_teleport};
 
 /// Where the measurements below are written down.
 const SOURCE: &str = "book/src/gridspec/avatars.md § Render info (avatar-render-info, 2026-10-21)";
@@ -93,11 +94,12 @@ const REPORT_WINDOW: Duration = Duration::from_secs(90);
 /// How long between two reads of a leg: the reference reads every 15 s.
 const READ_EVERY: Duration = Duration::from_secs(5);
 
-/// A region on Second Life with nobody in it but the census: `Ahern`, which
-/// `avatar-presence` measures in, and where the avatars stand.
+/// The first region on Second Life the census looks for nobody in: `Ahern`,
+/// which `avatar-presence` measures in. When it is occupied the regions
+/// around it are tried (see [`move_to_quiet_region`]).
 const QUIET_REGION: &str = "Ahern";
 
-/// Where in [`QUIET_REGION`] A stands; B stands two metres east.
+/// Where in the quiet region A stands; B stands two metres east.
 const QUIET_X: f32 = 128.0;
 
 /// See [`QUIET_X`].
@@ -1308,76 +1310,230 @@ async fn census(
     Ok(())
 }
 
-/// Takes both avatars to [`QUIET_REGION`] and waits until each holds that
+/// Takes both avatars to an empty region and waits until each holds that
 /// region's render-info capability: the build location is a sandbox full of
 /// residents whose viewers report on A and B too, which makes every weight a
 /// region states an aggregate of theirs.
+///
+/// Second Life is a shared grid, and no one region stays empty: Ahern held a
+/// resident for a whole day in 2026-12. So the candidates are
+/// [`QUIET_REGION`] and then the regions around it, read from the map one
+/// window of [`QUIET_WINDOWS`] at a time and nearest first within each. On
+/// aditi in 2026-12 the windows hold five regions: Ahern, its neighbours
+/// Morris (a busy sandbox), Dore and Bonifacio (which refuse teleports,
+/// `invalid_tport`), and Mauve (the build sandbox). A candidate whose agent locations
+/// show anybody is passed over without a visit; A goes to the first of the
+/// rest, and stays if its coarse locations show nobody else and the region
+/// takes the teleport. B follows.
 async fn move_to_quiet_region(a: &mut Session, b: &mut Session) -> Result<(), TestFailure> {
-    let region = region_named(a, QUIET_REGION).await?;
-    for (session, x) in [(&mut *a, QUIET_X), (&mut *b, QUIET_X + 2.0)] {
-        let before = session.cap(RENDER_INFO);
-        request_teleport(
-            session,
-            region.region_handle,
-            (x, QUIET_Y, QUIET_Z),
-            (x, QUIET_Y + 1.0, QUIET_Z),
-        )
+    let b_id = b.require_agent_id()?;
+    let mut passed = Vec::new();
+    let mut tried = 0_usize;
+    let mut chosen = None;
+    let quiet = region_named(a, QUIET_REGION).await?;
+    let origin = quiet.grid_coordinates;
+    let mut seen = vec![quiet.region_handle];
+    let mut pending = vec![quiet];
+    let mut windows = QUIET_WINDOWS.iter();
+    while tried < QUIET_TRIES {
+        let Some(block) = pending.pop() else {
+            let Some(&(dx, dy)) = windows.next() else {
+                break;
+            };
+            let centre = GridCoordinates::new(
+                origin.x().saturating_add_signed(dx),
+                origin.y().saturating_add_signed(dy),
+            );
+            let mut found =
+                regions_around(a, centre, QUIET_WINDOW_MARGIN, QUIET_WINDOW_WAIT).await?;
+            found.retain(|block| !seen.contains(&block.region_handle));
+            seen.extend(found.iter().map(|block| block.region_handle));
+            // Farthest first, since the next candidate is popped off the end.
+            found.sort_by_key(|block| {
+                std::cmp::Reverse(cells_apart(block.grid_coordinates, origin))
+            });
+            pending = found;
+            continue;
+        };
+        let name = block.name.as_ref().map_or_else(
+            || format!("{:?}", block.grid_coordinates),
+            ToString::to_string,
+        );
+        let handle = block.region_handle;
+        if let Some(others) = mapped_agents(a, handle).await?
+            && others > 0
+        {
+            passed.push(format!("{name}: the map shows {others}"));
+            continue;
+        }
+        tried = tried.saturating_add(1);
+        if let Some(refusal) = teleport_for_render_info(a, handle, QUIET_X).await? {
+            passed.push(format!("{name}: {refusal}"));
+            continue;
+        }
+        let others = company(a, b_id).await?;
+        if others > 0 {
+            passed.push(format!("{name}: {others} besides A"));
+            continue;
+        }
+        chosen = Some((name, handle));
+        break;
+    }
+    let Some((name, handle)) = chosen else {
+        return Err(TestFailure::State(format!(
+            "no region near {QUIET_REGION} was empty and took A, whereas every render-info read \
+             counts each viewer and entry in the region; run the case again later ({})",
+            passed.join("; ")
+        )));
+    };
+    if let Some(refusal) = teleport_for_render_info(b, handle, QUIET_X + 2.0).await? {
+        return Err(TestFailure::Assertion(format!(
+            "{name} took A but not B: {refusal}"
+        )));
+    }
+    let others = company(a, b_id).await?;
+    if others > 0 {
+        return Err(TestFailure::State(format!(
+            "{name} holds {others} avatar(s) besides A and B since B arrived, whose viewers and \
+             entries every render-info read would count; run the case again when it is empty"
+        )));
+    }
+    Ok(())
+}
+
+/// How many cells each map window reaches on each side of its centre: aditi
+/// answers a 7×7 window and leaves a 21×21 one unanswered.
+const QUIET_WINDOW_MARGIN: u32 = 3;
+
+/// The map windows [`move_to_quiet_region`] reads in turn, as the offsets of
+/// their centres from [`QUIET_REGION`]: the 7×7 cells around it, then the
+/// eight windows that tile the ring around those.
+const QUIET_WINDOWS: [(i32, i32); 9] = [
+    (0, 0),
+    (7, 0),
+    (-7, 0),
+    (0, 7),
+    (0, -7),
+    (7, 7),
+    (-7, 7),
+    (7, -7),
+    (-7, -7),
+];
+
+/// How long a map window's first block is awaited: Second Life answers in
+/// about 0.2 s, and a window with no region in it is not answered at all.
+const QUIET_WINDOW_WAIT: Duration = Duration::from_secs(5);
+
+/// How many candidates A visits before the case gives up. A candidate the map
+/// shows anybody in is passed over without a visit and does not count.
+const QUIET_TRIES: usize = 8;
+
+/// How long [`mapped_agents`] waits for the map's answer: Second Life answers
+/// a neighbour's agent locations in about 0.3 s.
+const MAPPED_AGENTS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How many cells apart two regions are, across and up added together.
+const fn cells_apart(one: GridCoordinates, other: GridCoordinates) -> u32 {
+    one.x()
+        .abs_diff(other.x())
+        .saturating_add(one.y().abs_diff(other.y()))
+}
+
+/// How many avatars the world map's agent locations show in a region: the
+/// sum of its items' `Extra`, which counts the residents at each spot and
+/// leaves out the asker. `None` when the map does not answer in time, which
+/// leaves the visit to decide.
+async fn mapped_agents(
+    session: &mut Session,
+    region_handle: RegionHandle,
+) -> Result<Option<i64>, TestFailure> {
+    session
+        .send(Command::RequestMapItems {
+            item_type: MapItemType::AgentLocations,
+            region_handle,
+        })
         .await?;
-        let trace = watch_teleport(session, TELEPORT).await?;
-        if let Some(failure) = trace.failure {
+    let answer = session
+        .wait_for(MAPPED_AGENTS_TIMEOUT, |event| match event {
+            Event::MapItems {
+                item_type: MapItemType::AgentLocations,
+                items,
+                ..
+            } => {
+                let here: Vec<&MapItem> = items
+                    .iter()
+                    .filter(|item| item.region_handle() == Some(region_handle))
+                    .collect();
+                (!here.is_empty()).then(|| here.iter().map(|item| i64::from(item.extra)).sum())
+            }
+            _ => None,
+        })
+        .await;
+    match answer {
+        Ok(count) => Ok(Some(count)),
+        Err(TestFailure::Timeout(_)) => Ok(None),
+        Err(other) => Err(other),
+    }
+}
+
+/// Teleports one avatar to `region_handle` at `x` and waits until it holds the
+/// region's render-info capability. Returns the grid's reason when the region
+/// refuses the teleport, so the next candidate can be tried.
+async fn teleport_for_render_info(
+    session: &mut Session,
+    region_handle: RegionHandle,
+    x: f32,
+) -> Result<Option<String>, TestFailure> {
+    let before = session.cap(RENDER_INFO);
+    request_teleport(
+        session,
+        region_handle,
+        (x, QUIET_Y, QUIET_Z),
+        (x, QUIET_Y + 1.0, QUIET_Z),
+    )
+    .await?;
+    let trace = watch_teleport(session, TELEPORT).await?;
+    if let Some(failure) = trace.failure {
+        return Ok(Some(format!("the teleport failed: {}", failure.reason)));
+    }
+    let started = Instant::now();
+    while session.cap(RENDER_INFO).is_none() || session.cap(RENDER_INFO) == before {
+        if started.elapsed() >= TELEPORT {
             return Err(TestFailure::Assertion(format!(
-                "the teleport to {QUIET_REGION} failed: {}",
-                failure.reason
+                "the region at {region_handle:?} never granted {RENDER_INFO}"
             )));
         }
-        let started = Instant::now();
-        while session.cap(RENDER_INFO).is_none() || session.cap(RENDER_INFO) == before {
-            if started.elapsed() >= TELEPORT {
-                return Err(TestFailure::Assertion(format!(
-                    "{QUIET_REGION} never granted {RENDER_INFO}"
-                )));
-            }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    company(a, b).await
+    Ok(None)
 }
 
 /// How long [`company`] waits for the region's list of the avatars in it.
 const COMPANY_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Fails naming how many avatars besides A and B stand in A's region, read
-/// from its coarse locations: every read of the render-info capability counts
-/// them (their entries, and a share of the reporting limit), so the legs would
-/// measure the company rather than the grid. Second Life is a shared grid and
-/// [`QUIET_REGION`] is only usually empty.
-async fn company(a: &mut Session, b: &Session) -> Result<(), TestFailure> {
-    let (a_id, b_id) = (a.require_agent_id()?, b.require_agent_id()?);
+/// How many avatars besides A and B stand in A's region, read from its coarse
+/// locations: every read of the render-info capability counts them (their
+/// entries, and a share of the reporting limit), so the legs would measure the
+/// company rather than the grid.
+async fn company(a: &mut Session, b_id: AgentKey) -> Result<usize, TestFailure> {
+    let a_id = a.require_agent_id()?;
     let region = a.require_region_handle()?;
-    let others = a
-        .wait_for(COMPANY_TIMEOUT, |event| match event {
-            Event::CoarseLocationUpdate {
-                locations,
-                region_handle,
-                ..
-            } if *region_handle == region && locations.iter().any(|seen| seen.agent_id == a_id) => {
-                Some(
-                    locations
-                        .iter()
-                        .filter(|seen| seen.agent_id != a_id && seen.agent_id != b_id)
-                        .count(),
-                )
-            }
-            _ => None,
-        })
-        .await?;
-    if others > 0 {
-        return Err(TestFailure::State(format!(
-            "{QUIET_REGION} holds {others} avatar(s) besides A and B, whose viewers and entries \
-             every render-info read would count; run the case again when it is empty"
-        )));
-    }
-    Ok(())
+    a.wait_for(COMPANY_TIMEOUT, |event| match event {
+        Event::CoarseLocationUpdate {
+            locations,
+            region_handle,
+            ..
+        } if *region_handle == region && locations.iter().any(|seen| seen.agent_id == a_id) => {
+            Some(
+                locations
+                    .iter()
+                    .filter(|seen| seen.agent_id != a_id && seen.agent_id != b_id)
+                    .count(),
+            )
+        }
+        _ => None,
+    })
+    .await
 }
 
 /// The render-info legs, each a request and the reads it is answered by. A

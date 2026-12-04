@@ -390,16 +390,36 @@ pub async fn neighbouring_regions(
     session: &mut Session,
     origin: GridCoordinates,
 ) -> Result<Vec<MapRegionInfo>, TestFailure> {
+    regions_around(session, origin, BLOCK_MARGIN, REPLY_TIMEOUT).await
+}
+
+/// Every region within `margin` cells of `origin` on the world map: each
+/// named block whose grid coordinates differ from it, in the order the map
+/// answered. Aditi answers a window of up to 7×7 cells (`margin` 3) and
+/// leaves a 21×21 one unanswered, so a wider search asks for several. The
+/// first block is awaited for `first_wait`: a window with no region in it is
+/// not answered at all, so that is what each empty window costs.
+///
+/// # Errors
+///
+/// Whatever [`Session::wait_for`] raises other than the timeout that ends the
+/// map's answer.
+pub async fn regions_around(
+    session: &mut Session,
+    origin: GridCoordinates,
+    margin: u32,
+    first_wait: Duration,
+) -> Result<Vec<MapRegionInfo>, TestFailure> {
     session
         .send(Command::RequestMapBlocks {
-            min_x: origin.x().saturating_sub(BLOCK_MARGIN),
-            max_x: origin.x().saturating_add(BLOCK_MARGIN),
-            min_y: origin.y().saturating_sub(BLOCK_MARGIN),
-            max_y: origin.y().saturating_add(BLOCK_MARGIN),
+            min_x: origin.x().saturating_sub(margin),
+            max_x: origin.x().saturating_add(margin),
+            min_y: origin.y().saturating_sub(margin),
+            max_y: origin.y().saturating_add(margin),
             flags: sl_client_tokio::MapRequestFlags(sl_client_tokio::MapRequestFlags::LAYER),
         })
         .await?;
-    let mut blocks = drain_map_blocks(session).await?;
+    let mut blocks = drain_map_blocks(session, first_wait).await?;
     blocks.retain(|block| block.grid_coordinates != origin && block.name.is_some());
     Ok(blocks)
 }
@@ -483,7 +503,7 @@ pub async fn region_named(session: &mut Session, name: &str) -> Result<MapRegion
             name: name.to_owned(),
         })
         .await?;
-    drain_map_blocks(session)
+    drain_map_blocks(session, REPLY_TIMEOUT)
         .await?
         .into_iter()
         .find(|block| {
@@ -499,13 +519,17 @@ pub async fn region_named(session: &mut Session, name: &str) -> Result<MapRegion
 
 /// Drains the [`Event::MapBlock`] entries a map reply yields until none
 /// arrives for [`BLOCK_DRAIN_QUIET`], or [`BLOCK_DRAIN_WINDOW`] is spent. The
-/// first block is awaited with the full [`REPLY_TIMEOUT`] (OpenSim queues the
-/// request onto a worker thread).
-async fn drain_map_blocks(session: &mut Session) -> Result<Vec<MapRegionInfo>, TestFailure> {
+/// first block is awaited for `first_wait`, which callers give the full
+/// [`REPLY_TIMEOUT`] unless they know the grid (OpenSim queues the request
+/// onto a worker thread).
+async fn drain_map_blocks(
+    session: &mut Session,
+    first_wait: Duration,
+) -> Result<Vec<MapRegionInfo>, TestFailure> {
     let mut blocks = Vec::new();
     let window = DrainWindow::new(BLOCK_DRAIN_WINDOW);
     while let Some(wait) = window.next_wait(if blocks.is_empty() {
-        REPLY_TIMEOUT
+        first_wait
     } else {
         BLOCK_DRAIN_QUIET
     }) {

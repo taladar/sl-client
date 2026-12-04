@@ -15,9 +15,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 318 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
+| bugs | 4 |
 | done | 1657 |
-| deferred | 30 |
+| deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
 
@@ -1218,7 +1218,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (4)
 
 ### viewer
 
@@ -1230,11 +1230,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
-
-### test
-
-- [`test-avatar-render-info-aditi-quiet-region-occupied`](bugs/test-avatar-render-info-aditi-quiet-region-occupied.md)
-  — avatar-render-info's quiet region on aditi has a resident in it
 
 ## done (1657)
 
@@ -5004,7 +4999,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-world-map`](done/gridspec-world-map.md) — World map blocks, items,
   layers and tiles on each grid
 
-## deferred (30)
+## deferred (31)
 
 ### protocol
 
@@ -5078,6 +5073,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
+- [`test-avatar-render-info-aditi-quiet-region-occupied`](deferred/test-avatar-render-info-aditi-quiet-region-occupied.md)
+  — avatar-render-info's quiet region on aditi has a resident in it
 - [`test-recommit-conformance-records`](deferred/test-recommit-conformance-records.md)
   — Revisit committing sl-conformance records once implementation churn settles
 
