@@ -102,6 +102,16 @@ runner holds each down for a second (`Command::SetControls`).
 | `llReleaseControls` | a release of what was taken; `TAKE_CONTROLS` is dropped from the permissions | no `ScriptControlChange`; `TAKE_CONTROLS` dropped likewise | each flavour as its grid |
 | `llTakeControls` after that | a `DEBUG_CHANNEL` complaint (two for the one call), nothing taken | nothing, silently | each flavour as its grid |
 
+On OpenSim the avatar cannot walk forward after this sequence, for the rest
+of its session. The accept-off take takes the script off the region's list of
+control holders and clears turn-left from what the avatar ignores, but not
+forward, which the first take ignores
+(`ScenePresence.RegisterControlEventsToScript`); the release then finds no
+holder to recount from. Only a
+`ForceScriptControlRelease` (the reference viewer's "Release Keys") or a new
+login clears it. The `lsl-probes` case sends one before it walks an avatar back
+to its spot. Second Life releases everything at `llReleaseControls`.
+
 ### Camera
 
 | behaviour | Second Life | OpenSim | fake grid |

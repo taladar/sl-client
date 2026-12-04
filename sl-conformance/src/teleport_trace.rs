@@ -404,6 +404,44 @@ pub async fn neighbouring_regions(
     Ok(blocks)
 }
 
+/// Every other region to teleport to, best first: those next to `origin` on
+/// the map, then each of the operator's nearby regions, `elsewhere`, the map
+/// knows. For a case that tries the next when one refuses the agent: a region
+/// that took teleports when a fixture list was written may not any more
+/// (aditi's Dore answers `invalid_tport` since 2026-12).
+///
+/// # Errors
+///
+/// [`neighbouring_region`]'s failure when neither finds a region, and
+/// whatever [`Session::wait_for`] raises.
+pub async fn other_regions(
+    session: &mut Session,
+    origin: RegionHandle,
+    elsewhere: &[String],
+) -> Result<Vec<RegionHandle>, TestFailure> {
+    let mut found: Vec<RegionHandle> = neighbouring_regions(session, GridCoordinates::from(origin))
+        .await?
+        .into_iter()
+        .map(|block| RegionHandle::from(block.grid_coordinates))
+        .collect();
+    for name in elsewhere {
+        if let Ok(target) = region_named(session, name).await {
+            let handle = RegionHandle::from(target.grid_coordinates);
+            if handle != origin && !found.contains(&handle) {
+                found.push(handle);
+            }
+        }
+    }
+    if found.is_empty() {
+        return Err(TestFailure::Assertion(
+            "the world map reported no region next to the agent's own and knew none of the \
+             nearby regions named, so there is no other region to teleport to"
+                .to_owned(),
+        ));
+    }
+    Ok(found)
+}
+
 /// Another region to teleport to: one next to `origin` on the map, or where
 /// the map shows none (Mauve, on aditi), the first of the operator's nearby
 /// regions, `elsewhere`, the map knows.

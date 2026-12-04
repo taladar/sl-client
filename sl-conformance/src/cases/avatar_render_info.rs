@@ -19,7 +19,8 @@
 //!    read a third time.
 //! 4. **The move**: on Second Life both avatars teleport to a region nobody
 //!    else is in, since the build location is a sandbox whose residents'
-//!    viewers report on A and B as well.
+//!    viewers report on A and B as well; a region that turns out to hold
+//!    anyone else fails the run there, naming how many.
 //! 5. **The first read**: A's GET before the census has reported anything.
 //! 6. **A report**: B reports A at a weight nobody else would state, and A
 //!    reads until its entry carries that weight (or a window passes); B reads
@@ -1313,7 +1314,7 @@ async fn census(
 /// region states an aggregate of theirs.
 async fn move_to_quiet_region(a: &mut Session, b: &mut Session) -> Result<(), TestFailure> {
     let region = region_named(a, QUIET_REGION).await?;
-    for (session, x) in [(a, QUIET_X), (b, QUIET_X + 2.0)] {
+    for (session, x) in [(&mut *a, QUIET_X), (&mut *b, QUIET_X + 2.0)] {
         let before = session.cap(RENDER_INFO);
         request_teleport(
             session,
@@ -1338,6 +1339,43 @@ async fn move_to_quiet_region(a: &mut Session, b: &mut Session) -> Result<(), Te
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
+    }
+    company(a, b).await
+}
+
+/// How long [`company`] waits for the region's list of the avatars in it.
+const COMPANY_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Fails naming how many avatars besides A and B stand in A's region, read
+/// from its coarse locations: every read of the render-info capability counts
+/// them (their entries, and a share of the reporting limit), so the legs would
+/// measure the company rather than the grid. Second Life is a shared grid and
+/// [`QUIET_REGION`] is only usually empty.
+async fn company(a: &mut Session, b: &Session) -> Result<(), TestFailure> {
+    let (a_id, b_id) = (a.require_agent_id()?, b.require_agent_id()?);
+    let region = a.require_region_handle()?;
+    let others = a
+        .wait_for(COMPANY_TIMEOUT, |event| match event {
+            Event::CoarseLocationUpdate {
+                locations,
+                region_handle,
+                ..
+            } if *region_handle == region && locations.iter().any(|seen| seen.agent_id == a_id) => {
+                Some(
+                    locations
+                        .iter()
+                        .filter(|seen| seen.agent_id != a_id && seen.agent_id != b_id)
+                        .count(),
+                )
+            }
+            _ => None,
+        })
+        .await?;
+    if others > 0 {
+        return Err(TestFailure::State(format!(
+            "{QUIET_REGION} holds {others} avatar(s) besides A and B, whose viewers and entries \
+             every render-info read would count; run the case again when it is empty"
+        )));
     }
     Ok(())
 }

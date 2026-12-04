@@ -347,7 +347,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "client_read_other_told_a",
         each(
             Answer::Text(
-                "profile avatar B: about empty, first life about empty, image nobody, first life image nobody, partner nobody, born d/dd/dddd, url \"\", charter \"\\u{1}\", flags 0x1 | groups of avatar B: none, shown in the profile true | picks of avatar B: [] | notes about avatar B: the cap note text",
+                "profile avatar B: about empty, first life about empty, image nobody, first life image nobody, partner nobody, born d/dd/dddd, url \"\", charter \"\\u{1}\", flags 0x1 | profile avatar B: about empty, first life about empty, image nobody, first life image nobody, partner nobody, born d/dd/dddd, url \"\", charter \"\\u{1}\", flags 0x11 | interests avatar B: want to 0x0 empty, skills 0x0 empty, languages empty | groups of avatar B: some, shown in the profile true | picks of avatar B: [] | notes about avatar B: the cap note text",
             ),
             Answer::Text(
                 "profile avatar B: about empty, first life about empty, image nobody, first life image nobody, partner nobody, born d/dd/dddd, url \"\", charter \"\", flags 0x10 | interests avatar B: want to 0x0 empty, skills 0x0 empty, languages empty",

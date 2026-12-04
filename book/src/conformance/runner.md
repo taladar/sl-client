@@ -132,6 +132,12 @@ needs a parcel that is closed to strangers and looks for one where the login
 lands; a region without one is left for the next name on the list, by a map
 lookup and a teleport to its middle. Absent, only the login region is looked
 at, and a run that finds no such parcel is recorded `partial`.
+`attachments` and `lsl-probes` (`drive=away`) take the same list for a
+region to teleport to where the map shows none next to the agent's own, as
+on Mauve: `lsl-probes` the first name the map knows, `attachments` each in
+turn until one admits the agent. Name a region that admits a resident early
+in the list: aditi's Dore refuses every teleport, `invalid_tport`, since
+December 2026, and Bonifacio refused one to its middle; Ahern admits one.
 
 A case recognises the object it rezzed by its ownership — the per-viewer
 `OBJECT_YOU_OWNER` flag, since Second Life sends a plain prim's owner id as

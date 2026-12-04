@@ -64,7 +64,7 @@ use crate::registry::{GridTest, TestFuture};
 use crate::support::{
     ANNOUNCED_BULK, ANNOUNCED_LEGACY, REGION_TIMEOUT, is_opensim, new_script_named,
 };
-use crate::teleport_trace::{other_region, request_teleport};
+use crate::teleport_trace::{other_regions, request_teleport};
 
 /// Where the measurements below are written down.
 const SOURCE: &str = "book/src/gridspec/appearance.md § Attachments (attachments, 2026-10-20)";
@@ -2443,20 +2443,34 @@ async fn census(
     // --- 10. A teleport. ---
     census.put_on("cube1", first).await?;
     let origin = census.a.require_region_handle()?;
-    let target = other_region(census.a, origin, &elsewhere).await?;
+    let targets = other_regions(census.a, origin, &elsewhere).await?;
     let before = census.own.worn.get("cube1").cloned();
     let avatar_before = census.own.avatar;
     left.home = false;
-    request_teleport(census.a, target, (128.0, 128.0, 30.0), (129.0, 128.0, 30.0)).await?;
-    record_move(
-        &mut census,
-        metrics,
-        "move",
-        before.as_ref(),
-        avatar_before,
-        cube1,
-    )
-    .await?;
+    // A region that refuses the agent changes nothing: the next is tried, and
+    // the last one's answer is the record.
+    for target in &targets {
+        request_teleport(
+            census.a,
+            *target,
+            (128.0, 128.0, 30.0),
+            (129.0, 128.0, 30.0),
+        )
+        .await?;
+        let refused = record_move(
+            &mut census,
+            metrics,
+            "move",
+            before.as_ref(),
+            avatar_before,
+            cube1,
+        )
+        .await?;
+        if !refused {
+            break;
+        }
+        tracing::info!("region {target:?} refused the teleport; trying the next");
+    }
     let before = census.own.worn.get("cube1").cloned();
     let avatar_before = census.own.avatar;
     let back = anchor.clone();
@@ -2475,7 +2489,8 @@ async fn census(
         avatar_before,
         cube1,
     )
-    .await?;
+    .await
+    .map(|_refused| ())?;
     left.home = census.a.region_handle() == Some(origin);
 
     // --- 11. A new login. ---
@@ -2586,7 +2601,7 @@ fn said_after(heard: &Heard, prefix: &str, asked: AttachmentPoint) -> String {
 }
 
 /// Listens to a teleport A asked for and records what became of `before`, the
-/// attachment worn from `item`, under `prefix`.
+/// attachment worn from `item`, under `prefix`; whether the grid refused it.
 async fn record_move(
     census: &mut Census<'_>,
     metrics: &mut Metrics,
@@ -2594,7 +2609,7 @@ async fn record_move(
     before: Option<&Object>,
     avatar_before: Option<RegionLocalObjectId>,
     item: InventoryKey,
-) -> Result<(), TestFailure> {
+) -> Result<bool, TestFailure> {
     let heard = listen(census.a, TELEPORT, census.run.pace.quiet, |heard| {
         heard.teleport_failed.is_some() || (heard.arrived_elsewhere && heard.wore(item))
     })
@@ -2607,7 +2622,7 @@ async fn record_move(
             &format!("{prefix}_teleport"),
             format!("refused: {}", census.scrub(reason)),
         );
-        return Ok(());
+        return Ok(true);
     }
     metrics.set(
         &format!("{prefix}_teleport"),
@@ -2643,7 +2658,7 @@ async fn record_move(
         }
     }
     census.describe(metrics, prefix, "cube1");
-    Ok(())
+    Ok(false)
 }
 
 #[cfg(test)]

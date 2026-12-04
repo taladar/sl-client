@@ -135,8 +135,7 @@ const NO_CAPABILITY: &str = "no capability";
 const AWAY: &str = "away";
 
 /// Where the measurements below are written down.
-const SOURCE: &str =
-    "book/src/gridspec/chat.md § Group and conference sessions (group-chat, 2026-10-15)";
+const SOURCE: &str = "book/src/gridspec/chat.md § Group and conference sessions (group-chat, 2026-10-15; Second Life again 2026-12-03)";
 
 /// An answer both grids give.
 const fn both(answer: Answer) -> Measured<Answer> {
@@ -160,8 +159,10 @@ const fn each(second_life: Answer, opensim: Answer) -> Measured<Answer> {
 /// under: every run is held to it.
 ///
 /// Not held: which session lines the client's own history read caught (the
-/// reply races the reads around it), and A's roster pushes when it starts the
-/// conference (their order changes). Held as anything on Second Life: the
+/// reply races the reads around it), A's roster pushes when it starts the
+/// conference (their order changes), and whether C was a member of the census
+/// group before the run (an earlier run or another case may have left it one;
+/// the run takes it out and leaves it out). Held as anything on Second Life: the
 /// conference roster pushes after a decline, a leave and an invitation, and
 /// B's on rejoining after its return, which arrive in one run and not the
 /// next.
@@ -247,7 +248,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_b_accept_told_b",
         each(
             Answer::Text(
-                "roster of the grid's id for the conference: C ENTER voice yes moderator no; A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no",
+                "conference message SessionSend from nil, the name \"Second Life\", to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text \"You were invited to this conversation by secondlife:///app/agent/<id>/about\" | roster of the grid's id for the conference: C ENTER voice yes moderator no; A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no",
             ),
             Answer::Text("nothing"),
         ),
@@ -280,7 +281,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_b_says_told_c",
         each(
             Answer::Text(
-                "invitation SessionSend to the grid's id for the conference, from B, B's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 74-c_b_says",
+                "invitation SessionSend (Text) to the grid's id for the conference, from B, B's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 74-c_b_says",
             ),
             Answer::Text("nothing"),
         ),
@@ -306,7 +307,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_c_accept_told_c",
         each(
             Answer::Text(
-                "roster of the grid's id for the conference: C ENTER voice yes moderator no text muted no; A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no",
+                "conference message SessionSend from nil, the name \"Second Life\", to C, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text \"You were invited to this conversation by secondlife:///app/agent/<id>/about\" | roster of the grid's id for the conference: C ENTER voice yes moderator no text muted no; A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no",
             ),
             Answer::Text("nothing"),
         ),
@@ -373,7 +374,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_first_told_b",
         each(
             Answer::Text(
-                "invitation SessionSend to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 73-c_first",
+                "invitation SessionSend (Text) to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 73-c_first",
             ),
             Answer::Text("nothing"),
         ),
@@ -382,7 +383,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_first_told_c",
         each(
             Answer::Text(
-                "invitation SessionSend to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 73-c_first",
+                "invitation SessionSend (Text) to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 73-c_first",
             ),
             Answer::Text("nothing"),
         ),
@@ -419,7 +420,6 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     ("c_start_told_b", both(Answer::Text("nothing"))),
     ("c_start_told_c", both(Answer::Text("nothing"))),
-    ("c_was_a_member", both(Answer::Flag(false))),
     (
         "g_a_says_told_a",
         each(
@@ -565,12 +565,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "g_away_rejoin_told_a",
-        each(
-            Answer::Text(
-                "roster of the group: B ENTER voice yes moderator no | roster of the group: B ENTER voice yes moderator no",
-            ),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Text("nothing"), Answer::Text("nothing")),
     ),
     (
         "g_away_rejoin_told_b",
@@ -668,10 +663,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_first_told_b",
         each(
             Answer::Text(
-                "invitation SessionSend to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 0, now, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first",
+                "invitation SessionSend (Text) to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 0, now, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first",
             ),
             Answer::Text(
-                "invitation SessionSend to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 1, now, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first | roster of the group: B ENTER voice no moderator no text muted no",
+                "invitation SessionSend (Text) to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 1, now, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first | roster of the group: B ENTER voice no moderator no text muted no",
             ),
         ),
     ),
@@ -704,12 +699,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "g_leave_told_a",
-        each(
-            Answer::Text(
-                "roster of the group: B LEAVE moderator no | roster of the group: B LEAVE moderator no",
-            ),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Text("nothing"), Answer::Text("nothing")),
     ),
     ("g_leave_told_b", both(Answer::Text("nothing"))),
     ("g_leave_told_c", both(Answer::Text("nothing"))),
@@ -719,19 +709,11 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "g_mute_told_a",
-        each(
-            Answer::Text(
-                "roster of the group: B no transition moderator no text muted yes | roster of the group: B no transition moderator no text muted yes",
-            ),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Text("nothing"), Answer::Text("nothing")),
     ),
     (
         "g_mute_told_b",
-        each(
-            Answer::Text("roster of the group: B no transition moderator no text muted yes"),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Text("nothing"), Answer::Text("nothing")),
     ),
     ("g_mute_told_c", both(Answer::Text("nothing"))),
     (
@@ -795,18 +777,13 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "g_rejoin_told_a",
-        each(
-            Answer::Text(
-                "roster of the group: B ENTER voice yes moderator no text muted no | roster of the group: B ENTER voice yes moderator no text muted no",
-            ),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Text("nothing"), Answer::Text("nothing")),
     ),
     (
         "g_rejoin_told_b",
         each(
             Answer::Text(
-                "roster of the group: A ENTER voice yes moderator yes; B ENTER voice yes moderator no text muted no | roster of the group: B ENTER voice yes moderator no text muted no | start of the group kept its id, taken, name the group's name, voice yes | server history of the group: this run's lines [1-g_first, 2-g_b_says, 3-g_a_says, 7-g_unmuted_says, 8-g_after_leave, 9-g_after_decline], earlier runs' lines no, other lines no",
+                "roster of the group: A ENTER voice yes moderator yes; B ENTER voice yes moderator no text muted no | start of the group kept its id, taken, name the group's name, voice yes | server history of the group: this run's lines [1-g_first, 2-g_b_says, 3-g_a_says, 7-g_unmuted_says, 8-g_after_leave, 9-g_after_decline], earlier runs' lines no, other lines no",
             ),
             Answer::Text(
                 "roster of the group: B ENTER voice no moderator no text muted no | start of the group kept its id, taken, name the group's name, voice no",
@@ -833,19 +810,11 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "g_unmute_told_a",
-        each(
-            Answer::Text(
-                "roster of the group: B no transition moderator no text muted no | roster of the group: B no transition moderator no text muted no",
-            ),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Text("nothing"), Answer::Text("nothing")),
     ),
     (
         "g_unmute_told_b",
-        each(
-            Answer::Text("roster of the group: B no transition moderator no text muted no"),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Text("nothing"), Answer::Text("nothing")),
     ),
     ("g_unmute_told_c", both(Answer::Text("nothing"))),
     (
@@ -875,7 +844,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_while_away_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 71-g_while_away | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\" | roster of the group: B LEAVE moderator no | roster of the group: B LEAVE moderator no",
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 71-g_while_away | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
             ),
             Answer::Text(
                 "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 71-g_while_away",
@@ -1717,10 +1686,6 @@ fn mute_params(agent: Uuid, muted: bool) -> Llsd {
 }
 
 /// The state of a census, and the three sessions it drives.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one thing the clean up has to undo"
-)]
 struct Census<'a> {
     /// Avatar A's session.
     a: &'a mut Session,
@@ -1734,8 +1699,6 @@ struct Census<'a> {
     said: u32,
     /// Whether B is logged in.
     b_is_here: bool,
-    /// Whether C was a member of the census group and left it for the run.
-    c_rejoins: bool,
     /// Whether B's text is taken away in the group session.
     b_is_muted: bool,
     /// Whether the conference is still open on any side.
@@ -1974,12 +1937,15 @@ impl Census<'_> {
             // service has them.
             confirm_group_membership(self.b, group).await?;
         }
-        if self.is_member(Who::C).await? {
+        // C is the outsider of every leg. A membership left over from
+        // elsewhere is ended for good: putting it back would carry it into
+        // the next run.
+        let c_was_a_member = self.is_member(Who::C).await?;
+        if c_was_a_member {
             self.c.send(Command::LeaveGroup(group)).await?;
             confirm_group_departure(self.c, group).await?;
-            self.c_rejoins = true;
         }
-        metrics.set("c_was_a_member", self.c_rejoins);
+        metrics.set("c_was_a_member", c_was_a_member);
         let granted: Vec<&str> = [CHAT_SESSION_REQUEST, READ_OFFLINE_MSGS]
             .into_iter()
             .filter(|name| self.a.cap(name).is_some())
@@ -2492,10 +2458,6 @@ impl Census<'_> {
             self.b.send(Command::JoinGroup(group)).await?;
             confirm_group_membership(self.b, group).await?;
         }
-        if self.c_rejoins {
-            self.c.send(Command::JoinGroup(group)).await?;
-            confirm_group_membership(self.c, group).await?;
-        }
         Ok(())
     }
 }
@@ -2604,7 +2566,6 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         scene,
         said: 0,
         b_is_here: true,
-        c_rejoins: false,
         b_is_muted: false,
         conference_open: false,
         conference: None,

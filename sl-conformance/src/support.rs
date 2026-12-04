@@ -1334,7 +1334,9 @@ pub async fn walk_within_region(
 pub enum Gait {
     /// Fly, steering on the region plane only and letting the height be what
     /// it becomes. On Second Life a forward flight climbs several metres a
-    /// second.
+    /// second. A flight that stops closing on its target for
+    /// `STALL_AFTER` climbs until it closes again, over whatever stands in
+    /// its way.
     Flying,
     /// Fly, pushing down when more than `HEIGHT_SLACK_M` above the target's
     /// height and up when as far below it — for a case whose answer depends on
@@ -1556,6 +1558,11 @@ async fn steer(
         to_y = position.y,
         "steering the avatar"
     );
+    // A flight that has not closed on its target for `STALL_AFTER` climbs
+    // until it does: on the region plane alone it is held for good by
+    // whatever stands in its way (a sandbox build across the route).
+    let mut nearest = horizontal_distance(&from, position);
+    let mut closed_at = Instant::now();
     // The last update of our own avatar, its velocity, and when it came. A
     // grid sends none while the velocity holds — Second Life went three
     // seconds without one at 14 m/s — so, as a viewer does, the position
@@ -1576,6 +1583,12 @@ async fn steer(
         };
         let speed = velocity.x.hypot(velocity.y);
         let arrived = within(&current, position, radius);
+        let distance = horizontal_distance(&current, position);
+        if distance < nearest - STALL_PROGRESS_M {
+            nearest = distance;
+            closed_at = Instant::now();
+        }
+        let stalled = gait == Gait::Flying && closed_at.elapsed() >= STALL_AFTER;
         if arrived || started.elapsed() >= budget {
             tracing::info!(
                 x = current.x,
@@ -1624,6 +1637,7 @@ async fn steer(
             Gait::FlyingLevel if off_height < -HEIGHT_SLACK_M => {
                 forwards | ControlFlags::FLY | ControlFlags::UP_POS
             }
+            Gait::Flying if stalled => forwards | ControlFlags::FLY | ControlFlags::UP_POS,
             Gait::FlyingLevel | Gait::Flying => forwards | ControlFlags::FLY,
         };
         session.send(Command::SetControls(controls)).await?;
@@ -1672,6 +1686,18 @@ const NUDGE_BELOW_M_PER_S: f32 = 2.0;
 /// How close to the build location the walk has to bring the avatar before it
 /// rezzes there.
 const ARRIVAL_RADIUS_M: f32 = 4.0;
+
+/// How long a [`Gait::Flying`] journey may go without closing on its target
+/// before it climbs.
+const STALL_AFTER: Duration = Duration::from_secs(3);
+
+/// How much nearer its target a journey has to come to count as closing on it.
+const STALL_PROGRESS_M: f32 = 0.5;
+
+/// The horizontal distance between `a` and `b`, in metres.
+fn horizontal_distance(a: &Vector, b: &Vector) -> f32 {
+    (a.x - b.x).hypot(a.y - b.y)
+}
 
 /// Whether `a` and `b` are within `radius` metres of each other horizontally.
 #[must_use]

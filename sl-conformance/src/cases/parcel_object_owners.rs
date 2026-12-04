@@ -49,9 +49,9 @@
 //!    a throwaway grid).
 //!
 //! `2av`, `[both]`. On OpenSim both avatars start at the "Default Region" centre
-//! so the rez lands on the parcel. The aditi run is deferred with the batch — it
-//! needs land the primary owns, like
-//! [`parcel_divide_join`](super::parcel_divide_join).
+//! so the rez lands on the parcel. On aditi, where the primary owns no land
+//! (`gridspec-aditi-test-land`), the run stops after step 1 and is recorded
+//! partial, not failed.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -154,6 +154,7 @@ impl GridTest for ParcelObjectOwners {
                 secondary.wait_for_region(REGION_TIMEOUT).await?;
                 secondary.require_agent_id()?
             };
+            let opensim = is_opensim(ctx.grid());
             let session = ctx.primary();
             session.wait_for_region(REGION_TIMEOUT).await?;
             let agent = session.require_agent_id()?;
@@ -166,6 +167,16 @@ impl GridTest for ParcelObjectOwners {
             let parcel = query_parcel(session, SEQ_CENTRE).await?;
             let local_id = parcel.local_id;
             let scoped_parcel = ScopedParcelId::new(circuit, local_id);
+            // Our aditi avatars own no land (`gridspec-aditi-test-land`): the
+            // tally and the return cannot be asked for there, which is a run
+            // that measured nothing rather than one that failed.
+            if parcel.owner.uuid() != agent.uuid() && !opensim {
+                ctx.mark_partial(
+                    "the primary owns no land here: the tally and the return need a parcel of \
+                     its own (gridspec-aditi-test-land)",
+                );
+                return Ok(());
+            }
             check_eq(
                 "parcel owner is the logged-in (estate-owner) avatar",
                 &parcel.owner.uuid(),

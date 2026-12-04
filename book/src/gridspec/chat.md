@@ -379,6 +379,10 @@ long-lived census group (the `groups` census's), avatar **C** is not. The
 fake grid has no group chat yet (`server-fake-grid-group-chat`), so the
 tables have no column for it.
 
+Two runs on aditi on 2026-12-03 found Second Life sending far fewer group
+rosters: none for a mute, an unmute, a leave or a rejoin, in both runs. The
+rows below say what changed.
+
 ### A line in a group session
 
 A opens the session, says a line before B has joined, B accepts, and both
@@ -413,18 +417,18 @@ and gives it back. OpenSim has no such capability.
 | behaviour | Second Life |
 | --- | --- |
 | the answer to A (**held**) | `200` and an empty map |
-| who is told (**held**) | A and B: a roster entry for B with `mutes.text` true and no transition |
+| who is told (**held**) | **nobody** (in October A and B were sent a roster entry for B with `mutes.text` true and no transition) |
 | B's line meanwhile (**held**) | refused, "generic"; nobody else sent it, and it is not kept in the history |
-| given back (**held**) | the same roster entry, `mutes.text` false; B's next line passes |
+| given back (**held**) | nobody is told (in October the same roster entry, `mutes.text` false); B's next line passes |
 
 ### Leaving, declining, coming back
 
 | behaviour | Second Life | OpenSim |
 | --- | --- | --- |
-| B leaves the session (dialog 18) (**held**) | A is sent a roster in which B leaves | nothing |
+| B leaves the session (dialog 18) (**held**) | **nothing** (in October A was sent a roster in which B leaves) | nothing |
 | A speaks after B left (**held**) | B is sent nothing; A is told, from no id under the name "Second Life", "You are the only participant in this IM session. Your message is not being broadcast at this time." | **B is still sent the line** |
 | B declines (**held**) | nothing | nothing, and B is still sent A's next line |
-| B opens the session again (**held**) | a start reply, and A sees B enter | a start reply, and B enters |
+| B opens the session again (**held**) | a start reply and a roster of A and B to B; A is sent nothing (in October A saw B enter) | a start reply, and B enters |
 | B logs out and A speaks (**held**) | A is told it is the only participant; nothing is kept | nothing is kept |
 | B comes back (**held**) | sent nothing unasked; nothing over `RetrieveInstantMessages` or `ReadOfflineMsgs` | sent nothing; nothing kept |
 
@@ -460,7 +464,7 @@ viewer minted.
 | the start (**held**) | a start reply moving A's id onto **one the grid gives**, named "*A's name* Conference", with voice |
 | B and C are told of the start (**held**) | nothing |
 | A's first line (**held**) | to B and C as an invitation under the grid's id, dialog 17, `from_group` clear, the conference's name as the bucket |
-| B accepts (**held**) | `200` and an empty map; a roster of A, B and C |
+| B accepts (**held**) | `200` and an empty map; a roster of A, B and C; and, since December 2026, a line from no id under the name "Second Life": "You were invited to this conversation by" and the inviter's `secondlife:///app/agent/…/about` link (C is told the same when it accepts) |
 | a line once joined (**held**) | over UDP under the grid's id, the conference's name as the bucket, `from_group` clear; to a participant who has not accepted, as an invitation |
 | C declines, and A speaks (**held**) | C is sent nothing more |
 | A invites C again (`invite`) (**held**) | C is told nothing until it accepts |

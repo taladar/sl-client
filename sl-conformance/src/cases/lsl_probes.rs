@@ -1420,6 +1420,14 @@ async fn put_back(avatar: &mut Session, home: &Home, id: &str) -> Result<(), Tes
                 to = ?home.position,
                 "putting the avatar back on its spot"
             );
+            // The reference viewer's "Release Keys" first: a probe may leave
+            // movement keys taken, and OpenSim leaves one taken without
+            // passing it on ignored after the script that took it stopped
+            // holding it — `avatar/controls` ends with forward ignored
+            // (`ScenePresence.RegisterControlEventsToScript` takes the script
+            // off its list on an accept-false take without clearing the rest
+            // of what it ignored), and the walk back steers forward.
+            avatar.send(Command::ReleaseScriptControls).await?;
             let _stopped = return_to(avatar, position, &home.position, |_event| {}).await?;
         }
         Some(Sighting::Standing { region, .. }) if region != home.region => {

@@ -56,8 +56,7 @@ const STRANGERS_NOTE: &str = "SLClientStrangersNote";
 const STRANGERS_SCRIPT: &str = "SLClientStrangersScript";
 
 /// Where the measurements below are written down.
-const SOURCE: &str =
-    "book/src/gridspec/building.md § Contents (task-inventory-stranger, 2026-10-12)";
+const SOURCE: &str = "book/src/gridspec/building.md § Contents (task-inventory-stranger, 2026-10-12; OpenSim's listing 2026-12-03)";
 
 /// What each grid was measured to answer, by the metric the census records it
 /// under.
@@ -81,7 +80,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "stranger_lists",
         each(
             Answer::Text("serial 3, 2 item(s)"),
-            Answer::Text("no answer"),
+            Answer::Text("serial 2, 2 item(s)"),
         ),
     ),
     (
@@ -128,18 +127,12 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "stranger_script_tells_the_owner",
         both(Answer::Text("nothing")),
     ),
-    (
-        "stranger_is_shown_assets",
-        each(Answer::Flag(false), Answer::Text("no answer")),
-    ),
+    ("stranger_is_shown_assets", both(Answer::Flag(false))),
     (
         "stranger_is_shown_assets_over_the_cap",
         each(Answer::Flag(false), Answer::Text(NO_CAPABILITY)),
     ),
-    (
-        "stranger_is_shown_the_owners_ids",
-        each(Answer::Flag(true), Answer::Text("no answer")),
-    ),
+    ("stranger_is_shown_the_owners_ids", both(Answer::Flag(true))),
 ];
 
 /// An answer both grids give.

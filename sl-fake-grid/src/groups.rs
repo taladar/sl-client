@@ -182,14 +182,17 @@ impl StockRoles {
                     "Everyone",
                     "Member".to_owned(),
                     EVERYONE_DESCRIPTION,
-                    0x0800_1801_0000,
+                    // Bit 52 is one the reference does not name ("KNOWN
+                    // HOLES" in its `roles_constants.h`); Second Life began
+                    // granting it to Everyone and the Officers by 2026-12.
+                    0x0010_0800_1801_0000,
                 ),
                 role(
                     Some(officers),
                     "Officers",
                     "Officer".to_owned(),
                     OFFICERS_DESCRIPTION,
-                    0x0001_ccff_ffff_f8ce,
+                    0x0011_ccff_ffff_f8ce,
                 ),
                 role(
                     Some(owners),
@@ -1151,20 +1154,13 @@ fn take_out(core: &GridCore, agent: AgentKey, group: GroupKey) -> Option<(String
 }
 
 /// Tells `agent` it is out of `group`, as the grid tells a leaver or an
-/// ejected member, after what `first` says.
-fn tell_out(
-    core: &GridCore,
-    state: &mut SimState,
-    agent: AgentKey,
-    group: GroupKey,
-    emptied: bool,
-    now: Instant,
-) {
+/// ejected member.
+fn tell_out(core: &GridCore, state: &mut SimState, agent: AgentKey, group: GroupKey, now: Instant) {
     if core.groups_policy.told_by_alerts {
-        // Second Life drops a group that is left empty without a word.
-        if !emptied {
-            state.sim.enqueue_agent_drop_group(group);
-        }
+        // Second Life drops the group over the event queue, a group left
+        // empty too (since some time between 2026-10-14 and 2026-12-03; it
+        // used to drop that one without a word).
+        state.sim.enqueue_agent_drop_group(group);
         send_failed_balances(core, &mut state.sim, agent, now);
     } else {
         warn_on(state.sim.send_agent_drop_group(group, now), "a drop");
@@ -1206,7 +1202,7 @@ async fn leave(core: &Arc<GridCore>, shared: &SharedSim, agent: AgentKey, group_
                 state.sim.send_leave_group_reply(group_id, true, now),
                 "a leave",
             );
-            tell_out(core, state, agent, group_id, members == 0, now);
+            tell_out(core, state, agent, group_id, now);
         })
         .await;
 }
@@ -1224,7 +1220,7 @@ async fn eject(
     let policy = core.groups_policy;
     let left = take_out(core, member, group_id);
     sync(core, member).await;
-    let Some((name, members)) = left else {
+    let Some((name, _)) = left else {
         if let Some(shared) = ejector_session {
             let now = shared.now();
             shared
@@ -1306,7 +1302,7 @@ async fn eject(
         if policy.told_by_alerts {
             send_failed_balances(core, &mut state.sim, member, now);
         } else {
-            tell_out(core, state, member, group_id, members == 0, now);
+            tell_out(core, state, member, group_id, now);
         }
     })
     .await;

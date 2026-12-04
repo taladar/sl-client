@@ -23,24 +23,32 @@ same case holds both of its flavours to these answers offline.
 A role's powers are written as the hex of the `GP_*` bitfield; a group's
 name and the avatars' names are left out.
 
+Second Life's Everyone and Officers roles carry bit 52 (`0x10000000000000`)
+since some time between 2026-10-14 and 2026-12-03. The reference names no
+power there: its `roles_constants.h` lists bit 52 and above as "known holes".
+OpenSim's roles do not have it.
+
 ## Founding
 
 | behaviour | Second Life | OpenSim |
 | --- | --- | --- |
 | the founder is told (**held**) | `CreateGroupReply` taken, **no text**; two balance updates "You paid Governor Linden L$100." (type 1002) | `CreateGroupReply` taken, "Group created successfully"; **the new group becomes the active one**, and a membership list follows |
 | what it costs (**held**) | **L$100** | nothing |
-| the new group's profile, read by the founder (**held**) | **1 member, 2 roles**, the founder's title "Member" and powers `0x80018010000` (those of everyone) | 1 member, 3 roles, the founder's title "Owner of …" and the owners' powers |
-| its roles (**held**) | Everyone (title "Member", `0x80018010000`), Officers ("Officer", `0x1ccfffffff8ce`), Owners ("Owner", **every bit**, `0xffffffffffffffff`) | Everyone ("Member of …", `0x390018010000`), Officers ("Officer of …", `0x1fdffff7ff8ce`), Owners ("Owner of …", `0xffffffffffffe`) |
+| the new group's profile, read by the founder (**held**) | **1 member, 2 roles**, the founder's title "Member" and powers `0x10080018010000` (those of everyone) | 1 member, 3 roles, the founder's title "Owner of …" and the owners' powers |
+| its roles (**held**) | Everyone (title "Member", `0x10080018010000`), Officers ("Officer", `0x11ccfffffff8ce`), Owners ("Owner", **every bit**, `0xffffffffffffffff`) | Everyone ("Member of …", `0x390018010000`), Officers ("Officer of …", `0x1fdffff7ff8ce`), Owners ("Owner of …", `0xffffffffffffe`) |
 | its members over UDP (**held**) | **none** (a count of 0 and one block naming nobody) | the founder |
 | its role members (**held**) | the founder in the owners' role only | the founder in the owners' role and in the Everyone role |
 | its titles (**held**) | "Member" and "Owner", Owner worn | "Everyone" and "Owners", Owners worn |
 | a name of 36 characters (**held**) | founded, **cut to 35**, and charged | founded as it is |
-| the founder leaves, the only member (**held**) | alerts "0 users remain in group. Group will be disbanded by nightly cleanup." and "You have left the group '…'."; the leave taken | the leave taken; `AgentDropGroup`; no active group; a membership list without it |
+| the founder leaves, the only member (**held**) | alerts "0 users remain in group. Group will be disbanded by nightly cleanup." and "You have left the group '…'."; the leave taken; `AgentDropGroup` **over the event queue** (since December 2026; in October nothing more) | the leave taken; `AgentDropGroup`; no active group; a membership list without it |
 
 Second Life's profile and roster of a group read like a cache: the profile
 of the census group, with two members, says 1 member and 2 roles to
 everyone, and names the reader's title and powers as a member's even to an
-outsider.
+outsider. Its member count is not the group's and does not follow it: it said
+1 in October, and 3 in December, minutes after a third member had left and
+while `GroupMemberData` listed two. The census holds that count on Second
+Life as anything, and the rest of those profiles as before.
 
 ## Membership
 

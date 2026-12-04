@@ -233,9 +233,10 @@ datagram. It packs four too since 2026-10-20.
 ### Across a teleport and a login
 
 A teleport to another region (a neighbour on OpenSim; on aditi, where Mauve has
-none on the map, the first of the fixtures' `ban_line_regions` the map knows —
-it answers a name it does not know, such as `Plum`, with one placeholder block
-at grid 0,0 under access 255) and
+none on the map, the fixtures' `ban_line_regions` the map knows, in turn,
+until one admits the agent — the map answers a name it does not know, such as
+`Plum`, with one placeholder block at grid 0,0 under access 255, and Dore has
+refused every teleport, `invalid_tport`, since December 2026) and
 back, with `cube1` worn, B staying behind; then a new login with it worn.
 
 | behaviour | Second Life | OpenSim | fake grid |

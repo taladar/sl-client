@@ -668,7 +668,7 @@ grids' answers alone.
 
 | the stranger | Second Life | OpenSim |
 | --- | --- | --- |
-| lists the prim over UDP | answered: the owner's serial and items, under the owner's item ids, **every asset id nil** | **not answered** |
+| lists the prim over UDP | answered: the owner's serial and items, under the owner's item ids, **every asset id nil** | answered the same way: the owner's serial and items, under the owner's item ids, every asset id nil |
 | lists it over the capability | `200`, the same listing, no asset ids | no such capability |
 | asks a script's experience | `200`, undefined, as the owner is answered | no such capability |
 | drops a notecard of its own | nothing lands; "Unable to edit this!", keyed `UnableEditItem` | nothing lands; nothing is said |
@@ -678,6 +678,15 @@ grids' answers alone.
 
 The owner is told of none of it, on either grid: no record, no update, no
 alert.
+
+The OpenSim listing was first written down as "not answered". That was our
+client, not the grid: OpenSim's `XferModule` keys every transfer of the region
+by its Xfer id alone and ignores a request whose id is already in flight, and
+until 2026-10-16 each of our sessions numbered its Xfers from the same start,
+so the stranger's download collided with the owner's. Each login now numbers
+its Xfers from its session id, and the runs of 2026-12-03 read the answer
+above: `RequestInventoryFile` answers anybody and leaves the asset ids out for
+an avatar that may not edit the prim.
 
 The fake grid used to drop a `RezScript`, a remove and a move without a
 word, and answered a prim's listing over UDP alone. It lists a prim over

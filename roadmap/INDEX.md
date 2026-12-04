@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1656 |
+| done | 1657 |
 | deferred | 30 |
 | wont-do | 24 |
-| **total** | **2202** |
+| **total** | **2203** |
 
 ## ideas (130)
 
@@ -1233,10 +1233,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
-- [`test-conformance-live-drift-2026-12`](bugs/test-conformance-live-drift-2026-12.md)
-  — Live conformance runs fail against tables measured in October
+- [`test-avatar-render-info-aditi-quiet-region-occupied`](bugs/test-avatar-render-info-aditi-quiet-region-occupied.md)
+  — avatar-render-info's quiet region on aditi has a resident in it
 
-## done (1656)
+## done (1657)
 
 ### protocol
 
@@ -4065,6 +4065,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-conformance-cancelled-case-leaves-its-prims`](done/test-conformance-cancelled-case-leaves-its-prims.md)
   — A conformance case cancelled by its timeout or a panic leaves its rezzed
   prims in the region
+- [`test-conformance-live-drift-2026-12`](done/test-conformance-live-drift-2026-12.md)
+  — Live conformance runs fail against tables measured in October
 - [`test-conformance-lsl-probes-teardown-unacked`](done/test-conformance-lsl-probes-teardown-unacked.md)
   — The last derez and both logouts of an OpenSim probe run go unacknowledged
 - [`test-conformance-object-asset-format-fails-under-load`](done/test-conformance-object-asset-format-fails-under-load.md)
