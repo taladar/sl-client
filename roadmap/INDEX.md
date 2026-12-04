@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 309 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1666 |
+| bugs | 4 |
+| done | 1667 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2204** |
@@ -1198,7 +1198,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (4)
 
 ### viewer
 
@@ -1210,11 +1210,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
-- [`viewer-skin-ui-sounds-never-read`](bugs/viewer-skin-ui-sounds-never-read.md)
-  — A skin's UI-sound overrides are never read — the query looks on the wrong
-  entity
 
-## done (1666)
+## done (1667)
 
 ### protocol
 
@@ -3345,6 +3342,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   text-shadow role — the trait that makes classic UI text look classic
 - [`viewer-skin-tooltip-roles`](done/viewer-skin-tooltip-roles.md) — The tooltip
   is a skinned surface everywhere but here
+- [`viewer-skin-ui-sounds-never-read`](done/viewer-skin-ui-sounds-never-read.md)
+  — A skin's UI-sound overrides are never read — the query looks on the wrong
+  entity
 - [`viewer-skin-widget-state-classes`](done/viewer-skin-widget-state-classes.md)
   — Widget state belongs in the cascade, not in a per-frame Rust paint
 - [`viewer-skinned-bind-group-quits-on-rez`](done/viewer-skinned-bind-group-quits-on-rez.md)

@@ -42,6 +42,7 @@ use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 
 use bevy::asset::ParseAssetPathError;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_flair::parser::{CssError, Parser, ReflectParseCss, parse_property_value_with};
 use bevy_flair::prelude::*;
@@ -264,6 +265,33 @@ fn resolve(
     (!uuid.is_nil()).then(|| ResolvedUiSound::Grid(AssetKey::from(uuid)))
 }
 
+/// The active skin's UI-sound overrides: the [`SkinUiSounds`] bevy_flair writes
+/// onto the styled `:root` node, which is the entity the [`UiRoot`] resource
+/// names.
+///
+/// Looked up through the resource rather than a `With<UiRoot>` filter, because
+/// `UiRoot` is a resource and in Bevy 0.20 a resource lives on an entity of its
+/// own: `With<UiRoot>` matches *that* entity, which never carries the skin's
+/// properties, so every skin override used to be silently ignored.
+#[derive(SystemParam, Debug)]
+pub struct RootSkinUiSounds<'w, 's> {
+    /// The resource naming the styled root node; absent before the UI scaffold
+    /// has spawned it (and in a headless app with no UI at all).
+    root: Option<Res<'w, UiRoot>>,
+    /// Every entity's skin overrides; only the root's is read.
+    skins: Query<'w, 's, &'static SkinUiSounds>,
+}
+
+impl RootSkinUiSounds<'_, '_> {
+    /// The root node's skin overrides, or `None` when there is no UI root yet or
+    /// the active skin sets no `-sk-uisnd-*` property (bevy_flair inserts the
+    /// component only once a rule sets one of its fields).
+    fn get(&self) -> Option<&SkinUiSounds> {
+        let root = self.root.as_deref()?;
+        self.skins.get(root.0).ok()
+    }
+}
+
 /// Whether a UI sound is enabled (its persisted toggle, defaulting to the
 /// sound's built-in default).
 fn is_enabled(settings: &ViewerSettings, sound: UiSound) -> bool {
@@ -279,7 +307,7 @@ fn is_enabled(settings: &ViewerSettings, sound: UiSound) -> bool {
 /// once the account settings (which may override an asset) have loaded.
 pub fn prefetch_ui_sounds(
     settings: Option<Res<ViewerSettings>>,
-    skin: Query<&SkinUiSounds, With<UiRoot>>,
+    skin: RootSkinUiSounds,
     mut cache: ResMut<SoundCache>,
     mut done: Local<bool>,
 ) {
@@ -292,7 +320,7 @@ pub fn prefetch_ui_sounds(
     if !settings.account_loaded() {
         return;
     }
-    let skin = skin.single().ok();
+    let skin = skin.get();
     for sound in UiSound::ALL {
         // Only grid assets are prefetched here; skin-bundled files are decoded by
         // `decode_skin_sounds` once Bevy has loaded them.
@@ -309,12 +337,12 @@ pub fn prefetch_ui_sounds(
 /// loaded its [`AudioSource`], caching the decoded clip in [`SkinSoundClips`] so
 /// the driver can play it through the mixer like any other clip.
 pub fn decode_skin_sounds(
-    skin: Query<&SkinUiSounds, With<UiRoot>>,
+    skin: RootSkinUiSounds,
     audio_assets: Res<Assets<AudioSource>>,
     cache: Res<SoundCache>,
     mut clips: ResMut<SkinSoundClips>,
 ) {
-    let Ok(skin) = skin.single() else {
+    let Some(skin) = skin.get() else {
         return;
     };
     let Some(rate) = cache.device_sample_rate() else {
@@ -350,7 +378,7 @@ pub fn decode_skin_sounds(
 pub fn drive_ui_sounds(
     mut events: MessageReader<PlayUiSound>,
     settings: Option<Res<ViewerSettings>>,
-    skin: Query<&SkinUiSounds, With<UiRoot>>,
+    skin: RootSkinUiSounds,
     skin_clips: Res<SkinSoundClips>,
     mut cache: ResMut<SoundCache>,
     mixer: Option<NonSendMut<Mixer>>,
@@ -359,7 +387,7 @@ pub fn drive_ui_sounds(
         events.clear();
         return;
     };
-    let skin = skin.single().ok();
+    let skin = skin.get();
     let params = ClipParams {
         bus: Bus::Ui,
         gain: 1.0,
@@ -501,7 +529,8 @@ impl Plugin for UiSoundsPlugin {
 // A skin sets a `-sk-uisnd-<key>` CSS property to a `url("file")` (bundled with
 // the skin, decoded through our own pipeline onto the UI bus) or a `"uuid"`
 // (a grid asset). bevy_flair parses the value (resolving `url()` relative to the
-// skin's stylesheet) into a `SkinUiSounds` component on the `:root` (`UiRoot`).
+// skin's stylesheet) into a `SkinUiSounds` component on the `:root` node, the
+// entity the `UiRoot` resource names (read through `RootSkinUiSounds`).
 // ---------------------------------------------------------------------------
 
 /// A skin/theme override for one UI sound: a grid asset by UUID, a skin-bundled
@@ -537,7 +566,8 @@ impl Placeholder for SkinUiSoundFile {
 }
 
 /// The per-UI-sound skin overrides, a `bevy_flair` component written onto the
-/// `:root` (`UiRoot`) from the `-sk-uisnd-<key>` CSS properties. One field per
+/// `:root` node (the one [`UiRoot`] names) from the `-sk-uisnd-<key>` CSS
+/// properties, and read through [`RootSkinUiSounds`]. One field per
 /// [`UiSound`]; unset fields fall through to the reference default.
 #[derive(Debug, Component, ComponentProperties, Reflect, Default)]
 #[properties(auto_insert_remove)]
@@ -745,6 +775,65 @@ mod tests {
         for sound in UiSound::ALL {
             assert_eq!(*skin.get(sound), SkinUiSound::Unset);
         }
+    }
+
+    /// Resolve `sound` through [`RootSkinUiSounds`] in `app`'s world, with the
+    /// catalogue's settings registered and no user override, returning the grid
+    /// asset it resolves to (`None` for a skin file or nothing), or why the
+    /// resolving system did not run.
+    fn resolve_in(app: &mut App, sound: UiSound) -> Result<Option<AssetKey>, String> {
+        use bevy::ecs::system::RunSystemOnce as _;
+
+        let mut settings = ViewerSettings::from_store_for_test(sl_settings::SettingsStore::new());
+        register_settings(&mut settings);
+        app.world_mut()
+            .run_system_once(move |skin: RootSkinUiSounds| {
+                match resolve(&settings, skin.get(), sound) {
+                    Some(ResolvedUiSound::Grid(asset)) => Some(asset),
+                    Some(ResolvedUiSound::Skin(_)) | None => None,
+                }
+            })
+            .map_err(|error| format!("the resolving system did not run: {error:?}"))
+    }
+
+    /// A skin override bevy_flair wrote onto the root node is what the UI-sound
+    /// systems read. They used to filter `With<UiRoot>`, which matches the entity
+    /// the `UiRoot` *resource* lives on rather than the node it names, so the
+    /// skin was never found and this resolved to the reference default.
+    #[test]
+    fn a_skin_override_on_the_root_node_is_read() -> Result<(), String> {
+        let skin_asset = Uuid::from_u128(0x5ca1_ab1e_0000_4000_8000_0000_0000_0001);
+        let mut app = App::new();
+        let root = app
+            .world_mut()
+            .spawn(SkinUiSounds {
+                typing: SkinUiSound::Grid(skin_asset.as_u128()),
+                ..SkinUiSounds::default()
+            })
+            .id();
+        app.insert_resource(UiRoot(root));
+        assert_eq!(
+            resolve_in(&mut app, UiSound::Typing)?,
+            Some(AssetKey::from(skin_asset))
+        );
+        // A sound the skin leaves unset still falls through to the default.
+        assert_eq!(
+            resolve_in(&mut app, UiSound::Snapshot)?,
+            Some(AssetKey::from(UiSound::Snapshot.default_asset()))
+        );
+        Ok(())
+    }
+
+    /// Before the UI scaffold has spawned its root (or in an app with no UI) there
+    /// is no skin to read, and every sound resolves to its default.
+    #[test]
+    fn without_a_ui_root_sounds_resolve_to_the_default() -> Result<(), String> {
+        let mut app = App::new();
+        assert_eq!(
+            resolve_in(&mut app, UiSound::Typing)?,
+            Some(AssetKey::from(UiSound::Typing.default_asset()))
+        );
+        Ok(())
     }
 
     /// Only the auto-emitted feedback sounds default to enabled.

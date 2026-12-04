@@ -2,7 +2,7 @@
 id: viewer-skin-ui-sounds-never-read
 title: A skin's UI-sound overrides are never read — the query looks on the wrong entity
 topic: viewer
-status: bugs
+status: done
 origin: found while working viewer-perf-pipeline-overlay-text-churn (2026-12-04)
 refs: [viewer-perf-pipeline-overlay-text-churn]
 ---
@@ -29,3 +29,14 @@ one was fixed in `viewer-perf-pipeline-overlay-text-churn`.
 Query `With<UiRootNode>` instead (or read the entity from `Res<UiRoot>`), and
 add a test that puts a `SkinUiSounds` on the root node and checks `resolve` sees
 it. Worth a sweep for other `With<UiRoot>` filters at the same time.
+
+## Resolution (2026-12-05)
+
+The three systems now take a `RootSkinUiSounds` system param, which reads
+`SkinUiSounds` off the entity `Res<UiRoot>` names, so the lookup lives in one
+place. The sweep found no other `With<UiRoot>` filter in the workspace.
+Two unit tests cover it. The first puts a skin override on the root node and
+checks that the systems' resolution returns it while an unset sound still
+falls back to the default. It fails against the old filter, which was checked.
+The second checks that an app with no UI root resolves every sound to its
+default.
