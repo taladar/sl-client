@@ -8,7 +8,7 @@ use crate::{
     FIX_IT_KEEP_IT_FORM, GO_TO_KNOWLEDGE_BASE_CLOSE_FORM, NO_FORM, NotificationIgnore,
     NotificationInput, NotificationKind, NotificationPriority, NotificationTemplate,
     OK_CANCEL_FORM, OK_FORM, QUIT_DONT_QUIT_FORM, QUIT_FORM, RESTORE_AND_QUIT_CANCEL_FORM,
-    SAVE_BACKUP_CANCEL_FORM, SHUTDOWN_NOW_LATER_FORM, YES_CANCEL_FORM, YES_NO_FORM,
+    SAVE_BACKUP_CANCEL_FORM, YES_CANCEL_FORM, YES_NO_FORM,
 };
 
 /// The preferences family's catalogue entries.
@@ -111,34 +111,9 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         form: OK_FORM,
         input: None,
     },
-    NotificationTemplate {
-        name: "ChangeSkin",
-        kind: NotificationKind::AlertModal,
-        message_key: "notification-change-skin",
-        title_key: None,
-        priority: NotificationPriority::Normal,
-        persist: false,
-        log_to_chat: false,
-        unique: false,
-        ignore: NotificationIgnore::None,
-        ignore_key: None,
-        form: SHUTDOWN_NOW_LATER_FORM,
-        input: None,
-    },
-    NotificationTemplate {
-        name: "ChangeLanguage",
-        kind: NotificationKind::AlertModal,
-        message_key: "notification-change-language",
-        title_key: None,
-        priority: NotificationPriority::Normal,
-        persist: false,
-        log_to_chat: false,
-        unique: false,
-        ignore: NotificationIgnore::None,
-        ignore_key: None,
-        form: OK_FORM,
-        input: None,
-    },
+    // The reference's `ChangeSkin` and `ChangeLanguage` follow here, and are
+    // deliberately not ported: this viewer applies a skin and a language the
+    // moment the setting changes, so there is never a restart to announce.
     NotificationTemplate {
         name: "AutoFPSConfirmDisable",
         kind: NotificationKind::AlertModal,

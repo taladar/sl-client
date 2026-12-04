@@ -1502,7 +1502,6 @@ mod tests {
                 &["Accept", "Decline", "Mute"][..],
             ),
             (super::RESPOND_FORM, &["respondbutton"][..]),
-            (super::SHUTDOWN_NOW_LATER_FORM, &["OK", "Cancel"][..]),
             (
                 super::GO_TO_KNOWLEDGE_BASE_CLOSE_FORM,
                 &["OK", "Cancel"][..],

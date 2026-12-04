@@ -184,6 +184,10 @@ struct PhotoRow {
     setting: &'static str,
     /// The scope a user edit writes to.
     scope: Scope,
+    /// Whether the setting is only read at start-up, so the row carries the
+    /// shared restart note (the Preferences tab's row for it carries the same).
+    /// The note is all this window adds: it has no OK to raise a notice on.
+    restart: bool,
     /// The control that draws it.
     control: PhotoControl,
 }
@@ -230,6 +234,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                     element: "phototools:probe-dynamic",
                     setting: crate::probes::PROBE_DYNAMIC_SETTING,
                     scope: Scope::Global,
+                    restart: false,
                     control: PhotoControl::Check,
                 },
                 PhotoRow {
@@ -237,6 +242,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                     element: "phototools:mirrors",
                     setting: crate::probes::RENDER_MIRRORS_SETTING,
                     scope: Scope::Global,
+                    restart: false,
                     control: PhotoControl::Check,
                 },
                 PhotoRow {
@@ -244,6 +250,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                     element: "phototools:mirror-resolution",
                     setting: crate::probes::HERO_RESOLUTION_SETTING,
                     scope: Scope::Global,
+                    restart: true,
                     control: PhotoControl::Combo(
                         crate::preferences_graphics::mirror_resolution_options,
                     ),
@@ -253,6 +260,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                     element: "phototools:mirror-update-rate",
                     setting: crate::probes::HERO_UPDATE_RATE_SETTING,
                     scope: Scope::Global,
+                    restart: false,
                     control: PhotoControl::Combo(
                         crate::preferences_graphics::mirror_update_rate_options,
                     ),
@@ -272,6 +280,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                     element: "phototools:shadow-detail",
                     setting: crate::preferences_graphics::SETTING_SHADOW_DETAIL,
                     scope: Scope::Global,
+                    restart: false,
                     control: PhotoControl::Combo(
                         crate::preferences_graphics::shadow_detail_options,
                     ),
@@ -281,6 +290,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                     element: "phototools:shadow-map-size",
                     setting: crate::preferences_graphics::SETTING_SHADOW_MAP_SIZE,
                     scope: Scope::Global,
+                    restart: false,
                     control: PhotoControl::Combo(
                         crate::preferences_graphics::shadow_map_size_options,
                     ),
@@ -290,6 +300,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                     element: "phototools:shadow-cascades",
                     setting: crate::preferences_graphics::SETTING_SHADOW_CASCADES,
                     scope: Scope::Global,
+                    restart: false,
                     control: PhotoControl::Slider {
                         min: 1.0,
                         max: 4.0,
@@ -314,6 +325,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:tonemap-type",
                         setting: crate::tonemap::SETTING_TONEMAP_TYPE,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Combo(
                             crate::preferences_graphics::tonemap_type_options,
                         ),
@@ -323,6 +335,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:tonemap-mix",
                         setting: crate::tonemap::SETTING_TONEMAP_MIX,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: 0.0,
                             max: 1.0,
@@ -336,6 +349,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:exposure",
                         setting: crate::tonemap::SETTING_EXPOSURE,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: crate::preferences_graphics::EXPOSURE_MIN,
                             max: crate::preferences_graphics::EXPOSURE_MAX,
@@ -349,6 +363,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:dynamic-exposure",
                         setting: crate::exposure::SETTING_ENABLED,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Check,
                     },
                     PhotoRow {
@@ -356,6 +371,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:auto-adjust-legacy",
                         setting: crate::exposure::SETTING_AUTO_ADJUST_LEGACY,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Check,
                     },
                 ],
@@ -368,6 +384,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:glow",
                         setting: crate::glow::SETTING_ENABLED,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Check,
                     },
                     PhotoRow {
@@ -375,6 +392,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:glow-strength",
                         setting: crate::glow::SETTING_STRENGTH,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: 0.0,
                             max: crate::preferences_graphics::GLOW_STRENGTH_MAX,
@@ -388,6 +406,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:glow-width",
                         setting: crate::glow::SETTING_WIDTH,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: 0.0,
                             max: crate::preferences_graphics::GLOW_WIDTH_MAX,
@@ -401,6 +420,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:glow-iterations",
                         setting: crate::glow::SETTING_ITERATIONS,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: crate::preferences_graphics::GLOW_ITERATIONS_MIN,
                             max: crate::preferences_graphics::GLOW_ITERATIONS_MAX,
@@ -426,6 +446,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:render-quality",
                         setting: crate::preferences_graphics::SETTING_RENDER_QUALITY,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::QualityTier,
                     },
                     PhotoRow {
@@ -433,6 +454,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:draw-distance",
                         setting: crate::session::SETTING_DRAW_DISTANCE,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: 32.0,
                             max: 1024.0,
@@ -446,6 +468,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:lod-factor",
                         setting: crate::render_priority::SETTING_LOD_FACTOR,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: crate::render_priority::LOD_FACTOR_MIN,
                             max: crate::render_priority::LOD_FACTOR_MAX,
@@ -462,6 +485,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:max-particles",
                         setting: crate::particles::SETTING_MAX_PARTICLES,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: 0.0,
                             max: 8192.0,
@@ -480,6 +504,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:avatar-max-complexity",
                         setting: crate::avatar_complexity::SETTING_MAX_COMPLEXITY,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: 0.0,
                             max: crate::avatar_complexity::MAX_COMPLEXITY_SLIDER_MAX,
@@ -493,6 +518,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:avatar-complexity-mode",
                         setting: crate::avatar_complexity::SETTING_COMPLEXITY_MODE,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Combo(
                             crate::preferences_graphics::complexity_mode_options,
                         ),
@@ -504,6 +530,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:friends-only",
                         setting: crate::derender::SETTING_FRIENDS_ONLY,
                         scope: Scope::Account,
+                        restart: false,
                         control: PhotoControl::Check,
                     },
                 ],
@@ -516,6 +543,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:vsync",
                         setting: crate::preferences_graphics::SETTING_VSYNC,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Check,
                     },
                     PhotoRow {
@@ -523,6 +551,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:limit-framerate",
                         setting: crate::preferences_graphics::SETTING_LIMIT_FRAMERATE,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Check,
                     },
                     PhotoRow {
@@ -530,6 +559,7 @@ static PHOTO_TABS: &[PhotoTab] = &[
                         element: "phototools:fps-limit",
                         setting: crate::preferences_graphics::SETTING_FPS_LIMIT,
                         scope: Scope::Global,
+                        restart: false,
                         control: PhotoControl::Slider {
                             min: crate::preferences_graphics::FPS_LIMIT_MIN,
                             max: crate::preferences_graphics::FPS_LIMIT_MAX,
@@ -1427,6 +1457,7 @@ fn spawn_check_row(commands: &mut Commands, parent: Entity, row_def: &PhotoRow, 
     commands
         .entity(checkbox.checkbox)
         .insert(bound_checkbox(row_binding(row_def)));
+    finish_row(commands, row_entity, row_def, font_size);
 }
 
 /// What a slider row draws: its range and step, how its readout shows the
@@ -1530,6 +1561,7 @@ fn spawn_slider_row(
         // Seeded empty; the binding's sync pass writes the stored value in.
         commands.entity(field).insert(row_binding(row_def));
     }
+    finish_row(commands, row_entity, row_def, font_size);
 }
 
 /// Spawn a combo row over a shared option list.
@@ -1565,6 +1597,7 @@ fn spawn_combo_row(
         // settings a tier picked there does.
         commands.entity(anchor).insert(QualityTierControl);
     }
+    finish_row(commands, row_entity, row_def, font_size);
 }
 
 /// The bare row node, without a caption — for the checkbox row, whose caption
@@ -1577,6 +1610,13 @@ fn spawn_row_node(commands: &mut Commands, parent: Entity, row_def: &PhotoRow) -
             ChildOf(parent),
         ))
         .id()
+}
+
+/// Close a row: a restart-scoped row gets the shared note after its control.
+fn finish_row(commands: &mut Commands, row_entity: Entity, row_def: &PhotoRow, font_size: f32) {
+    if row_def.restart {
+        crate::preferences::spawn_restart_note(commands, row_entity, row_def.setting, font_size);
+    }
 }
 
 /// The row node and its leading label, shared by the slider and combo rows.
@@ -1859,6 +1899,7 @@ mod tests {
             element: "phototools:test",
             setting: crate::session::SETTING_DRAW_DISTANCE,
             scope: Scope::Global,
+            restart: false,
             control: PhotoControl::Check,
         };
         assert!(!bindable(Some(&settings), &wrong));

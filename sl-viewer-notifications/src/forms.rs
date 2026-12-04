@@ -978,21 +978,6 @@ pub const RESPOND_FORM: &[NotificationButton] = &[NotificationButton {
 
 /// Generated from the reference form it mirrors (see the entries
 /// using it); stable functor names under localized labels.
-pub const SHUTDOWN_NOW_LATER_FORM: &[NotificationButton] = &[
-    NotificationButton {
-        name: OkCancel::Ok.name(),
-        label_key: "notification-button-shutdown-now",
-        is_default: true,
-    },
-    NotificationButton {
-        name: OkCancel::Cancel.name(),
-        label_key: "notification-button-later",
-        is_default: false,
-    },
-];
-
-/// Generated from the reference form it mirrors (see the entries
-/// using it); stable functor names under localized labels.
 pub const GO_TO_KNOWLEDGE_BASE_CLOSE_FORM: &[NotificationButton] = &[
     NotificationButton {
         name: OkCancel::Ok.name(),

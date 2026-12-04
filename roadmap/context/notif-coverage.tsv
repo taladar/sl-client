@@ -3,7 +3,9 @@
 # owning task. status: ported (in this task's catalogue) | done (a
 # bespoke dialog task already handles it) | followup (its family's
 # follow-up task owns porting it) | excluded (not actually a
-# notification: a form-template element the audit swept up).
+# notification: a form-template element the audit swept up; or one
+# this viewer can never raise, as it applies the change live: ChangeSkin,
+# ChangeLanguage).
 # Regenerate notes in the task file.
 name	family	status	owner
 MissingAlert	diagnostics	ported	viewer-notification-catalogue-diagnostics
@@ -142,8 +144,8 @@ CacheWillBeMoved	preferences	ported	viewer-notification-catalogue-preferences
 SoundCacheWillBeMoved	preferences	ported	viewer-notification-catalogue-preferences
 ChangeConnectionPort	preferences	ported	viewer-notification-catalogue-preferences
 ChangeDeferredDebugSetting	preferences	ported	viewer-notification-catalogue-preferences
-ChangeSkin	preferences	ported	viewer-notification-catalogue-preferences
-ChangeLanguage	preferences	ported	viewer-notification-catalogue-preferences
+ChangeSkin	preferences	excluded	viewer-notification-catalogue-preferences
+ChangeLanguage	preferences	excluded	viewer-notification-catalogue-preferences
 GoToAuctionPage	land-parcel	ported	viewer-notification-catalogue-land-parcel
 SaveChanges	misc	ported	viewer-notification-catalogue-misc
 DeleteNotecard	inventory	ported	viewer-notification-catalogue-inventory

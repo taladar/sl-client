@@ -2630,7 +2630,6 @@ notification-button-accept = Accept
 notification-button-decline = Decline
 notification-button-mute = Mute
 notification-button-respond = Respond
-notification-button-shutdown-now = Shutdown now
 notification-button-later = Later
 notification-button-go-to-knowledge-base = Go to Knowledge Base
 notification-button-change-preferences = Change preferences
@@ -3143,12 +3142,13 @@ notification-chat-history-is-missing = Chat transcript file is missing. Either t
 notification-favorites-on-login = Note: When you turn on this option, anyone who uses this computer can see your list of favorite locations.
 notification-cache-will-clear = Cache will be cleared after restarting the viewer.
 notification-disable-javascript-breaks-search = If you disable Javascript, the search function will not work properly, and you will not be able to use it.
-notification-cache-will-be-moved = Cache will be moved after restarting the viewer. Note: This will also clear the cache.
+# Reworded: this viewer does not move the old cache (the reference's "moved
+# ... will also clear the cache"); it just uses the new directory from then on.
+notification-cache-will-be-moved = The cache will use the new location after restarting the viewer. Nothing is copied there; the old cache stays where it was.
 notification-sound-cache-will-be-moved = Sound cache will be moved after restarting the viewer.
 notification-change-connection-port = Port settings take effect after restarting the viewer.
-notification-change-deferred-debug-setting = This debug setting change will take effect after you restart the viewer.
-notification-change-skin = The new skin will appear after restarting the viewer. Would you like to shutdown the viewer and launch it manually again in order to apply this change?
-notification-change-language = The selected language or time format will be applied after restarting the viewer.
+# Reworded: raised for every restart-scoped preference, not only debug ones.
+notification-change-deferred-debug-setting = This setting change will take effect after you restart the viewer.
 notification-auto-fps-confirm-disable = Changing this setting will disable automatic adjustment and turn off 'Automatic settings'. Are you sure you want to continue?
 notification-advanced-lighting-confirm = To turn on advanced lighting, we need to increase quality to level 4.
 notification-shadows-confirm = To enable shadows, we need to increase quality to level 4.
@@ -4415,6 +4415,9 @@ preferences-cancel = Cancel
 # the variable's own name follows the sentence.
 preferences-env-pin-live = Disabled — overridden for this session by
 preferences-env-pin-seed = This session started from
+# Shown beside every control whose setting is only read at start-up (the
+# labels themselves do not say so).
+preferences-restart-note = Takes effect after a restart
 # The tab strip.
 preferences-tab-general = General
 preferences-tab-graphics = Graphics
@@ -4578,7 +4581,7 @@ preferences-row-shadow-cascades = Shadow cascades
 preferences-section-reflections = Reflections & mirrors
 preferences-row-probe-dynamic = Show avatars in reflections
 preferences-row-mirrors = Realtime mirrors
-preferences-row-mirror-resolution = Mirror resolution (takes effect after restart)
+preferences-row-mirror-resolution = Mirror resolution
 preferences-mirror-res-256 = 256
 preferences-mirror-res-512 = 512 (default)
 preferences-mirror-res-1024 = 1024
@@ -4702,13 +4705,13 @@ preferences-reset-default = Reset
 preferences-section-network = Network
 preferences-row-max-bandwidth = Maximum bandwidth (kbps)
 preferences-section-proxy = HTTP proxy
-preferences-row-http-proxy-enabled = Route HTTP traffic through a proxy (restart required)
-preferences-row-http-proxy = HTTP proxy (host:port, restart required)
+preferences-row-http-proxy-enabled = Route HTTP traffic through a proxy
+preferences-row-http-proxy = HTTP proxy (host:port)
 preferences-section-cache = Cache
-preferences-row-texture-cache-size = Texture cache size (MB, restart required)
-preferences-row-asset-cache-size = Asset cache size per cache (MB, restart required)
-preferences-row-cache-location = Cache location (empty = default, restart required)
-preferences-row-chat-log-location = Chat log location (empty = default, restart required)
+preferences-row-texture-cache-size = Texture cache size (MB)
+preferences-row-asset-cache-size = Asset cache size per cache (MB)
+preferences-row-cache-location = Cache location (empty = default)
+preferences-row-chat-log-location = Chat log location (empty = default)
 preferences-row-clear-cache = Empty the texture, mesh and asset caches
 preferences-clear-cache = Clear cache
 preferences-row-clear-inventory-cache = Delete the saved inventory snapshots

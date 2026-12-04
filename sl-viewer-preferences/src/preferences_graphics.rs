@@ -37,8 +37,8 @@
 //!   rendering it costs up to one frame of latency, fine for a
 //!   thermals / battery cap).
 //! - **Mirror resolution** is restart-scoped (it sizes GPU targets at
-//!   [`crate::probes`]' rig setup); its row label says so — the shell has no
-//!   restart-note idiom, and baking it into the label keeps it searchable.
+//!   [`crate::probes`]' rig setup), so its row is marked with the shell's
+//!   `require_restart`: the shared note, and the generic restart notice on OK.
 //!
 //! [`ComboSelection`]: crate::ui_combo::ComboSelection
 //!
@@ -55,8 +55,8 @@ use sl_viewer_settings::env_pins::{EnvPinnedSettings, PinKind};
 use sl_viewer_world_api::SETTING_RENDER_RESOLUTION_DIVISOR;
 
 use crate::preferences::{
-    spawn_pref_checkbox, spawn_pref_combo, spawn_pref_combo_with_anchor, spawn_pref_section,
-    spawn_pref_slider,
+    RestartNotice, require_restart, spawn_pref_checkbox, spawn_pref_combo,
+    spawn_pref_combo_with_anchor, spawn_pref_section, spawn_pref_slider,
 };
 use crate::render_overrides::RenderOverrides;
 use crate::settings::ViewerSettings;
@@ -590,12 +590,20 @@ pub(crate) fn build_graphics_tab(commands: &mut Commands, panel: Entity, font_si
         SettingBinding::global(crate::probes::RENDER_MIRRORS_SETTING),
         font_size,
     );
-    spawn_pref_combo(
+    let mirror_resolution = SettingBinding::global(crate::probes::HERO_RESOLUTION_SETTING);
+    let mirror_resolution_row = spawn_pref_combo(
         commands,
         panel,
         "preferences-row-mirror-resolution",
-        SettingBinding::global(crate::probes::HERO_RESOLUTION_SETTING),
+        mirror_resolution.clone(),
         &mirror_resolution_options(),
+        font_size,
+    );
+    require_restart(
+        commands,
+        mirror_resolution_row,
+        &mirror_resolution,
+        RestartNotice::Setting,
         font_size,
     );
     spawn_pref_combo(

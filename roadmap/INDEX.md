@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 312 |
+| ready | 311 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1663 |
+| done | 1664 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2203** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (312)
+## ready (311)
 
 ### protocol
 
@@ -356,8 +356,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-attachment-align`](ready/viewer-attachment-align.md) — Attachment
   alignment tool (avatar align) (blocked by `viewer-object-edit-floater-shell`
   (done))
-- [`viewer-audit-preferences-restart-note`](ready/viewer-audit-preferences-restart-note.md)
-  — There is no restart-note idiom, so 'restart required' is baked into labels
 - [`viewer-audit-web-auth-preference`](ready/viewer-audit-web-auth-preference.md)
   — Whether the grid session cookie is injected into the browser is a CLI flag,
   not a preference
@@ -1218,7 +1216,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1663)
+## done (1664)
 
 ### protocol
 
@@ -1732,6 +1730,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-audit-preferences-hub-decoupling`](done/viewer-audit-preferences-hub-decoupling.md)
   — sl-viewer-preferences is a 12-crate hub whose own decoupling mechanism is
   under-applied
+- [`viewer-audit-preferences-restart-note`](done/viewer-audit-preferences-restart-note.md)
+  — There is no restart-note idiom, so 'restart required' is baked into labels
 - [`viewer-audit-probe-ambient-multiply`](done/viewer-audit-probe-ambient-multiply.md)
   — suppress_global_ambient multiplies an absolute producer and decays it
   geometrically

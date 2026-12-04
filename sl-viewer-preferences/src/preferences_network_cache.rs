@@ -29,11 +29,18 @@
 //!   where the reference's `InstantMessageLogPath` is per-account: the base
 //!   is consumed before login, and the per-avatar `accounts/<grid>/<name>/`
 //!   subtree under it preserves separation.
+//!
+//! Every restart-scoped row above is marked with the shell's
+//! `require_restart` rather than saying so in its label: one shared note, and
+//! on OK the matching notice (`ChangeProxySettings` for the two proxy rows,
+//! `CacheWillBeMoved` for the cache location, the generic one for the rest).
+//!
 //! - **Clear cache** — confirmation first (the catalogue's
 //!   `ConfirmClearCache`), then a purge **on the next start** (the stores
 //!   hold their directories open for the whole session): the confirmation
 //!   drops [`ViewerPaths::mark_cache_for_purge`]'s marker file, honoured by
-//!   [`ViewerPaths::purge_caches_if_marked`] pre-app. **Clear inventory
+//!   [`ViewerPaths::purge_caches_if_marked`] pre-app, and says so
+//!   (`CacheWillClear`). **Clear inventory
 //!   cache** deletes the per-avatar inventory snapshots immediately (they
 //!   are only read at login and rewritten at logout).
 //!
@@ -50,9 +57,10 @@ use bevy::ui_widgets::{Activate, SliderRange, SliderStep};
 use sl_client_bevy::{Command, Kilobits, SlCommand, SlEvent, SlSessionEvent, Throttle};
 use sl_settings::{Scope, SettingValue};
 
-use crate::notifications::{NotificationResponse, OkCancel, ShowNotification, TemplateRef};
+use crate::notifications::{NotificationResponse, OkCancel, OkOnly, ShowNotification, TemplateRef};
 use crate::preferences::{
-    spawn_pref_action, spawn_pref_checkbox, spawn_pref_section, spawn_pref_slider, spawn_pref_text,
+    RestartNotice, require_restart, spawn_pref_action, spawn_pref_checkbox, spawn_pref_section,
+    spawn_pref_slider, spawn_pref_text,
 };
 use crate::preferences_camera_move::spawn_reset_button;
 use crate::settings::ViewerSettings;
@@ -251,89 +259,92 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity, fo
         font_size,
     );
 
+    // Every row from here to the clear-cache actions is restart-scoped (see
+    // the module docs): each carries the shell's restart note, and OK raises
+    // its notice when it commits a change.
     spawn_pref_section(commands, panel, "preferences-section-proxy", font_size);
-    spawn_pref_checkbox(
+    let proxy_enabled = SettingBinding::global(SETTING_HTTP_PROXY_ENABLED);
+    let proxy_enabled_row = spawn_pref_checkbox(
         commands,
         panel,
         "preferences-row-http-proxy-enabled",
-        SettingBinding::global(SETTING_HTTP_PROXY_ENABLED),
+        proxy_enabled.clone(),
         font_size,
     );
-    spawn_pref_text(
+    require_restart(
+        commands,
+        proxy_enabled_row,
+        &proxy_enabled,
+        RestartNotice::Proxy,
+        font_size,
+    );
+    let proxy = SettingBinding::global(SETTING_HTTP_PROXY);
+    let proxy_row = spawn_pref_text(
         commands,
         panel,
         "preferences-row-http-proxy",
-        SettingBinding::global(SETTING_HTTP_PROXY),
+        proxy.clone(),
         TextInputKind::Line,
         1.0,
         font_size,
     );
+    require_restart(commands, proxy_row, &proxy, RestartNotice::Proxy, font_size);
 
     spawn_pref_section(commands, panel, "preferences-section-cache", font_size);
-    let texture_row = spawn_pref_slider(
-        commands,
-        panel,
-        "preferences-row-texture-cache-size",
-        SettingBinding::global(SETTING_TEXTURE_CACHE_SIZE_MB),
-        SliderRange::new(CACHE_SIZE_MIN_MB, CACHE_SIZE_MAX_MB),
-        SliderStep(CACHE_SIZE_STEP_MB),
-        font_size,
-    );
-    spawn_reset_button(
-        commands,
-        texture_row,
-        Scope::Global,
-        SETTING_TEXTURE_CACHE_SIZE_MB,
-        font_size,
-    );
-    let asset_row = spawn_pref_slider(
-        commands,
-        panel,
-        "preferences-row-asset-cache-size",
-        SettingBinding::global(SETTING_ASSET_CACHE_SIZE_MB),
-        SliderRange::new(CACHE_SIZE_MIN_MB, CACHE_SIZE_MAX_MB),
-        SliderStep(CACHE_SIZE_STEP_MB),
-        font_size,
-    );
-    spawn_reset_button(
-        commands,
-        asset_row,
-        Scope::Global,
-        SETTING_ASSET_CACHE_SIZE_MB,
-        font_size,
-    );
-    let location_row = spawn_pref_text(
-        commands,
-        panel,
-        "preferences-row-cache-location",
-        SettingBinding::global(SETTING_CACHE_LOCATION),
-        TextInputKind::Line,
-        1.0,
-        font_size,
-    );
-    spawn_reset_button(
-        commands,
-        location_row,
-        Scope::Global,
-        SETTING_CACHE_LOCATION,
-        font_size,
-    );
-    let chat_log_row = spawn_pref_text(
-        commands,
-        panel,
-        "preferences-row-chat-log-location",
-        SettingBinding::global(SETTING_CHAT_LOG_LOCATION),
-        TextInputKind::Line,
-        1.0,
-        font_size,
-    );
-    spawn_reset_button(
-        commands,
-        chat_log_row,
-        Scope::Global,
-        SETTING_CHAT_LOG_LOCATION,
-        font_size,
-    );
+    for (label, setting) in [
+        (
+            "preferences-row-texture-cache-size",
+            SETTING_TEXTURE_CACHE_SIZE_MB,
+        ),
+        (
+            "preferences-row-asset-cache-size",
+            SETTING_ASSET_CACHE_SIZE_MB,
+        ),
+    ] {
+        let binding = SettingBinding::global(setting);
+        let size_row = spawn_pref_slider(
+            commands,
+            panel,
+            label,
+            binding.clone(),
+            SliderRange::new(CACHE_SIZE_MIN_MB, CACHE_SIZE_MAX_MB),
+            SliderStep(CACHE_SIZE_STEP_MB),
+            font_size,
+        );
+        spawn_reset_button(commands, size_row, Scope::Global, setting, font_size);
+        require_restart(
+            commands,
+            size_row,
+            &binding,
+            RestartNotice::Setting,
+            font_size,
+        );
+    }
+    for (label, setting, notice) in [
+        (
+            "preferences-row-cache-location",
+            SETTING_CACHE_LOCATION,
+            RestartNotice::CacheLocation,
+        ),
+        (
+            "preferences-row-chat-log-location",
+            SETTING_CHAT_LOG_LOCATION,
+            RestartNotice::Setting,
+        ),
+    ] {
+        let binding = SettingBinding::global(setting);
+        let location_row = spawn_pref_text(
+            commands,
+            panel,
+            label,
+            binding.clone(),
+            TextInputKind::Line,
+            1.0,
+            font_size,
+        );
+        spawn_reset_button(commands, location_row, Scope::Global, setting, font_size);
+        require_restart(commands, location_row, &binding, notice, font_size);
+    }
     let clear_cache = spawn_pref_action(
         commands,
         panel,
@@ -406,14 +417,17 @@ pub(crate) fn apply_throttle(
 
 /// Answer the two clear-cache confirmations: **OK** on `ConfirmClearCache`
 /// marks the asset caches for a purge on the next start
-/// ([`ViewerPaths::mark_cache_for_purge`]); **OK** on
+/// ([`ViewerPaths::mark_cache_for_purge`]) and, once the mark is down, says so
+/// (`CacheWillClear`, the reference `callback_clear_cache`); **OK** on
 /// `ConfirmClearInventoryCache` deletes the per-avatar inventory snapshots
 /// now, detached on the [`IoTaskPool`] (they are only read at login and
-/// rewritten at logout, so a live session never re-reads them). Cancel and
-/// dismissal do nothing.
+/// rewritten at logout, so a live session never re-reads them — and since
+/// nothing waits for a restart, there is no `CacheWillClear` for it). Cancel
+/// and dismissal do nothing.
 fn handle_cache_clear_confirmations(
     mut responses: MessageReader<NotificationResponse>,
     paths: Option<Res<crate::paths::ViewerPaths>>,
+    mut show: MessageWriter<ShowNotification>,
 ) {
     let paths = paths.as_deref().cloned().unwrap_or_default();
     for response in responses.read() {
@@ -422,6 +436,7 @@ fn handle_cache_clear_confirmations(
                 warn!("could not mark the cache for a purge on next start: {error}");
             } else {
                 info!("cache marked for a purge on the next start");
+                show.write(ShowNotification::new(CACHE_WILL_CLEAR.name()));
             }
         } else if response.answer(CONFIRM_CLEAR_INVENTORY_CACHE) == Some(OkCancel::Ok) {
             let Some(base) = paths.cache_accounts_base() else {
@@ -440,6 +455,9 @@ const CONFIRM_CLEAR_CACHE: TemplateRef<OkCancel> = TemplateRef::new("ConfirmClea
 /// The confirmation before deleting the per-avatar inventory snapshots.
 const CONFIRM_CLEAR_INVENTORY_CACHE: TemplateRef<OkCancel> =
     TemplateRef::new("ConfirmClearInventoryCache");
+
+/// The notice that a confirmed cache clear waits for the next start.
+const CACHE_WILL_CLEAR: TemplateRef<OkOnly> = TemplateRef::new("CacheWillClear");
 
 /// The suffix every per-avatar inventory snapshot filename ends in (the
 /// library snapshot's `.lib.inv.llsd.gz` ends in it too).
@@ -517,6 +535,7 @@ mod tests {
         SETTING_HTTP_PROXY_ENABLED, SETTING_MAX_BANDWIDTH, SETTING_TEXTURE_CACHE_SIZE_MB,
         apply_throttle, register_settings,
     };
+    use crate::notifications::{NotificationManager, NotificationResponse, ShowNotification};
     use crate::settings::ViewerSettings;
 
     /// A minimal app with the registered settings and the throttle applier.
@@ -650,6 +669,80 @@ mod tests {
         ];
         let distinct: std::collections::BTreeSet<&str> = keys.iter().copied().collect();
         assert_eq!(distinct.len(), keys.len(), "duplicate Fluent key");
+    }
+
+    /// An app answering the clear-cache confirmations over `paths`.
+    fn confirmation_app(paths: crate::paths::ViewerPaths) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(paths)
+            .add_message::<NotificationResponse>()
+            .add_message::<ShowNotification>()
+            .add_systems(Update, super::handle_cache_clear_confirmations);
+        app
+    }
+
+    /// Answer `template` with `button` and run a frame.
+    fn answer(app: &mut App, template: &'static str, button: &'static str) {
+        let id = NotificationManager::default().allocate_id();
+        app.world_mut().write_message(NotificationResponse {
+            id,
+            template,
+            button: Some(button.into()),
+            ignored: false,
+            input: None,
+        });
+        app.update();
+    }
+
+    /// The templates raised so far, drained.
+    fn raised(app: &mut App) -> Vec<&'static str> {
+        app.world_mut()
+            .resource_mut::<Messages<ShowNotification>>()
+            .drain()
+            .map(|show| show.template)
+            .collect()
+    }
+
+    /// A confirmed Clear Cache leaves the purge mark and says the clear waits
+    /// for the next start (`CacheWillClear`); a cancelled one does neither,
+    /// and a mark that could not be written raises no promise it cannot keep.
+    #[test]
+    fn a_confirmed_cache_clear_says_it_waits_for_a_restart() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock after the epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "{}-cachewillclear-{nanos}-{:?}",
+            env!("CARGO_PKG_NAME"),
+            std::thread::current().id()
+        ));
+        let paths = crate::paths::ViewerPaths::under(&root);
+        let marker_dir = paths
+            .resolved_cache_root()
+            .expect("a cache root under root");
+        let mut app = confirmation_app(paths);
+
+        answer(&mut app, "ConfirmClearCache", "Cancel");
+        assert_eq!(raised(&mut app), Vec::<&str>::new(), "Cancel says nothing");
+        assert!(!marker_dir.exists(), "Cancel marks nothing");
+
+        answer(&mut app, "ConfirmClearCache", "OK");
+        assert_eq!(raised(&mut app), vec!["CacheWillClear"]);
+        assert!(
+            fs_err::read_dir(&marker_dir)
+                .expect("the mark made the cache root")
+                .next()
+                .is_some(),
+            "the purge mark is down"
+        );
+        fs_err::remove_dir_all(&root).expect("cleanup");
+
+        // A viewer with no cache directory cannot mark one.
+        let mut app = confirmation_app(crate::paths::ViewerPaths::none());
+        answer(&mut app, "ConfirmClearCache", "OK");
+        assert_eq!(raised(&mut app), Vec::<&str>::new());
     }
 
     /// Deleting inventory snapshots removes exactly the `.inv.llsd.gz` /

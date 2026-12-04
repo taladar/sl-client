@@ -29,6 +29,12 @@
 //! - **The account guard**: a control bound to a per-avatar
 //!   ([`Scope::Account`]) setting is disabled until the account scope has
 //!   loaded at login, since before that an edit could not be persisted.
+//! - **Restart-scoped rows**: a row whose setting is only read at start-up is
+//!   marked with `require_restart` rather than saying so in its label. It gets
+//!   the one shared "takes effect after a restart" note (which the filter
+//!   matches too), and OK raises the row's catalogue notice
+//!   (`ChangeProxySettings`, `CacheWillBeMoved` or the generic
+//!   `ChangeDeferredDebugSetting`) when it commits a change to that setting.
 //!
 //! Deliberate deviation from the reference: a tab left empty by the filter is
 //! **dimmed**, not hidden — hiding strip buttons would shift the tab indices
@@ -57,6 +63,7 @@ use crate::floater::{
     FloaterSpec, show_floater, spawn_floater,
 };
 use crate::i18n::Translated;
+use crate::notifications::{OkOnly, ShowNotification, TemplateRef};
 use crate::settings::ViewerSettings;
 use crate::settings_binding::{ComboBindingValues, SettingBinding, bound_checkbox, bound_slider};
 use crate::skin::BUTTON_CLASS;
@@ -768,6 +775,132 @@ pub(crate) fn spawn_pref_note(
 }
 
 // ---------------------------------------------------------------------------
+// Restart-scoped rows.
+// ---------------------------------------------------------------------------
+
+/// The Fluent key of the note a restart-scoped row carries beside its control.
+const RESTART_NOTE_KEY: &str = "preferences-restart-note";
+
+/// Which catalogue notice a restart-scoped row raises when **OK** commits a
+/// change to its setting — the reference's per-setting "takes effect after
+/// restart" alerts, each a one-button acknowledgement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum RestartNotice {
+    /// The HTTP proxy (`ChangeProxySettings`).
+    Proxy,
+    /// The cache location (`CacheWillBeMoved`).
+    CacheLocation,
+    /// Any other restart-scoped setting (`ChangeDeferredDebugSetting`, the
+    /// reference's generic one, worded for a setting rather than a debug
+    /// setting).
+    Setting,
+}
+
+impl RestartNotice {
+    /// The catalogue template this notice raises.
+    pub(crate) const fn template(self) -> TemplateRef<OkOnly> {
+        match self {
+            Self::Proxy => CHANGE_PROXY_SETTINGS,
+            Self::CacheLocation => CACHE_WILL_BE_MOVED,
+            Self::Setting => CHANGE_DEFERRED_SETTING,
+        }
+    }
+}
+
+/// The notice a committed proxy change raises.
+const CHANGE_PROXY_SETTINGS: TemplateRef<OkOnly> = TemplateRef::new("ChangeProxySettings");
+
+/// The notice a committed cache-location change raises.
+const CACHE_WILL_BE_MOVED: TemplateRef<OkOnly> = TemplateRef::new("CacheWillBeMoved");
+
+/// The notice any other committed restart-scoped change raises.
+const CHANGE_DEFERRED_SETTING: TemplateRef<OkOnly> = TemplateRef::new("ChangeDeferredDebugSetting");
+
+/// Marks a row whose setting is only read at start-up: a change is stored at
+/// once but changes nothing until the viewer restarts. Put on by
+/// [`require_restart`], read on **OK** to raise [`RestartNotice`].
+#[derive(Component, Debug, Clone)]
+pub(crate) struct RestartRequired {
+    /// The notice a committed change raises.
+    notice: RestartNotice,
+    /// The override layer the row's control writes.
+    scope: Scope,
+    /// The setting the row's control writes.
+    name: String,
+}
+
+/// Marks the note [`require_restart`] adds to a row, so the filter matches its
+/// text as well as the label's: a search for "restart" finds every such row.
+#[derive(Component, Debug, Clone, Copy)]
+pub(crate) struct PrefRestartNote;
+
+/// Declare `row` restart-scoped: its setting (`binding`, the one the row's
+/// control writes) is only read at start-up. The row gets one consistent note
+/// beside its control, and **OK** raises `notice` when it commits a change to
+/// the setting — so no label has to carry the phrase itself.
+pub(crate) fn require_restart(
+    commands: &mut Commands,
+    row: Entity,
+    binding: &SettingBinding,
+    notice: RestartNotice,
+    font_size: f32,
+) {
+    commands.entity(row).insert(RestartRequired {
+        notice,
+        scope: binding.scope(),
+        name: binding.name().to_owned(),
+    });
+    spawn_restart_note(commands, row, binding.name(), font_size);
+}
+
+/// Spawn the shared restart note into `row`, for the restart-scoped `setting`,
+/// and return it. [`require_restart`] uses it; a window with no OK to raise a
+/// notice on (Phototools) uses it alone, so the note reads the same everywhere.
+pub(crate) fn spawn_restart_note(
+    commands: &mut Commands,
+    row: Entity,
+    setting: &str,
+    font_size: f32,
+) -> Entity {
+    commands
+        .spawn((
+            Text::default(),
+            Translated::new(RESTART_NOTE_KEY),
+            UiFont::Sans.at(font_size),
+            text_meaning(NOTE_COLOR, NOTE_TEXT_CLASS),
+            PrefRestartNote,
+            Name::new(format!("preferences:restart-note:{setting}")),
+            Pickable::IGNORE,
+            ChildOf(row),
+        ))
+        .id()
+}
+
+/// The notices a commit owes: one per distinct [`RestartNotice`] among the
+/// restart-scoped `rows` whose setting's override differs from the one
+/// `snapshot` took when the window opened, in a stable order. A change that
+/// was made and then undone before **OK** owes nothing.
+fn pending_restart_notices<'a>(
+    snapshot: &HashMap<(Scope, String), Option<SettingValue>>,
+    store: &SettingsStore,
+    rows: impl IntoIterator<Item = &'a RestartRequired>,
+) -> Vec<RestartNotice> {
+    let mut notices: Vec<RestartNotice> = rows
+        .into_iter()
+        .filter(|row| {
+            let before = snapshot
+                .get(&(row.scope, row.name.clone()))
+                .and_then(Option::as_ref);
+            before != store.get_override(row.scope, &row.name)
+        })
+        .map(|row| row.notice)
+        .collect();
+    notices.sort_unstable();
+    notices.dedup();
+    notices
+}
+
+// ---------------------------------------------------------------------------
 // The plugin.
 // ---------------------------------------------------------------------------
 
@@ -1141,23 +1274,28 @@ struct PreferencesOkOut<'w> {
     floater_commands: MessageWriter<'w, FloaterCommand>,
     /// The notice that the settings have been applied.
     applied: MessageWriter<'w, PreferencesApplied>,
+    /// The restart notices a commit of a restart-scoped setting raises.
+    show: MessageWriter<'w, ShowNotification>,
 }
 
-/// Observer: **OK** — re-snapshot the current values (so the close-edge revert
-/// becomes a no-op and a later Cancel reverts to *these* values), save both
-/// scopes to disk, fire the per-tab apply hook, and close.
+/// Observer: **OK** — raise the restart notice of every restart-scoped row
+/// whose setting this commit changes, re-snapshot the current values (so the
+/// close-edge revert becomes a no-op and a later Cancel reverts to *these*
+/// values), save both scopes to disk, fire the per-tab apply hook, and close.
 fn on_preferences_ok(
     _activate: On<Activate>,
     ui: Option<Res<PreferencesUi>>,
     mut state: ResMut<PreferencesState>,
     settings: Option<Res<ViewerSettings>>,
     walk: BindingWalk,
+    restart_rows: Query<(Entity, &RestartRequired)>,
     out: PreferencesOkOut,
 ) {
     let BindingWalk { bindings, parents } = walk;
     let PreferencesOkOut {
         mut floater_commands,
         mut applied,
+        mut show,
     } = out;
     let Some(ui) = ui else {
         return;
@@ -1165,6 +1303,13 @@ fn on_preferences_ok(
     let Some(settings) = settings else {
         return;
     };
+    let ours = restart_rows
+        .iter()
+        .filter(|(row, _)| is_descendant_of(*row, ui.root, &parents))
+        .map(|(_, restart)| restart);
+    for notice in pending_restart_notices(&state.snapshot, settings.store(), ours) {
+        show.write(ShowNotification::new(notice.template().name()));
+    }
     state.snapshot = snapshot_bindings(settings.store(), ui.root, &bindings, &parents);
     settings.save_async();
     applied.write(PreferencesApplied);
@@ -1349,6 +1494,13 @@ pub(crate) fn mirror_preferences_filter(
     }
 }
 
+/// The filter that finds a changed text the preferences filter matches on: a
+/// row label, or a restart note.
+type ChangedMatchText = (
+    Changed<Text>,
+    Or<(With<PrefRowLabel>, With<PrefRestartNote>)>,
+);
+
 ///
 /// Runs when the term changes **or** any row label's resolved text changes (a
 /// locale switch, the bundle first loading), so the match set is always
@@ -1359,13 +1511,15 @@ pub(crate) fn mirror_preferences_filter(
 /// text a hit is matched on and the class it is highlighted through.
 #[derive(Debug, bevy::ecs::system::SystemParam)]
 pub(crate) struct PrefFilterRows<'w, 's> {
-    /// Whether any row label changed this frame, which is what makes a re-run
-    /// worth doing at all.
-    changed_labels: Query<'w, 's, (), (Changed<Text>, With<PrefRowLabel>)>,
+    /// Whether any row label or restart note changed this frame, which is what
+    /// makes a re-run worth doing at all.
+    changed_labels: Query<'w, 's, (), ChangedMatchText>,
     /// The searchable rows, shown or hidden by the term.
     rows: Query<'w, 's, (Entity, &'static PrefSearchRow, &'static mut Node)>,
     /// The label texts a row is matched on.
     labels: Query<'w, 's, &'static Text>,
+    /// The restart notes, matched on as part of the row they sit in.
+    restart_notes: Query<'w, 's, (&'static Text, &'static ChildOf), With<PrefRestartNote>>,
     /// The class lists a hit is highlighted through.
     classes: Query<'w, 's, &'static mut ClassList>,
 }
@@ -1404,6 +1558,7 @@ pub(crate) fn apply_preferences_filter(
         changed_labels,
         mut rows,
         labels,
+        restart_notes,
         mut classes,
     } = filter_rows;
     let PrefTabTree {
@@ -1420,12 +1575,19 @@ pub(crate) fn apply_preferences_filter(
         return;
     }
     let filtering = !state.filter.is_empty();
+    // The rows whose restart note matches: a note is a direct child of its row.
+    let note_hits: HashSet<Entity> = restart_notes
+        .iter()
+        .filter(|(text, _)| filtering && text.0.to_lowercase().contains(&state.filter))
+        .map(|(_, parent)| parent.parent())
+        .collect();
 
     // Pass over the rows: show / hide, highlight, and count hits per tab.
     let mut tab_has_match: HashMap<usize, bool> = HashMap::new();
     let mut first_match: Option<usize> = None;
     for (row_entity, search_row, mut node) in &mut rows {
         let matched = !filtering
+            || note_hits.contains(&row_entity)
             || labels
                 .get(search_row.label)
                 .is_ok_and(|text| text.0.to_lowercase().contains(&state.filter));
@@ -1683,6 +1845,8 @@ pub fn spawn_preferences_specimen(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use bevy::prelude::*;
     use bevy::ui::InteractionDisabled;
     use bevy::ui_widgets::Activate;
@@ -1691,12 +1855,14 @@ mod tests {
 
     use super::{
         ClassList, EnvPinNoticeShown, EnvPinnedSettings, MATCH_CLASS, NO_MATCH_CLASS, PinKind,
-        PrefRowLabel, PrefSearchRow, PreferencesApplied, PreferencesExtraHits, PreferencesState,
-        PreferencesUi, TEXT_CLASS, annotate_env_pinned_rows, apply_preferences_filter,
-        guard_pref_bindings, on_preferences_cancel, on_preferences_ok,
+        PrefRestartNote, PrefRowLabel, PrefSearchRow, PreferencesApplied, PreferencesExtraHits,
+        PreferencesState, PreferencesUi, RestartNotice, RestartRequired, TEXT_CLASS,
+        annotate_env_pinned_rows, apply_preferences_filter, guard_pref_bindings,
+        on_preferences_cancel, on_preferences_ok, pending_restart_notices,
         track_preferences_open_close,
     };
     use crate::floater::FloaterCommand;
+    use crate::notifications::ShowNotification;
     use crate::settings::ViewerSettings;
     use crate::settings_binding::SettingBinding;
     use crate::ui::UiPanelShown;
@@ -1734,6 +1900,7 @@ mod tests {
             .init_resource::<PreferencesExtraHits>()
             .add_message::<PreferencesApplied>()
             .add_message::<FloaterCommand>()
+            .add_message::<ShowNotification>()
             .add_systems(
                 Update,
                 (
@@ -2263,6 +2430,246 @@ mod tests {
                 .entity(account_control)
                 .contains::<InteractionDisabled>(),
             "the pin keeps the control disabled after the account guard lifts",
+        );
+        Ok(())
+    }
+
+    /// A restart-scoped row of the given kind over `binding`, as
+    /// [`super::require_restart`] would mark it.
+    fn restart_row(binding: &SettingBinding, notice: RestartNotice) -> RestartRequired {
+        RestartRequired {
+            notice,
+            scope: binding.scope(),
+            name: binding.name().to_owned(),
+        }
+    }
+
+    /// A commit owes one notice per distinct kind among the restart-scoped
+    /// settings it changed, sorted: two changed generic rows raise one generic
+    /// notice, an untouched row raises none, and a change made and undone
+    /// before OK raises none either.
+    #[test]
+    fn a_commit_owes_one_notice_per_changed_kind() {
+        let mut store = SettingsStore::new();
+        for name in ["Proxy", "Mirror", "CacheSize", "CacheLocation"] {
+            store
+                .register(name, SettingValue::U32(0), "a restart-scoped knob")
+                .ok();
+        }
+        let rows = [
+            restart_row(&SettingBinding::global("Proxy"), RestartNotice::Proxy),
+            restart_row(&SettingBinding::global("Mirror"), RestartNotice::Setting),
+            restart_row(&SettingBinding::global("CacheSize"), RestartNotice::Setting),
+            restart_row(
+                &SettingBinding::global("CacheLocation"),
+                RestartNotice::CacheLocation,
+            ),
+        ];
+        // The open-time snapshot: CacheSize already carried an override.
+        let snapshot: HashMap<(Scope, String), Option<SettingValue>> = [
+            ((Scope::Global, "Proxy".to_owned()), None),
+            ((Scope::Global, "Mirror".to_owned()), None),
+            (
+                (Scope::Global, "CacheSize".to_owned()),
+                Some(SettingValue::U32(7)),
+            ),
+            ((Scope::Global, "CacheLocation".to_owned()), None),
+        ]
+        .into_iter()
+        .collect();
+        store
+            .set(Scope::Global, "CacheSize", SettingValue::U32(7))
+            .ok();
+        assert_eq!(
+            pending_restart_notices(&snapshot, &store, &rows),
+            vec![],
+            "nothing changed since the window opened"
+        );
+
+        // Change the proxy and both generic rows (the mirror after the cache,
+        // so the order of the rows is not the order of the result).
+        store.set(Scope::Global, "Proxy", SettingValue::U32(1)).ok();
+        store
+            .set(Scope::Global, "CacheSize", SettingValue::U32(9))
+            .ok();
+        store
+            .set(Scope::Global, "Mirror", SettingValue::U32(2))
+            .ok();
+        assert_eq!(
+            pending_restart_notices(&snapshot, &store, &rows),
+            vec![RestartNotice::Proxy, RestartNotice::Setting],
+            "one notice per kind, the location row untouched"
+        );
+
+        // Put every one of them back the way it was: nothing is owed.
+        assert!(store.reset(Scope::Global, "Proxy"));
+        assert!(store.reset(Scope::Global, "Mirror"));
+        store
+            .set(Scope::Global, "CacheSize", SettingValue::U32(7))
+            .ok();
+        assert_eq!(
+            pending_restart_notices(&snapshot, &store, &rows),
+            vec![],
+            "a change undone before OK owes no notice"
+        );
+    }
+
+    /// Every notice names a catalogue template with a one-button form — which
+    /// `TemplateRef` checks at compile time; this pins the mapping itself.
+    #[test]
+    fn restart_notices_raise_the_reference_templates() {
+        assert_eq!(
+            RestartNotice::Proxy.template().name(),
+            "ChangeProxySettings"
+        );
+        assert_eq!(
+            RestartNotice::CacheLocation.template().name(),
+            "CacheWillBeMoved"
+        );
+        assert_eq!(
+            RestartNotice::Setting.template().name(),
+            "ChangeDeferredDebugSetting"
+        );
+    }
+
+    /// The templates OK wrote this frame.
+    fn shown_templates(app: &App) -> Vec<&'static str> {
+        app.world()
+            .resource::<Messages<ShowNotification>>()
+            .iter_current_update_messages()
+            .map(|show| show.template)
+            .collect()
+    }
+
+    /// OK raises a restart-scoped row's notice when it commits a change to the
+    /// row's setting, and only then: an OK that changes only an ordinary row
+    /// raises nothing, and neither does a Cancel that throws a change away.
+    #[test]
+    fn ok_raises_the_notice_of_a_changed_restart_row() {
+        let mut app = app(|store| {
+            store
+                .register("HttpProxy", SettingValue::String(String::new()), "proxy")
+                .ok();
+            store
+                .register("Flag", SettingValue::Bool(false), "a toggle")
+                .ok();
+        });
+        let proxy = SettingBinding::global("HttpProxy");
+        let fixture = spawn_fixture(
+            &mut app,
+            [proxy.clone(), SettingBinding::global("Flag")],
+            ["HTTP proxy", "Show property lines"],
+        );
+        let (proxy_row, _, _) = fixture.rows[0];
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, app.world());
+        super::require_restart(
+            &mut commands,
+            proxy_row,
+            &proxy,
+            RestartNotice::Proxy,
+            super::FONT,
+        );
+        queue.apply(app.world_mut());
+        let ok_button = {
+            let mut entity = app.world_mut().spawn_empty();
+            entity.observe(on_preferences_ok);
+            entity.id()
+        };
+        let press_ok = |app: &mut App| {
+            app.world_mut().trigger(Activate {
+                entity: ok_button,
+                button: None,
+            });
+            app.update();
+        };
+
+        // An OK that changes only the ordinary row.
+        set_open(&mut app, fixture.root, true);
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            Scope::Global,
+            "Flag",
+            SettingValue::Bool(true),
+        );
+        press_ok(&mut app);
+        assert_eq!(shown_templates(&app), Vec::<&str>::new());
+        set_open(&mut app, fixture.root, false);
+
+        // A Cancel that throws a proxy change away.
+        set_open(&mut app, fixture.root, true);
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            Scope::Global,
+            "HttpProxy",
+            SettingValue::String("127.0.0.1:8888".to_owned()),
+        );
+        set_open(&mut app, fixture.root, false);
+        assert_eq!(shown_templates(&app), Vec::<&str>::new());
+
+        // An OK that commits it.
+        set_open(&mut app, fixture.root, true);
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            Scope::Global,
+            "HttpProxy",
+            SettingValue::String("127.0.0.1:8888".to_owned()),
+        );
+        press_ok(&mut app);
+        assert_eq!(shown_templates(&app), vec!["ChangeProxySettings"]);
+    }
+
+    /// The filter matches a restart-scoped row on its note as well as its
+    /// label, so searching for the note's words finds every such row — what
+    /// carrying the phrase in the label used to give.
+    #[test]
+    fn filter_matches_a_restart_note() -> Result<(), TestError> {
+        let mut app = app(|store| {
+            store
+                .register("Flag", SettingValue::Bool(false), "a toggle")
+                .ok();
+            store
+                .register("Mirror", SettingValue::U32(512), "a resolution")
+                .ok();
+        });
+        let mirror = SettingBinding::global("Mirror");
+        let fixture = spawn_fixture(
+            &mut app,
+            [SettingBinding::global("Flag"), mirror.clone()],
+            ["Show property lines", "Mirror resolution"],
+        );
+        let (plain_row, _, _) = fixture.rows[0];
+        let (restart_row, _, _) = fixture.rows[1];
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, app.world());
+        super::require_restart(
+            &mut commands,
+            restart_row,
+            &mirror,
+            RestartNotice::Setting,
+            super::FONT,
+        );
+        queue.apply(app.world_mut());
+        // No locale bundle in this world: write the note's resolved text the
+        // way `Translated` would.
+        let note = app
+            .world_mut()
+            .query_filtered::<Entity, With<PrefRestartNote>>()
+            .single(app.world())?;
+        app.world_mut()
+            .entity_mut(note)
+            .insert(Text::new("Takes effect after a restart"));
+        set_open(&mut app, fixture.root, true);
+        app.world_mut().resource_mut::<PreferencesState>().filter = "restart".to_owned();
+        app.update();
+
+        let display = |row: Entity| app.world().entity(row).get::<Node>().map(|n| n.display);
+        assert_eq!(
+            display(restart_row),
+            Some(Display::Flex),
+            "the note matches"
+        );
+        assert_eq!(
+            display(plain_row),
+            Some(Display::None),
+            "a row with neither a matching label nor a note collapses"
         );
         Ok(())
     }
