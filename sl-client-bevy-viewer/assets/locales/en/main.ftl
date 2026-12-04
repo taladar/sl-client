@@ -4701,9 +4701,12 @@ preferences-row-block-click-sit = Block left-click sitting on objects
 preferences-reset-default = Reset
 
 # The network & cache tab (viewer-preferences-network-cache-tab): bandwidth
-# throttle, HTTP proxy, cache sizes / locations and the clear-cache actions.
+# throttle, the web sign-in, HTTP proxy, cache sizes / locations and the
+# clear-cache actions.
 preferences-section-network = Network
 preferences-row-max-bandwidth = Maximum bandwidth (kbps)
+preferences-section-web = Web
+preferences-row-web-auto-login = Sign the built-in browser in to the Second Life websites
 preferences-section-proxy = HTTP proxy
 preferences-row-http-proxy-enabled = Route HTTP traffic through a proxy
 preferences-row-http-proxy = HTTP proxy (host:port)
@@ -5973,6 +5976,7 @@ setting-desc-UiScale = The UI scale factor (1.0 = native size)
 setting-desc-UiSkin = The UI skin (a directory under assets/skins)
 setting-desc-UiSkinTheme = The skin's theme overlay; empty for the skin's own base
 setting-desc-UseLegacyIMLogNames = Name transcript files with the legacy resident-name scheme
+setting-desc-WebAutoLoginEnabled = Sign the grid account in to the Second Life websites at login, so the built-in browser, the profile Web tab and the Search Web tab open signed in; turning it off signs them out until the next login
 setting-desc-WebContentWindowLimit = Most web browser windows open at once; opening another closes the oldest (0 = no limit)
 setting-desc-WorldMapScale = World-map zoom, in pixels per 256 m region (1-256)
 setting-desc-WorldMapShowAdultEvents = Show Adult event markers on the world map

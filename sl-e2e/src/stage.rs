@@ -2359,7 +2359,6 @@ fn in_process_viewer(
     options.media = MediaRuntime {
         web: setup.media.web,
         video: setup.media.video,
-        ..MediaRuntime::OFF
     };
     if let Some(skin) = &setup.skin {
         options.skin.selection = SkinSelection {

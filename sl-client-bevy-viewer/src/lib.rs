@@ -104,6 +104,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::experience_log::register_settings,
     crate::experiences_floater::register_settings,
     crate::web_floater::register_settings,
+    crate::web_auth::register_settings,
     crate::region_terrain_actions::register_settings,
     crate::login_screen::register_settings,
 ];
@@ -735,12 +736,6 @@ struct Options {
     /// escape hatch when the system's GStreamer misbehaves.
     #[clap(long)]
     disable_video_media: bool,
-    /// Do not log the grid account into the Second Life websites at login
-    /// (`viewer-web-openid-auth`): the in-viewer browser, profile Web tab and
-    /// Search Web tab then browse anonymously instead of already signed in.
-    /// Has no effect off Second Life (OpenSim sends no OpenID token).
-    #[clap(long)]
-    no_web_auth: bool,
     /// Do not auto-fetch a joined group / conference session's server-side
     /// chat backlog (`chat-group-history-server-side`): the Conversations
     /// floater then shows no muted-green server-history band, only local
@@ -1149,7 +1144,6 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
     app_options.media = MediaRuntime {
         web: !options.disable_web_media,
         video: !options.disable_video_media,
-        web_auth: !options.no_web_auth,
     };
     let outcome = ViewerAppBuilder::from_options(app_options).build()?.run()?;
     if let Some(rejection) = outcome.rejected {

@@ -483,3 +483,13 @@ pub mod world_map {
     /// Whether region-name labels draw in the detail regime.
     pub const SETTING_REGION_NAMES: &str = "WorldMapShowRegionNames";
 }
+
+/// Keys owned by `sl-viewer-media`'s `web_auth`, drawn on the preferences
+/// network & cache tab. Global, in the `[media]` section.
+pub mod web_auth {
+    /// Whether the login signs the grid account in to the Second Life
+    /// websites, so the built-in browser, the profile Web tab and the Search
+    /// Web tab open signed in. Default on; live (see `web_auth`). This
+    /// viewer's own name: the reference always signs in.
+    pub const SETTING_WEB_AUTO_LOGIN: &str = "WebAutoLoginEnabled";
+}

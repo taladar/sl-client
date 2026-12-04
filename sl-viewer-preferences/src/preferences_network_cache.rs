@@ -30,6 +30,12 @@
 //!   is consumed before login, and the per-avatar `accounts/<grid>/<name>/`
 //!   subtree under it preserves separation.
 //!
+//! - **Web** — whether the login signs the grid account into the Second Life
+//!   websites, so the built-in browser opens signed in
+//!   ([`crate::web_auth`]'s privacy preference, where the reference's setup
+//!   panel keeps its web-browser rows). A **live** control: turning it off
+//!   clears the browser's shared cookies at once.
+//!
 //! Every restart-scoped row above is marked with the shell's
 //! `require_restart` rather than saying so in its label: one shared note, and
 //! on OK the matching notice (`ChangeProxySettings` for the two proxy rows,
@@ -237,7 +243,7 @@ fn validated_dir(setting: Option<&str>, what: &str) -> Option<std::path::PathBuf
     }
 }
 
-/// Build the tab's content: the network, proxy and cache sections per the
+/// Build the tab's content: the network, web, proxy and cache sections per the
 /// module docs (all controls global scope — machine-wide, like the
 /// reference's setup panel).
 pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
@@ -256,6 +262,15 @@ pub(crate) fn build_network_cache_tab(commands: &mut Commands, panel: Entity, fo
         bandwidth_row,
         Scope::Global,
         SETTING_MAX_BANDWIDTH,
+        font_size,
+    );
+
+    spawn_pref_section(commands, panel, "preferences-section-web", font_size);
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-web-auto-login",
+        SettingBinding::global(crate::web_auth::SETTING_WEB_AUTO_LOGIN),
         font_size,
     );
 
@@ -631,7 +646,7 @@ mod tests {
     }
 
     /// Building the tab into an empty panel spawns every searchable row — one
-    /// network, two proxy, six cache — without panicking.
+    /// network, one web, two proxy, six cache — without panicking.
     #[test]
     fn build_spawns_every_row() {
         let mut app = App::new();
@@ -643,7 +658,7 @@ mod tests {
         let mut rows = app
             .world_mut()
             .query::<&crate::preferences::PrefSearchRow>();
-        assert_eq!(rows.iter(app.world()).count(), 9, "9 searchable rows");
+        assert_eq!(rows.iter(app.world()).count(), 10, "10 searchable rows");
     }
 
     /// Every row / section / button Fluent key this tab spawns is distinct.
@@ -652,9 +667,11 @@ mod tests {
         let keys = [
             "preferences-tab-network-cache",
             "preferences-section-network",
+            "preferences-section-web",
             "preferences-section-proxy",
             "preferences-section-cache",
             "preferences-row-max-bandwidth",
+            "preferences-row-web-auto-login",
             "preferences-row-http-proxy-enabled",
             "preferences-row-http-proxy",
             "preferences-row-texture-cache-size",

@@ -151,6 +151,14 @@ not the login `voice-config`, which Second Life does not send) — is described 
 >   `media_prim.rs` (media-on-a-prim surfaces, focus and input routing) and
 >   `media_controls.rs` (the floating per-face controls bar — browser
 >   chrome for pages, transport + seek scrubber for video).
+> - Website sign-in: on Second Life the login's one-time `openid_token` is
+>   POSTed to `openid_url` and the reply's session cookie goes into the shared
+>   (trusted-UI) browser context only, so the browser, profile Web tab and
+>   Search Web tab open signed in (`sl-viewer-media/src/web_auth.rs`, the
+>   reference's `LLViewerMedia::openIDSetup`). Whether it happens is the
+>   `WebAutoLoginEnabled` preference (Network & Cache ▸ Web, default on).
+>   Turning it off clears the shared cookies at once. The token is then spent,
+>   so turning it back on signs in again only at the next login.
 > - Parcel streaming audio: `sl_gst::AudioStreamPlayer` (audio-only
 >   `playbin3`, ICY "now playing" tags) driven by
 >   `sl-client-bevy-viewer/src/parcel_audio.rs` — per-parcel switching off

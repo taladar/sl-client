@@ -67,7 +67,7 @@ pub(crate) use sl_viewer_settings as settings;
 pub(crate) use sl_viewer_settings::keys::{
     auto_reject, avatar_complexity, derender, exposure, glow, group_notice, hover_text, minimap,
     name_tag_billboard, name_tag_content, offers_invites, parcel_borders, particles, people,
-    presence, probes, radar, render_priority, tonemap, world_map,
+    presence, probes, radar, render_priority, tonemap, web_auth, world_map,
 };
 pub(crate) use sl_viewer_ui_core::i18n;
 pub(crate) use sl_viewer_ui_core::skin;

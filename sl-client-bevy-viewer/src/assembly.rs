@@ -356,9 +356,6 @@ pub struct MediaRuntime {
     pub web: bool,
     /// Whether the video (GStreamer) engine may initialise.
     pub video: bool,
-    /// Whether to auto-login the grid account into the Second Life websites at
-    /// login (`viewer-web-openid-auth`); cleared by `--no-web-auth`.
-    pub web_auth: bool,
 }
 
 impl MediaRuntime {
@@ -368,7 +365,6 @@ impl MediaRuntime {
     pub const OFF: Self = Self {
         web: false,
         video: false,
-        web_auth: false,
     };
 }
 
@@ -378,7 +374,6 @@ impl Default for MediaRuntime {
         Self {
             web: true,
             video: true,
-            web_auth: true,
         }
     }
 }

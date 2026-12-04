@@ -1098,9 +1098,10 @@ impl Plugin for ViewerShellPlugins {
             // The Second Life website auto-login (viewer-web-openid-auth): at login,
             // POST the login response's OpenID token off-thread and inject the reply's
             // session cookie into the shared browser context, so the web surfaces
-            // open already signed in. No-op off Second Life or with `--no-web-auth`.
+            // open already signed in. No-op off Second Life, with the web engine off
+            // or with the WebAutoLoginEnabled preference off.
             .add_plugins(crate::web_auth::WebAuthPlugin {
-                enabled: self.media.web && self.media.web_auth,
+                engine_enabled: self.media.web,
             })
             // Recovers the real DNS / TCP / TLS / HTTP reason a media stream failed,
             // which GStreamer's souphttpsrc hides — shared by the parcel-audio and
