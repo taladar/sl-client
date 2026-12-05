@@ -282,8 +282,12 @@ and the stage waits in frames. wgpu's own validation stays on. One test,
 `validation::test::the_catalogue_scene_passes_the_vulkan_validation_layer`,
 asks for the layer with `StageBuilder::vulkan_validation()` (process backend
 only) and fails on any `VALIDATION` report in its viewer's log; the layer's
-`PERFORMANCE` advice is logged and fails nothing. Set `WGPU_VALIDATION=1` to
-run anything else under it.
+`PERFORMANCE` advice is logged and fails nothing. The stage sets
+`WGPU_DEBUG=1` as well: a release build has no debug assertions, and without
+that flag wgpu installs no debug messenger, so the layer prints its own
+reports, errors only, straight to stdout. The stage reads that form too. Set
+`WGPU_VALIDATION=1` (and `WGPU_DEBUG=1` in a release build) to run anything
+else under the layer.
 
 The cheaper tiers speak the same locators: `sl_viewer_automation::in_app`
 drives a fixture `App` by hand-stepped frames with the same engine, so a

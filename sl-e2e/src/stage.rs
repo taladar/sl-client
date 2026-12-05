@@ -436,9 +436,12 @@ impl StageBuilder {
     /// So a test meant to show the shaders and pipelines to the layer asks for
     /// it here. The process backend only: a viewer of its own reads the
     /// variable at start, where an in-process one would share the test
-    /// process's environment. A finding is a `VALIDATION [...]` line of
-    /// `wgpu_hal::vulkan::instance` in a viewer's log; the layer's
-    /// `PERFORMANCE` advice is logged by the stage, and fails nothing.
+    /// process's environment. `WGPU_DEBUG=1` comes with it, so that a viewer
+    /// built without debug assertions still routes the layer's reports into
+    /// its log. A finding is a `VALIDATION [...]` line of
+    /// `wgpu_hal::vulkan::instance` in a viewer's log, or a `Validation Error`
+    /// the layer printed itself; the layer's `PERFORMANCE` advice is logged by
+    /// the stage, and fails nothing.
     #[must_use]
     pub fn vulkan_validation(mut self) -> Self {
         self.setup.vulkan_validation = true;
@@ -1058,11 +1061,33 @@ enum LayerMessage {
 /// stripped), each with the indented lines that follow its header. wgpu-hal
 /// logs one as `<type> [<message id> (<number>)]` under
 /// `wgpu_hal::vulkan::instance`, with the message on the lines after it.
+///
+/// Without wgpu's debug-utils messenger the layer prints its reports to
+/// stdout itself, as `Validation Error: [ <message id> ] …` up to a blank
+/// line. Those are read too, so a viewer that came up without the messenger
+/// cannot pass the check by having its findings in the other form.
 fn vulkan_layer_messages(log: &str) -> Vec<(LayerMessage, String)> {
     const TARGET: &str = "wgpu_hal::vulkan::instance: ";
     let mut messages: Vec<(LayerMessage, String)> = Vec::new();
     let mut open = false;
+    // Inside one of the layer's own stdout reports, which run to a blank line.
+    let mut native = false;
     for line in log.lines() {
+        if native {
+            if line.trim().is_empty() {
+                native = false;
+            } else if let Some((_kind, message)) = messages.last_mut() {
+                message.push(' ');
+                message.push_str(line.trim());
+            }
+            continue;
+        }
+        if let Some(kind) = native_layer_report(line) {
+            messages.push((kind, line.trim().to_owned()));
+            open = false;
+            native = true;
+            continue;
+        }
         if line.starts_with('\t') {
             if open && let Some((_kind, message)) = messages.last_mut() {
                 message.push(' ');
@@ -1095,6 +1120,19 @@ fn vulkan_layer_messages(log: &str) -> Vec<(LayerMessage, String)> {
         open = true;
     }
     messages
+}
+
+/// What kind of report `line` opens when it is the header of one the
+/// validation layer printed to stdout itself: `Validation Error: [ … ]` or a
+/// `Validation Warning` breaches the specification, a `Validation Performance
+/// Warning` advises.
+fn native_layer_report(line: &str) -> Option<LayerMessage> {
+    let (severity, _rest) = line.split_once(": [")?;
+    match severity {
+        "Validation Error" | "Validation Warning" => Some(LayerMessage::Validation),
+        "Validation Performance Warning" => Some(LayerMessage::Performance),
+        _ => None,
+    }
 }
 
 /// `text` without its ANSI escape sequences (`ESC [ … letter`), as a log
@@ -1671,7 +1709,15 @@ impl Stage {
             launch = launch.args(["--skin".to_owned(), skin.clone()]);
         }
         if self.setup.vulkan_validation {
-            launch = launch.env("WGPU_VALIDATION", "1".to_owned());
+            // `WGPU_DEBUG` too: only under it does wgpu install the debug-utils
+            // messenger that routes the layer's reports into the log as
+            // `wgpu_hal::vulkan::instance` records, and name the shader modules
+            // and pipelines they mention. A build without debug assertions
+            // leaves it off, and the layer then prints its own reports straight
+            // to stdout, filtered to errors.
+            launch = launch
+                .env("WGPU_VALIDATION", "1".to_owned())
+                .env("WGPU_DEBUG", "1".to_owned());
         }
         if self.setup.watch_skins {
             launch = launch
@@ -2471,6 +2517,46 @@ mod tests {
                     super::LayerMessage::Validation,
                     "VALIDATION [VUID-vkCmdDraw-None-08600 (0x4768cf39)] The pipeline layout \
                      is not compatible."
+                        .to_owned()
+                ),
+            ]
+        );
+    }
+
+    /// **A report the layer printed itself is read too.** Without wgpu's
+    /// debug-utils messenger the layer writes `Validation Error: [ … ]` to
+    /// stdout, up to a blank line, and that error fails the check like a
+    /// `VALIDATION` record would; a performance warning in the same form is
+    /// advice. A viewer log line around it is neither.
+    #[test]
+    fn the_validation_layers_own_stdout_reports_are_read_from_a_viewer_log() {
+        let log = [
+            "\u{1b}[2m2026-12-05T14:13:27Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m sl_viewer: before",
+            "Validation Error: [ VUID-StandaloneSpirv-None-10684 ] | MessageID = 0xb210f7c2",
+            "vkCreateShaderModule(): pCreateInfo->pCode (spirv-val produced an error):",
+            "  %413 = OpVariable %_ptr_Function__struct_10 Function %415",
+            "",
+            "Validation Performance Warning: [ WARNING-Shader-OutputNotConsumed ] | x",
+            "Vertex attribute at location 2 not consumed by vertex shader.",
+            "",
+            "\u{1b}[2m2026-12-05T14:13:28Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m sl_viewer: after",
+        ]
+        .join("\n");
+        assert_eq!(
+            super::vulkan_layer_messages(&super::strip_ansi(&log)),
+            vec![
+                (
+                    super::LayerMessage::Validation,
+                    "Validation Error: [ VUID-StandaloneSpirv-None-10684 ] | MessageID = \
+                     0xb210f7c2 vkCreateShaderModule(): pCreateInfo->pCode (spirv-val \
+                     produced an error): %413 = OpVariable %_ptr_Function__struct_10 Function \
+                     %415"
+                        .to_owned()
+                ),
+                (
+                    super::LayerMessage::Performance,
+                    "Validation Performance Warning: [ WARNING-Shader-OutputNotConsumed ] | x \
+                     Vertex attribute at location 2 not consumed by vertex shader."
                         .to_owned()
                 ),
             ]

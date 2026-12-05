@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 305 |
+| ready | 304 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 4 |
-| done | 1671 |
+| bugs | 5 |
+| done | 1672 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2204** |
+| **total** | **2205** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (305)
+## ready (304)
 
 ### protocol
 
@@ -744,8 +744,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Capture a whole region and replay it as a rendering benchmark
 - [`viewer-perf-render-app-bound-frame`](ready/viewer-perf-render-app-bound-frame.md)
   — Average frame is now render-app bound (render graph / GPU draw)
-- [`viewer-perf-unconsumed-vertex-attributes`](ready/viewer-perf-unconsumed-vertex-attributes.md)
-  — One pipeline feeds vertex attributes 2 and 3 its vertex shader never reads
 - [`viewer-perf-update-objects-budget-moves-removes`](ready/viewer-perf-update-objects-budget-moves-removes.md)
   — update_objects 124 ms spike — identify cause, then budget moves/removes
 - [`viewer-performance-floater`](ready/viewer-performance-floater.md) —
@@ -1190,7 +1188,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (4)
+## bugs (5)
 
 ### viewer
 
@@ -1198,12 +1196,15 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
   Some worn mesh hair does not render (visible in Firestorm)
+- [`viewer-naga-spirv-fails-spirv-val`](bugs/viewer-naga-spirv-fails-spirv-val.md)
+  — naga's SPIR-V fails spirv-val (VUID-StandaloneSpirv-None-10684), and wgpu
+  hides it
 - [`viewer-near-avatar-stuck-coarse-sphere`](bugs/viewer-near-avatar-stuck-coarse-sphere.md)
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1671)
+## done (1672)
 
 ### protocol
 
@@ -2977,6 +2978,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Layout gate defeated per-frame by the minimap compass and status readouts
 - [`viewer-perf-ui-layout-per-frame-relayout`](done/viewer-perf-ui-layout-per-frame-relayout.md)
   — Cut per-frame UI layout cost — structural bevy_ui floor
+- [`viewer-perf-unconsumed-vertex-attributes`](done/viewer-perf-unconsumed-vertex-attributes.md)
+  — One pipeline feeds vertex attributes 2 and 3 its vertex shader never reads
 - [`viewer-perf-water-exclusion-camera-idle`](done/viewer-perf-water-exclusion-camera-idle.md)
   — The water exclusion camera renders every frame, also with nothing on its
   layer

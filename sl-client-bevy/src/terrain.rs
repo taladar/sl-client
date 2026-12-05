@@ -158,23 +158,47 @@ impl Material for TerrainMaterial {
     }
 
     /// Pin the vertex buffer layout to position / normal / UV0 plus the custom
-    /// [`ATTRIBUTE_TERRAIN_WEIGHTS`] weight attribute, matching the shader's
-    /// vertex `@location`s.
+    /// [`ATTRIBUTE_TERRAIN_WEIGHTS`] weight attribute on the terrain shader's
+    /// own pipelines, and leave the prepass pipelines Bevy also runs this on
+    /// (the shadow casters' depth pass, with Bevy's vertex shader) the layout
+    /// Bevy derived for them.
     fn specialize(
         _pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
         _key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        let vertex_layout = layout.0.get_layout(&[
-            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-            Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
-            Mesh::ATTRIBUTE_UV_0.at_shader_location(2),
-            ATTRIBUTE_TERRAIN_WEIGHTS.at_shader_location(3),
-        ])?;
-        descriptor.vertex.buffers = vec![vertex_layout];
-        Ok(())
+        pin_terrain_vertex_layout(descriptor, layout)
     }
+}
+
+/// Pin `descriptor`'s vertex buffer layout to position / normal / UV0 plus the
+/// custom [`ATTRIBUTE_TERRAIN_WEIGHTS`] weight attribute, matching the terrain
+/// shader's vertex `@location`s — but only on a pipeline whose vertex stage
+/// *is* the terrain shader.
+///
+/// Bevy runs a material's `specialize` on its prepass pipelines too (the
+/// shadow casters' depth pass is one), and those run Bevy's own prepass vertex
+/// shader, whose layout Bevy has already derived from the mesh: position at 0,
+/// UV0 at 1. Pinning the terrain layout there fed that shader the normal as its
+/// UV and two attributes, at 2 and 3, it never reads, which the Vulkan
+/// validation layer reports as `WARNING-Shader-OutputNotConsumed`; under a
+/// normal prepass it would also have read the blend weights as the normal.
+fn pin_terrain_vertex_layout(
+    descriptor: &mut RenderPipelineDescriptor,
+    layout: &MeshVertexBufferLayoutRef,
+) -> Result<(), SpecializedMeshPipelineError> {
+    if descriptor.vertex.shader != TERRAIN_SHADER_HANDLE {
+        return Ok(());
+    }
+    let vertex_layout = layout.0.get_layout(&[
+        Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+        Mesh::ATTRIBUTE_NORMAL.at_shader_location(1),
+        Mesh::ATTRIBUTE_UV_0.at_shader_location(2),
+        ATTRIBUTE_TERRAIN_WEIGHTS.at_shader_location(3),
+    ])?;
+    descriptor.vertex.buffers = vec![vertex_layout];
+    Ok(())
 }
 
 /// The plugin that registers the [`TerrainMaterial`] and loads its shader. Add
@@ -196,5 +220,84 @@ impl Plugin for TerrainMaterialPlugin {
             Shader::from_wesl(source, "embedded://sl_client_bevy/terrain.wesl")
         });
         app.add_plugins(MaterialPlugin::<TerrainMaterial>::default());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::asset::{Handle, RenderAssetUsages, uuid_handle};
+    use bevy::mesh::{Mesh, MeshVertexBufferLayoutRef, MeshVertexBufferLayouts, PrimitiveTopology};
+    use bevy::render::render_resource::RenderPipelineDescriptor;
+    use bevy::shader::Shader;
+    use pretty_assertions::assert_eq;
+
+    use super::{ATTRIBUTE_TERRAIN_WEIGHTS, TERRAIN_SHADER_HANDLE, pin_terrain_vertex_layout};
+
+    /// A stand-in for Bevy's prepass vertex shader: any shader but the
+    /// terrain's.
+    const PREPASS_SHADER: Handle<Shader> = uuid_handle!("0b6f2a51-3c1d-4e8f-9a7b-5d2c8e4f1a60");
+
+    /// The vertex buffer layout of a terrain mesh: the four attributes the
+    /// terrain mesh builder gives every vertex.
+    fn terrain_mesh_layout() -> MeshVertexBufferLayoutRef {
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0_f32; 3]; 3])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0_f32, 0.0, 1.0]; 3])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0_f32; 2]; 3])
+        .with_inserted_attribute(ATTRIBUTE_TERRAIN_WEIGHTS, vec![[0.25_f32; 4]; 3])
+        .get_mesh_vertex_buffer_layout(&mut MeshVertexBufferLayouts::default())
+    }
+
+    /// The shader locations `descriptor`'s vertex buffers feed, in order.
+    fn shader_locations(descriptor: &RenderPipelineDescriptor) -> Vec<u32> {
+        descriptor
+            .vertex
+            .buffers
+            .iter()
+            .flat_map(|buffer| {
+                buffer
+                    .attributes
+                    .iter()
+                    .map(|attribute| attribute.shader_location)
+            })
+            .collect()
+    }
+
+    /// **The terrain layout is pinned on the terrain shader's pipeline only.**
+    /// Its own pipeline is fed position, normal, UV0 and the blend weights at
+    /// 0 to 3; a prepass pipeline, which runs Bevy's vertex shader, keeps the
+    /// position-and-UV layout Bevy derived for it, where pinning the terrain
+    /// one fed that shader two attributes it never reads (the validation
+    /// layer's `WARNING-Shader-OutputNotConsumed` for locations 2 and 3).
+    #[test]
+    fn the_terrain_layout_is_pinned_on_the_terrain_shaders_pipeline_only() {
+        let layout = terrain_mesh_layout();
+
+        let mut terrain = RenderPipelineDescriptor::default();
+        terrain.vertex.shader = TERRAIN_SHADER_HANDLE;
+        assert_eq!(
+            pin_terrain_vertex_layout(&mut terrain, &layout).ok(),
+            Some(())
+        );
+        assert_eq!(shader_locations(&terrain), vec![0, 1, 2, 3]);
+
+        let mut prepass = RenderPipelineDescriptor::default();
+        prepass.vertex.shader = PREPASS_SHADER;
+        let bevy_derived = layout
+            .0
+            .get_layout(&[
+                Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+                Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
+            ])
+            .ok();
+        prepass.vertex.buffers = bevy_derived.into_iter().collect();
+        assert_eq!(
+            pin_terrain_vertex_layout(&mut prepass, &layout).ok(),
+            Some(())
+        );
+        assert_eq!(shader_locations(&prepass), vec![0, 1]);
     }
 }
