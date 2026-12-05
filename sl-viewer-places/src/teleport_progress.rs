@@ -735,15 +735,19 @@ fn render_overlay(time: Res<Time>, mut flow: ResMut<TeleportFlow>, parts: Overla
         flow.entry = None;
     }
 
+    // The idle case is nearly every frame of a session, so the root's
+    // visibility goes through `set_shown`: an unguarded write would mark it
+    // `Changed<Visibility>` on each of them and re-run visibility propagation
+    // for the whole overlay for nothing.
     let Some(entry) = flow.entry.as_ref() else {
-        if let Ok(mut visibility) = root.single_mut() {
-            *visibility = Visibility::Hidden;
+        if let Ok(visibility) = root.single_mut() {
+            set_shown(visibility, false);
         }
         return;
     };
 
-    if let Ok(mut visibility) = root.single_mut() {
-        *visibility = Visibility::Inherited;
+    if let Ok(visibility) = root.single_mut() {
+        set_shown(visibility, true);
     }
 
     let elapsed = (now - entry.started_at).max(0.0);
@@ -779,20 +783,17 @@ fn render_overlay(time: Res<Time>, mut flow: ResMut<TeleportFlow>, parts: Overla
 
     // The message / warning line: the failure detail, the slow warning, or the
     // simulator's latest progress message — hidden when there is nothing to say.
-    if let Ok((mut text, mut visibility)) = messages.single_mut() {
+    if let Ok((mut text, visibility)) = messages.single_mut() {
         let line = message_line(entry);
-        match line {
-            Some(line) => {
-                set_text(&mut text, &line);
-                *visibility = Visibility::Inherited;
-            }
-            None => *visibility = Visibility::Hidden,
+        if let Some(line) = &line {
+            set_text(&mut text, line);
         }
+        set_shown(visibility, line.is_some());
     }
 
     // Buttons: Cancel while pending, Dismiss + (when possible) Retry on failure,
     // nothing on a fleeting success.
-    for (kind, mut visibility) in &mut overlay_buttons {
+    for (kind, visibility) in &mut overlay_buttons {
         let wanted = match kind {
             OverlayButton::Cancel => offers_cancel(entry),
             OverlayButton::Dismiss => matches!(entry.outcome, Outcome::Failed { .. }),
@@ -800,15 +801,18 @@ fn render_overlay(time: Res<Time>, mut flow: ResMut<TeleportFlow>, parts: Overla
                 matches!(entry.outcome, Outcome::Failed { .. }) && entry.retry.is_some()
             }
         };
-        let next = if wanted {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        if *visibility != next {
-            *visibility = next;
-        }
+        set_shown(visibility, wanted);
     }
+}
+
+/// Show (`Inherited`) or hide `visibility`, writing only when that changes it,
+/// so a frame on which nothing moved leaves the component's change tick alone.
+fn set_shown(mut visibility: Mut<'_, Visibility>, shown: bool) {
+    let _changed = visibility.set_if_neq(if shown {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    });
 }
 
 /// Whether the overlay offers Cancel: while pending, unless the simulator ruled
@@ -869,11 +873,15 @@ fn message_line(entry: &Entry) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, Outcome, Phase, TeleportFlow, confirms_a_cancel, detail_line, failure_reason,
-        message_line, offers_cancel, progress_text_key, status_line, teleport_readout, watchdog,
+        Entry, Outcome, OverlayButton, OverlayMessage, OverlayRoot, Phase, TeleportFlow,
+        confirms_a_cancel, detail_line, failure_reason, message_line, offers_cancel,
+        progress_text_key, render_overlay, status_line, teleport_readout, watchdog,
     };
     use bevy::ecs::system::RunSystemOnce as _;
-    use bevy::prelude::{Messages, Time, World};
+    use bevy::prelude::{
+        App, Changed, Entity, Last, Messages, Query, ResMut, Resource, Text, Time, Update,
+        Visibility, World,
+    };
     use core::time::Duration;
     use pretty_assertions::assert_eq;
     use sl_automation_proto::{TeleportReadout, TeleportState};
@@ -1171,6 +1179,78 @@ mod tests {
             message_line(&entry).as_deref(),
             Some("Region full\nTry again shortly"),
             "the failure reason + detail outrank everything",
+        );
+    }
+
+    /// How many overlay entities a frame marked `Changed<Visibility>`.
+    #[derive(Resource, Default)]
+    struct VisibilityChanges(usize);
+
+    /// Count this frame's visibility changes into [`VisibilityChanges`].
+    fn count_visibility_changes(
+        changed: Query<(), Changed<Visibility>>,
+        mut changes: ResMut<VisibilityChanges>,
+    ) {
+        changes.0 = changed.iter().count();
+    }
+
+    /// The overlay writes its visibilities only when they change: an idle
+    /// session's frames, nearly all of them, leave every one untouched, and a
+    /// teleport starting or ending changes exactly the entities it shows or
+    /// hides, once.
+    #[test]
+    fn an_idle_overlay_leaves_its_visibility_unchanged() {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<TeleportFlow>()
+            .init_resource::<VisibilityChanges>()
+            .add_systems(Update, render_overlay)
+            .add_systems(Last, count_visibility_changes);
+        let world = app.world_mut();
+        let root = world.spawn((OverlayRoot, Visibility::Hidden)).id();
+        let _message = world
+            .spawn((OverlayMessage, Text::default(), Visibility::Hidden))
+            .id();
+        let cancel = world
+            .spawn((OverlayButton::Cancel, Visibility::Hidden))
+            .id();
+        let shown = |app: &App, entity: Entity| {
+            app.world().get::<Visibility>(entity) == Some(&Visibility::Inherited)
+        };
+        let changes = |app: &App| app.world().resource::<VisibilityChanges>().0;
+
+        // The spawn frame reports the new components; the idle ones after it
+        // must report nothing.
+        app.update();
+        for frame in 0..3 {
+            app.update();
+            assert_eq!(changes(&app), 0, "idle frame {frame} rewrote a visibility");
+        }
+        assert!(!shown(&app, root));
+
+        // A teleport shows the overlay and its Cancel button, and nothing else.
+        app.world_mut().resource_mut::<TeleportFlow>().entry = Some(pending());
+        app.update();
+        assert!(shown(&app, root) && shown(&app, cancel));
+        assert_eq!(changes(&app), 2, "a teleport shows the overlay and Cancel");
+        app.update();
+        assert_eq!(
+            changes(&app),
+            0,
+            "a quiet in-flight frame rewrote a visibility"
+        );
+
+        // Ending it hides the root once; the button keeps its own state under a
+        // hidden parent.
+        app.world_mut().resource_mut::<TeleportFlow>().entry = None;
+        app.update();
+        assert!(!shown(&app, root));
+        assert_eq!(changes(&app), 1, "ending the teleport hides the overlay");
+        app.update();
+        assert_eq!(
+            changes(&app),
+            0,
+            "an idle frame after a teleport rewrote a visibility"
         );
     }
 }

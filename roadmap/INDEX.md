@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 306 |
+| ready | 305 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1670 |
+| done | 1671 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2204** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (306)
+## ready (305)
 
 ### protocol
 
@@ -744,8 +744,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Capture a whole region and replay it as a rendering benchmark
 - [`viewer-perf-render-app-bound-frame`](ready/viewer-perf-render-app-bound-frame.md)
   — Average frame is now render-app bound (render graph / GPU draw)
-- [`viewer-perf-teleport-overlay-idle-visibility`](ready/viewer-perf-teleport-overlay-idle-visibility.md)
-  — Teleport progress overlay writes Hidden visibility every idle frame
 - [`viewer-perf-unconsumed-vertex-attributes`](ready/viewer-perf-unconsumed-vertex-attributes.md)
   — One pipeline feeds vertex attributes 2 and 3 its vertex shader never reads
 - [`viewer-perf-update-objects-budget-moves-removes`](ready/viewer-perf-update-objects-budget-moves-removes.md)
@@ -1205,7 +1203,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1670)
+## done (1671)
 
 ### protocol
 
@@ -2969,6 +2967,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Steady-state frame rate caps at ~46 fps on the local grid (was 60)
 - [`viewer-perf-systems-per-frame`](done/viewer-perf-systems-per-frame.md) —
   Update and PostUpdate cost more in scheduling than in work
+- [`viewer-perf-teleport-overlay-idle-visibility`](done/viewer-perf-teleport-overlay-idle-visibility.md)
+  — Teleport progress overlay writes Hidden visibility every idle frame
 - [`viewer-perf-terrain-update-per-frame`](done/viewer-perf-terrain-update-per-frame.md)
   — Dirty-gate terrain::update_terrain (runs every frame)
 - [`viewer-perf-terse-update-fast-path`](done/viewer-perf-terse-update-fast-path.md)
