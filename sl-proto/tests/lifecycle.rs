@@ -20584,6 +20584,71 @@ mod test {
         Ok(())
     }
 
+    /// A revoke naming the current region's id reaches every script in the
+    /// region, attachments included (the reference's *Stop Avatar Animations &
+    /// Revoke Permissions*, OpenSim's `HandleRevokePermissions` with the region
+    /// id): the honoured bits leave every grant, and the others stay.
+    #[test]
+    fn a_region_wide_revoke_reaches_every_grant_in_the_region() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        drain(&mut session)?;
+        let region = 0xA;
+        // A second handshake, mid-session, names the region's id.
+        let handshake = server_message(&region_handshake_with_id("Here", region), 2, true)?;
+        session.handle_datagram(sim_addr(), &handshake, now)?;
+        let avatar = avatar_update(500, 1);
+        session.handle_datagram(sim_addr(), &server_message(&avatar, 5, true)?, now)?;
+        let attach = attachment_update(600, 0xA77, 500);
+        session.handle_datagram(sim_addr(), &server_message(&attach, 6, true)?, now)?;
+        let world = object_update(700, 0xB88, zero_vec());
+        session.handle_datagram(sim_addr(), &server_message(&world, 7, true)?, now)?;
+        drain_events(&mut session);
+        drain(&mut session)?;
+
+        let attach_task = ObjectKey::from(uuid::Uuid::from_u128(0xA77));
+        let world_task = ObjectKey::from(uuid::Uuid::from_u128(0xB88));
+        // A holder the object cache has never seen: the in-world fallback.
+        let unseen_task = ObjectKey::from(uuid::Uuid::from_u128(0xC99));
+        let item = InventoryKey::from(uuid::Uuid::from_u128(0x00C0_FFEE));
+        let anim = ScriptPermissions(
+            ScriptPermissions::TRIGGER_ANIMATION | ScriptPermissions::OVERRIDE_ANIMATIONS,
+        );
+        let anim_and_teleport = ScriptPermissions(anim.0 | ScriptPermissions::TELEPORT);
+        session.answer_script_permissions(attach_task, item, anim, None, now)?;
+        session.answer_script_permissions(world_task, item, anim_and_teleport, None, now)?;
+        session.answer_script_permissions(unseen_task, item, anim, None, now)?;
+        drain(&mut session)?;
+
+        // A revoke naming some other id is an ordinary object revoke, of an
+        // object nobody granted anything: nothing changes.
+        session.revoke_script_permissions(
+            ObjectKey::from(uuid::Uuid::from_u128(0xB)),
+            anim,
+            now,
+        )?;
+        drain(&mut session)?;
+        assert_eq!(session.script_grants().count(), 3);
+
+        session.revoke_script_permissions(
+            ObjectKey::from(uuid::Uuid::from_u128(region)),
+            anim,
+            now,
+        )?;
+        drain(&mut session)?;
+        let left: Vec<(ObjectKey, ScriptPermissions)> = session
+            .script_grants()
+            .map(|grant| (grant.task_id, grant.granted))
+            .collect();
+        assert_eq!(
+            left,
+            vec![(world_task, ScriptPermissions(ScriptPermissions::TELEPORT))],
+            "every grant in the region loses its animation bits, and only the \
+             teleport bit is left"
+        );
+        Ok(())
+    }
+
     #[test]
     fn teleport_drops_inworld_grants_keeps_attachment() -> Result<(), TestError> {
         let now = Instant::now();

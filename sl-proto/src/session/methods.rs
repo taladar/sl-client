@@ -11729,6 +11729,16 @@ impl Session {
     /// simulator keeps enforcing, so the conservative mirror leaves them; control
     /// grants are released via [`Session::release_script_controls`], not here.
     ///
+    /// Naming the **current region's id** instead of an object revokes from every
+    /// script in the region, the agent's own attachments included — the
+    /// reference viewer's *Stop Avatar Animations & Revoke Permissions*
+    /// (`LLAgent::sendRevokePermissions` with the region id; OpenSim's
+    /// `ScenePresence.HandleRevokePermissions` walks every object group in the
+    /// scene). The mirror then clears the honoured bits from every grant it
+    /// holds on the root circuit, from its attachments, and from the in-world
+    /// grants it could not place on a circuit; a grant held in a neighbour
+    /// region keeps them.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::NoCircuit`] if no circuit is established yet, or
@@ -11741,16 +11751,28 @@ impl Session {
     ) -> Result<(), Error> {
         let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
         circuit.send_revoke_permissions(object_id, permissions, now)?;
+        let root = circuit.id;
+        let region_wide = self
+            .world
+            .region_id(root)
+            .is_some_and(|region_id| !region_id.is_nil() && region_id == object_id.uuid());
         // Mirror only the bits the simulator honours for `RevokePermissions`.
         let honoured = permissions.0
             & (ScriptPermissions::TRIGGER_ANIMATION | ScriptPermissions::OVERRIDE_ANIMATIONS);
         if honoured != 0 {
             self.script_grants.retain(|holder, grant| {
-                // Only a grant on this object loses the honoured bits; denials and
-                // grants on other objects are untouched. A grant emptied by the
-                // revoke is dropped (a denial is always kept).
+                // Only a grant the revoke reaches loses the honoured bits: one on
+                // this object, or for a region-wide revoke one in this region.
+                // Denials and the grants it does not reach are untouched. A grant
+                // emptied by the revoke is dropped (a denial is always kept).
+                let reached = if region_wide {
+                    matches!(grant.kind, HolderKind::Attachment)
+                        || grant.circuit.is_none_or(|circuit| circuit == root)
+                } else {
+                    holder.task_id == object_id
+                };
                 if let GrantStatus::Granted(ref mut granted) = grant.status {
-                    if holder.task_id == object_id {
+                    if reached {
                         granted.0 &= !honoured;
                     }
                     return granted.0 != 0;

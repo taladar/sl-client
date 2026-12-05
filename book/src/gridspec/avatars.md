@@ -376,9 +376,19 @@ sources and the physical block — what both grids' shapes need.
 chat bar on each fake flavour and checks that the typing animation it starts
 comes back in its own set, in the flavour's shape, and drops out when it
 stops. It sends the stop of a one-shot that has run out itself
-(`motion_stops.rs`), which both grids rely on. It has no *Stop animations*
-yet, which is the only way out of an overrider's posture or of an animation
-whose object is gone (`viewer-stop-animating-me`).
+(`motion_stops.rs`), which both grids rely on.
+
+Its *Stop animations* is the reference's, under Avatar ▸ Avatar Health
+(`stop_animations.rs`): *Stop Avatar Animations* (`Alt+Shift+A`) stops the
+own avatar's signalled set but `do_not_disturb` and `sit_ground_constrained`,
+locally and in one `AgentAnimation`, then sends the reset and starts `stand`
+again unless the avatar sits on the ground. *Stop Avatar Animations & Revoke
+Permissions* also revokes `TRIGGER_ANIMATION` and `OVERRIDE_ANIMATIONS` from
+every script in the region, by naming the region's id, and stands the avatar
+up from an object, while `RevokePermsOnStopAnimation` is on (the default).
+`e2e`
+(`stop_animations::both_stops_reach_the_grid_as_the_reference_sends_them`)
+checks what each makes both fake flavours hear.
 
 ## What the fake grid does about it
 

@@ -5225,6 +5225,9 @@ menu-bar-joystick-flycam = Joystick Flycam
 menu-bar-movement = Movement
 menu-bar-sit-down = Sit Down
 menu-bar-stand-up = Stand Up
+menu-bar-avatar-health = Avatar Health
+menu-bar-stop-animations = Stop Avatar Animations
+menu-bar-stop-animations-revoke = Stop Avatar Animations & Revoke Permissions
 menu-bar-advanced = Advanced
 menu-bar-script-errors = Script Errors…
 menu-bar-debug-settings = Debug settings…
@@ -5963,6 +5966,7 @@ setting-desc-ShowHoverTips = Show hover tooltips over objects and avatars
 setting-desc-ShowJoinedGroupInvitations = Show invitations to groups I am already a member of
 setting-desc-ShowLandTips = Show a hover tooltip over land when nothing else is under the cursor
 setting-desc-ShowNameTags = Show floating name tags over avatars
+setting-desc-RevokePermsOnStopAnimation = Whether Stop Avatar Animations & Revoke Permissions also revokes the animation permissions scripts in the region hold
 setting-desc-ShowOwnComplexity = Show the render-cost line on your own name tag (your only read-out of it)
 setting-desc-ShowOwnNameTag = Show the name tag over your own avatar too
 setting-desc-ShowParcelOwners = Tint the ground itself by parcel-ownership class (green = yours, aqua = your group's, red = someone else's, orange = for sale, violet = auction, grey = public)

@@ -60,7 +60,10 @@ more before it believes it.
   permissions }` revokes LSL permissions previously granted to an object
   (`RevokePermissions`) — the inverse of the permission grant below. It is
   object-scoped (by `ObjectKey`, not the per-circuit local id), so it applies
-  wherever that object is.
+  wherever that object is. Naming the current region's id instead revokes
+  from every script in the region, attachments included, as the reference's
+  *Stop Avatar Animations & Revoke Permissions* does; the session's grant
+  mirror then clears the animation bits from every grant in that region.
 
 ## Task-script control
 

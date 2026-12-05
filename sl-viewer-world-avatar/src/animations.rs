@@ -79,6 +79,7 @@ pub struct AvatarAnimationPlugin;
 
 impl Plugin for AvatarAnimationPlugin {
     fn build(&self, app: &mut App) {
+        app.add_message::<crate::stop_animations::StopOwnAnimations>();
         app.add_systems(
             Update,
             (
@@ -110,6 +111,10 @@ impl Plugin for AvatarAnimationPlugin {
                 // its animations has run out, and release the movement hold a
                 // landing or pre-jump keeps until then.
                 own_motion_stops_config(),
+                // Stop animating me: stop the own avatar's signalled set, locally
+                // before the skeleton driver poses this frame, and on the wire.
+                crate::stop_animations::stop_own_animations
+                    .before(WorldPhase::AvatarSkeletonsDriven),
                 drive_avatar_skeletons
                     .in_set(WorldPhase::AvatarSkeletonsDriven)
                     .after(WorldPhase::AvatarAppearanceApplied),
@@ -791,6 +796,13 @@ pub struct AnimationPlayback {
     /// Each avatar's currently-playing animations, keyed by animation id — the
     /// authoritative simulator-driven set (from `AvatarAnimation`).
     playing: HashMap<AgentKey, HashMap<Uuid, PlayState>>,
+    /// Each avatar's set as the simulator last stated it, in UUID order — the
+    /// reference's signalled set (`mPlayingAnimations`), which only a statement
+    /// changes. Kept apart from [`playing`](Self::playing) because a local stop
+    /// ([`stop_locally`](Self::stop_locally)) eases a motion out there without
+    /// the simulator having dropped it, and the motion's entry is pruned once
+    /// its fade ends, while the simulator may still be signalling it.
+    signalled: HashMap<AgentKey, Vec<Uuid>>,
     /// The own avatar's **client-driven** locomotion animation (P31.6), kept apart
     /// from the simulator-driven [`playing`](Self::playing) set so the two do not
     /// fight over one map: this is the built-in walk / run / stand / turn / fly /
@@ -875,6 +887,60 @@ impl AnimationPlayback {
                 .get(&animation)
                 .is_some_and(|state| state.stopped_at.is_none())
         })
+    }
+
+    /// Fold one statement of `agent`'s simulator-signalled set — `(animation,
+    /// sequence number)` pairs, as an `AvatarAnimation` carries them — into its
+    /// playback at `now` ([`reconcile_playing`]).
+    pub(crate) fn apply_signalled(
+        &mut self,
+        agent: AgentKey,
+        animations: &[(Uuid, i32)],
+        now: f32,
+    ) {
+        let entry = self.playing.entry(agent).or_default();
+        reconcile_playing(entry, &mut self.next_order, animations, now);
+        let mut stated: Vec<Uuid> = animations.iter().map(|&(id, _sequence)| id).collect();
+        stated.sort_unstable();
+        stated.dedup();
+        if stated.is_empty() {
+            let _was = self.signalled.remove(&agent);
+        } else {
+            let _was = self.signalled.insert(agent, stated);
+        }
+    }
+
+    /// `agent`'s set as the simulator last stated it, in UUID order — the
+    /// reference's `mPlayingAnimations` for the avatar, without the
+    /// client-driven locomotion and typing sets the simulator was never told
+    /// about. A local stop ([`stop_locally`](Self::stop_locally)) does not
+    /// change it; only the next statement does.
+    #[must_use]
+    pub fn signalled_animations(&self, agent: AgentKey) -> Vec<Uuid> {
+        self.signalled.get(&agent).cloned().unwrap_or_default()
+    }
+
+    /// Begin easing out, at `now`, each of `animations` that `agent`'s
+    /// simulator-signalled set holds as active — the reference's
+    /// `stopMotion(id, true)` on the own avatar, which stops a motion locally
+    /// without waiting for the simulator's next statement of the set.
+    ///
+    /// A later statement that still lists one under the same sequence number
+    /// un-stops it again (`reconcile_playing`), so the simulator stays the
+    /// authority over what plays. Marked as reported, so the run-out check
+    /// does not send a second stop for it.
+    pub fn stop_locally(&mut self, agent: AgentKey, animations: &[Uuid], now: f32) {
+        let Some(anims) = self.playing.get_mut(&agent) else {
+            return;
+        };
+        for id in animations {
+            if let Some(state) = anims.get_mut(id)
+                && state.stopped_at.is_none()
+            {
+                state.stopped_at = Some(now - state.start);
+                state.stop_requested = true;
+            }
+        }
     }
 
     /// Reconcile the own avatar's client-driven locomotion set (P31.6) to a single
@@ -1421,8 +1487,7 @@ pub(crate) fn drive_avatar_skeletons(
                 })
                 .map(|animation| (animation.anim_id, animation.sequence_id))
                 .collect();
-            let entry = playback.playing.entry(*avatar_id).or_default();
-            reconcile_playing(entry, &mut playback.next_order, &pairs, now);
+            playback.apply_signalled(*avatar_id, &pairs, now);
         }
     }
     // Drop fully-eased-out motions (their ease-out tail has passed), and any

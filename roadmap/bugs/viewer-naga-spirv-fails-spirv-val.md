@@ -56,3 +56,13 @@ messenger and this error is filtered there, as in every wgpu application.
   (`sl-client-fork-upstream-for-upstream-bugs`). That means emitting an
   undecorated twin of each type that a Function or Private variable uses, and
   it touches every load and store between the two.
+
+## Upstream fixes in review (checked 2026-12-05)
+
+Three open wgpu PRs address it, so a fix of our own would duplicate them:
+<https://github.com/gfx-rs/wgpu/pull/11173> (implicit-layout types for
+Workgroup, TaskPayload, Private and Function, `OpCopyLogical` in spv-in, and
+the suppression re-enabled), <https://github.com/gfx-rs/wgpu/pull/11034>
+(explicit layout decorations only on buffer types) and
+<https://github.com/gfx-rs/wgpu/pull/9295> (Workgroup only). Pick up whichever
+lands on the next fork rebase.

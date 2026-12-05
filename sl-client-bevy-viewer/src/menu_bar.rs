@@ -58,6 +58,7 @@ use crate::world_api::rlv::{
     SETTING_SHOW_REDIRECT_CHAT_TYPING, SETTING_SPLIT_REDIRECT_CHAT, SETTING_WEAR_REPLACE_UNLOCKED,
     can_change_environment, rlv_flag,
 };
+use sl_viewer_world_avatar::stop_animations::StopOwnAnimations;
 
 /// The z-index the bar renders at — above the floaters (so a window never covers
 /// the menu bar), below an open menu's popup (`crate::menu`'s `MENU_Z_INDEX`).
@@ -278,6 +279,26 @@ static MOVEMENT_MENU: MenuDef = MenuDef {
     ],
 };
 
+/// The Avatar ▸ **Avatar Health** submenu — the reference's `avhealth`, with
+/// its two ways out of an animation nobody will stop
+/// ([`sl_viewer_world_avatar::stop_animations`]): *Stop Avatar Animations*
+/// (`Tools.StopAllAnimations` with `stop`, on the reference's `Alt+Shift+A`)
+/// and *Stop Avatar Animations & Revoke Permissions* (with `stoprevoke`). Its
+/// other entries (Undeform Avatar, the skeleton and texture resets, the
+/// render-cost tools) wait for their own tasks.
+static AVATAR_HEALTH_MENU: MenuDef = MenuDef {
+    label_key: "menu-bar-avatar-health",
+    items: &[
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-stop-animations", "stop-animations").accel("Alt+Shift+A"),
+        ),
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-stop-animations-revoke",
+            "stop-animations-revoke",
+        )),
+    ],
+};
+
 /// The Avatar (Me) menu — the entries with a live target today.
 static AVATAR_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-avatar",
@@ -297,6 +318,8 @@ static AVATAR_MENU: MenuDef = MenuDef {
                 .checked_when(EXPERIENCES_OPEN),
         ),
         MenuItemDef::Submenu(&MOVEMENT_MENU),
+        MenuItemDef::Separator,
+        MenuItemDef::Submenu(&AVATAR_HEALTH_MENU),
         MenuItemDef::Separator,
         MenuItemDef::Command(MenuCommand::new("menu-bar-quit", "quit").accel("Ctrl+Q")),
     ],
@@ -1036,6 +1059,8 @@ struct TopMenuSit<'w> {
     ground_sit: ResMut<'w, crate::world_api::SelfGroundSit>,
     /// The wire.
     commands: MessageWriter<'w, sl_client_bevy::SlCommand>,
+    /// Avatar ▸ Avatar Health's stops.
+    stop_animations: MessageWriter<'w, StopOwnAnimations>,
 }
 
 /// The mutable state a top-menu action flips, bundled as one
@@ -1434,6 +1459,13 @@ fn handle_top_menu_actions(
             // the same helpers so the tracked ground sit follows either way.
             "sit-ground" => sit_down(&mut sit.ground_sit, &mut sit.commands),
             "stand" => stand_up(&mut sit.ground_sit, &mut sit.commands),
+            // Avatar ▸ Avatar Health: stop the own avatar's animations, the
+            // second entry also revoking the animation permissions.
+            "stop-animations" | "stop-animations-revoke" => {
+                sit.stop_animations.write(StopOwnAnimations {
+                    revoke: action.action == "stop-animations-revoke",
+                });
+            }
             "quit" => {
                 // Route through a graceful logout, not an abrupt `AppExit`, so
                 // the grid session closes cleanly (see `handle_quit_requests`).
@@ -1845,6 +1877,14 @@ mod tests {
                 "sit-ground",
             ),
             ("menu-bar-avatar > menu-bar-movement".to_owned(), "stand"),
+            (
+                "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
+                "stop-animations",
+            ),
+            (
+                "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
+                "stop-animations-revoke",
+            ),
             ("menu-bar-avatar".to_owned(), "quit"),
             ("menu-bar-comm".to_owned(), "toggle-conversations"),
             (
@@ -2121,6 +2161,9 @@ mod tests {
                 // reference's `alt|shift|S`, one drawn at a time.
                 "sit-ground",
                 "stand",
+                // Avatar ▸ Avatar Health ▸ Stop Avatar Animations, on the
+                // reference's `alt|shift|A`.
+                "stop-animations",
                 "quit",
                 "toggle-conversations",
                 "toggle-world-map",

@@ -1,5 +1,6 @@
 /ImViaEmail = Bool Bool(false) [transient]
 /OnlineStatusHidden = Bool Bool(false) [transient]
+animation/RevokePermsOnStopAnimation = Bool Bool(true)
 audio.ui_sounds/alert_asset = String String("")
 audio.ui_sounds/alert_enabled = Bool Bool(false)
 audio.ui_sounds/click_asset = String String("")

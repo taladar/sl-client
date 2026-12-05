@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 302 |
+| ready | 300 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1674 |
+| done | 1676 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (302)
+## ready (300)
 
 ### protocol
 
@@ -887,11 +887,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-statistics-floater`](ready/viewer-statistics-floater.md) — Statistics
   floater (viewer + sim stats, lag meter) (blocked by
   `viewer-ui-widget-scaffold` (done))
-- [`viewer-stop-all-animations`](ready/viewer-stop-all-animations.md) — Stop all
-  avatar animations (+ revoke variant)
-- [`viewer-stop-animating-me`](ready/viewer-stop-animating-me.md) — Stop
-  animating me — stop every own animation, reset the overrides, revoke animation
-  permissions
 - [`viewer-stream-favorites`](ready/viewer-stream-favorites.md) — Audio-stream
   favorites + now-playing title floater (blocked by `viewer-streaming-audio`
   (done))
@@ -1198,7 +1193,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1674)
+## done (1676)
 
 ### protocol
 
@@ -3410,6 +3405,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-stood-avatar-height-lost-under-load`](done/viewer-stood-avatar-height-lost-under-load.md)
   — Under load the viewer reports a stood-up avatar at 25.95 m, not where the
   grid stood it
+- [`viewer-stop-all-animations`](done/viewer-stop-all-animations.md) — Stop all
+  avatar animations (+ revoke variant)
+- [`viewer-stop-animating-me`](done/viewer-stop-animating-me.md) — Stop
+  animating me — stop every own animation, reset the overrides, revoke animation
+  permissions
 - [`viewer-straddling-transparency-oit`](done/viewer-straddling-transparency-oit.md)
   — A translucent prim straddling the waterline loses its emergent half
 - [`viewer-streaming-audio`](done/viewer-streaming-audio.md) — Parcel

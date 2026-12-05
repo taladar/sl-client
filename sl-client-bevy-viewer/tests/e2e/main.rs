@@ -28,6 +28,7 @@ mod script_permissions;
 mod scripts_scene;
 mod sit;
 mod stage;
+mod stop_animations;
 mod teleport_back;
 mod terrain;
 mod two_avatars;

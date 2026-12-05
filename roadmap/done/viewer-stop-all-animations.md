@@ -2,7 +2,7 @@
 id: viewer-stop-all-animations
 title: Stop all avatar animations (+ revoke variant)
 topic: viewer
-status: ready
+status: done
 origin: main-menu survey (2026-07-23)
 refs: [viewer-p18-3, viewer-permission-active-grants]
 ---
@@ -31,3 +31,12 @@ Reference (Firestorm, read-only): `Tools.StopAllAnimations` params
 Builds on: the animation driver (done) and the permission-grant
 classifier (done); the active-grants management UI is the separate
 [[viewer-permission-active-grants]].
+
+## Done with viewer-stop-animating-me (2026-12-05)
+
+The same action from the main-menu survey; implemented once, under
+[[viewer-stop-animating-me]]. One difference from the scope above: the
+revoking variant does not send a revoke per object holding a grant but one
+`RevokePermissions` naming the region's id, as the reference does
+(`LLAgent::stopCurrentAnimations`), which reaches every script in the region.
+The active-grants UI stays [[viewer-permission-active-grants]].

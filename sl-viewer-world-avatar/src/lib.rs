@@ -65,6 +65,7 @@ pub mod reach;
 pub mod replay_bundle;
 pub mod rigged_attachments;
 pub mod scene_capture;
+pub mod stop_animations;
 pub mod typing;
 
 pub use plugin::WorldAvatarPlugin;
