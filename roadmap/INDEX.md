@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 307 |
+| ready | 306 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1669 |
+| done | 1670 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2204** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (307)
+## ready (306)
 
 ### protocol
 
@@ -728,8 +728,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — GPU avatars Phase 5 — LOD, scalability hooks, polish
 - [`viewer-perf-gpu-avatar-pose-lod`](ready/viewer-perf-gpu-avatar-pose-lod.md)
   — GPU-avatar pose LOD — phase-bucket temporal + bone-count LOD
-- [`viewer-perf-minimap-compass-visibility-writes`](ready/viewer-perf-minimap-compass-visibility-writes.md)
-  — Minimap minor-compass labels write Visibility unconditionally
 - [`viewer-perf-probe-capture-content`](ready/viewer-perf-probe-capture-content.md)
   — Cheaper probe captures — layer exclusions (honour DYNAMIC), draw distance
 - [`viewer-perf-probe-filter-on-capture`](ready/viewer-perf-probe-filter-on-capture.md)
@@ -1207,7 +1205,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1669)
+## done (1670)
 
 ### protocol
 
@@ -2933,6 +2931,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-perf-prim-tessellation-cache` (done))
 - [`viewer-perf-media-hover-gpu-pick`](done/viewer-perf-media-hover-gpu-pick.md)
   — Media-hover off the per-frame MeshRayCast onto the GPU pick
+- [`viewer-perf-minimap-compass-visibility-writes`](done/viewer-perf-minimap-compass-visibility-writes.md)
+  — Minimap minor-compass labels write Visibility unconditionally
 - [`viewer-perf-minimap-layer-raster-offthread`](done/viewer-perf-minimap-layer-raster-offthread.md)
   — Minimap layer rasterization hitches the frame (up to 66 ms) during rez
 - [`viewer-perf-name-tag-layout-budget`](done/viewer-perf-name-tag-layout-budget.md)

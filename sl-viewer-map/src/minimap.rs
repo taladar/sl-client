@@ -2590,12 +2590,12 @@ fn layout_minimap_compass(
             continue;
         };
         let minor = COMPASS_MINOR.get(index).copied().unwrap_or(false);
-        if minor && let Ok(mut visibility) = visibilities.get_mut(*wrapper) {
-            *visibility = if placement.shown {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            };
+        // Through `set_if_neq`, as the insets below: a diagonal's visibility
+        // changes only when the map is resized across the threshold, and an
+        // unconditional write marked all four `Changed` every frame, re-running
+        // visibility propagation and UI extraction for them.
+        if minor && let Ok(visibility) = visibilities.get_mut(*wrapper) {
+            set_shown(visibility, placement.shown);
         }
         if let Ok(mut node) = nodes.get_mut(*wrapper) {
             let left = Val::Px(placement.top_left.x);
@@ -2800,7 +2800,7 @@ fn update_minimap_hover(
     }
     let visible = !lines.is_empty();
     if let Ok(visibility) = visibilities.get_mut(ui.tooltip) {
-        show_tooltip(visibility, visible);
+        set_shown(visibility, visible);
     }
     if visible && let Ok(mut text) = texts.get_mut(ui.tooltip_text) {
         let joined = lines.join("\n");
@@ -2831,9 +2831,10 @@ pub(crate) fn place_tooltip(mut node: Mut<'_, Node>, cursor_node: Vec2) {
     }
 }
 
-/// Show or hide a map's hover tooltip, writing its `Visibility` only when that
-/// changes, so a frame that keeps it as it was marks nothing `Changed`.
-pub(crate) fn show_tooltip(mut visibility: Mut<'_, Visibility>, visible: bool) {
+/// Show or hide a map label — a hover tooltip or a minimap compass diagonal —
+/// writing its `Visibility` only when that changes, so a frame that keeps it as
+/// it was marks nothing `Changed`.
+pub(crate) fn set_shown(mut visibility: Mut<'_, Visibility>, visible: bool) {
     let _changed = visibility.set_if_neq(if visible {
         Visibility::Inherited
     } else {
@@ -4584,6 +4585,120 @@ mod tests {
         }
         assert!(
             super::compass_label_placement(COMPASS_POINTS.len(), surface, label, 0.3).is_none()
+        );
+    }
+
+    /// The compass label writes `a_still_minimap_leaves_the_compass_unchanged`
+    /// saw in one frame.
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Resource)]
+    struct CompassChanges {
+        /// Entities whose `Node` was marked changed.
+        nodes: usize,
+        /// Entities whose `Visibility` was marked changed.
+        visibilities: usize,
+    }
+
+    /// Count this frame's `Node` and `Visibility` changes, replacing the last
+    /// frame's count.
+    fn count_compass_changes(
+        nodes: Query<(), Changed<Node>>,
+        visibilities: Query<(), Changed<Visibility>>,
+        mut changes: ResMut<CompassChanges>,
+    ) {
+        *changes = CompassChanges {
+            nodes: nodes.iter().count(),
+            visibilities: visibilities.iter().count(),
+        };
+    }
+
+    /// A minimap that neither turns nor resizes marks no compass label's
+    /// `Node` or `Visibility` changed, and a resize across the diagonals'
+    /// threshold hides the four diagonals once.
+    #[test]
+    fn a_still_minimap_leaves_the_compass_unchanged() {
+        let mut app = App::new();
+        app.init_resource::<MinimapState>()
+            .init_resource::<CompassChanges>()
+            .add_systems(Update, super::layout_minimap_compass)
+            .add_systems(Last, count_compass_changes);
+        let world = app.world_mut();
+        let root = world.spawn(crate::ui::UiPanelShown(true)).id();
+        // 256 px is room for the diagonals of a 15 px label, 128 px is not.
+        let surface = world
+            .spawn(bevy::ui::ComputedNode {
+                size: Vec2::splat(256.0),
+                unrounded_size: Vec2::splat(256.0),
+                inverse_scale_factor: 1.0,
+                ..bevy::ui::ComputedNode::default()
+            })
+            .id();
+        let compass: [Entity; 8] = std::array::from_fn(|_| {
+            world
+                .spawn((
+                    Node::default(),
+                    bevy::ui::ComputedNode {
+                        size: Vec2::new(12.0, 15.0),
+                        unrounded_size: Vec2::new(12.0, 15.0),
+                        inverse_scale_factor: 1.0,
+                        ..bevy::ui::ComputedNode::default()
+                    },
+                    Visibility::Inherited,
+                ))
+                .id()
+        });
+        world.insert_resource(super::MinimapUi {
+            root,
+            surface,
+            image: Handle::default(),
+            compass,
+            tooltip: Entity::PLACEHOLDER,
+            tooltip_text: Entity::PLACEHOLDER,
+        });
+        let hidden = |app: &App| {
+            compass
+                .iter()
+                .filter(|label| app.world().get::<Visibility>(**label) == Some(&Visibility::Hidden))
+                .count()
+        };
+
+        // The first frame places the labels; the later ones leave them be.
+        app.update();
+        assert_eq!(hidden(&app), 0);
+        assert!(
+            compass.iter().all(|label| app
+                .world()
+                .get::<Node>(*label)
+                .is_some_and(|node| matches!(node.left, Val::Px(_)))),
+            "the first frame left a compass label unplaced"
+        );
+        for frame in 0..3 {
+            app.update();
+            assert_eq!(
+                *app.world().resource::<CompassChanges>(),
+                CompassChanges::default(),
+                "still frame {frame} rewrote a compass label"
+            );
+        }
+
+        // Shrinking the map moves the labels off the corner it is anchored to
+        // and hides the four diagonals.
+        if let Some(mut node) = app.world_mut().get_mut::<bevy::ui::ComputedNode>(surface) {
+            node.size = Vec2::splat(128.0);
+            node.unrounded_size = Vec2::splat(128.0);
+        }
+        app.update();
+        assert_eq!(hidden(&app), 4);
+        let resized = *app.world().resource::<CompassChanges>();
+        assert_eq!(
+            resized.visibilities, 4,
+            "a resize hides the diagonals, and only them"
+        );
+        assert!(resized.nodes > 0, "a resize moved no compass label");
+        app.update();
+        assert_eq!(
+            *app.world().resource::<CompassChanges>(),
+            CompassChanges::default(),
+            "a still frame after the resize rewrote a compass label"
         );
     }
 }

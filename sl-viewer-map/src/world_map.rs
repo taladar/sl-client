@@ -59,7 +59,7 @@ use crate::floater::{
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
 use crate::menu::{MenuCommand, MenuDef, MenuItemDef, OpenContextMenu};
-use crate::minimap::{moved_visibly, place_tooltip, show_tooltip};
+use crate::minimap::{moved_visibly, place_tooltip, set_shown};
 use crate::minimap_math::{self, REGION_WIDTH_METRES, Rgba, Surface};
 use crate::settings::{AccountContext, ViewerSettings};
 use crate::social::{MapTracking, TrackTarget};
@@ -2673,7 +2673,7 @@ fn update_world_map_hover(
     }
     let visible = !lines.is_empty();
     if let Ok(visibility) = visibilities.get_mut(ui.tooltip) {
-        show_tooltip(visibility, visible);
+        set_shown(visibility, visible);
     }
     if visible && let Ok(mut text) = texts.get_mut(ui.tooltip_text) {
         let joined = lines.join("\n");
