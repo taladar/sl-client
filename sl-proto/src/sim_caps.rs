@@ -113,16 +113,17 @@ use crate::{
     CAP_REQUEST_TASK_INVENTORY, CAP_RESOURCE_COST_SELECTED, CAP_SEARCH_STAT_REQUEST,
     CAP_SEND_POSTCARD, CAP_SEND_USER_REPORT, CAP_SEND_USER_REPORT_WITH_SCREENSHOT,
     CAP_SET_DISPLAY_NAME, CAP_SIMULATOR_FEATURES, CAP_UNTRUSTED_SIMULATOR_MESSAGE,
-    CAP_UPDATE_AVATAR_APPEARANCE, CAP_UPDATE_EXPERIENCE, CAP_UPDATE_GESTURE_AGENT_INVENTORY,
-    CAP_UPDATE_GESTURE_TASK_INVENTORY, CAP_UPDATE_MATERIAL_AGENT_INVENTORY,
-    CAP_UPDATE_MATERIAL_TASK_INVENTORY, CAP_UPDATE_NOTECARD_AGENT_INVENTORY,
-    CAP_UPDATE_NOTECARD_TASK_INVENTORY, CAP_UPDATE_SCRIPT_AGENT, CAP_UPDATE_SCRIPT_TASK,
-    CAP_UPDATE_SETTINGS_AGENT_INVENTORY, CAP_UPDATE_SETTINGS_TASK_INVENTORY,
-    CAP_UPLOAD_AGENT_PROFILE_IMAGE, CAP_UPLOAD_BAKED_TEXTURE, CAP_VOICE_SIGNALING,
-    CHAT_SESSION_ACCEPT, CHAT_SESSION_CALL, CHAT_SESSION_DECLINE, CHAT_SESSION_DECLINE_P2P_VOICE,
-    CHAT_SESSION_FETCH_HISTORY, CHAT_SESSION_INVITE, CHAT_SESSION_START_CONFERENCE,
-    CHAT_SESSION_START_P2P_VOICE, ChatSessionKind, Event, InventoryItem, InventoryListing,
-    ServerEvent, VoiceChannelInfo, VoiceProvisionRefusal, offline_messages_to_llsd,
+    CAP_UPDATE_AGENT_INFORMATION, CAP_UPDATE_AVATAR_APPEARANCE, CAP_UPDATE_EXPERIENCE,
+    CAP_UPDATE_GESTURE_AGENT_INVENTORY, CAP_UPDATE_GESTURE_TASK_INVENTORY,
+    CAP_UPDATE_MATERIAL_AGENT_INVENTORY, CAP_UPDATE_MATERIAL_TASK_INVENTORY,
+    CAP_UPDATE_NOTECARD_AGENT_INVENTORY, CAP_UPDATE_NOTECARD_TASK_INVENTORY,
+    CAP_UPDATE_SCRIPT_AGENT, CAP_UPDATE_SCRIPT_TASK, CAP_UPDATE_SETTINGS_AGENT_INVENTORY,
+    CAP_UPDATE_SETTINGS_TASK_INVENTORY, CAP_UPLOAD_AGENT_PROFILE_IMAGE, CAP_UPLOAD_BAKED_TEXTURE,
+    CAP_VOICE_SIGNALING, CHAT_SESSION_ACCEPT, CHAT_SESSION_CALL, CHAT_SESSION_DECLINE,
+    CHAT_SESSION_DECLINE_P2P_VOICE, CHAT_SESSION_FETCH_HISTORY, CHAT_SESSION_INVITE,
+    CHAT_SESSION_START_CONFERENCE, CHAT_SESSION_START_P2P_VOICE, ChatSessionKind, Event,
+    InventoryItem, InventoryListing, ServerEvent, VoiceChannelInfo, VoiceProvisionRefusal,
+    offline_messages_to_llsd,
 };
 use sl_wire::{
     AvatarRenderInfo, AvatarRenderReport, EstateAccessLists, EstateAccessStyle,
@@ -209,6 +210,9 @@ const SERVED_CAPABILITIES: &[&str] = &[
     CAP_PRODUCT_INFO_REQUEST,
     CAP_AVATAR_PICKER_SEARCH,
     CAP_AGENT_PREFERENCES,
+    // The reference's maturity road: one handler with `AgentPreferences` on
+    // both grids.
+    CAP_UPDATE_AGENT_INFORMATION,
     CAP_INTEREST_LIST,
     CAP_SEND_USER_REPORT,
     CAP_SEND_USER_REPORT_WITH_SCREENSHOT,
@@ -1026,20 +1030,24 @@ pub struct SimCaps {
     display_name_style: DisplayNameStyle,
     /// The land products `ProductInfoRequest` lists.
     land_products: Vec<crate::LandProduct>,
-    /// How an `AgentPreferences` POST that sets nothing is answered.
-    empty_preferences_post: EmptyPreferencesPost,
+    /// Which grid's `AgentPreferences` and `UpdateAgentInformation` answer.
+    preferences_style: PreferencesStyle,
 }
 
-/// How an `AgentPreferences` POST that sets nothing is answered — which live
-/// grid's capability it imitates.
+/// Which live grid's `AgentPreferences` (and `UpdateAgentInformation`, the
+/// same handler on both) a surface imitates: how it answers a POST that sets
+/// nothing, and the media type it states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum EmptyPreferencesPost {
-    /// The stored set echoed, the pure "get" OpenSim answers.
+pub enum PreferencesStyle {
+    /// OpenSim: a POST that sets nothing is the pure "get", the stored set
+    /// echoed, and every answer states the HTTP server's default media type,
+    /// `text/html;charset=UTF-8` (maturity-preference, 2026-12-05).
     #[default]
-    Echoed,
-    /// Refused `400`, "Bad Request: InvalidArguments", as Second Life refuses
-    /// it (aditi, 2026-11-17).
-    Refused,
+    OpenSim,
+    /// Second Life: a POST that sets nothing is refused `400`, "Bad Request:
+    /// InvalidArguments" as `text/plain` (aditi, 2026-11-17 and 2026-12-05),
+    /// and the stored set is answered as LLSD.
+    SecondLife,
 }
 
 /// Which grid's people service a `GetDisplayNames` answer imitates, for a
@@ -1119,7 +1127,7 @@ impl SimCaps {
             new_file_policy: NewFilePolicy::Plain,
             display_name_style: DisplayNameStyle::Plain,
             land_products: Vec::new(),
-            empty_preferences_post: EmptyPreferencesPost::Echoed,
+            preferences_style: PreferencesStyle::OpenSim,
         }
     }
 
@@ -1148,11 +1156,12 @@ impl SimCaps {
         self
     }
 
-    /// The same surface with its `AgentPreferences` answering a POST that sets
-    /// nothing as `answer` says — echoed by default, as OpenSim does.
+    /// The same surface with its `AgentPreferences` and
+    /// `UpdateAgentInformation` answering as `style`'s grid does — OpenSim's
+    /// by default.
     #[must_use]
-    pub const fn with_empty_preferences_post(mut self, answer: EmptyPreferencesPost) -> Self {
-        self.empty_preferences_post = answer;
+    pub const fn with_preferences_style(mut self, style: PreferencesStyle) -> Self {
+        self.preferences_style = style;
         self
     }
 
@@ -1201,7 +1210,7 @@ impl SimCaps {
             new_file_policy: NewFilePolicy::Plain,
             display_name_style: DisplayNameStyle::Plain,
             land_products: Vec::new(),
-            empty_preferences_post: EmptyPreferencesPost::Echoed,
+            preferences_style: PreferencesStyle::OpenSim,
         }
     }
 
@@ -1234,7 +1243,13 @@ impl SimCaps {
             CAP_GROUP_API_V1 => Some(CapHandler::GroupBans),
             CAP_GET_DISPLAY_NAMES => Some(CapHandler::DisplayNames),
             CAP_AVATAR_PICKER_SEARCH => Some(CapHandler::AvatarPickerSearch),
-            CAP_AGENT_PREFERENCES => Some(CapHandler::AgentPreferences),
+            // Both grids serve `UpdateAgentInformation` with the
+            // `AgentPreferences` handler: the same merge, the same full stored
+            // set in reply, the same answer to an empty POST
+            // (maturity-preference, 2026-12-05).
+            CAP_AGENT_PREFERENCES | CAP_UPDATE_AGENT_INFORMATION => {
+                Some(CapHandler::AgentPreferences)
+            }
             CAP_INTEREST_LIST => Some(CapHandler::InterestList),
             CAP_REQUEST_TASK_INVENTORY => Some(CapHandler::TaskInventory),
             CAP_GET_METADATA => Some(CapHandler::ScriptMetadata),
@@ -2349,7 +2364,7 @@ impl SimCaps {
     /// Serves one `AgentPreferences` POST: merges the request's `Some` fields
     /// into the session's stored preferences and echoes the full stored set —
     /// so an empty-body POST is the pure "get", unless the surface
-    /// [refuses it](Self::with_empty_preferences_post) as Second Life does.
+    /// [refuses it](Self::with_preferences_style) as Second Life does.
     /// A malformed body answers `400`; `god_level` in a request is ignored
     /// (reply-only).
     fn dispatch_agent_preferences(
@@ -2366,13 +2381,24 @@ impl SimCaps {
         let Ok(update) = parse_agent_preferences(&body) else {
             return CapsResponse::bad_request();
         };
-        if self.empty_preferences_post == EmptyPreferencesPost::Refused
+        if self.preferences_style == PreferencesStyle::SecondLife
             && update == sl_wire::AgentPreferences::default()
         {
-            return CapsResponse::words(400, "Bad Request: InvalidArguments");
+            return CapsResponse {
+                content_type: TEXT_PLAIN_CONTENT_TYPE,
+                ..CapsResponse::words(400, "Bad Request: InvalidArguments")
+            };
         }
         sim.merge_agent_preferences(&update);
-        CapsResponse::llsd_xml(build_agent_preferences_response(sim.agent_preferences()))
+        let answer =
+            CapsResponse::llsd_xml(build_agent_preferences_response(sim.agent_preferences()));
+        match self.preferences_style {
+            PreferencesStyle::OpenSim => CapsResponse {
+                content_type: OPENSIM_DEFAULT_CONTENT_TYPE,
+                ..answer
+            },
+            PreferencesStyle::SecondLife => answer,
+        }
     }
 
     /// Serves one `InterestList` POST: switches the session's interest-list
@@ -5073,6 +5099,7 @@ mod tests {
             ("ModifyRegion", CapStatus::Served),
             ("HomeLocation", CapStatus::Served),
             ("UntrustedSimulatorMessage", CapStatus::Served),
+            ("UpdateAgentInformation", CapStatus::Served),
         ];
         let actual: Vec<(&str, CapStatus)> = REQUESTED_CAPABILITIES
             .iter()

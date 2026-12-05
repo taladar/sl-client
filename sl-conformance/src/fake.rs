@@ -257,6 +257,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "notecards-gestures",
     "avatar-render-info",
     "landmarks-home",
+    "maturity-preference",
     "script-compile",
     "script-upload",
     "script-running",

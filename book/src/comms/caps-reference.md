@@ -61,7 +61,7 @@ grants it, and keep the older path (usually a UDP message) where it does not.
 | `TerrainNavMeshProperties` | yes | — | current | task `viewer-pathfinding-floaters` |
 | `TextureStats` | yes | — | telemetry (debug) | task `viewer-telemetry-opt-in` |
 | `UntrustedSimulatorMessage` | yes | yes | current (god actions) | **used** since 2026-10-18 (`Command::GodKickUser`); measured in [Estate § God tools](../gridspec/estate.md#god-tools); the floater is task `viewer-god-tools` |
-| `UpdateAgentInformation` | yes | yes | current | task `protocol-cap-update-agent-information` |
+| `UpdateAgentInformation` | yes | yes | current | **used** since 2026-12-05 (`Command::SetMaturityPreference`); `AgentPreferences` where not granted; measured in [Capabilities § The maturity preference](../gridspec/capabilities.md#the-maturity-preference) |
 | `UpdateAgentLanguage` | yes | yes | current | task `viewer-i18n-agent-language` |
 | `UpdateGestureTaskInventory` | yes | yes | current | **requested** since 2026-10-12 (`Command::UpdateInventoryAsset`); the editor is task `viewer-gesture-management-ui` |
 | `UpdateMaterialTaskInventory` | yes | — | current | **requested** since 2026-10-12 (`Command::UpdateInventoryAsset`); the editor is task `viewer-material-save-to-object` |
@@ -137,7 +137,8 @@ GET's `group_id` is a **string**, a ban answers `201` with the text "Created"
 and an unban `200` "OK" — neither LLSD ([Groups](../gridspec/groups.md)).
 
 **`UpdateAgentInformation`** (`llagent.cpp`). The maturity preference: POST
-`{access_prefs:{max:"PG"|"M"|"A"}}`, the reply echoing `{access_prefs:{max}}`.
+`{access_prefs:{max:"PG"|"M"|"A"}}`; the reference reads `{access_prefs:{max}}`
+back, and both grids answer with the whole `AgentPreferences` set.
 
 **`UpdateAgentLanguage`** (`llagentlanguage.cpp`). POST `{language,
 language_is_public}` at login and on change; the reply is ignored.

@@ -297,8 +297,9 @@ non-LLSD or unroutable body → `400`):
 - **`AgentPreferences`** merges the POSTed `Some` fields into the session's
   stored preference set and echoes the **full** stored set, so the client's
   empty-body POST is the pure "get" — unless the surface is built
-  `with_empty_preferences_post(EmptyPreferencesPost::Refused)`, as the fake
-  grid's Second Life flavour is, which answers it `400` as Second Life does. The
+  `with_preferences_style(PreferencesStyle::SecondLife)`, as the fake grid's
+  Second Life flavour is, which answers it `400` as Second Life does.
+  `UpdateAgentInformation` is the same handler, as on both live grids. The
   store starts at OpenSim's defaults (access ceiling `M`, language `en-us` and
   public, hover height 0, zero permission masks, god level 0); `god_level` in a
   request is ignored (reply-only).

@@ -23,7 +23,8 @@ saved through (2026-10-12) make it 73: aditi grants all four, and OpenSim
 (2026-10-21) is asked for so that Second Life grants it — it is granted only
 to a seed request that names it, which ours did not, so a census of it found
 it missing on aditi until then — and OpenSim refuses it ([Avatars § Render
-info](avatars.md#render-info)).
+info](avatars.md#render-info)). `UpdateAgentInformation` (2026-12-05) is
+granted by both ([The maturity preference](#the-maturity-preference)).
 
 ## The client's own list
 
@@ -101,3 +102,38 @@ nobody asked for.
 | | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
 | a child region's grant | not measured: the test avatar's start region (Mauve) has no neighbours | identical to the root region's, on all three neighbours | identical to the root's |
+
+## The maturity preference
+
+The reference viewer sets the maturity preference over
+`UpdateAgentInformation` (`LLAgent::sendMaturityPreferenceToServer`), POSTing
+`{access_prefs:{max}}` and reading back `access_prefs.max` alone. Our client
+used to send the same body to `AgentPreferences`. Measured on 2026-12-05 by the
+conformance case `maturity-preference`, which POSTs both capabilities raw and
+reads each write back through the other:
+
+| | Second Life (aditi) | OpenSim (local, stock) | fake grid |
+| --- | --- | --- | --- |
+| `UpdateAgentInformation` granted | yes | yes | yes, both flavours |
+| a write over it | stored, and answered with the **full** stored set, the `AgentPreferences` answer's shape | the same | the same |
+| that write read back over `AgentPreferences` | the new preference | the same | the same |
+| a write over `AgentPreferences` | stored, the full set in answer | the same | the same |
+| a POST to it that sets nothing | refused, `400` "Bad Request: InvalidArguments", as `AgentPreferences` refuses one | the stored set echoed, as `AgentPreferences` echoes it | as the grid it imitates |
+| media type of an answer | `application/llsd+xml`; the refusal `text/plain` | `text/html;charset=UTF-8` for every answer, the HTTP server's default | as the grid it imitates |
+
+So on both grids the two names reach one handler. OpenSim registers
+`UpdateAgentInformation` twice, in `BunchOfCaps` (a stub answering
+`{access_prefs:{max:"A"}}` whatever was asked, storing nothing) and in
+`AgentPreferencesModule`. On the stock local region the module's handler is the
+one that answers: the writes are stored and the answers carry the full set. The
+fake grid serves both names with its `AgentPreferences` handler, and
+`PreferencesStyle` gives each flavour its grid's answer to an empty POST and its
+media types.
+
+Our client sends `Command::SetMaturityPreference` to `UpdateAgentInformation`
+where the region grants it and to `AgentPreferences` where it does not
+(`sl_proto::maturity_preference_post`). The answer comes back as
+`Event::AgentPreferences`, the full stored set as from `AgentPreferences`. A
+reply naming only the preference, as `BunchOfCaps`'s stub sends, changes only
+that field of the set the session holds. The viewer's Preferences > General
+maturity control uses this command.

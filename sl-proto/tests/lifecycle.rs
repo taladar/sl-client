@@ -23211,6 +23211,91 @@ mod test {
         Ok(())
     }
 
+    /// The `AgentPreferences` events the session queued.
+    fn preference_events(session: &mut Session) -> Vec<sl_proto::AgentPreferences> {
+        drain_events(session)
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::AgentPreferences(preferences) => Some(*preferences),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A full stored set, as both grids answer either preferences capability.
+    fn full_preferences(max: &str) -> sl_proto::AgentPreferences {
+        sl_proto::AgentPreferences {
+            hover_height: Some(0.0),
+            default_object_perm_masks: Some(sl_proto::ObjectPermMasks {
+                group: 0,
+                everyone: 0,
+                next_owner: 0x0008_2000,
+            }),
+            max_access_pref: Some(max.to_owned()),
+            language: Some("en".to_owned()),
+            language_is_public: Some(true),
+            god_level: Some(0),
+        }
+    }
+
+    /// An `UpdateAgentInformation` reply carrying the whole stored set, as
+    /// both grids send it, is that set: surfaced, and kept to answer a read.
+    #[test]
+    fn update_agent_information_full_reply_is_the_stored_set() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        drain(&mut session)?;
+        drain_events(&mut session);
+
+        let stored = full_preferences("PG");
+        let body = sl_proto::parse_llsd_xml(&sl_proto::build_agent_preferences_response(&stored))?;
+        session.handle_caps_event(sl_proto::CAP_UPDATE_AGENT_INFORMATION, &body, now)?;
+        assert_eq!(preference_events(&mut session), vec![stored.clone()]);
+
+        assert!(session.answer_agent_preferences_request());
+        assert_eq!(preference_events(&mut session), vec![stored]);
+        Ok(())
+    }
+
+    /// A reply naming only the preference changes only the preference of the
+    /// set the session holds; with nothing held it is surfaced alone and not
+    /// kept, so a read still asks the grid for the whole set.
+    #[test]
+    fn update_agent_information_preference_only_reply() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        drain(&mut session)?;
+        drain_events(&mut session);
+        let only = sl_proto::parse_llsd_xml(&sl_proto::build_agent_preferences_response(
+            &sl_proto::AgentPreferences {
+                max_access_pref: Some("A".to_owned()),
+                ..sl_proto::AgentPreferences::default()
+            },
+        ))?;
+
+        assert!(!session.answer_agent_preferences_request());
+        session.handle_caps_event(sl_proto::CAP_UPDATE_AGENT_INFORMATION, &only, now)?;
+        assert_eq!(
+            preference_events(&mut session),
+            vec![sl_proto::AgentPreferences {
+                max_access_pref: Some("A".to_owned()),
+                ..sl_proto::AgentPreferences::default()
+            }]
+        );
+        assert!(!session.answer_agent_preferences_request());
+
+        let held = full_preferences("M");
+        let body = sl_proto::parse_llsd_xml(&sl_proto::build_agent_preferences_response(&held))?;
+        session.handle_caps_event(sl_proto::CAP_AGENT_PREFERENCES, &body, now)?;
+        drain_events(&mut session);
+        session.handle_caps_event(sl_proto::CAP_UPDATE_AGENT_INFORMATION, &only, now)?;
+        let changed = full_preferences("A");
+        assert_eq!(preference_events(&mut session), vec![changed.clone()]);
+        assert!(session.answer_agent_preferences_request());
+        assert_eq!(preference_events(&mut session), vec![changed]);
+        Ok(())
+    }
+
     /// An `AgentPreferences` POST reply surfaces the agent's full stored
     /// preferences (echoed by the grid after the update).
     #[test]

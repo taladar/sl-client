@@ -640,6 +640,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::RequestSimulatorFeatures => "request_simulator_features",
         Command::RequestAgentPreferences => "request_agent_preferences",
         Command::SetAgentPreferences(..) => "set_agent_preferences",
+        Command::SetMaturityPreference(..) => "set_maturity_preference",
         Command::SetInterestListMode(..) => "set_interest_list_mode",
         Command::RequestObjectCost { .. } => "request_object_cost",
         Command::RequestSelectedCost { .. } => "request_selected_cost",

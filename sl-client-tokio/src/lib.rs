@@ -2882,6 +2882,14 @@ impl Client {
                                     tokio::spawn(post_voice_cap(url, body, CAP_AGENT_PREFERENCES, http.clone(), caps_tx.clone()));
                                 }
                             }
+                            Some(Command::SetMaturityPreference(maturity)) => {
+                                // The reference's `UpdateAgentInformation`, and
+                                // `AgentPreferences` where the region withholds
+                                // it: both take the same body.
+                                if let Some(post) = maturity_preference_post(maturity, |cap| caps.get(cap).cloned()) {
+                                    tokio::spawn(post_voice_cap(post.url, post.body, post.cap, http.clone(), caps_tx.clone()));
+                                }
+                            }
                             // Split by the region each object is in: a neighbour's
                             // objects are asked of the neighbour's own capability.
                             Some(

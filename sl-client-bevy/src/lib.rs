@@ -4469,6 +4469,19 @@ fn apply_command(
                 });
             }
         }
+        Command::SetMaturityPreference(maturity) => {
+            // The reference's `UpdateAgentInformation`, and `AgentPreferences`
+            // where the region withholds it: both take the same body.
+            if let Some(caps) = caps
+                && let Some(post) =
+                    maturity_preference_post(*maturity, |cap| caps.map.get(cap).cloned())
+            {
+                let events_tx = caps.events_tx.clone();
+                crate::log_context::spawn_thread(move || {
+                    run_voice_cap(&post.url, post.body, post.cap, &events_tx);
+                });
+            }
+        }
         // Split by the region each object is in: a neighbour's objects are
         // asked of the neighbour's own capability.
         Command::RequestObjectCost { .. }

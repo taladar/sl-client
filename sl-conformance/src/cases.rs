@@ -91,6 +91,7 @@ pub mod lsl_probes;
 pub mod map_blocks_items;
 pub mod marketplace_direct_delivery;
 pub mod materials;
+pub mod maturity_preference;
 pub mod mesh_fetch_http;
 pub mod modify_land;
 pub mod money;

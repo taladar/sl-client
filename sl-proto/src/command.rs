@@ -19,7 +19,7 @@ use crate::{
     GroupRoleMemberChange, IceCandidate, ImSessionId, InterestListMode, InterestsUpdate,
     InventoryCursor, InventoryFolderKey, InventoryItem, InventoryKey, InventoryOffer,
     InventoryType, LandEdit, LandSearchType, LandStatReportType, LindenAmount, ListingId, LureId,
-    MapItemType, MapRequestFlags, Material, MaterialOverrideUpdate, MediaEntry, MeshKey,
+    MapItemType, MapRequestFlags, Material, MaterialOverrideUpdate, Maturity, MediaEntry, MeshKey,
     MessageCursor, MoneyTransactionType, MovementMode, MuteFlags, MuteType, NewInventoryItem,
     NewInventoryLink, NotecardRez, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectKey,
     ObjectTransform, OwnerKey, ParcelAccessEntry, ParcelAccessScope, ParcelCategory, ParcelKey,
@@ -937,6 +937,16 @@ pub enum Command {
     /// carrying the full stored set after the update. A no-op when the region seed
     /// omits the capability.
     SetAgentPreferences(Box<AgentPreferences>),
+    /// Set the agent's **maturity preference** the way the reference viewer
+    /// does (`LLAgent::sendMaturityPreferenceToServer`): a POST of
+    /// `{ access_prefs: { max } }` to the `UpdateAgentInformation` capability,
+    /// or to `AgentPreferences` where the region withholds that. Either way
+    /// the stored preference comes back as
+    /// [`Event::AgentPreferences`](crate::Event::AgentPreferences), so an
+    /// answer naming another rating is the grid refusing the change.
+    /// [`Maturity::Unknown`] names no rating and sends nothing; a no-op, too,
+    /// when the region grants neither capability.
+    SetMaturityPreference(Maturity),
     /// Switch which objects the simulator sends, via the `InterestList`
     /// capability: the objects the camera's view takes in
     /// ([`InterestListMode::Default`]) or every object round the agent
@@ -3369,6 +3379,7 @@ impl Command {
             Self::RequestSimulatorFeatures => "RequestSimulatorFeatures",
             Self::RequestAgentPreferences => "RequestAgentPreferences",
             Self::SetAgentPreferences(..) => "SetAgentPreferences",
+            Self::SetMaturityPreference(..) => "SetMaturityPreference",
             Self::SetInterestListMode(..) => "SetInterestListMode",
             Self::RequestObjectCost { .. } => "RequestObjectCost",
             Self::RequestSelectedCost { .. } => "RequestSelectedCost",

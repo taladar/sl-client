@@ -199,8 +199,9 @@ mod test {
         // overrides (ModifyRegion), and the LLSD message transport
         // (UntrustedSimulatorMessage), and the Marketplace's listing service
         // (DirectDelivery), and "Set Home to Here" (HomeLocation), and the
-        // avatars' render info (AvatarRenderInfo).
-        assert_eq!(granted.len(), 88);
+        // avatars' render info (AvatarRenderInfo), and the reference's
+        // maturity road (UpdateAgentInformation).
+        assert_eq!(granted.len(), 89);
         Ok(())
     }
 
@@ -1208,6 +1209,37 @@ mod test {
 
         // An empty-body POST (the client's "get") echoes the same stored set.
         let (status, reply) = respond(&mut caps, &mut sim, &post(&path, "<llsd><map /></llsd>"))?;
+        assert_eq!(status, 200);
+        assert_eq!(parse_agent_preferences(&parse_llsd_xml(&reply)?)?, stored);
+        Ok(())
+    }
+
+    /// `UpdateAgentInformation` is the `AgentPreferences` handler under a
+    /// second name, as both grids serve it: a maturity change POSTed to it is
+    /// answered with the whole stored set and read back through
+    /// `AgentPreferences`.
+    #[test]
+    fn update_agent_information_shares_the_preferences_store() -> Result<(), TestError> {
+        let mut caps = new_caps()?;
+        let mut sim = new_sim();
+        let update_path = granted_cap_path(&caps, "UpdateAgentInformation")?;
+        let preferences_path = granted_cap_path(&caps, "AgentPreferences")?;
+
+        let body = build_agent_preferences_request(&AgentPreferences {
+            max_access_pref: Some("PG".to_owned()),
+            ..AgentPreferences::default()
+        });
+        let (status, reply) = respond(&mut caps, &mut sim, &post(&update_path, &body))?;
+        assert_eq!(status, 200);
+        let stored = parse_agent_preferences(&parse_llsd_xml(&reply)?)?;
+        assert_eq!(stored.max_access_pref.as_deref(), Some("PG"));
+        assert_eq!(stored.language.as_deref(), Some("en-us"));
+
+        let (status, reply) = respond(
+            &mut caps,
+            &mut sim,
+            &post(&preferences_path, "<llsd><map /></llsd>"),
+        )?;
         assert_eq!(status, 200);
         assert_eq!(parse_agent_preferences(&parse_llsd_xml(&reply)?)?, stored);
         Ok(())

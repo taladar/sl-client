@@ -2788,7 +2788,7 @@ its health and pushes an `AgentStateUpdate` whose preferences, as on aditi, are
 not the stored ones (`arrival_preferences`), and then sends `SimStats` every two
 seconds and the time every ten. Its `AgentPreferences` capability refuses a POST
 that sets nothing, `400` as Second Life does
-(`ImitatedGrid::empty_preferences_post`). An OpenSim-flavoured one names
+(`ImitatedGrid::preferences_style`). An OpenSim-flavoured one names
 nothing, sends neither message and one handshake, echoes the stored preferences
 to that empty POST, and sends the statistics — six more of them — every three
 seconds and the time every 2.55. Both open the arrival with an

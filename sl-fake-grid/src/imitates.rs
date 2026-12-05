@@ -68,7 +68,7 @@
 //! | how a region's ground and wind are sent ([`terrain_policy`](ImitatedGrid::terrain_policy)) | the ground outwards from where the agent stands, a message kept within 1,200 bytes, every patch transformed; the wind with the ground and then every second, unreliably, under a stride of 18 with six bits of prequantization | the ground outwards from the patch the agent is in, a message closed once past 890 bytes, a flat patch as a header alone; the wind every 13.6 s on the region's own clock, reliably, in the ground's encoding |
 //! | an arriving agent's own appearance ([`BakePolicy::sends_own_appearance`](crate::BakePolicy::sends_own_appearance)) | sent only to a viewer whose handshake reply set `SUPPORTS_SELF_APPEARANCE` | sent whatever the reply's flags |
 //! | the interest-list switch (`InterestList`, in [`withheld_capabilities`](ImitatedGrid::withheld_capabilities)) | granted, and answered with the mode and the one it replaced | not granted |
-//! | an `AgentPreferences` POST that sets nothing ([`empty_preferences_post`](ImitatedGrid::empty_preferences_post)) | refused, `400` "Bad Request: InvalidArguments" | the stored set echoed |
+//! | an `AgentPreferences` or `UpdateAgentInformation` POST that sets nothing, and the media type of the answers ([`preferences_style`](ImitatedGrid::preferences_style)) | refused, `400` "Bad Request: InvalidArguments" as `text/plain`; the stored set as LLSD | the stored set echoed; every answer `text/html;charset=UTF-8` |
 //! | a sit on an object the region does not have ([`SitPolicy::unknown_target`]) | refused at once with the named alert `SitFailNotSameRegion` | not answered: the client's own sit timeout ends it |
 //! | where standing up puts the avatar ([`SitPolicy::stand_forward_m`], [`SitPolicy::stand_up_m`]) | 0.34 m in front of where it sat, at the same height | 0.65 m in front and 0.57 m above |
 //! | the seat position in an `AvatarSitResponse` for a seat with a sit target ([`SitPolicy::response_states_seated_position`]) | where the avatar is put: the target raised by 0.35 m | the target as the script set it, 0.35 m below where the avatar is put |
@@ -312,14 +312,16 @@ impl ImitatedGrid {
         }
     }
 
-    /// How this grid's `AgentPreferences` answers a POST that sets nothing:
-    /// Second Life refuses it `400`, "Bad Request: InvalidArguments" (aditi,
-    /// 2026-11-17); OpenSim echoes the stored set.
+    /// How this grid's `AgentPreferences` and `UpdateAgentInformation`
+    /// answer: Second Life refuses a POST that sets nothing `400`, "Bad
+    /// Request: InvalidArguments" (aditi, 2026-11-17); OpenSim echoes the
+    /// stored set to it, and states its HTTP server's default media type
+    /// rather than LLSD's (maturity-preference, 2026-12-05).
     #[must_use]
-    pub const fn empty_preferences_post(self) -> sl_proto::EmptyPreferencesPost {
+    pub const fn preferences_style(self) -> sl_proto::PreferencesStyle {
         match self {
-            Self::SecondLife => sl_proto::EmptyPreferencesPost::Refused,
-            Self::OpenSim => sl_proto::EmptyPreferencesPost::Echoed,
+            Self::SecondLife => sl_proto::PreferencesStyle::SecondLife,
+            Self::OpenSim => sl_proto::PreferencesStyle::OpenSim,
         }
     }
 

@@ -15,8 +15,9 @@
 //!   `UiLanguage` setting changes.
 //! - **Maturity** is the one server-backed control: the account-scoped
 //!   `PreferredMaturity` setting drives
-//!   [`Command::SetAgentPreferences`] (the `AgentPreferences` capability), the
-//!   grid's echo is checked, a mismatch retries up to
+//!   [`Command::SetMaturityPreference`] (the reference's
+//!   `UpdateAgentInformation` capability, `AgentPreferences` where a region
+//!   withholds it), the grid's echo is checked, a mismatch retries up to
 //!   `MATURITY_MAX_ATTEMPTS`, and a final failure (or a grid without the
 //!   capability, detected by `MATURITY_TIMEOUT_SECONDS`) rolls the setting
 //!   back and raises the reference `MaturityChangeError` notification. The
@@ -50,9 +51,7 @@
 
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, SliderRange, SliderStep};
-use sl_client_bevy::{
-    AgentPreferences, Command, Maturity, SlCommand, SlEvent, SlSessionEvent, StartLocation,
-};
+use sl_client_bevy::{Command, Maturity, SlCommand, SlEvent, SlSessionEvent, StartLocation};
 use sl_settings::{Scope, SettingValue};
 
 use crate::i18n::Translator;
@@ -98,7 +97,7 @@ const DOUBLE_CLICK_INTERVAL_STEP: f32 = 0.05;
 const MATURITY_MAX_ATTEMPTS: u8 = 3;
 
 /// Seconds after which an unanswered maturity send counts as failed — the path
-/// a grid without the `AgentPreferences` capability (local OpenSim) takes.
+/// a region granting neither preferences capability takes.
 const MATURITY_TIMEOUT_SECONDS: f64 = 10.0;
 
 /// Register the general tab's settings (the language key lives in
@@ -693,12 +692,11 @@ fn drive_maturity_setting(
     });
 }
 
-/// The [`Command::SetAgentPreferences`] carrying only `access_prefs.max`.
+/// The [`Command::SetMaturityPreference`] for a rating short string.
 fn set_maturity_command(value: &str) -> SlCommand {
-    SlCommand(Command::SetAgentPreferences(Box::new(AgentPreferences {
-        max_access_pref: Some(value.to_owned()),
-        ..AgentPreferences::default()
-    })))
+    SlCommand(Command::SetMaturityPreference(Maturity::from_login_access(
+        Some(value),
+    )))
 }
 
 /// The reference `MaturityChangeError` notification, with both ratings
@@ -811,16 +809,15 @@ mod tests {
     use bevy::prelude::*;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{
-        Command, LoginAccount, Maturity, RegionCoordinates, SlCommand, SlEvent, SlSessionEvent,
-        StartLocation,
+        AgentPreferences, Command, LoginAccount, Maturity, RegionCoordinates, SlCommand, SlEvent,
+        SlSessionEvent, StartLocation,
     };
     use sl_settings::{SettingValue, SettingsStore};
 
     use super::{
-        AgentPreferences, MaturityCeiling, MaturitySync, SETTING_PREFERRED_MATURITY,
-        SETTING_UI_SCALE, UiScaleOverride, apply_ui_scale, drive_maturity_setting,
-        ingest_maturity_events, maturity_rank, maturity_short, maturity_within_ceiling,
-        resolve_start_location,
+        MaturityCeiling, MaturitySync, SETTING_PREFERRED_MATURITY, SETTING_UI_SCALE,
+        UiScaleOverride, apply_ui_scale, drive_maturity_setting, ingest_maturity_events,
+        maturity_rank, maturity_short, maturity_within_ceiling, resolve_start_location,
     };
     use crate::notifications::ShowNotification;
     use crate::settings::ViewerSettings;
@@ -1063,11 +1060,9 @@ mod tests {
         app.update();
         let commands = drain_commands(&mut app);
         assert!(
-            commands.iter().any(|command| matches!(
-                command,
-                Command::SetAgentPreferences(prefs)
-                    if prefs.max_access_pref.as_deref() == Some("A")
-            )),
+            commands
+                .iter()
+                .any(|command| matches!(command, Command::SetMaturityPreference(Maturity::Adult))),
             "an in-ceiling change should be sent"
         );
 

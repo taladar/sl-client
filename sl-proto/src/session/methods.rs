@@ -494,6 +494,30 @@ impl Session {
             .push_back(Event::AgentPreferences(Box::new(preferences)));
     }
 
+    /// Keeps `max_access_pref`, the maturity preference an
+    /// `UpdateAgentInformation` reply that names nothing else states, in the
+    /// held stored set and surfaces that set as an [`Event::AgentPreferences`].
+    ///
+    /// Only the preference changes: the reply names nothing else, so the rest
+    /// of what an `AgentPreferences` reply stated stands. With nothing held
+    /// (OpenSim before it has been asked) the event carries the preference
+    /// alone and nothing is kept, so a later read still asks the grid for the
+    /// whole set rather than being answered with one field of it.
+    fn stated_maturity_preference(&mut self, max_access_pref: String) {
+        let preferences = match self.agent_preferences.as_mut() {
+            Some(held) => {
+                held.max_access_pref = Some(max_access_pref);
+                held.clone()
+            }
+            None => sl_wire::AgentPreferences {
+                max_access_pref: Some(max_access_pref),
+                ..sl_wire::AgentPreferences::default()
+            },
+        };
+        self.events
+            .push_back(Event::AgentPreferences(Box::new(preferences)));
+    }
+
     /// Like [`caps_decode_failed`](Self::caps_decode_failed) but records the
     /// specific [`WireError`] that rejected the body (which field was missing or
     /// malformed), logging it loudly and carrying it in the diagnostic's
@@ -1415,6 +1439,27 @@ impl Session {
             // preferences after the (possibly empty) update.
             CapsEvent::AgentPreferences => match parse_agent_preferences(body) {
                 Ok(preferences) => self.stated_agent_preferences(preferences),
+                Err(error) => self.caps_decode_error(message, &error),
+            },
+            // The reply to an `UpdateAgentInformation` POST. Both grids serve
+            // it with their `AgentPreferences` handler and answer with the full
+            // stored set (maturity-preference, 2026-12-05); the reference reads
+            // only `access_prefs.max`, which is all OpenSim's fallback handler
+            // (`BunchOfCaps`) states.
+            CapsEvent::UpdateAgentInformation => match parse_agent_preferences(body) {
+                Ok(answer) => match answer.max_access_pref.clone() {
+                    None => self.caps_decode_failed(message),
+                    Some(max_access_pref)
+                        if answer
+                            == (sl_wire::AgentPreferences {
+                                max_access_pref: Some(max_access_pref.clone()),
+                                ..sl_wire::AgentPreferences::default()
+                            }) =>
+                    {
+                        self.stated_maturity_preference(max_access_pref);
+                    }
+                    Some(_with_the_rest) => self.stated_agent_preferences(answer),
+                },
                 Err(error) => self.caps_decode_error(message, &error),
             },
             // The reply to a `UserInfo` GET or POST: a GET carries the

@@ -375,12 +375,18 @@ pub enum Event {
     /// permission masks, maturity-access ceiling, UI language): the reply to an
     /// `AgentPreferences` capability POST
     /// ([`Command::SetAgentPreferences`](crate::Command::SetAgentPreferences) or
-    /// [`Command::RequestAgentPreferences`](crate::Command::RequestAgentPreferences)),
+    /// [`Command::RequestAgentPreferences`](crate::Command::RequestAgentPreferences))
+    /// or to an `UpdateAgentInformation` one
+    /// ([`Command::SetMaturityPreference`](crate::Command::SetMaturityPreference)),
     /// or the session's own answer to a request.
     ///
     /// A reply holds the full stored set, every field `Some`. Until a reply
     /// has come, the session's own answer holds only what the login response
-    /// stated, the maturity preference; the other fields are `None`. The set
+    /// stated, the maturity preference; the other fields are `None`. An
+    /// `UpdateAgentInformation` reply that names only the preference (neither
+    /// live grid sends one; the reference reads no more) changes only that
+    /// field of the set the session holds, and is that field alone where the
+    /// session holds none. The set
     /// Second Life pushes on arrival is not this event but the `preferences`
     /// of [`Event::AgentStateUpdate`], because it is not the stored set.
     AgentPreferences(Box<AgentPreferences>),

@@ -681,6 +681,15 @@ pub const CAP_LSL_SYNTAX: &str = "LSLSyntax";
 /// [`Session::handle_caps_event`] into [`Event::AgentPreferences`].
 pub const CAP_AGENT_PREFERENCES: &str = "AgentPreferences";
 
+/// The HTTP capability the reference viewer sets the agent's **maturity
+/// preference** through (`UpdateAgentInformation`, `LLAgent::
+/// sendMaturityPreferenceToServer`): a POST of `{ access_prefs: { max } }`,
+/// answered with the stored preference in the same shape. Driven by the
+/// runtimes' `SetMaturityPreference` command, which falls back to
+/// [`CAP_AGENT_PREFERENCES`] where a region withholds it; the reply is decoded
+/// by [`Session::handle_caps_event`] into [`Event::AgentPreferences`].
+pub const CAP_UPDATE_AGENT_INFORMATION: &str = "UpdateAgentInformation";
+
 /// The HTTP capability for the agent's **account contact / directory
 /// preferences** (`UserInfo`): a GET returning the stored settings (directory
 /// visibility, IM-to-email forwarding, the account e-mail) and a POST of
@@ -1000,6 +1009,7 @@ pub const REQUESTED_CAPABILITIES: &[&str] = &[
     CAP_MODIFY_REGION,
     CAP_HOME_LOCATION,
     CAP_UNTRUSTED_SIMULATOR_MESSAGE,
+    CAP_UPDATE_AGENT_INFORMATION,
 ];
 
 /// The maximum UDP datagram size an I/O driver should be prepared to receive.

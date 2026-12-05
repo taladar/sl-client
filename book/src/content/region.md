@@ -361,6 +361,14 @@ it holds only `max_access_pref` until the first change has been answered. A
 session that holds nothing, as on OpenSim before the first reply, `POST`s the
 empty body.
 
+The maturity preference has a road of its own, the reference viewer's:
+`Command::SetMaturityPreference(Maturity)` POSTs `{access_prefs:{max}}` to
+`UpdateAgentInformation` where the region grants it, and to `AgentPreferences`
+where it does not. Both grids answer `UpdateAgentInformation` with the full
+stored set, which the session keeps as it keeps an `AgentPreferences` reply, so
+the answer is the same `Event::AgentPreferences`
+([Capabilities § The maturity preference](../gridspec/capabilities.md#the-maturity-preference)).
+
 Two sources look usable and are not used:
 
 - **The `AgentStateUpdate` of every arrival** names a set of preferences
@@ -492,19 +500,20 @@ spans regions is asked of each region, and the replies are summed into one
 >   `AddTelehubSpawnPoint`, `RemoveTelehubSpawnPoint`, `RequestAvatarNames`,
 >   `RequestGroupNames`, `RequestDisplayNames`, `RequestEnvironment`,
 >   `RequestSimulatorFeatures`, `RequestAgentPreferences`,
->   `SetAgentPreferences`, `RequestObjectCost`, `RequestSelectedCost`,
->   `RequestObjectPhysicsData`, `RequestAttachmentResources`,
->   `RequestLandResources`, `RequestLandStat` are in `sl-proto/src/command.rs`;
->   the matching events (`RegionInfoHandshake`, `RegionLimits`, `EstateInfo`,
->   `EstateAccessList`, `EstateCovenant`, `TelehubInfo`, `AvatarNames`,
->   `GroupNames`, `DisplayNames`, `Environment`, `SimulatorFeatures`,
->   `AgentPreferences`, `ObjectCosts`, `SelectedResourceCost`,
->   `ObjectPhysicsData`, `ObjectPhysicsProperties`, `AttachmentResources`,
->   `LandResourcesUrls`, `LandResourceSummary`, `LandResourceDetail`,
->   `LandStatReply`) are in `sl-proto/src/types/event.rs`. The two-step
->   `LandResources` flow lives in the runtimes (`fetch_land_resources` /
->   `run_land_resources`), which `GET` the follow-up URLs and forward them under
->   the `LAND_RESOURCE_SUMMARY_TAG` / `LAND_RESOURCE_DETAIL_TAG` tags.
+>   `SetAgentPreferences`, `SetMaturityPreference`, `RequestObjectCost`,
+>   `RequestSelectedCost`, `RequestObjectPhysicsData`,
+>   `RequestAttachmentResources`, `RequestLandResources`, `RequestLandStat` are
+>   in `sl-proto/src/command.rs`; the matching events (`RegionInfoHandshake`,
+>   `RegionLimits`, `EstateInfo`, `EstateAccessList`, `EstateCovenant`,
+>   `TelehubInfo`, `AvatarNames`, `GroupNames`, `DisplayNames`, `Environment`,
+>   `SimulatorFeatures`, `AgentPreferences`, `ObjectCosts`,
+>   `SelectedResourceCost`, `ObjectPhysicsData`, `ObjectPhysicsProperties`,
+>   `AttachmentResources`, `LandResourcesUrls`, `LandResourceSummary`,
+>   `LandResourceDetail`, `LandStatReply`) are in `sl-proto/src/types/event.rs`.
+>   The two-step `LandResources` flow lives in the runtimes
+>   (`fetch_land_resources` / `run_land_resources`), which `GET` the follow-up
+>   URLs and forward them under the `LAND_RESOURCE_SUMMARY_TAG` /
+>   `LAND_RESOURCE_DETAIL_TAG` tags.
 > - The handshake handle and grid coordinates are seeded from the login
 >   response (`sl-wire/src/login.rs` `region_x` / `region_y`); a region handle
 >   splits into grid coordinates with `handle_to_grid` (and back with

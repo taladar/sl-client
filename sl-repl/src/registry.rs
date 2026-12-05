@@ -3989,6 +3989,16 @@ fn all_specs() -> Vec<CommandSpec> {
             },
         },
         CommandSpec {
+            name: "set_maturity_preference",
+            usage: "<maturity> (pg|mature|adult)",
+            build: |args, ctx| {
+                let maturity = args.req_str(ctx, "maturity", 0)?;
+                Ok(Command::SetMaturityPreference(parse_maturity(
+                    "maturity", &maturity,
+                )?))
+            },
+        },
+        CommandSpec {
             name: "set_interest_list_mode",
             usage: "<mode> (default|360)",
             build: |args, ctx| {
@@ -6763,11 +6773,11 @@ mod tests {
         DirectoryVisibility, EjectAction, EventId, FolderType, FreezeAction, FriendRights,
         GroupKey, InventoryFolderKey, InventoryItemOrFolderKey, InventoryKey, InventoryType,
         LandBrushAction, LandBrushSize, LandEdit, LandStatReportType, LindenAmount, MapItemType,
-        MovementMode, ObjectBuyItem, ObjectKey, OwnerKey, ReflectionProbeFlags, RegionDebugUpdate,
-        RegionHandle, RegionLocalObjectId, RegionLocalParcelId, RegionTerrainUpdate,
-        RenderMaterialRef, SaleType, ScopedObjectId, ScopedParcelId, ScriptPermissions,
-        SimWideDeleteFlags, StartLocationSlot, TaskInventoryKey, TerraformArea, TextureKey,
-        TimestampFormat, TransactionId, Uuid,
+        Maturity, MovementMode, ObjectBuyItem, ObjectKey, OwnerKey, ReflectionProbeFlags,
+        RegionDebugUpdate, RegionHandle, RegionLocalObjectId, RegionLocalParcelId,
+        RegionTerrainUpdate, RenderMaterialRef, SaleType, ScopedObjectId, ScopedParcelId,
+        ScriptPermissions, SimWideDeleteFlags, StartLocationSlot, TaskInventoryKey, TerraformArea,
+        TextureKey, TimestampFormat, TransactionId, Uuid,
     };
 
     use pretty_assertions::assert_eq;
@@ -7883,6 +7893,18 @@ mod tests {
         assert!(matches!(
             build("request_agent_preferences"),
             Ok(Command::RequestAgentPreferences)
+        ));
+    }
+
+    #[test]
+    fn set_maturity_preference_parses() {
+        assert!(matches!(
+            build("set_maturity_preference mature"),
+            Ok(Command::SetMaturityPreference(Maturity::Mature))
+        ));
+        assert!(matches!(
+            build("set_maturity_preference sideways"),
+            Err(ReplError::InvalidArg { .. })
         ));
     }
 

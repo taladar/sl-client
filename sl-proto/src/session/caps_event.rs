@@ -31,9 +31,9 @@ use super::{
     CAP_PROVISION_VOICE_ACCOUNT, CAP_READ_OFFLINE_MSGS, CAP_REGION_EXPERIENCES,
     CAP_REGION_SCHEDULE, CAP_REMOTE_PARCEL_REQUEST, CAP_REQUEST_TASK_INVENTORY,
     CAP_RESOURCE_COST_SELECTED, CAP_SEARCH_STAT_REQUEST, CAP_SIMULATOR_FEATURES,
-    CAP_UPDATE_AVATAR_APPEARANCE, CAP_UPDATE_EXPERIENCE, CAP_UPLOAD_AGENT_PROFILE_IMAGE,
-    CAP_USER_INFO, EXPERIENCE_QUERY_TAG, LAND_RESOURCE_DETAIL_TAG, LAND_RESOURCE_SUMMARY_TAG,
-    MODIFY_REGION_WRITE_TAG,
+    CAP_UPDATE_AGENT_INFORMATION, CAP_UPDATE_AVATAR_APPEARANCE, CAP_UPDATE_EXPERIENCE,
+    CAP_UPLOAD_AGENT_PROFILE_IMAGE, CAP_USER_INFO, EXPERIENCE_QUERY_TAG, LAND_RESOURCE_DETAIL_TAG,
+    LAND_RESOURCE_SUMMARY_TAG, MODIFY_REGION_WRITE_TAG,
 };
 
 /// One recognised CAPS event tag.
@@ -129,6 +129,9 @@ pub(crate) enum CapsEvent {
     LslSyntax,
     /// The account's server-side viewer preferences.
     AgentPreferences,
+    /// The maturity preference the grid stored, answering an
+    /// `UpdateAgentInformation` POST.
+    UpdateAgentInformation,
     /// The interest-list mode the simulator switched to.
     InterestList,
     /// A prim's contents listing, stamped with the prim asked about.
@@ -273,6 +276,7 @@ impl CapsEvent {
             CAP_SIMULATOR_FEATURES => Self::SimulatorFeatures,
             CAP_LSL_SYNTAX => Self::LslSyntax,
             CAP_AGENT_PREFERENCES => Self::AgentPreferences,
+            CAP_UPDATE_AGENT_INFORMATION => Self::UpdateAgentInformation,
             CAP_INTEREST_LIST => Self::InterestList,
             CAP_REQUEST_TASK_INVENTORY => Self::RequestTaskInventory,
             crate::TASK_INVENTORY_UNCHANGED_TAG => Self::TaskInventoryUnchanged,
