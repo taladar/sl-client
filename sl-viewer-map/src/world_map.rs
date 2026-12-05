@@ -59,6 +59,7 @@ use crate::floater::{
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
 use crate::menu::{MenuCommand, MenuDef, MenuItemDef, OpenContextMenu};
+use crate::minimap::moved_visibly;
 use crate::minimap_math::{self, REGION_WIDTH_METRES, Rgba, Surface};
 use crate::settings::{AccountContext, ViewerSettings};
 use crate::social::{MapTracking, TrackTarget};
@@ -2543,25 +2544,35 @@ fn layout_world_map_labels(
             let Some((wrapper, text)) = ui.labels.get(used).copied() else {
                 break;
             };
+            // Every write below goes through change detection only when the
+            // value differs. This system runs every frame the map is open, and
+            // any `Changed<Node>` on a visible UI entity trips the PostUpdate
+            // layout gate (`ui_perf::ui_layout_dirty`) into a full-tree
+            // relayout and text reshape — on a map nobody is moving, every
+            // frame, for every label.
             if let Ok(mut node) = nodes.get_mut(wrapper) {
-                node.left = Val::Px(position.x);
-                node.top = Val::Px(position.y);
-            }
-            if let Ok(mut label) = texts.get_mut(text) {
-                let name = name.to_string();
-                if label.0 != name {
-                    label.0 = name;
+                let left = Val::Px(position.x);
+                let top = Val::Px(position.y);
+                if moved_visibly(node.left, left) || moved_visibly(node.top, top) {
+                    node.left = left;
+                    node.top = top;
                 }
             }
+            let name: &str = name.as_ref();
+            if let Ok(mut label) = texts.get_mut(text)
+                && label.0 != name
+            {
+                name.clone_into(&mut label.0);
+            }
             if let Ok(mut visibility) = visibilities.get_mut(wrapper) {
-                *visibility = Visibility::Inherited;
+                visibility.set_if_neq(Visibility::Inherited);
             }
             used = used.saturating_add(1);
         }
     }
     for (wrapper, _text) in ui.labels.iter().skip(used) {
         if let Ok(mut visibility) = visibilities.get_mut(*wrapper) {
-            *visibility = Visibility::Hidden;
+            visibility.set_if_neq(Visibility::Hidden);
         }
     }
 }
@@ -4294,6 +4305,122 @@ mod tests {
             vec!["Nowhere".to_owned(), "Neigh".to_owned()]
         );
         assert_eq!(lines(&mut app), (1, 0), "a search that found its region");
+    }
+
+    /// What [`count_label_changes`] saw in the last frame: how many label
+    /// wrappers had their `Node`, their `Visibility` and their text changed.
+    #[derive(bevy::prelude::Resource, Default, Debug, PartialEq, Eq)]
+    struct LabelChanges {
+        /// Wrappers whose `Node` changed.
+        nodes: usize,
+        /// Wrappers whose `Visibility` changed.
+        visibilities: usize,
+        /// Label texts that changed.
+        texts: usize,
+    }
+
+    /// Count this frame's changes to the region labels, in `Last` so every
+    /// write of the frame is seen.
+    fn count_label_changes(
+        nodes: bevy::prelude::Query<(), bevy::prelude::Changed<bevy::prelude::Node>>,
+        visibilities: bevy::prelude::Query<(), bevy::prelude::Changed<bevy::prelude::Visibility>>,
+        texts: bevy::prelude::Query<(), bevy::prelude::Changed<bevy::prelude::Text>>,
+        mut changes: bevy::prelude::ResMut<LabelChanges>,
+    ) {
+        *changes = LabelChanges {
+            nodes: nodes.iter().count(),
+            visibilities: visibilities.iter().count(),
+            texts: texts.iter().count(),
+        };
+    }
+
+    /// A still world map rewrites none of its region labels: a `Node` written
+    /// every frame trips the UI layout gate into a full relayout on every frame
+    /// the map is open. A pan still moves the label.
+    #[test]
+    fn a_still_world_map_leaves_its_region_labels_unchanged() {
+        use bevy::prelude::{Last, Node, Update, Val, Vec2};
+        let mut app = App::new();
+        // A 256 px surface at 128 px a region, centred on the middle of
+        // region (1000, 1000), so its north-west corner sits at (64, 64).
+        let mut state = super::WorldMapState::default();
+        state.view.size = Vec2::new(256.0, 256.0);
+        state.view.center_east = 1000.5 * 256.0;
+        state.view.center_north = 1000.5 * 256.0;
+        state.surface_px = bevy::prelude::UVec2::new(256, 256);
+        let mut model = super::WorldMapModel::default();
+        let _previous = model
+            .regions
+            .insert((1000, 1000), region("Home", 1000, 1000));
+        app.insert_resource(state)
+            .insert_resource(model)
+            .insert_resource(crate::settings::ViewerSettings::from_store_for_test(
+                sl_settings::SettingsStore::new(),
+            ))
+            .init_resource::<LabelChanges>()
+            .add_systems(Update, super::layout_world_map_labels)
+            .add_systems(Last, count_label_changes);
+        let world = app.world_mut();
+        let root = world.spawn(crate::ui::UiPanelShown(true)).id();
+        let surface = world
+            .spawn(bevy::ui::ComputedNode {
+                size: Vec2::new(256.0, 256.0),
+                inverse_scale_factor: 1.0,
+                ..bevy::ui::ComputedNode::default()
+            })
+            .id();
+        world.insert_resource(super::WorldMapUi {
+            root,
+            surface,
+            image: bevy::prelude::Handle::default(),
+            tooltip: bevy::prelude::Entity::PLACEHOLDER,
+            tooltip_text: bevy::prelude::Entity::PLACEHOLDER,
+            search_field: bevy::prelude::Entity::PLACEHOLDER,
+            results: bevy::prelude::Entity::PLACEHOLDER,
+            location_text: bevy::prelude::Entity::PLACEHOLDER,
+            field_x: bevy::prelude::Entity::PLACEHOLDER,
+            field_y: bevy::prelude::Entity::PLACEHOLDER,
+            field_z: bevy::prelude::Entity::PLACEHOLDER,
+            labels: Vec::new(),
+        });
+
+        // The first frame grows the pool; the second places and names it.
+        app.update();
+        app.update();
+        // The first pooled label's insets; `None` if the map grew no label.
+        let inset = |app: &App| {
+            let (wrapper, _text) = *app.world().resource::<super::WorldMapUi>().labels.first()?;
+            app.world()
+                .get::<Node>(wrapper)
+                .map(|node| (node.left, node.top))
+        };
+        assert_eq!(inset(&app), Some((Val::Px(67.0), Val::Px(66.0))));
+
+        for frame in 0..3 {
+            app.update();
+            assert_eq!(
+                *app.world().resource::<LabelChanges>(),
+                LabelChanges::default(),
+                "still frame {frame} rewrote a label"
+            );
+        }
+
+        // A pan of 64 m east is 32 px west on the surface.
+        app.world_mut()
+            .resource_mut::<super::WorldMapState>()
+            .view
+            .center_east += 64.0;
+        app.update();
+        assert_eq!(inset(&app), Some((Val::Px(35.0), Val::Px(66.0))));
+        assert_eq!(
+            *app.world().resource::<LabelChanges>(),
+            LabelChanges {
+                nodes: 1,
+                visibilities: 0,
+                texts: 0,
+            },
+            "a pan moves the label and touches nothing else"
+        );
     }
 
     /// The teleports the map asked for, as (cell, region-local x, y).

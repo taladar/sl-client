@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 309 |
+| ready | 308 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1667 |
+| done | 1668 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2204** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (309)
+## ready (308)
 
 ### protocol
 
@@ -754,8 +754,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — One pipeline feeds vertex attributes 2 and 3 its vertex shader never reads
 - [`viewer-perf-update-objects-budget-moves-removes`](ready/viewer-perf-update-objects-budget-moves-removes.md)
   — update_objects 124 ms spike — identify cause, then budget moves/removes
-- [`viewer-perf-worldmap-label-node-writes`](ready/viewer-perf-worldmap-label-node-writes.md)
-  — World-map region labels write Node unconditionally every frame
 - [`viewer-performance-floater`](ready/viewer-performance-floater.md) —
   Performance floater — "Improve graphics speed…" + auto-FPS tuner
 - [`viewer-permission-active-grants`](ready/viewer-permission-active-grants.md)
@@ -1211,7 +1209,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1667)
+## done (1668)
 
 ### protocol
 
@@ -2986,6 +2984,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — wgpu fast-path for fully-initialized textures (render-encode CPU)
 - [`viewer-perf-world-map-composite-offthread`](done/viewer-perf-world-map-composite-offthread.md)
   — Composite the world-map surface on the compute pool
+- [`viewer-perf-worldmap-label-node-writes`](done/viewer-perf-worldmap-label-node-writes.md)
+  — World-map region labels write Node unconditionally every frame
 - [`viewer-perf-write-on-change-uploads`](done/viewer-perf-write-on-change-uploads.md)
   — Write GPU-visible state only when it changed (morphs, sky, water)
 - [`viewer-permission-request-dialog`](done/viewer-permission-request-dialog.md)

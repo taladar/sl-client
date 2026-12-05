@@ -2620,14 +2620,17 @@ fn layout_minimap_compass(
     }
 }
 
-/// The smallest compass-label move, in logical pixels, worth a re-layout.
-const COMPASS_MOVE_EPSILON: f32 = 0.1;
+/// The smallest map-label move, in logical pixels, worth a re-layout.
+const LABEL_MOVE_EPSILON: f32 = 0.1;
 
 /// Whether an inset moving from `current` to `wanted` is a move anyone could
-/// see: a change of kind, or of more than [`COMPASS_MOVE_EPSILON`] pixels.
-fn moved_visibly(current: Val, wanted: Val) -> bool {
+/// see: a change of kind, or of more than [`LABEL_MOVE_EPSILON`] pixels.
+///
+/// The minimap's compass labels and the world map's region labels both gate
+/// their per-frame `Node` writes on it.
+pub(crate) fn moved_visibly(current: Val, wanted: Val) -> bool {
     match (current, wanted) {
-        (Val::Px(from), Val::Px(to)) => (from - to).abs() > COMPASS_MOVE_EPSILON,
+        (Val::Px(from), Val::Px(to)) => (from - to).abs() > LABEL_MOVE_EPSILON,
         (from, to) => from != to,
     }
 }
