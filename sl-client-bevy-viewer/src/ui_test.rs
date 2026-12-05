@@ -13,6 +13,8 @@ pub(crate) use sl_viewer_testkit::*;
 
 #[cfg(test)]
 mod tests {
+    mod baselines;
+
     use super::{
         LayoutTest, TestError, activate, drain_actions, enable_action_recording, find_by_name,
         layout_violations, overflow_violations, settle, settle_until_still, spawn_element_into,

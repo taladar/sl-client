@@ -1,0 +1,7 @@
+schema = 1
+blessed_describe = "98d774a1-dirty"
+blessed_at_unix = 1796491247
+
+[facts]
+"buttons.order" = "toggle-nearby-chat toggle-conversations toggle-inventory toggle-appearance toggle-map toggle-minimap toggle-radar toggle-search toggle-build-tools toggle-people toggle-snapshot toggle-camera"
+"state-slot.side" = "leading"

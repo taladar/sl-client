@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 303 |
+| ready | 302 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1673 |
+| done | 1674 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (303)
+## ready (302)
 
 ### protocol
 
@@ -924,10 +924,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Toolbar customization (toybox) (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-touch-cursor`](ready/viewer-touch-cursor.md) — Show by the cursor
   that a prim takes a touch or a click action
-- [`viewer-ui-baseline-regressions`](ready/viewer-ui-baseline-regressions.md) —
-  UI regression baselines — recorded geometry that may not drift by accident
-  (blocked by `viewer-ui-test-harness` (done), `viewer-test-baseline-format`
-  (done))
 - [`viewer-ui-skin-l10n-functions`](ready/viewer-ui-skin-l10n-functions.md) —
   Skin CSS l10n/i18n functions (theme-authored labels & numbers) (blocked by
   `viewer-ui-skin-tokens` (done))
@@ -1202,7 +1198,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1673)
+## done (1674)
 
 ### protocol
 
@@ -3490,6 +3486,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-tree-species-all-rendered-as-trees`](done/viewer-tree-species-all-rendered-as-trees.md)
   — All SL trees render as one large evergreen — species read from `state`
   instead of the `Data` genome
+- [`viewer-ui-baseline-regressions`](done/viewer-ui-baseline-regressions.md) —
+  UI regression baselines — recorded geometry that may not drift by accident
+  (blocked by `viewer-ui-test-harness` (done), `viewer-test-baseline-format`
+  (done))
 - [`viewer-ui-bottom-toolbar`](done/viewer-ui-bottom-toolbar.md) — Bottom
   toolbar (button bar) (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-ui-button-widget`](done/viewer-ui-button-widget.md) — The button is

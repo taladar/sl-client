@@ -2,7 +2,7 @@
 id: viewer-ui-baseline-regressions
 title: UI regression baselines — recorded geometry that may not drift by accident
 topic: viewer
-status: ready
+status: done
 origin: the viewer-ui-test-harness work (2026-07); the third check tier that task identified but did not build
 refs: [viewer-ui-radial-menu, viewer-render-test-harness, viewer-ui-skin-tokens]
 blocked_by: [viewer-ui-test-harness, viewer-test-baseline-format]
@@ -91,3 +91,32 @@ toolbar button order, chiclet positions, and the real viewer pies'
 geometry. (Audit 2026-10-15: [[viewer-ui-shell-plugin-groups]], which the
 floater sizes were waiting on, is done; the `ui_test.rs` sweeps already
 stand every `FLOATERS` window up headless.)
+
+## The rest of the list (2026-12-05)
+
+`sl-client-bevy-viewer/src/ui_test/tests/baselines.rs` records three more
+families under `baselines/sl-client-bevy-viewer/ui/`, all in the resting cell
+(native English, 1600×1200, scale 1) and with the real English strings, which
+only the composition root has:
+
+- **`floater-<id>`, one per registered floater.** Where the window opens
+  (`window.origin`, the laid-out top-left), how it is sized
+  (`window.sizing`, `declared` or `content`) and, for a window that declares
+  a default size, the size it opens at. Built at `SPEC_FONT_SIZE`, the size
+  the live windows build at. A content-sized window records no size: its size
+  is its content's, and recording it would fail every commit that adds a
+  checkbox — a content detector everyone learns to re-bless unread.
+- **`bottom-toolbar`.** The button order read back off the laid-out row, and
+  the side the state slot sits on. No positions: each button is as wide as
+  its label, so a position is a fact about the font.
+- **`pie-<menu>`, the six top-level real pies** (object, avatar other/self,
+  land, attachment self/other). Measured exactly as the fixture pie, opened
+  with every root-level condition so every slot that can hold an entry does.
+  Sub-pies open on the same ring and their addresses are already pinned.
+
+One orphan sweep covers the directory.
+
+**Chiclet positions are not recorded: there are no chiclets.** The viewer
+has no IM / notification chiclet strip yet (the toast stack's "N more ▸" is
+the nearest thing, and it is not a fixed-position target). Whoever builds the
+chiclet strip adds its subject to this module.

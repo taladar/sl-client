@@ -356,7 +356,7 @@ impl Plugin for BottomToolbarPlugin {
 /// directly above the buttons — appearing or disappearing without shoving each
 /// other (`viewer-music-controls-push-chat-bar`). The bar wraps upward when it is
 /// too narrow for every button.
-fn spawn_bottom_toolbar(mut commands: Commands, root: Res<UiRoot>) {
+pub(crate) fn spawn_bottom_toolbar(mut commands: Commands, root: Res<UiRoot>) {
     let area = commands
         .spawn((
             Node {
