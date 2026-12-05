@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 308 |
+| ready | 307 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 4 |
-| done | 1668 |
+| done | 1669 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2204** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (308)
+## ready (307)
 
 ### protocol
 
@@ -728,8 +728,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — GPU avatars Phase 5 — LOD, scalability hooks, polish
 - [`viewer-perf-gpu-avatar-pose-lod`](ready/viewer-perf-gpu-avatar-pose-lod.md)
   — GPU-avatar pose LOD — phase-bucket temporal + bone-count LOD
-- [`viewer-perf-map-hover-tooltip-node-writes`](ready/viewer-perf-map-hover-tooltip-node-writes.md)
-  — Minimap / world-map hover tooltips write Node + Visibility unconditionally
 - [`viewer-perf-minimap-compass-visibility-writes`](ready/viewer-perf-minimap-compass-visibility-writes.md)
   — Minimap minor-compass labels write Visibility unconditionally
 - [`viewer-perf-probe-capture-content`](ready/viewer-perf-probe-capture-content.md)
@@ -1209,7 +1207,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1668)
+## done (1669)
 
 ### protocol
 
@@ -2928,6 +2926,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Don't rebuild the inventory view while the floater is closed
 - [`viewer-perf-lod-apply-budget`](done/viewer-perf-lod-apply-budget.md) —
   Budget prim/tree LOD re-tessellation application across frames
+- [`viewer-perf-map-hover-tooltip-node-writes`](done/viewer-perf-map-hover-tooltip-node-writes.md)
+  — Minimap / world-map hover tooltips write Node + Visibility unconditionally
 - [`viewer-perf-material-intern`](done/viewer-perf-material-intern.md) — Intern
   face materials by content for shared handles + draw batching (blocked by
   `viewer-perf-prim-tessellation-cache` (done))

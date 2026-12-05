@@ -2794,18 +2794,13 @@ fn update_minimap_hover(
                 DoubleClickAction::Nothing => {}
             }
         }
-        if let Ok(mut node) = nodes.get_mut(ui.tooltip) {
-            node.left = Val::Px(cursor_node.x + 12.0);
-            node.top = Val::Px(cursor_node.y + 12.0);
+        if let Ok(node) = nodes.get_mut(ui.tooltip) {
+            place_tooltip(node, cursor_node);
         }
     }
     let visible = !lines.is_empty();
-    if let Ok(mut visibility) = visibilities.get_mut(ui.tooltip) {
-        *visibility = if visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
+    if let Ok(visibility) = visibilities.get_mut(ui.tooltip) {
+        show_tooltip(visibility, visible);
     }
     if visible && let Ok(mut text) = texts.get_mut(ui.tooltip_text) {
         let joined = lines.join("\n");
@@ -2813,6 +2808,37 @@ fn update_minimap_hover(
             text.0 = joined;
         }
     }
+}
+
+/// How far below and right of the cursor a map's hover tooltip sits, in
+/// logical pixels.
+const TOOLTIP_CURSOR_OFFSET: f32 = 12.0;
+
+/// Move a map's hover tooltip `node` beside a cursor at `cursor_node` (in the
+/// surface's logical pixels), writing it only on a visible move.
+///
+/// The hover systems run every frame, and a resting cursor is the common case:
+/// a `Node` written each frame marks it `Changed`, which trips the UI layout
+/// gate (`ui_perf::ui_layout_dirty`) into a full-tree relayout and text reshape
+/// on every frame the cursor rests on the map. The minimap and the world map
+/// share it.
+pub(crate) fn place_tooltip(mut node: Mut<'_, Node>, cursor_node: Vec2) {
+    let left = Val::Px(cursor_node.x + TOOLTIP_CURSOR_OFFSET);
+    let top = Val::Px(cursor_node.y + TOOLTIP_CURSOR_OFFSET);
+    if moved_visibly(node.left, left) || moved_visibly(node.top, top) {
+        node.left = left;
+        node.top = top;
+    }
+}
+
+/// Show or hide a map's hover tooltip, writing its `Visibility` only when that
+/// changes, so a frame that keeps it as it was marks nothing `Changed`.
+pub(crate) fn show_tooltip(mut visibility: Mut<'_, Visibility>, visible: bool) {
+    let _changed = visibility.set_if_neq(if visible {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    });
 }
 
 /// A distance in metres as a whole number for the tooltip.

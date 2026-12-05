@@ -59,7 +59,7 @@ use crate::floater::{
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
 use crate::menu::{MenuCommand, MenuDef, MenuItemDef, OpenContextMenu};
-use crate::minimap::moved_visibly;
+use crate::minimap::{moved_visibly, place_tooltip, show_tooltip};
 use crate::minimap_math::{self, REGION_WIDTH_METRES, Rgba, Surface};
 use crate::settings::{AccountContext, ViewerSettings};
 use crate::social::{MapTracking, TrackTarget};
@@ -2667,18 +2667,13 @@ fn update_world_map_hover(
                 region_tooltip_lines(&translator, info, highest, &mut lines);
             }
         }
-        if let Ok(mut node) = nodes.get_mut(ui.tooltip) {
-            node.left = Val::Px(cursor_node.x + 12.0);
-            node.top = Val::Px(cursor_node.y + 12.0);
+        if let Ok(node) = nodes.get_mut(ui.tooltip) {
+            place_tooltip(node, cursor_node);
         }
     }
     let visible = !lines.is_empty();
-    if let Ok(mut visibility) = visibilities.get_mut(ui.tooltip) {
-        *visibility = if visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
+    if let Ok(visibility) = visibilities.get_mut(ui.tooltip) {
+        show_tooltip(visibility, visible);
     }
     if visible && let Ok(mut text) = texts.get_mut(ui.tooltip_text) {
         let joined = lines.join("\n");
@@ -4307,8 +4302,9 @@ mod tests {
         assert_eq!(lines(&mut app), (1, 0), "a search that found its region");
     }
 
-    /// What [`count_label_changes`] saw in the last frame: how many label
-    /// wrappers had their `Node`, their `Visibility` and their text changed.
+    /// What [`count_label_changes`] saw in the last frame: how many entities
+    /// (region labels, or the hover tooltip) had their `Node`, their
+    /// `Visibility` and their text changed.
     #[derive(bevy::prelude::Resource, Default, Debug, PartialEq, Eq)]
     struct LabelChanges {
         /// Wrappers whose `Node` changed.
@@ -4420,6 +4416,128 @@ mod tests {
                 texts: 0,
             },
             "a pan moves the label and touches nothing else"
+        );
+    }
+
+    /// A cursor resting on the world map rewrites none of the hover tooltip: a
+    /// `Node` written every frame trips the UI layout gate into a full relayout
+    /// on every frame the cursor rests there, and a `Visibility` written every
+    /// frame re-runs its propagation, hovering or not. A cursor that moves
+    /// still moves the tooltip, and one that leaves still hides it.
+    #[test]
+    fn a_resting_cursor_leaves_the_world_map_tooltip_unchanged() {
+        use bevy::prelude::{Last, Node, Text, Update, Val, Vec2, Visibility};
+        let mut app = App::new();
+        crate::i18n::install_untranslated(&mut app);
+        // A 256 px surface at 128 px a region, centred on the middle of
+        // region (1000, 1000), with the cursor on that middle.
+        let mut state = super::WorldMapState::default();
+        state.view.size = Vec2::new(256.0, 256.0);
+        state.view.center_east = 1000.5 * 256.0;
+        state.view.center_north = 1000.5 * 256.0;
+        state.cursor = Some(Vec2::new(128.0, 128.0));
+        state.cursor_node = Some(Vec2::new(128.0, 128.0));
+        let mut model = super::WorldMapModel::default();
+        let _previous = model
+            .regions
+            .insert((1000, 1000), region("Home", 1000, 1000));
+        app.insert_resource(state)
+            .insert_resource(model)
+            .init_resource::<LabelChanges>()
+            .add_systems(Update, super::update_world_map_hover)
+            .add_systems(Last, count_label_changes);
+        let world = app.world_mut();
+        let root = world.spawn(crate::ui::UiPanelShown(true)).id();
+        let tooltip = world.spawn((Node::default(), Visibility::Hidden)).id();
+        let tooltip_text = world.spawn(Text::default()).id();
+        world.insert_resource(super::WorldMapUi {
+            root,
+            surface: bevy::prelude::Entity::PLACEHOLDER,
+            image: bevy::prelude::Handle::default(),
+            tooltip,
+            tooltip_text,
+            search_field: bevy::prelude::Entity::PLACEHOLDER,
+            results: bevy::prelude::Entity::PLACEHOLDER,
+            location_text: bevy::prelude::Entity::PLACEHOLDER,
+            field_x: bevy::prelude::Entity::PLACEHOLDER,
+            field_y: bevy::prelude::Entity::PLACEHOLDER,
+            field_z: bevy::prelude::Entity::PLACEHOLDER,
+            labels: Vec::new(),
+        });
+        let placed = |app: &App| {
+            let node = app.world().get::<Node>(tooltip)?;
+            let visibility = app.world().get::<Visibility>(tooltip)?;
+            Some((node.left, node.top, *visibility))
+        };
+        let set_cursor = |app: &mut App, cursor: Option<Vec2>| {
+            let mut state = app.world_mut().resource_mut::<super::WorldMapState>();
+            state.cursor = cursor;
+            state.cursor_node = cursor;
+        };
+
+        // The first frame places, shows and names the tooltip.
+        app.update();
+        assert_eq!(
+            placed(&app),
+            Some((Val::Px(140.0), Val::Px(140.0), Visibility::Inherited))
+        );
+        for frame in 0..3 {
+            app.update();
+            assert_eq!(
+                *app.world().resource::<LabelChanges>(),
+                LabelChanges::default(),
+                "resting frame {frame} rewrote the tooltip"
+            );
+        }
+
+        // A drift too small to see moves nothing either.
+        set_cursor(&mut app, Some(Vec2::new(128.05, 128.0)));
+        app.update();
+        assert_eq!(
+            *app.world().resource::<LabelChanges>(),
+            LabelChanges::default(),
+            "a sub-pixel drift rewrote the tooltip"
+        );
+
+        // A real move moves the tooltip, over the same region, so its text and
+        // visibility stay as they were.
+        set_cursor(&mut app, Some(Vec2::new(133.0, 128.0)));
+        app.update();
+        assert_eq!(
+            placed(&app),
+            Some((Val::Px(145.0), Val::Px(140.0), Visibility::Inherited))
+        );
+        assert_eq!(
+            *app.world().resource::<LabelChanges>(),
+            LabelChanges {
+                nodes: 1,
+                visibilities: 0,
+                texts: 0,
+            },
+            "a move moves the tooltip and touches nothing else"
+        );
+
+        // Leaving the map hides it, once.
+        set_cursor(&mut app, None);
+        app.update();
+        assert_eq!(
+            placed(&app),
+            Some((Val::Px(145.0), Val::Px(140.0), Visibility::Hidden))
+        );
+        assert_eq!(
+            *app.world().resource::<LabelChanges>(),
+            LabelChanges {
+                nodes: 0,
+                visibilities: 1,
+                texts: 0,
+            },
+            "leaving the map hides the tooltip and touches nothing else"
+        );
+        app.update();
+        assert_eq!(
+            *app.world().resource::<LabelChanges>(),
+            LabelChanges::default(),
+            "a hidden tooltip was rewritten"
         );
     }
 
