@@ -83,6 +83,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::avatars::register_settings,
     crate::hover_text::register_settings,
     crate::hover_tooltip::register_settings,
+    crate::double_click::register_settings,
     crate::preferences_camera_move::register_settings,
     crate::preferences_chat::register_settings,
     crate::preferences_colors_skins::register_settings,
@@ -172,6 +173,7 @@ pub(crate) use sl_viewer_platform::clipboard;
 pub(crate) use sl_viewer_world_view::camera;
 mod crowd_debug_button;
 pub(crate) use sl_viewer_preferences::debug_settings;
+pub(crate) use sl_viewer_ui_core::double_click;
 pub(crate) use sl_viewer_world_avatar::derender;
 pub(crate) use sl_viewer_world_scene::diagnostics;
 mod double_click_teleport;

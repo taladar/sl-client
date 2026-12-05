@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 304 |
+| ready | 303 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1672 |
+| done | 1673 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (304)
+## ready (303)
 
 ### protocol
 
@@ -461,8 +461,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-ui-color-picker-advanced` (done))
 - [`viewer-combat-health-indicator`](ready/viewer-combat-health-indicator.md) —
   Combat health meter (HealthMessage)
-- [`viewer-consolidate-double-click-interval`](ready/viewer-consolidate-double-click-interval.md)
-  — Consolidate the per-widget double-click interval constants
 - [`viewer-conversation-log`](ready/viewer-conversation-log.md) — Conversation
   log — browse past conversations (blocked by `viewer-ui-widget-scaffold`
   (done), `viewer-ui-virtualized-list` (done))
@@ -1204,7 +1202,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1672)
+## done (1673)
 
 ### protocol
 
@@ -2031,6 +2029,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — "\"Entity despawned\" command warnings during a plain scene run"
 - [`viewer-conference-start-ui`](done/viewer-conference-start-ui.md) — Start an
   ad-hoc conference from a multi-selection
+- [`viewer-consolidate-double-click-interval`](done/viewer-consolidate-double-click-interval.md)
+  — Consolidate the per-widget double-click interval constants
 - [`viewer-contact-set-presence-extras`](done/viewer-contact-set-presence-extras.md)
   — Contact sets — per-set autoresponse and notify settings
 - [`viewer-contact-set-pseudonyms`](done/viewer-contact-set-pseudonyms.md) —

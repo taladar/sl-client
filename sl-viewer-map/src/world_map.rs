@@ -2788,10 +2788,6 @@ const CLICK_SLOP: f32 = 4.0;
 /// X/Y fields, so they agree only within a metre or so.
 const BEACON_MATCH_METRES: f64 = 2.0;
 
-/// The maximum cursor travel (pixels) between the two clicks of a map
-/// double-click.
-const WORLD_MAP_DOUBLE_CLICK_SLOP: f32 = 6.0;
-
 /// A primary click on the map selects the location under the cursor: the
 /// region plus its region-local coordinates, which the X/Y fields take over
 /// (the reference's map click driving the location spinners).
@@ -2843,9 +2839,9 @@ fn on_world_map_click(
     state.pending_local = Some((local_x, local_y));
 
     let now = double_click.now_secs();
-    let double = state.last_click.is_some_and(|(at, position)| {
-        double_click.holds(now - at) && position.distance(cursor) <= WORLD_MAP_DOUBLE_CLICK_SLOP
-    });
+    let double = state
+        .last_click
+        .is_some_and(|(at, position)| double_click.holds_at(now - at, position.distance(cursor)));
     state.last_click = if double { None } else { Some((now, cursor)) };
 
     let cell = (grid_x, grid_y);

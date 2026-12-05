@@ -78,9 +78,6 @@ use crate::world_api::{
 /// The persisted setting section — shared with other input-behaviour settings.
 const INPUT_SECTION: &[&str] = &["input"];
 
-/// The maximum cursor travel (pixels) between the two clicks of a double-click.
-const DOUBLE_CLICK_SLOP: f32 = 6.0;
-
 /// The largest representable region-local coordinate (just inside 256 m), so an
 /// arrival point exactly on a region's far edge stays inside the region.
 const REGION_MAX_LOCAL: f32 = 255.99;
@@ -300,9 +297,8 @@ fn world_double_click_teleport(
 
     // Track the double-click: the second qualifying press within the window.
     let now = time.elapsed_secs_f64();
-    let double = last_click.is_some_and(|(at, position)| {
-        double_click.holds(now - at) && position.distance(cursor) <= DOUBLE_CLICK_SLOP
-    });
+    let double = last_click
+        .is_some_and(|(at, position)| double_click.holds_at(now - at, position.distance(cursor)));
     if !double {
         *last_click = Some((now, cursor));
         return;

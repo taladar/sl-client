@@ -27,6 +27,11 @@
 //!   run.
 //! - **UI scale** drives Bevy's [`UiScale`] live; its row carries a live
 //!   percentage readout and a reset-to-100% button.
+//! - **Double-click speed** is the app's one double-click window
+//!   ([`sl_viewer_ui_core::double_click`]), applied live to the picking
+//!   settings every list, map and world click times its presses by. The
+//!   reference takes the operating system's double-click time instead; this
+//!   row stands in for it.
 //! - **Name tags** — only the master toggle and the own-tag toggle live here
 //!   (the toggles today's renderer honours, applied in
 //!   `crate::avatars::position_name_tags`); the full reference set is the
@@ -56,6 +61,10 @@ use crate::preferences::{spawn_pref_combo, spawn_pref_section, spawn_pref_slider
 use crate::settings::ViewerSettings;
 use crate::settings_binding::SettingBinding;
 use crate::world_api::{MaturityCeiling, SETTING_AFK_TIMEOUT, SETTING_PREFERRED_MATURITY};
+use sl_viewer_ui_core::double_click::{
+    DOUBLE_CLICK_INTERVAL_MAX, DOUBLE_CLICK_INTERVAL_MIN, SETTING_DOUBLE_CLICK_INTERVAL,
+    apply_double_click_interval,
+};
 
 /// The settings section the general tab's own keys live in.
 const GENERAL_SECTION: &[&str] = &["general"];
@@ -80,6 +89,9 @@ pub const UI_SCALE_MIN: f32 = 0.75;
 pub const UI_SCALE_MAX: f32 = 2.0;
 /// See [`UI_SCALE_MIN`].
 const UI_SCALE_STEP: f32 = 0.025;
+
+/// The double-click-speed slider's step, seconds.
+const DOUBLE_CLICK_INTERVAL_STEP: f32 = 0.05;
 
 /// How many times a maturity change is re-sent after a mismatching echo or a
 /// timeout before giving up (the reference's three retries).
@@ -206,6 +218,22 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity, font_siz
         font_size,
     );
     commands.entity(reset).observe(reset_ui_scale);
+    let double_click_row = spawn_pref_slider(
+        commands,
+        panel,
+        "preferences-row-double-click-interval",
+        SettingBinding::global(SETTING_DOUBLE_CLICK_INTERVAL),
+        SliderRange::new(DOUBLE_CLICK_INTERVAL_MIN, DOUBLE_CLICK_INTERVAL_MAX),
+        SliderStep(DOUBLE_CLICK_INTERVAL_STEP),
+        font_size,
+    );
+    crate::preferences_camera_move::spawn_reset_button(
+        commands,
+        double_click_row,
+        Scope::Global,
+        SETTING_DOUBLE_CLICK_INTERVAL,
+        font_size,
+    );
 
     spawn_pref_section(commands, panel, "preferences-section-name-tags", font_size);
     crate::preferences::spawn_pref_checkbox(
@@ -770,6 +798,7 @@ impl Plugin for PreferencesGeneralPlugin {
                 (
                     apply_ui_scale,
                     update_ui_scale_readout,
+                    apply_double_click_interval,
                     ingest_maturity_events,
                     drive_maturity_setting.after(ingest_maturity_events),
                 ),

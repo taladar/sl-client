@@ -4450,6 +4450,7 @@ preferences-start-home = My home
 preferences-section-interface = Interface
 preferences-row-ui-scale = UI size
 preferences-ui-scale-reset = Reset
+preferences-row-double-click-interval = Double-click speed (seconds)
 preferences-section-name-tags = Name tags
 preferences-row-name-tags = Show name tags
 preferences-row-own-name-tag = Show my own name tag
@@ -5973,6 +5974,7 @@ setting-desc-TextureCacheSizeMb = Texture disk cache size ceiling in MB (takes e
 setting-desc-ThrottleBandwidthKbps = Maximum UDP bandwidth requested from the simulator, kilobits per second
 setting-desc-UiLanguage = The interface language (en, ja, ar, pl, pseudo); empty = system/default
 setting-desc-UiScale = The UI scale factor (1.0 = native size)
+setting-desc-DoubleClickInterval = How far apart, in seconds, two clicks may be and still count as one double click
 setting-desc-UiSkin = The UI skin (a directory under assets/skins)
 setting-desc-UiSkinTheme = The skin's theme overlay; empty for the skin's own base
 setting-desc-UseLegacyIMLogNames = Name transcript files with the legacy resident-name scheme

@@ -1100,6 +1100,9 @@ pub(crate) const CONTRACTS: &[ElementContract] = &[
             NodeContract::inert("preferences:button:preferences-cancel"),
             NodeContract::inert("preferences:button:preferences-ok"),
             NodeContract::inert("preferences:button:preferences-ui-scale-reset"),
+            // The double-click speed's reset: it clears the stored override,
+            // which the specimen's throwaway store has none of.
+            NodeContract::inert("preferences:button:preferences-reset-default"),
             NodeContract::new(PREF_CHECK, &PREF_CHECK_ROWS),
             NodeContract::inert("preferences-row-own-name-tag:checkbox"),
             NodeContract::inert("preferences-row-name-tag-display-names:checkbox"),

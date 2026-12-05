@@ -2915,9 +2915,6 @@ fn parcel_tooltip_lines(
 // Input observers.
 // ---------------------------------------------------------------------------
 
-/// Pixels within which two clicks are a double-click.
-const DOUBLE_CLICK_SLOP: f32 = 6.0;
-
 /// A primary click on the surface: track double-clicks and run the configured
 /// double-click action (teleport / beacon).
 ///
@@ -2954,9 +2951,9 @@ fn on_minimap_click(
         return;
     };
     let now = time.elapsed_secs_f64();
-    let double = state.last_click.is_some_and(|(at, position)| {
-        double_click.holds(now - at) && position.distance(cursor) <= DOUBLE_CLICK_SLOP
-    });
+    let double = state
+        .last_click
+        .is_some_and(|(at, position)| double_click.holds_at(now - at, position.distance(cursor)));
     if !double {
         state.last_click = Some((now, cursor));
         return;

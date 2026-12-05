@@ -517,6 +517,17 @@ impl SyntheticInput {
         self.running.is_none() && self.queue.is_empty()
     }
 
+    /// Whether the running action has pinned the app's multi-click interval
+    /// and will put the saved one back when it finishes — so anything else
+    /// that writes the interval meanwhile would be undone by that restore
+    /// ([`crate::double_click::apply_double_click_interval`] waits).
+    #[must_use]
+    pub fn pins_the_interval(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| running.saved_interval.is_some())
+    }
+
     /// The injector's frame counter: the number of frames it has run, the
     /// current one included. What [`ActionStatus::Done`] counts in.
     #[must_use]
