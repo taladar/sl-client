@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 296 |
+| ready | 295 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1681 |
+| done | 1682 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (296)
+## ready (295)
 
 ### viewer
 
@@ -999,9 +999,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-mesh-upload-cost`](ready/server-fake-grid-mesh-upload-cost.md)
   — Fake grid — mesh upload costing and refusals (blocked by
   `gridspec-asset-upload` (done))
-- [`server-fake-grid-mute-list`](ready/server-fake-grid-mute-list.md) — Fake
-  grid — mute list storage, the Xfer file and each grid's empty-list reply
-  (blocked by `gridspec-mute-list` (done))
 - [`server-fake-grid-object-media-region`](ready/server-fake-grid-object-media-region.md)
   — Fake grid — region-wide object media with version bumps and propagation
 - [`server-fake-grid-object-record-texture-ids`](ready/server-fake-grid-object-record-texture-ids.md)
@@ -1179,7 +1176,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1681)
+## done (1682)
 
 ### protocol
 
@@ -4590,6 +4587,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-money-ledger`](done/server-fake-grid-money-ledger.md) —
   Fake grid — a money ledger: balances, transfers, buying and paying (blocked by
   `gridspec-money` (done), `gridspec-land-transactions` (done))
+- [`server-fake-grid-mute-list`](done/server-fake-grid-mute-list.md) — Fake grid
+  — mute list storage, the Xfer file and each grid's empty-list reply (blocked
+  by `gridspec-mute-list` (done))
 - [`server-fake-grid-object-rez-time`](done/server-fake-grid-object-rez-time.md)
   — Keep each object's rez time, and key Second Life's box beat to it
 - [`server-fake-grid-object-undo`](done/server-fake-grid-object-undo.md) — Fake

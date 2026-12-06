@@ -247,6 +247,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "experience-admin-contributor",
     "marketplace-direct-delivery",
     "instant-messages",
+    "mute-list",
     "teleport-offer-accept",
     "teleport-offer-decline",
     "teleport-request",

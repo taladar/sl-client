@@ -54,8 +54,9 @@ typically notation- or binary-encoded LLSD streamed to the viewer.
 
 **`emptymutelist` (`GenericMessage`).** When a viewer's mute list is empty, the
 simulator sends a `GenericMessage` whose method is `emptymutelist` and whose
-parameter list is empty — a degenerate use of the envelope as a pure signal. No
-payload parsing is needed; the method name *is* the message.
+parameter list holds one empty parameter (as OpenSim's `LLClientView` packs
+it) — a degenerate use of the envelope as a pure signal. No payload parsing is
+needed; the method name *is* the message.
 
 **`GrantUserRights` (`GenericMessage`).** Granting another agent rights (e.g.
 over an object) is a method name plus a small parameter list of stringified
@@ -111,9 +112,9 @@ encoding survives).
 >   `SimSession` decodes the four profile requests (`avatarpicksrequest`,
 >   `avatarnotesrequest`, `avatarclassifiedsrequest`, `pickinforequest`) into
 >   typed `ServerEvent`s when the method name is NUL-terminated, and sends the
->   `classifiedclickthrough` method with `send_classified_click_through`; every
->   other client generic message reaches the driver as a verbatim
->   `ServerEvent::ClientMessage`.
+>   `classifiedclickthrough` method with `send_classified_click_through` and
+>   `emptymutelist` with `send_empty_mute_list`; every other client generic
+>   message reaches the driver as a verbatim `ServerEvent::ClientMessage`.
 > - REPL: the three events render as `generic_message`,
 >   `large_generic_message`, and `generic_streaming_message`
 >   (`sl-repl/src/format.rs`).

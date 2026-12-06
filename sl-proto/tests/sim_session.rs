@@ -6644,18 +6644,20 @@ mod test {
         let (_client, mut sim) = setup(now)?;
         drain_server(&mut sim);
 
-        // A MuteListRequest is a client message with no dedicated ServerEvent
-        // variant; it must be surfaced verbatim as ClientMessage. (It stands in
-        // for whatever is still raw-forwarded: `RequestRegionInfo` was this
-        // test's subject until the parcel and region edit surfaces gave it a
-        // typed arm. The ledger in `tests/sim_session_symmetry.rs` is the list
-        // to pick a replacement from.)
-        let request = AnyMessage::MuteListRequest(sl_wire::messages::MuteListRequest {
-            agent_data: sl_wire::messages::MuteListRequestAgentDataBlock {
+        // A MoneyBalanceRequest is a client message with no dedicated
+        // ServerEvent variant; it must be surfaced verbatim as ClientMessage.
+        // (It stands in for whatever is still raw-forwarded: `MuteListRequest`
+        // was this test's subject until the mute list got typed arms. The
+        // ledger in `tests/sim_session_symmetry.rs` is the list to pick a
+        // replacement from.)
+        let request = AnyMessage::MoneyBalanceRequest(sl_wire::messages::MoneyBalanceRequest {
+            agent_data: sl_wire::messages::MoneyBalanceRequestAgentDataBlock {
                 agent_id: uuid::Uuid::from_u128(1),
                 session_id: uuid::Uuid::from_u128(2),
             },
-            mute_data: sl_wire::messages::MuteListRequestMuteDataBlock { mute_crc: 0 },
+            money_data: sl_wire::messages::MoneyBalanceRequestMoneyDataBlock {
+                transaction_id: uuid::Uuid::nil(),
+            },
         });
         let datagram = client_datagram(&request, 600, false)?;
         sim.handle_datagram(client_addr(), &datagram, now)?;
@@ -6664,9 +6666,9 @@ mod test {
         assert!(
             events.iter().any(|e| matches!(
                 e,
-                ServerEvent::ClientMessage(message) if matches!(**message, AnyMessage::MuteListRequest(_))
+                ServerEvent::ClientMessage(message) if matches!(**message, AnyMessage::MoneyBalanceRequest(_))
             )),
-            "expected a ClientMessage(MuteListRequest), got {events:?}"
+            "expected a ClientMessage(MoneyBalanceRequest), got {events:?}"
         );
         Ok(())
     }
@@ -7614,6 +7616,97 @@ mod test {
                     if *got == xfer_id && filename == "motd.txt" && *byte_count == bytes.len()
             )),
             "expected XferServed, got {server_events:?}"
+        );
+        Ok(())
+    }
+
+    /// The mute list's three requests decode into typed server events, and
+    /// each of the three answers to a read reaches the client as the event it
+    /// stands for: `emptymutelist` as an empty list, `UseCachedMuteList` as
+    /// the cached copy being current, and `MuteListUpdate` as the list read
+    /// from the file fetched over `Xfer`.
+    #[test]
+    fn mute_requests_and_replies_round_trip() -> Result<(), TestError> {
+        use sl_proto::{ByNameFlagsField, MuteEntry, MuteFlags, MuteType, mute_list_file};
+
+        let now = Instant::now();
+        let (mut client, mut sim) = setup(now)?;
+        drain_server(&mut sim);
+        let target = uuid::Uuid::from_u128(0x9001);
+
+        client.request_mute_list(now)?;
+        client.mute(target, "Bad Actor", MuteType::Agent, MuteFlags(14), now)?;
+        client.unmute(target, "Bad Actor", now)?;
+        pump(&mut client, &mut sim, now)?;
+        let events: Vec<ServerEvent> = drain_server(&mut sim)
+            .into_iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    ServerEvent::RequestMuteList { .. }
+                        | ServerEvent::UpdateMuteListEntry(_)
+                        | ServerEvent::RemoveMuteListEntry { .. }
+                )
+            })
+            .collect();
+        assert_eq!(
+            events,
+            vec![
+                ServerEvent::RequestMuteList { cached_crc: 0 },
+                ServerEvent::UpdateMuteListEntry(MuteEntry {
+                    id: target,
+                    name: "Bad Actor".to_owned(),
+                    mute_type: MuteType::Agent,
+                    flags: MuteFlags(14),
+                }),
+                ServerEvent::RemoveMuteListEntry {
+                    id: target,
+                    name: "Bad Actor".to_owned(),
+                },
+            ]
+        );
+        drain_client(&mut client);
+
+        sim.send_empty_mute_list(now)?;
+        pump(&mut client, &mut sim, now)?;
+        let got = drain_client(&mut client);
+        assert!(
+            got.iter()
+                .any(|event| matches!(event, Event::MuteList(entries) if entries.is_empty())),
+            "expected an empty mute list, got {got:?}"
+        );
+
+        sim.send_use_cached_mute_list(now)?;
+        pump(&mut client, &mut sim, now)?;
+        let got = drain_client(&mut client);
+        assert!(
+            got.iter()
+                .any(|event| matches!(event, Event::MuteListUnchanged)),
+            "expected the cached copy to be current, got {got:?}"
+        );
+
+        let entries = vec![
+            MuteEntry {
+                id: uuid::Uuid::nil(),
+                name: "Spam".to_owned(),
+                mute_type: MuteType::ByName,
+                flags: MuteFlags(0),
+            },
+            MuteEntry {
+                id: target,
+                name: "Bad Actor".to_owned(),
+                mute_type: MuteType::Agent,
+                flags: MuteFlags(1),
+            },
+        ];
+        let file = mute_list_file(&entries, ByNameFlagsField::Empty);
+        sim.send_mute_list_update("mutes-test", file.into_bytes(), now)?;
+        pump(&mut client, &mut sim, now)?;
+        let got = drain_client(&mut client);
+        assert!(
+            got.iter()
+                .any(|event| matches!(event, Event::MuteList(read) if *read == entries)),
+            "expected the list read from the file, got {got:?}"
         );
         Ok(())
     }

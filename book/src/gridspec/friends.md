@@ -128,8 +128,9 @@ name); neither is answered.
 Measured on 2026-10-16 by the conformance case `mute-list`: avatar **A** keeps
 the list, avatar **B** is the resident it mutes. Runs on aditi (Mauve) and on
 the local OpenSim with its mute store in MariaDB (see the note below); every
-run is held to these answers (**held**). The fake grid keeps no mute list yet
-(`server-fake-grid-mute-list`).
+run is held to these answers (**held**). Both fake flavours keep the list as
+the grid they imitate does (`sl-fake-grid`'s `mutes` module), and the census
+runs on them too.
 
 ### Reading the list
 
@@ -176,6 +177,19 @@ could also list the old row and the new one together. The grids people run use
 the MySQL store, so the local grid's `[MuteListStore]` now points at the
 MariaDB the groups module already uses, and the table above is that store's
 answer.
+
+That store's only key, `UNIQUE(AgentID, MuteID, MuteName)`, also decides the
+**order** of OpenSim's file: InnoDB keeps the rows in the order of that key, so
+the file lists an agent's entries by id, then by name under the table's
+case-insensitive collation — not in the order they were added. The census's
+entries were added in exactly that order, so the "order of the file" row above
+cannot tell the two apart; the fake OpenSim follows the store. The collation
+also makes a second mute under the same name in another case the same entry.
+Read from OpenSim's code and not measured: its `MuteListModule` refuses an
+agent mute of an **administrator** (the estate owner, or an account at a god's
+level) and sends the list back instead. The fake OpenSim does not: its
+conformance grid's primary avatar is the estate owner, which no live test
+avatar is, so a census's mute of that avatar would be refused there alone.
 
 ### What a muted resident can still send
 
@@ -231,7 +245,7 @@ delivered, and the sender is told nothing; filtering is the viewer's alone.
 
 Held by the e2e stage
 `a_live_block_is_kept_by_the_grid_and_the_radar_unblocks_it` (two viewers,
-either live grid): Alpha blocks Beta from the radar and a name
+either live grid or the fake grid): Alpha blocks Beta from the radar and a name
 from the Blocked tab, a relog reads both back from the grid, the radar's
 Unblock removes Beta, and a second relog shows the grid kept the name and let go
 of Beta. The fake-grid radar stage holds the name both messages go out under.

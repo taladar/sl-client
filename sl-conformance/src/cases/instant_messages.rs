@@ -41,9 +41,9 @@
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/chat.md` § Instant messages; every run is held to it.
 //!
-//! `2av`, `[both]`, and both fake flavours, each held to the grid it imitates
-//! but for the metrics in `FAKE_EXEMPT`. The cube is derezzed to the Trash,
-//! also when a leg fails, and B's mute of A is taken back.
+//! `2av`, `[both]`, and both fake flavours, each held to the grid it imitates.
+//! The cube is derezzed to the Trash, also when a leg fails, and B's mute of A
+//! is taken back.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -729,25 +729,6 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         ),
     ),
 ];
-
-/// The metrics a fake flavour is not held to, by prefix or whole name, each
-/// with why.
-const FAKE_EXEMPT: &[(&str, &str)] = &[(
-    "mute_list_after_the_mute",
-    "the fake grid keeps no mute list (server-fake-grid-mute-list)",
-)];
-
-/// Why `grid` is not held to the metric `key`, if it is a fake flavour and
-/// [`FAKE_EXEMPT`] names the metric.
-fn fake_exemption(grid: Grid, key: &str) -> Option<&'static str> {
-    if !grid.is_fake() {
-        return None;
-    }
-    FAKE_EXEMPT
-        .iter()
-        .find(|(prefix, _why)| key.starts_with(prefix))
-        .map(|(_prefix, why)| *why)
-}
 
 /// How long the census waits for each thing it waits for: the live grids'
 /// windows, or a fake grid's, which answers at once.
@@ -2410,14 +2391,9 @@ impl GridTest for InstantMessages {
             ctx.metrics().merge(metrics.clone());
             // Take the cube away whatever became of the census.
             let cleanup = clean_up(ctx.primary(), &residue, folders.trash).await;
-            let held: Vec<(&str, Measured<Answer>)> = MEASURED
-                .iter()
-                .filter(|(key, _measured)| fake_exemption(grid, key).is_none())
-                .copied()
-                .collect();
             outcome
                 .and(cleanup)
-                .and_then(|()| hold_to_measured(grid, &metrics, &held, SOURCE))
+                .and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
         })
     }
 }

@@ -504,6 +504,10 @@ pub(crate) struct GridCore {
     pub(crate) profiles: parking_lot::Mutex<crate::profiles::ProfileStore>,
     /// How profiles run ([`ImitatedGrid::profiles_policy`]).
     pub(crate) profiles_policy: crate::profiles::ProfilesPolicy,
+    /// Every avatar's mute list ([`crate::mutes`]).
+    pub(crate) mutes: parking_lot::Mutex<crate::mutes::MuteStore>,
+    /// How the mute list is kept and served ([`ImitatedGrid::mutes_policy`]).
+    pub(crate) mutes_policy: crate::mutes::MutesPolicy,
     /// The agent every region reports as its owner: the first account
     /// registered with estate powers, or the nil key when no account has any.
     ///
@@ -1451,6 +1455,10 @@ impl GridCore {
             prepared.shared.clone(),
         ));
         tokio::spawn(crate::profiles::run_profiles_responder(
+            Arc::clone(self),
+            prepared.shared.clone(),
+        ));
+        tokio::spawn(crate::mutes::run_mutes_responder(
             Arc::clone(self),
             prepared.shared.clone(),
         ));
@@ -2707,6 +2715,8 @@ impl FakeGridBuilder {
             groups_policy,
             profiles: parking_lot::Mutex::new(profiles),
             profiles_policy: self.imitates.profiles_policy(),
+            mutes: parking_lot::Mutex::new(crate::mutes::MuteStore::default()),
+            mutes_policy: self.imitates.mutes_policy(),
             estate_owner,
             regions,
             gates: self.gates,

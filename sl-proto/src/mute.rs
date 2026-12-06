@@ -290,6 +290,62 @@ pub fn chat_text_muted(mutes: &MuteList, message: &ChatMessage) -> bool {
     }
 }
 
+/// How a mute file writes the flags field of a by-name entry
+/// ([`MuteType::ByName`]), the one place the two grids' files differ
+/// (`mute-list`, 2026-10-16).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ByNameFlagsField {
+    /// The flags as a number, `0 <nil> <name>|0`, as OpenSim and the
+    /// reference's own cache (`LLMuteList::saveToFile`) write it.
+    Written,
+    /// The field left empty, `0 <nil> <name>|`, as Second Life writes it. Only
+    /// a by-name entry with no flags was measured.
+    Empty,
+}
+
+/// The mute list as the file a grid serves over `Xfer` and the reference
+/// caches (`LLMuteList::saveToFile`): one `<type> <id> <name>|<flags>` line an
+/// entry, in the order given, a by-name entry's flags field written as
+/// `by_name` says. The client reads it back with the same parser that reads a
+/// grid's file.
+#[must_use]
+pub fn mute_list_file(entries: &[MuteEntry], by_name: ByNameFlagsField) -> String {
+    let mut text = String::new();
+    for entry in entries {
+        text.push_str(&entry.mute_type.to_i32().to_string());
+        text.push(' ');
+        text.push_str(&entry.id.to_string());
+        text.push(' ');
+        text.push_str(&entry.name);
+        text.push('|');
+        if !(entry.mute_type == MuteType::ByName && by_name == ByNameFlagsField::Empty) {
+            text.push_str(&entry.flags.0.to_string());
+        }
+        text.push('\n');
+    }
+    text
+}
+
+/// The CRC-32 a viewer names its cached copy of the mute list by in a
+/// `MuteListRequest`, and a grid compares it with (`LLCRC`, OpenSim's
+/// `Crc32.Compute`): the IEEE polynomial, reflected (`0xEDB88320`), over the
+/// bytes of [`mute_list_file`].
+#[must_use]
+pub fn mute_list_crc(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _bit in 0..8 {
+            let carry = crc & 1;
+            crc >>= 1;
+            if carry != 0 {
+                crc ^= 0xEDB8_8320;
+            }
+        }
+    }
+    crc ^ u32::MAX
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MUTE_LIST_LIMIT, MuteList, chat_text_muted};
@@ -622,5 +678,68 @@ mod tests {
         list.note_unmute(Uuid::from_u128(0xFFFF), "");
         assert!(!list.is_full());
         assert!(list.revision() > before);
+    }
+
+    #[test]
+    fn the_crc_is_the_ieee_one() {
+        assert_eq!(super::mute_list_crc(b"123456789"), 0xCBF4_3926);
+        assert_eq!(super::mute_list_crc(b""), 0);
+    }
+
+    #[test]
+    fn the_file_is_written_as_each_grid_writes_it() {
+        use super::{ByNameFlagsField, mute_list_file};
+        let entries = [
+            MuteEntry {
+                id: Uuid::from_u128(1),
+                name: "Some One".to_owned(),
+                mute_type: MuteType::Agent,
+                flags: MuteFlags(14),
+            },
+            MuteEntry {
+                id: Uuid::nil(),
+                name: "Spam".to_owned(),
+                mute_type: MuteType::ByName,
+                flags: MuteFlags(0),
+            },
+        ];
+        assert_eq!(
+            mute_list_file(&entries, ByNameFlagsField::Written),
+            "1 00000000-0000-0000-0000-000000000001 Some One|14\n\
+             0 00000000-0000-0000-0000-000000000000 Spam|0\n"
+        );
+        assert_eq!(
+            mute_list_file(&entries, ByNameFlagsField::Empty),
+            "1 00000000-0000-0000-0000-000000000001 Some One|14\n\
+             0 00000000-0000-0000-0000-000000000000 Spam|\n"
+        );
+        assert_eq!(mute_list_file(&[], ByNameFlagsField::Written), "");
+    }
+
+    #[test]
+    fn the_file_reads_back_as_it_was_written() -> Result<(), sl_wire::WireError> {
+        use super::{ByNameFlagsField, mute_list_file};
+        let entries = vec![
+            MuteEntry {
+                id: Uuid::nil(),
+                name: "By Name".to_owned(),
+                mute_type: MuteType::ByName,
+                flags: MuteFlags(0),
+            },
+            MuteEntry {
+                id: Uuid::from_u128(7),
+                name: "An Object".to_owned(),
+                mute_type: MuteType::Object,
+                flags: MuteFlags(1),
+            },
+        ];
+        for style in [ByNameFlagsField::Written, ByNameFlagsField::Empty] {
+            let file = mute_list_file(&entries, style);
+            assert_eq!(
+                crate::session::conversions::parse_mute_list(file.as_bytes())?,
+                entries
+            );
+        }
+        Ok(())
     }
 }

@@ -40,6 +40,7 @@ pub mod marker;
 pub mod messages;
 pub mod money;
 pub mod movement;
+pub mod mutes;
 pub mod neighbours;
 mod notecards;
 mod object_edits;
@@ -116,6 +117,7 @@ pub use marker::{
 };
 pub use messages::{AwayAutoResponse, ImPolicy, Lures, Statement};
 pub use movement::{MovementPolicy, Posture, UpdateCadence};
+pub use mutes::{MuteKeying, MutesPolicy};
 pub use neighbours::NeighbourPolicy;
 pub use profiles::{
     ClassifiedRecord, ListingPrice, MemberSince, PickPlace, ProfileSeed, ProfilesPolicy,

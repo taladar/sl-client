@@ -251,7 +251,8 @@ use crate::types::{
     WearableType,
 };
 use crate::types::{
-    ClassifiedUpdate, Event, EventId, InterestsUpdate, InventoryListing, PickUpdate, ProfileUpdate,
+    ClassifiedUpdate, Event, EventId, InterestsUpdate, InventoryListing, MuteEntry, PickUpdate,
+    ProfileUpdate,
 };
 use sl_wire::AbuseReport;
 use sl_wire::RegionFlags;
@@ -3539,6 +3540,27 @@ pub enum ServerEvent {
         classified_id: ClassifiedKey,
         /// The query the affected avatar's classified list is resent under.
         query_id: QueryId,
+    },
+    /// The client asked for its mute list (`MuteListRequest`), naming the
+    /// CRC-32 of the copy it has cached (0 for none;
+    /// [`mute_list_crc`](crate::mute_list_crc)). The driver answers with
+    /// [`SimSession::send_empty_mute_list`],
+    /// [`SimSession::send_use_cached_mute_list`] or
+    /// [`SimSession::send_mute_list_update`].
+    RequestMuteList {
+        /// The CRC-32 of the client's cached copy of the file, or 0.
+        cached_crc: u32,
+    },
+    /// The client added or changed an entry of its mute list
+    /// (`UpdateMuteListEntry`). Neither grid answers it.
+    UpdateMuteListEntry(MuteEntry),
+    /// The client removed an entry of its mute list (`RemoveMuteListEntry`).
+    /// Neither grid answers it.
+    RemoveMuteListEntry {
+        /// The entry's id (nil for a by-name entry).
+        id: Uuid,
+        /// The name the removal names the entry by.
+        name: String,
     },
     /// Any other decoded client message, surfaced verbatim. This is how the
     /// remaining client-only messages reach the simulator: fully decoded but
@@ -11694,6 +11716,10 @@ impl SimSession {
     /// messages and surfaces a [`ServerEvent`] for each.
     fn dispatch(&mut self, message: &AnyMessage, now: Instant) -> Result<(), Error> {
         if let Some(event) = crate::sim_profiles::profile_server_event(message)? {
+            self.events.push_back(event);
+            return Ok(());
+        }
+        if let Some(event) = crate::sim_mutes::mute_server_event(message) {
             self.events.push_back(event);
             return Ok(());
         }

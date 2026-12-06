@@ -29,6 +29,7 @@ mod sim_caps;
 mod sim_experiences;
 mod sim_groups;
 mod sim_inventory;
+mod sim_mutes;
 mod sim_new_file;
 mod sim_notecard;
 mod sim_profiles;
@@ -71,7 +72,9 @@ pub use marketplace::{
 };
 pub use maturity_caps::{CapPost, maturity_preference_post};
 pub use mesh_lod::{DEFAULT_LOD_FACTOR, MESH_LOD_COUNT, MeshLod};
-pub use mute::{MUTE_LIST_LIMIT, MuteList, chat_text_muted};
+pub use mute::{
+    ByNameFlagsField, MUTE_LIST_LIMIT, MuteList, chat_text_muted, mute_list_crc, mute_list_file,
+};
 pub use neighbour_caps::{
     CapRequest, CapRoute, NEIGHBOUR_CAPS_WAIT, NeighbourCaps, ObjectCapsCommand, ObjectRegion,
     Unroutable, UnroutableReason, merge_selected_cost_replies,

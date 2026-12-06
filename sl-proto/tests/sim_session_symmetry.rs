@@ -48,10 +48,10 @@ mod test {
     use sl_proto::{
         AgentKey, AttachmentMode, AttachmentPoint, Camera, ChatSessionKind, ControlFlags, Event,
         FriendKey, GridCoordinates, GroupKey, InventoryKey, LandStatExtended, LandStatItem,
-        LandStatReportType, LandStatScore, LoginParams, LureId, Maturity, MuteFlags, MuteType,
-        ObjectKey, OwnerKey, ParcelObjectOwner, ParcelObjectOwnersPart, ProductType, RegionHandle,
-        RegionIdentity, RegionLocalObjectId, RegionTerrainComposition, RezAttachment,
-        ScopedObjectId, ServerEvent, Session, SimSession, TextureKey, parse_event_queue_response,
+        LandStatReportType, LandStatScore, LoginParams, LureId, Maturity, ObjectKey, OwnerKey,
+        ParcelObjectOwner, ParcelObjectOwnersPart, ProductType, RegionHandle, RegionIdentity,
+        RegionLocalObjectId, RegionTerrainComposition, RezAttachment, ScopedObjectId, ServerEvent,
+        Session, SimSession, TextureKey, parse_event_queue_response,
     };
     use sl_types::lsl::{Rotation, Vector};
     use sl_types::map::RegionCoordinates;
@@ -312,11 +312,6 @@ mod test {
             .ok_or_else(|| format!("expected a relayed {name}").into())
     }
 
-    /// Strips the NUL terminator of a wire string.
-    fn trimmed(bytes: &[u8]) -> &[u8] {
-        bytes.strip_suffix(b"\0").unwrap_or(bytes)
-    }
-
     /// A region identity for the simulator's `RegionHandshake`.
     fn region_identity() -> RegionIdentity {
         RegionIdentity {
@@ -371,10 +366,6 @@ mod test {
         "SetGroupContribution",
         // money
         "MoneyBalanceRequest",
-        // mutes
-        "MuteListRequest",
-        "UpdateMuteListEntry",
-        "RemoveMuteListEntry",
         // misc agent
         "RequestImage",
         "RetrieveInstantMessages",
@@ -386,12 +377,7 @@ mod test {
     /// The raw-forwarded messages the matching family test sends, in order.
     const GROUP_FAMILY: &[&str] = &["SetGroupContribution"];
     /// The raw-forwarded messages the matching family test sends, in order.
-    const MONEY_AND_MUTE_FAMILY: &[&str] = &[
-        "MoneyBalanceRequest",
-        "MuteListRequest",
-        "UpdateMuteListEntry",
-        "RemoveMuteListEntry",
-    ];
+    const MONEY_FAMILY: &[&str] = &["MoneyBalanceRequest"];
     /// The raw-forwarded messages the matching family test sends, in order.
     const AGENT_FAMILY: &[&str] = &[
         "RequestImage",
@@ -410,7 +396,7 @@ mod test {
         // A family may legitimately send one message twice (two folders);
         // the ledger lists each message once.
         let mut families_unique = Vec::new();
-        let families: Vec<&str> = [GROUP_FAMILY, MONEY_AND_MUTE_FAMILY, AGENT_FAMILY].concat();
+        let families: Vec<&str> = [GROUP_FAMILY, MONEY_FAMILY, AGENT_FAMILY].concat();
         for name in families {
             if !families_unique.contains(&name) {
                 families_unique.push(name);
@@ -446,28 +432,19 @@ mod test {
     }
 
     #[test]
-    fn money_and_mute_requests_forward_verbatim() -> Result<(), TestError> {
+    fn money_requests_forward_verbatim() -> Result<(), TestError> {
         let now = Instant::now();
         let (mut client, mut sim) = setup(now)?;
-        let target = uuid::Uuid::from_u128(0x9001);
 
+        // The mute requests decode to typed events
+        // (`mute_requests_and_replies_round_trip` in `sim_session.rs`).
         client.request_money_balance(now)?;
-        client.request_mute_list(now)?;
-        client.mute(
-            target,
-            "Bad Actor",
-            MuteType::Agent,
-            MuteFlags::default(),
-            now,
-        )?;
-        client.unmute(target, "Bad Actor", now)?;
 
-        let relayed = assert_family(&mut client, &mut sim, now, MONEY_AND_MUTE_FAMILY)?;
-        let AnyMessage::UpdateMuteListEntry(entry) = find(&relayed, "UpdateMuteListEntry")? else {
-            return Err("expected an UpdateMuteListEntry".into());
+        let relayed = assert_family(&mut client, &mut sim, now, MONEY_FAMILY)?;
+        let AnyMessage::MoneyBalanceRequest(_request) = find(&relayed, "MoneyBalanceRequest")?
+        else {
+            return Err("expected a MoneyBalanceRequest".into());
         };
-        assert_eq!(entry.mute_data.mute_id, target);
-        assert_eq!(trimmed(&entry.mute_data.mute_name), b"Bad Actor");
         Ok(())
     }
 

@@ -39,17 +39,16 @@
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/friends.md` (§ Mute list); every run is held to it.
 //!
-//! `2av`, live grids: the fake grid keeps no mute list yet
-//! (`server-fake-grid-mute-list`). Every entry the census made is removed
-//! again, also when a leg fails, so a re-run starts from the list it found.
+//! `2av`, live grids and both fake flavours. Every entry the census made is
+//! removed again, also when a leg fails, so a re-run starts from the list it
+//! found.
 
-use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AgentKey, AnyMessage, ChatChannel, ChatSource, ChatType, CircuitProbe, Command, Diagnostic,
-    Event, FriendKey, ImDialog, InstantMessage, MuteEntry, MuteFlags, MuteType, Reliability,
-    TransactionId, Uuid, XferListing,
+    AgentKey, AnyMessage, ByNameFlagsField, ChatChannel, ChatSource, ChatType, CircuitProbe,
+    Command, Diagnostic, Event, FriendKey, ImDialog, InstantMessage, MuteEntry, MuteFlags,
+    MuteType, Reliability, TransactionId, Uuid, XferListing, mute_list_crc, mute_list_file,
 };
 use sl_wire::messages::{
     MuteListRequest, MuteListRequestAgentDataBlock, MuteListRequestMuteDataBlock,
@@ -287,41 +286,6 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         ),
     ),
 ];
-
-/// The CRC-32 a viewer names its cached copy of the list by (`LLCRC`: the
-/// IEEE polynomial, reflected, `0xEDB88320`).
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
-    for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _step in 0..8 {
-            let carry = crc & 1;
-            crc >>= 1;
-            if carry != 0 {
-                crc ^= 0xEDB8_8320;
-            }
-        }
-    }
-    crc ^ u32::MAX
-}
-
-/// The list as the reference writes its cached copy (`LLMuteList::saveToFile`):
-/// one `<type> <id> <name>|<flags>` line an entry, in the order given.
-fn file_text(entries: &[MuteEntry]) -> String {
-    let mut text = String::new();
-    for entry in entries {
-        // Writing to a `String` cannot fail.
-        let _infallible = writeln!(
-            text,
-            "{} {} {}|{}",
-            entry.mute_type.to_i32(),
-            entry.id,
-            entry.name,
-            entry.flags.0
-        );
-    }
-    text
-}
 
 /// The word a metric names a kind of entry by.
 fn type_word(mute_type: MuteType) -> String {
@@ -942,7 +906,9 @@ impl Census<'_> {
         entries: &[MuteEntry],
         metrics: &mut Metrics,
     ) -> Result<(), TestFailure> {
-        let crc = crc32(file_text(entries).as_bytes());
+        // The copy a viewer caches writes every flags field
+        // (`LLMuteList::saveToFile`).
+        let crc = mute_list_crc(mute_list_file(entries, ByNameFlagsField::Written).as_bytes());
         let matching = read(self.a, crc, LISTEN).await?;
         metrics.set("cached_copy_current", matching.road);
         let other = read(self.a, crc ^ 0x5A5A_5A5A, LISTEN).await?;
@@ -1190,7 +1156,7 @@ impl GridTest for MuteList {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -1290,38 +1256,8 @@ async fn legs(census: &mut Census<'_>, metrics: &mut Metrics) -> Result<(), Test
 
 #[cfg(test)]
 mod tests {
-    use super::{Names, crc32, file_text};
+    use super::Names;
     use pretty_assertions::assert_eq;
-    use sl_client_tokio::{MuteEntry, MuteFlags, MuteType, Uuid};
-
-    #[test]
-    fn the_crc_is_the_ieee_one() {
-        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
-        assert_eq!(crc32(b""), 0);
-    }
-
-    #[test]
-    fn the_cached_copy_is_written_as_the_reference_writes_it() {
-        let entries = [
-            MuteEntry {
-                id: Uuid::from_u128(1),
-                name: "Some One".to_owned(),
-                mute_type: MuteType::Agent,
-                flags: MuteFlags(0),
-            },
-            MuteEntry {
-                id: Uuid::nil(),
-                name: "Spam".to_owned(),
-                mute_type: MuteType::ByName,
-                flags: MuteFlags(1),
-            },
-        ];
-        assert_eq!(
-            file_text(&entries),
-            "1 00000000-0000-0000-0000-000000000001 Some One|0\n\
-             0 00000000-0000-0000-0000-000000000000 Spam|1\n"
-        );
-    }
 
     #[test]
     fn names_by_rule() {

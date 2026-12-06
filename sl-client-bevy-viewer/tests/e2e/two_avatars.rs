@@ -60,8 +60,8 @@ mod test {
     use sl_fake_grid::scenario::{STOCK_PARCEL_LOCAL_ID, STOCK_PARCEL_NAME};
     use sl_fake_grid::{AccountConfig, AvatarIdentity, ImitatedGrid, NpcFixture, RegionConfig};
     use sl_proto::{
-        AgentKey, AnyMessage, ChatSource, ChatType, CoarseLocation, FriendKey, FriendRights,
-        ImDialog, InstantMessage, OwnerKey, RegionCoordinates, RegionLocalObjectId, ServerEvent,
+        AgentKey, ChatSource, ChatType, CoarseLocation, FriendKey, FriendRights, ImDialog,
+        InstantMessage, OwnerKey, RegionCoordinates, RegionLocalObjectId, ServerEvent,
         UserRightsEntry, Uuid, Vector,
     };
     use sl_viewer_driver::{UiLocator, Viewer};
@@ -1316,10 +1316,8 @@ mod test {
                 // Under the user name, as the reference mutes a resident: a
                 // Resident's first name alone.
                 let _muted = grid_hears(&mut heard, "mute", |event| {
-                    matches!(event, ServerEvent::ClientMessage(message)
-                        if matches!(&**message, AnyMessage::UpdateMuteListEntry(entry)
-                            if entry.mute_data.mute_id == npc.full_id
-                                && entry.mute_data.mute_name == b"Catalogue\0"))
+                    matches!(event, ServerEvent::UpdateMuteListEntry(entry)
+                        if entry.id == npc.full_id && entry.name == "Catalogue")
                 })
                 .await?;
                 assert!(
@@ -1329,10 +1327,8 @@ mod test {
                 // The removal names the entry as it was filed.
                 radar_menu(alpha, NEAR_NPC, "menu-radar-unblock").await?;
                 let _unmuted = grid_hears(&mut heard, "unmute", |event| {
-                    matches!(event, ServerEvent::ClientMessage(message)
-                        if matches!(&**message, AnyMessage::RemoveMuteListEntry(entry)
-                            if entry.mute_data.mute_id == npc.full_id
-                                && entry.mute_data.mute_name == b"Catalogue\0"))
+                    matches!(event, ServerEvent::RemoveMuteListEntry { id, name }
+                        if *id == npc.full_id && name == "Catalogue")
                 })
                 .await?;
 
@@ -2393,7 +2389,8 @@ mod test {
         }
     }
 
-    /// **Blocking on a live grid**: Alpha blocks Beta from the radar and a
+    /// **Blocking kept by the grid** (either live grid, or the fake grid,
+    /// which keeps the list as each flavour does): Alpha blocks Beta from the radar and a
     /// name from the Blocked tab; a relog reads both back from the grid (the
     /// resident under the user name), the radar's Unblock removes Beta, and a
     /// second relog shows the grid let go of Beta and kept the name. OpenSim
@@ -2401,98 +2398,94 @@ mod test {
     /// Second Life writes a by-name entry with an empty flags field.
     #[test]
     fn a_live_block_is_kept_by_the_grid_and_the_radar_unblocks_it() -> Result<(), TestError> {
-        stage("live_block", &["Alpha", "Beta"])
-            .needs(Need::LiveGrid(
-                "a grid that keeps the mute list across a relog (server-fake-grid-mute-list)",
-            ))
-            .run(async |stage: &Stage| {
-                let alpha = &stage.viewer("Alpha")?;
-                let beta = &stage.viewer("Beta")?;
-                gather(stage, alpha, beta).await?;
-                let beta_name = shown_name(stage, alpha, "Beta").await?;
-                let beta_user = user_name(stage.account_name("Beta")?).to_owned();
-                unblock_listed(alpha, &beta_user).await?;
-                unblock_listed(alpha, BLOCK_SENTINEL).await?;
+        stage("live_block", &["Alpha", "Beta"]).run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            let beta = &stage.viewer("Beta")?;
+            gather(stage, alpha, beta).await?;
+            let beta_name = shown_name(stage, alpha, "Beta").await?;
+            let beta_user = user_name(stage.account_name("Beta")?).to_owned();
+            unblock_listed(alpha, &beta_user).await?;
+            unblock_listed(alpha, BLOCK_SENTINEL).await?;
 
-                let window = blocked_tab(alpha).await?;
-                let _asked = window
-                    .button_key("blocked-action-block-object")
-                    .click()
-                    .await?;
-                let _named = alpha
-                    .ui()
-                    .test_id("block-by-name-field:field")
-                    .fill(BLOCK_SENTINEL)
-                    .await?;
-                let _ok = alpha
-                    .ui()
-                    .test_id("block-by-name-button:ok")
-                    .click()
-                    .await?;
-                let _listed = alpha
-                    .expect(&blocked_row(&window, BLOCK_SENTINEL))
+            let window = blocked_tab(alpha).await?;
+            let _asked = window
+                .button_key("blocked-action-block-object")
+                .click()
+                .await?;
+            let _named = alpha
+                .ui()
+                .test_id("block-by-name-field:field")
+                .fill(BLOCK_SENTINEL)
+                .await?;
+            let _ok = alpha
+                .ui()
+                .test_id("block-by-name-button:ok")
+                .click()
+                .await?;
+            let _listed = alpha
+                .expect(&blocked_row(&window, BLOCK_SENTINEL))
+                .timeout(LIVE_WAIT)
+                .to_be_visible()
+                .await?;
+
+            open_radar(alpha).await?;
+            let _seen = alpha
+                .expect(&radar_row(alpha, &beta_name))
+                .timeout(LIVE_WAIT)
+                .to_be_visible()
+                .await?;
+            radar_menu(alpha, &beta_name, "menu-radar-block").await?;
+            close_radar(alpha).await?;
+            let window = blocked_tab(alpha).await?;
+            let _blocked = alpha
+                .expect(&blocked_row(&window, &beta_user))
+                .timeout(LIVE_WAIT)
+                .to_be_visible()
+                .await?;
+
+            // The grid's list, read back at login.
+            let alpha = stage.relog("Alpha").await?;
+            let window = blocked_tab(&alpha).await?;
+            for name in [beta_user.as_str(), BLOCK_SENTINEL] {
+                let _kept = alpha
+                    .expect(&blocked_row(&window, name))
                     .timeout(LIVE_WAIT)
                     .to_be_visible()
                     .await?;
+            }
 
-                open_radar(alpha).await?;
-                let _seen = alpha
-                    .expect(&radar_row(alpha, &beta_name))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-                radar_menu(alpha, &beta_name, "menu-radar-block").await?;
-                close_radar(alpha).await?;
-                let window = blocked_tab(alpha).await?;
-                let _blocked = alpha
-                    .expect(&blocked_row(&window, &beta_user))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
+            open_radar(&alpha).await?;
+            let _seen = alpha
+                .expect(&radar_row(&alpha, &beta_name))
+                .timeout(LIVE_WAIT)
+                .to_be_visible()
+                .await?;
+            radar_menu(&alpha, &beta_name, "menu-radar-unblock").await?;
+            close_radar(&alpha).await?;
+            let window = blocked_tab(&alpha).await?;
+            let _unblocked = alpha
+                .expect(&blocked_row(&window, &beta_user))
+                .timeout(LIVE_WAIT)
+                .to_be_detached()
+                .await?;
 
-                // The grid's list, read back at login.
-                let alpha = stage.relog("Alpha").await?;
-                let window = blocked_tab(&alpha).await?;
-                for name in [beta_user.as_str(), BLOCK_SENTINEL] {
-                    let _kept = alpha
-                        .expect(&blocked_row(&window, name))
-                        .timeout(LIVE_WAIT)
-                        .to_be_visible()
-                        .await?;
-                }
-
-                open_radar(&alpha).await?;
-                let _seen = alpha
-                    .expect(&radar_row(&alpha, &beta_name))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-                radar_menu(&alpha, &beta_name, "menu-radar-unblock").await?;
-                close_radar(&alpha).await?;
-                let window = blocked_tab(&alpha).await?;
-                let _unblocked = alpha
-                    .expect(&blocked_row(&window, &beta_user))
-                    .timeout(LIVE_WAIT)
-                    .to_be_detached()
-                    .await?;
-
-                // The grid let go of Beta: once the sentinel says the list
-                // was read, Beta is not on it.
-                let alpha = stage.relog("Alpha").await?;
-                let window = blocked_tab(&alpha).await?;
-                let _read = alpha
-                    .expect(&blocked_row(&window, BLOCK_SENTINEL))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-                assert_eq!(
-                    blocked_row(&window, &beta_user).count().await?,
-                    0,
-                    "the grid still lists Beta after the radar's Unblock"
-                );
-                unblock_listed(&alpha, BLOCK_SENTINEL).await?;
-                Ok(())
-            })?;
+            // The grid let go of Beta: once the sentinel says the list
+            // was read, Beta is not on it.
+            let alpha = stage.relog("Alpha").await?;
+            let window = blocked_tab(&alpha).await?;
+            let _read = alpha
+                .expect(&blocked_row(&window, BLOCK_SENTINEL))
+                .timeout(LIVE_WAIT)
+                .to_be_visible()
+                .await?;
+            assert_eq!(
+                blocked_row(&window, &beta_user).count().await?,
+                0,
+                "the grid still lists Beta after the radar's Unblock"
+            );
+            unblock_listed(&alpha, BLOCK_SENTINEL).await?;
+            Ok(())
+        })?;
         Ok(())
     }
 

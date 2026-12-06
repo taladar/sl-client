@@ -258,6 +258,15 @@ The simulator half of every exchange above lives in the sans-I/O
   `RequestInventoryFile` text format), registers it under a deterministic
   `inventory_<task>.tmp` name, and sends the `ReplyTaskInventory` — the
   full server half of `Command::FetchTaskInventory`.
+- **Mute-list serving** is the same composition for the agent's list: the
+  client's `MuteListRequest`, `UpdateMuteListEntry` and `RemoveMuteListEntry`
+  surface as `ServerEvent::RequestMuteList` (with the CRC of the client's
+  cached copy), `UpdateMuteListEntry` and `RemoveMuteListEntry`; the driver
+  keeps the list and answers a read with `send_empty_mute_list`,
+  `send_use_cached_mute_list`, or `send_mute_list_update(filename, file)`,
+  which registers the file — written by `mute_list_file`, the mirror of the
+  client's parser, and compared by `mute_list_crc` — and sends the
+  `MuteListUpdate` the client follows over Xfer.
 - **Terrain RAW** is the pair above composed: the client's
   `EstateOwnerMessage`/`terrain` requests surface as
   `ServerEvent::TerrainDownloadRequested` / `TerrainUploadRequested`; the

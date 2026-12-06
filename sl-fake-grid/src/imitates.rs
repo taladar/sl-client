@@ -120,6 +120,7 @@
 //! | a saved notecard's embedded items (the inventory dialect) | refused "Internal error from verifier." where the saver holds no item of an embedded asset; each kept item rewritten with a new id and group, everyone and next-owner masks `0x7fffffff`, `0x7fffbfff`, `0x7fffffff` | stored as sent |
 //! | `CopyInventoryFromNotecard` (the inventory dialect, `crate::notecards`) | `200` and an undefined body, copied or not; the copy announced over the event queue | `200` and no body; an item of the agent's under the same id copied as itself; `400` and an alert "Failed to retrieve item" for nothing to copy |
 //! | a gesture's active state (the inventory dialect, `crate::notecards`) | the next login's `gestures` array alone, when asked for | that array, always, and the item's flags bit 1 |
+//! | the mute list ([`mutes_policy`](ImitatedGrid::mutes_policy)) | an entry keyed by its id: a second name renames it, a removal under any name removes it; a by-name entry's flags field left empty in the file | keyed by its id and name: a second name files a second entry, a removal needs the exact name; every flags field written; the entries in the order of that key |
 //!
 //! | an `ObjectDelete` ([`RezPolicy::object_delete`]) | deletes the object, leaving no item | ignored |
 //! | the kill a derez sends ([`RezPolicy::derez_kill`]) | one `KillObject` naming every prim of the linkset | two, each naming the root alone |
@@ -2003,6 +2004,30 @@ impl ImitatedGrid {
                 classified_record: ClassifiedRecord::OpenSim,
                 classified_told: false,
                 classified_delete_fails: Some(OPENSIM_CLASSIFIED_DELETE_FAILED),
+            },
+        }
+    }
+
+    /// How this grid keeps and serves the mute list — measured by the
+    /// `mute-list` conformance case on aditi and the local OpenSim
+    /// (2026-10-16, `book/src/gridspec/friends.md` § Mute list), and tabulated
+    /// in [`crate::mutes`].
+    ///
+    /// Second Life keys an entry by its id and leaves a by-name entry's flags
+    /// field empty in the file; OpenSim keys an entry by its id and name and
+    /// writes every flags field.
+    #[must_use]
+    pub const fn mutes_policy(self) -> crate::mutes::MutesPolicy {
+        use crate::mutes::{MuteKeying, MutesPolicy};
+        use sl_proto::ByNameFlagsField;
+        match self {
+            Self::SecondLife => MutesPolicy {
+                keying: MuteKeying::ById,
+                by_name_flags: ByNameFlagsField::Empty,
+            },
+            Self::OpenSim => MutesPolicy {
+                keying: MuteKeying::ByIdAndName,
+                by_name_flags: ByNameFlagsField::Written,
             },
         }
     }

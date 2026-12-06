@@ -172,9 +172,9 @@ The fake grid passes instant messages on as each flavour's live grid does
 (`sl-fake-grid`'s `messages` module), and both fake flavours are held to the
 census on every test run — a script's messages included, stated and kept for
 an avatar that is away as each grid states and keeps them
-(`ImPolicy::script_message`) — but for the mute list, which it does not keep
-(`server-fake-grid-mute-list`). How long Second Life's suspension
-after a burst lasts is not measured; the fake grid's lasts a second.
+(`ImPolicy::script_message`), and the mute list kept as each grid keeps it
+(`mutes`). How long Second Life's suspension after a burst lasts is not
+measured; the fake grid's lasts a second.
 
 ### What a message says of itself
 
