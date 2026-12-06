@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 
 use sl_types::chat::ChatChannel;
 use sl_types::key::{
-    AgentKey, ExperienceKey, FriendKey, GroupKey, GroupRoleKey, InventoryFolderKey,
-    InventoryItemOrFolderKey, InventoryKey, ObjectKey, OwnerKey, ParcelKey, TextureKey,
+    AgentKey, ClassifiedKey, ExperienceKey, FriendKey, GroupKey, GroupRoleKey, InventoryFolderKey,
+    InventoryItemOrFolderKey, InventoryKey, ObjectKey, OwnerKey, ParcelKey, PickKey, TextureKey,
 };
 use sl_types::lsl::{Rotation, Vector};
 use sl_types::map::RegionCoordinates;
@@ -250,7 +250,9 @@ use crate::types::{
     UpdateGroupInfoParams, UserInfo, ViewerEffect, ViewerEffectData, ViewerEffectType, Wearable,
     WearableType,
 };
-use crate::types::{Event, EventId, InventoryListing};
+use crate::types::{
+    ClassifiedUpdate, Event, EventId, InterestsUpdate, InventoryListing, PickUpdate, ProfileUpdate,
+};
 use sl_wire::AbuseReport;
 use sl_wire::RegionFlags;
 use sl_wire::build_lsl_syntax_document;
@@ -3431,6 +3433,112 @@ pub enum ServerEvent {
         /// The snapshot texture advertising the auction, or [`None`] for none (a
         /// nil id on the wire).
         snapshot: Option<TextureKey>,
+    },
+    /// The client asked for an avatar's profile (`AvatarPropertiesRequest`).
+    /// The driver answers with [`SimSession::send_avatar_properties_reply`]
+    /// and [`SimSession::send_avatar_interests_reply`], and on Second Life
+    /// with [`SimSession::send_avatar_groups_reply`] too.
+    RequestAvatarProperties {
+        /// The avatar whose profile is asked for.
+        avatar_id: AgentKey,
+    },
+    /// The client replaced its own profile (`AvatarPropertiesUpdate`). Nothing
+    /// answers it on Second Life; OpenSim sends the profile and the interests
+    /// back unasked.
+    UpdateAvatarProperties(ProfileUpdate),
+    /// The client replaced its own interests (`AvatarInterestsUpdate`). Neither
+    /// grid answers it.
+    UpdateAvatarInterests(InterestsUpdate),
+    /// The client set its private notes about an avatar (`AvatarNotesUpdate`).
+    UpdateAvatarNotes {
+        /// The avatar the notes are about.
+        target_id: AgentKey,
+        /// The notes.
+        notes: String,
+    },
+    /// The client asked for an avatar's picks (the generic
+    /// `avatarpicksrequest`). The driver answers with
+    /// [`SimSession::send_avatar_picks_reply`].
+    RequestAvatarPicks {
+        /// The avatar whose picks are asked for.
+        target_id: AgentKey,
+    },
+    /// The client asked for its notes about an avatar (the generic
+    /// `avatarnotesrequest`). The driver answers with
+    /// [`SimSession::send_avatar_notes_reply`].
+    RequestAvatarNotes {
+        /// The avatar the notes are about.
+        target_id: AgentKey,
+    },
+    /// The client asked for an avatar's classifieds (the generic
+    /// `avatarclassifiedsrequest`). The driver answers with
+    /// [`SimSession::send_avatar_classified_reply`].
+    RequestAvatarClassifieds {
+        /// The avatar whose classifieds are asked for.
+        target_id: AgentKey,
+    },
+    /// The client asked for one pick's details (the generic
+    /// `pickinforequest`). The driver answers with
+    /// [`SimSession::send_pick_info_reply`].
+    RequestPickInfo {
+        /// The avatar whose pick it is.
+        creator_id: AgentKey,
+        /// The pick.
+        pick_id: PickKey,
+    },
+    /// The client made or edited a pick (`PickInfoUpdate`). Both grids answer
+    /// with the owner's pick list and the pick's details, unasked.
+    UpdatePick {
+        /// The pick's creator as the client states it: the agent itself, from
+        /// the reference viewer.
+        creator_id: AgentKey,
+        /// The god-only "top pick" flag, which the reference viewer always
+        /// sends clear.
+        top_pick: bool,
+        /// The pick as sent; a nil parcel arrives as `None`, for the simulator
+        /// to fill from the agent's parcel.
+        update: PickUpdate,
+    },
+    /// The client deleted one of its picks (`PickDelete`). Second Life says
+    /// nothing; OpenSim sends the (now shorter) pick list.
+    DeletePick {
+        /// The pick.
+        pick_id: PickKey,
+    },
+    /// A god deleted somebody's pick (`PickGodDelete`).
+    GodDeletePick {
+        /// The pick.
+        pick_id: PickKey,
+        /// The query the affected avatar's pick list is resent under.
+        query_id: QueryId,
+    },
+    /// The client asked for one classified's details
+    /// (`ClassifiedInfoRequest`). The driver answers with
+    /// [`SimSession::send_classified_info_reply`], and on Second Life with
+    /// [`SimSession::send_classified_click_through`] too.
+    RequestClassifiedInfo {
+        /// The classified.
+        classified_id: ClassifiedKey,
+    },
+    /// The client listed or edited a classified (`ClassifiedInfoUpdate`).
+    UpdateClassified {
+        /// The classified as sent; a nil parcel arrives as `None`.
+        update: ClassifiedUpdate,
+        /// The parent estate as the client sent it: `0` from the reference
+        /// viewer, for the simulator to fill in.
+        parent_estate: u32,
+    },
+    /// The client deleted one of its classifieds (`ClassifiedDelete`).
+    DeleteClassified {
+        /// The classified.
+        classified_id: ClassifiedKey,
+    },
+    /// A god deleted somebody's classified (`ClassifiedGodDelete`).
+    GodDeleteClassified {
+        /// The classified.
+        classified_id: ClassifiedKey,
+        /// The query the affected avatar's classified list is resent under.
+        query_id: QueryId,
     },
     /// Any other decoded client message, surfaced verbatim. This is how the
     /// remaining client-only messages reach the simulator: fully decoded but
@@ -11585,6 +11693,10 @@ impl SimSession {
     /// Dispatches a decoded client message: answers the circuit-lifecycle
     /// messages and surfaces a [`ServerEvent`] for each.
     fn dispatch(&mut self, message: &AnyMessage, now: Instant) -> Result<(), Error> {
+        if let Some(event) = crate::sim_profiles::profile_server_event(message)? {
+            self.events.push_back(event);
+            return Ok(());
+        }
         match message {
             AnyMessage::UseCircuitCode(use_circuit) => {
                 let block = &use_circuit.circuit_code;
@@ -14492,7 +14604,7 @@ impl SimSession {
 
 /// Decodes name/message bytes to a `String`, dropping the trailing NUL the
 /// client appends to variable string fields.
-fn trimmed_string(bytes: &[u8]) -> String {
+pub(crate) fn trimmed_string(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes)
         .trim_end_matches('\0')
         .to_owned()
@@ -14542,7 +14654,7 @@ const fn null_descendent_item_block() -> InventoryDescendentsItemDataBlock {
 
 /// Encodes a string as NUL-terminated UTF-8 bytes, as a simulator sends variable
 /// string fields on the wire.
-fn with_nul(s: &str) -> Vec<u8> {
+pub(crate) fn with_nul(s: &str) -> Vec<u8> {
     let mut bytes = s.as_bytes().to_vec();
     bytes.push(0);
     bytes
@@ -14550,7 +14662,7 @@ fn with_nul(s: &str) -> Vec<u8> {
 
 /// Encodes `s` NUL-terminated, or as no bytes at all when it is empty — how
 /// both live grids send a string field that has nothing in it.
-fn with_nul_unless_empty(s: &str) -> Vec<u8> {
+pub(crate) fn with_nul_unless_empty(s: &str) -> Vec<u8> {
     if s.is_empty() {
         Vec::new()
     } else {

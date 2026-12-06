@@ -2,7 +2,7 @@
 id: server-fake-grid-profiles
 title: Fake grid — profiles, picks, classifieds and notes with each grid's quirks
 topic: server
-status: blocked
+status: ready
 origin: gridspec survey (2026-10-03)
 refs: [gridspec-survey]
 blocked_by: [gridspec-profiles, protocol-sim-profile-messages]

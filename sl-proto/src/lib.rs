@@ -30,6 +30,7 @@ mod sim_groups;
 mod sim_inventory;
 mod sim_new_file;
 mod sim_notecard;
+mod sim_profiles;
 mod sim_session;
 mod sim_voice;
 mod split;

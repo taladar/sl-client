@@ -2073,6 +2073,279 @@ mod test {
         Ok(())
     }
 
+    /// Every profile, pick and classified request a viewer makes over UDP
+    /// surfaces as its typed server event, field for field, and every reply a
+    /// simulator sends decodes back into the client event it answers with.
+    #[test]
+    fn profile_requests_and_replies_round_trip() -> Result<(), TestError> {
+        use sl_proto::{
+            AvatarClassified, AvatarGroupMembership, AvatarInterests, AvatarPick, AvatarProperties,
+            ClassifiedCategory, ClassifiedClickStats, ClassifiedInfo, ClassifiedKey,
+            ClassifiedUpdate, InterestsUpdate, ParcelKey, PickInfo, PickKey, PickUpdate,
+            ProfileUpdate, QueryId,
+        };
+        use sl_types::map::GlobalCoordinates;
+        let now = Instant::now();
+        let (mut client, mut sim) = setup(now)?;
+        drain_server(&mut sim);
+        drain_client(&mut client);
+
+        let target = AgentKey::from(uuid::Uuid::from_u128(0xA1));
+        let pick = PickKey::from(uuid::Uuid::from_u128(0xC1));
+        let classified = ClassifiedKey::from(uuid::Uuid::from_u128(0xD1));
+        let query = QueryId::from(uuid::Uuid::from_u128(0xE1));
+        let profile_update = ProfileUpdate {
+            image_id: sl_proto::TextureKey::from(uuid::Uuid::from_u128(0x5E)),
+            fl_image_id: sl_proto::TextureKey::from(uuid::Uuid::nil()),
+            about_text: "Hello world".to_owned(),
+            fl_about_text: "first life".to_owned(),
+            allow_publish: true,
+            mature_publish: false,
+            profile_url: "https://example.com".to_owned(),
+            hide_age: None,
+        };
+        let interests_update = InterestsUpdate {
+            want_to_mask: 0x7,
+            want_to_text: "build, explore".to_owned(),
+            skills_mask: 0x2,
+            skills_text: "scripting".to_owned(),
+            languages_text: "English".to_owned(),
+        };
+        let pick_update = PickUpdate {
+            pick_id: pick,
+            parcel_id: Some(ParcelKey::from(uuid::Uuid::from_u128(0x9A))),
+            name: "New pick".to_owned(),
+            description: "a place".to_owned(),
+            snapshot_id: None,
+            pos_global: GlobalCoordinates::new(256_128.0, 256_064.5, 22.0),
+            sort_order: 0,
+            enabled: true,
+        };
+        let classified_update = ClassifiedUpdate {
+            classified_id: classified,
+            category: ClassifiedCategory::PropertyRental,
+            name: "New classified".to_owned(),
+            description: "for sale".to_owned(),
+            parcel_id: None,
+            snapshot_id: Some(sl_proto::TextureKey::from(uuid::Uuid::from_u128(0x5F))),
+            pos_global: GlobalCoordinates::new(256_000.0, 256_000.0, 30.0),
+            classified_flags: 0x4,
+            price_for_listing: LindenAmount(50),
+        };
+        client.request_avatar_properties(target, now)?;
+        client.update_profile(&profile_update, now)?;
+        client.update_interests(&interests_update, now)?;
+        client.update_avatar_notes(target, "a good friend", now)?;
+        client.request_avatar_picks(target, now)?;
+        client.request_avatar_notes(target, now)?;
+        client.request_avatar_classifieds(target, now)?;
+        client.request_pick_info(target, pick, now)?;
+        client.update_pick(&pick_update, now)?;
+        client.delete_pick(pick, now)?;
+        client.god_delete_pick(pick, query, now)?;
+        client.request_classified_info(classified, now)?;
+        client.update_classified(&classified_update, now)?;
+        client.delete_classified(classified, now)?;
+        client.god_delete_classified(classified, query, now)?;
+        pump(&mut client, &mut sim, now)?;
+
+        let own = AgentKey::from(uuid::Uuid::from_u128(1));
+        let server_events = drain_server(&mut sim);
+        assert_eq!(
+            server_events,
+            vec![
+                ServerEvent::RequestAvatarProperties { avatar_id: target },
+                ServerEvent::UpdateAvatarProperties(profile_update),
+                ServerEvent::UpdateAvatarInterests(interests_update),
+                ServerEvent::UpdateAvatarNotes {
+                    target_id: target,
+                    notes: "a good friend".to_owned(),
+                },
+                ServerEvent::RequestAvatarPicks { target_id: target },
+                ServerEvent::RequestAvatarNotes { target_id: target },
+                ServerEvent::RequestAvatarClassifieds { target_id: target },
+                ServerEvent::RequestPickInfo {
+                    creator_id: target,
+                    pick_id: pick,
+                },
+                ServerEvent::UpdatePick {
+                    creator_id: own,
+                    top_pick: false,
+                    update: pick_update,
+                },
+                ServerEvent::DeletePick { pick_id: pick },
+                ServerEvent::GodDeletePick {
+                    pick_id: pick,
+                    query_id: query,
+                },
+                ServerEvent::RequestClassifiedInfo {
+                    classified_id: classified
+                },
+                ServerEvent::UpdateClassified {
+                    update: classified_update,
+                    parent_estate: 0,
+                },
+                ServerEvent::DeleteClassified {
+                    classified_id: classified
+                },
+                ServerEvent::GodDeleteClassified {
+                    classified_id: classified,
+                    query_id: query,
+                },
+            ]
+        );
+
+        // Second Life's shape: the charter byte `1`, online and published.
+        let properties = AvatarProperties {
+            avatar_id: target,
+            image_id: sl_proto::TextureKey::from(uuid::Uuid::from_u128(0x5E)),
+            fl_image_id: sl_proto::TextureKey::from(uuid::Uuid::nil()),
+            partner_id: Some(AgentKey::from(uuid::Uuid::from_u128(0xA2))),
+            about_text: "Hello world".to_owned(),
+            fl_about_text: String::new(),
+            born_on: "1/02/2020".to_owned(),
+            profile_url: String::new(),
+            charter_member: "\u{1}".to_owned(),
+            flags: 0x11,
+            hide_age: None,
+            customer_type: None,
+            online: Some(true),
+        };
+        let interests = AvatarInterests {
+            avatar_id: target,
+            want_to_mask: 0x1,
+            want_to_text: "the want to text".to_owned(),
+            skills_mask: 0,
+            skills_text: String::new(),
+            languages_text: String::new(),
+        };
+        // Enough groups that they take more than one message.
+        let groups: Vec<AvatarGroupMembership> = (0..40_u128)
+            .map(|index| AvatarGroupMembership {
+                group_id: GroupKey::from(uuid::Uuid::from_u128(0x6000 + index)),
+                group_name: format!("Group number {index} with a longer name"),
+                group_title: "Member".to_owned(),
+                group_powers: 0x2,
+                accept_notices: true,
+                group_insignia_id: sl_proto::TextureKey::from(uuid::Uuid::nil()),
+            })
+            .collect();
+        let picks = vec![AvatarPick {
+            pick_id: pick,
+            name: "New pick".to_owned(),
+        }];
+        let classifieds = vec![AvatarClassified {
+            classified_id: classified,
+            name: "New classified".to_owned(),
+        }];
+        let pick_info = PickInfo {
+            pick_id: pick,
+            creator_id: target,
+            top_pick: false,
+            parcel_id: ParcelKey::from(uuid::Uuid::from_u128(0x9A)),
+            name: "New pick".to_owned(),
+            description: "a place".to_owned(),
+            snapshot_id: None,
+            user: "Governor Linden".to_owned(),
+            original_name: "Parcel".to_owned(),
+            sim_name: None,
+            pos_global: GlobalCoordinates::new(0.0, 0.0, 0.0),
+            sort_order: 0,
+            enabled: true,
+        };
+        let classified_info = ClassifiedInfo {
+            classified_id: classified,
+            creator_id: target,
+            creation_date: 1_760_000_000,
+            expiration_date: 1_760_604_800,
+            category: ClassifiedCategory::PropertyRental,
+            name: "New classified".to_owned(),
+            description: "for sale".to_owned(),
+            parcel_id: ParcelKey::from(uuid::Uuid::from_u128(0x9A)),
+            parent_estate: 1,
+            snapshot_id: Some(sl_proto::TextureKey::from(uuid::Uuid::from_u128(0x5F))),
+            sim_name: sl_proto::region_name_from_wire("test", "Server Region")?,
+            pos_global: GlobalCoordinates::new(256_000.0, 256_000.0, 30.0),
+            parcel_name: "Parcel".to_owned(),
+            classified_flags: 0x4,
+            price_for_listing: LindenAmount(50),
+        };
+        let clicks = ClassifiedClickStats {
+            classified_id: classified,
+            teleport: 3,
+            map: 2,
+            profile: 1,
+            search: None,
+        };
+        sim.send_avatar_properties_reply(&properties, now)?;
+        sim.send_avatar_interests_reply(&interests, now)?;
+        sim.send_avatar_groups_reply(target, &groups, true, now)?;
+        sim.send_avatar_picks_reply(target, &picks, now)?;
+        sim.send_avatar_picks_reply(target, &[], now)?;
+        sim.send_avatar_notes_reply(target, "a good friend", now)?;
+        sim.send_avatar_classified_reply(target, &classifieds, now)?;
+        sim.send_pick_info_reply(&pick_info, now)?;
+        sim.send_classified_info_reply(&classified_info, now)?;
+        sim.send_classified_click_through(&clicks, now)?;
+        pump(&mut client, &mut sim, now)?;
+
+        let client_events = drain_client(&mut client);
+        let got = |wanted: &dyn Fn(&Event) -> bool| client_events.iter().any(wanted);
+        assert!(got(
+            &|e| matches!(e, Event::AvatarProperties(p) if **p == properties)
+        ));
+        assert!(got(
+            &|e| matches!(e, Event::AvatarInterests(i) if **i == interests)
+        ));
+        let received_groups: Vec<&AvatarGroupMembership> = client_events
+            .iter()
+            .filter_map(|event| match event {
+                Event::AvatarGroups {
+                    avatar_id,
+                    groups,
+                    list_in_profile: true,
+                } if *avatar_id == target => Some(groups),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(received_groups, groups.iter().collect::<Vec<_>>());
+        let group_messages = client_events
+            .iter()
+            .filter(|event| matches!(event, Event::AvatarGroups { .. }))
+            .count();
+        assert!(
+            group_messages > 1,
+            "forty groups fill more than one message"
+        );
+        assert!(got(&|e| matches!(
+            e,
+            Event::AvatarPicks { target_id, picks: p } if *target_id == target.uuid() && *p == picks
+        )));
+        assert!(got(&|e| matches!(
+            e,
+            Event::AvatarPicks { picks: p, .. } if p.is_empty()
+        )));
+        assert!(got(&|e| matches!(
+            e,
+            Event::AvatarNotes { target_id, notes } if *target_id == target.uuid() && notes == "a good friend"
+        )));
+        assert!(got(&|e| matches!(
+            e,
+            Event::AvatarClassifieds { classifieds: c, .. } if *c == classifieds
+        )));
+        assert!(got(
+            &|e| matches!(e, Event::PickInfo(p) if **p == pick_info)
+        ));
+        assert!(got(
+            &|e| matches!(e, Event::ClassifiedInfo(c) if **c == classified_info)
+        ));
+        assert!(got(
+            &|e| matches!(e, Event::ClassifiedClickStats(c) if *c == clicks)
+        ));
+        Ok(())
+    }
+
     /// Every group request a viewer makes surfaces as its server event, and
     /// every reply a simulator sends decodes back into the client event it
     /// answers with.

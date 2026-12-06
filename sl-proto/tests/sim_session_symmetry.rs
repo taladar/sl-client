@@ -46,14 +46,12 @@ mod test {
 
     use pretty_assertions::{assert_eq, assert_ne};
     use sl_proto::{
-        AgentKey, AttachmentMode, AttachmentPoint, Camera, ChatSessionKind, ClassifiedCategory,
-        ClassifiedKey, ClassifiedUpdate, ControlFlags, Event, FriendKey, GridCoordinates, GroupKey,
-        InterestsUpdate, InventoryKey, LandStatExtended, LandStatItem, LandStatReportType,
-        LandStatScore, LindenAmount, LoginParams, LureId, Maturity, MuteFlags, MuteType, ObjectKey,
-        OwnerKey, ParcelObjectOwner, ParcelObjectOwnersPart, PickKey, PickUpdate, ProductType,
-        ProfileUpdate, QueryId, RegionHandle, RegionIdentity, RegionLocalObjectId,
-        RegionTerrainComposition, RezAttachment, ScopedObjectId, ServerEvent, Session, SimSession,
-        TextureKey, parse_event_queue_response,
+        AgentKey, AttachmentMode, AttachmentPoint, Camera, ChatSessionKind, ControlFlags, Event,
+        FriendKey, GridCoordinates, GroupKey, InventoryKey, LandStatExtended, LandStatItem,
+        LandStatReportType, LandStatScore, LoginParams, LureId, Maturity, MuteFlags, MuteType,
+        ObjectKey, OwnerKey, ParcelObjectOwner, ParcelObjectOwnersPart, ProductType, RegionHandle,
+        RegionIdentity, RegionLocalObjectId, RegionTerrainComposition, RezAttachment,
+        ScopedObjectId, ServerEvent, Session, SimSession, TextureKey, parse_event_queue_response,
     };
     use sl_types::lsl::{Rotation, Vector};
     use sl_types::map::RegionCoordinates;
@@ -371,18 +369,6 @@ mod test {
     const RAW_FORWARDED: &[&str] = &[
         // groups
         "SetGroupContribution",
-        // profile / picks / classifieds
-        "AvatarPropertiesRequest",
-        "AvatarPropertiesUpdate",
-        "AvatarInterestsUpdate",
-        "AvatarNotesUpdate",
-        "PickInfoUpdate",
-        "PickDelete",
-        "PickGodDelete",
-        "ClassifiedInfoRequest",
-        "ClassifiedInfoUpdate",
-        "ClassifiedDelete",
-        "ClassifiedGodDelete",
         // money
         "MoneyBalanceRequest",
         // mutes
@@ -399,20 +385,6 @@ mod test {
 
     /// The raw-forwarded messages the matching family test sends, in order.
     const GROUP_FAMILY: &[&str] = &["SetGroupContribution"];
-    /// The raw-forwarded messages the matching family test sends, in order.
-    const PROFILE_FAMILY: &[&str] = &[
-        "AvatarPropertiesRequest",
-        "AvatarPropertiesUpdate",
-        "AvatarInterestsUpdate",
-        "AvatarNotesUpdate",
-        "PickInfoUpdate",
-        "PickDelete",
-        "PickGodDelete",
-        "ClassifiedInfoRequest",
-        "ClassifiedInfoUpdate",
-        "ClassifiedDelete",
-        "ClassifiedGodDelete",
-    ];
     /// The raw-forwarded messages the matching family test sends, in order.
     const MONEY_AND_MUTE_FAMILY: &[&str] = &[
         "MoneyBalanceRequest",
@@ -438,13 +410,7 @@ mod test {
         // A family may legitimately send one message twice (two folders);
         // the ledger lists each message once.
         let mut families_unique = Vec::new();
-        let families: Vec<&str> = [
-            GROUP_FAMILY,
-            PROFILE_FAMILY,
-            MONEY_AND_MUTE_FAMILY,
-            AGENT_FAMILY,
-        ]
-        .concat();
+        let families: Vec<&str> = [GROUP_FAMILY, MONEY_AND_MUTE_FAMILY, AGENT_FAMILY].concat();
         for name in families {
             if !families_unique.contains(&name) {
                 families_unique.push(name);
@@ -476,73 +442,6 @@ mod test {
         };
         assert_eq!(contribution.data.group_id, group.uuid());
         assert_eq!(contribution.data.contribution, 512);
-        Ok(())
-    }
-
-    #[test]
-    fn profile_pick_and_classified_edits_forward_verbatim() -> Result<(), TestError> {
-        let now = Instant::now();
-        let (mut client, mut sim) = setup(now)?;
-        let target = AgentKey::from(uuid::Uuid::from_u128(0xA1));
-        let pick = PickKey::from(uuid::Uuid::from_u128(0xC1));
-        let classified = ClassifiedKey::from(uuid::Uuid::from_u128(0xD1));
-        let query = QueryId::from(uuid::Uuid::from_u128(0xE1));
-
-        client.request_avatar_properties(target, now)?;
-        client.update_profile(
-            &ProfileUpdate {
-                image_id: TextureKey::from(uuid::Uuid::from_u128(0x5E)),
-                about_text: "Hello world".to_owned(),
-                allow_publish: true,
-                profile_url: "https://example.com".to_owned(),
-                ..ProfileUpdate::default()
-            },
-            now,
-        )?;
-        client.update_interests(
-            &InterestsUpdate {
-                want_to_mask: 0x7,
-                want_to_text: "build, explore".to_owned(),
-                skills_mask: 0x2,
-                skills_text: "scripting".to_owned(),
-                languages_text: "English".to_owned(),
-            },
-            now,
-        )?;
-        client.update_avatar_notes(target, "a good friend", now)?;
-        client.update_pick(
-            &PickUpdate {
-                pick_id: pick,
-                name: "New pick".to_owned(),
-                description: "a place".to_owned(),
-                ..PickUpdate::default()
-            },
-            now,
-        )?;
-        client.delete_pick(pick, now)?;
-        client.god_delete_pick(pick, query, now)?;
-        client.request_classified_info(classified, now)?;
-        client.update_classified(
-            &ClassifiedUpdate {
-                classified_id: classified,
-                category: ClassifiedCategory::PropertyRental,
-                name: "New classified".to_owned(),
-                description: "for sale".to_owned(),
-                price_for_listing: LindenAmount(100),
-                classified_flags: 0x4,
-                ..ClassifiedUpdate::default()
-            },
-            now,
-        )?;
-        client.delete_classified(classified, now)?;
-        client.god_delete_classified(classified, query, now)?;
-
-        let relayed = assert_family(&mut client, &mut sim, now, PROFILE_FAMILY)?;
-        let AnyMessage::AvatarNotesUpdate(notes) = find(&relayed, "AvatarNotesUpdate")? else {
-            return Err("expected an AvatarNotesUpdate".into());
-        };
-        assert_eq!(notes.data.target_id, target.uuid());
-        assert_eq!(trimmed(&notes.data.notes), b"a good friend");
         Ok(())
     }
 

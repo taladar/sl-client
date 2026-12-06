@@ -13,10 +13,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | --- | --- |
 | ideas | 130 |
 | ready | 299 |
-| blocked | 35 |
+| blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1677 |
+| done | 1678 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -319,8 +319,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### protocol
 
-- [`protocol-sim-profile-messages`](ready/protocol-sim-profile-messages.md) —
-  SimSession — decode profile requests and send profile replies
 - [`protocol-sl-llsd-serde`](ready/protocol-sl-llsd-serde.md) — serde
   Serialize/Deserialize derives for sl-llsd (Llsd) types
 - [`protocol-sl-lsl-serde`](ready/protocol-sl-lsl-serde.md) — serde support for
@@ -1028,6 +1026,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`server-fake-grid-parcel-divide-join`](ready/server-fake-grid-parcel-divide-join.md)
   — Fake grid — divide and join parcels
+- [`server-fake-grid-profiles`](ready/server-fake-grid-profiles.md) — Fake grid
+  — profiles, picks, classifieds and notes with each grid's quirks (blocked by
+  `gridspec-profiles` (done), `protocol-sim-profile-messages` (done))
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
@@ -1046,7 +1047,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
-## blocked (35)
+## blocked (34)
 
 ### viewer
 
@@ -1153,9 +1154,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-friend-edit-rights`](blocked/server-fake-grid-friend-edit-rights.md)
   — Fake grid — a friend's edit right lets it edit the granter's objects
   (blocked by `gridspec-friend-edit-rights`)
-- [`server-fake-grid-profiles`](blocked/server-fake-grid-profiles.md) — Fake
-  grid — profiles, picks, classifieds and notes with each grid's quirks (blocked
-  by `gridspec-profiles` (done), `protocol-sim-profile-messages`)
 
 ### gridspec
 
@@ -1191,7 +1189,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1677)
+## done (1678)
 
 ### protocol
 
@@ -1517,6 +1515,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   server channels — grid info, map tiles, helper URIs
 - [`protocol-sim-login`](done/protocol-sim-login.md) — Server-side login surface
   at full fidelity
+- [`protocol-sim-profile-messages`](done/protocol-sim-profile-messages.md) —
+  SimSession — decode profile requests and send profile replies
 - [`protocol-sim-script-messages`](done/protocol-sim-script-messages.md) — The
   simulator-side script messages SimSession neither sends nor decodes
 - [`protocol-sim-terrain-raw-flows`](done/protocol-sim-terrain-raw-flows.md) —

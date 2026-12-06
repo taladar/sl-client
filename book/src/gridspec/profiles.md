@@ -122,3 +122,26 @@ then. The classified's click counts arrive as
 `Event::ClassifiedClickStats`, over `SearchStatRequest` or from Second
 Life's `classifiedclickthrough`; a profile image uploads with
 `Command::UploadProfileImage`; `Command::SetDisplayName` POSTs a change.
+
+## What the simulator side does
+
+`SimSession` decodes every UDP request and edit above into a typed
+`ServerEvent`: `RequestAvatarProperties`, `UpdateAvatarProperties`,
+`UpdateAvatarInterests`, `UpdateAvatarNotes`, `UpdatePick`, `DeletePick`,
+`GodDeletePick`, `RequestClassifiedInfo`, `UpdateClassified`,
+`DeleteClassified` and `GodDeleteClassified`, and the four generic requests as
+`RequestAvatarPicks`, `RequestAvatarNotes`, `RequestAvatarClassifieds` and
+`RequestPickInfo`. A generic request whose method name has no NUL terminator is
+not decoded: it reaches the driver as the verbatim `ClientMessage`, which a
+driver imitating either grid leaves unanswered, as both grids do. So is one
+whose parameters do not read as the ids the method names.
+
+The replies are `send_avatar_properties_reply` (the charter field as its bytes,
+unterminated, so Second Life's one byte `1` and OpenSim's nothing both go out as
+measured), `send_avatar_interests_reply`, `send_avatar_groups_reply` (as many
+messages as the list takes), `send_avatar_picks_reply`,
+`send_avatar_notes_reply`, `send_avatar_classified_reply` (an empty list is one
+message with none), `send_pick_info_reply`, `send_classified_info_reply` and
+`send_classified_click_through`. Which of them a grid sends, and which it
+volunteers after an edit, is the driver's choice: nothing in the session keeps a
+profile.

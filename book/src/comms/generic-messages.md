@@ -107,7 +107,13 @@ encoding survives).
 >   (`sl-proto/src/sim_session.rs`) are the inverse encoders; the client-side
 >   outbound path is `Session`'s `send_generic_message` circuit helper
 >   (`sl-proto/src/session/circuit.rs`), used internally by feature commands
->   such as autopilot and the avatar picks/notes requests.
+>   such as autopilot and the avatar picks/notes requests. On the simulator side
+>   `SimSession` decodes the four profile requests (`avatarpicksrequest`,
+>   `avatarnotesrequest`, `avatarclassifiedsrequest`, `pickinforequest`) into
+>   typed `ServerEvent`s when the method name is NUL-terminated, and sends the
+>   `classifiedclickthrough` method with `send_classified_click_through`; every
+>   other client generic message reaches the driver as a verbatim
+>   `ServerEvent::ClientMessage`.
 > - REPL: the three events render as `generic_message`,
 >   `large_generic_message`, and `generic_streaming_message`
 >   (`sl-repl/src/format.rs`).
