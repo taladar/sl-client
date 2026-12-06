@@ -8,6 +8,12 @@ use uuid::Uuid;
 use crate::error::LlsdError;
 
 /// A parsed LLSD value.
+///
+/// With the `serde` feature its serde form is serde's default externally
+/// tagged enum: `"Undef"`, and a one-key object naming the variant for every
+/// other (`{"Uuid":"…"}`, `{"Binary":[0,1]}`), so a string, a UUID, a date and
+/// a URI stay apart. JSON has no non-finite number, so a NaN or infinite
+/// [`Real`](Self::Real) does not read back from it.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Llsd {
@@ -941,5 +947,73 @@ mod tests {
             })
         );
         Ok(())
+    }
+
+    /// The serde form of [`Llsd`], pinned: serde's default externally tagged enum,
+    /// so every variant but `Undef` is a one-key object naming it, which keeps the
+    /// variants that share a JSON shape (a string, a UUID, a date, a URI) apart.
+    #[cfg(feature = "serde")]
+    mod serde_tests {
+        use super::Llsd;
+        use pretty_assertions::assert_eq;
+        use std::collections::HashMap;
+        use uuid::Uuid;
+
+        /// `value` as JSON, and read back.
+        fn round_trip(value: &Llsd) -> Result<(String, Llsd), serde_json::Error> {
+            let json = serde_json::to_string(value)?;
+            let back = serde_json::from_str(&json)?;
+            Ok((json, back))
+        }
+
+        #[test]
+        fn every_variant_has_its_pinned_json_form_and_round_trips() -> Result<(), serde_json::Error>
+        {
+            let cases = [
+                (Llsd::Undef, r#""Undef""#),
+                (Llsd::Boolean(true), r#"{"Boolean":true}"#),
+                (Llsd::Integer(-7), r#"{"Integer":-7}"#),
+                (Llsd::Real(1.5), r#"{"Real":1.5}"#),
+                (Llsd::String("text".to_owned()), r#"{"String":"text"}"#),
+                (
+                    Llsd::Uuid(Uuid::from_u128(0x1234)),
+                    r#"{"Uuid":"00000000-0000-0000-0000-000000001234"}"#,
+                ),
+                (
+                    Llsd::Date("2026-12-06T12:00:00Z".to_owned()),
+                    r#"{"Date":"2026-12-06T12:00:00Z"}"#,
+                ),
+                (
+                    Llsd::Uri("https://example.com/".to_owned()),
+                    r#"{"Uri":"https://example.com/"}"#,
+                ),
+                (Llsd::Binary(vec![0, 1, 255]), r#"{"Binary":[0,1,255]}"#),
+                (
+                    Llsd::Array(vec![Llsd::Integer(1), Llsd::Undef]),
+                    r#"{"Array":[{"Integer":1},"Undef"]}"#,
+                ),
+                (
+                    Llsd::Map(HashMap::from([("key".to_owned(), Llsd::Boolean(false))])),
+                    r#"{"Map":{"key":{"Boolean":false}}}"#,
+                ),
+            ];
+            for (value, expected) in cases {
+                let (json, back) = round_trip(&value)?;
+                assert_eq!(json, expected);
+                assert_eq!(back, value);
+            }
+            Ok(())
+        }
+
+        /// JSON has no non-finite number: `serde_json` writes one as `null`, which
+        /// does not read back as a real. LLSD-XML and binary carry them; JSON is
+        /// the wrong form for such a value, and reading it back says so.
+        #[test]
+        fn a_non_finite_real_does_not_survive_json() -> Result<(), serde_json::Error> {
+            let json = serde_json::to_string(&Llsd::Real(f64::NAN))?;
+            assert_eq!(json, r#"{"Real":null}"#);
+            assert_eq!(serde_json::from_str::<Llsd>(&json).ok(), None);
+            Ok(())
+        }
     }
 }

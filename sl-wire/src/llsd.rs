@@ -1463,6 +1463,7 @@ pub fn parse_object_media_navigate_request(
 
 /// A single event from an [`EventQueueResponse`].
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EventQueueEvent {
     /// The event message name (e.g. `"ParcelProperties"`).
     pub message: String,
@@ -1472,6 +1473,7 @@ pub struct EventQueueEvent {
 
 /// A parsed `EventQueueGet` response.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EventQueueResponse {
     /// The response id, echoed back as the next request's `ack`.
     pub id: i32,

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 299 |
+| ready | 298 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1678 |
+| done | 1679 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,12 +315,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (299)
+## ready (298)
 
 ### protocol
 
-- [`protocol-sl-llsd-serde`](ready/protocol-sl-llsd-serde.md) — serde
-  Serialize/Deserialize derives for sl-llsd (Llsd) types
 - [`protocol-sl-lsl-serde`](ready/protocol-sl-lsl-serde.md) — serde support for
   sl-lsl (LslSyntax) types
 
@@ -1189,7 +1187,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1678)
+## done (1679)
 
 ### protocol
 
@@ -1531,6 +1529,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`protocol-simfeatures-503`](done/protocol-simulator-features-caps-503.md) —
   SimulatorFeatures capability GET returns 503 on the local OpenSim (one-shot
   fetch never retries)
+- [`protocol-sl-llsd-serde`](done/protocol-sl-llsd-serde.md) — serde
+  Serialize/Deserialize derives for sl-llsd (Llsd) types
 - [`protocol-slm-directdelivery`](done/protocol-slm-directdelivery.md) —
   sl-marketplace crate — SLM DirectDelivery JSON transport
 - [`protocol-teleport-deferred-teardown-handover`](done/protocol-teleport-deferred-teardown-handover.md)
