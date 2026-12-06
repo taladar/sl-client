@@ -94,10 +94,12 @@ map (`sl_about_text`, `fl_about_text`, `sl_image_id`, `fl_image_id`, `notes`,
 `allow_publish`, `hide_age`). With it, Firestorm sends no UDP profile request
 at all; the UDP notes path is the older, shorter one. Measured on aditi
 (2026-10-15, [Profiles](../gridspec/profiles.md)): a PUT of several keys takes
-them all and answers `200` with no body; `hide_age` is neither answered nor
-kept; `groups` comes back empty where UDP lists the avatar's groups. Replaces
-`AvatarPropertiesRequest` / `Update`, `AvatarNotesUpdate` and the
-`avatarnotesrequest` / `avatarpicksrequest` generic messages.
+them all and answers `200` and an LLSD `undef`; `hide_age` is neither answered
+nor kept; `groups` comes back empty where UDP lists the avatar's groups.
+Replaces `AvatarPropertiesRequest` / `Update`, `AvatarNotesUpdate` and the
+`avatarnotesrequest` / `avatarpicksrequest` generic messages. `SimCaps` serves
+it too, handing each read and write to its driver
+([Profiles § What the simulator side does](../gridspec/profiles.md#what-the-simulator-side-does)).
 
 **`UploadAgentProfileImage`** (`llpanelprofile.cpp`). Two-step upload with
 `{profile-image-asset:"sl_image_id"|"fl_image_id"}`, the image as JPEG2000

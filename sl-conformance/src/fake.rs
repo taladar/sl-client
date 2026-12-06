@@ -43,7 +43,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use sl_client_tokio::{AgentKey, GroupKey, Uuid};
+use sl_client_tokio::{AgentKey, ClassifiedKey, GroupKey, Uuid};
 use sl_repl::{Avatar, Credentials};
 
 use crate::context::{Session, TestContext, TestFailure};
@@ -241,6 +241,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "friends-presence",
     "groups",
     "display-names",
+    "profiles",
     "experience-info",
     "experience-permissions",
     "experience-admin-contributor",
@@ -409,7 +410,8 @@ impl FakeGridHarness {
             // their body parts: a census that copies a worn layer needs one.
             let account = sl_fake_grid::AccountConfig::new(first_name, LAST_NAME, PASSWORD)
                 .with_agent_id(AgentKey::from(Uuid::from_u128(agent_id)))
-                .dressed();
+                .dressed()
+                .with_profile(profile_seed(label, imitates));
             builder = builder.account(if label == ESTATE_MANAGER {
                 account.estate_manager()
             } else {
@@ -623,6 +625,48 @@ impl FakeGridHarness {
             Some(control) => context.with_fake(control),
             None => context,
         })
+    }
+}
+
+/// The about text the primary's profile holds on an OpenSim-flavoured grid:
+/// 23 bytes of its own, as the local OpenSim's test avatar has.
+const OPENSIM_PRIMARY_ABOUT: &str = "The OpenSim test avatar";
+
+/// The id of the classified an OpenSim-flavoured grid's primary has listed
+/// before any run: the local OpenSim cannot delete a classified, so its test
+/// avatar lists those of runs older than the census's fixed ids.
+const OPENSIM_EARLIER_CLASSIFIED: u128 = 0xC0_4F_A6_00_C1;
+
+/// What the account labelled `label` has written into its profile when a fake
+/// grid imitating `imitates` starts: what the `profiles` census found the live
+/// grid's test avatar holding after earlier runs, which a fake account would
+/// otherwise start without.
+///
+/// On Second Life the primary's texts and its notes about the secondary were
+/// written empty by an earlier run's clean-up, which the capability tells from
+/// never written (`""` against `undef`); on OpenSim the primary has an about
+/// text of its own and a classified an earlier run could not delete.
+fn profile_seed(label: &str, imitates: sl_fake_grid::ImitatedGrid) -> sl_fake_grid::ProfileSeed {
+    let seed = sl_fake_grid::ProfileSeed::default();
+    if label != "primary" {
+        return seed;
+    }
+    match imitates {
+        sl_fake_grid::ImitatedGrid::SecondLife => sl_fake_grid::ProfileSeed {
+            about_text: Some(String::new()),
+            fl_about_text: Some(String::new()),
+            home_page: Some(String::new()),
+            notes: vec![(other_avatar_id(), String::new())],
+            ..seed
+        },
+        sl_fake_grid::ImitatedGrid::OpenSim => sl_fake_grid::ProfileSeed {
+            about_text: Some(OPENSIM_PRIMARY_ABOUT.to_owned()),
+            classifieds: vec![(
+                ClassifiedKey::from(Uuid::from_u128(OPENSIM_EARLIER_CLASSIFIED)),
+                "an earlier run's classified".to_owned(),
+            )],
+            ..seed
+        },
     }
 }
 

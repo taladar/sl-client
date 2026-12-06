@@ -190,9 +190,9 @@ mod test {
         // contents (RequestTaskInventory, GetMetadata), and the three smaller
         // upload capabilities (MeshUploadFlag, InventoryThumbnailUpload,
         // SendPostcard), and the six of friends and groups (the four answers to
-        // a kept offer or invitation, GroupMemberData, GroupAPIv1), and three
-        // of the profile capabilities (UploadAgentProfileImage, SetDisplayName,
-        // SearchStatRequest; AgentProfile waits for a profile store), and the
+        // a kept offer or invitation, GroupMemberData, GroupAPIv1), and the
+        // four profile capabilities (AgentProfile, UploadAgentProfileImage,
+        // SetDisplayName, SearchStatRequest), and the
         // land products (ProductInfoRequest), and the estate's access lists
         // (EstateAccess), and the region settings write and restart schedule
         // (DispatchRegionInfo, RegionSchedule), and the region's PBR terrain
@@ -201,7 +201,7 @@ mod test {
         // (DirectDelivery), and "Set Home to Here" (HomeLocation), and the
         // avatars' render info (AvatarRenderInfo), and the reference's
         // maturity road (UpdateAgentInformation).
-        assert_eq!(granted.len(), 89);
+        assert_eq!(granted.len(), 90);
         Ok(())
     }
 
@@ -6155,6 +6155,63 @@ mod test {
         ] {
             assert_eq!(answer.get(key).and_then(Llsd::as_i32), Some(0), "{key}");
         }
+        Ok(())
+    }
+
+    /// `AgentProfile` hands a GET of `{cap}/{avatar}` to the driver as a read
+    /// by the agent, a PUT as a write of the keys it carries, and refuses a
+    /// path that names nobody and any other method itself.
+    #[test]
+    fn agent_profile_hands_reads_and_writes_to_the_driver() -> Result<(), TestError> {
+        /// A request of `method` to `path` carrying `body`.
+        fn request<'a>(method: &'a str, path: &'a str, body: &'a str) -> CapsRequest<'a> {
+            CapsRequest {
+                method,
+                path,
+                query: None,
+                range: None,
+                if_modified_since: None,
+                destination: None,
+                body: body.as_bytes(),
+            }
+        }
+        let mut caps = new_caps()?;
+        let mut sim = sim_with_agent(Instant::now())?;
+        let agent = AgentKey::from(uuid::Uuid::from_u128(1));
+        let other = AgentKey::from(uuid::Uuid::from_u128(0xb));
+        let path = granted_cap_path(&caps, "AgentProfile")?;
+        let url = sl_proto::agent_profile_url(&path, other);
+        let url = url.as_str();
+        assert_eq!(
+            caps.dispatch(&mut sim, &request("GET", url, "")),
+            CapsDispatch::AgentProfileRead {
+                reader: agent,
+                avatar: other,
+            }
+        );
+        let notes = sl_proto::agent_profile_notes_body("noted");
+        assert_eq!(
+            caps.dispatch(&mut sim, &request("PUT", url, &notes)),
+            CapsDispatch::AgentProfileWrite {
+                writer: agent,
+                avatar: other,
+                write: sl_proto::AgentProfileWrite {
+                    notes: Some("noted".to_owned()),
+                    ..sl_proto::AgentProfileWrite::default()
+                },
+            }
+        );
+        let (status, _body) = respond(&mut caps, &mut sim, &request("GET", &path, ""))?;
+        assert_eq!(status, 400, "a path that names nobody");
+        let (status, _body) = respond(&mut caps, &mut sim, &request("DELETE", url, ""))?;
+        assert_eq!(status, 405, "a method the capability does not take");
+        let (status, _body) = respond(&mut caps, &mut sim, &request("PUT", url, "not llsd"))?;
+        assert_eq!(status, 400, "a body that is no LLSD map");
+        let written = sl_proto::agent_profile_written_response();
+        assert_eq!(
+            (written.status, String::from_utf8(written.body)?),
+            (200, "<llsd><undef /></llsd>".to_owned())
+        );
         Ok(())
     }
 

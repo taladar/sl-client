@@ -1953,6 +1953,60 @@ impl ImitatedGrid {
         }
     }
 
+    /// How this grid runs profiles, picks and classifieds — measured by the
+    /// `profiles` conformance case on aditi and the local OpenSim
+    /// (2026-10-15, `book/src/gridspec/profiles.md`), and tabulated in
+    /// [`crate::profiles`].
+    ///
+    /// Second Life states the caption byte and the publish flag, lists the
+    /// groups and cuts a text to 500 bytes over UDP, keeps a pick where the
+    /// client put it, charges at least L$50 for a listing and tells a
+    /// classified's record and click counts unasked. OpenSim echoes an edit of
+    /// one's profile, keeps a pick where the agent stands, lists for free,
+    /// rates and dates a classified itself and cannot delete one.
+    #[must_use]
+    pub const fn profiles_policy(self) -> crate::profiles::ProfilesPolicy {
+        use crate::profiles::{
+            ClassifiedRecord, ListingPrice, OPENSIM_CLASSIFIED_DELETE_FAILED, PickPlace,
+            ProfilesPolicy, SECOND_LIFE_INVALID_LISTING_PRICE, SECOND_LIFE_MINIMUM_LISTING_PRICE,
+            SECOND_LIFE_UDP_TEXT_LIMIT,
+        };
+        match self {
+            Self::SecondLife => ProfilesPolicy {
+                caption: Some(1),
+                publish_in_flags: true,
+                groups_in_reply: true,
+                udp_text_limit: Some(SECOND_LIFE_UDP_TEXT_LIMIT),
+                edit_echoed: false,
+                pick_place: PickPlace::AsSent {
+                    user: crate::profiles::SECOND_LIFE_PICK_USER,
+                },
+                pick_delete_lists: false,
+                listing_price: Some(ListingPrice {
+                    minimum: SECOND_LIFE_MINIMUM_LISTING_PRICE,
+                    refusal: SECOND_LIFE_INVALID_LISTING_PRICE,
+                    payee: crate::profiles::SECOND_LIFE_LISTING_PAYEE,
+                }),
+                classified_record: ClassifiedRecord::SecondLife,
+                classified_told: true,
+                classified_delete_fails: None,
+            },
+            Self::OpenSim => ProfilesPolicy {
+                caption: None,
+                publish_in_flags: false,
+                groups_in_reply: false,
+                udp_text_limit: None,
+                edit_echoed: true,
+                pick_place: PickPlace::WhereTheAgentStands,
+                pick_delete_lists: true,
+                listing_price: None,
+                classified_record: ClassifiedRecord::OpenSim,
+                classified_told: false,
+                classified_delete_fails: Some(OPENSIM_CLASSIFIED_DELETE_FAILED),
+            },
+        }
+    }
+
     /// How this grid passes local chat on — measured by the `local-chat`
     /// conformance case on aditi and the local OpenSim (2026-10-13,
     /// `book/src/gridspec/chat.md`), and tabulated on

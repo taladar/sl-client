@@ -35,8 +35,11 @@
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/profiles.md`; every run is held to it.
 //!
-//! `2av`, live grids only: the fake grid serves no profiles yet
-//! (`server-fake-grid-profiles`). A's profile, interests and notes about B are
+//! `2av`, `[both, fake]`: each fake flavour is held to the grid it imitates.
+//! A pick's `User` is stated as the parcel's name where it is the name of the
+//! parcel A stands on, and the legacy names
+//! by whose they are, since neither is the grid's but the account's and the
+//! land's. A's profile, interests and notes about B are
 //! put back as they were found, and every pick and classified the census made
 //! is deleted, also when a leg fails.
 
@@ -67,7 +70,8 @@ use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
-use crate::support::{REGION_TIMEOUT, is_opensim, secs_metric};
+use crate::support::{REGION_TIMEOUT, is_opensim, parcel_at, secs_metric};
+use crate::whereabouts::Sighting;
 
 /// What every text of the census begins with.
 const TEXT_TAG: &str = "pf-";
@@ -491,7 +495,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
                 "picks of avatar A: [the pick the pick text] | pick the pick by avatar A: top false, parcel some, name the pick text, description the pick description text, snapshot none, user the name \"Governor Linden\", parcel name none, region none, position zero, sort 0, enabled true",
             ),
             Answer::Text(
-                "picks of avatar A: [the pick the pick text] | pick the pick by avatar A: top false, parcel some, name the pick text, description the pick description text, snapshot none, user the name \"Your Parcel\", parcel name none, region some, position set, sort 0, enabled true",
+                "picks of avatar A: [the pick the pick text] | pick the pick by avatar A: top false, parcel some, name the pick text, description the pick description text, snapshot none, user the parcel's name, parcel name none, region some, position set, sort 0, enabled true",
             ),
         ),
     ),
@@ -518,7 +522,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
                 "picks of avatar A: [the pick the pick text] | pick the pick by avatar A: top false, parcel some, name the pick text, description the pick edited description text, snapshot none, user the name \"Governor Linden\", parcel name none, region none, position zero, sort 0, enabled true",
             ),
             Answer::Text(
-                "picks of avatar A: [the pick the pick text] | pick the pick by avatar A: top false, parcel some, name the pick text, description the pick edited description text, snapshot none, user the name \"Your Parcel\", parcel name none, region some, position set, sort 0, enabled true",
+                "picks of avatar A: [the pick the pick text] | pick the pick by avatar A: top false, parcel some, name the pick text, description the pick edited description text, snapshot none, user the parcel's name, parcel name none, region some, position set, sort 0, enabled true",
             ),
         ),
     ),
@@ -538,7 +542,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
                 "pick the pick by avatar A: top false, parcel some, name the pick text, description the pick edited description text, snapshot none, user the name \"Governor Linden\", parcel name none, region none, position zero, sort 0, enabled true",
             ),
             Answer::Text(
-                "pick the pick by avatar A: top false, parcel some, name the pick text, description the pick edited description text, snapshot none, user the name \"Your Parcel\", parcel name none, region some, position set, sort 0, enabled true",
+                "pick the pick by avatar A: top false, parcel some, name the pick text, description the pick edited description text, snapshot none, user the parcel's name, parcel name none, region some, position set, sort 0, enabled true",
             ),
         ),
     ),
@@ -553,7 +557,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
                 "pick the pick by avatar A: top false, parcel some, name the pick text, description the pick description text, snapshot none, user the name \"Governor Linden\", parcel name none, region none, position zero, sort 0, enabled true",
             ),
             Answer::Text(
-                "pick the pick by avatar A: top false, parcel some, name the pick text, description the pick description text, snapshot none, user the name \"Your Parcel\", parcel name none, region some, position set, sort 0, enabled true",
+                "pick the pick by avatar A: top false, parcel some, name the pick text, description the pick description text, snapshot none, user the parcel's name, parcel name none, region some, position set, sort 0, enabled true",
             ),
         ),
     ),
@@ -658,7 +662,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "read_other_cap_answer",
         each(
             Answer::Text(
-                "200, {allow_publish=true, allowed_maturity=42, charter_member=1, customer_type=\"Base\", display_name=\"<B>\", display_name_next_update=a date, fl_about_text=undef, fl_image_id=nobody, groups=[], home_page=undef, id=avatar B, identified=false, is_display_name_default=true, legacy_first_name=\"<B>\", legacy_last_name=\"Resident\", mature_profile=false, member_since=a date, notes=empty, partner_id=nobody as a string, picks=[], preferred_maturity=0, sl_about_text=undef, sl_image_id=nobody, title=undef, transacted=false, username=\"<B>\"}",
+                "200, {allow_publish=true, allowed_maturity=42, charter_member=1, customer_type=\"Base\", display_name=\"<B>\", display_name_next_update=a date, fl_about_text=undef, fl_image_id=nobody, groups=[], home_page=undef, id=avatar B, identified=false, is_display_name_default=true, legacy_first_name=B's first name, legacy_last_name=both avatars' last name, mature_profile=false, member_since=a date, notes=empty, partner_id=nobody as a string, picks=[], preferred_maturity=0, sl_about_text=undef, sl_image_id=nobody, title=undef, transacted=false, username=\"<B>\"}",
             ),
             Answer::Text("no capability"),
         ),
@@ -689,7 +693,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "read_own_cap_answer",
         each(
             Answer::Text(
-                "200, {allow_publish=true, allowed_maturity=42, charter_member=1, customer_type=\"Base\", display_name=\"<A>\", display_name_next_update=a date, fl_about_text=empty, fl_image_id=nobody, groups=[], home_page=\"\", id=avatar A, identified=false, is_display_name_default=true, legacy_first_name=\"<A>\", legacy_last_name=\"Resident\", mature_profile=false, member_since=a date, notes=undef, online=true, partner_id=nobody as a string, picks=[], preferred_maturity=42, sl_about_text=empty, sl_image_id=nobody, title=undef, transacted=false, username=\"<A>\"}",
+                "200, {allow_publish=true, allowed_maturity=42, charter_member=1, customer_type=\"Base\", display_name=\"<A>\", display_name_next_update=a date, fl_about_text=empty, fl_image_id=nobody, groups=[], home_page=\"\", id=avatar A, identified=false, is_display_name_default=true, legacy_first_name=A's first name, legacy_last_name=both avatars' last name, mature_profile=false, member_since=a date, notes=undef, online=true, partner_id=nobody as a string, picks=[], preferred_maturity=42, sl_about_text=empty, sl_image_id=nobody, title=undef, transacted=false, username=\"<A>\"}",
             ),
             Answer::Text("no capability"),
         ),
@@ -782,7 +786,10 @@ fn fold(got: &mut Got, event: &Event) -> Option<()> {
         } => got.classifieds.push((*target_id, classifieds.clone())),
         Event::PickInfo(info) => got.pick_infos.push((**info).clone()),
         Event::ClassifiedInfo(info) => got.classified_infos.push((**info).clone()),
-        Event::GenericMessage(message) | Event::LargeGenericMessage(message) => {
+        // A fake grid's marker is the harness's own message, never an answer.
+        Event::GenericMessage(message) | Event::LargeGenericMessage(message)
+            if message.method != sl_fake_grid::MARKER_METHOD =>
+        {
             got.generic.push(message.method.clone());
         }
         Event::AlertMessage { message, .. } | Event::AgentAlertMessage { message, .. } => {
@@ -853,6 +860,12 @@ struct Scene {
     a_names: Vec<String>,
     /// Every way the grid writes B's name.
     b_names: Vec<String>,
+    /// A's legacy name, first and last.
+    a_legacy: (String, String),
+    /// B's legacy name, first and last.
+    b_legacy: (String, String),
+    /// The name of the parcel A stands on.
+    parcel_name: String,
     /// This run's tag, which every census text begins with.
     tag: String,
     /// The texts the census wrote, by what a metric calls them.
@@ -950,6 +963,8 @@ impl Scene {
         let is = |names: &[String]| names.iter().any(|known| name.eq_ignore_ascii_case(known));
         if name.is_empty() {
             "no name".to_owned()
+        } else if name == self.parcel_name {
+            "the parcel's name".to_owned()
         } else if is(&self.a_names) {
             "A's name".to_owned()
         } else if is(&self.b_names) {
@@ -1215,6 +1230,35 @@ impl Scene {
         }
     }
 
+    /// Whose legacy name a capability's `legacy_first_name` or
+    /// `legacy_last_name` holds: `None` for any other key, or a name that is
+    /// neither avatar's.
+    fn legacy_name_text(&self, key: &str, value: &Llsd) -> Option<String> {
+        let part = match key {
+            "legacy_first_name" => "first",
+            "legacy_last_name" => "last",
+            _ => return None,
+        };
+        let text = value.as_str()?;
+        let pick = |(first, last): &(String, String)| {
+            if part == "first" {
+                first.clone()
+            } else {
+                last.clone()
+            }
+        };
+        let (is_a, is_b) = (text == pick(&self.a_legacy), text == pick(&self.b_legacy));
+        if is_a && is_b {
+            Some(format!("both avatars' {part} name"))
+        } else if is_a {
+            Some(format!("A's {part} name"))
+        } else if is_b {
+            Some(format!("B's {part} name"))
+        } else {
+            None
+        }
+    }
+
     /// An LLSD value read from a capability, as a metric states it: ids by
     /// what they are, the census's texts by name, an avatar's own texts by
     /// length, and every key in order.
@@ -1239,6 +1283,9 @@ impl Scene {
 
     /// One field of a capability's answer, as a metric states it.
     fn field_text(&self, key: &str, value: &Llsd) -> String {
+        if let Some(whose) = self.legacy_name_text(key, value) {
+            return whose;
+        }
         match value {
             Llsd::Uuid(id) => self.id_text(*id).to_owned(),
             Llsd::String(text) if text.starts_with("http") => "a URL".to_owned(),
@@ -2603,7 +2650,7 @@ impl GridTest for Profiles {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -2642,11 +2689,15 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
             .and_then(|login| login.web_profile_url.as_ref())
             .map_or_else(|| "none".to_owned(), |url| url.as_str().to_owned()),
     );
+    let parcel_name = parcel_name_of(a).await?;
     let scene = Scene {
         a: a_id.uuid(),
         b: b_id.uuid(),
         a_names: names_of(&a.avatar_legacy_name()),
         b_names: names_of(&b.avatar_legacy_name()),
+        a_legacy: legacy_parts(&a.avatar_legacy_name()),
+        b_legacy: legacy_parts(&b.avatar_legacy_name()),
+        parcel_name,
         tag: format!("{TEXT_TAG}{}", random_word()),
         ..Scene::default()
     };
@@ -2670,6 +2721,41 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
     metrics.set_timing(&secs_metric("census"), started.elapsed().as_secs_f64());
     let cleaned = census.clean_up().await;
     outcome.and(cleaned)
+}
+
+/// A legacy name's first and last name.
+fn legacy_parts(legacy: &str) -> (String, String) {
+    let (first, last) = legacy.split_once(' ').unwrap_or((legacy, ""));
+    (first.to_owned(), last.to_owned())
+}
+
+/// The sequence id the census's read of the parcel A stands on goes out
+/// under.
+const LAND_SEQUENCE_ID: i32 = 0x5c11;
+
+/// The name of the parcel `session`'s avatar stands on: what OpenSim names a
+/// pick by.
+async fn parcel_name_of(session: &mut Session) -> Result<String, TestFailure> {
+    let started = Instant::now();
+    let position = loop {
+        if let Some(Sighting::Standing { position, .. }) = session.whereabouts() {
+            break position;
+        }
+        if started.elapsed() >= REGION_TIMEOUT {
+            return Err(TestFailure::Timeout(
+                "avatar A was never seen standing, so its parcel is unknown".to_owned(),
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    let corner = |at: f32| (at / 4.0).floor() * 4.0;
+    let parcel = parcel_at(
+        session,
+        (corner(position.x), corner(position.y)),
+        LAND_SEQUENCE_ID,
+    )
+    .await?;
+    Ok(parcel.name)
 }
 
 /// Every leg, in order.

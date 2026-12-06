@@ -33,12 +33,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sl_proto::{
-    ActiveGroup, CreateGroupParams, GroupAccountDetails, GroupAccountSummary,
-    GroupAccountTransactions, GroupBan, GroupBanAction, GroupMember, GroupMembership, GroupNotice,
-    GroupNoticeKey, GroupProfile, GroupRole, GroupRoleChange, GroupRoleEdit, GroupRoleMember,
-    GroupRoleMemberChange, GroupRoleUpdateType, GroupTitle, GroupVoteHistoryItem, ImDialog,
-    InstantMessage, KeptMessage, LandArea, LindenBalance, MoneyBalance, MoneyTransaction,
-    ProposalVoteId, ServerEvent, SimSession, UpdateGroupInfoParams,
+    ActiveGroup, AvatarGroupMembership, CreateGroupParams, GroupAccountDetails,
+    GroupAccountSummary, GroupAccountTransactions, GroupBan, GroupBanAction, GroupMember,
+    GroupMembership, GroupNotice, GroupNoticeKey, GroupProfile, GroupRole, GroupRoleChange,
+    GroupRoleEdit, GroupRoleMember, GroupRoleMemberChange, GroupRoleUpdateType, GroupTitle,
+    GroupVoteHistoryItem, ImDialog, InstantMessage, KeptMessage, LandArea, LindenBalance,
+    MoneyBalance, MoneyTransaction, ProposalVoteId, ServerEvent, SimSession, UpdateGroupInfoParams,
 };
 use sl_types::key::{AgentKey, GroupKey, GroupRoleKey, InventoryKey, OwnerKey, TextureKey};
 use sl_types::money::LindenAmount;
@@ -572,6 +572,29 @@ impl GroupStore {
                 ),
                 contribution: LandArea(0),
                 group_name: group.name.clone(),
+            })
+            .collect()
+    }
+
+    /// Every group `agent` is in, as a profile's `AvatarGroupsReply` lists
+    /// them: each with the title the avatar wears in it.
+    pub(crate) fn profile_groups(
+        &self,
+        agent: AgentKey,
+        policy: &GroupsPolicy,
+    ) -> Vec<AvatarGroupMembership> {
+        self.memberships(agent, policy)
+            .into_iter()
+            .map(|membership| AvatarGroupMembership {
+                group_title: self
+                    .groups
+                    .get(&membership.group_id)
+                    .map_or_else(String::new, |group| group.title(agent)),
+                group_id: membership.group_id,
+                group_name: membership.group_name,
+                group_powers: membership.group_powers,
+                accept_notices: membership.accept_notices,
+                group_insignia_id: membership.group_insignia_id,
             })
             .collect()
     }

@@ -15,12 +15,14 @@ Measured on 2026-10-15 by the conformance cases `profiles` (`2av`: avatar
 `display-names` (`2av`). Two runs on aditi (Mauve) and two on the local
 OpenSim (`UserProfilesModule`) per case; no answer changed between two runs
 of a grid, and every run is held to them (**held**). The fake grid imitates
-the display names of each (`DisplayNameStyle`), and `display-names` holds
-both of its flavours to them offline; it serves no profiles yet
-(`server-fake-grid-profiles`), so `profiles` runs on the live grids only.
+each grid's profiles and display names, and both cases hold its two flavours to
+them offline.
 
 The avatars' texts are named by what the census wrote, and an avatar's own
-text only by its length; dates are written `d/dd/dddd`.
+text only by its length; dates are written `d/dd/dddd`. A pick's `User` is
+named "the parcel's name" where it is the name of the parcel A stands on, and
+an answer's legacy names by whose they are, since these are the land's and the
+account's, not the grid's.
 
 ## A generic request is NUL-terminated
 
@@ -66,7 +68,7 @@ ignores the picks, notes and classifieds queries was this.
 | behaviour | Second Life | OpenSim |
 | --- | --- | --- |
 | `avatarpicksrequest`, nobody's picks (**held**) | an empty `AvatarPicksReply` | the same |
-| `PickInfoUpdate` of a new pick (**held**) | the list and the pick's `PickInfoReply`, **unasked**; the pick's `User` is the parcel's owner ("Governor Linden"), its position as sent (zero), no region name | the same two; `User` is the parcel's **name**, the position the agent's, a region name |
+| `PickInfoUpdate` of a new pick (**held**) | the list and the pick's `PickInfoReply`, **unasked**; the pick's `User` is "Governor Linden" — on the Governor's land and on a group's sandbox in Bonifacio alike (2026-12-06), so not the parcel's owner — its position as sent (zero), no region name | the same two; `User` is the parcel's **name**, the position the agent's, a region name |
 | `pickinforequest` (**held**) | the `PickInfoReply` | the same |
 | the pick in `AgentProfile` (**held**) | `{description, enabled, grid_x, grid_y, id, name, parcel_id, parcel_name, region_name, region_x/y/z, slurl, snapshot_id}` | no capability |
 | an edit (**held**) | the list and the pick again, unasked | the same |
@@ -102,7 +104,7 @@ ignores the picks, notes and classifieds queries was this.
 | --- | --- | --- | --- |
 | `UploadAgentProfileImage`, first step (**held**) | `200`, `{state: "upload", uploader}` | no capability | Second Life's flavour hands out an uploader |
 | … the image (**held**) | `200`, `{state: "complete", new_asset}`; nothing else said | no capability | the same; the image is stored |
-| the profile afterwards (**held**) | the field names the new asset over both roads | — | (no profiles yet) |
+| the profile afterwards (**held**) | the field names the new asset over both roads | — | the same |
 
 ## What the client does
 
@@ -145,3 +147,40 @@ message with none), `send_pick_info_reply`, `send_classified_info_reply` and
 `send_classified_click_through`. Which of them a grid sends, and which it
 volunteers after an edit, is the driver's choice: nothing in the session keeps a
 profile.
+
+`SimCaps` serves `AgentProfile` the same way. A GET of `{cap}/{avatar}` reaches
+the driver as `CapsDispatch::AgentProfileRead`, naming the reader (whose notes
+and whose view of the avatar's online state the answer carries) and the avatar;
+a PUT as `CapsDispatch::AgentProfileWrite` with the keys it carries
+(`AgentProfileWrite`: the texts, the images, the flags, `hide_age`, `notes`). A
+path that names no avatar, or a PUT body that is no LLSD map, is answered `400`
+there. The driver answers a read with `agent_profile_response`, which writes
+Second Life's shape from an `AgentProfileAnswer` (a text never written as
+`undef`, the partner as a string, `groups` empty, `online` only where the
+answer states it), an avatar it keeps no profile of with
+`agent_profile_unknown_response` (`404`), and a write with
+`agent_profile_written_response` (`200` and an LLSD `undef`).
+
+## The fake grid
+
+`sl-fake-grid` keeps every avatar's profile, interests, notes, picks and
+classifieds for the whole grid and answers them per flavour, every divergence
+above a field of its `ProfilesPolicy`: the caption byte, the publish flag, the
+groups and the 500-byte cut of a UDP profile; the echo of an edit; where a pick
+says it is and whether its delete is answered; what a listing costs and what a
+classified records; whether a classified's record and click counts are told;
+and OpenSim's failing delete. Two of OpenSim's answers come from its own code
+rather than the census: `LLClientView` rates an unrated classified PG (`0x4`)
+as it arrives, and the profiles service lists one flagged `2` for seven days
+and any other for a year, and misspells the delete's SQL parameter, which is
+why no delete ever works. An avatar of a region that is no account, a scripted
+or a fixture NPC, is answered as OpenSim's profile module answers one: the
+about text and picture a script set (`osNpcSetProfileAbout`,
+`osNpcSetProfileImage`), the caption "Non Player Character (NPC)", and an alert
+for notes about it.
+
+A census reads accounts that live grids have kept since earlier runs, so the
+conformance harness starts its fake accounts as the live test avatars stand:
+on Second Life the primary's texts and its notes about the secondary written
+empty, on OpenSim an about text of its own and a classified it could not
+delete (`ProfileSeed`).

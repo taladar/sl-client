@@ -2,6 +2,8 @@
 //! per-account identity minted when the grid starts.
 
 use sl_proto::Maturity;
+
+use crate::profiles::ProfileSeed;
 use sl_types::key::AgentKey;
 use sl_wire::{Credential, MfaPolicy, password_hash};
 
@@ -61,6 +63,10 @@ pub struct AccountConfig {
     /// folder, linked from the Current Outfit Folder under the reference's
     /// order token and named in the outfit the region holds. Off by default.
     pub dressed: bool,
+    /// What the account's profile holds when the grid starts: when the account
+    /// was made, and what it wrote before ([`ProfileSeed`]). A blank profile
+    /// of an account made on 2026-01-15 by default.
+    pub profile: ProfileSeed,
 }
 
 impl AccountConfig {
@@ -84,7 +90,19 @@ impl AccountConfig {
             preferred_maturity: None,
             package: "Base".to_owned(),
             dressed: false,
+            profile: ProfileSeed::default(),
         }
+    }
+
+    /// The same account, its profile holding `profile` when the grid starts.
+    ///
+    /// What a harness builds when a census reads an account a live grid has
+    /// kept since earlier runs — its texts written, a listing left behind —
+    /// and the fake grid's account would otherwise start blank.
+    #[must_use]
+    pub fn with_profile(mut self, profile: ProfileSeed) -> Self {
+        self.profile = profile;
+        self
     }
 
     /// The same account, wearing a pair of pants and a pair of shoes

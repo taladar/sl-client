@@ -215,8 +215,8 @@ pub(crate) fn answer_upload(
         ServerEvent::ProfileImageUploaded {
             new_asset, data, ..
         } => {
-            // The image only: this grid keeps no profiles to set it in yet
-            // (`server-fake-grid-profiles`).
+            // The image here; setting it in the profile is the profiles
+            // responder's (`crate::profiles`).
             store(assets, *new_asset, data.clone());
             true
         }

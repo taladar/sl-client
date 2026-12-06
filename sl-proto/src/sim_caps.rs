@@ -94,7 +94,7 @@ use crate::types::TaskInventoryItem;
 use crate::types::{GroupBan, GroupBanAction, GroupMember};
 use crate::{
     CAP_ACCEPT_FRIENDSHIP, CAP_ACCEPT_GROUP_INVITE, CAP_AGENT_EXPERIENCES, CAP_AGENT_PREFERENCES,
-    CAP_ATTACHMENT_RESOURCES, CAP_AVATAR_PICKER_SEARCH, CAP_AVATAR_RENDER_INFO,
+    CAP_AGENT_PROFILE, CAP_ATTACHMENT_RESOURCES, CAP_AVATAR_PICKER_SEARCH, CAP_AVATAR_RENDER_INFO,
     CAP_CHAT_SESSION_REQUEST, CAP_COPY_INVENTORY_FROM_NOTECARD, CAP_CREATE_INVENTORY_CATEGORY,
     CAP_DECLINE_FRIENDSHIP, CAP_DECLINE_GROUP_INVITE, CAP_DIRECT_DELIVERY,
     CAP_DISPATCH_REGION_INFO, CAP_ESTATE_ACCESS, CAP_EXPERIENCE_PREFERENCES, CAP_EXPERIENCE_QUERY,
@@ -206,6 +206,7 @@ const SERVED_CAPABILITIES: &[&str] = &[
     CAP_GROUP_API_V1,
     CAP_GET_DISPLAY_NAMES,
     CAP_SET_DISPLAY_NAME,
+    CAP_AGENT_PROFILE,
     CAP_SEARCH_STAT_REQUEST,
     CAP_PRODUCT_INFO_REQUEST,
     CAP_AVATAR_PICKER_SEARCH,
@@ -368,6 +369,10 @@ pub enum CapHandler {
     /// The `SetDisplayName` POST, answered over the event queue from and
     /// into [`SimSession`]'s display-name store.
     SetDisplayName,
+    /// The `AgentProfile` GET and PUT of `{cap}/{avatar}`: a profile, which
+    /// is the driver's to keep ([`CapsDispatch::AgentProfileRead`] /
+    /// [`CapsDispatch::AgentProfileWrite`]).
+    AgentProfile,
     /// The `SearchStatRequest` POST of a classified's click counts.
     SearchStat,
     /// The `ProductInfoRequest` GET of the land products.
@@ -770,6 +775,27 @@ pub enum CapsDispatch {
         /// What the POST does and to whom; `None` for a GET.
         change: Option<(GroupBanAction, Vec<AgentKey>)>,
     },
+    /// An `AgentProfile` GET: a profile is the driver's to keep. It answers
+    /// with [`agent_profile_response`](crate::agent_profile_response).
+    AgentProfileRead {
+        /// The agent reading, whose notes and whose view of the avatar's
+        /// online state the answer carries.
+        reader: AgentKey,
+        /// The avatar whose profile is read.
+        avatar: AgentKey,
+    },
+    /// An `AgentProfile` PUT: the agent's own profile when `avatar` is the
+    /// agent, its notes about `avatar` otherwise. The driver answers a write
+    /// it took with
+    /// [`agent_profile_written_response`](crate::agent_profile_written_response).
+    AgentProfileWrite {
+        /// The agent writing.
+        writer: AgentKey,
+        /// The avatar the URL names.
+        avatar: AgentKey,
+        /// The keys the PUT carries.
+        write: crate::AgentProfileWrite,
+    },
     /// An `EstateAccess` GET: the estate and who may read it are the driver's
     /// to know. It answers with [`SimCaps::estate_access_response`].
     EstateAccess,
@@ -1069,9 +1095,11 @@ pub enum DisplayNameStyle {
 }
 
 impl DisplayNameStyle {
-    /// `record` as this grid answers it; `None` for an unknown id the grid
-    /// leaves out.
-    fn answer(self, record: DisplayName) -> Option<DisplayName> {
+    /// `record` as this grid's people service states it — in a
+    /// `GetDisplayNames` answer, and in the names of an `AgentProfile` one;
+    /// `None` for an unknown id the grid leaves out.
+    #[must_use]
+    pub fn styled(self, record: DisplayName) -> Option<DisplayName> {
         if record.missing {
             return (self != Self::OpenSim).then_some(record);
         }
@@ -1260,6 +1288,7 @@ impl SimCaps {
             CAP_SEND_POSTCARD => Some(CapHandler::Postcard),
             CAP_UPLOAD_AGENT_PROFILE_IMAGE => Some(CapHandler::ProfileImageUpload),
             CAP_SET_DISPLAY_NAME => Some(CapHandler::SetDisplayName),
+            CAP_AGENT_PROFILE => Some(CapHandler::AgentProfile),
             CAP_SEARCH_STAT_REQUEST => Some(CapHandler::SearchStat),
             CAP_PRODUCT_INFO_REQUEST => Some(CapHandler::ProductInfo),
             CAP_UPDATE_AVATAR_APPEARANCE => Some(CapHandler::AvatarAppearance),
@@ -1465,6 +1494,7 @@ impl SimCaps {
                     Some(CapHandler::SearchStat) => {
                         CapsDispatch::Response(Self::dispatch_search_stat(request))
                     }
+                    Some(CapHandler::AgentProfile) => Self::dispatch_agent_profile(sim, request),
                     Some(CapHandler::ProductInfo) => {
                         CapsDispatch::Response(self.dispatch_product_info(request))
                     }
@@ -2222,7 +2252,7 @@ impl SimCaps {
                         ..DisplayName::default()
                     })
             })
-            .filter_map(|record| self.display_name_style.answer(record))
+            .filter_map(|record| self.display_name_style.styled(record))
             .collect::<Vec<DisplayName>>();
         CapsResponse::llsd_xml(build_display_names_response(&records))
     }
@@ -2306,6 +2336,39 @@ impl SimCaps {
             content_range: None,
             headers: Vec::new(),
             body: b"Not found".to_vec(),
+        }
+    }
+
+    /// Reads one `AgentProfile` request and hands it to the driver: a GET of
+    /// `{cap}/{avatar}` reads that avatar's profile, a PUT writes the agent's
+    /// own profile (its own id) or its notes about another avatar. No avatar
+    /// in the path → `400`, a PUT body that is no LLSD map → `400`, any other
+    /// method → `405`.
+    fn dispatch_agent_profile(sim: &SimSession, request: &CapsRequest<'_>) -> CapsDispatch {
+        let Some(reader) = sim.agent_id() else {
+            return CapsDispatch::Response(CapsResponse::not_found());
+        };
+        let Some(avatar) = cap_sub_path(request.path)
+            .map(|sub_path| sub_path.trim_end_matches('/'))
+            .and_then(|sub_path| Uuid::parse_str(sub_path).ok())
+            .map(AgentKey::from)
+        else {
+            return CapsDispatch::Response(CapsResponse::bad_request());
+        };
+        match request.method {
+            "GET" => CapsDispatch::AgentProfileRead { reader, avatar },
+            "PUT" | "POST" => match parse_llsd_body(request.body)
+                .as_ref()
+                .and_then(crate::parse_agent_profile_write)
+            {
+                Some(write) => CapsDispatch::AgentProfileWrite {
+                    writer: reader,
+                    avatar,
+                    write,
+                },
+                None => CapsDispatch::Response(CapsResponse::bad_request()),
+            },
+            _ => CapsDispatch::Response(CapsResponse::method_not_allowed()),
         }
     }
 
@@ -5059,7 +5122,7 @@ mod tests {
             ("AcceptFriendship", CapStatus::Served),
             ("DeclineFriendship", CapStatus::Served),
             ("GroupAPIv1", CapStatus::Served),
-            ("AgentProfile", CapStatus::Pending),
+            ("AgentProfile", CapStatus::Served),
             ("UploadAgentProfileImage", CapStatus::Served),
             ("SetDisplayName", CapStatus::Served),
             ("SearchStatRequest", CapStatus::Served),

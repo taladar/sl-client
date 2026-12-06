@@ -58,7 +58,7 @@ const CALLING_CARD_TYPE: i8 = 2;
 
 /// The estate every region of the fake grid belongs to, as a mainland region
 /// and the local OpenSim's both state it.
-const ESTATE: u32 = 1;
+pub(crate) const ESTATE: u32 = 1;
 
 /// What OpenSim tells an avatar that offers a friend friendship: its
 /// `FriendsModule` text behind the slash `LLClientView` puts in front of a

@@ -2347,6 +2347,8 @@ pub(crate) use conversions::{
     parcel_properties_to_llsd, parcel_properties_to_wire, parse_copy_inventory_from_notecard,
     region_handshake_message, shape_from_object_shape_block, unpack_uuids,
 };
+#[cfg(test)]
+pub(crate) use profile_caps::agent_profile_events;
 pub use profile_caps::{
     agent_profile_notes_body, agent_profile_put_body, agent_profile_url,
     parse_profile_image_upload_body, parse_search_stat_request_body, parse_set_display_name_body,

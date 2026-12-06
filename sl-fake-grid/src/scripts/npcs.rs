@@ -544,8 +544,25 @@ impl RegionHost<'_> {
             NpcAction::Stand => self.stand_npc(agent),
             NpcAction::Remove => self.remove_npc(agent),
             NpcAction::Touch(prim) => self.npc_touch(agent, prim),
-            NpcAction::About(_) | NpcAction::Image(_) => {
-                self.refuse_unmodelled(caller, "profiles (an NPC's \"about\" text or picture)");
+            NpcAction::About(about) => {
+                self.core
+                    .profiles
+                    .lock()
+                    .set_npc_about(agent, about.clone());
+            }
+            // A texture in the calling prim by name, else a key, as
+            // `osNpcSetProfileImage` reads it; anything else is ignored.
+            NpcAction::Image(image) => {
+                /// The texture asset type's code (`LLAssetType::AT_TEXTURE`).
+                const TEXTURE: i32 = 0;
+                let key = sl_lsl_runtime::vm::Host::inventory_key(self, caller, image, TEXTURE)
+                    .unwrap_or_else(|| image.clone());
+                if let Ok(texture) = uuid::Uuid::parse_str(&key) {
+                    self.core
+                        .profiles
+                        .lock()
+                        .set_npc_image(agent, sl_types::key::TextureKey::from(texture));
+                }
             }
             NpcAction::Appearance(appearance) => {
                 let record = self

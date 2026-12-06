@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 297 |
+| ready | 296 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1680 |
+| done | 1681 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (297)
+## ready (296)
 
 ### viewer
 
@@ -1019,9 +1019,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`server-fake-grid-parcel-divide-join`](ready/server-fake-grid-parcel-divide-join.md)
   — Fake grid — divide and join parcels
-- [`server-fake-grid-profiles`](ready/server-fake-grid-profiles.md) — Fake grid
-  — profiles, picks, classifieds and notes with each grid's quirks (blocked by
-  `gridspec-profiles` (done), `protocol-sim-profile-messages` (done))
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
@@ -1182,7 +1179,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1680)
+## done (1681)
 
 ### protocol
 
@@ -4602,6 +4599,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   environments
 - [`server-fake-grid-prim-sit-states-no-sit-animation`](done/server-fake-grid-prim-sit-states-no-sit-animation.md)
   — A sit on a prim states no sit animation, to the sitter or anyone else
+- [`server-fake-grid-profiles`](done/server-fake-grid-profiles.md) — Fake grid —
+  profiles, picks, classifieds and notes with each grid's quirks (blocked by
+  `gridspec-profiles` (done), `protocol-sim-profile-messages` (done))
 - [`server-fake-grid-script-animation-source-is-the-avatar`](done/server-fake-grid-script-animation-source-is-the-avatar.md)
   — An animation a script starts is stated as the avatar's, not the prim's
 - [`server-fake-grid-script-compile-on-upload`](done/server-fake-grid-script-compile-on-upload.md)

@@ -46,6 +46,7 @@ mod object_edits;
 mod parcel_edits;
 pub mod physics;
 pub(crate) mod prim_state;
+pub mod profiles;
 mod region_edits;
 pub mod relays;
 mod render_info;
@@ -116,6 +117,9 @@ pub use marker::{
 pub use messages::{AwayAutoResponse, ImPolicy, Lures, Statement};
 pub use movement::{MovementPolicy, Posture, UpdateCadence};
 pub use neighbours::NeighbourPolicy;
+pub use profiles::{
+    ClassifiedRecord, ListingPrice, MemberSince, PickPlace, ProfileSeed, ProfilesPolicy,
+};
 pub use relays::{
     EffectsSent, EffectsVetting, OPENSIM_GAZE_RANGE_M, OPENSIM_SOUND_RANGE_M, RelayPolicy,
 };

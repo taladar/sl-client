@@ -23,6 +23,7 @@ mod particles;
 mod region_restart;
 mod scoped_id;
 mod session;
+mod sim_agent_profile;
 mod sim_bake;
 mod sim_caps;
 mod sim_experiences;
@@ -166,6 +167,11 @@ pub use session::{
     teleport_finish_to_llsd, update_inventory_item_message, voice_channel_info_to_llsd,
     water_settings_from_asset, water_settings_from_legacy_preset, water_with_blended_values,
     water_with_pushed_values, windlight_refresh_to_llsd,
+};
+pub use sim_agent_profile::{
+    AgentProfileAnswer, AgentProfilePick, AgentProfileWrite, agent_profile_answer_llsd,
+    agent_profile_response, agent_profile_unknown_response, agent_profile_written_response,
+    parse_agent_profile_write,
 };
 pub use sim_bake::{BakedItem, BakedOutfit, BakedSlot, WEARABLE_TYPE_COUNT};
 pub use sim_caps::{

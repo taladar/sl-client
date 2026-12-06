@@ -82,6 +82,8 @@ mod test {
         Land(Box<sl_proto::TerrainPatch>),
         /// The region's record, with its water line.
         Water(f32),
+        /// A profile.
+        Profile(Box<sl_proto::AvatarProperties>),
     }
 
     /// A logged-in client in a stepped catalogue region.
@@ -232,6 +234,7 @@ mod test {
                         position, flags, ..
                     } => Seen::TeleportLocal(flags.0, position),
                     Event::TeleportFailed { reason, .. } => Seen::TeleportFailed(reason),
+                    Event::AvatarProperties(profile) => Seen::Profile(profile),
                     Event::TerrainPatch(patch)
                         if patch.layer == sl_proto::TerrainLayerType::Land =>
                     {
@@ -5221,7 +5224,7 @@ default
     // ---- OpenSim's NPCs and avatar functions ------------------------------
 
     /// A box that makes an NPC and drives it from what is said on channel 7:
-    /// "make", "talk", "walk", "where", "sit", "touch", "gone".
+    /// "make", "talk", "walk", "where", "sit", "touch", "about", "gone".
     fn npc_source(seat: uuid::Uuid, touched: uuid::Uuid) -> String {
         format!(
             "key npc;
@@ -5259,6 +5262,11 @@ default
         else if (message == \"touch\")
         {{
             osNpcTouch(npc, \"{touched}\", LINK_THIS);
+        }}
+        else if (message == \"about\")
+        {{
+            osNpcSetProfileAbout(npc, \"a scripted about\");
+            llShout(0, \"about \" + (string)npc);
         }}
         else if (message == \"gone\")
         {{
@@ -5340,7 +5348,8 @@ default
     /// An NPC a script makes is shown to the viewer as an avatar named as the
     /// script named it, says what it is told to as an avatar's chat, walks
     /// where it is sent, sits as a sit request would seat it, touches as a
-    /// click would, and leaves the viewer's view when removed.
+    /// click would, answers a profile request with the about text the script
+    /// set, and leaves the viewer's view when removed.
     #[tokio::test]
     async fn an_npc_appears_speaks_walks_sits_touches_and_leaves() -> Result<(), TestError> {
         let mut scene = npc_scene().await?;
@@ -5374,6 +5383,26 @@ default
 
         tell_npc_maker(&mut scene, "touch").await?;
         assert_eq!(scene.line("touched by ").await?, "touched by Nancy Bot");
+
+        // Its profile says what the script set, the rest OpenSim's words.
+        tell_npc_maker(&mut scene, "about").await?;
+        let about = scene.line("about ").await?;
+        let npc_key = uuid::Uuid::parse_str(about.trim_start_matches("about "))?;
+        scene
+            .send(
+                Command::RequestAvatarProperties(sl_types::key::AgentKey::from(npc_key)),
+                |event| matches!(event, ServerEvent::RequestAvatarProperties { .. }),
+            )
+            .await?;
+        let profile = scene
+            .next("the NPC's profile", |seen| match seen {
+                Seen::Profile(profile) if profile.avatar_id.uuid() == npc_key => Some(profile),
+                _other => None,
+            })
+            .await?;
+        assert_eq!(profile.about_text, "a scripted about");
+        assert_eq!(profile.charter_member, "Non Player Character (NPC)");
+        assert_eq!(profile.fl_about_text, "NPCs have no life");
 
         // The NPC's kill goes out before the line the script says after it.
         tell_npc_maker(&mut scene, "gone").await?;

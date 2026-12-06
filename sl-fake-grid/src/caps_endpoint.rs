@@ -207,6 +207,22 @@ pub(crate) async fn dispatch_caps(
                 crate::groups::change_bans(core, group_id, action, &agents);
                 return SimCaps::group_bans_changed_response(action);
             }
+            // The profiles are the grid's. An avatar it has no profile of is
+            // not found: neither grid was measured asking for one.
+            CapsDispatch::AgentProfileRead { reader, avatar } => {
+                return match crate::profiles::agent_profile(core, shared, reader, avatar).await {
+                    Some(answer) => sl_proto::agent_profile_response(&answer),
+                    None => sl_proto::agent_profile_unknown_response(),
+                };
+            }
+            CapsDispatch::AgentProfileWrite {
+                writer,
+                avatar,
+                write,
+            } => {
+                crate::profiles::agent_profile_write(core, writer, avatar, write);
+                return sl_proto::agent_profile_written_response();
+            }
             // What the viewers report of each other is the region's.
             CapsDispatch::AvatarRenderInfoRead { reader } => {
                 let world = Arc::clone(&shared.state.lock().await.world);

@@ -500,6 +500,10 @@ pub(crate) struct GridCore {
     pub(crate) active_gestures: crate::notecards::ActiveGestures,
     /// How groups run ([`ImitatedGrid::groups_policy`]).
     pub(crate) groups_policy: crate::groups::GroupsPolicy,
+    /// Every avatar's profile, picks and classifieds ([`crate::profiles`]).
+    pub(crate) profiles: parking_lot::Mutex<crate::profiles::ProfileStore>,
+    /// How profiles run ([`ImitatedGrid::profiles_policy`]).
+    pub(crate) profiles_policy: crate::profiles::ProfilesPolicy,
     /// The agent every region reports as its owner: the first account
     /// registered with estate powers, or the nil key when no account has any.
     ///
@@ -1443,6 +1447,10 @@ impl GridCore {
             prepared.shared.clone(),
         ));
         tokio::spawn(crate::groups::run_groups_responder(
+            Arc::clone(self),
+            prepared.shared.clone(),
+        ));
+        tokio::spawn(crate::profiles::run_profiles_responder(
             Arc::clone(self),
             prepared.shared.clone(),
         ));
@@ -2680,6 +2688,7 @@ impl FakeGridBuilder {
         } else {
             crate::bake_service::BakeService::default()
         };
+        let profiles = crate::profiles::ProfileStore::with_accounts(&accounts);
         let core = Arc::new(GridCore {
             accounts,
             social: parking_lot::Mutex::new(crate::social::Social::with_friendships(&friendships)),
@@ -2696,6 +2705,8 @@ impl FakeGridBuilder {
             inventories: crate::inventory::Inventories::default(),
             active_gestures: crate::notecards::ActiveGestures::default(),
             groups_policy,
+            profiles: parking_lot::Mutex::new(profiles),
+            profiles_policy: self.imitates.profiles_policy(),
             estate_owner,
             regions,
             gates: self.gates,

@@ -37,3 +37,10 @@ not in god mode; `ParcelGodForceOwner` (the parcel's properties to the god);
 `ParcelGodMarkAsContent` (the "check ini files" alert without a configured
 owner, "Request denied. You're not priviliged." to a non-god); `ObjectOwner`
 with override. Then add `god-tools` to the offline list for both flavours.
+
+## From server-fake-grid-profiles (2026-12-06)
+
+A god's delete of somebody's pick or classified (`ServerEvent::GodDeletePick`,
+`ServerEvent::GodDeleteClassified`) is left as well: `crate::profiles` keeps
+the picks and classifieds a delete would remove, but neither grid's answer was
+measured, nor who may send one.
