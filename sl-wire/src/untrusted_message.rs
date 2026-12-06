@@ -64,7 +64,7 @@ pub enum UntrustedMessage {
 /// A malformed-field error for `field`.
 fn malformed(field: &'static str, value: &Llsd) -> WireError {
     WireError::from(sl_llsd::LlsdError::MalformedField {
-        field,
+        field: field.into(),
         value: format!("{value:?}"),
     })
 }

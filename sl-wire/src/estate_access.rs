@@ -80,7 +80,7 @@ fn date_field(entry: &Llsd, key: &'static str) -> Result<Option<String>, WireErr
         Some(Llsd::String(text) | Llsd::Date(text)) => text.clone(),
         Some(other) => {
             return Err(WireError::from(sl_llsd::LlsdError::MalformedField {
-                field: key,
+                field: key.into(),
                 value: format!("{other:?}"),
             }));
         }
@@ -100,7 +100,7 @@ fn entries<'llsd>(body: &'llsd Llsd, key: &'static str) -> Result<&'llsd [Llsd],
         None | Some(Llsd::Undef) => Ok(&[]),
         Some(Llsd::Array(items)) => Ok(items),
         Some(other) => Err(WireError::from(sl_llsd::LlsdError::MalformedField {
-            field: key,
+            field: key.into(),
             value: format!("{other:?}"),
         })),
     }

@@ -12938,12 +12938,12 @@ impl Session {
     ) -> Result<InventoryFolderKey, Error> {
         if folder_id.uuid().is_nil() {
             return Err(Error::InvalidInventoryOperation(
-                "a new inventory folder id must not be nil",
+                "a new inventory folder id must not be nil".into(),
             ));
         }
         if self.inventory.folder_state(folder_id).is_some() {
             return Err(Error::InvalidInventoryOperation(
-                "an inventory folder with this id already exists",
+                "an inventory folder with this id already exists".into(),
             ));
         }
         let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
@@ -13065,9 +13065,11 @@ impl Session {
             .inventory
             .folder(folder_id)
             .map(|folder| folder.name.clone())
-            .ok_or(Error::InvalidInventoryOperation(
-                "the folder to re-type is not in the inventory model",
-            ))?;
+            .ok_or_else(|| {
+                Error::InvalidInventoryOperation(
+                    "the folder to re-type is not in the inventory model".into(),
+                )
+            })?;
         self.update_inventory_folder(folder_id, parent, folder_type, &name, now)
     }
 
@@ -13077,12 +13079,9 @@ impl Session {
         &self,
         folder_id: InventoryFolderKey,
     ) -> Result<InventoryFolderKey, Error> {
-        let folder = self
-            .inventory
-            .folder(folder_id)
-            .ok_or(Error::InvalidInventoryOperation(
-                "the folder is not in the inventory model",
-            ))?;
+        let folder = self.inventory.folder(folder_id).ok_or_else(|| {
+            Error::InvalidInventoryOperation("the folder is not in the inventory model".into())
+        })?;
         Ok(folder
             .parent_id
             .unwrap_or_else(|| InventoryFolderKey::from(Uuid::nil())))
@@ -13091,12 +13090,9 @@ impl Session {
     /// The cached [`FolderType`] of `folder_id`, or an error if the folder is not
     /// in the model.
     fn cached_folder_type(&self, folder_id: InventoryFolderKey) -> Result<FolderType, Error> {
-        let folder = self
-            .inventory
-            .folder(folder_id)
-            .ok_or(Error::InvalidInventoryOperation(
-                "the folder is not in the inventory model",
-            ))?;
+        let folder = self.inventory.folder(folder_id).ok_or_else(|| {
+            Error::InvalidInventoryOperation("the folder is not in the inventory model".into())
+        })?;
         Ok(FolderType::from_code(folder.folder_type))
     }
 
@@ -13178,12 +13174,12 @@ impl Session {
         for &(folder_id, parent_id) in moves {
             if !self.inventory.contains_folder(parent_id) {
                 return Err(Error::InvalidInventoryOperation(
-                    "the move target parent is not in the inventory model",
+                    "the move target parent is not in the inventory model".into(),
                 ));
             }
             if self.inventory.is_self_or_descendant(folder_id, parent_id) {
                 return Err(Error::InvalidInventoryOperation(
-                    "moving a folder into itself or a descendant would form a cycle",
+                    "moving a folder into itself or a descendant would form a cycle".into(),
                 ));
             }
         }
@@ -13451,7 +13447,7 @@ impl Session {
     ) -> Result<InventoryCallbackId, Error> {
         if new.transaction_id.is_nil() {
             return Err(Error::InvalidInventoryOperation(
-                "an item created on an upload needs the upload's transaction id",
+                "an item created on an upload needs the upload's transaction id".into(),
             ));
         }
         let callback_id = self.next_inventory_callback();
@@ -13567,12 +13563,9 @@ impl Session {
     /// A clone of the cached [`InventoryItem`] `item_id`, or an error if it is not
     /// in the held model — the read step shared by the clobber-free item helpers.
     fn cached_item(&self, item_id: InventoryKey) -> Result<InventoryItem, Error> {
-        self.inventory
-            .item(item_id)
-            .cloned()
-            .ok_or(Error::InvalidInventoryOperation(
-                "the item is not in the inventory model",
-            ))
+        self.inventory.item(item_id).cloned().ok_or_else(|| {
+            Error::InvalidInventoryOperation("the item is not in the inventory model".into())
+        })
     }
 
     /// Moves the item `item_id` into folder `folder_id`, optionally renaming it

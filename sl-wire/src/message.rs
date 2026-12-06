@@ -53,7 +53,7 @@ impl MessageId {
             Self::Low(number) => {
                 if number >= Self::FIRST_UNREPRESENTABLE_LOW {
                     return Err(WireError::ValueOutOfRange {
-                        field: "MessageId::Low",
+                        field: "MessageId::Low".into(),
                         value: i64::from(number),
                     });
                 }

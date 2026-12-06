@@ -1,6 +1,8 @@
 //! The error type returned by the [`Llsd`](crate::Llsd) typed field accessors
 //! and the binary-LLSD decoder.
 
+use std::borrow::Cow;
+
 /// An error reading an [`Llsd`](crate::Llsd) value — a typed map field of the
 /// wrong kind or absent, or a malformed binary-LLSD byte stream.
 ///
@@ -19,14 +21,15 @@
 /// [`parse_llsd_binary`](crate::parse_llsd_binary) so a malformed cache file
 /// fails cleanly instead of panicking on an out-of-bounds read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum LlsdError {
     /// A field that should carry a value of a particular LLSD kind held a value
     /// of a different kind. The message is rejected rather than silently coerced
     /// to a default.
     #[error("field {field} carried malformed value {value:?}")]
     MalformedField {
-        /// A short static label identifying the offending field.
-        field: &'static str,
+        /// A short label identifying the offending field.
+        field: Cow<'static, str>,
         /// The offending value's LLSD kind, rendered for diagnostics.
         value: String,
     },
@@ -36,8 +39,8 @@ pub enum LlsdError {
     /// incompatible peer.
     #[error("required field {field} was absent")]
     MissingField {
-        /// A short static label identifying the absent field.
-        field: &'static str,
+        /// A short label identifying the absent field.
+        field: Cow<'static, str>,
     },
     /// A binary-LLSD stream ended before a complete value could be decoded — a
     /// truncated length/count prefix, a short scalar, or a string/binary body

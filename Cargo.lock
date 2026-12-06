@@ -9485,6 +9485,8 @@ dependencies = [
  "fs-err",
  "logos",
  "pretty_assertions",
+ "serde",
+ "serde_json",
  "sl-highlight",
 ]
 

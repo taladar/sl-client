@@ -192,8 +192,8 @@ pub fn parse_environment_push(
     experience_id: ExperienceKey,
     params: &[Vec<u8>],
 ) -> Result<ExperienceEnvironmentPush, WireError> {
-    let body = params.first().ok_or(LlsdError::MissingField {
-        field: "PushExpEnvironment parameter 0",
+    let body = params.first().ok_or_else(|| LlsdError::MissingField {
+        field: "PushExpEnvironment parameter 0".into(),
     })?;
     let message = parse_llsd_serialized(body)?;
     let action_name = message.require_str("action", "action")?;
@@ -206,8 +206,8 @@ pub fn parse_environment_push(
         ACTION_CLEAR => EnvironmentPushAction::Clear,
         ACTION_PUSH_FULL => EnvironmentPushAction::Full {
             asset_id: action_data
-                .ok_or(LlsdError::MissingField {
-                    field: "action_data",
+                .ok_or_else(|| LlsdError::MissingField {
+                    field: "action_data".into(),
                 })?
                 .require_uuid("asset_id", "asset_id")?,
         },
@@ -220,7 +220,7 @@ pub fn parse_environment_push(
         }
         unknown => {
             return Err(WireError::from(LlsdError::MalformedField {
-                field: "action",
+                field: "action".into(),
                 value: unknown.to_owned(),
             }));
         }
@@ -374,9 +374,9 @@ mod tests {
             matches!(
                 parse_environment_push(experience(), &[body.to_llsd_notation()]),
                 Err(WireError::Llsd(LlsdError::MalformedField {
-                    field: "action",
+                    field,
                     ..
-                }))
+                })) if field == "action"
             ),
             "an action nothing implements must not decode as a no-op"
         );
@@ -394,8 +394,8 @@ mod tests {
         assert!(matches!(
             parse_environment_push(experience(), &[body.to_llsd_notation()]),
             Err(WireError::Llsd(LlsdError::MissingField {
-                field: "asset_id"
-            }))
+                field
+            })) if field == "asset_id"
         ));
     }
 

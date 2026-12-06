@@ -2470,7 +2470,7 @@ impl Circuit {
     ) -> Result<(), WireError> {
         let total_objects =
             u8::try_from(attachments.len()).map_err(|_e| WireError::TooManyBlocks {
-                block: "ObjectData",
+                block: "ObjectData".into(),
                 found: attachments.len(),
                 max: usize::from(u8::MAX),
             })?;
@@ -4881,7 +4881,7 @@ impl Circuit {
         now: Instant,
     ) -> Result<(), WireError> {
         let too_many = || WireError::TooManyBlocks {
-            block: "ObjectData",
+            block: "ObjectData".into(),
             found: local_ids.len(),
             max: DEREZ_ROOTS_PER_PACKET.saturating_mul(DEREZ_MAX_PACKETS),
         };

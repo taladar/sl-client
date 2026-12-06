@@ -131,7 +131,7 @@ pub fn parse_agent_preferences(body: &Llsd) -> Result<AgentPreferences, WireErro
         }),
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "default_object_perm_masks",
+                field: "default_object_perm_masks".into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -142,7 +142,7 @@ pub fn parse_agent_preferences(body: &Llsd) -> Result<AgentPreferences, WireErro
         Some(prefs @ Llsd::Map(_)) => prefs.field_str("max", "max")?.map(str::to_owned),
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "access_prefs",
+                field: "access_prefs".into(),
                 value: other.kind().to_owned(),
             }
             .into());

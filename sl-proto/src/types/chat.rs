@@ -801,7 +801,7 @@ impl GroupNoticeReceived {
                 let code = item.asset_type.to_code();
                 let code =
                     u8::try_from(code).map_err(|_err| sl_wire::WireError::ValueOutOfRange {
-                        field: "group_notice_asset_type",
+                        field: "group_notice_asset_type".into(),
                         value: i64::from(code),
                     })?;
                 (1, code, item.item_name.as_bytes())

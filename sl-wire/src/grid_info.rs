@@ -310,7 +310,7 @@ pub fn parse_grid_info_xmlrpc_response(xml: &str) -> Result<GridInfo, WireError>
             XmlRpcResponse::Params(_) => "non-struct response".to_owned(),
         };
         return Err(sl_llsd::LlsdError::MalformedField {
-            field: "get_grid_info",
+            field: "get_grid_info".into(),
             value,
         }
         .into());

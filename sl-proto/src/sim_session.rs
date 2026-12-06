@@ -8069,7 +8069,7 @@ impl SimSession {
         for (index, chunk) in overlay.chunks(PARCEL_OVERLAY_CHUNK_BYTES).enumerate() {
             let sequence_id =
                 i32::try_from(index).map_err(|_too_many| sl_wire::WireError::ValueOutOfRange {
-                    field: "SequenceID",
+                    field: "SequenceID".into(),
                     value: i64::try_from(index).unwrap_or(i64::MAX),
                 })?;
             self.send_parcel_overlay_chunk(sequence_id, chunk, now)?;

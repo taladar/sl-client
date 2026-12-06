@@ -15,13 +15,21 @@ publish = { workspace = true }
 
 exclude = { workspace = true }
 
+[features]
+# Derive `serde::Serialize`/`serde::Deserialize` on the `LslSyntax` symbol table
+# and its entries so containing types (e.g. sl-proto's `Event`) can derive serde
+# too.
+serde = ["dep:serde"]
+
 [dependencies]
 logos = { version = "0.16.1" }
+serde = { workspace = true, features = ["derive"], optional = true }
 sl-highlight = { workspace = true }
 
 [dev-dependencies]
 fs-err = { workspace = true }
 pretty_assertions = { workspace = true }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

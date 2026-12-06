@@ -399,7 +399,7 @@ pub struct AisCategoryCreate {
 /// present field has the wrong LLSD kind.
 pub fn parse_ais_create_category_body(xml: &str) -> Result<AisCategoryCreate, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "AisCreateCategory",
+        field: "AisCreateCategory".into(),
         value: error.to_string(),
     })?;
     let entry = root
@@ -427,7 +427,7 @@ pub fn parse_ais_create_category_body(xml: &str) -> Result<AisCategoryCreate, Wi
 /// present field has the wrong LLSD kind.
 pub fn parse_ais_rename_category_body(xml: &str) -> Result<String, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "AisRenameCategory",
+        field: "AisRenameCategory".into(),
         value: error.to_string(),
     })?;
     llsd_string(&root, "name")
@@ -443,7 +443,7 @@ pub fn parse_ais_rename_category_body(xml: &str) -> Result<String, WireError> {
 /// present field has the wrong LLSD kind.
 pub fn parse_ais_move_body(xml: &str) -> Result<InventoryFolderKey, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "AisMove",
+        field: "AisMove".into(),
         value: error.to_string(),
     })?;
     Ok(InventoryFolderKey::from(
@@ -477,7 +477,7 @@ pub struct AisItemUpdate {
 /// present field has the wrong LLSD kind.
 pub fn parse_ais_update_item_body(xml: &str) -> Result<AisItemUpdate, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "AisUpdateItem",
+        field: "AisUpdateItem".into(),
         value: error.to_string(),
     })?;
     let next_owner_mask = match root.get("permissions") {
@@ -526,14 +526,14 @@ pub struct AisLinkCreate {
 /// or has no `links` array, or if a present field has the wrong LLSD kind.
 pub fn parse_ais_create_link_body(xml: &str) -> Result<Vec<AisLinkCreate>, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "AisCreateLink",
+        field: "AisCreateLink".into(),
         value: error.to_string(),
     })?;
     let links =
         root.get("links")
             .and_then(Llsd::as_array)
             .ok_or_else(|| LlsdError::MalformedField {
-                field: "AisCreateLink",
+                field: "AisCreateLink".into(),
                 value: "missing links array".to_owned(),
             })?;
     link_records(links)
@@ -552,7 +552,7 @@ pub fn parse_ais_create_link_body(xml: &str) -> Result<Vec<AisLinkCreate>, WireE
 /// or if a present field has the wrong LLSD kind.
 pub fn parse_ais_slam_body(xml: &str) -> Result<Option<Vec<AisLinkCreate>>, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "AisSlam",
+        field: "AisSlam".into(),
         value: error.to_string(),
     })?;
     root.as_array().map(link_records).transpose()
@@ -620,7 +620,7 @@ pub fn parse_create_inventory_category_request(
     xml: &str,
 ) -> Result<CreateInventoryCategoryRequest, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "CreateInventoryCategory",
+        field: "CreateInventoryCategory".into(),
         value: error.to_string(),
     })?;
     Ok(CreateInventoryCategoryRequest {

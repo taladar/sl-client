@@ -1303,10 +1303,15 @@ impl ObjectMediaResponse {
     pub fn from_llsd(body: &Llsd) -> Result<Self, WireError> {
         let object_id =
             match body.get("object_id") {
-                None => return Err(LlsdError::MissingField { field: "object_id" }.into()),
+                None => {
+                    return Err(LlsdError::MissingField {
+                        field: "object_id".into(),
+                    }
+                    .into());
+                }
                 Some(value) => llsd_uuid(value).map(ObjectKey::from).ok_or_else(|| {
                     LlsdError::MalformedField {
-                        field: "object_id",
+                        field: "object_id".into(),
                         value: value.kind().to_owned(),
                     }
                 })?,
@@ -1395,7 +1400,7 @@ pub fn parse_object_media_request(body: &Llsd) -> Result<ObjectMediaRequest, Wir
             faces: object_media_faces(body),
         }),
         _other => Err(WireError::InvalidScalar {
-            field: "verb",
+            field: "verb".into(),
             value: verb,
         }),
     }
@@ -1447,7 +1452,7 @@ pub fn parse_object_media_navigate_request(
     let object_id = ObjectKey::from(body.require_uuid("object_id", "object_id")?);
     let raw_face = body.require_i32("texture_index", "texture_index")?;
     let face = u8::try_from(raw_face).map_err(|_error| WireError::ValueOutOfRange {
-        field: "texture_index",
+        field: "texture_index".into(),
         value: i64::from(raw_face),
     })?;
     let url = body

@@ -33,6 +33,7 @@ use logos::Logos;
 ///   *not* produced by [`logos`] itself; the driver synthesises it from the
 ///   lexer's error result so callers see one uniform token stream.
 #[derive(Logos, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[logos(skip r"[ \t\r\n\x0c]+")]
 pub enum Token {
     /// A `//` single-line comment, running to just before the line break.

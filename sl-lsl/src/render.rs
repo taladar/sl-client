@@ -54,6 +54,7 @@ use crate::syntax::LslSyntax;
 /// aligning the caret under a source line that uses tabs (LSL scripts commonly
 /// do).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RenderStyle {
     /// Emit ANSI SGR colour codes (red for an error, yellow for a warning, blue
     /// for the gutter). Off by default so rendered text is plain and diffable.

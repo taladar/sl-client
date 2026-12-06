@@ -280,7 +280,7 @@ pub fn parse_display_names_query(suffix: &str) -> Result<Vec<Uuid>, WireError> {
         .filter(|(key, _value)| *key == "ids")
         .map(|(_key, value)| {
             Uuid::parse_str(value).map_err(|_error| WireError::InvalidUuid {
-                field: "ids",
+                field: "ids".into(),
                 value: value.to_owned(),
             })
         })
@@ -465,7 +465,11 @@ mod tests {
         ))
         .map_err(|error| format!("{error:?}"))?;
         match parse_display_names(&reply) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField { field: "username" })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "username" =>
+            {
+                Ok(())
+            }
             other => Err(format!("expected MissingField username, got {other:?}")),
         }
     }
@@ -482,7 +486,7 @@ mod tests {
         assert_eq!(
             parse_display_names_query("?ids=not-a-uuid"),
             Err(WireError::InvalidUuid {
-                field: "ids",
+                field: "ids".into(),
                 value: "not-a-uuid".to_owned(),
             })
         );

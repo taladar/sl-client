@@ -199,7 +199,7 @@ pub(crate) fn linden_from_wire(
     match u64::try_from(value) {
         Ok(magnitude) => Ok(sl_types::money::LindenAmount(magnitude)),
         Err(_negative) => Err(sl_wire::WireError::ValueOutOfRange {
-            field,
+            field: field.into(),
             value: i64::from(value),
         }),
     }
@@ -272,7 +272,7 @@ pub(crate) fn land_impact_from_wire(
     match u32::try_from(value) {
         Ok(magnitude) => Ok(crate::types::LandImpact(magnitude)),
         Err(_negative) => Err(sl_wire::WireError::ValueOutOfRange {
-            field,
+            field: field.into(),
             value: i64::from(value),
         }),
     }
@@ -293,7 +293,7 @@ pub(crate) fn land_impact_to_wire(
     match i32::try_from(value) {
         Ok(wire) => Ok(wire),
         Err(_too_large) => Err(sl_wire::WireError::ValueOutOfRange {
-            field,
+            field: field.into(),
             value: i64::from(value),
         }),
     }
@@ -315,7 +315,7 @@ pub(crate) fn linden_to_wire(
     match i32::try_from(value) {
         Ok(wire) => Ok(wire),
         Err(_too_large) => Err(sl_wire::WireError::ValueOutOfRange {
-            field,
+            field: field.into(),
             value: i64::try_from(value).unwrap_or(i64::MAX),
         }),
     }
@@ -387,7 +387,7 @@ pub(crate) fn linden_cover_to_wire(
         Some(charge) => {
             let sl_types::money::LindenAmount(value) = *charge;
             u32::try_from(value).map_err(|_too_large| sl_wire::WireError::ValueOutOfRange {
-                field,
+                field: field.into(),
                 value: i64::try_from(value).unwrap_or(i64::MAX),
             })
         }
@@ -412,7 +412,7 @@ pub(crate) fn land_area_from_wire(
     match u32::try_from(value) {
         Ok(square_metres) => Ok(LandArea(square_metres)),
         Err(_negative) => Err(sl_wire::WireError::ValueOutOfRange {
-            field,
+            field: field.into(),
             value: i64::from(value),
         }),
     }
@@ -433,7 +433,7 @@ pub(crate) fn land_area_to_wire(
     match i32::try_from(square_metres) {
         Ok(wire) => Ok(wire),
         Err(_too_large) => Err(sl_wire::WireError::ValueOutOfRange {
-            field,
+            field: field.into(),
             value: i64::from(square_metres),
         }),
     }
@@ -456,7 +456,7 @@ pub(crate) fn linden_balance_to_wire(
     balance
         .to_i32()
         .ok_or_else(|| sl_wire::WireError::ValueOutOfRange {
-            field,
+            field: field.into(),
             value: balance.to_i64().unwrap_or(i64::MAX),
         })
 }
@@ -637,7 +637,7 @@ mod owner_codec_tests {
         assert_eq!(
             land_area_from_wire("Test", -1),
             Err(sl_wire::WireError::ValueOutOfRange {
-                field: "Test",
+                field: "Test".into(),
                 value: -1,
             })
         );
@@ -707,7 +707,7 @@ mod owner_codec_tests {
             assert_eq!(
                 linden_from_wire("Test", wire),
                 Err(sl_wire::WireError::ValueOutOfRange {
-                    field: "Test",
+                    field: "Test".into(),
                     value: i64::from(wire),
                 })
             );
@@ -722,7 +722,7 @@ mod owner_codec_tests {
         assert_eq!(
             linden_to_wire("Test", &too_large),
             Err(sl_wire::WireError::ValueOutOfRange {
-                field: "Test",
+                field: "Test".into(),
                 value: i64::from(u32::MAX),
             })
         );

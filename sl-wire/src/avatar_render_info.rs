@@ -87,7 +87,7 @@ fn weight_to_llsd(weight: u32) -> Llsd {
 fn weight_from_llsd(weight: i32) -> Result<u32, WireError> {
     u32::try_from(weight).map_err(|_negative| {
         LlsdError::MalformedField {
-            field: KEY_WEIGHT,
+            field: KEY_WEIGHT.into(),
             value: weight.to_string(),
         }
         .into()
@@ -98,7 +98,7 @@ fn weight_from_llsd(weight: i32) -> Result<u32, WireError> {
 fn count_from_llsd(count: i32, field: &'static str) -> Result<u32, WireError> {
     u32::try_from(count).map_err(|_negative| {
         LlsdError::MalformedField {
-            field,
+            field: field.into(),
             value: count.to_string(),
         }
         .into()
@@ -134,7 +134,7 @@ pub fn parse_avatar_render_info(body: &Llsd) -> Result<AvatarRenderInfo, WireErr
     for (agent, entry) in agent_entries(body)? {
         if entry.as_map().is_none() {
             return Err(LlsdError::MalformedField {
-                field: KEY_AGENTS,
+                field: KEY_AGENTS.into(),
                 value: entry.kind().to_owned(),
             }
             .into());
@@ -223,7 +223,7 @@ pub fn parse_avatar_render_report_request(
     for (agent, entry) in agent_entries(body)? {
         if entry.as_map().is_none() {
             return Err(LlsdError::MalformedField {
-                field: KEY_AGENTS,
+                field: KEY_AGENTS.into(),
                 value: entry.kind().to_owned(),
             }
             .into());
@@ -329,9 +329,11 @@ mod tests {
             "</map></map></llsd>"
         ))?;
         match parse_avatar_render_info(&body) {
-            Err(WireError::Llsd(crate::LlsdError::MalformedField {
-                field: "agents", ..
-            })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MalformedField { field, .. }))
+                if field == "agents" =>
+            {
+                Ok(())
+            }
             other => Err(format!("expected a malformed agents entry, got {other:?}")),
         }
     }

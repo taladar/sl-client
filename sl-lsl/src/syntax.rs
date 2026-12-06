@@ -56,6 +56,7 @@ pub const SECOND_LIFE_UNSERVED: &str = include_str!("../keywords_lsl_unserved.xm
 /// the grid's table knows; a user-defined global, function, `state` or local is
 /// *not* in the table and classifies to [`None`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SymbolKind {
     /// A library function — an `ll*` (or OpenSim `os*`) call.
     Function,
@@ -80,6 +81,7 @@ pub enum SymbolKind {
 /// [`None`] (tolerant — an unfamiliar keyword does not discard the whole entry)
 /// rather than being rejected.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LslArgument {
     /// The parameter name (e.g. `avatarId`, `TargetNumber`).
     pub name: String,
@@ -93,6 +95,7 @@ pub struct LslArgument {
 
 /// A library function — one `ll*` / `os*` call — with its signature and costs.
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LslFunction {
     /// The return type, or [`None`] for a `void` function (the document omits
     /// the `return` key, or serves an empty / unrecognised type keyword).
@@ -118,6 +121,7 @@ pub struct LslFunction {
 /// A library constant — a name bound to a fixed typed value (e.g. `TRUE`, `PI`,
 /// `CHANGED_INVENTORY`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LslConstant {
     /// The constant's type, or [`None`] when the served type keyword is not one
     /// of the seven ([`TypeName`]).
@@ -138,6 +142,7 @@ pub struct LslConstant {
 /// An event-handler signature — the name and ordered parameters of a `state`
 /// event such as `touch_start(integer num_detected)`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LslEvent {
     /// The ordered argument list the handler receives.
     pub arguments: Vec<LslArgument>,
@@ -153,6 +158,7 @@ pub struct LslEvent {
 /// keyword (`types` group). Neither carries a signature or a value, only a
 /// tooltip and the two flags.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LslKeyword {
     /// The grid's free-text description / tooltip, if any.
     pub tooltip: Option<String>,
@@ -168,7 +174,13 @@ pub struct LslKeyword {
 /// The maps are keyed by the symbol name exactly as the grid serves it (LSL is
 /// case-sensitive, so `llSay` and `llsay` are distinct). Construct one from the
 /// wire document with `sl-wire`'s `parse_lsl_syntax`; this crate only reads it.
+///
+/// With the `serde` feature the table, its entries and the rest of this crate's
+/// owned data (the syntax tree, tokens, parse errors and diagnostics) derive
+/// `Serialize` and `Deserialize`; a type is its keyword's variant name
+/// (`"Integer"`, `"Key"`).
 #[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[expect(
     clippy::module_name_repetitions,
     reason = "`LslSyntax` mirrors the `LSLSyntax` capability's own name and is the \

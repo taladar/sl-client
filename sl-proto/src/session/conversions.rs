@@ -136,7 +136,7 @@ pub(crate) fn inventory_offer_bucket(
 ) -> Result<Vec<u8>, sl_wire::WireError> {
     let code =
         u8::try_from(asset_type.to_code()).map_err(|_err| sl_wire::WireError::ValueOutOfRange {
-            field: "inventory_offer_asset_type",
+            field: "inventory_offer_asset_type".into(),
             value: i64::from(asset_type.to_code()),
         })?;
     let mut bucket = Vec::with_capacity(17);
@@ -266,7 +266,7 @@ pub(crate) fn parse_mute_line(line: &str) -> Result<Option<MuteEntry>, sl_wire::
     let mute_type = type_text
         .parse::<i32>()
         .map_err(|_err| sl_wire::WireError::InvalidScalar {
-            field: "mute_type",
+            field: "mute_type".into(),
             value: type_text.to_owned(),
         })?;
     let id = parse_uuid_field("mute_id", parts.next().unwrap_or("").trim())?;
@@ -500,7 +500,7 @@ impl TaskItemFields {
 /// missing field.
 fn require(field: &'static str, value: Option<String>) -> Result<String, sl_wire::WireError> {
     value.ok_or_else(|| sl_wire::WireError::InvalidScalar {
-        field,
+        field: field.into(),
         value: String::from("(missing)"),
     })
 }
@@ -515,7 +515,7 @@ fn strip_terminator(value: &str) -> String {
 /// prefix) strictly.
 fn parse_hex_field(field: &'static str, value: &str) -> Result<u32, sl_wire::WireError> {
     u32::from_str_radix(value.trim(), 16).map_err(|_err| sl_wire::WireError::InvalidScalar {
-        field,
+        field: field.into(),
         value: value.to_owned(),
     })
 }
@@ -526,7 +526,7 @@ fn parse_u64_field(field: &'static str, value: &str) -> Result<u64, sl_wire::Wir
         .trim()
         .parse()
         .map_err(|_err| sl_wire::WireError::InvalidScalar {
-            field,
+            field: field.into(),
             value: value.to_owned(),
         })
 }
@@ -537,7 +537,7 @@ fn parse_i32_field(field: &'static str, value: &str) -> Result<i32, sl_wire::Wir
         .trim()
         .parse()
         .map_err(|_err| sl_wire::WireError::InvalidScalar {
-            field,
+            field: field.into(),
             value: value.to_owned(),
         })
 }
@@ -4157,7 +4157,7 @@ pub(crate) fn parse_uuid_field(
     value: &str,
 ) -> Result<Uuid, sl_wire::WireError> {
     Uuid::parse_str(value.trim()).map_err(|_err| sl_wire::WireError::InvalidUuid {
-        field,
+        field: field.into(),
         value: value.to_owned(),
     })
 }
@@ -4182,7 +4182,7 @@ pub(crate) fn parse_u32_field(field: &'static str, value: &str) -> Result<u32, s
         .trim()
         .parse()
         .map_err(|_err| sl_wire::WireError::InvalidScalar {
-            field,
+            field: field.into(),
             value: value.to_owned(),
         })
 }
@@ -8973,9 +8973,9 @@ mod caps_serializer_tests {
             assert!(matches!(
                 super::inventory_offer_bucket(AssetType::Other(code), id),
                 Err(sl_wire::WireError::ValueOutOfRange {
-                    field: "inventory_offer_asset_type",
+                    field,
                     value,
-                }) if value == i64::from(code)
+                }) if field == "inventory_offer_asset_type" && value == i64::from(code)
             ));
         }
         Ok(())
@@ -9187,7 +9187,7 @@ mod caps_serializer_tests {
         // Slice-match instead of indexing (denied by the restriction lints).
         let [script, note] = items.as_slice() else {
             return Err(sl_wire::WireError::InvalidScalar {
-                field: "item_count",
+                field: "item_count".into(),
                 value: items.len().to_string(),
             });
         };
@@ -9340,7 +9340,7 @@ mod caps_serializer_tests {
         let items = super::parse_task_inventory(listing.as_bytes())?;
         let [task_item] = items.as_slice() else {
             return Err(sl_wire::WireError::InvalidScalar {
-                field: "item_count",
+                field: "item_count".into(),
                 value: items.len().to_string(),
             });
         };
@@ -9398,7 +9398,7 @@ mod caps_serializer_tests {
         let items = super::parse_task_inventory(listing.as_bytes())?;
         let [script] = items.as_slice() else {
             return Err(sl_wire::WireError::InvalidScalar {
-                field: "item_count",
+                field: "item_count".into(),
                 value: items.len().to_string(),
             });
         };
@@ -10490,7 +10490,7 @@ mod caps_serializer_tests {
         );
         let [root, opened] = events.as_slice() else {
             return Err(sl_wire::WireError::InvalidScalar {
-                field: "listing_count",
+                field: "listing_count".into(),
                 value: events.len().to_string(),
             });
         };
@@ -10503,7 +10503,7 @@ mod caps_serializer_tests {
         } = root
         else {
             return Err(sl_wire::WireError::InvalidScalar {
-                field: "root_event",
+                field: "root_event".into(),
                 value: format!("{root:?}"),
             });
         };
@@ -10517,7 +10517,7 @@ mod caps_serializer_tests {
         } = opened
         else {
             return Err(sl_wire::WireError::InvalidScalar {
-                field: "opened_event",
+                field: "opened_event".into(),
                 value: format!("{opened:?}"),
             });
         };

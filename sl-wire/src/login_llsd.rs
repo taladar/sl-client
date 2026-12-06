@@ -106,7 +106,7 @@ pub fn parse_login_request_llsd(body: &str) -> Result<ParsedLoginRequest, WireEr
     let value = parse_llsd_xml(body)?;
     let Llsd::Map(map) = value else {
         return Err(LlsdError::MalformedField {
-            field: "login body",
+            field: "login body".into(),
             value: value.kind().to_owned(),
         }
         .into());
@@ -238,7 +238,7 @@ pub fn parse_login_response_llsd(body: &str) -> Result<LoginResponse, WireError>
     let value = parse_llsd_xml(body)?;
     let Llsd::Map(map) = value else {
         return Err(LlsdError::MalformedField {
-            field: "login body",
+            field: "login body".into(),
             value: value.kind().to_owned(),
         }
         .into());
@@ -1138,9 +1138,9 @@ fn llsd_bool(map: &HashMap<String, Llsd>, key: &str) -> bool {
 fn require_uuid(map: &HashMap<String, Llsd>, name: &'static str) -> Result<Uuid, WireError> {
     let value = map
         .get(name)
-        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name }))?;
+        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name.into() }))?;
     llsd_to_uuid(value).ok_or_else(|| WireError::InvalidScalar {
-        field: name,
+        field: name.into(),
         value: llsd_scalar_string(value).unwrap_or_default(),
     })
 }
@@ -1151,14 +1151,14 @@ fn require_circuit_code(map: &HashMap<String, Llsd>) -> Result<CircuitCode, Wire
     let name = "circuit_code";
     let value = map
         .get(name)
-        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name }))?;
+        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name.into() }))?;
     match value {
         Llsd::Integer(number) => Ok(CircuitCode(u32::from_ne_bytes(number.to_ne_bytes()))),
         other => llsd_scalar_string(other)
             .and_then(|text| text.trim().parse().ok())
             .map(CircuitCode)
             .ok_or_else(|| WireError::InvalidScalar {
-                field: name,
+                field: name.into(),
                 value: llsd_scalar_string(other).unwrap_or_default(),
             }),
     }
@@ -1172,15 +1172,15 @@ where
 {
     let value = map
         .get(name)
-        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name }))?;
+        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name.into() }))?;
     let text = llsd_scalar_string(value).ok_or_else(|| WireError::InvalidScalar {
-        field: name,
+        field: name.into(),
         value: String::new(),
     })?;
     text.trim()
         .parse::<T>()
         .map_err(|_ignored| WireError::InvalidScalar {
-            field: name,
+            field: name.into(),
             value: text,
         })
 }

@@ -1043,7 +1043,10 @@ mod test {
         // rather than only that something was.
         assert_eq!(
             parse_object_media_request(&parse_llsd_xml("<llsd><map /></llsd>")?),
-            Err(sl_llsd::LlsdError::MissingField { field: "verb" }.into())
+            Err(sl_llsd::LlsdError::MissingField {
+                field: "verb".into()
+            }
+            .into())
         );
 
         // Navigate.

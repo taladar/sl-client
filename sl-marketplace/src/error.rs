@@ -27,7 +27,7 @@ pub enum BuildRequestError {
     clippy::module_name_repetitions,
     reason = "re-exported at the crate root as `sl_marketplace::ApiError`, where it reads clearly"
 )]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ApiError {
     /// The HTTP status code, when the request produced a reply at all.
     pub status: Option<u16>,
@@ -45,7 +45,7 @@ impl std::fmt::Display for ApiError {
 }
 
 /// The wire shapes an SLM error can take.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ApiErrorKind {
     /// HTTP 422 with more than four message strings: the listing is
     /// incomplete (e.g. no version folder / empty stock) and cannot be

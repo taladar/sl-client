@@ -3447,7 +3447,7 @@ impl Client {
                     if let Err(error) = outcome {
                         let command = name.unwrap_or("Logout");
                         tracing::warn!("command {command} failed to send: {error}");
-                        deliver(&events, Event::CommandFailed { command, reason: error.to_string() }).await;
+                        deliver(&events, Event::CommandFailed { command: command.into(), reason: error.to_string() }).await;
                     }
                 }
                 () = &mut sleep => {

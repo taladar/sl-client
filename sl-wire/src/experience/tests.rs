@@ -89,7 +89,7 @@ fn experience_info_missing_public_id_errors() -> Result<(), String> {
     assert_eq!(
         parse_experience_infos(&reply),
         Err(WireError::Llsd(crate::LlsdError::MissingField {
-            field: "public_id"
+            field: "public_id".into()
         }))
     );
     Ok(())

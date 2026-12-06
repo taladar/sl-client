@@ -47,7 +47,7 @@ pub struct Request {
 ///
 /// Carried alongside the request through the runtime so the reply can
 /// be mapped back to the operation that caused it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Operation {
     /// `GET /merchant` — the merchant-status probe.
     MerchantStatus,

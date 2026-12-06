@@ -147,7 +147,7 @@ fn resource_amounts_from_llsd(
             .map(resource_amount_from_llsd)
             .collect::<Result<Vec<_>, _>>(),
         Some(other) => Err(LlsdError::MalformedField {
-            field: label,
+            field: label.into(),
             value: other.kind().to_owned(),
         }
         .into()),
@@ -191,7 +191,7 @@ fn vector3_from_llsd(value: Option<&Llsd>, label: &'static str) -> Result<[f32; 
         Some(Llsd::Array(array)) => array,
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: label,
+                field: label.into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -203,7 +203,7 @@ fn vector3_from_llsd(value: Option<&Llsd>, label: &'static str) -> Result<[f32; 
             Some(element) => element
                 .as_f32()
                 .ok_or_else(|| LlsdError::MalformedField {
-                    field: label,
+                    field: label.into(),
                     value: element.kind().to_owned(),
                 })
                 .map_err(WireError::from),
@@ -264,7 +264,7 @@ fn scripted_object_from_llsd(value: &Llsd) -> Result<ScriptedObjectInfo, WireErr
         },
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "resources",
+                field: "resources".into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -302,7 +302,7 @@ fn scripted_objects_from_llsd(
             .map(scripted_object_from_llsd)
             .collect::<Result<Vec<_>, _>>(),
         Some(other) => Err(LlsdError::MalformedField {
-            field: label,
+            field: label.into(),
             value: other.kind().to_owned(),
         }
         .into()),
@@ -382,7 +382,7 @@ pub fn parse_attachment_resources(body: &Llsd) -> Result<AttachmentResourcesRepo
             .collect::<Result<Vec<_>, WireError>>()?,
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "attachments",
+                field: "attachments".into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -393,7 +393,7 @@ pub fn parse_attachment_resources(body: &Llsd) -> Result<AttachmentResourcesRepo
         Some(map @ Llsd::Map(_)) => resource_summary_from_llsd(map)?,
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "summary",
+                field: "summary".into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -531,7 +531,7 @@ pub fn parse_land_resource_summary(body: &Llsd) -> Result<ResourceSummary, WireE
         None | Some(Llsd::Undef) => Ok(ResourceSummary::default()),
         Some(map @ Llsd::Map(_)) => resource_summary_from_llsd(map),
         Some(other) => Err(LlsdError::MalformedField {
-            field: "summary",
+            field: "summary".into(),
             value: other.kind().to_owned(),
         }
         .into()),
@@ -597,7 +597,7 @@ pub fn parse_land_resource_detail(body: &Llsd) -> Result<Vec<ParcelScriptResourc
             })
             .collect::<Result<Vec<_>, WireError>>(),
         Some(other) => Err(LlsdError::MalformedField {
-            field: "parcels",
+            field: "parcels".into(),
             value: other.kind().to_owned(),
         }
         .into()),

@@ -7050,7 +7050,7 @@ mod test {
                 sl_proto::XferId(xfer_id),
                 XferListing::MuteList,
                 WireError::InvalidScalar {
-                    field: "mute_type",
+                    field: "mute_type".into(),
                     value: "x".to_owned(),
                 }
             )

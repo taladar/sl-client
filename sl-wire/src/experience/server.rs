@@ -44,7 +44,7 @@ pub fn parse_experience_info_query(suffix: &str) -> Result<Vec<ExperienceKey>, W
             Uuid::parse_str(value)
                 .map(ExperienceKey::from)
                 .map_err(|_error| WireError::InvalidUuid {
-                    field: "public_id",
+                    field: "public_id".into(),
                     value: value.to_owned(),
                 })
         })
@@ -129,20 +129,20 @@ pub fn parse_set_experience_permission_request(
 ) -> Result<(ExperienceKey, ExperiencePermission), WireError> {
     let root = parse_llsd_xml(xml)?;
     let map = root.as_map().ok_or_else(|| LlsdError::MalformedField {
-        field: "experience preferences",
+        field: "experience preferences".into(),
         value: root.kind().to_owned(),
     })?;
-    let (key, value) = map.iter().next().ok_or(LlsdError::MissingField {
-        field: "experience preferences",
+    let (key, value) = map.iter().next().ok_or_else(|| LlsdError::MissingField {
+        field: "experience preferences".into(),
     })?;
     let id = Uuid::parse_str(key).map_err(|_error| WireError::InvalidUuid {
-        field: "experience preferences",
+        field: "experience preferences".into(),
         value: key.clone(),
     })?;
     let raw = value.require_str("permission", "permission")?;
     let permission =
         ExperiencePermission::from_wire(raw).ok_or_else(|| WireError::InvalidScalar {
-            field: "permission",
+            field: "permission".into(),
             value: raw.to_owned(),
         })?;
     Ok((ExperienceKey::from(id), permission))
@@ -158,7 +158,7 @@ pub fn parse_set_experience_permission_request(
 /// a present field has the wrong LLSD kind.
 pub fn parse_update_experience_request(xml: &str) -> Result<ExperienceUpdate, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "UpdateExperience",
+        field: "UpdateExperience".into(),
         value: error.to_string(),
     })?;
     let string = |key: &'static str| -> Result<String, WireError> {
@@ -200,7 +200,7 @@ pub fn parse_update_experience_request(xml: &str) -> Result<ExperienceUpdate, Wi
 /// a present `allowed`/`blocked`/`trusted` field has the wrong LLSD kind.
 pub fn parse_region_experiences_request(xml: &str) -> Result<RegionExperienceLists, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "RegionExperiences",
+        field: "RegionExperiences".into(),
         value: error.to_string(),
     })?;
     parse_region_experiences(&root)

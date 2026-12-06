@@ -1,5 +1,6 @@
 //! The high-level [`Event`] enum surfaced to the driver/application.
 
+use std::borrow::Cow;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -81,7 +82,7 @@ use crate::{
 /// Both questions are asked of the same arrival and have different answers: a
 /// teleport always re-places the agent (the simulator turns it to the requested
 /// facing), but only a *distant* one throws the previous region's world away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Arrival {
     /// The initial login, or a region **crossing**: nothing re-placed the agent.
     /// It walked over the border carrying its facing — the simulator does not
@@ -114,7 +115,7 @@ impl Arrival {
 
 /// Which file an [`Event::XferDecodeFailed`] could not read: the `Xfer`
 /// downloads the session parses itself rather than handing over as bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum XferListing {
     /// The agent's mute list, requested with
     /// [`Session::request_mute_list`](crate::Session::request_mute_list); it
@@ -132,7 +133,7 @@ pub enum XferListing {
 }
 
 /// A high-level event surfaced to the driver/application.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Event {
     /// The UDP circuit to the simulator has been opened and the bootstrap
     /// packets queued.
@@ -2141,7 +2142,7 @@ pub enum Event {
         /// The failing command's variant name, from
         /// [`Command::name`](crate::Command::name) (`"DeleteObjects"` for
         /// [`Command::DeleteObjects`](crate::Command::DeleteObjects)).
-        command: &'static str,
+        command: Cow<'static, str>,
         /// Why the send failed.
         reason: String,
     },
@@ -2598,4 +2599,64 @@ pub enum Event {
     LoggedOut,
     /// The session disconnected for the given reason.
     Disconnected(DisconnectReason),
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::{Event, XferListing};
+    use crate::bookkeeping_ids::XferId;
+    use sl_wire::{LslFunction, LslSyntax, WireError};
+
+    /// Serializes `event` to JSON and reads it back.
+    fn round_trip(event: &Event) -> Result<Event, String> {
+        let json = serde_json::to_string(event).map_err(|error| error.to_string())?;
+        serde_json::from_str(&json).map_err(|error| format!("{error} in {json}"))
+    }
+
+    /// The grid's LSL library, the variant that kept `Event` from deriving
+    /// serde until `sl-lsl` did, comes back equal.
+    #[test]
+    fn an_lsl_syntax_event_survives_json() -> Result<(), String> {
+        let mut syntax = LslSyntax::default();
+        let _prev = syntax.functions.insert(
+            "llSay".to_owned(),
+            LslFunction {
+                energy: Some(10.0),
+                tooltip: Some("Says msg on channel.".to_owned()),
+                ..LslFunction::default()
+            },
+        );
+        let event = Event::LslSyntax(Box::new(syntax));
+        assert_eq!(round_trip(&event)?, event);
+        Ok(())
+    }
+
+    /// A failed `Xfer` decode carries a `WireError`, whose field label comes
+    /// back owned and equal.
+    #[test]
+    fn an_xfer_decode_failure_survives_json() -> Result<(), String> {
+        let event = Event::XferDecodeFailed {
+            xfer_id: XferId(42),
+            file: XferListing::MuteList,
+            error: WireError::InvalidUuid {
+                field: "MuteData.MuteID".into(),
+                value: "not-a-uuid".to_owned(),
+            },
+        };
+        assert_eq!(round_trip(&event)?, event);
+        Ok(())
+    }
+
+    /// A command that could not be sent comes back with its variant name.
+    #[test]
+    fn a_command_failure_survives_json() -> Result<(), String> {
+        let event = Event::CommandFailed {
+            command: "RequestObjects".into(),
+            reason: "the session has no active circuit yet".to_owned(),
+        };
+        assert_eq!(round_trip(&event)?, event);
+        Ok(())
+    }
 }

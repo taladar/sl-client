@@ -88,7 +88,9 @@ pub fn build_interest_list_request(mode: InterestListMode) -> String {
 /// [`LlsdError::MalformedField`] where a mode is not a string.
 pub fn parse_interest_list_reply(body: &Llsd) -> Result<InterestListReply, WireError> {
     Ok(InterestListReply {
-        mode: mode_field(body, "mode", "mode")?.ok_or(LlsdError::MissingField { field: "mode" })?,
+        mode: mode_field(body, "mode", "mode")?.ok_or_else(|| LlsdError::MissingField {
+            field: "mode".into(),
+        })?,
         previous_mode: mode_field(body, "previous_mode", "previous_mode")?.unwrap_or_default(),
     })
 }
@@ -170,8 +172,8 @@ mod tests {
         assert!(matches!(
             parse_interest_list_reply(&empty),
             Err(crate::WireError::Llsd(
-                crate::llsd::LlsdError::MissingField { field: "mode" }
-            ))
+                crate::llsd::LlsdError::MissingField { field }
+            )) if field == "mode"
         ));
         assert_eq!(
             parse_interest_list_request(&empty).map_err(|error| error.to_string())?,

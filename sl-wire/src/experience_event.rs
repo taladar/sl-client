@@ -194,8 +194,8 @@ pub fn parse_experience_event(
     experience_id: ExperienceKey,
     params: &[Vec<u8>],
 ) -> Result<ExperienceEvent, WireError> {
-    let body = params.first().ok_or(LlsdError::MissingField {
-        field: "ExperienceEvent parameter 0",
+    let body = params.first().ok_or_else(|| LlsdError::MissingField {
+        field: "ExperienceEvent parameter 0".into(),
     })?;
     let message = parse_llsd_serialized(body)?;
     Ok(ExperienceEvent {

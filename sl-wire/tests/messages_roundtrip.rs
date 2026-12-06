@@ -160,7 +160,7 @@ mod test {
         assert_eq!(
             MessageId::Low(0xFF00).encode(&mut writer),
             Err(sl_wire::WireError::ValueOutOfRange {
-                field: "MessageId::Low",
+                field: "MessageId::Low".into(),
                 value: 0xFF00,
             })
         );
@@ -228,7 +228,7 @@ mod test {
             assert_eq!(
                 wrong.encode_body(&mut writer),
                 Err(sl_wire::WireError::BlockCountMismatch {
-                    block: "NeighborBlock",
+                    block: "NeighborBlock".into(),
                     expected: 4,
                     found,
                 })
@@ -251,7 +251,7 @@ mod test {
         assert_eq!(
             acks(256).encode_body(&mut writer),
             Err(sl_wire::WireError::TooManyBlocks {
-                block: "Packets",
+                block: "Packets".into(),
                 found: 256,
                 max: 255,
             })

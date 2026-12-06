@@ -271,7 +271,7 @@ fn push_block_encode(out: &mut String, block: &BlockDef) {
             emit(
                 out,
                 format_args!(
-                    "        if self.{field}.len() != {count} {{ return Err(WireError::BlockCountMismatch {{ block: \"{}\", expected: {count}, found: self.{field}.len() }}); }}\n",
+                    "        if self.{field}.len() != {count} {{ return Err(WireError::BlockCountMismatch {{ block: \"{}\".into(), expected: {count}, found: self.{field}.len() }}); }}\n",
                     block.name
                 ),
             );
@@ -292,7 +292,7 @@ fn push_block_encode(out: &mut String, block: &BlockDef) {
             emit(
                 out,
                 format_args!(
-                    "        writer.put_u8(u8::try_from(self.{field}.len()).map_err(|_e| WireError::TooManyBlocks {{ block: \"{}\", found: self.{field}.len(), max: 255 }})?);\n",
+                    "        writer.put_u8(u8::try_from(self.{field}.len()).map_err(|_e| WireError::TooManyBlocks {{ block: \"{}\".into(), found: self.{field}.len(), max: 255 }})?);\n",
                     block.name
                 ),
             );

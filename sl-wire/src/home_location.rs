@@ -80,7 +80,7 @@ fn read_vector(map: Option<&Llsd>, field: &'static str) -> Result<Option<Vector>
     let component = |key: &str| {
         map.get(key).and_then(Llsd::as_f32).ok_or_else(|| {
             WireError::from(sl_llsd::LlsdError::MalformedField {
-                field,
+                field: field.into(),
                 value: format!("no number {key}"),
             })
         })

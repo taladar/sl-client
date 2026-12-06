@@ -59,7 +59,7 @@ impl LandmarkAsset {
 /// The fault for a missing or malformed line.
 fn invalid(field: &'static str, value: &str) -> WireError {
     WireError::InvalidScalar {
-        field,
+        field: field.into(),
         value: value.to_owned(),
     }
 }
@@ -188,23 +188,23 @@ mod test {
         assert!(matches!(
             parse_landmark(""),
             Err(WireError::InvalidScalar {
-                field: "version",
+                field,
                 ..
-            })
+            }) if field == "version"
         ));
         assert!(matches!(
             parse_landmark("Landmark version 2\n"),
             Err(WireError::InvalidScalar {
-                field: "region_id",
+                field,
                 ..
-            })
+            }) if field == "region_id"
         ));
         assert!(matches!(
             parse_landmark(&format!("Landmark version 2\nregion_id {}\n", Uuid::nil())),
             Err(WireError::InvalidScalar {
-                field: "region_id",
+                field,
                 ..
-            })
+            }) if field == "region_id"
         ));
         assert!(matches!(
             parse_landmark(&format!(
@@ -212,9 +212,9 @@ mod test {
                 Uuid::from_u128(7)
             )),
             Err(WireError::InvalidScalar {
-                field: "local_pos",
+                field,
                 ..
-            })
+            }) if field == "local_pos"
         ));
         assert!(matches!(
             parse_landmark("Landmark version 3\n"),

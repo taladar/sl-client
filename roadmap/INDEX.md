@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 298 |
+| ready | 297 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1679 |
+| done | 1680 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,12 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (298)
-
-### protocol
-
-- [`protocol-sl-lsl-serde`](ready/protocol-sl-lsl-serde.md) — serde support for
-  sl-lsl (LslSyntax) types
+## ready (297)
 
 ### viewer
 
@@ -1187,7 +1182,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1679)
+## done (1680)
 
 ### protocol
 
@@ -1531,6 +1526,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   fetch never retries)
 - [`protocol-sl-llsd-serde`](done/protocol-sl-llsd-serde.md) — serde
   Serialize/Deserialize derives for sl-llsd (Llsd) types
+- [`protocol-sl-lsl-serde`](done/protocol-sl-lsl-serde.md) — serde support for
+  sl-lsl (LslSyntax) types
 - [`protocol-slm-directdelivery`](done/protocol-slm-directdelivery.md) —
   sl-marketplace crate — SLM DirectDelivery JSON transport
 - [`protocol-teleport-deferred-teardown-handover`](done/protocol-teleport-deferred-teardown-handover.md)

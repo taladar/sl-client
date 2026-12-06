@@ -111,7 +111,7 @@ pub fn helper_script_url(base: &url::Url, script: &str) -> Result<url::Url, Wire
     }
     text.push_str(script);
     url::Url::parse(&text).map_err(|_invalid| WireError::InvalidUrl {
-        field: "helper script",
+        field: "helper script".into(),
         value: text.clone(),
     })
 }
@@ -345,19 +345,31 @@ fn opt_int(params: &Llsd, key: &str) -> Option<i32> {
 
 /// A required string member.
 fn req_str(params: &Llsd, key: &str, field: &'static str) -> Result<String, WireError> {
-    opt_str(params, key).ok_or(WireError::Llsd(LlsdError::MissingField { field }))
+    opt_str(params, key).ok_or_else(|| {
+        WireError::Llsd(LlsdError::MissingField {
+            field: field.into(),
+        })
+    })
 }
 
 /// A required integer member.
 fn req_int(params: &Llsd, key: &str, field: &'static str) -> Result<i32, WireError> {
-    opt_int(params, key).ok_or(WireError::Llsd(LlsdError::MissingField { field }))
+    opt_int(params, key).ok_or_else(|| {
+        WireError::Llsd(LlsdError::MissingField {
+            field: field.into(),
+        })
+    })
 }
 
 /// A required UUID member (string-encoded on the wire).
 fn req_uuid(params: &Llsd, key: &str, field: &'static str) -> Result<Uuid, WireError> {
     let text = req_str(params, key, field)?;
-    Uuid::parse_str(text.trim())
-        .map_err(|_error| WireError::Llsd(LlsdError::MalformedField { field, value: text }))
+    Uuid::parse_str(text.trim()).map_err(|_error| {
+        WireError::Llsd(LlsdError::MalformedField {
+            field: field.into(),
+            value: text,
+        })
+    })
 }
 
 /// A boolean member (`0`/`1` or `true`/`false` text tolerated); absent = false.
@@ -382,9 +394,11 @@ fn call_params(call: XmlRpcCall, expected: &str) -> Result<Llsd, WireError> {
         .into_iter()
         .next()
         .filter(|param| matches!(param, Llsd::Map(_)))
-        .ok_or(WireError::Llsd(LlsdError::MissingField {
-            field: "params[0]",
-        }))
+        .ok_or_else(|| {
+            WireError::Llsd(LlsdError::MissingField {
+                field: "params[0]".into(),
+            })
+        })
 }
 
 /// Parses a response document into its struct payload, mapping `success`
@@ -396,7 +410,7 @@ fn response_outcome<T>(
     let response = parse_method_response(xml)?;
     let Some(payload) = response.first_param().filter(|p| matches!(p, Llsd::Map(_))) else {
         return Err(WireError::Llsd(LlsdError::MissingField {
-            field: "params[0]",
+            field: "params[0]".into(),
         }));
     };
     if !opt_bool(payload, "success") {

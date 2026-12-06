@@ -1,5 +1,7 @@
 //! The single error type of this crate's public parse surface.
 
+use std::borrow::Cow;
+
 use thiserror::Error;
 
 use crate::message::MessageId;
@@ -18,7 +20,12 @@ use crate::message::MessageId;
 /// A `parse_*` that returns `Option`/`Ok(None)` is doing route matching, not
 /// error reporting: "this URL suffix is not the one this endpoint serves", or
 /// "this optional field is absent". Those are answers, not failures.
+///
+/// With the `serde` feature it derives `Serialize` and `Deserialize`. The field
+/// and block labels are `Cow`s so a deserialized error can own the label it
+/// read; a raising site still names its label with a borrowed literal.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum WireError {
     /// A datagram carried a message id with no corresponding known message.
@@ -63,7 +70,7 @@ pub enum WireError {
     #[error("block {block} holds {found} item(s) where the template fixes {expected}")]
     BlockCountMismatch {
         /// The template's name for the offending block.
-        block: &'static str,
+        block: Cow<'static, str>,
         /// The repeat count the template fixes.
         expected: usize,
         /// The number of items the encoder was handed.
@@ -79,7 +86,7 @@ pub enum WireError {
     #[error("block {block} holds {found} item(s) where its one-byte count allows at most {max}")]
     TooManyBlocks {
         /// The template's name for the offending block.
-        block: &'static str,
+        block: Cow<'static, str>,
         /// The number of items the encoder was handed.
         found: usize,
         /// The most items the block can carry.
@@ -91,8 +98,8 @@ pub enum WireError {
     /// 32-bit wire slot. The message is rejected rather than silently coerced.
     #[error("field {field} carried out-of-range value {value}")]
     ValueOutOfRange {
-        /// A short static label identifying the offending field.
-        field: &'static str,
+        /// A short label identifying the offending field.
+        field: Cow<'static, str>,
         /// The out-of-range value, rendered for diagnostics.
         value: i64,
     },
@@ -103,8 +110,8 @@ pub enum WireError {
     /// non-empty but invalid name is rejected rather than silently coerced.
     #[error("field {field} carried invalid region name {value:?}")]
     InvalidRegionName {
-        /// A short static label identifying the offending field.
-        field: &'static str,
+        /// A short label identifying the offending field.
+        field: Cow<'static, str>,
         /// The offending region name, rendered for diagnostics.
         value: String,
     },
@@ -116,8 +123,8 @@ pub enum WireError {
     /// coerced to the nil UUID.
     #[error("field {field} carried invalid UUID {value:?}")]
     InvalidUuid {
-        /// A short static label identifying the offending field.
-        field: &'static str,
+        /// A short label identifying the offending field.
+        field: Cow<'static, str>,
         /// The offending value, rendered for diagnostics.
         value: String,
     },
@@ -132,8 +139,8 @@ pub enum WireError {
     /// distinguishable from a structured-data one.
     #[error("field {field} carried invalid scalar {value:?}")]
     InvalidScalar {
-        /// A short static label identifying the offending field.
-        field: &'static str,
+        /// A short label identifying the offending field.
+        field: Cow<'static, str>,
         /// The offending value, rendered for diagnostics.
         value: String,
     },
@@ -145,8 +152,8 @@ pub enum WireError {
     /// [`InvalidUuid`](WireError::InvalidUuid).
     #[error("field {field} carried invalid URL {value:?}")]
     InvalidUrl {
-        /// A short static label identifying the offending field.
-        field: &'static str,
+        /// A short label identifying the offending field.
+        field: Cow<'static, str>,
         /// The offending value, rendered for diagnostics.
         value: String,
     },
@@ -235,8 +242,8 @@ pub enum WireError {
     /// request that legitimately carries no envelope.
     #[error("compressed {what} body could not be inflated")]
     MalformedCompressedBody {
-        /// A short static label naming the body that failed to inflate.
-        what: &'static str,
+        /// A short label naming the body that failed to inflate.
+        what: Cow<'static, str>,
     },
     /// A fault decoding a [`Llsd`](sl_llsd::Llsd) body: a map field read by the
     /// typed `field_*` / `require_*` accessors was absent or of the wrong LLSD

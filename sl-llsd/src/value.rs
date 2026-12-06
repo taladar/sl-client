@@ -181,7 +181,7 @@ impl Llsd {
             Some(value) => accessor(value)
                 .map(Some)
                 .ok_or_else(|| LlsdError::MalformedField {
-                    field,
+                    field: field.into(),
                     value: value.kind().to_owned(),
                 }),
         }
@@ -239,7 +239,7 @@ impl Llsd {
                 .as_str()
                 .map(Some)
                 .ok_or_else(|| LlsdError::MalformedField {
-                    field,
+                    field: field.into(),
                     value: value.kind().to_owned(),
                 }),
         }
@@ -256,7 +256,7 @@ impl Llsd {
                 .as_binary()
                 .map(Some)
                 .ok_or_else(|| LlsdError::MalformedField {
-                    field,
+                    field: field.into(),
                     value: value.kind().to_owned(),
                 }),
         }
@@ -277,7 +277,7 @@ impl Llsd {
                 .as_array()
                 .map(Some)
                 .ok_or_else(|| LlsdError::MalformedField {
-                    field,
+                    field: field.into(),
                     value: value.kind().to_owned(),
                 }),
         }
@@ -298,7 +298,7 @@ impl Llsd {
                 .as_map()
                 .map(Some)
                 .ok_or_else(|| LlsdError::MalformedField {
-                    field,
+                    field: field.into(),
                     value: value.kind().to_owned(),
                 }),
         }
@@ -313,7 +313,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_i32(&self, key: &str, field: &'static str) -> Result<i32, LlsdError> {
         self.field_i32(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* real (or integer) map field as `f64`; absent is a
@@ -324,7 +326,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_f64(&self, key: &str, field: &'static str) -> Result<f64, LlsdError> {
         self.field_f64(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* real (or integer) map field narrowed to `f32`; absent
@@ -335,7 +339,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_f32(&self, key: &str, field: &'static str) -> Result<f32, LlsdError> {
         self.field_f32(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* boolean (or integer) map field; absent is a
@@ -346,7 +352,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_bool(&self, key: &str, field: &'static str) -> Result<bool, LlsdError> {
         self.field_bool(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* UUID map field; absent is a
@@ -357,7 +365,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_uuid(&self, key: &str, field: &'static str) -> Result<Uuid, LlsdError> {
         self.field_uuid(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* string (or URI/date) map field; absent is a
@@ -368,7 +378,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_str(&self, key: &str, field: &'static str) -> Result<&str, LlsdError> {
         self.field_str(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* binary map field; absent is a
@@ -379,7 +391,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_binary(&self, key: &str, field: &'static str) -> Result<&[u8], LlsdError> {
         self.field_binary(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* array map field; absent is a
@@ -390,7 +404,9 @@ impl Llsd {
     /// [`LlsdError::MalformedField`] if present but of the wrong LLSD kind.
     pub fn require_array(&self, key: &str, field: &'static str) -> Result<&[Self], LlsdError> {
         self.field_array(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Reads a *required* map map field; absent is a
@@ -405,7 +421,9 @@ impl Llsd {
         field: &'static str,
     ) -> Result<&HashMap<String, Self>, LlsdError> {
         self.field_map(key, field)?
-            .ok_or(LlsdError::MissingField { field })
+            .ok_or_else(|| LlsdError::MissingField {
+                field: field.into(),
+            })
     }
 
     /// Serializes this value as a complete LLSD-XML document
@@ -935,14 +953,14 @@ mod tests {
         assert_eq!(
             map.field_i32("name", "name"),
             Err(LlsdError::MalformedField {
-                field: "name",
+                field: "name".into(),
                 value: "string".to_owned(),
             })
         );
         assert_eq!(
             map.field_str("count", "count"),
             Err(LlsdError::MalformedField {
-                field: "count",
+                field: "count".into(),
                 value: "integer".to_owned(),
             })
         );

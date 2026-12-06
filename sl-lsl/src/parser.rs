@@ -59,6 +59,7 @@ use crate::token::Token;
 /// A single recovered syntax error: a human-readable message and the byte span
 /// it points at.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ParseError {
     /// The diagnostic message.
     pub message: String,
@@ -70,6 +71,7 @@ pub struct ParseError {
 /// The result of [`parse`]: the (always-present) syntax tree and any recovered
 /// errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Parse {
     /// The parsed script. Present even when `errors` is non-empty, carrying
     /// [`Expr::Error`] / [`Stmt::Error`] placeholders where recovery kicked in.

@@ -18,7 +18,7 @@ exclude = { workspace = true }
 [dependencies]
 md5 = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
-sl-lsl = { workspace = true }
+sl-lsl = { workspace = true, features = ["serde"] }
 sl-marketplace = { path = "../sl-marketplace", version = "0.1.0" }
 # What Second Life makes of a saved notecard's embedded items (`sim_notecard`).
 # A pure leaf crate (`sl-types`, `thiserror`, `uuid`), already in the tree.

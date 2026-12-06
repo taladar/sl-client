@@ -1,9 +1,11 @@
 //! Error type for the sans-I/O session.
 
+use std::borrow::Cow;
+
 use thiserror::Error;
 
 /// An error returned by a [`Session`](crate::Session) input method.
-#[derive(Debug, Error)]
+#[derive(Debug, Error, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum Error {
     /// A wire-level (de)serialization error.
@@ -46,7 +48,7 @@ pub enum Error {
     /// the model, or a move that would make a folder its own ancestor (a cycle).
     /// The held model is left unchanged.
     #[error("invalid inventory operation: {0}")]
-    InvalidInventoryOperation(&'static str),
+    InvalidInventoryOperation(Cow<'static, str>),
     /// A [`SimSession`](crate::SimSession) transfer answer named a transfer id
     /// that is not awaiting one — never requested, already answered, or
     /// cancelled by the client. Nothing was sent.
@@ -57,4 +59,27 @@ pub enum Error {
     /// or aborted by the client. Nothing was sent.
     #[error("no xfer with that id is in flight")]
     UnknownXfer,
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::Error;
+
+    /// The static reason a local inventory refusal carries comes back as the
+    /// same text.
+    #[test]
+    fn an_inventory_refusal_survives_json() -> Result<(), String> {
+        let error = Error::InvalidInventoryOperation("folder would become its own ancestor".into());
+        let json = serde_json::to_string(&error).map_err(|error| error.to_string())?;
+        let decoded: Error = serde_json::from_str(&json).map_err(|error| error.to_string())?;
+        match decoded {
+            Error::InvalidInventoryOperation(reason) => {
+                assert_eq!(reason, "folder would become its own ancestor");
+                Ok(())
+            }
+            other => Err(format!("decoded as {other:?}")),
+        }
+    }
 }

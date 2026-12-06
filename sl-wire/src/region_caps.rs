@@ -125,7 +125,7 @@ pub fn build_dispatch_region_info_request(dispatch: &RegionInfoDispatch) -> Stri
 fn required<T>(value: Option<T>, field: &'static str) -> Result<T, WireError> {
     value.ok_or_else(|| {
         WireError::from(sl_llsd::LlsdError::MalformedField {
-            field,
+            field: field.into(),
             value: "absent".to_owned(),
         })
     })
@@ -145,7 +145,10 @@ pub fn parse_dispatch_region_info_request(body: &Llsd) -> Result<RegionInfoDispa
     let agent_limit = required(body.field_f64("agent_limit", "agent_limit")?, "agent_limit")?;
     let sim_access = required(body.field_i32("sim_access", "sim_access")?, "sim_access")?;
     let out_of_range = |field: &'static str, value: String| {
-        WireError::from(sl_llsd::LlsdError::MalformedField { field, value })
+        WireError::from(sl_llsd::LlsdError::MalformedField {
+            field: field.into(),
+            value,
+        })
     };
     Ok(RegionInfoDispatch {
         block_terraform: flag("block_terraform")?,
@@ -339,7 +342,7 @@ pub fn parse_region_schedule(body: &Llsd) -> Result<Option<RegionSchedule>, Wire
     let time = restart.field_i32("time", "time")?.unwrap_or_default();
     let seconds_after_midnight = u32::try_from(time).map_err(|_negative| {
         WireError::from(sl_llsd::LlsdError::MalformedField {
-            field: "time",
+            field: "time".into(),
             value: time.to_string(),
         })
     })?;
@@ -378,7 +381,7 @@ impl TerrainMaterialOverrides {
             .filter(|slots| slots.len() >= TERRAIN_MATERIAL_SLOTS)
             .ok_or_else(|| {
                 WireError::from(sl_llsd::LlsdError::MalformedField {
-                    field: "overrides",
+                    field: "overrides".into(),
                     value: "not an array of four".to_owned(),
                 })
             })?;

@@ -29,7 +29,7 @@ use crate::error::WireError;
 /// URL.
 pub fn url_from_wire(field: &'static str, raw: &str) -> Result<Url, WireError> {
     Url::parse(raw).map_err(|_invalid| WireError::InvalidUrl {
-        field,
+        field: field.into(),
         value: raw.to_owned(),
     })
 }
@@ -216,7 +216,7 @@ mod test {
         assert_eq!(
             url_from_wire("MediaURL", "not a url"),
             Err(crate::error::WireError::InvalidUrl {
-                field: "MediaURL",
+                field: "MediaURL".into(),
                 value: "not a url".to_owned(),
             })
         );
@@ -225,14 +225,14 @@ mod test {
         assert_eq!(
             url_from_wire("MediaURL", ""),
             Err(crate::error::WireError::InvalidUrl {
-                field: "MediaURL",
+                field: "MediaURL".into(),
                 value: String::new(),
             })
         );
         assert_eq!(
             optional_url_from_wire("MediaURL", "http://["),
             Err(crate::error::WireError::InvalidUrl {
-                field: "MediaURL",
+                field: "MediaURL".into(),
                 value: "http://[".to_owned(),
             })
         );

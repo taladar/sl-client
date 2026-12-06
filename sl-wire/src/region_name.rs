@@ -37,7 +37,7 @@ pub fn region_name_from_wire(
         match RegionName::try_new(raw) {
             Ok(name) => Ok(Some(name)),
             Err(_invalid) => Err(WireError::InvalidRegionName {
-                field,
+                field: field.into(),
                 value: raw.to_owned(),
             }),
         }
@@ -82,7 +82,7 @@ mod test {
         assert_eq!(
             region_name_from_wire("SimName", "x"),
             Err(crate::error::WireError::InvalidRegionName {
-                field: "SimName",
+                field: "SimName".into(),
                 value: "x".to_owned(),
             })
         );
@@ -91,7 +91,7 @@ mod test {
         assert_eq!(
             region_name_from_wire("SimName", &too_long),
             Err(crate::error::WireError::InvalidRegionName {
-                field: "SimName",
+                field: "SimName".into(),
                 value: too_long,
             })
         );

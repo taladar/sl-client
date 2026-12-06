@@ -329,9 +329,11 @@ mod tests {
         );
         let body = parse_llsd_xml(xml).map_err(|error| format!("{error:?}"))?;
         match parse_get_object_physics_data(&body) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField {
-                field: "PhysicsShapeType",
-            })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "PhysicsShapeType" =>
+            {
+                Ok(())
+            }
             other => Err(format!(
                 "expected MissingField PhysicsShapeType, got {other:?}"
             )),
@@ -356,7 +358,8 @@ mod tests {
         );
         let body = parse_llsd_xml(partial).map_err(|error| format!("{error:?}"))?;
         match parse_get_object_physics_data(&body) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField { field: "Friction" })) => {}
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "Friction" => {}
             other => return Err(format!("expected MissingField Friction, got {other:?}")),
         }
 
@@ -390,7 +393,11 @@ mod tests {
         );
         let body = parse_llsd_xml(xml).map_err(|error| format!("{error:?}"))?;
         match parse_object_physics_properties(&body) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField { field: "LocalID" })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "LocalID" =>
+            {
+                Ok(())
+            }
             other => Err(format!("expected MissingField LocalID, got {other:?}")),
         }
     }

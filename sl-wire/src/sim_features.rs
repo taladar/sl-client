@@ -346,7 +346,7 @@ fn map_member<'a>(body: &'a Llsd, key: &'static str) -> Result<Option<&'a Llsd>,
         None | Some(Llsd::Undef) => Ok(None),
         Some(map @ Llsd::Map(_)) => Ok(Some(map)),
         Some(other) => Err(LlsdError::MalformedField {
-            field: key,
+            field: key.into(),
             value: other.kind().to_owned(),
         }
         .into()),
@@ -406,7 +406,7 @@ fn map_export_supported(map: &Llsd) -> Result<Option<bool>, WireError> {
             "true" => Ok(Some(true)),
             "false" => Ok(Some(false)),
             _ => Err(WireError::Llsd(LlsdError::MalformedField {
-                field: "ExportSupported",
+                field: "ExportSupported".into(),
                 value: format!("string {text:?}"),
             })),
         },

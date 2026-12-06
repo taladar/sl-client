@@ -345,7 +345,7 @@ pub fn parse_provision_voice_account_request(
     xml: &str,
 ) -> Result<VoiceProvisionRequest, WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "ProvisionVoiceAccountRequest",
+        field: "ProvisionVoiceAccountRequest".into(),
         value: format!("{error:?}"),
     })?;
     let jsep_offer_sdp = match root.get("jsep") {
@@ -353,7 +353,7 @@ pub fn parse_provision_voice_account_request(
         Some(jsep @ Llsd::Map(_)) => jsep.field_str("sdp", "sdp")?.map(str::to_owned),
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "jsep",
+                field: "jsep".into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -396,7 +396,7 @@ pub fn parse_voice_signaling_request(
     xml: &str,
 ) -> Result<(String, Vec<IceCandidate>, bool), WireError> {
     let root = parse_llsd_xml(xml).map_err(|error| LlsdError::MalformedField {
-        field: "VoiceSignalingRequest",
+        field: "VoiceSignalingRequest".into(),
         value: format!("{error:?}"),
     })?;
     let viewer_session = root
@@ -410,7 +410,7 @@ pub fn parse_voice_signaling_request(
             .unwrap_or(false),
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "candidate",
+                field: "candidate".into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -514,7 +514,7 @@ impl VoiceAccountInfo {
             ),
             Some(other) => {
                 return Err(LlsdError::MalformedField {
-                    field: "jsep",
+                    field: "jsep".into(),
                     value: other.kind().to_owned(),
                 }
                 .into());
@@ -675,7 +675,7 @@ impl ParcelVoiceInfo {
             ),
             Some(other) => {
                 return Err(LlsdError::MalformedField {
-                    field: "voice_credentials",
+                    field: "voice_credentials".into(),
                     value: other.kind().to_owned(),
                 }
                 .into());
@@ -870,9 +870,11 @@ mod tests {
         ))
         .map_err(|error| format!("{error:?}"))?;
         match VoiceAccountInfo::from_llsd(&reply) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField {
-                field: "viewer_session",
-            })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "viewer_session" =>
+            {
+                Ok(())
+            }
             other => Err(format!(
                 "expected MissingField viewer_session, got {other:?}"
             )),
@@ -890,7 +892,11 @@ mod tests {
         ))
         .map_err(|error| format!("{error:?}"))?;
         match VoiceAccountInfo::from_llsd(&reply) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField { field: "password" })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "password" =>
+            {
+                Ok(())
+            }
             other => Err(format!("expected MissingField password, got {other:?}")),
         }
     }
@@ -910,9 +916,11 @@ mod tests {
         ))
         .map_err(|error| format!("{error:?}"))?;
         match ParcelVoiceInfo::from_llsd(&reply) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField {
-                field: "channel_uri",
-            })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "channel_uri" =>
+            {
+                Ok(())
+            }
             other => Err(format!("expected MissingField channel_uri, got {other:?}")),
         }
     }

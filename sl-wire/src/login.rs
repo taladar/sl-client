@@ -1930,14 +1930,14 @@ fn required<'a>(
 ) -> Result<&'a String, WireError> {
     members
         .get(name)
-        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name }))
+        .ok_or_else(|| WireError::from(LlsdError::MissingField { field: name.into() }))
 }
 
 /// Parses a required member as a UUID.
 fn parse_uuid(members: &HashMap<String, String>, name: &'static str) -> Result<Uuid, WireError> {
     let value = required(members, name)?;
     Uuid::parse_str(value).map_err(|_ignored| WireError::InvalidScalar {
-        field: name,
+        field: name.into(),
         value: value.clone(),
     })
 }
@@ -1952,7 +1952,7 @@ where
         .trim()
         .parse::<T>()
         .map_err(|_ignored| WireError::InvalidScalar {
-            field: name,
+            field: name.into(),
             value: value.clone(),
         })
 }

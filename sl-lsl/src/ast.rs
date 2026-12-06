@@ -29,6 +29,7 @@ use core::ops::Range;
 /// The lexer emits every type keyword as a plain [`crate::Token::Identifier`];
 /// the parser classifies it here by its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum TypeName {
     /// `integer` — a 32-bit signed integer.
     Integer,
@@ -84,6 +85,7 @@ impl TypeName {
 
 /// A use of a type keyword, with the byte span of the keyword itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TypeRef {
     /// Which of the seven types the keyword names.
     pub kind: TypeName,
@@ -94,6 +96,7 @@ pub struct TypeRef {
 /// An identifier — a variable, function, event, state, parameter, label or
 /// member name — with its byte span in the source.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Ident {
     /// The identifier text (owned).
     pub name: String,
@@ -108,6 +111,7 @@ pub struct Ident {
 /// script may carry items in an order the grid would reject — the semantic
 /// pass, not the tree, speaks to legality.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Script {
     /// The global variables and functions, in source order.
     pub globals: Vec<GlobalItem>,
@@ -119,6 +123,7 @@ pub struct Script {
 
 /// A top-level global declaration: either a variable or a function.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum GlobalItem {
     /// A global variable declaration.
     Variable(GlobalVar),
@@ -128,6 +133,7 @@ pub enum GlobalItem {
 
 /// A global variable declaration: `type name;` or `type name = init;`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GlobalVar {
     /// The declared type.
     pub ty: TypeRef,
@@ -143,6 +149,7 @@ pub struct GlobalVar {
 
 /// A global function definition: `[return-type] name(params) { body }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FunctionDef {
     /// The return type, or `None` for a `void` function (no leading type).
     pub ret: Option<TypeRef>,
@@ -176,6 +183,7 @@ impl FunctionDef {
 
 /// A single typed parameter of a function or event handler: `type name`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Param {
     /// The parameter type.
     pub ty: TypeRef,
@@ -187,6 +195,7 @@ pub struct Param {
 
 /// A state block: `default { events }` or `state name { events }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct StateDef {
     /// The state's name (`default` or a user name).
     pub name: StateName,
@@ -198,6 +207,7 @@ pub struct StateDef {
 
 /// The name of a state: the reserved `default` state or a user-named one.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum StateName {
     /// The reserved `default` state, with the byte span of the `default`
     /// keyword.
@@ -232,6 +242,7 @@ impl StateName {
 /// Structurally identical to a `void` function; the parser does not check the
 /// name against the grid's event table (a semantic-pass concern).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EventHandler {
     /// The event name.
     pub name: Ident,
@@ -245,6 +256,7 @@ pub struct EventHandler {
 
 /// A brace-delimited block of statements: `{ ... }`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Block {
     /// The statements in the block, in source order.
     pub statements: Vec<Stmt>,
@@ -254,6 +266,7 @@ pub struct Block {
 
 /// A statement inside a function, event handler or nested block.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Stmt {
     /// An empty statement: a bare `;`.
     Empty(Range<usize>),
@@ -376,6 +389,7 @@ impl Stmt {
 
 /// A prefix (leading) unary operator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PrefixOp {
     /// `-` — arithmetic negation.
     Neg,
@@ -391,6 +405,7 @@ pub enum PrefixOp {
 
 /// A postfix (trailing) unary operator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PostfixOp {
     /// `++` — post-increment.
     PostInc,
@@ -401,6 +416,7 @@ pub enum PostfixOp {
 /// A binary operator (everything that combines two operands except assignment,
 /// which is [`AssignOp`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum BinaryOp {
     /// `+`
     Add,
@@ -444,6 +460,7 @@ pub enum BinaryOp {
 /// An assignment operator (`=` and the compound forms), the loosest-binding,
 /// right-associative operators.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AssignOp {
     /// `=`
     Assign,
@@ -461,6 +478,7 @@ pub enum AssignOp {
 
 /// An expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Expr {
     /// An integer literal, keeping its raw text (decimal or `0x` hex,
     /// unparsed).

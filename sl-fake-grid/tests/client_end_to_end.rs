@@ -660,7 +660,7 @@ mod test {
             .await?;
         let failed = running
             .wait_for(|event| match event {
-                Event::CommandFailed { command, reason } => Some((*command, reason.clone())),
+                Event::CommandFailed { command, reason } => Some((command.clone(), reason.clone())),
                 _ => None,
             })
             .await?;

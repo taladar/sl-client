@@ -25,6 +25,7 @@ use crate::token::Token;
 /// lexed from (`source[token.span.clone()]` is the matched text). Spans are
 /// half-open byte ranges and always fall on `char` boundaries.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SpannedToken {
     /// The token kind.
     pub token: Token,

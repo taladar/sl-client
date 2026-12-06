@@ -57,6 +57,7 @@ use crate::types;
 /// How seriously to take a [`Diagnostic`]: a definite compile error the grid
 /// would reject, or a warning about dubious-but-legal code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Severity {
     /// The grid's front-end would reject this — a definite compile failure.
     Error,
@@ -69,6 +70,7 @@ pub enum Severity {
 /// types and counts a richer renderer (spans, carets, "did you mean…?") needs
 /// without re-deriving them from the message text.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum DiagnosticKind {
     /// A call to a name that is neither a user function nor a library function.
     UndefinedFunction {
@@ -321,6 +323,7 @@ impl DiagnosticKind {
 /// One semantic finding: its severity, a human-readable message, the machine
 /// readable [`DiagnosticKind`], and the byte span it points at.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Diagnostic {
     /// How seriously to take the finding.
     pub severity: Severity,

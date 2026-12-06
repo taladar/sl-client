@@ -273,7 +273,7 @@ pub fn parse_resource_cost_selected(body: &Llsd) -> Result<SelectedResourceCost,
         Some(map @ Llsd::Map(_)) => map,
         Some(other) => {
             return Err(LlsdError::MalformedField {
-                field: "selected",
+                field: "selected".into(),
                 value: other.kind().to_owned(),
             }
             .into());
@@ -408,9 +408,11 @@ mod tests {
         );
         let body = parse_llsd_xml(xml).map_err(|error| format!("{error:?}"))?;
         match parse_get_object_cost(&body) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField {
-                field: "resource_cost",
-            })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "resource_cost" =>
+            {
+                Ok(())
+            }
             other => Err(format!(
                 "expected MissingField resource_cost, got {other:?}"
             )),
@@ -430,7 +432,11 @@ mod tests {
         );
         let body = parse_llsd_xml(xml).map_err(|error| format!("{error:?}"))?;
         match parse_resource_cost_selected(&body) {
-            Err(WireError::Llsd(crate::LlsdError::MissingField { field: "streaming" })) => Ok(()),
+            Err(WireError::Llsd(crate::LlsdError::MissingField { field }))
+                if field == "streaming" =>
+            {
+                Ok(())
+            }
             other => Err(format!("expected MissingField streaming, got {other:?}")),
         }
     }

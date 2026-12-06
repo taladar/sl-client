@@ -18,7 +18,7 @@ exclude = { workspace = true }
 [features]
 # Derive `serde::Serialize` on the generated message/block structs and
 # `AnyMessage`, so decoded messages can be serialized (e.g. to JSON) by tools.
-serde = ["dep:serde", "sl-llsd/serde", "url/serde", "uuid/serde"]
+serde = ["dep:serde", "sl-llsd/serde", "sl-lsl/serde", "url/serde", "uuid/serde"]
 
 [dependencies]
 base64 = { workspace = true }

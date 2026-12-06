@@ -116,7 +116,7 @@ fn parse_zipped_body(xml: &str, what: &'static str) -> Result<Option<Llsd>, Wire
         zipped,
         MAX_INFLATED_MATERIALS_BYTES,
     )
-    .map_err(|_error| WireError::MalformedCompressedBody { what })?;
+    .map_err(|_error| WireError::MalformedCompressedBody { what: what.into() })?;
     Ok(Some(parse_llsd_binary(&raw)?))
 }
 
@@ -142,11 +142,11 @@ pub fn parse_render_materials_envelope(xml: &str) -> Result<Option<Llsd>, WireEr
 /// bytes of the UUID, and anything else is refused rather than skipped.
 fn material_id(item: &Llsd) -> Result<Uuid, WireError> {
     let bytes = item.as_binary().ok_or_else(|| LlsdError::MalformedField {
-        field: "material id",
+        field: "material id".into(),
         value: item.kind().to_owned(),
     })?;
     Uuid::from_slice(bytes).map_err(|_error| WireError::InvalidUuid {
-        field: "material id",
+        field: "material id".into(),
         value: format!("{} byte(s)", bytes.len()),
     })
 }
@@ -173,7 +173,7 @@ pub fn parse_render_materials_request(xml: &str) -> Result<Vec<Uuid>, WireError>
     };
     let Llsd::Array(items) = value else {
         return Err(LlsdError::MalformedField {
-            field: "RenderMaterials request",
+            field: "RenderMaterials request".into(),
             value: value.kind().to_owned(),
         }
         .into());
@@ -196,8 +196,10 @@ pub fn parse_render_materials_request(xml: &str) -> Result<Vec<Uuid>, WireError>
 /// PUT with nothing to say is not a request anyone makes, so an absent envelope
 /// is refused here where [`parse_render_materials_request`] accepts it.
 pub fn parse_render_materials_put_request(xml: &str) -> Result<Vec<FaceMaterialPut>, WireError> {
-    let root = parse_zipped_body(xml, "RenderMaterials PUT")?
-        .ok_or(LlsdError::MissingField { field: "Zipped" })?;
+    let root =
+        parse_zipped_body(xml, "RenderMaterials PUT")?.ok_or_else(|| LlsdError::MissingField {
+            field: "Zipped".into(),
+        })?;
     let faces = root.require_array("FullMaterialsPerFace", "FullMaterialsPerFace")?;
     faces.iter().map(face_material_put_from_llsd).collect()
 }
@@ -209,7 +211,7 @@ pub fn parse_render_materials_put_request(xml: &str) -> Result<Vec<FaceMaterialP
 fn face_material_put_from_llsd(item: &Llsd) -> Result<FaceMaterialPut, WireError> {
     let raw_face = item.require_i32("Face", "Face")?;
     let face = u8::try_from(raw_face).map_err(|_error| WireError::ValueOutOfRange {
-        field: "Face",
+        field: "Face".into(),
         value: i64::from(raw_face),
     })?;
     let local_id = local_id_from_i32(item.require_i32("ID", "ID")?);
@@ -246,11 +248,14 @@ const fn local_id_from_i32(id: i32) -> u32 {
 /// array, not the absent envelope, so "the grid found no materials" stays
 /// distinguishable from "the grid sent something we could not read".
 pub fn parse_render_materials_response(xml: &str) -> Result<Vec<RenderMaterialEntry>, WireError> {
-    let value = parse_zipped_body(xml, "RenderMaterials response")?
-        .ok_or(LlsdError::MissingField { field: "Zipped" })?;
+    let value = parse_zipped_body(xml, "RenderMaterials response")?.ok_or_else(|| {
+        LlsdError::MissingField {
+            field: "Zipped".into(),
+        }
+    })?;
     let Llsd::Array(items) = value else {
         return Err(LlsdError::MalformedField {
-            field: "RenderMaterials response",
+            field: "RenderMaterials response".into(),
             value: value.kind().to_owned(),
         }
         .into());
@@ -263,13 +268,15 @@ pub fn parse_render_materials_response(xml: &str) -> Result<Vec<RenderMaterialEn
 fn render_material_entry(item: &Llsd) -> Result<RenderMaterialEntry, WireError> {
     let material_id = material_id(
         item.get("ID")
-            .ok_or(LlsdError::MissingField { field: "ID" })?,
+            .ok_or_else(|| LlsdError::MissingField { field: "ID".into() })?,
     )?;
     // `require_map` validates the kind; the borrow below reuses the same value.
     item.require_map("Material", "Material")?;
     let material_value = item
         .get("Material")
-        .ok_or(LlsdError::MissingField { field: "Material" })?;
+        .ok_or_else(|| LlsdError::MissingField {
+            field: "Material".into(),
+        })?;
     Ok(RenderMaterialEntry {
         material_id,
         material: legacy_material_from_llsd(material_value)?,

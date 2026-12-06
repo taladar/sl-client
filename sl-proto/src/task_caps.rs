@@ -174,9 +174,11 @@ pub fn parse_task_inventory_unchanged(body: &Llsd) -> Result<(ObjectKey, i16), W
 fn stamped_task(body: &Llsd) -> Result<ObjectKey, WireError> {
     body.field_uuid(TASK_ID, TASK_ID)?
         .map(ObjectKey::from)
-        .ok_or(WireError::Llsd(sl_wire::LlsdError::MissingField {
-            field: TASK_ID,
-        }))
+        .ok_or_else(|| {
+            WireError::Llsd(sl_wire::LlsdError::MissingField {
+                field: TASK_ID.into(),
+            })
+        })
 }
 
 /// The contents serial an answer states. It is sixteen bits on the wire and
@@ -184,9 +186,11 @@ fn stamped_task(body: &Llsd) -> Result<ObjectKey, WireError> {
 fn serial_of(body: &Llsd) -> Result<i16, WireError> {
     let serial = body
         .field_i32(INVENTORY_SERIAL, INVENTORY_SERIAL)?
-        .ok_or(WireError::Llsd(sl_wire::LlsdError::MissingField {
-            field: INVENTORY_SERIAL,
-        }))?;
+        .ok_or_else(|| {
+            WireError::Llsd(sl_wire::LlsdError::MissingField {
+                field: INVENTORY_SERIAL.into(),
+            })
+        })?;
     Ok(i16::try_from(serial.rem_euclid(0x1_0000))
         .or_else(|_| i16::try_from(serial.rem_euclid(0x1_0000).saturating_sub(0x1_0000)))
         .unwrap_or(0))
@@ -205,11 +209,11 @@ fn serial_of(body: &Llsd) -> Result<i16, WireError> {
 pub fn parse_task_inventory_cap_reply(body: &Llsd) -> Result<TaskInventoryCapReply, WireError> {
     let task = stamped_task(body)?;
     let serial = serial_of(body)?;
-    let contents = body
-        .field_array(CONTENTS, CONTENTS)?
-        .ok_or(WireError::Llsd(sl_wire::LlsdError::MissingField {
-            field: CONTENTS,
-        }))?;
+    let contents = body.field_array(CONTENTS, CONTENTS)?.ok_or_else(|| {
+        WireError::Llsd(sl_wire::LlsdError::MissingField {
+            field: CONTENTS.into(),
+        })
+    })?;
     let items = contents
         .iter()
         .filter(|entry| entry.get("item_id").is_some())
@@ -392,16 +396,16 @@ pub fn build_get_metadata_request(task: ObjectKey, item: InventoryKey) -> String
 /// Returns a [`WireError::Llsd`] when either id is missing or of the wrong
 /// kind.
 pub fn parse_get_metadata_request(body: &Llsd) -> Result<(ObjectKey, InventoryKey), WireError> {
-    let task = body
-        .field_uuid("object-id", "object-id")?
-        .ok_or(WireError::Llsd(sl_wire::LlsdError::MissingField {
-            field: "object-id",
-        }))?;
-    let item = body
-        .field_uuid("item-id", "item-id")?
-        .ok_or(WireError::Llsd(sl_wire::LlsdError::MissingField {
-            field: "item-id",
-        }))?;
+    let task = body.field_uuid("object-id", "object-id")?.ok_or_else(|| {
+        WireError::Llsd(sl_wire::LlsdError::MissingField {
+            field: "object-id".into(),
+        })
+    })?;
+    let item = body.field_uuid("item-id", "item-id")?.ok_or_else(|| {
+        WireError::Llsd(sl_wire::LlsdError::MissingField {
+            field: "item-id".into(),
+        })
+    })?;
     Ok((ObjectKey::from(task), InventoryKey::from(item)))
 }
 

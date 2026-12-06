@@ -15,9 +15,11 @@ use uuid::Uuid;
 /// string form the lenient path historically accepted here.)
 fn require_uuid_lenient(map: &Llsd, field: &'static str) -> Result<Uuid, WireError> {
     match map.get(field) {
-        None | Some(Llsd::Undef) => Err(LlsdError::MissingField { field }),
+        None | Some(Llsd::Undef) => Err(LlsdError::MissingField {
+            field: field.into(),
+        }),
         Some(value) => llsd_uuid(value).ok_or_else(|| LlsdError::MalformedField {
-            field,
+            field: field.into(),
             value: value.kind().to_owned(),
         }),
     }

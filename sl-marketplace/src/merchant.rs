@@ -13,7 +13,7 @@ use serde_json::Value as JsonValue;
     clippy::module_name_repetitions,
     reason = "re-exported at the crate root as `sl_marketplace::MerchantStatus`, where it reads clearly"
 )]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MerchantStatus {
     /// Any 2xx reply: the agent is a marketplace merchant.
     Merchant,

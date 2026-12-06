@@ -178,7 +178,10 @@ pub fn stamp_remote_parcel_request(reply: Llsd, request: &RemoteParcelRequest) -
 /// the wrong LLSD kind.
 pub fn parse_remote_parcel_answer(body: &Llsd) -> Result<Option<RemoteParcelAnswer>, WireError> {
     if body.field_array("location", "location")?.is_none() {
-        return Err(LlsdError::MissingField { field: "location" }.into());
+        return Err(LlsdError::MissingField {
+            field: "location".into(),
+        }
+        .into());
     }
     let request = parse_remote_parcel_request(body)?;
     Ok(parse_remote_parcel_reply(body)?.map(|parcel_id| RemoteParcelAnswer { parcel_id, request }))
@@ -207,7 +210,7 @@ pub fn parse_remote_parcel_request(body: &Llsd) -> Result<RemoteParcelRequest, W
                         .as_f64()
                         .map(crate::geometry::narrow)
                         .ok_or_else(|| LlsdError::MalformedField {
-                            field: "location",
+                            field: "location".into(),
                             value: v.kind().to_owned(),
                         })
                         .map_err(WireError::from),
