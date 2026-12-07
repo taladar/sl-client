@@ -1219,31 +1219,14 @@ impl GridCore {
         }
         crate::scenario::own_stock_folders(&mut sim, account.agent_id);
         // The parcel covers the `RemoteParcelRequest` capability resolves a
-        // location against, one per parcel the scene's fixtures carry a
+        // location against, one set per parcel the scene's fixtures carry a
         // grid-wide listing for. Registered here rather than stated by the
         // scenario so a cover and the listing behind it cannot name different
         // parcels: both come out of the one fixture, as a live grid's both
-        // come out of its one land record.
-        let covers: Vec<sl_proto::SimParcel> = {
-            let world = region.world.lock();
-            world
-                .listings
-                .iter()
-                .filter_map(|listing| {
-                    let parcel = world.parcel_by_local_id(listing.local_id)?;
-                    Some(sl_proto::SimParcel {
-                        parcel_id: listing.parcel_id,
-                        west: parcel.aabb_min.x(),
-                        south: parcel.aabb_min.y(),
-                        east: parcel.aabb_max.x(),
-                        north: parcel.aabb_max.y(),
-                    })
-                })
-                .collect()
-        };
-        for cover in covers {
-            sim.add_parcel(cover);
-        }
+        // come out of its one land record. A divide or a join replaces them
+        // (`crate::parcel_edits`, the driver's overlay push).
+        let covers = region.world.lock().parcel_covers();
+        sim.set_parcels(covers);
         region.scenario.udp_assets.register_xfer_files(&mut sim);
         // The scenario's setup gets first refusal on the voice backend: it may
         // have enabled one itself, and a region that speaks a backend of its

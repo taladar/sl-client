@@ -872,6 +872,10 @@ impl ParcelListing {
         adult: sl_proto::AdultListingBits,
     ) -> ParcelDetails {
         let (global_x, global_y) = region.region_handle.global_coordinates();
+        // The parcel's own flag, as OpenSim's `SendParcelInfo` reads it: land
+        // that changed hands keeps a price of 0 and is not for sale. A listing
+        // states a price only while it is (`ParcelDetails::sale_price`).
+        let for_sale = parcel.flags().contains(sl_proto::ParcelFlags::FOR_SALE);
         ParcelDetails {
             parcel_id: self.parcel_id,
             owner_id: parcel.owner.uuid(),
@@ -882,7 +886,7 @@ impl ParcelListing {
             flags: sl_proto::ParcelListingFlags::new(
                 region.maturity,
                 parcel.owner.is_group(),
-                parcel.sale_price.is_some(),
+                for_sale,
                 adult,
             ),
             global_position: GlobalCoordinates::new(
@@ -893,7 +897,7 @@ impl ParcelListing {
             sim_name: region.sim_name.clone(),
             snapshot_id: parcel.snapshot_id,
             dwell: self.dwell,
-            sale_price: parcel.sale_price.clone(),
+            sale_price: parcel.sale_price.clone().filter(|_price| for_sale),
             // The same auction, in the signed field the listing carries it in;
             // an id past the signed range is not one a simulator mints, so
             // "no auction" is the honest answer for one.
@@ -1511,6 +1515,54 @@ impl SceneFixtures {
             .find(|listing| listing.parcel_id == parcel_id)?;
         let parcel = self.parcel_by_local_id(listing.local_id)?;
         Some((listing, parcel))
+    }
+
+    /// The rectangles the `RemoteParcelRequest` capability resolves a location
+    /// against, for every parcel with a grid-wide listing: one per run of 4 m
+    /// blocks the parcel's bitmap marks in a row, so a location on a corner a
+    /// divide cut off resolves to the cut and not to the parcel whose
+    /// bounding box still spans it. A parcel whose bitmap marks nothing is
+    /// covered by its bounding box.
+    #[must_use]
+    pub fn parcel_covers(&self) -> Vec<sl_proto::SimParcel> {
+        let mut covers = Vec::new();
+        for listing in &self.listings {
+            let Some(parcel) = self.parcel_by_local_id(listing.local_id) else {
+                continue;
+            };
+            let before = covers.len();
+            for row in 0..CELLS_PER_EDGE {
+                let mut run: Option<usize> = None;
+                for cell in 0..=CELLS_PER_EDGE {
+                    let marked = cell < CELLS_PER_EDGE
+                        && parcel.contains_point(cell_metres(cell), cell_metres(row));
+                    match (marked, run) {
+                        (true, None) => run = Some(cell),
+                        (false, Some(start)) => {
+                            covers.push(sl_proto::SimParcel {
+                                parcel_id: listing.parcel_id,
+                                west: cell_edge(start),
+                                south: cell_edge(row),
+                                east: cell_edge(cell),
+                                north: cell_edge(row.saturating_add(1)),
+                            });
+                            run = None;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if covers.len() == before {
+                covers.push(sl_proto::SimParcel {
+                    parcel_id: listing.parcel_id,
+                    west: parcel.aabb_min.x(),
+                    south: parcel.aabb_min.y(),
+                    east: parcel.aabb_max.x(),
+                    north: parcel.aabb_max.y(),
+                });
+            }
+        }
+        covers
     }
 
     /// Every object the region shows: its prims, then each NPC's avatar body
@@ -5471,6 +5523,38 @@ mod test {
             details.global_position.y().to_bits(),
             256_000.0_f64.to_bits()
         );
+        Ok(())
+    }
+
+    /// A listing is for sale by the parcel's own flag, as OpenSim's
+    /// `SendParcelInfo` reads it: land that changed hands keeps a price of 0
+    /// and lists as not for sale, with no price.
+    #[test]
+    fn a_listing_is_for_sale_by_the_parcels_flag() -> Result<(), String> {
+        let parcel_id = ParcelKey::from(uuid::Uuid::from_u128(0xBEEF));
+        let mut world = SceneFixtures::new();
+        let mut parcel =
+            region_wide_parcel(RegionLocalParcelId(3), OwnerKey::Agent(agent(7)), "Sold");
+        parcel.sale_price = Some(LindenAmount(0));
+        world.add_parcel(parcel, parcel_id, 0.0);
+        let region = test_region("Fake Region", 1000, 1000);
+        let (listing, parcel) = world
+            .listing_by_parcel_id(parcel_id)
+            .ok_or("the grid-wide id resolves to nothing")?;
+        let details = listing.details(parcel, &region, sl_proto::AdultListingBits::AdultOnly);
+        assert_eq!(details.flags, sl_proto::ParcelListingFlags::NONE);
+        assert_eq!(details.sale_price, None);
+        let parcel = world
+            .parcel_mut(RegionLocalParcelId(3))
+            .ok_or("the parcel is gone")?;
+        parcel.raw_parcel_flags |= sl_proto::ParcelFlags::FOR_SALE.bits();
+        parcel.sale_price = Some(LindenAmount(5));
+        let (listing, parcel) = world
+            .listing_by_parcel_id(parcel_id)
+            .ok_or("the grid-wide id resolves to nothing")?;
+        let details = listing.details(parcel, &region, sl_proto::AdultListingBits::AdultOnly);
+        assert_eq!(details.flags, sl_proto::ParcelListingFlags::FOR_SALE);
+        assert_eq!(details.sale_price, Some(LindenAmount(5)));
         Ok(())
     }
 

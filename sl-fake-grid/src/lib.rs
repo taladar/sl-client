@@ -90,7 +90,9 @@ pub use directory::{
     CapPicker, DirectoryListings, DirectoryPolicy, GroupSearch, ListedEvent, ListedGroup,
     ListedParcel, ListedRegion, ListedResident, PeopleSearch, UdpPicker,
 };
-pub use economy_policy::{EconomyConfig, EconomyEvent, open_sim_prices, second_life_prices};
+pub use economy_policy::{
+    EconomyConfig, EconomyEvent, LandHelper, open_sim_prices, second_life_prices,
+};
 pub use error::Error;
 pub use estate::EstateFixture;
 pub use fixtures::{

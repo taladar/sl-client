@@ -150,6 +150,27 @@ pub const SCRIPTS_REGION: &str = "Fake Region Scripts";
 /// How many regions north of [`START_REGION`] [`SCRIPTS_REGION`] lies.
 const SCRIPTS_REGION_OFFSET: u32 = 10;
 
+/// The name of a region south of [`START_REGION`], far from it, held whole by
+/// a group, "Public Sandbox Group": the sandbox ([`sl_fake_grid::fixtures::sandbox`]), a
+/// stand-in for the aditi sandbox `land-transactions` is taken to on Second
+/// Life, where neither avatar holds land.
+///
+/// Only the Second-Life-flavoured grid has it: on OpenSim the census divides
+/// its plot off land the primary holds, and no OpenSim-flavoured case needs
+/// somebody else's parcel.
+pub const SANDBOX_REGION: &str = "Fake Region Sandbox";
+
+/// How many regions south of [`START_REGION`] [`SANDBOX_REGION`] lies.
+const SANDBOX_REGION_OFFSET: u32 = 10;
+
+/// The group holding [`SANDBOX_REGION`]'s parcel, founded by the tertiary so
+/// that neither avatar a two-avatar case logs in is a member.
+const SANDBOX_GROUP: u128 = 0xC0_4F_A6_00_5A;
+
+/// The name of [`SANDBOX_GROUP`]: the aditi sandbox's group, as the pass's
+/// balance reply names it.
+const SANDBOX_GROUP_NAME: &str = "Public Sandbox Group";
+
 /// The cases that run against the fake grid on every `cargo test`.
 ///
 /// Two rules decide membership. Each case's fixtures must all be **offline** —
@@ -231,6 +252,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "parcel-divide-join-refused",
     "parcel-crossing",
     "parcel-privacy",
+    "land-transactions",
     "region-info",
     "terrain-editing",
     "estate-info",
@@ -467,7 +489,7 @@ impl FakeGridHarness {
         };
         let (_primary, founder, _founder_id) = ACCOUNTS[0];
         let (_secondary, member, _member_id) = ACCOUNTS[1];
-        let grid = builder
+        builder = builder
             .group(sl_fake_grid::GroupConfig {
                 group_id: GroupKey::from(Uuid::from_u128(CENSUS_GROUP)),
                 name: CENSUS_GROUP_NAME.to_owned(),
@@ -481,7 +503,30 @@ impl FakeGridHarness {
             .region(sl_fake_grid::catalogue().into_region(start))
             .region(sl_fake_grid::fixtures::border::border().into_region(east))
             .region(far)
-            .region(sl_fake_grid::fixtures::scripts_scene::region().into_region(scripts))
+            .region(sl_fake_grid::fixtures::scripts_scene::region().into_region(scripts));
+        // After the others, since the first region is where an account starts.
+        if imitates == sl_fake_grid::ImitatedGrid::SecondLife {
+            let (_tertiary, sandbox_founder, _sandbox_founder_id) = ACCOUNTS[2];
+            let group = GroupKey::from(Uuid::from_u128(SANDBOX_GROUP));
+            let sandbox = sl_fake_grid::RegionConfig {
+                name: SANDBOX_REGION.to_owned(),
+                heartbeat,
+                grid_y: sl_fake_grid::RegionConfig::default()
+                    .grid_y
+                    .saturating_sub(SANDBOX_REGION_OFFSET),
+                ..sl_fake_grid::RegionConfig::default()
+            };
+            builder = builder
+                .group(sl_fake_grid::GroupConfig {
+                    group_id: group,
+                    name: SANDBOX_GROUP_NAME.to_owned(),
+                    charter: String::new(),
+                    founder: (sandbox_founder.to_owned(), LAST_NAME.to_owned()),
+                    members: Vec::new(),
+                })
+                .region(sl_fake_grid::fixtures::sandbox::sandbox(group).into_region(sandbox));
+        }
+        let grid = builder
             .start()
             .await
             .map_err(|error| TestFailure::State(format!("the fake grid did not start: {error}")))?;

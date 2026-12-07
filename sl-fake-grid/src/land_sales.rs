@@ -28,7 +28,7 @@ const SALE_FLAGS: u32 = ParcelFlags::FOR_SALE.bits()
 const FOR_SALE_OBJECTS: u32 = 1 << 7;
 
 /// `PF_SELL_PARCEL_OBJECTS`: the objects go to the buyer.
-const SELL_PARCEL_OBJECTS: u32 = 1 << 14;
+const SELL_PARCEL_OBJECTS: u32 = 1 << 16;
 
 /// The access-list entry flag a pass is written under (`AL_ACCESS`).
 const PASS_ENTRY: ParcelAccessFlags = ParcelAccessFlags(1);

@@ -1640,10 +1640,18 @@ pub(crate) async fn run_region_watcher(
                                         Ok(())
                                     }
                                     // The overlay as this session's viewer
-                                    // sees whose land is whose.
+                                    // sees whose land is whose, and the
+                                    // `RemoteParcelRequest` covers brought up
+                                    // to a divide or a join.
                                     RegionChange::OverlayChanged => {
-                                        let overlay =
-                                            state.world.lock().overlay_for(state.avatar.agent_id);
+                                        let (overlay, covers) = {
+                                            let world = state.world.lock();
+                                            (
+                                                world.overlay_for(state.avatar.agent_id),
+                                                world.parcel_covers(),
+                                            )
+                                        };
+                                        state.sim.set_parcels(covers);
                                         state.sim.send_parcel_overlay(&overlay, now)
                                     }
                                     RegionChange::RegionConfigured(limits) => {

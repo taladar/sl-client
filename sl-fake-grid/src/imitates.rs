@@ -61,6 +61,7 @@
 //! | a circuit the client stops answering ([`circuit_policy`](ImitatedGrid::circuit_policy)) | an unacknowledged packet is sent four times, a second apart, and given up; a silent client is dropped after 100 s without a word | an unacknowledged packet is resent for as long as the circuit lasts; a silent client is kicked after 60 s |
 //! | how an `ObjectUpdate` is put on the wire ([`CircuitPolicy::short_zero_tails`]) | zero-coded, its final run of zeros one short | as encoded |
 //! | what a region says of itself on arrival ([`arrival_policy`](ImitatedGrid::arrival_policy)) | a product name, SKU and data centre; a `HealthMessage` and an `AgentStateUpdate` whose preferences are not the stored ones; two handshakes down each child circuit; `SimStats` every 2 s and the time every 10 s, with a sun direction | none of the three names; neither message; one handshake; `SimStats` every 3 s with six more statistics and the time every 2.55 s, with no sun direction |
+//! | how the land helper answers ([`LandHelper`](crate::LandHelper), picked by [`EconomyConfig::for_grid`](crate::EconomyConfig::for_grid)) | from the config: requirements, a quote in cents and local currency, its token, which a `buyLandPrep` must echo — the reference's reading, not a measurement (see below) | `SampleMoneyModule`'s fixed answer: an estimate of 0 cents, an empty `membership`, `landuse` in lower case, a fixed token; a `buyLandPrep` always succeeds |
 //! | the account's entitlements ([`describes_account_entitlements`](ImitatedGrid::describes_account_entitlements)) | a benefits package, its subscription name, every package's numbers, and the maturity preference | none of the four; a viewer prices uploads from the legacy `EconomyData` instead |
 //! | how a teleport runs and how it is refused ([`teleport_policy`](ImitatedGrid::teleport_policy)) | `resolving` and `Sending to destination.` between the start and the finish; a refusal after the start, over the event queue, as a key with an `AlertInfo`; a cancel answered `TPCancelled`; a region above the maturity preference refused; a local teleport flagged `WITHIN_REGION` | no progress lines; a refusal before any start, over UDP, as a sentence with no alert; a cancel unanswered; no maturity check; the request's flags alone |
 //! | a parcel listing's flags for an adult region ([`ParcelPolicy::adult_listing_bits`]) | the adult and the mature bit, `0x03` | the adult bit alone, `0x02` |
@@ -205,7 +206,16 @@
 //! second row until aditi was measured sending none either. What is left of
 //! [`EconomyConfig`](crate::EconomyConfig) — the L$-to-dollars rate, whether
 //! the site is up, whether buying land demands an upgrade, the confirm token —
-//! is deliberately *not* flavour policy but test policy, set per test.
+//! is deliberately *not* flavour policy but test policy, set per test. The
+//! land helper's shape is the exception, and only on the OpenSim side, where
+//! the answer is a fixed one read from source and measured by
+//! `land-transactions`.
+//!
+//! Second Life's land helper is **not imitated**: aditi's answered every
+//! preflight that its billing system was down (`land-transactions`,
+//! 2026-10-17), a live outage rather than an answer, so the census holds the
+//! Second-Life-flavoured grid to everything but that one key (`preflight_b`)
+//! and the flavour keeps the reference viewer's reading of the call.
 //!
 //! One thing is deliberately **not** flavour-decided and is not a to-do:
 //! [`GridIdentity::platform`](crate::GridIdentity) stays `OpenSim` whichever
@@ -3264,7 +3274,8 @@ pub struct ParcelPolicy {
     pub empty_list_placeholder_names_its_list: bool,
     /// Whether a changed parcel's record — an About Land save, a purchase, a
     /// deed, an abandonment, a reclaim — is pushed to every avatar in the
-    /// region, the ones not standing on it under `-10000`. OpenSim's
+    /// region, the one who changed it included, the ones not standing on it
+    /// under `-10000`. OpenSim's
     /// `UpdateLandProperties` and `SendLandUpdateToAvatars` do (measured by
     /// `land-transactions`, 2026-10-17); Second Life is unmeasured for an
     /// owner's change — the test avatars own no land there — and keeps the

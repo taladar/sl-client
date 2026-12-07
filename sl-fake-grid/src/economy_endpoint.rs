@@ -9,8 +9,8 @@ use sl_wire::{
     BUY_CURRENCY_METHOD, BUY_LAND_PREP_METHOD, CURRENCY_HELPER_PATH, GET_CURRENCY_QUOTE_METHOD,
     HelperOutcome, LAND_TOOL_HELPER_PATH, PREFLIGHT_BUY_LAND_PREP_METHOD, WireError,
     build_buy_currency_response, build_buy_land_prep_response, build_currency_quote_response,
-    build_fault, build_preflight_land_prep_response, parse_buy_currency_request,
-    parse_buy_land_prep_request, parse_currency_quote_request, parse_preflight_land_prep_request,
+    build_fault, parse_buy_currency_request, parse_buy_land_prep_request,
+    parse_currency_quote_request, parse_preflight_land_prep_request,
 };
 
 use crate::http_answer::HttpAnswer;
@@ -50,9 +50,8 @@ pub(crate) fn handle_helper(core: &Arc<GridCore>, path: &str, body: &[u8]) -> Ht
             })
         }
         (LAND_TOOL_HELPER_PATH, PREFLIGHT_BUY_LAND_PREP_METHOD) => {
-            parse_preflight_land_prep_request(text).map(|request| {
-                build_preflight_land_prep_response(&economy.preflight_land(&request))
-            })
+            parse_preflight_land_prep_request(text)
+                .map(|request| economy.preflight_land_document(&request))
         }
         (LAND_TOOL_HELPER_PATH, BUY_LAND_PREP_METHOD) => {
             parse_buy_land_prep_request(text).map(|request| {

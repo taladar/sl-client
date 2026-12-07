@@ -71,7 +71,7 @@ pub(crate) fn answer_parcel_edit(
                 EditEcho::Fixed(sequence_id) => sequence_id,
                 EditEcho::LastSequence => parcel.sequence_id,
             };
-            return Some(echo_parcel(world, update.local_id, echo, sim));
+            return Some(echo_parcel(world, update.local_id, echo, policy, sim));
         }
         // A purchase, made only of land for sale to the buyer at its price:
         // the buyer owns it, under the group its buy names, and it comes off
@@ -94,7 +94,7 @@ pub(crate) fn answer_parcel_edit(
                         _ => OwnerKey::Agent(agent.agent_id),
                     };
                     land_sales::change_hands(parcel, owner, *group_id);
-                    return Some(hands_changed(world, *local_id, agent, sim, now));
+                    return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
                 }
                 Err(land_sales::BuyRefused::NotForSale) => {
                     if let Some(told) = policy.not_for_sale_told {
@@ -119,7 +119,7 @@ pub(crate) fn answer_parcel_edit(
                 return Some(Vec::new());
             }
             land_sales::change_hands(parcel, OwnerKey::Group(*group_id), Some(*group_id));
-            return Some(hands_changed(world, *local_id, agent, sim, now));
+            return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
         }
         // Abandoning, by the land's own holder only, hands it back to the
         // estate. Neither grid says anything to an agent that may not.
@@ -131,10 +131,12 @@ pub(crate) fn answer_parcel_edit(
                 return Some(Vec::new());
             }
             land_sales::abandon(parcel, AgentKey::from(region.sim_owner), policy);
-            return Some(hands_changed(world, *local_id, agent, sim, now));
+            return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
         }
         // Reclaiming is the estate taking land back into use: its owner or a
-        // manager may, of land somebody else holds, and nobody is told when
+        // manager may, of any land -- the estate owner's own included, which
+        // OpenSim's `CanReclaimParcel` does not tell apart and answers like any
+        // other (`land-transactions`, 2026-10-17) -- and nobody is told when
         // another agent tries.
         ServerEvent::ParcelReclaimed { local_id } => {
             let estate_owner = AgentKey::from(region.sim_owner);
@@ -142,11 +144,11 @@ pub(crate) fn answer_parcel_edit(
             let Some(parcel) = world.parcel_mut(*local_id) else {
                 return Some(Vec::new());
             };
-            if !of_the_estate || land_sales::holds(parcel, estate_owner) {
+            if !of_the_estate {
                 return Some(Vec::new());
             }
             land_sales::reclaim(parcel, estate_owner);
-            return Some(hands_changed(world, *local_id, agent, sim, now));
+            return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
         }
         // Cutting a rectangle off a parcel, and joining the parcels in one.
         // Neither has a reply of its own: what a viewer reads back is the
@@ -678,17 +680,34 @@ fn apply_update(parcel: &mut ParcelInfo, update: &ParcelUpdate, policy: ParcelPo
 /// ([`EditEcho`]) — and returns the record under the sequence id of an
 /// unsolicited push as the change the parcel's other occupants have to be told
 /// about.
+///
+/// On a grid whose land changes reach the whole region
+/// ([`ParcelPolicy::land_change_reaches_region`]) the editing agent is told as
+/// every other avatar is: under `sequence_id` while it stands on the parcel,
+/// and under `-10000` from anywhere else. OpenSim's `UpdateLandProperties`
+/// and `SendLandUpdateToAvatars` loop over the region's avatars without
+/// singling the editor out (`land-transactions`, 2026-10-17, A changing the
+/// plot from the region's centre).
 fn echo_parcel(
     world: &SceneFixtures,
     local_id: RegionLocalParcelId,
     sequence_id: i32,
+    policy: ParcelPolicy,
     sim: &mut SimSession,
 ) -> Vec<RegionChange> {
     let Some(parcel) = world.parcel_by_local_id(local_id) else {
         return Vec::new();
     };
+    let standing = sim.arrival_position().position;
+    let on_it = world
+        .parcel_at(standing.x(), standing.y())
+        .is_some_and(|under| under.local_id == local_id);
     let mut echo: ParcelInfo = parcel.clone();
-    echo.sequence_id = sequence_id;
+    echo.sequence_id = if on_it || !policy.land_change_reaches_region {
+        sequence_id
+    } else {
+        crate::imitates::SELECTED_PARCEL_SEQUENCE_ID
+    };
     // Over the event queue, as both live grids deliver a parcel record; the
     // UDP message has no room for the media and extended-flag blocks.
     sim.enqueue_parcel_properties(&echo);
@@ -910,13 +929,15 @@ fn tell(sim: &mut SimSession, text: &str, now: Instant) {
     }
 }
 
-/// Re-sends this session's agent the region's ownership overlay.
+/// Re-sends this session's agent the region's ownership overlay, and brings
+/// the session's `RemoteParcelRequest` covers up to the land it shows.
 fn resend_overlay(
     world: &SceneFixtures,
     agent: &AvatarIdentity,
     sim: &mut SimSession,
     now: Instant,
 ) {
+    sim.set_parcels(world.parcel_covers());
     if let Err(error) = sim.send_parcel_overlay(&world.overlay_for(agent.agent_id), now) {
         tracing::warn!("re-sending the parcel overlay failed: {error}");
     }
@@ -928,11 +949,11 @@ fn resend_overlay(
 fn hands_changed(
     world: &SceneFixtures,
     local_id: RegionLocalParcelId,
-    agent: &AvatarIdentity,
+    (agent, policy): (&AvatarIdentity, ParcelPolicy),
     sim: &mut SimSession,
     now: Instant,
 ) -> Vec<RegionChange> {
-    let mut changes = push_parcel(world, local_id, sim);
+    let mut changes = push_parcel(world, local_id, policy, sim);
     resend_overlay(world, agent, sim, now);
     changes.push(RegionChange::OverlayChanged);
     changes
@@ -945,9 +966,10 @@ fn hands_changed(
 fn push_parcel(
     world: &SceneFixtures,
     local_id: RegionLocalParcelId,
+    policy: ParcelPolicy,
     sim: &mut SimSession,
 ) -> Vec<RegionChange> {
-    echo_parcel(world, local_id, UNSOLICITED_SEQUENCE_ID, sim)
+    echo_parcel(world, local_id, UNSOLICITED_SEQUENCE_ID, policy, sim)
 }
 
 #[cfg(test)]

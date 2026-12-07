@@ -23,6 +23,7 @@ pub mod directory;
 pub mod far_floor;
 pub mod npcs;
 pub mod prims;
+pub mod sandbox;
 pub mod scenarios;
 pub mod scripted_avatar;
 pub mod scripts_scene;

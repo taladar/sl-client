@@ -289,4 +289,46 @@ mod tests {
         assert_eq!(world.parcels.len(), 1);
         Ok(())
     }
+
+    /// After a cut, a location on it resolves to the cut's key and one beside
+    /// it to the parcel it was cut from, whose bounding box still spans the
+    /// cut: the covers follow the bitmaps, not the boxes.
+    #[test]
+    fn a_cut_is_covered_by_its_own_key() -> Result<(), &'static str> {
+        let mut world = SceneFixtures::new();
+        let whole = sl_proto::ParcelKey::from(uuid::Uuid::from_u128(1));
+        world.add_parcel(
+            region_wide_parcel(
+                RegionLocalParcelId(1),
+                OwnerKey::Agent(AgentKey::from(uuid::Uuid::nil())),
+                "Land",
+            ),
+            whole,
+            0.0,
+        );
+        let (cut, _rest) = subdivide(
+            &mut world,
+            RegionLocalParcelId(1),
+            Blocks::of_metres(0, 0, 32, 32),
+        )
+        .ok_or("the parcel is gone")?;
+        let cut_key = world
+            .listing_by_local_id(cut.local_id)
+            .ok_or("the cut has no listing")?
+            .parcel_id;
+        let covers = world.parcel_covers();
+        let at = |x: f32, y: f32| {
+            covers
+                .iter()
+                .find(|cover| {
+                    cover.west <= x && x < cover.east && cover.south <= y && y < cover.north
+                })
+                .map(|cover| cover.parcel_id)
+        };
+        assert_eq!(at(16.0, 16.0), Some(cut_key));
+        assert_eq!(at(40.0, 16.0), Some(whole));
+        assert_eq!(at(16.0, 40.0), Some(whole));
+        assert_eq!(at(255.0, 255.0), Some(whole));
+        Ok(())
+    }
 }

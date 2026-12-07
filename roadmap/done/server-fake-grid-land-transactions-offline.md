@@ -2,7 +2,7 @@
 id: server-fake-grid-land-transactions-offline
 title: Fake grid — answer land-transactions as each grid does, and run it offline
 topic: server
-status: ready
+status: done
 origin: server-fake-grid-parcel-divide-join (2026-12-07)
 refs: [server-fake-grid-parcel-divide-join, gridspec-land-transactions,
   gridspec-aditi-test-land]
@@ -60,3 +60,31 @@ that flavour and say why in `imitates.rs`.
 `land-transactions` declares both fake flavours, is in `OFFLINE_CASES` and
 passes on both, and the book's sentence on the fake grid in § Transactions
 is replaced by a column.
+
+## Done (2026-12-07)
+
+`land-transactions` declares both fake flavours, is in `OFFLINE_CASES` and
+passes on both.
+
+- **OpenSim flavour.** The acting avatar is told as everyone else is: off the
+  parcel, under `-10000` (`echo_parcel`). A reclaim of land the estate owner
+  already holds is answered like any other, as `CanReclaimParcel` asks only
+  who reclaims. The land helper answers as `SampleMoneyModule` does
+  (`LandHelper::SampleMoneyModule`). The deed's listing came from two faults:
+  a `RemoteParcelRequest` resolved the plot's point to the parcel it was cut
+  from, since the covers were the login's bounding boxes, and the listing
+  stated a price for land off the market, which the encoder reads as for
+  sale. The covers are drawn from the bitmaps now and redrawn with every
+  overlay push (`SceneFixtures::parcel_covers`, `SimSession::set_parcels`),
+  and a listing is for sale by the parcel's `FOR_SALE` flag.
+- **Second Life flavour.** The harness adds `Fake Region Sandbox`, a region
+  held whole by `Public Sandbox Group` (founded by the tertiary), with a
+  pass at L$ 10 for 10 h (`fixtures::sandbox`), and the case starts there. A
+  pass paid to a group names it as Second Life does, with the space a
+  missing last name leaves. `preflight_b` is not held on that flavour, since
+  aditi's answer was an outage (`imitates.rs`).
+- `PF_SELL_PARCEL_OBJECTS` is bit 16, not 14, in what a change of hands
+  clears.
+
+Found on the way: the overlay draws land with any price as for sale
+([[server-fake-grid-overlay-for-sale-class]]).

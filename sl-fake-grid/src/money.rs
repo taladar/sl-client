@@ -655,11 +655,15 @@ async fn buy_pass(
     };
     let owner = match transaction.dest {
         OwnerKey::Agent(owner) => legacy_name(core, owner),
+        // Second Life names a group payee as a legacy name with no last name,
+        // so its name is followed by the space that would part the two: "You
+        // paid Public Sandbox Group  L$10 for a land access pass."
+        // (`land-transactions`, 2026-10-17).
         OwnerKey::Group(group) => core
             .groups
             .lock()
             .name_of(group)
-            .map_or_else(String::new, ToOwned::to_owned),
+            .map_or_else(String::new, |name| format!("{name} ")),
     };
     let reply = transaction.reply(Told {
         agent,

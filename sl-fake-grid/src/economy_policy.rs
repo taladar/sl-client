@@ -77,6 +77,8 @@
 //! OpenSim charges group creation from `IMoneyModule.GroupCreationCharge`,
 //! hard-coded `0`, and never consults this number.
 
+use std::collections::HashMap;
+
 use sl_proto::{EconomyData, LandImpact};
 use sl_types::key::AgentKey;
 use sl_types::money::LindenAmount;
@@ -125,7 +127,38 @@ pub struct EconomyConfig {
     /// over UDP to an `EconomyDataRequest` — [`second_life_prices`] or
     /// [`open_sim_prices`], picked by [`EconomyConfig::for_grid`].
     pub prices: EconomyData,
+    /// How the land helper answers a `preflightBuyLandPrep` and a
+    /// `buyLandPrep`, picked by [`EconomyConfig::for_grid`].
+    pub land_helper: LandHelper,
 }
+
+/// How a grid's land helper (`landtool.php`) answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LandHelper {
+    /// From the config: its membership and land-use requirements, a quote in
+    /// cents and in local currency, and its token, which a `buyLandPrep` must
+    /// echo — the reference viewer's reading of the calls. Second Life's
+    /// helper is unmeasured: aditi's answered that its billing system was
+    /// down (`land-transactions`, 2026-10-17).
+    Quoting,
+    /// As OpenSim's `SampleMoneyModule` answers, whatever is asked: a
+    /// preflight's `success` with `currency.estimatedCost` 0, an empty
+    /// `membership` (the module writes its levels into a table it never
+    /// sends), `landuse` — not the `landUse` the reference reads — with no
+    /// upgrade and a placeholder action, and a fixed `confirm`; a
+    /// `buyLandPrep`'s `success` alone, whatever it confirms. Read from
+    /// `preflightBuyLandPrep_func` and `landBuy_func`, and the preflight's
+    /// keys measured by `land-transactions` (2026-10-17).
+    SampleMoneyModule,
+}
+
+/// The placeholder action OpenSim's `SampleMoneyModule` writes into its land
+/// helper's `landuse`.
+const SAMPLE_MONEY_MODULE_ACTION: &str = "http://invaliddomaininvalid.com/";
+
+/// The `confirm` OpenSim's `SampleMoneyModule` hands out with every land
+/// preflight.
+const SAMPLE_MONEY_MODULE_CONFIRM: &str = "asdfajsdkfjasdkfjalsdfjasdf";
 
 impl Default for EconomyConfig {
     /// The Second Life flavour's economy: [`ImitatedGrid`]'s own default.
@@ -262,6 +295,10 @@ impl EconomyConfig {
             land_use_upgrade: false,
             confirm_token: "fake-grid-confirm".to_owned(),
             prices: grid.prices(),
+            land_helper: match grid {
+                ImitatedGrid::SecondLife => LandHelper::Quoting,
+                ImitatedGrid::OpenSim => LandHelper::SampleMoneyModule,
+            },
         }
     }
 
@@ -355,13 +392,46 @@ impl EconomyConfig {
         })
     }
 
+    /// Answers `preflightBuyLandPrep` as the XML-RPC document the helper
+    /// sends, in the shape [`land_helper`](Self::land_helper) names.
+    #[must_use]
+    pub fn preflight_land_document(&self, request: &LandPrepRequest) -> String {
+        match self.land_helper {
+            LandHelper::Quoting => {
+                sl_wire::build_preflight_land_prep_response(&self.preflight_land(request))
+            }
+            LandHelper::SampleMoneyModule if !self.site_valid => {
+                sl_wire::build_preflight_land_prep_response(&HelperOutcome::Failed(site_down()))
+            }
+            LandHelper::SampleMoneyModule => {
+                let text = |value: &str| sl_wire::Llsd::String(value.to_owned());
+                let currency =
+                    HashMap::from([("estimatedCost".to_owned(), sl_wire::Llsd::Integer(0))]);
+                let land_use = HashMap::from([
+                    ("upgrade".to_owned(), sl_wire::Llsd::Boolean(false)),
+                    ("action".to_owned(), text(SAMPLE_MONEY_MODULE_ACTION)),
+                ]);
+                let answer = HashMap::from([
+                    ("success".to_owned(), sl_wire::Llsd::Boolean(true)),
+                    ("currency".to_owned(), sl_wire::Llsd::Map(currency)),
+                    ("membership".to_owned(), sl_wire::Llsd::Map(HashMap::new())),
+                    ("landuse".to_owned(), sl_wire::Llsd::Map(land_use)),
+                    ("confirm".to_owned(), text(SAMPLE_MONEY_MODULE_CONFIRM)),
+                ]);
+                sl_wire::xmlrpc::build_method_response(&[sl_wire::Llsd::Map(answer)])
+            }
+        }
+    }
+
     /// Answers `buyLandPrep`: the event to publish on success.
     #[must_use]
     pub fn buy_land(&self, request: &LandPrepRequest) -> HelperOutcome<EconomyEvent> {
         if !self.site_valid {
             return HelperOutcome::Failed(site_down());
         }
-        if request.confirm.as_deref() != Some(self.confirm_token.as_str()) {
+        if self.land_helper == LandHelper::Quoting
+            && request.confirm.as_deref() != Some(self.confirm_token.as_str())
+        {
             return HelperOutcome::Failed(bad_confirm());
         }
         HelperOutcome::Ok(EconomyEvent::LandPrepared {
@@ -553,5 +623,60 @@ mod test {
             HelperOutcome::Failed(_)
         ));
         assert!(matches!(down.buy_currency(&buy), HelperOutcome::Failed(_)));
+    }
+
+    /// The OpenSim flavour's land preflight is `SampleMoneyModule`'s: an empty
+    /// `membership`, `landuse` in lower case, an estimate of 0 cents and no
+    /// local one, and its fixed token — which a `buyLandPrep` need not echo.
+    #[test]
+    fn opensims_land_helper_answers_as_its_sample_money_module() -> Result<(), String> {
+        let config = EconomyConfig::for_grid(ImitatedGrid::OpenSim);
+        let request = sl_wire::LandPrepRequest {
+            agent_id: Uuid::from_u128(7),
+            secure_session_id: Uuid::from_u128(8),
+            language: "en".to_owned(),
+            billable_area: 512,
+            currency_buy: 0,
+            level_id: None,
+            estimated_cost: None,
+            estimated_local_cost: None,
+            confirm: None,
+            password: None,
+        };
+        let document = config.preflight_land_document(&request);
+        let response =
+            sl_wire::xmlrpc::parse_method_response(&document).map_err(|error| error.to_string())?;
+        let answer = response.first_param().ok_or("no answer")?;
+        let sl_wire::Llsd::Map(members) = answer else {
+            return Err("the answer is not a struct".to_owned());
+        };
+        let mut keys: Vec<&str> = members.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["confirm", "currency", "landuse", "membership", "success"]
+        );
+        assert_eq!(
+            members.get("membership"),
+            Some(&sl_wire::Llsd::Map(std::collections::HashMap::new()))
+        );
+        let decoded = sl_wire::parse_preflight_land_prep_response(&document)
+            .map_err(|error| error.to_string())?;
+        let HelperOutcome::Ok(prep) = decoded else {
+            return Err("the preflight failed".to_owned());
+        };
+        assert_eq!(prep.estimated_cost, Some(0));
+        assert_eq!(prep.estimated_local_cost, None);
+        assert!(matches!(
+            config.buy_land(&request),
+            HelperOutcome::Ok(EconomyEvent::LandPrepared { .. })
+        ));
+        // Second Life's flavour keeps the reference's reading.
+        let quoting = EconomyConfig::for_grid(ImitatedGrid::SecondLife);
+        assert!(matches!(
+            quoting.buy_land(&request),
+            HelperOutcome::Failed(_)
+        ));
+        Ok(())
     }
 }

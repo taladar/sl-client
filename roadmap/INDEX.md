@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 294 |
+| ready | 293 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1684 |
+| bugs | 6 |
+| done | 1685 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2206** |
+| **total** | **2207** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (294)
+## ready (293)
 
 ### viewer
 
@@ -991,8 +991,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-inventory-persists-across-logins`](ready/server-fake-grid-inventory-persists-across-logins.md)
   — Fake grid — keep an account's inventory, versions included, from one login
   to the next (blocked by `gridspec-inventory-fetch` (done))
-- [`server-fake-grid-land-transactions-offline`](ready/server-fake-grid-land-transactions-offline.md)
-  — Fake grid — answer land-transactions as each grid does, and run it offline
 - [`server-fake-grid-material-edits`](ready/server-fake-grid-material-edits.md)
   — Fake grid — apply legacy and PBR material edits and push overrides
 - [`server-fake-grid-mesh-upload-cost`](ready/server-fake-grid-mesh-upload-cost.md)
@@ -1157,7 +1155,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (6)
 
 ### viewer
 
@@ -1173,7 +1171,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1684)
+### server
+
+- [`server-fake-grid-overlay-for-sale-class`](bugs/server-fake-grid-overlay-for-sale-class.md)
+  — Fake grid — the overlay calls land for sale whenever it has a price
+
+## done (1685)
 
 ### protocol
 
@@ -4579,6 +4582,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-inventory-udp-mutations`](done/server-fake-grid-inventory-udp-mutations.md)
   — Fake grid — the UDP inventory mutations, Trash gating and pushes (blocked by
   `gridspec-inventory-mutations` (done))
+- [`server-fake-grid-land-transactions-offline`](done/server-fake-grid-land-transactions-offline.md)
+  — Fake grid — answer land-transactions as each grid does, and run it offline
 - [`server-fake-grid-login-response-sections`](done/server-fake-grid-login-response-sections.md)
   — The fake grid's login response lacks the sections and scalars the live grids
   send

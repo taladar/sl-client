@@ -81,6 +81,17 @@ const PRICE: i32 = 1;
 /// How many hours a pass lasts.
 const PASS_HOURS: f32 = 1.0;
 
+/// Where the census starts on the Second-Life-flavoured fake grid: its
+/// sandbox, a group's parcel that stands in for the aditi sandbox the live
+/// run is taken to ([`crate::fake::SANDBOX_REGION`]).
+const FAKE_SANDBOX_START: &str = "uri:Fake Region Sandbox&128&128&25";
+
+/// The questions the Second-Life-flavoured fake grid is not held to: the
+/// land helper's answer, which on aditi was its billing system being down
+/// (2026-10-17) — a live outage, not an answer a fake grid imitates
+/// (`sl-fake-grid`'s `imitates` module docs say why).
+const NOT_IMITATED_AS_SECOND_LIFE: &[&str] = &["preflight_b"];
+
 /// The corner of OpenSim's Default Region the census divides off as its plot,
 /// `(west, south, east, north)`.
 const OPENSIM_PLOT: (f32, f32, f32, f32) = (0.0, 0.0, 32.0, 32.0);
@@ -752,7 +763,7 @@ impl GridTest for LandTransactions {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -762,6 +773,8 @@ impl GridTest for LandTransactions {
     fn start_location(&self, grid: Grid) -> &'static str {
         if is_opensim(grid) {
             OPENSIM_START
+        } else if grid == Grid::FakeSl {
+            FAKE_SANDBOX_START
         } else {
             "last"
         }
@@ -777,7 +790,14 @@ impl GridTest for LandTransactions {
             let outcome = census(ctx, &mut metrics).await;
             let grid = ctx.grid();
             ctx.metrics().merge(metrics.clone());
-            outcome.and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
+            let held: Vec<(&str, Measured<Answer>)> = MEASURED
+                .iter()
+                .filter(|(key, _measured)| {
+                    !(grid == Grid::FakeSl && NOT_IMITATED_AS_SECOND_LIFE.contains(key))
+                })
+                .copied()
+                .collect();
+            outcome.and_then(|()| hold_to_measured(grid, &metrics, &held, SOURCE))
         })
     }
 }
@@ -1234,6 +1254,13 @@ impl Census<'_> {
     }
 }
 
+/// Whether `grid` takes the census's OpenSim path: the local OpenSim, or the
+/// fake grid imitating it, where the primary is the estate owner and divides
+/// its plot off the region.
+fn opensim_like(grid: Grid) -> bool {
+    grid.behaves_like() == sl_fake_grid::ImitatedGrid::OpenSim
+}
+
 /// Reads the parcel under the 4 m square containing `point`.
 pub(crate) async fn read_parcel(
     session: &mut Session,
@@ -1523,10 +1550,20 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
     let grid = ctx.grid();
     let land_parcel = ctx.land_parcel();
     let land_group = ctx.land_group();
-    let somewhere = ctx
-        .build_region()
-        .zip(ctx.build_position())
-        .map(|(region, point)| (region.to_owned(), point));
+    let somewhere = if grid == Grid::FakeSl {
+        Some((
+            crate::fake::SANDBOX_REGION.to_owned(),
+            Vector {
+                x: 128.0,
+                y: 128.0,
+                z: 25.0,
+            },
+        ))
+    } else {
+        ctx.build_region()
+            .zip(ctx.build_position())
+            .map(|(region, point)| (region.to_owned(), point))
+    };
     ctx.all_in_region(REGION_TIMEOUT).await?;
     let (a, b) = ctx.primary_and_secondary_or_fail()?;
     let a_id = a.require_agent_id()?.uuid();
@@ -1547,7 +1584,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         names,
         ..Scene::default()
     };
-    let plot = if is_opensim(grid) {
+    let plot = if opensim_like(grid) {
         opensim_plot(a, b, a_id).await?
     } else {
         second_life_plot(a, b, a_id, land_parcel, somewhere, metrics).await?
@@ -2002,7 +2039,7 @@ async fn legs(
         .await?;
 
     // 6. Abandon and reclaim.
-    if is_opensim(census.grid) {
+    if opensim_like(census.grid) {
         let record = census.read(Who::A).await?;
         let sale = census.sale(&record, 0, census.scene.b);
         census
@@ -2048,7 +2085,7 @@ async fn clean_up(census: &mut Census<'_>) -> Result<(), TestFailure> {
     }
     let record = census.read(Who::A).await?;
     if record.owner.uuid() != census.scene.a {
-        if is_opensim(census.grid) {
+        if opensim_like(census.grid) {
             let plot = census.plot_for(Who::A)?;
             census
                 .a
@@ -2085,7 +2122,7 @@ async fn clean_up(census: &mut Census<'_>) -> Result<(), TestFailure> {
         .send(Command::UpdateParcel(Box::new(update)))
         .await?;
     tokio::time::sleep(Duration::from_secs(2)).await;
-    if is_opensim(census.grid) {
+    if opensim_like(census.grid) {
         restore_single_parcel(census.a).await?;
     }
     let after = census.read(Who::A).await?;
@@ -2102,7 +2139,17 @@ async fn clean_up(census: &mut Census<'_>) -> Result<(), TestFailure> {
 mod tests {
     use pretty_assertions::assert_eq;
 
-    use super::{Scene, raw_shape, without_figures};
+    use super::{FAKE_SANDBOX_START, Scene, raw_shape, without_figures};
+
+    /// The Second-Life-flavoured fake run starts in the harness's sandbox.
+    #[test]
+    fn the_fake_start_is_the_sandbox() {
+        assert!(
+            FAKE_SANDBOX_START.starts_with(&format!("uri:{}&", crate::fake::SANDBOX_REGION)),
+            "{FAKE_SANDBOX_START} does not start in {}",
+            crate::fake::SANDBOX_REGION
+        );
+    }
 
     /// A time left is replaced; a whole number and a sentence's full stop are
     /// kept.

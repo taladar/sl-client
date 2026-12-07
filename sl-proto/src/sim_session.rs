@@ -4894,6 +4894,13 @@ impl SimSession {
         self.stores.parcels.push(parcel);
     }
 
+    /// Replaces the whole parcel-cover store with `parcels`, checked in the
+    /// order given — what a region does when its land is divided or joined,
+    /// so a location resolves to the parcel that holds it now.
+    pub fn set_parcels(&mut self, parcels: Vec<SimParcel>) {
+        self.stores.parcels = parcels;
+    }
+
     /// Resolves a `RemoteParcelRequest` against the parcel-cover store: the
     /// request targets this region iff its non-nil region id matches
     /// [`SimSession::set_region_id`]'s or its non-zero region handle matches

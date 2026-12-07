@@ -282,7 +282,7 @@ owns as `land_parcel` in `fixtures.aditi.toml` runs the rest.
 | abandon land it does not hold | refused, nothing said | refused, nothing said | both |
 | deed land it does not hold | refused: alert "Unable to deed parcel to group." | refused, nothing said | as its grid |
 | reclaim land as a resident | refused, nothing said | refused, nothing said | both |
-| buy a pass to land that names a pass price but has the pass list off | **sold**: alert "You purchased a pass." and a balance reply, type `5006` (`LandPassSale`), L$ 10 from B to the parcel's group | refused, nothing said | as its grid: the pass price paid to the parcel's owner (to nobody, for a group's), and the reply's description "You paid *owner* L$10 for a land access pass." |
+| buy a pass to land that names a pass price but has the pass list off | **sold**: alert "You purchased a pass." and a balance reply, type `5006` (`LandPassSale`), L$ 10 from B to the parcel's group, "You paid Public Sandbox Group  L$10 for a land access pass." | refused, nothing said | as its grid: the pass price paid to the parcel's owner (to nobody, for a group's), and the reply naming a group with the space a missing last name leaves |
 | a second pass while the first has time left | sold again (aditi's sandbox, twice in an hour) | refused: agent alert "/You already have a pass valid for 59.87 minutes" | `FakeOpensim` the same |
 
 A refused purchase on Second Life also re-sends the overlay, and the alerts
@@ -307,9 +307,9 @@ the built-in Second Life grids (`sl_wire::economy_helper_uri`).
 
 | | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| where | `https://secondlife.aditi.lindenlab.com/helpers/` (built in) | the region's `currency-base-uri`, the simulator itself | its login endpoint |
-| billable factor (`RegionHandshake`) | 1 on mainland, 0 on estates | 0 | — |
-| answer | HTTP 200, `success` false: "Our billing system is currently down.  Please try again later." | `success` with `confirm`, `currency.estimatedCost`, `landuse.action`, `landuse.upgrade` and an empty `membership` | — |
+| where | `https://secondlife.aditi.lindenlab.com/helpers/` (built in) | the region's `currency-base-uri`, the simulator itself | its login endpoint, named as the region's `currency-base-uri` on `FakeOpensim` |
+| billable factor (`RegionHandshake`) | 1 on mainland, 0 on estates | 0 | `FakeSl` 1, `FakeOpensim` 0 |
+| answer | HTTP 200, `success` false: "Our billing system is currently down.  Please try again later." | `success` with `confirm`, `currency.estimatedCost`, `landuse.action`, `landuse.upgrade` and an empty `membership` | `FakeOpensim` the same (`LandHelper::SampleMoneyModule`); `FakeSl` a quote in the reference's shape, since aditi's answer is an outage and not imitated |
 
 OpenSim writes `landuse` where the reference reads `landUse`, so the
 reference never sees its land-use answer; it is `false` anyway. The reference
@@ -321,27 +321,30 @@ buys nothing on aditi's answer. With nothing to upgrade, no L$ to buy and a
 
 | behaviour | OpenSim | fake grid |
 | --- | --- | --- |
-| A sets the plot for sale (About Land) | the record pushed to every avatar in the region, under `-10000` to those not on the plot | `FakeOpensim` the same; `FakeSl` to the plot's occupants only (Second Life unmeasured) |
+| A sets the plot for sale (About Land) | the record pushed to every avatar in the region, A included, under `-10000` to those not on the plot | `FakeOpensim` the same; `FakeSl` to the plot's occupants and to A (Second Life unmeasured) |
 | B offers less than the price | refused, nothing said | refused |
 | B buys | the plot is B's, off the market, its group the group the `ParcelBuy` names; the record pushed to everyone and the overlay re-sent | the same, without the charge |
 | a sale for L$ 0 to a named buyer | sold like any other | the same |
 | a deed (A first sets the plot's group) | the group holds it, off the market; record and overlay to everyone | the same |
-| the listing after a deed (`ParcelInfoReply`, 45 s later) | flags `0x04`: group-owned | — |
+| the listing after a deed (`ParcelInfoReply`, 45 s later) | flags `0x04`: group-owned | the same, read from the live record and the parcel's `FOR_SALE` flag |
 | the group's land sold to A for L$ 0 | sold; its group is now the one the buy names | the same |
 | B abandons its plot | the estate owner holds it, no group, still **leased** | `FakeOpensim` the same; `FakeSl` marks it abandoned (Second Life unmeasured) |
-| the estate owner reclaims it | the estate owner holds it | the same |
+| the estate owner reclaims it, though it already holds it | the record and the overlay to everyone, as for any reclaim (`CanReclaimParcel` asks only who reclaims) | the same |
 
 The reference viewer's `ParcelBuy` names the buyer's **active** group even for
 a personal purchase, and OpenSim makes it the bought land's group (A's buy
 back came under the group A had just founded). The fake grid writes whatever
 group the buy names. OpenSim writes `SalePrice` 0 after every change of hands.
 
-None of this is measured on Second Life, and none of it runs against the fake
-grid's flavours yet. The fake grid divides the plot now, but it still differs
-from these tables in what it pushes the acting avatar, a reclaim, a deed's
-listing and the land helper's answer, and has no stand-in for aditi's sandbox
-(`server-fake-grid-land-transactions-offline`). The fake grid's rules are held
-by its own unit tests (`sl-fake-grid/src/land_sales.rs`) until then.
+None of this is measured on Second Life. Both fake-grid flavours run the
+census offline: `FakeOpensim` divides its plot off the start region as the
+local OpenSim does, and `FakeSl` stands both avatars on a sandbox, a group's
+region-wide parcel in search with a pass at L$ 10 for 10 h
+(`sl_fake_grid::fixtures::sandbox`, in a region only that flavour has), and
+measures the refusals as aditi's run does. A `RemoteParcelRequest` on the fake
+grid resolves a location against covers drawn from the parcels' bitmaps and
+redrawn after a divide or a join, so the plot's listing is the plot's and not
+that of the parcel it was cut from.
 
 ## Access
 
