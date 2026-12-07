@@ -119,6 +119,15 @@ const ESTATE_MANAGER: &str = "primary";
 /// catalogue, the same scene the full-stack viewer harness photographs.
 pub const START_REGION: &str = "Fake Region";
 
+/// How long a minute is to the objects of [`START_REGION`]: a temporary
+/// object's life and the unit of a parcel's auto-return time, which are a
+/// minute on a live grid. A tenth of one, so that the cases that wait out
+/// those minutes (`object-rez-derez`, `object-rez-land`) run offline in
+/// seconds; a case judges what it measured against this rather than a
+/// minute on a fake grid. Only the start region's: the probe corpus's own
+/// region keeps the live grid's minute.
+pub const OBJECT_MINUTE: Duration = Duration::from_secs(6);
+
 /// The name of the region east of [`START_REGION`], announced as its
 /// neighbour: the border scene, whose marker pillar stands just past the
 /// shared edge.
@@ -463,6 +472,7 @@ impl FakeGridHarness {
         let start = sl_fake_grid::RegionConfig {
             name: START_REGION.to_owned(),
             heartbeat,
+            object_minute: OBJECT_MINUTE,
             ..sl_fake_grid::RegionConfig::default()
         };
         let east = sl_fake_grid::RegionConfig {

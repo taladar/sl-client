@@ -21,7 +21,9 @@
 //! 7. **Return** (`DRD_RETURN_TO_OWNER`) of the agent's own object.
 //! 8. **A linkset**: what a take of the root kills, how many items it makes
 //!    and how many prims a rez of it puts back.
-//! 9. **Temporary**: how long a prim flagged temporary stands.
+//! 9. **Temporary**: how long a prim flagged temporary stands — on a fake
+//!    grid a minute of its start region's objects
+//!    ([`crate::fake::OBJECT_MINUTE`]), which the life is judged against.
 //!
 //! What each live grid answered is stated in `MEASURED` and written up in
 //! `book/src/gridspec/building.md` § Rez and take; every run, live or fake,
@@ -351,17 +353,18 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ("linkset_take_items", both(Answer::Count(1))),
     ("linkset_take_item_lands_in", both(Answer::Text("objects"))),
     ("linkset_rez_prims", both(Answer::Count(2))),
+    // Temporary prims, on a fake grid against its object minute.
+    ("temporary_prims_expired", both(Answer::Count(3))),
+    ("temporary_life", both(Answer::Text("a minute or more"))),
+    ("temporary_expiry_announcement", both(NONE)),
 ];
 
 /// What both live grids were measured to answer where the fake grid has
 /// nothing to say: it stamps an item with a fixed date, so that a seeded
-/// grid mints the same run twice, and it keeps no clock for a temporary prim.
+/// grid mints the same run twice.
 const MEASURED_LIVE: &[(&str, Measured<Answer>)] = &[
     ("take_copy_item_date", both(Answer::Text("the derez's"))),
     ("take_item_date", both(Answer::Text("the derez's"))),
-    ("temporary_prims_expired", both(Answer::Count(3))),
-    ("temporary_life", both(Answer::Text("a minute or more"))),
-    ("temporary_expiry_announcement", both(NONE)),
 ];
 
 /// The legacy UDP announcement.
@@ -1205,11 +1208,13 @@ async fn census(
         );
     }
 
-    // --- 9. Temporary prims, flagged one after another. Live only: the
-    // fake grid keeps no clock for a prim (`server-fake-grid-object-return`).
-    if grid.is_fake() {
-        return Ok(());
-    }
+    // --- 9. Temporary prims, flagged one after another. A fake grid's
+    // minute is its start region's object minute.
+    let nominal = if grid.is_fake() {
+        crate::fake::OBJECT_MINUTE
+    } else {
+        TEMPORARY_NOMINAL
+    };
     let mut flagged: Vec<(ScopedObjectId, Instant)> = Vec::new();
     for slot in 0..TEMPORARY_PRIMS {
         let temporary = rez_cube(session, &mut run, residue, slot.saturating_add(6)).await?;
@@ -1270,9 +1275,9 @@ async fn census(
         metrics.set_timing(&secs_metric("temporary_longest_life"), longest);
         metrics.set(
             "temporary_life",
-            if longest < TEMPORARY_NOMINAL.as_secs_f64() {
+            if longest < nominal.as_secs_f64() {
                 "under a minute"
-            } else if shortest >= TEMPORARY_NOMINAL.as_secs_f64() {
+            } else if shortest >= nominal.as_secs_f64() {
                 "a minute or more"
             } else {
                 "either side of a minute"

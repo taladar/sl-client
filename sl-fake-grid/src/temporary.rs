@@ -4,9 +4,12 @@
 //!
 //! OpenSim's rule (`Scene.CleanTempObjects`): the flag's arrival sets the
 //! root's `Expires` 60 s ahead (`SceneObjectPart.ResetExpire`), and a sweep
-//! every 180 frames deletes each expired group nobody sits on. Second Life's
-//! "about a minute" is the wiki's, not measured; the fake grid deletes on
-//! the first tick past the minute on both flavours, with no sweep cadence.
+//! every 180 frames deletes each expired group nobody sits on. Second Life
+//! takes each away in its own time, 60.3 to 66.1 s after it was flagged
+//! (`object-rez-derez`, `book/src/gridspec/building.md`). Which of the two a
+//! region does is its [`Sweeps`](crate::imitates::Sweeps); when the sweeps
+//! come is [`crate::returns::housekeep`]'s, and the minute is the region's
+//! object minute.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -14,9 +17,6 @@ use std::time::Duration;
 use sl_types::key::ObjectKey;
 
 use crate::world::{RegionChange, SceneFixtures};
-
-/// How long an object stays temporary before it is deleted.
-pub(crate) const LIFETIME: Duration = Duration::from_secs(60);
 
 /// When each temporary root in the region became temporary, on the physics
 /// clock ([`crate::physics::Physics::clock`]).
@@ -26,11 +26,15 @@ pub(crate) struct Temporaries {
     since: BTreeMap<ObjectKey, Duration>,
 }
 
-/// One tick's sweep: notes the roots that became temporary, forgets those
-/// that are no longer, and takes out of the region each one temporary for
-/// [`LIFETIME`] that nobody sits on. What the region's sessions are to be
-/// told.
-pub(crate) fn sweep(world: &mut SceneFixtures) -> Vec<RegionChange> {
+/// One tick of the region's temporary objects: notes the roots that became
+/// temporary and forgets those that are no longer — and where `sweeping`,
+/// takes out of the region each one temporary for `lifetime` that nobody
+/// sits on. What the region's sessions are to be told.
+pub(crate) fn sweep(
+    world: &mut SceneFixtures,
+    lifetime: Duration,
+    sweeping: bool,
+) -> Vec<RegionChange> {
     let now = world.physics.clock;
     let temporary: Vec<_> = world
         .objects
@@ -47,7 +51,7 @@ pub(crate) fn sweep(world: &mut SceneFixtures) -> Vec<RegionChange> {
     let mut expired = Vec::new();
     for (key, local_id) in temporary {
         let became = *since.entry(key).or_insert(now);
-        if now.saturating_sub(became) >= LIFETIME {
+        if sweeping && now.saturating_sub(became) >= lifetime {
             expired.push((key, local_id));
         }
     }
@@ -70,6 +74,9 @@ mod tests {
     use sl_types::lsl::Vector;
 
     use super::*;
+
+    /// A temporary object's life on both grids.
+    const LIFETIME: Duration = crate::returns::MINUTE;
 
     /// A region holding two half-metre boxes, the first temporary.
     fn region() -> SceneFixtures {
@@ -111,27 +118,41 @@ mod tests {
     fn a_temporary_object_goes_a_minute_after_it_was_first_seen() {
         let mut world = region();
         world.physics.clock = Duration::from_secs(5);
-        assert!(sweep(&mut world).is_empty());
+        assert!(sweep(&mut world, LIFETIME, true).is_empty());
         world.physics.clock = Duration::from_secs(64);
-        assert!(sweep(&mut world).is_empty());
+        assert!(sweep(&mut world, LIFETIME, true).is_empty());
         assert_eq!(left(&world), vec![1, 2]);
         world.physics.clock = Duration::from_secs(65);
         assert_eq!(
-            sweep(&mut world),
+            sweep(&mut world, LIFETIME, true),
             vec![RegionChange::Killed(RegionLocalObjectId(1))]
         );
         assert_eq!(left(&world), vec![2]);
     }
 
+    /// Between OpenSim's sweeps an expired object stands.
+    #[test]
+    fn an_expired_object_waits_for_the_sweep() {
+        let mut world = region();
+        assert!(sweep(&mut world, LIFETIME, false).is_empty());
+        world.physics.clock = Duration::from_secs(70);
+        assert!(sweep(&mut world, LIFETIME, false).is_empty());
+        assert_eq!(left(&world), vec![1, 2]);
+        assert_eq!(
+            sweep(&mut world, LIFETIME, true),
+            vec![RegionChange::Killed(RegionLocalObjectId(1))]
+        );
+    }
+
     #[test]
     fn an_object_no_longer_temporary_stays() {
         let mut world = region();
-        assert!(sweep(&mut world).is_empty());
+        assert!(sweep(&mut world, LIFETIME, true).is_empty());
         if let Some(mut object) = world.object_mut(RegionLocalObjectId(1)) {
             object.update_flags &= !sl_proto::prim_flags::TEMPORARY_ON_REZ;
         }
         world.physics.clock = LIFETIME;
-        assert!(sweep(&mut world).is_empty());
+        assert!(sweep(&mut world, LIFETIME, true).is_empty());
         assert_eq!(left(&world), vec![1, 2]);
     }
 }

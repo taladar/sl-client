@@ -1322,6 +1322,23 @@ enum Delivery {
         /// The copy, filed when the grid files it ([`crate::gifts`]).
         gift: Box<crate::gifts::Gift>,
     },
+    /// An object of the avatar's that was returned, to be filed in its Lost
+    /// And Found wherever it is, or in the inventory its last session left
+    /// ([`crate::returns`]).
+    Returned {
+        /// The avatar.
+        agent: AgentKey,
+        /// The object's item, its folder not yet the owner's.
+        item: Box<sl_proto::InventoryItem>,
+    },
+    /// The grid's instant message telling the avatar of a return, wherever
+    /// it is; kept for one that is away.
+    Notice {
+        /// The avatar.
+        agent: AgentKey,
+        /// The message.
+        message: Box<sl_proto::InstantMessage>,
+    },
     /// A sound a prim played once, triggered or had preloaded.
     Sound {
         /// The avatar who hears it.
@@ -4484,9 +4501,11 @@ fn force_sit(
 
 /// One tick of `step` of what goes on in a region by itself once a script set
 /// it going: its NPCs walk ([`npcs::step`]), its avatars heal
-/// ([`npcs::heal`]) and its expired temporary objects go
-/// ([`crate::temporary::sweep`]). What the region's sessions are to be told,
-/// and the health to send.
+/// ([`npcs::heal`]), and its objects are kept as the grid keeps them
+/// ([`crate::returns::housekeep`]): expired temporary objects go, what a
+/// parcel's auto-return is due goes back to its owner, and returned objects
+/// and their notices are handed on. What the region's sessions are to be
+/// told, and what is to be sent to viewers.
 fn region_life(
     core: &GridCore,
     config: &crate::runtime::RegionConfig,
@@ -4498,12 +4517,36 @@ fn region_life(
     let mut walked = npcs::step(world, step, (&policy, core.animation_policy), &|x, y| {
         config.terrain.live(edits.as_deref()).height_at(x, y)
     });
-    walked.extend(crate::temporary::sweep(world));
-    let healed = npcs::heal(world, step)
+    let minter = core.minter.clone();
+    let kept = crate::returns::housekeep(
+        world,
+        &crate::returns::Housekeeping {
+            region: &config.name,
+            minute: config.object_minute,
+            assets: &core.assets,
+            object_assets: core.object_assets,
+            mint: &move || minter.uuid(),
+            now: (core.clock)(),
+        },
+    );
+    walked.extend(kept.changes);
+    let mut sent: Vec<Delivery> = npcs::heal(world, step)
         .into_iter()
         .map(|(agent, health)| Delivery::Health { agent, health })
         .collect();
-    (walked, healed)
+    sent.extend(
+        kept.filings
+            .into_iter()
+            .map(|(agent, item)| Delivery::Returned {
+                agent,
+                item: Box::new(item),
+            }),
+    );
+    sent.extend(kept.notices.into_iter().map(|message| Delivery::Notice {
+        agent: message.to_agent_id,
+        message: Box::new(message),
+    }));
+    (walked, sent)
 }
 
 /// `ticks` ticks of `step`, in microseconds.
@@ -4689,6 +4732,8 @@ async fn deliver(core: &Arc<GridCore>, index: usize, deliveries: Vec<Delivery>) 
             | Delivery::MapDestination { agent, .. }
             | Delivery::Message { agent, .. }
             | Delivery::Gift { agent, .. }
+            | Delivery::Returned { agent, .. }
+            | Delivery::Notice { agent, .. }
             | Delivery::Sound { agent, .. }
             | Delivery::Balance { agent, .. }
             | Delivery::Parcel { agent, .. }
@@ -4740,6 +4785,16 @@ async fn deliver(core: &Arc<GridCore>, index: usize, deliveries: Vec<Delivery>) 
             } = delivery
             {
                 crate::messages::keep_script_message(core, &script, *message);
+            } else if let Delivery::Notice { message, .. } = delivery {
+                crate::messages::keep_grid_notice(core, *message);
+            } else if let Delivery::Returned { item, .. } = delivery {
+                if !core.inventories.file_lost(agent, *item) {
+                    tracing::info!(
+                        %agent,
+                        "a returned object's owner has no inventory on this grid yet; \
+                         its item is not filed"
+                    );
+                }
             } else {
                 tracing::debug!(%agent, "a script spoke to an avatar no longer in world");
             }
@@ -4751,7 +4806,11 @@ async fn deliver(core: &Arc<GridCore>, index: usize, deliveries: Vec<Delivery>) 
                 if state.region != index
                     && !matches!(
                         delivery,
-                        Delivery::Message { .. } | Delivery::Gift { .. } | Delivery::Balance { .. }
+                        Delivery::Message { .. }
+                            | Delivery::Gift { .. }
+                            | Delivery::Balance { .. }
+                            | Delivery::Returned { .. }
+                            | Delivery::Notice { .. }
                     )
                 {
                     return Ok(());
@@ -4801,6 +4860,10 @@ async fn deliver(core: &Arc<GridCore>, index: usize, deliveries: Vec<Delivery>) 
                         for change in changes {
                             state.publish(change);
                         }
+                        Ok(())
+                    }
+                    Delivery::Returned { item, .. } => {
+                        file_returned(core, state, (**item).clone(), now);
                         Ok(())
                     }
                     Delivery::Gift { offer, gift, .. } => {
@@ -4905,6 +4968,36 @@ fn wear_from_contents(
     state.publish(RegionChange::Worn { agent, objects });
 }
 
+/// Files `item`, an object of the session's agent's that somebody else
+/// returned or the region auto-returned, in its Lost And Found, and
+/// announces it as a take is announced ([`crate::returns`]).
+fn file_returned(
+    core: &GridCore,
+    state: &mut crate::driver::SimState,
+    mut item: sl_proto::InventoryItem,
+    now: Instant,
+) {
+    let Some(folder) = crate::world::folder_of_type(&state.sim, sl_proto::FolderType::LostAndFound)
+    else {
+        tracing::warn!("a returned object's owner has no Lost And Found folder");
+        return;
+    };
+    item.folder_id = folder;
+    state.sim.agent_inventory_mut().insert_item(item.clone());
+    let stated = if core.imitated.rez_policy().announcement_states_a_transaction {
+        core.minter.uuid()
+    } else {
+        uuid::Uuid::nil()
+    };
+    crate::world::announce_created_items(
+        state.inventory_announcement,
+        &mut state.sim,
+        core::slice::from_ref(&item),
+        sl_proto::TransactionId::from(stated),
+        now,
+    );
+}
+
 /// States the agent's animation set to its viewer, as a change to it is, and
 /// to the region's other viewers: a pose ball's pose is seen by everybody
 /// standing round it, as the agent's own animations are.
@@ -4944,7 +5037,9 @@ fn send(sim: &mut SimSession, delivery: &Delivery, now: Instant) -> Result<(), s
         Delivery::MapDestination { destination, .. } => {
             sim.send_script_teleport_request(destination, now)
         }
-        Delivery::Message { message, .. } => sim.send_instant_message(message, now),
+        Delivery::Message { message, .. } | Delivery::Notice { message, .. } => {
+            sim.send_instant_message(message, now)
+        }
         Delivery::Sound { sound, .. } => send_sound(sim, sound, now),
         Delivery::Balance { balance, .. } => sim.send_money_balance_reply(balance, now),
         Delivery::Controls { changes, .. } => {
@@ -4981,6 +5076,7 @@ fn send(sim: &mut SimSession, delivery: &Delivery, now: Instant) -> Result<(), s
         | Delivery::Overridden { .. }
         | Delivery::Teleport { .. }
         | Delivery::Gift { .. }
+        | Delivery::Returned { .. }
         | Delivery::Kick { .. }
         | Delivery::Speed { .. }
         | Delivery::Push { .. }

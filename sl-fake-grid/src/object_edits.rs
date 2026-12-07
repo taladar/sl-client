@@ -762,6 +762,10 @@ pub(crate) struct GroupRights<'a> {
     pub(crate) groups: &'a crate::groups::AgentGroups,
     /// How the grid runs groups.
     pub(crate) policy: &'a crate::groups::GroupsPolicy,
+    /// Whether the agent manages the region's estate, which lets it return
+    /// anybody's object from any of the estate's land (OpenSim's
+    /// `CanReturnObjects`).
+    pub(crate) estate_manager: bool,
 }
 
 /// Whether the object `local_id` is the agent `agent`'s.

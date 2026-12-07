@@ -141,6 +141,8 @@
 //! | the folder a rezzed object's record names ([`RezPolicy::rezzed_record_names_folder`]) | the item's | none |
 //! | the transaction a filed item's announcement states ([`RezPolicy::announcement_states_a_transaction`]) | one of the grid's own | nil |
 //! | the instant message a return of the agent's own object is followed by ([`RezPolicy::return_notice`]) | from `Second Life`, under the agent's own id, naming the parcel | from `Server`, under no id, naming the spot and "parcel owner return" |
+//! | when a return's instant message goes out, and of how many objects ([`RezPolicy::return_notices`]) | at once, one for each object | at the region's next backup, every 200 frames, one for each owner telling of every object of its returned since the last |
+//! | when a temporary object goes, and when a parcel's auto-return is looked for ([`RezPolicy::sweeps`]) | each object when its minute is up | temporary objects in a sweep every 180 frames, auto-return at each backup |
 //! | a rez on land that does not let the agent build ([`RezPolicy::no_build_add`], [`RezPolicy::no_build_rez_told`]) | an alert for an `ObjectAdd` and another for a rez out of the inventory | an alert for an `ObjectAdd`; a rez out of the inventory fails without a word |
 //! | a `RezRestoreToWorld` ([`RezPolicy::restore_to_world`]) | the object back where it stood; the item kept, a no-copy one taken away with an event-queue `RemoveInventoryObjects` | nothing |
 //! | a click action and the search flag ([`EditPolicy::quiet_edits_resend`]) | answered with a full update | stored, and nobody told |
@@ -1469,6 +1471,8 @@ impl ImitatedGrid {
                 announcement_states_a_transaction: true,
                 rezzed_record_names_folder: true,
                 return_notice: ReturnNotice::SecondLife,
+                return_notices: ReturnNotices::EachAtOnce,
+                sweeps: Sweeps::EachInItsOwnTime,
                 no_build_add: NoBuildAlert {
                     text: "You cannot create objects here.  The owner of this land does not \
                            allow it.  Use the land tool to see land ownership.",
@@ -1487,6 +1491,8 @@ impl ImitatedGrid {
                 announcement_states_a_transaction: false,
                 rezzed_record_names_folder: false,
                 return_notice: ReturnNotice::Server,
+                return_notices: ReturnNotices::GatheredAtBackup,
+                sweeps: Sweeps::OpenSimFrames,
                 no_build_add: NoBuildAlert {
                     text: "You cannot create objects here.",
                     key: None,
@@ -4100,9 +4106,14 @@ pub struct RezPolicy {
     /// Whether the record of an object rezzed out of an item names the folder
     /// the item is in. Both grids name the item.
     pub rezzed_record_names_folder: bool,
-    /// The instant message a return of the agent's own object is followed
-    /// by. Both grids send one; they word and sign it differently.
+    /// The instant message a return of an object is followed by. Both grids
+    /// send one; they word and sign it differently.
     pub return_notice: ReturnNotice,
+    /// When that message goes out, and how many objects one tells of.
+    pub return_notices: ReturnNotices,
+    /// When the region takes its expired temporary objects away and looks
+    /// for objects due a parcel's auto-return.
+    pub sweeps: Sweeps,
     /// The alert an `ObjectAdd` on land that does not let the agent build is
     /// answered with.
     pub no_build_add: NoBuildAlert,
@@ -4143,36 +4154,11 @@ impl RezPolicy {
             )
         })
     }
-
-    /// The text of the instant message a return of the object `name` by its
-    /// own owner is followed by, from `at` on the parcel `parcel` of the
-    /// region `region`.
-    #[must_use]
-    pub fn return_notice_text(
-        &self,
-        name: &str,
-        parcel: &str,
-        region: &str,
-        at: &sl_proto::Vector,
-    ) -> String {
-        match self.return_notice {
-            ReturnNotice::SecondLife => format!(
-                "Your object '{name}' has been returned to your inventory Lost and Found \
-                 folder by you from parcel '{parcel}' at {region} {:.0}, {:.0}.",
-                at.x, at.y
-            ),
-            ReturnNotice::Server => format!(
-                "Your object {name} was returned from <{}, {}, {}> in region {region} due to \
-                 parcel owner return",
-                at.x, at.y, at.z
-            ),
-        }
-    }
 }
 
 /// The instant message that tells an agent its object was returned
-/// ([`RezPolicy::return_notice`]). Both are of the dialog an object's
-/// message has.
+/// ([`RezPolicy::return_notice`]), worded by `crate::returns`. Both are of
+/// the dialog an object's message has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReturnNotice {
     /// From `Second Life`, under the id of the agent it is sent to: "Your
@@ -4180,10 +4166,40 @@ pub enum ReturnNotice {
     /// by … from parcel '…' at …". It comes a second after the kill.
     SecondLife,
     /// From `Server`, under no id: "Your object … was returned from <…> in
-    /// region … due to …". OpenSim sends it with the region's next backup,
-    /// up to a third of a minute later, and one for all of an agent's
-    /// objects returned since the last; the fake grid sends one at once.
+    /// region … due to …", or "Your 3 objects were returned …".
     Server,
+}
+
+/// When the instant message telling of a return goes out, and how many
+/// objects one tells of ([`RezPolicy::return_notices`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReturnNotices {
+    /// One for each object, at once: Second Life, measured for an agent's
+    /// own object; a return by the land and an auto-return are unmeasured
+    /// there (`gridspec-aditi-test-land`).
+    EachAtOnce,
+    /// One for each owner with the region's next backup, every 200 frames,
+    /// telling of every object of the owner's returned since the last from
+    /// the first one's spot and reason: OpenSim's `Scene.Backup`, up to a
+    /// third of a minute after the kill.
+    GatheredAtBackup,
+}
+
+/// When a region gets round to what it does with its objects by itself
+/// ([`RezPolicy::sweeps`]), on its object minute
+/// ([`RegionConfig::object_minute`](crate::RegionConfig)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sweeps {
+    /// Each object when its time is up: Second Life's temporary prims went
+    /// one by one, 60.3 to 66.1 s after each was flagged; its auto-return is
+    /// unmeasured, and goes the same way here.
+    EachInItsOwnTime,
+    /// On OpenSim's frame counts, a frame 0.0908 s: expired temporary objects
+    /// in a sweep every 180 frames (`Scene.CleanTempObjects`, 60.8 to 76.1 s
+    /// after the flag), auto-return looked for at each backup every 200
+    /// (`SceneObjectGroup.ProcessBackup`, 62 to 73 s after the rez on a
+    /// one-minute parcel).
+    OpenSimFrames,
 }
 
 impl ReturnNotice {

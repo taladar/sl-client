@@ -54,6 +54,7 @@ pub mod profiles;
 mod region_edits;
 pub mod relays;
 mod render_info;
+mod returns;
 pub mod runtime;
 pub mod scenario;
 pub mod scene_store;
@@ -111,10 +112,10 @@ pub use imitates::{
     MaskRules, NameMatch, Newcomers, NoBuildAlert, OPENSIM_ALL_PERMISSIONS, OPENSIM_FOLDED_BITS,
     OPENSIM_MAX_AGENT_GROUPS, ObjectDelete, OutOfWorld, ParcelPolicy, Placement, PlainSeat,
     PrimResent, Promoted, PropertiesPolicy, RayAtNothing, RegionCapacity, RemovedItem,
-    RestartNoticeForm, RestoreToWorld, ReturnNotice, RezPolicy, RootRecord,
+    RestartNoticeForm, RestoreToWorld, ReturnNotice, ReturnNotices, RezPolicy, RootRecord,
     SECOND_LIFE_PLAIN_REACH_M, SELECTED_PARCEL_SEQUENCE_ID, SIT_TARGET_RAISE_M, SaveTold,
     ScriptStart, SecondLogin, SentOrder, SitPolicy, SitRefusal, StockDay, StoppedScript,
-    StoredText, TakenItemMasks, TerrainPolicy, TrashFolder, WindStart,
+    StoredText, Sweeps, TakenItemMasks, TerrainPolicy, TrashFolder, WindStart,
 };
 pub use inventory::{
     InventoryAnnouncement, LegacyUdpInventory, UploadAnnouncement, UploadAnnouncements,

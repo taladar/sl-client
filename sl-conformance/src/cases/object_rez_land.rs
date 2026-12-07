@@ -28,9 +28,11 @@
 //!
 //! What each grid answered is stated in `MEASURED` and written up in
 //! `book/src/gridspec/building.md` § Land that says no; every run is held to
-//! it. The fake grid refuses a rez as its flavour's grid does and does not
-//! return anything (`server-fake-grid-object-return`), so legs 2 and 3 are
-//! live only.
+//! it. All three legs run offline on both fake flavours, the owner's legs
+//! held to OpenSim's answers on the OpenSim-flavoured grid and to nothing on
+//! the other, since Second Life's are unmeasured. A fake grid's auto-return
+//! minute is its start region's object minute
+//! ([`crate::fake::OBJECT_MINUTE`]).
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -174,14 +176,15 @@ const MEASURED_ON_OPENSIM: &[(&str, Answer)] = &[
     ),
 ];
 
-/// Holds what the case recorded to [`MEASURED`] — and, on the one grid that
-/// ran them, the owner's legs to [`MEASURED_ON_OPENSIM`].
+/// Holds what the case recorded to [`MEASURED`] — and, on the local OpenSim
+/// and the grid that imitates it, the owner's legs to [`MEASURED_ON_OPENSIM`].
 fn hold_to_measured(grid: Grid, metrics: &Metrics) -> Result<(), TestFailure> {
-    let owner_legs: &[(&str, Answer)] = if is_opensim(grid) {
-        MEASURED_ON_OPENSIM
-    } else {
-        &[]
-    };
+    let owner_legs: &[(&str, Answer)] =
+        if grid.behaves_like() == sl_fake_grid::ImitatedGrid::OpenSim {
+            MEASURED_ON_OPENSIM
+        } else {
+            &[]
+        };
     let failures: Vec<String> = MEASURED
         .iter()
         .map(|(key, measured)| (*key, *measured.on(grid)))
@@ -621,9 +624,6 @@ async fn measure(
         .send(Command::UpdateParcel(Box::new(found.to_update())))
         .await?;
     tokio::time::sleep(pace.edit_settle).await;
-    if grid.is_fake() {
-        return Ok(());
-    }
 
     // --- 2. Returned by the owner. ---
     let session = builder(ctx);

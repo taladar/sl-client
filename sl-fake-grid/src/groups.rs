@@ -49,11 +49,23 @@ use crate::driver::{SharedSim, SimState};
 use crate::runtime::{GridCore, SessionRole};
 use crate::social::{Whereabouts, legacy_name, message_from, tell, warn_on};
 
+/// The power to return objects set to the group from the group's land
+/// (`GP_LAND_RETURN_GROUP_SET`).
+pub const POWER_LAND_RETURN_GROUP_SET: u64 = 1 << 33;
+
+/// The power to return objects not set to the group from the group's land
+/// (`GP_LAND_RETURN_NON_GROUP`).
+pub const POWER_LAND_RETURN_NON_GROUP: u64 = 1 << 34;
+
 /// The power to deed an object to the group (`GP_OBJECT_DEED`).
-pub const POWER_OBJECT_DEED: u64 = 1 << 33;
+pub const POWER_OBJECT_DEED: u64 = 1 << 36;
 
 /// The power to move and edit the group's objects (`GP_OBJECT_MANIPULATE`).
-pub const POWER_OBJECT_MANIPULATE: u64 = 1 << 34;
+pub const POWER_OBJECT_MANIPULATE: u64 = 1 << 38;
+
+/// The power to return the group's own objects from the group's land
+/// (`GP_LAND_RETURN_GROUP_OWNED`).
+pub const POWER_LAND_RETURN_GROUP_OWNED: u64 = 1 << 48;
 
 /// The description of a group's Everyone role, on both grids.
 const EVERYONE_DESCRIPTION: &str = "Everyone in the group is in the everyone role.";

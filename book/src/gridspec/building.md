@@ -36,7 +36,7 @@ and of both fake flavours; **live only** rows on the live grids.
 | a delete naming the Trash | the item in the Trash | the same | the same |
 | a delete naming the Objects folder | the item in the Objects folder | the item in the Trash: OpenSim finds the agent's own, whatever the derez named | each flavour as its grid |
 | a return of the agent's own object | the item in its Lost And Found | the same | the same |
-| what tells the agent of a return | an instant message of the dialog an object's has, from `Second Life` under the agent's own id, a second after the kill: "Your object '…' has been returned to your inventory Lost and Found folder by you from parcel '…' at Mauve 56, 62." | one from `Server` under no id, with the region's next backup — up to twenty seconds later, and one for all of an agent's objects returned since the last: "Your object … was returned from <124.5, 128, 27.5> in region Default Region due to parcel owner return" | each flavour's message, at once |
+| what tells the agent of a return | an instant message of the dialog an object's has, from `Second Life` under the agent's own id, a second after the kill: "Your object '…' has been returned to your inventory Lost and Found folder by you from parcel '…' at Mauve 56, 62." | one from `Server` under no id, with the region's next backup — up to twenty seconds later, and one for all of an agent's objects returned since the last: "Your object … was returned from <124.5, 128, 27.5> in region Default Region due to parcel owner return" | each flavour's message, OpenSim's with the region's next backup and gathered as its grid does (§ The fake grid's returns) |
 
 The fake grid's Second-Life flavour used to announce a take with a
 `BulkUpdateInventory` over the event queue, as did everything of ours that
@@ -95,8 +95,8 @@ Three cubes were rezzed four seconds apart and each flagged temporary
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| how long each stood (**live only**) | 60.3 to 66.1 s after it was flagged, each in its own time | 60.8 to 75.0 s: a prim expires a minute after it is flagged and is taken away by a sweep every 180 frames, so prims flagged eight seconds apart went in one | they stand: the fake grid keeps no clock for a prim |
-| what the owner is sent | the kill; no item, no alert | the same | — |
+| how long each stood | 60.3 to 66.1 s after it was flagged, each in its own time | 60.8 to 75.0 s: a prim expires a minute after it is flagged and is taken away by a sweep every 180 frames, so prims flagged eight seconds apart went in one | each flavour as its grid, in minutes of the region's object minute (§ The fake grid's returns; **times not held**, only "a minute or more") |
+| what the owner is sent | the kill; no item, no alert | the same | the same |
 
 A first reading of this leg had Second Life's prims gone after ten and
 eighteen seconds. It had timed the first kill of *anything* in the window,
@@ -115,15 +115,16 @@ return other people's objects after a minute. On aditi we hold no land
 for a parcel that is not open to building and does not keep avatars out,
 flies there, tries, and flies back. It ran three times on each grid. The
 refusals are checked on every run of both live grids and both fake
-flavours, the owner's legs on every run of OpenSim.
+flavours, the owner's legs on every run of OpenSim and of the fake grid's
+OpenSim flavour; the Second-Life flavour runs them and is held to nothing.
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
 | an `ObjectAdd` on land that does not let the agent build | nothing appears; an `AlertMessage`: "You cannot create objects here.  The owner of this land does not allow it.  Use the land tool to see land ownership.", with an `AlertInfo` keyed `CantCreateObjectParcelPerms` | nothing appears; an `AlertMessage`: "You cannot create objects here.", with no key | each flavour as its grid |
 | a `RezObject` of an inventory item there | nothing appears; an `AlertMessage` with no key: "Can't rez object 'NAME' at { 109.188, 109.59, 45.4379 } on parcel 'PARCEL' in region Mauve because the owner of this land does not allow it.  Use the land tool to see land ownership." | nothing appears, and nothing is said | each flavour as its grid; the Second-Life flavour's alert states the spot to more digits (**not held** letter for letter) |
 | the item of a refused rez | stays | stays | stays |
-| the owner returns somebody's object | not measured: no land | the owner is sent the kill and nothing else — no item, no `DeRezAck`; the object's owner is sent the kill, an item in its Lost And Found by the legacy announcement, and with the next backup an instant message from `Server`: "… due to parcel owner return" | not imitated |
-| a parcel that returns other people's objects after a minute | not measured: no land | 62 to 73 s after the rez, the same three things, the message ending "due to parcel autoreturn" | not imitated |
+| the owner returns somebody's object | not measured: no land | the owner is sent the kill and nothing else — no item, no `DeRezAck`; the object's owner is sent the kill, an item in its Lost And Found by the legacy announcement, and with the next backup an instant message from `Server`: "… due to parcel owner return" | each flavour as OpenSim, in its own announcement and words |
+| a parcel that returns other people's objects after a minute | not measured: no land | 62 to 73 s after the rez, the same three things, the message ending "due to parcel autoreturn" | the same, at the first backup past the minute; the Second-Life flavour at the first tick past it |
 
 The reference viewer has no notification named
 `CantCreateObjectParcelPerms`, and shows the alert's own text; so do we.
@@ -415,11 +416,52 @@ and answer a refusal as their grid does (`sl-fake-grid`'s `object_rights`,
 - The listing of a prim the agent may not modify, over UDP and over the
   capability, names no asset.
 
-Three rights are left out: OpenSim's estate owner as a god of its region
+A return asks for more than a take, by OpenSim's `CanReturnObjects`: an
+estate manager may return anybody's object, the land's owner what stands on
+its land, and on a group's land a member holding the power over anybody's
+objects (`GP_LAND_RETURN_NON_GROUP`) and, for the group's own objects and
+those set to the group, the power over those too.
+
+Two rights are left out: OpenSim's estate owner as a god of its region
 (`region_owner_is_god`), since the fake conformance grid's primary is its
-estate owner as no live test avatar is; a friend with edit rights
-(`server-fake-grid-friend-edit-rights`); and a parcel owner's return of
-somebody else's object (`server-fake-grid-object-return`).
+estate owner as no live test avatar is; and a friend with edit rights
+(`server-fake-grid-friend-edit-rights`).
+
+### The fake grid's returns
+
+A return files the object in its **owner's** Lost And Found — the last
+owner's where a group owns it — whoever made it. When that is not the
+session that asked, the derez hands the item to the region, and the
+region's next tick files it in the owner's session wherever the owner is,
+announced as that session announces a take; for an owner who is away, in
+the inventory its last session left, and nowhere for an account that never
+logged in (`sl-fake-grid`'s `returns`).
+
+The rest goes by the region's own clock, the physics clock every tick
+advances, counted in its **object minute** (`RegionConfig::object_minute`,
+sixty seconds unless a test shortens it; the conformance harness gives its
+start region six). `RezPolicy::sweeps` says when the region gets round to
+it: the Second-Life flavour takes each temporary prim away when its minute
+is up and looks for auto-returns on every tick; the OpenSim flavour sweeps
+temporary prims every 180 frames and looks for auto-returns at each backup
+every 200, a frame being 0.0908 s of a live minute. An auto-return takes an
+object at its root on a parcel with an auto-return time, owned by somebody
+other than the parcel's owner and not set to the parcel's group, held
+longer than the parcel's minutes and sat on by nobody.
+
+A parcel's auto-return time is stored as it is set
+(`ParcelSetOtherCleanTime`), and About Land's Return
+(`ParcelReturnObjects`) files every linkset it takes for its owner and
+tells the owner as a return by the land does.
+
+`RezPolicy::return_notices` says when the owner is told: the Second-Life
+flavour at once, one message for each object; the OpenSim flavour with the
+next backup, one for each owner, "Your 2 objects were returned from …"
+where there were several, from the first one's spot. A notice for an owner
+who is away is kept as an offline message. Second Life's words for a
+return by the land ("… by NAME from parcel …") and for an auto-return
+("… due to parcel auto return.") are of the measured family, but
+unmeasured.
 
 ## Linking
 

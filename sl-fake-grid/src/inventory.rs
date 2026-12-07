@@ -326,6 +326,32 @@ impl Inventories {
     pub(crate) fn get(&self, agent: sl_proto::AgentKey) -> Option<Kept> {
         self.0.lock().get(&agent).cloned()
     }
+
+    /// Files `item` in the Lost And Found of the inventory `agent`'s last
+    /// session left, as a return files an object of an agent who is away;
+    /// answers whether there was one to file it in.
+    pub(crate) fn file_lost(
+        &self,
+        agent: sl_proto::AgentKey,
+        mut item: sl_proto::InventoryItem,
+    ) -> bool {
+        let mut kept = self.0.lock();
+        let Some(tree) = kept.get_mut(&agent).map(|kept| &mut kept.tree) else {
+            return false;
+        };
+        let code = sl_proto::FolderType::LostAndFound.to_code();
+        let Some(folder) = tree
+            .folders()
+            .find(|folder| folder.folder_type == code)
+            .map(|folder| folder.folder_id)
+        else {
+            return false;
+        };
+        item.folder_id = folder;
+        tree.insert_item(item);
+        drop(kept);
+        true
+    }
 }
 
 /// Hands `source`'s inventory, and the outfit it holds, to `destination`, the

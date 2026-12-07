@@ -274,6 +274,9 @@ pub struct SceneFixtures {
     /// When each temporary object became temporary, which it leaves the
     /// region a minute after ([`crate::temporary`]). Not a fixture.
     pub(crate) temporaries: crate::temporary::Temporaries,
+    /// The returns the region has yet to hand on to their owners, and the
+    /// clocks of its housekeeping ([`crate::returns`]). Not a fixture.
+    pub(crate) returns: crate::returns::Returns,
 }
 
 /// One agent's avatar standing in a region, as the region's **other** viewers
@@ -1011,6 +1014,7 @@ impl SceneFixtures {
             wall: crate::time::WallClock::default(),
             edits: crate::region_edits::RegionEdits::default(),
             temporaries: crate::temporary::Temporaries::default(),
+            returns: crate::returns::Returns::default(),
         }
     }
 
@@ -3198,6 +3202,11 @@ pub(crate) fn answer_world_request(
         world,
         (region, identity, groups.groups),
         parcels,
+        &crate::returns::Filer {
+            assets,
+            object_assets,
+            mint,
+        },
         sim,
         event,
         now,
@@ -3370,7 +3379,7 @@ pub(crate) fn answer_world_request(
             return derez(
                 world,
                 assets,
-                (identity, region),
+                identity,
                 (object_assets, announcement),
                 mint,
                 sim,
@@ -3411,7 +3420,7 @@ pub(crate) fn answer_world_request(
             return derez(
                 world,
                 assets,
-                (identity, region),
+                identity,
                 (object_assets, announcement),
                 mint,
                 sim,
@@ -3758,7 +3767,7 @@ const TERRAIN_LIMIT_M: f32 = 4.0;
 
 /// The estate every fake region belongs to. One estate, so the region's own and
 /// its parent's id are the same, the way a standalone region reports them.
-const ESTATE_ID: u32 = 1;
+pub(crate) const ESTATE_ID: u32 = 1;
 
 /// The region's configuration and limits, as a `RegionInfo` reports them.
 ///
@@ -4602,8 +4611,8 @@ struct Derez<'a> {
 /// region's other sessions are to be told.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the region, the grid's asset store, who is asking and where, the two policies a \
-              filed item is shaped by, the id mint, the session, the request and the time"
+    reason = "the region, the grid's asset store, who is asking, the two policies a filed item \
+              is shaped by, the id mint, the session, the request and the time"
 )]
 #[expect(
     clippy::too_many_lines,
@@ -4612,7 +4621,7 @@ struct Derez<'a> {
 fn derez(
     world: &mut SceneFixtures,
     assets: &crate::assets::GridAssets,
-    (identity, region): (&AvatarIdentity, &RegionIdentity),
+    identity: &AvatarIdentity,
     (object_assets, announcement): (
         crate::assets::ObjectAssetPolicy,
         crate::inventory::InventoryAnnouncement,
@@ -4633,7 +4642,6 @@ fn derez(
     // What the kill names: every prim that went, or its linkset's root
     // alone, as the grid being imitated does.
     let mut killed = Vec::new();
-    let mut notices = Vec::new();
     let mut handled: BTreeSet<RegionLocalObjectId> = BTreeSet::new();
     for local_id in request.local_ids {
         if !handled.insert(*local_id) {
@@ -4671,11 +4679,16 @@ fn derez(
         // Where the item goes. A delete names its folder and OpenSim
         // files it in the agent's own Trash whatever that was; a return
         // names none, and the owner's Lost And Found is where both
-        // grids put it. Only an agent's own object is returned to an
-        // inventory this session holds.
-        let own = linkset
-            .first()
-            .is_some_and(|root| root.owner_id == identity.agent_id.uuid());
+        // grids put it — in this session's inventory only where the
+        // object goes back to this session's agent. Anybody else's is
+        // handed to the region, which files it wherever its owner is
+        // ([`crate::returns`]).
+        let recipient = if returned {
+            crate::returns::returned_to(world, *local_id)
+        } else {
+            Some(identity.agent_id)
+        };
+        let own = recipient == Some(identity.agent_id);
         let group_owned = world
             .properties_of(*local_id)
             .is_some_and(|properties| matches!(properties.owner, OwnerKey::Group(_)));
@@ -4693,9 +4706,10 @@ fn derez(
                     folder_of_type(sim, FolderType::Trash).unwrap_or(*named)
                 }
             }),
-            _returned if returned => own
-                .then(|| folder_of_type(sim, FolderType::LostAndFound))
-                .flatten(),
+            _returned if returned && own => folder_of_type(sim, FolderType::LostAndFound),
+            _returned if returned => {
+                recipient.map(|_owner| InventoryFolderKey::from(uuid::Uuid::nil()))
+            }
             other => other.agent_folder(),
         };
         if let Some(folder) = folder {
@@ -4720,10 +4734,11 @@ fn derez(
                 .iter()
                 .map(|member| world.script_instances.save_prim(member.full_id, leaving))
                 .collect();
+            let owner = recipient.unwrap_or(identity.agent_id);
             let item = taken_item(
                 &linkset,
                 folder,
-                identity.agent_id,
+                owner,
                 mint,
                 (
                     object_assets,
@@ -4733,12 +4748,35 @@ fn derez(
             );
             store_taken_asset(assets, &item, &linkset, (&contents, scripts), now);
             if returned && let Some(root) = linkset.first() {
-                notices.push(match request.off_world_at {
-                    Some(at) => off_world_notice(world, region, at, &item.name),
-                    None => return_notice(world, region, root, &item.name),
+                let at = request
+                    .off_world_at
+                    .unwrap_or(&root.motion.position)
+                    .clone();
+                let parcel = world
+                    .parcel_at(at.x, at.y)
+                    .map_or_else(String::new, |parcel| parcel.name.clone());
+                let reason = if request.off_world_at.is_some() {
+                    crate::returns::ReturnReason::OffWorld
+                } else if own {
+                    crate::returns::ReturnReason::ByItsOwner
+                } else {
+                    crate::returns::ReturnReason::ByTheLand {
+                        by: format!("{} {}", identity.first_name, identity.last_name),
+                    }
+                };
+                world.returns.tell(crate::returns::Notice {
+                    owner,
+                    name: item.name.clone(),
+                    at,
+                    parcel,
+                    reason,
                 });
             }
-            created.push(item);
+            if own {
+                created.push(item);
+            } else {
+                world.returns.file(owner, item);
+            }
         }
         if destination.removes_from_world() {
             // Whoever sits on it is stood up first, where it stood.
@@ -4794,34 +4832,6 @@ fn derez(
             }
         }
     }
-    for text in notices {
-        let from = policy.return_notice;
-        let notice = sl_proto::InstantMessage {
-            // Second Life signs a return by the agent with the id
-            // of the agent it tells, and one of an object that went
-            // off-world with none.
-            from_agent_id: if from.states_an_id() && request.off_world_at.is_none() {
-                identity.agent_id
-            } else {
-                AgentKey::from(uuid::Uuid::nil())
-            },
-            from_agent_name: from.sender().to_owned(),
-            to_agent_id: identity.agent_id,
-            dialog: sl_proto::ImDialog::FromTask,
-            from_group: false,
-            region_id: None,
-            position: sl_types::map::RegionCoordinates::new(0.0, 0.0, 0.0),
-            offline: false,
-            timestamp: None,
-            id: uuid::Uuid::nil(),
-            parent_estate_id: ESTATE_ID,
-            message: text,
-            binary_bucket: Vec::new(),
-        };
-        if let Err(error) = sim.send_instant_message(&notice, now) {
-            tracing::warn!("telling of a returned object failed: {error}");
-        }
-    }
     changes
 }
 
@@ -4836,6 +4846,30 @@ pub(crate) fn file_linkset_copy(
     assets: &crate::assets::GridAssets,
     root: RegionLocalObjectId,
     (folder, owner): (InventoryFolderKey, AgentKey),
+    object_assets: crate::assets::ObjectAssetPolicy,
+    mint: &dyn Fn() -> uuid::Uuid,
+    now: Instant,
+) -> Option<InventoryItem> {
+    file_linkset(
+        world,
+        assets,
+        root,
+        (folder, owner, false),
+        object_assets,
+        mint,
+        now,
+    )
+}
+
+/// Files the linkset whose root is `root` as an item of `owner`'s in
+/// `folder`, as [`file_linkset_copy`] does — and where it is `leaving`, as the
+/// object an auto-return takes out of the region is ([`crate::returns`]), its
+/// scripts are taken out with it, for the caller to remove the prims after.
+pub(crate) fn file_linkset(
+    world: &mut SceneFixtures,
+    assets: &crate::assets::GridAssets,
+    root: RegionLocalObjectId,
+    (folder, owner, leaving): (InventoryFolderKey, AgentKey, bool),
     object_assets: crate::assets::ObjectAssetPolicy,
     mint: &dyn Fn() -> uuid::Uuid,
     now: Instant,
@@ -4863,7 +4897,7 @@ pub(crate) fn file_linkset_copy(
         .collect();
     let scripts: Vec<BTreeMap<InventoryKey, sl_lsl_runtime::vm::SavedScript>> = linkset
         .iter()
-        .map(|member| world.script_instances.save_prim(member.full_id, false))
+        .map(|member| world.script_instances.save_prim(member.full_id, leaving))
         .collect();
     let item = taken_item(
         &linkset,
@@ -4878,46 +4912,6 @@ pub(crate) fn file_linkset_copy(
     );
     store_taken_asset(assets, &item, &linkset, (&contents, scripts), now);
     Some(item)
-}
-
-/// What an agent is told when its object went out of the world at `at`, filed
-/// under the name `name`.
-fn off_world_notice(
-    world: &SceneFixtures,
-    region: &RegionIdentity,
-    at: &Vector,
-    name: &str,
-) -> String {
-    let parcel = world
-        .parcel_at(at.x, at.y)
-        .map_or("", |parcel| parcel.name.as_str());
-    let region_name = region
-        .sim_name
-        .as_ref()
-        .map_or_else(String::new, ToString::to_string);
-    crate::imitates::EditPolicy::off_world_notice(name, parcel, &region_name, at)
-}
-
-/// What an agent is told when it returns its own object `root`, filed under
-/// the name `name`
-/// ([`RezPolicy::return_notice`](crate::imitates::RezPolicy::return_notice)).
-fn return_notice(
-    world: &SceneFixtures,
-    region: &RegionIdentity,
-    root: &Object,
-    name: &str,
-) -> String {
-    let position = &root.motion.position;
-    let parcel = world
-        .parcel_at(position.x, position.y)
-        .map_or("", |parcel| parcel.name.as_str());
-    let region_name = region
-        .sim_name
-        .as_ref()
-        .map_or_else(String::new, ToString::to_string);
-    world
-        .rez
-        .return_notice_text(name, parcel, &region_name, position)
 }
 
 /// The object asset a **take** authors, filed where the item says it lives.

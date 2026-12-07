@@ -139,6 +139,7 @@ pub(crate) async fn dispatch_caps(
                     agent: state.avatar.agent_id,
                     groups: &state.groups,
                     policy: &state.groups_policy,
+                    estate_manager: state.policy.estate_manager,
                 };
                 let listed = world.local_id_of(query.task).map(|local_id| {
                     world.objects.contents(local_id).map_or_else(

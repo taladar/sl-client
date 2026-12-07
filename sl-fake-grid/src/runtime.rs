@@ -138,6 +138,11 @@ pub struct RegionConfig {
     /// script that asks an avatar something needs. Their accounts are
     /// registered when the grid starts, starting here; none by default.
     pub scripted_avatars: Vec<crate::scripted_avatars::ScriptedAvatar>,
+    /// How long a minute is to the region's objects (`crate::returns`): a
+    /// temporary object's life, the unit of a parcel's auto-return time and
+    /// the scale of OpenSim's sweeps, all sixty seconds on a live grid. A
+    /// test shortens it, since a minute is too long for `cargo test`.
+    pub object_minute: Duration,
 }
 
 impl RegionConfig {
@@ -198,6 +203,7 @@ impl Default for RegionConfig {
             heartbeat: HeartbeatConfig::default(),
             ossl: None,
             scripted_avatars: Vec::new(),
+            object_minute: Duration::from_secs(60),
         }
     }
 }

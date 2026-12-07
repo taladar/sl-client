@@ -17,7 +17,13 @@
 //! it is **locked**, and nobody may move or modify it. Somebody other than
 //! the owner may copy only what the owner may transfer.
 //!
-//! Three rights are left out, each because the live measurement it would be
+//! A **return** asks more than a take does: OpenSim's `CanReturnObjects` also
+//! lets an estate manager return anybody's object, the land's owner what
+//! stands on its land, and a member of the group that owns the land what its
+//! powers there let it (`GP_LAND_RETURN_GROUP_OWNED`, `_GROUP_SET` and
+//! `_NON_GROUP`) — the owner's return the `object-rez-land` case measures.
+//!
+//! Two rights are left out, each because the live measurement it would be
 //! held to was made without it:
 //!
 //! - **A god.** OpenSim makes an estate owner a god of its region
@@ -26,8 +32,6 @@
 //!   avatar is, so a fake grid that honoured it would edit the stranger's
 //!   prims the live runs could not.
 //! - **A friend with edit rights** (`server-fake-grid-friend-edit-rights`).
-//! - **A parcel owner's return** of somebody else's object
-//!   (`server-fake-grid-object-return`).
 //!
 //! [`gate`] answers every edit message first: it lets an edit through, narrows
 //! a message naming several objects to the ones the agent may touch, or
@@ -214,6 +218,52 @@ fn may_remove(
     record.permissions.group.contains(Permissions::MODIFY)
 }
 
+/// Whether the agent of `rights` may return the linkset `local_id` is in by
+/// a right over the land it stands on: OpenSim's `CanReturnObjects`. An estate
+/// manager may return anything; the land's owner what stands on its land; on
+/// land a group owns, a member whose powers there cover the object. An
+/// attachment is nobody's to return.
+fn may_return(
+    world: &SceneFixtures,
+    local_id: RegionLocalObjectId,
+    rights: &GroupRights<'_>,
+) -> bool {
+    let root = world.root_of(local_id);
+    if world.objects.attached_to(root).is_some() {
+        return false;
+    }
+    if rights.estate_manager {
+        return true;
+    }
+    let (Some(object), Some(record)) = (world.object_by_local_id(root), root_record(world, root))
+    else {
+        return false;
+    };
+    let at = &object.motion.position;
+    let Some(parcel) = world.parcel_at(at.x, at.y) else {
+        return false;
+    };
+    match parcel.owner {
+        OwnerKey::Agent(owner) => owner == rights.agent,
+        // Every object asks for the power over anybody's, and the group's own
+        // and one set to the group the power over those as well, as
+        // `CanReturnObjects` checks them one after another.
+        OwnerKey::Group(group) => [
+            (true, crate::groups::POWER_LAND_RETURN_NON_GROUP),
+            (
+                record.owner == OwnerKey::Group(group),
+                crate::groups::POWER_LAND_RETURN_GROUP_OWNED,
+            ),
+            (
+                record.group == Some(group),
+                crate::groups::POWER_LAND_RETURN_GROUP_SET,
+            ),
+        ]
+        .into_iter()
+        .all(|(asked, power)| !asked || rights.groups.may(group, power)),
+    }
+}
+
 /// Whether the agent of `rights` may change the sale and the masks of the
 /// linkset `local_id` is in: its owner, or a member who may manipulate the
 /// objects of the group that owns it (OpenSim's `CanEditObjectPerms`).
@@ -380,10 +430,15 @@ pub(crate) fn gate(
                         &|local_id| may_copy(world, local_id, rights, true),
                         refusals.take_copy,
                     ),
-                    DeRezDestination::TakeIntoAgentInventory(_)
-                    | DeRezDestination::ReturnToOwner
-                    | DeRezDestination::ReturnToLastOwner => (
+                    DeRezDestination::TakeIntoAgentInventory(_) => (
                         &|local_id| may_remove(world, local_id, rights),
+                        refusals.removal,
+                    ),
+                    DeRezDestination::ReturnToOwner | DeRezDestination::ReturnToLastOwner => (
+                        &|local_id| {
+                            may_remove(world, local_id, rights)
+                                || may_return(world, local_id, rights)
+                        },
                         refusals.removal,
                     ),
                     DeRezDestination::Trash(_) => {

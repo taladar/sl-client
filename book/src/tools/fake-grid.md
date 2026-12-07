@@ -143,6 +143,13 @@ physics did), then agent movement, and the region's `SimStats`.
   simulator and physics frame rates are the imitated grid's, scaled by it.
   A tick that comes due while the last is still running is skipped, so a
   region that falls behind runs fewer ticks, which its dilation then says.
+- **Objects keep the region's minute.** A temporary object's life, a
+  parcel's auto-return time and the OpenSim flavour's sweeps and backups
+  are counted on the region clock in `RegionConfig::object_minute`, sixty
+  seconds unless a test shortens it, since a live minute is too long for a
+  test; `crate::returns` keeps them, and files a returned object in its
+  owner's inventory wherever the owner is (`book/src/gridspec/building.md`
+  § The fake grid's returns).
   A stepped region always keeps up: its clock is the test's.
 - **The lock order holds.** A tick serialises on the heartbeat's own lock,
   which no session path takes; it never holds the region's world while it

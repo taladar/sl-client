@@ -659,6 +659,29 @@ pub(crate) fn keep_script_message(core: &GridCore, script: &ScriptMessage, state
     core.social.lock().keep(to, KeptMessage { message, record });
 }
 
+/// Keeps `stated`, a message of the grid's own for an avatar that is away —
+/// the notice of a returned object, which OpenSim sends flagged offline for
+/// just this — for the account it names, if there is one, as it would have
+/// arrived, flagged kept, with the time it was sent.
+pub(crate) fn keep_grid_notice(core: &GridCore, stated: InstantMessage) {
+    let to = stated.to_agent_id;
+    if core.account_by_agent(to).is_none() {
+        return;
+    }
+    let message = InstantMessage {
+        offline: true,
+        timestamp: Some(core.wall.unix_seconds_u32()),
+        ..stated
+    };
+    core.social.lock().keep(
+        to,
+        KeptMessage {
+            record: message.clone(),
+            message,
+        },
+    );
+}
+
 /// Tells the sender of `passed` that the grid kept it: from the recipient's
 /// id, under the grid's signature.
 async fn tell_kept(core: &GridCore, passed: &InstantMessage) {

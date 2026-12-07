@@ -759,6 +759,7 @@ impl SharedSim {
                             agent: state.avatar.agent_id,
                             groups: &state.groups,
                             policy: &state.groups_policy,
+                            estate_manager: state.policy.estate_manager,
                         },
                     },
                     &event,

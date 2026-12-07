@@ -37,6 +37,63 @@ use crate::land_sales;
 use crate::land_shapes::{self, Blocks};
 use crate::world::{AvatarIdentity, OverlayViewer, RegionChange, SceneFixtures};
 
+/// Files the linkset whose root is `root`, which `agent` returned from its
+/// land, for its owner and notes the notice it is owed ([`crate::returns`]);
+/// the caller takes it out of the region. An object the grid cannot name an
+/// owner for is only removed.
+fn return_by_the_land(
+    world: &mut SceneFixtures,
+    agent: &AvatarIdentity,
+    filer: &crate::returns::Filer<'_>,
+    root: sl_proto::RegionLocalObjectId,
+    now: Instant,
+) {
+    let Some(owner) = crate::returns::returned_to(world, root) else {
+        return;
+    };
+    let Some(at) = world
+        .object_by_local_id(root)
+        .map(|object| object.motion.position)
+    else {
+        return;
+    };
+    let parcel = world
+        .parcel_at(at.x, at.y)
+        .map_or_else(String::new, |parcel| parcel.name.clone());
+    let Some(item) = crate::world::file_linkset(
+        world,
+        filer.assets,
+        root,
+        (
+            sl_types::key::InventoryFolderKey::from(uuid::Uuid::nil()),
+            owner,
+            true,
+        ),
+        filer.object_assets,
+        filer.mint,
+        now,
+    ) else {
+        return;
+    };
+    let reason = if owner == agent.agent_id {
+        crate::returns::ReturnReason::ByItsOwner
+    } else {
+        crate::returns::ReturnReason::ByTheLand {
+            by: format!("{} {}", agent.first_name, agent.last_name),
+        }
+    };
+    world.returns.tell(crate::returns::Notice {
+        owner,
+        name: item.name.clone(),
+        at,
+        parcel,
+        reason,
+    });
+    // Filed through the region even where the owner is the returner: its
+    // session's inventory is reached as any owner's is.
+    world.returns.file(owner, item);
+}
+
 /// The sequence id of an unsolicited parcel push — what a simulator re-sends a
 /// changed parcel under, and what the arrival burst already uses.
 const UNSOLICITED_SEQUENCE_ID: i32 = 0;
@@ -50,6 +107,7 @@ pub(crate) fn answer_parcel_edit(
     world: &mut SceneFixtures,
     (region, agent, groups): (&RegionIdentity, &AvatarIdentity, &AgentGroups),
     policy: ParcelPolicy,
+    filer: &crate::returns::Filer<'_>,
     sim: &mut SimSession,
     event: &ServerEvent,
     now: Instant,
@@ -77,6 +135,22 @@ pub(crate) fn answer_parcel_edit(
                 EditEcho::LastSequence => parcel.sequence_id,
             };
             return Some(echo_parcel(world, update.local_id, echo, policy, sim));
+        }
+        // The auto-return time for other people's objects, in whole minutes,
+        // which the region's housekeeping reads ([`crate::returns`]). Stored as
+        // OpenSim's `SetParcelOtherCleanTime` stores it, and — as the About
+        // Land save above — without OpenSim's `CanEditParcelProperties` check
+        // or a push of the parcel, neither of which anything has measured.
+        ServerEvent::SetParcelOtherCleanTime {
+            local_id,
+            clean_time,
+        } => {
+            let Some(parcel) = world.parcel_mut(*local_id) else {
+                tracing::debug!("an auto-return time named parcel {local_id:?}, which is not here");
+                return Some(Vec::new());
+            };
+            parcel.other_clean_time = i32::try_from(clean_time.as_secs() / 60).unwrap_or(i32::MAX);
+            return Some(Vec::new());
         }
         // A purchase, made only of land for sale to the buyer at its price:
         // the buyer owns it, under the group its buy names, and it comes off
@@ -193,10 +267,11 @@ pub(crate) fn answer_parcel_edit(
         }
         // A pass is sold by the money responder, which charges for it
         // ([`crate::money`]).
-        // A return takes the objects out of the world. A real grid also files
-        // each one into its owner's Lost and Found; the fake grid has one
-        // agent's inventory to file into and no owner but that agent, so what
-        // is observable — and what is done here — is the removal.
+        // A return takes the objects out of the world and files each linkset
+        // in its owner's Lost And Found, wherever the owner is, as a return
+        // by the land is ([`crate::returns`]): OpenSim's
+        // `ReturnObjectsInParcel` derezzes them as a return and tells each
+        // owner "due to parcel owner return".
         ServerEvent::ParcelObjectsReturned {
             local_id,
             return_type,
@@ -216,14 +291,25 @@ pub(crate) fn answer_parcel_edit(
                 .filter(|object| returned(world, object, &request, policy))
                 .map(|object| object.local_id)
                 .collect();
+            let mut roots: Vec<sl_proto::RegionLocalObjectId> = doomed
+                .iter()
+                .map(|local_id| world.root_of(*local_id))
+                .collect();
+            roots.dedup();
             let mut changes = Vec::new();
-            for local_id in &doomed {
-                if world.remove_object(*local_id).is_some() {
-                    changes.push(RegionChange::Killed(*local_id));
-                }
+            for root in roots {
+                return_by_the_land(world, agent, filer, root, now);
+                changes.extend(crate::scripts::remove_linkset(world, root));
             }
-            if !doomed.is_empty()
-                && let Err(error) = sim.send_kill_object(&doomed, now)
+            let killed: Vec<sl_proto::RegionLocalObjectId> = changes
+                .iter()
+                .filter_map(|change| match change {
+                    RegionChange::Killed(local_id) => Some(*local_id),
+                    _other => None,
+                })
+                .collect();
+            if !killed.is_empty()
+                && let Err(error) = sim.send_kill_object(&killed, now)
             {
                 tracing::warn!("killing a returned object failed: {error}");
             }
