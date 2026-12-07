@@ -199,7 +199,19 @@ a `ServerEvent` (`ServerEvent::DirFindQuery`, `DirPlacesQuery`, `DirLandQuery`,
 `send_dir_groups_reply`, `send_dir_events_reply`, `send_dir_classified_reply`,
 `send_dir_places_reply`, `send_dir_land_reply`, `send_avatar_picker_reply`,
 `send_places_reply`, `send_event_info_reply`), so the whole surface round-trips
-through the real wire path.
+through the real wire path. A reply's rows go out in as many messages as they
+take, each filled to the reference's `MTUBYTES`, as Second Life splits a page
+of 101; an empty list is one empty message. Second Life answers land and land
+holdings over the event queue, which `enqueue_dir_land_reply` and
+`enqueue_places_reply` do (the bodies from `dir_land_reply_to_caps_llsd` and
+`places_reply_to_caps_llsd`, each row with its `ProductSKU`).
+
+The `AvatarPickerSearch` capability reaches the driver as
+`CapsDispatch::AvatarPickerSearch` with the names and page size, and
+`SimCaps::avatar_picker_search_response` answers it with the records found;
+`SimSession::search_display_names` is the simple search a driver without a
+directory of its own can answer with. The fake grid's answers per flavour are
+in [Search and the directory](../gridspec/search.md#the-fake-grid).
 
 ## REPL
 

@@ -15,9 +15,11 @@ search service configured) with the final metrics, after two earlier runs
 each that shaped them, and a verification run per grid with the table in
 place (**held**). Every reply's road was read off the circuit probe: a
 reply that came as datagrams came over UDP, one that did not over the event
-queue. The fake grid answers no directory search yet
-(`server-fake-grid-directory-search`), so the case runs on the live grids
-only; it does serve `ProductInfoRequest` per flavour.
+queue. On 2026-12-07 one run per grid added the no-match legs (a text no
+name holds, `qqqqxjjjzzv`: a run of the alphabet backwards is not one, as
+aditi has residents named `zyxwvutsrqp` and longer) and a two-letter group
+search, and a run per grid held them. The case runs on both fake flavours
+too ([The fake grid](#the-fake-grid)).
 
 A public search's results change from day to day, so no row is named: a
 reply is described by how many rows came against the reference's page of
@@ -47,6 +49,7 @@ one more row" is 101 rows — a full page and the marker that there is more.
 | an empty text (**held**) | **nothing** | **two** empty replies: one for the empty text, then the account search's (which finds nobody for it) |
 | two letters (**held**) | **nothing** | an empty reply |
 | a common word, `linden` (**held**) | a page and one more row | an empty reply (no such account) |
+| a text no name holds (**held**) | **one nil row** | an empty reply |
 
 The reference refuses a people text of two characters or fewer itself
 ("search text too short") and reads a `.` as a space; it never reads the
@@ -57,6 +60,8 @@ The reference refuses a people text of two characters or fewer itself
 | behaviour | Second Life | OpenSim |
 | --- | --- | --- |
 | groups for a common word, every rating (**held**) | a page and one more row | an empty reply (no group matches) |
+| groups for two letters (**held**) | **one nil row**: unlike people, answered | an empty reply |
+| groups for a text no name holds (**held**) | one nil row | an empty reply |
 | events, the reference's upcoming query `u\|0\|` (**held**) | one **nil row**, status `0x4` (`FOUNDNONE`): aditi lists no events | **nothing**: events are unimplemented |
 
 ## Places
@@ -68,6 +73,7 @@ The reference refuses a people text of two characters or fewer itself
 | the same, category `C_NONE` (0) (**held**) | a page and one more row, **several of the same rows and others**: `C_NONE` is not "any" | nothing |
 | the same, General only (**held**) | a page and one more row; several of the same rows and others | nothing |
 | two letters (**held**) | **one nil row, status `0x2`** (`SHORTSTRING`) | nothing |
+| a text no name holds (**held**) | one nil row, status `0x4` (`FOUNDNONE`) | nothing |
 
 Our viewer sent `C_NONE` for its "Any" category until this census; the
 reference sends `C_ANY` (`ParcelCategory::Any` since).
@@ -84,13 +90,15 @@ reference sends `C_ANY` (`ParcelCategory::Any` since).
 
 | behaviour | Second Life | OpenSim |
 | --- | --- | --- |
-| every rating, in the classifieds' bits (`CLASSIFIED_QUERY_INC_*`, `0x4C`) (**held**) | an empty reply, status `0x4` (`FOUNDNONE`) | **nothing**: no module answers `DirClassifiedQuery` |
-| every rating, in the `DFQ_INC_*` bits our client sent until this census (**held**) | the same empty reply | nothing |
+| every rating, in the classifieds' bits (`CLASSIFIED_QUERY_INC_*`, `0x4C`) (**held** as any) | aditi's classifieds: none on 2026-10-16 (an empty reply, status `0x4`, `FOUNDNONE`), one on 2026-12-07 (status 0) | **nothing**: no module answers `DirClassifiedQuery` |
+| every rating, in the `DFQ_INC_*` bits our client sent until this census (**held**) | **the same rows** as the classifieds' bits, on both dates | nothing |
 
-Aditi lists no classifieds, so the two bit spaces could not be told apart
-by their rows; the reference packs the classifieds' own bits
-(`pack_classified_flags_request`), and so does our client since
-(`ClassifiedQueryFlags`).
+The `DFQ_INC_*` bits hold none of the classifieds' rating bits, and with a
+classified to find on 2026-12-07 they found it all the same: Second Life
+reads a query with no rating bit as one of every rating. The reference
+packs the classifieds' own bits (`pack_classified_flags_request`), and so
+does our client since (`ClassifiedQueryFlags`). How many rows there are
+turns on aditi's catalogue, so the census holds only their sameness.
 
 ## The avatar picker
 
@@ -98,7 +106,7 @@ by their rows; the reference packs the classifieds' own bits
 | --- | --- | --- |
 | `AvatarPickerRequest` for A's name (**held**) | **one nil row**: A is not found | the matching accounts, A among them |
 | … for a common word (**held**) | one nil row | an empty reply |
-| `AvatarPickerSearch` for A's name (**held**) | `200`, one agent: A, with `display_name_next_update` | `200`, the matching agents, no `display_name_next_update` |
+| `AvatarPickerSearch` for A's name (**held**) | `200`, one agent: A, with `display_name_next_update` | `200`, **several** agents, no `display_name_next_update`: every account whose first name begins A's first or whose last name begins A's last (three on 2026-10-16, four on 2026-12-07; the census holds "several") |
 | the client's own picker command (**held**) | finds A (it takes the capability) | finds A (it takes the capability) |
 
 ## Land products
@@ -108,6 +116,35 @@ by their rows; the reference packs the classifieds' own bits
 | `ProductInfoRequest` (**held**) | `200`, an array of **26** `{description, name, sku}` | no capability | Second Life's flavour serves aditi's 26; OpenSim's withholds it |
 | the SKUs (**held**) | `023`, `024`, `027`, `029`, `121`, `123`, `125`, `127`, `129`, `131`, `132`, `133`, `141`, `221`, `224`, `229`, `241`, `324`, `329`, `424`, `524`, `624`, `733`, `833`, `841`, `844` | — | the same |
 | what the client reads (**held**) | 26 products, each with a description (`Mainland / Full Region`, `Estate / Homestead`, …) | nothing | — |
+
+## The fake grid
+
+`sl_fake_grid::directory` answers every search as the imitated grid does
+(`DirectoryPolicy`, from `ImitatedGrid::directory_policy`), from an index
+gathered when the search arrives: the grid's accounts, its groups shown in
+search, the parcels of its regions, the classifieds of its profiles, and
+`DirectoryListings` — the rest of the grid, residents, groups, regions with
+their parcels, events and classifieds a grid-wide index knows of that the
+fake grid simulates nothing of (`FakeGridBuilder::directory`).
+
+| behaviour | Second Life's flavour | OpenSim's flavour |
+| --- | --- | --- |
+| people | the index: every word of the text a prefix of the first or last name; under three characters not answered; pages of 100 and a marker row; one nil row for nobody; every row offline | the accounts by the SQLite store's rule (`SQLiteUserAccountData.GetUsers`: words under three characters dropped, one word a first- or last-name prefix, two a first-name prefix of the first or a last-name prefix of the second, more none); an empty text answered empty first; a cut at 101 |
+| groups | the index: hosted groups shown in search and listed ones with members, every word a prefix of a word of the name; a mature one only for a moderate or adult rating; one nil row for none or a text under three characters | the hosted groups shown in search with members whose name contains the text; an empty text answered empty first, then with every group |
+| events, places, land, classifieds, land holdings | answered from the index; land and land holdings over the event queue with each row's land product; places by dwell where asked, land dearest first | not answered |
+| `AvatarPickerRequest` | one nil row | the accounts by the store's rule |
+| `AvatarPickerSearch` | every word anywhere in a resident's username, display name or legacy name, with `display_name_next_update` | the accounts by the store's rule, without it |
+| `ParcelInfoRequest` for a parcel elsewhere | answered for any region's parcel and any listed one | answered for any region's parcel |
+| the rest of the grid | in search, its regions on the world map | unknown |
+
+Not measured, and chosen: the order of a page (by name; places by dwell
+where the query asks for it, land by price), what an event search matches,
+and how a group search filters by rating. The conformance harness lists a
+population sized to Second Life's answers
+(`sl_fake_grid::fixtures::directory::population`): two and a half pages of
+`Linden` residents and groups, four listed regions of 120 parcels each across
+the three ratings and three categories, fewer than a page of them for sale,
+one classified and no events.
 
 ## What the client does
 
@@ -124,6 +161,10 @@ by their rows; the reference packs the classifieds' own bits
   logs that.
 - `ParcelCategory::Any` is `C_ANY`, the category a places search of every
   category sends.
+- `AvatarPickerSearch`'s `names` is decoded as a form value, a `+` a space
+  (`names=Example+Resident`), as both grids read it; a record whose
+  `display_name_next_update` is empty leaves the key out, as OpenSim's
+  answer does.
 
 ## What the viewer does
 

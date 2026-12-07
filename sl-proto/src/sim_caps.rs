@@ -332,8 +332,9 @@ pub enum CapHandler {
     /// The `GroupAPIv1` GET / POST of a group's bans (`?group_id=`), which are
     /// the driver's ([`CapsDispatch::GroupBans`]).
     GroupBans,
-    /// The `AvatarPickerSearch` name search over [`SimSession`]'s display-name
-    /// store — the modern replacement for the UDP `AvatarPickerRequest`.
+    /// The `AvatarPickerSearch` name search — the modern replacement for the
+    /// UDP `AvatarPickerRequest`. Who a name finds is the driver's to know
+    /// ([`CapsDispatch::AvatarPickerSearch`]).
     AvatarPickerSearch,
     /// The `GetDisplayNames` people-service lookup, served from
     /// [`SimSession`]'s display-name store ([`SimSession::display_name`]).
@@ -774,6 +775,17 @@ pub enum CapsDispatch {
         group_id: GroupKey,
         /// What the POST does and to whom; `None` for a GET.
         change: Option<(GroupBanAction, Vec<AgentKey>)>,
+    },
+    /// An `AvatarPickerSearch` GET: who a name finds is the driver's to know,
+    /// since each grid searches its own residents its own way. It answers with
+    /// [`SimCaps::avatar_picker_search_response`];
+    /// [`SimSession::search_display_names`] is a lookup over the session's
+    /// display-name store a driver may answer with.
+    AvatarPickerSearch {
+        /// The names searched for, decoded (a `+` is a space).
+        names: String,
+        /// The most residents the client asked for.
+        page_size: u32,
     },
     /// An `AgentProfile` GET: a profile is the driver's to keep. It answers
     /// with [`agent_profile_response`](crate::agent_profile_response).
@@ -1460,7 +1472,7 @@ impl SimCaps {
                         CapsDispatch::Response(self.dispatch_display_names(sim, request))
                     }
                     Some(CapHandler::AvatarPickerSearch) => {
-                        CapsDispatch::Response(Self::dispatch_avatar_picker_search(sim, request))
+                        Self::dispatch_avatar_picker_search(request)
                     }
                     Some(CapHandler::AgentPreferences) => {
                         CapsDispatch::Response(self.dispatch_agent_preferences(sim, request))
@@ -2406,22 +2418,29 @@ impl SimCaps {
         CapsResponse::llsd_xml(crate::land_products_body(&self.land_products))
     }
 
-    /// Serves one `AvatarPickerSearch` GET: the residents whose username,
-    /// display name or legacy name contains the `names` query parameter, capped
-    /// at its `page_size`, as the reply's `agents` array. A query with no
-    /// `names` at all is a `400`; one that matches nobody is an empty (but
-    /// successful) `agents` array — a search answers with what it found.
-    fn dispatch_avatar_picker_search(sim: &SimSession, request: &CapsRequest<'_>) -> CapsResponse {
+    /// Reads one `AvatarPickerSearch` GET: its `names` and `page_size` query
+    /// parameters, handed to the driver ([`CapsDispatch::AvatarPickerSearch`]),
+    /// which knows who a name finds on its grid. A query with no `names` at all
+    /// is a `400`, and any other method a `405`.
+    fn dispatch_avatar_picker_search(request: &CapsRequest<'_>) -> CapsDispatch {
         if request.method != "GET" {
-            return CapsResponse::method_not_allowed();
+            return CapsDispatch::Response(CapsResponse::method_not_allowed());
         }
         let query = request.query.unwrap_or_default();
-        let Some((names, page_size)) = parse_avatar_picker_search_query(&format!("?{query}"))
-        else {
-            return CapsResponse::bad_request();
-        };
-        let matches = sim.search_display_names(&names, page_size);
-        CapsResponse::llsd_xml(build_avatar_picker_search_response(&matches))
+        match parse_avatar_picker_search_query(&format!("?{query}")) {
+            Some((names, page_size)) => CapsDispatch::AvatarPickerSearch { names, page_size },
+            None => CapsDispatch::Response(CapsResponse::bad_request()),
+        }
+    }
+
+    /// Answers an `AvatarPickerSearch` GET ([`CapsDispatch::AvatarPickerSearch`])
+    /// with the residents the driver found, as the reply's `agents` array: an
+    /// empty (but successful) array for nobody, since a search answers with
+    /// what it found. A record's empty expiry and empty next-update date are
+    /// left out of it ([`DisplayName::to_llsd`](sl_wire::DisplayName::to_llsd)).
+    #[must_use]
+    pub fn avatar_picker_search_response(found: &[sl_wire::DisplayName]) -> CapsResponse {
+        CapsResponse::llsd_xml(build_avatar_picker_search_response(found))
     }
 
     /// Serves one `AgentPreferences` POST: merges the request's `Some` fields

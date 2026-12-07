@@ -508,6 +508,10 @@ pub(crate) struct GridCore {
     pub(crate) mutes: parking_lot::Mutex<crate::mutes::MuteStore>,
     /// How the mute list is kept and served ([`ImitatedGrid::mutes_policy`]).
     pub(crate) mutes_policy: crate::mutes::MutesPolicy,
+    /// The rest of the grid a search index knows of ([`crate::directory`]).
+    pub(crate) directory: crate::directory::DirectoryListings,
+    /// How search is answered ([`ImitatedGrid::directory_policy`]).
+    pub(crate) directory_policy: crate::directory::DirectoryPolicy,
     /// The agent every region reports as its owner: the first account
     /// registered with estate powers, or the nil key when no account has any.
     ///
@@ -777,6 +781,11 @@ impl GridCore {
     /// [`SimState::region`]).
     pub(crate) fn region(&self, index: usize) -> Option<&RegionEntry> {
         self.regions.get(index)
+    }
+
+    /// Every region the grid simulates, in builder order.
+    pub(crate) fn regions(&self) -> impl Iterator<Item = &RegionEntry> {
+        self.regions.iter()
     }
 
     /// Where a login asking to start at `start` lands: the region and spot a
@@ -1462,6 +1471,10 @@ impl GridCore {
             Arc::clone(self),
             prepared.shared.clone(),
         ));
+        tokio::spawn(crate::directory::run_directory_responder(
+            Arc::clone(self),
+            prepared.shared.clone(),
+        ));
         tokio::spawn(crate::money::run_money_responder(
             Arc::clone(self),
             prepared.shared.clone(),
@@ -1974,6 +1987,9 @@ pub struct FakeGridBuilder {
     friendships: Vec<[(String, String); 2]>,
     /// The groups the grid holds from its start.
     groups: Vec<crate::groups::GroupConfig>,
+    /// The rest of the grid a search index knows of
+    /// ([`directory`](Self::directory)).
+    directory: crate::directory::DirectoryListings,
     /// The identifier source (random unless seeded).
     minter: IdMinter,
     /// The clock every session machine is stamped from (the system clock
@@ -2109,6 +2125,7 @@ impl FakeGridBuilder {
             http_responder: Arc::new(crate::script_http::NoResponder),
             friendships: Vec::new(),
             groups: Vec::new(),
+            directory: crate::directory::DirectoryListings::default(),
         }
     }
 
@@ -2162,6 +2179,19 @@ impl FakeGridBuilder {
     #[must_use]
     pub fn group(mut self, group: crate::groups::GroupConfig) -> Self {
         self.groups.push(group);
+        self
+    }
+
+    /// Lists the rest of the grid: the residents, groups, regions, parcels
+    /// and events a grid-wide search index knows of that this grid simulates
+    /// nothing of. A grid whose search has such an index
+    /// ([`DirectoryPolicy::rest_of_grid`](crate::DirectoryPolicy::rest_of_grid))
+    /// finds them in search, shows their regions on the world map and answers
+    /// a listing request for their parcels; one without never sees them.
+    /// A later call replaces an earlier one.
+    #[must_use]
+    pub fn directory(mut self, listings: crate::directory::DirectoryListings) -> Self {
+        self.directory = listings;
         self
     }
 
@@ -2621,7 +2651,12 @@ impl FakeGridBuilder {
         // The world map is the same catalogue for every session, and the
         // region table never changes after start, so it is built once here
         // rather than per login.
-        let map: Arc<[sl_proto::MapRegionInfo]> = crate::world_map::catalogue(&regions).into();
+        let directory_policy = self.imitates.directory_policy();
+        let mut map = crate::world_map::catalogue(&regions);
+        if directory_policy.rest_of_grid {
+            map.extend(self.directory.map_blocks());
+        }
+        let map: Arc<[sl_proto::MapRegionInfo]> = map.into();
         let worlds: Arc<[(RegionHandle, crate::world::RegionWorld)]> = regions
             .iter()
             .map(|region| (region.handle(), Arc::clone(&region.world)))
@@ -2717,6 +2752,8 @@ impl FakeGridBuilder {
             profiles_policy: self.imitates.profiles_policy(),
             mutes: parking_lot::Mutex::new(crate::mutes::MuteStore::default()),
             mutes_policy: self.imitates.mutes_policy(),
+            directory_policy,
+            directory: self.directory,
             estate_owner,
             regions,
             gates: self.gates,

@@ -451,6 +451,23 @@ pub struct GroupConfig {
 }
 
 impl GroupStore {
+    /// The groups shown in search, in id order (the groups service's order):
+    /// each one's id, name, member count and whether it is listed as mature.
+    pub(crate) fn search_listing(&self) -> Vec<(GroupKey, String, usize, bool)> {
+        self.groups
+            .values()
+            .filter(|group| group.show_in_list)
+            .map(|group| {
+                (
+                    group.id,
+                    group.name.clone(),
+                    group.members.len(),
+                    group.mature_publish,
+                )
+            })
+            .collect()
+    }
+
     /// The name of the group `id`, where the grid has it.
     pub(crate) fn name_of(&self, id: GroupKey) -> Option<&str> {
         self.groups.get(&id).map(|group| group.name.as_str())

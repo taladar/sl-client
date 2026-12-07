@@ -248,6 +248,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "marketplace-direct-delivery",
     "instant-messages",
     "mute-list",
+    "search-directory",
     "teleport-offer-accept",
     "teleport-offer-decline",
     "teleport-request",
@@ -463,6 +464,9 @@ impl FakeGridHarness {
                 founder: (founder.to_owned(), LAST_NAME.to_owned()),
                 members: vec![(member.to_owned(), LAST_NAME.to_owned())],
             })
+            // The rest of the grid search lists, as a grid-wide index does;
+            // the OpenSim flavour has no such index and never sees it.
+            .directory(sl_fake_grid::fixtures::directory::population())
             .region(sl_fake_grid::catalogue().into_region(start))
             .region(sl_fake_grid::fixtures::border::border().into_region(east))
             .region(far)

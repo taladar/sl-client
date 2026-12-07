@@ -167,6 +167,14 @@ pub(crate) fn url_query(suffix: &str) -> Option<&str> {
     suffix.split_once('?').map(|(_path, query)| query)
 }
 
+/// Decodes one value of an `application/x-www-form-urlencoded` query: a `+`
+/// is a space, then [`percent_decode`]. A query a browser or a form encoder
+/// writes (`names=Example+Resident`) spells a space that way, and both grids
+/// read it so; a literal plus arrives as `%2B` and stays one.
+pub(crate) fn form_value_decode(text: &str) -> String {
+    percent_decode(&text.replace('+', " "))
+}
+
 /// Returns the value of query parameter `name` within a `key=value&…` query
 /// string, if present.
 pub(crate) fn query_param<'query>(query: &'query str, name: &str) -> Option<&'query str> {

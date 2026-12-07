@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use crate::WireError;
 use crate::llsd::Llsd;
-use crate::url::{percent_decode, percent_encode, query_param, url_query};
+use crate::url::{form_value_decode, percent_encode, query_param, url_query};
 
 /// A single avatar's display-name record, as carried in a `GetDisplayNames`
 /// reply's `agents` array (and decoded by [`DisplayName::from_llsd`]).
@@ -150,7 +150,10 @@ impl DisplayName {
     /// [`from_llsd`](Self::from_llsd). The two timestamp fields are emitted as
     /// LLSD `date` values, and an empty
     /// [`display_name_expires`](Self::display_name_expires) is left out, as
-    /// Second Life leaves it out (`profiles`, 2026-10-15); the server-side
+    /// Second Life leaves it out (`profiles`, 2026-10-15), and so is an empty
+    /// [`display_name_next_update`](Self::display_name_next_update), as
+    /// OpenSim's `AvatarPickerSearch` leaves it out (`search-directory`,
+    /// 2026-10-16); the server-side
     /// [`build_display_names_response`] instead routes
     /// [`missing`](Self::missing) records to the reply's `bad_ids` array (which
     /// decodes back to the same placeholder).
@@ -159,6 +162,9 @@ impl DisplayName {
         let mut map = self.fields();
         if self.display_name_expires.is_empty() {
             let _expires = map.remove("display_name_expires");
+        }
+        if self.display_name_next_update.is_empty() {
+            let _next_update = map.remove("display_name_next_update");
         }
         Llsd::Map(map)
     }
@@ -329,14 +335,15 @@ pub fn parse_avatar_picker_search(body: &Llsd) -> Result<Vec<DisplayName>, WireE
 }
 
 /// Parses an [`avatar_picker_search_query`] URL suffix back into its
-/// `(names, page_size)` pair (the names percent-decoded), for the server side of
-/// the capability. Returns `None` when the suffix carries no `names` parameter;
+/// `(names, page_size)` pair (the names decoded as a form value, so a `+` is a
+/// space, as a form encoder writes one and both grids read it), for the server
+/// side of the capability. Returns `None` when the suffix carries no `names` parameter;
 /// an absent or unparsable `page_size` defaults to
 /// [`AVATAR_PICKER_PAGE_SIZE`].
 #[must_use]
 pub fn parse_avatar_picker_search_query(suffix: &str) -> Option<(String, u32)> {
     let query = url_query(suffix)?;
-    let names = percent_decode(query_param(query, "names")?);
+    let names = form_value_decode(query_param(query, "names")?);
     let page_size = query_param(query, "page_size")
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(AVATAR_PICKER_PAGE_SIZE);
@@ -534,6 +541,11 @@ mod tests {
         assert_eq!(
             parse_avatar_picker_search_query(&suffix),
             Some(("marina vector".to_owned(), 100))
+        );
+        // A form encoder's `+` is a space, and an encoded plus a plus.
+        assert_eq!(
+            parse_avatar_picker_search_query("?page_size=100&names=Example+Resident%2B"),
+            Some(("Example Resident+".to_owned(), 100))
         );
         // A query naming nobody is not a search.
         assert_eq!(parse_avatar_picker_search_query("?page_size=100"), None);

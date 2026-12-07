@@ -2510,42 +2510,56 @@ mod test {
 
     /// **The search window says why it shows nothing**: a people search for
     /// two letters is refused as the reference refuses it — Second Life
-    /// would answer it with nothing at all — and a places search the grid
-    /// never answers (OpenSim's, and the fake grid's) is said to be one
-    /// rather than left reading "No results" (`book/src/gridspec/search.md`).
+    /// would answer it with nothing at all — and a places search for a word
+    /// no parcel has reads "Nothing found" where the grid says so (Second
+    /// Life, and the fake grid imitating it), and is said to be unanswered
+    /// where the grid never answers one (OpenSim, and the fake grid
+    /// imitating it) rather than left reading "No results"
+    /// (`book/src/gridspec/search.md`).
     #[test]
     fn the_search_window_says_why_it_shows_nothing() -> Result<(), TestError> {
-        stage("search_status_line").run(async |stage: &Stage| {
-            let alpha = &stage.viewer("Alpha")?;
-            let search = alpha.open_floater("search").await?;
-            let tab = |key: &str| search.get(Locator::role(Role::Tab).name_key(key));
-            let query = search.test_id("search-query:field");
+        for (name, flavour) in [
+            ("search_status_line_second_life", ImitatedGrid::SecondLife),
+            ("search_status_line_opensim", ImitatedGrid::OpenSim),
+        ] {
+            stage(name)
+                .configure_grid(move |grid| grid.imitates(flavour))
+                .run(async |stage: &Stage| {
+                    let alpha = &stage.viewer("Alpha")?;
+                    let search = alpha.open_floater("search").await?;
+                    let tab = |key: &str| search.get(Locator::role(Role::Tab).name_key(key));
+                    let query = search.test_id("search-query:field");
 
-            let _people = tab("search-tab-people").click().await?;
-            let _typed = query.fill("ab").await?;
-            query.press("Enter").await?;
-            let _short = alpha
-                .expect(&search.test_id("search-status-people"))
-                .timeout(WAIT)
-                .to_contain_text("The search text is too short")
-                .await?;
+                    let _people = tab("search-tab-people").click().await?;
+                    let _typed = query.fill("ab").await?;
+                    query.press("Enter").await?;
+                    let _short = alpha
+                        .expect(&search.test_id("search-status-people"))
+                        .timeout(WAIT)
+                        .to_contain_text("The search text is too short")
+                        .await?;
 
-            let _places = tab("search-tab-places").click().await?;
-            let _typed = query.fill("castle").await?;
-            query.press("Enter").await?;
-            let places = search.test_id("search-status-places");
-            let _searching = alpha
-                .expect(&places)
-                .timeout(WAIT)
-                .to_contain_text("Searching\u{2026}")
-                .await?;
-            let _unanswered = alpha
-                .expect(&places)
-                .timeout(WAIT)
-                .to_contain_text("The grid did not answer this search")
-                .await?;
-            Ok(())
-        })?;
+                    let answered = match stage.on_grid() {
+                        Grid::Fake => flavour == ImitatedGrid::SecondLife,
+                        Grid::Aditi => true,
+                        _ => false,
+                    };
+                    let _places = tab("search-tab-places").click().await?;
+                    let _typed = query.fill("castle").await?;
+                    query.press("Enter").await?;
+                    let places = search.test_id("search-status-places");
+                    let _status = alpha
+                        .expect(&places)
+                        .timeout(WAIT)
+                        .to_contain_text(if answered {
+                            "Nothing found"
+                        } else {
+                            "The grid did not answer this search"
+                        })
+                        .await?;
+                    Ok(())
+                })?;
+        }
         Ok(())
     }
 

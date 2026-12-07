@@ -3977,7 +3977,8 @@ impl SimSession {
     /// vector"` finds `marina.vector` — the client turns a typed `.` into a
     /// space before sending, and this normalises the stored side the same way.
     /// A blank query matches nobody rather than everybody.
-    pub(crate) fn search_display_names(&self, names: &str, page_size: u32) -> Vec<DisplayName> {
+    #[must_use]
+    pub fn search_display_names(&self, names: &str, page_size: u32) -> Vec<DisplayName> {
         self.stores.search_display_names(names, page_size)
     }
 
@@ -6735,6 +6736,10 @@ impl SimSession {
     /// Sends a `DirPeopleReply`: the people results of a client's `DirFindQuery`
     /// (surfaced as [`ServerEvent::DirFindQuery`]), echoing its `query_id`.
     ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::NoCircuit`] if the circuit is not open, or a wire error if
@@ -6776,6 +6781,10 @@ impl SimSession {
     /// Sends a `DirGroupsReply`: the group results of a client's `DirFindQuery`
     /// (surfaced as [`ServerEvent::DirFindQuery`]), echoing its `query_id`.
     ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::NoCircuit`] if the circuit is not open, or a wire error if
@@ -6789,28 +6798,36 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let message = AnyMessage::DirGroupsReply(DirGroupsReply {
-            agent_data: DirGroupsReplyAgentDataBlock {
-                agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
-            },
-            query_data: DirGroupsReplyQueryDataBlock { query_id },
-            query_replies: results
-                .iter()
-                .map(|result| DirGroupsReplyQueryRepliesBlock {
-                    group_id: result.group_id.uuid(),
-                    group_name: with_nul(&result.group_name),
-                    members: result.members,
-                    search_order: result.search_order,
-                })
-                .collect(),
-        });
-        self.send(&message, Reliability::Reliable, now)?;
+        let blocks: Vec<_> = results
+            .iter()
+            .map(|result| DirGroupsReplyQueryRepliesBlock {
+                group_id: result.group_id.uuid(),
+                group_name: with_nul(&result.group_name),
+                members: result.members,
+                search_order: result.search_order,
+            })
+            .collect();
+        for message in fill_messages_or_one_empty(blocks, MAX_VARIABLE_BLOCKS, |query_replies| {
+            AnyMessage::DirGroupsReply(DirGroupsReply {
+                agent_data: DirGroupsReplyAgentDataBlock {
+                    agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
+                },
+                query_data: DirGroupsReplyQueryDataBlock { query_id },
+                query_replies,
+            })
+        })? {
+            self.send(&message, Reliability::Reliable, now)?;
+        }
         Ok(())
     }
 
     /// Sends a `DirEventsReply`: the event results of a client's `DirFindQuery`
     /// (surfaced as [`ServerEvent::DirFindQuery`]), echoing its `query_id`.
     /// `status` is the `STATUS_SEARCH_EVENTS_*` flags (`0` on success).
+    ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
     ///
     /// # Errors
     ///
@@ -6826,25 +6843,29 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let message = AnyMessage::DirEventsReply(DirEventsReply {
-            agent_data: DirEventsReplyAgentDataBlock {
-                agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
-            },
-            query_data: DirEventsReplyQueryDataBlock { query_id },
-            query_replies: results
-                .iter()
-                .map(|result| DirEventsReplyQueryRepliesBlock {
-                    owner_id: result.owner_id,
-                    name: with_nul(&result.name),
-                    event_id: result.event_id.get(),
-                    date: with_nul(&result.date),
-                    unix_time: result.unix_time,
-                    event_flags: result.event_flags,
-                })
-                .collect(),
-            status_data: vec![DirEventsReplyStatusDataBlock { status }],
-        });
-        self.send(&message, Reliability::Reliable, now)?;
+        let blocks: Vec<_> = results
+            .iter()
+            .map(|result| DirEventsReplyQueryRepliesBlock {
+                owner_id: result.owner_id,
+                name: with_nul(&result.name),
+                event_id: result.event_id.get(),
+                date: with_nul(&result.date),
+                unix_time: result.unix_time,
+                event_flags: result.event_flags,
+            })
+            .collect();
+        for message in fill_messages_or_one_empty(blocks, MAX_VARIABLE_BLOCKS, |query_replies| {
+            AnyMessage::DirEventsReply(DirEventsReply {
+                agent_data: DirEventsReplyAgentDataBlock {
+                    agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
+                },
+                query_data: DirEventsReplyQueryDataBlock { query_id },
+                query_replies,
+                status_data: vec![DirEventsReplyStatusDataBlock { status }],
+            })
+        })? {
+            self.send(&message, Reliability::Reliable, now)?;
+        }
         Ok(())
     }
 
@@ -6852,6 +6873,10 @@ impl SimSession {
     /// `DirClassifiedQuery` (surfaced as [`ServerEvent::DirClassifiedQuery`]),
     /// echoing its `query_id`. `status` is the `STATUS_SEARCH_CLASSIFIEDS_*`
     /// flags (`0` on success).
+    ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
     ///
     /// # Errors
     ///
@@ -6867,36 +6892,44 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let message = AnyMessage::DirClassifiedReply(DirClassifiedReply {
-            agent_data: DirClassifiedReplyAgentDataBlock {
-                agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
-            },
-            query_data: DirClassifiedReplyQueryDataBlock { query_id },
-            query_replies: results
-                .iter()
-                .map(|result| {
-                    Ok(DirClassifiedReplyQueryRepliesBlock {
-                        classified_id: result.classified_id.uuid(),
-                        name: with_nul(&result.name),
-                        classified_flags: result.classified_flags,
-                        creation_date: result.creation_date,
-                        expiration_date: result.expiration_date,
-                        price_for_listing: crate::types::linden_to_wire(
-                            "PriceForListing",
-                            &result.price_for_listing,
-                        )?,
-                    })
+        let blocks = results
+            .iter()
+            .map(|result| {
+                Ok(DirClassifiedReplyQueryRepliesBlock {
+                    classified_id: result.classified_id.uuid(),
+                    name: with_nul(&result.name),
+                    classified_flags: result.classified_flags,
+                    creation_date: result.creation_date,
+                    expiration_date: result.expiration_date,
+                    price_for_listing: crate::types::linden_to_wire(
+                        "PriceForListing",
+                        &result.price_for_listing,
+                    )?,
                 })
-                .collect::<Result<_, sl_wire::WireError>>()?,
-            status_data: vec![DirClassifiedReplyStatusDataBlock { status }],
-        });
-        self.send(&message, Reliability::Reliable, now)?;
+            })
+            .collect::<Result<Vec<_>, sl_wire::WireError>>()?;
+        for message in fill_messages_or_one_empty(blocks, MAX_VARIABLE_BLOCKS, |query_replies| {
+            AnyMessage::DirClassifiedReply(DirClassifiedReply {
+                agent_data: DirClassifiedReplyAgentDataBlock {
+                    agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
+                },
+                query_data: DirClassifiedReplyQueryDataBlock { query_id },
+                query_replies,
+                status_data: vec![DirClassifiedReplyStatusDataBlock { status }],
+            })
+        })? {
+            self.send(&message, Reliability::Reliable, now)?;
+        }
         Ok(())
     }
 
     /// Sends a `DirPlacesReply`: the results of a client's `DirPlacesQuery`
     /// (surfaced as [`ServerEvent::DirPlacesQuery`]), echoing its `query_id`.
     /// `status` is the `STATUS_SEARCH_PLACES_*` flags (`0` on success).
+    ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
     ///
     /// # Errors
     ///
@@ -6912,29 +6945,37 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let message = AnyMessage::DirPlacesReply(DirPlacesReply {
-            agent_data: DirPlacesReplyAgentDataBlock {
-                agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
-            },
-            query_data: vec![DirPlacesReplyQueryDataBlock { query_id }],
-            query_replies: results
-                .iter()
-                .map(|result| DirPlacesReplyQueryRepliesBlock {
-                    parcel_id: result.parcel_id.uuid(),
-                    name: with_nul(&result.name),
-                    for_sale: result.for_sale,
-                    auction: result.auction,
-                    dwell: result.dwell,
-                })
-                .collect(),
-            status_data: vec![DirPlacesReplyStatusDataBlock { status }],
-        });
-        self.send(&message, Reliability::Reliable, now)?;
+        let blocks: Vec<_> = results
+            .iter()
+            .map(|result| DirPlacesReplyQueryRepliesBlock {
+                parcel_id: result.parcel_id.uuid(),
+                name: with_nul(&result.name),
+                for_sale: result.for_sale,
+                auction: result.auction,
+                dwell: result.dwell,
+            })
+            .collect();
+        for message in fill_messages_or_one_empty(blocks, MAX_VARIABLE_BLOCKS, |query_replies| {
+            AnyMessage::DirPlacesReply(DirPlacesReply {
+                agent_data: DirPlacesReplyAgentDataBlock {
+                    agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
+                },
+                query_data: vec![DirPlacesReplyQueryDataBlock { query_id }],
+                query_replies,
+                status_data: vec![DirPlacesReplyStatusDataBlock { status }],
+            })
+        })? {
+            self.send(&message, Reliability::Reliable, now)?;
+        }
         Ok(())
     }
 
     /// Sends a `DirLandReply`: the results of a client's `DirLandQuery`
     /// (surfaced as [`ServerEvent::DirLandQuery`]), echoing its `query_id`.
+    ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
     ///
     /// # Errors
     ///
@@ -6949,38 +6990,46 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let message = AnyMessage::DirLandReply(DirLandReply {
-            agent_data: DirLandReplyAgentDataBlock {
-                agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
-            },
-            query_data: DirLandReplyQueryDataBlock { query_id },
-            query_replies: results
-                .iter()
-                .map(|result| {
-                    Ok(DirLandReplyQueryRepliesBlock {
-                        parcel_id: result.parcel_id.uuid(),
-                        name: with_nul(&result.name),
-                        auction: result.auction,
-                        for_sale: result.for_sale,
-                        sale_price: crate::types::linden_price_to_wire(
-                            "SalePrice",
-                            result.sale_price.as_ref(),
-                        )?,
-                        actual_area: crate::types::land_area_to_wire(
-                            "ActualArea",
-                            &result.actual_area,
-                        )?,
-                    })
+        let blocks = results
+            .iter()
+            .map(|result| {
+                Ok(DirLandReplyQueryRepliesBlock {
+                    parcel_id: result.parcel_id.uuid(),
+                    name: with_nul(&result.name),
+                    auction: result.auction,
+                    for_sale: result.for_sale,
+                    sale_price: crate::types::linden_price_to_wire(
+                        "SalePrice",
+                        result.sale_price.as_ref(),
+                    )?,
+                    actual_area: crate::types::land_area_to_wire(
+                        "ActualArea",
+                        &result.actual_area,
+                    )?,
                 })
-                .collect::<Result<_, sl_wire::WireError>>()?,
-        });
-        self.send(&message, Reliability::Reliable, now)?;
+            })
+            .collect::<Result<Vec<_>, sl_wire::WireError>>()?;
+        for message in fill_messages_or_one_empty(blocks, MAX_VARIABLE_BLOCKS, |query_replies| {
+            AnyMessage::DirLandReply(DirLandReply {
+                agent_data: DirLandReplyAgentDataBlock {
+                    agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
+                },
+                query_data: DirLandReplyQueryDataBlock { query_id },
+                query_replies,
+            })
+        })? {
+            self.send(&message, Reliability::Reliable, now)?;
+        }
         Ok(())
     }
 
     /// Sends an `AvatarPickerReply`: the results of a client's
     /// `AvatarPickerRequest` (surfaced as [`ServerEvent::AvatarPickerRequest`]),
     /// echoing its `query_id`.
+    ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
     ///
     /// # Errors
     ///
@@ -7021,6 +7070,10 @@ impl SimSession {
     /// (surfaced as [`ServerEvent::PlacesQuery`]), echoing its `query_id` and
     /// `transaction_id`.
     ///
+    /// The rows go out in as many messages as they take, each filled to the
+    /// reference's `MTUBYTES` and repeating the header blocks, as a page of a
+    /// hundred rows does on Second Life; no rows are one message with none.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::NoCircuit`] if the circuit is not open, or a wire error if
@@ -7035,40 +7088,87 @@ impl SimSession {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
-        let message = AnyMessage::PlacesReply(PlacesReply {
-            agent_data: PlacesReplyAgentDataBlock {
-                agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
-                query_id,
-            },
-            transaction_data: PlacesReplyTransactionDataBlock { transaction_id },
-            query_data: results
-                .iter()
-                .map(|result| {
-                    Ok(PlacesReplyQueryDataBlock {
-                        owner_id: result.owner_id,
-                        name: with_nul(&result.name),
-                        desc: with_nul(&result.description),
-                        actual_area: crate::types::land_area_to_wire(
-                            "ActualArea",
-                            &result.actual_area,
-                        )?,
-                        billable_area: crate::types::land_area_to_wire(
-                            "BillableArea",
-                            &result.billable_area,
-                        )?,
-                        flags: result.flags,
-                        global_x: global_to_f32(result.global_position.x()),
-                        global_y: global_to_f32(result.global_position.y()),
-                        global_z: global_to_f32(result.global_position.z()),
-                        sim_name: with_nul(&sl_wire::region_name_to_wire(result.sim_name.as_ref())),
-                        snapshot_id: result.snapshot_id.map_or_else(Uuid::nil, |s| s.uuid()),
-                        dwell: result.dwell,
-                        price: crate::types::linden_to_wire("Price", &result.price)?,
-                    })
+        let blocks = results
+            .iter()
+            .map(|result| {
+                Ok(PlacesReplyQueryDataBlock {
+                    owner_id: result.owner_id,
+                    name: with_nul(&result.name),
+                    desc: with_nul(&result.description),
+                    actual_area: crate::types::land_area_to_wire(
+                        "ActualArea",
+                        &result.actual_area,
+                    )?,
+                    billable_area: crate::types::land_area_to_wire(
+                        "BillableArea",
+                        &result.billable_area,
+                    )?,
+                    flags: result.flags,
+                    global_x: global_to_f32(result.global_position.x()),
+                    global_y: global_to_f32(result.global_position.y()),
+                    global_z: global_to_f32(result.global_position.z()),
+                    sim_name: with_nul(&sl_wire::region_name_to_wire(result.sim_name.as_ref())),
+                    snapshot_id: result.snapshot_id.map_or_else(Uuid::nil, |s| s.uuid()),
+                    dwell: result.dwell,
+                    price: crate::types::linden_to_wire("Price", &result.price)?,
                 })
-                .collect::<Result<_, sl_wire::WireError>>()?,
-        });
-        self.send(&message, Reliability::Reliable, now)?;
+            })
+            .collect::<Result<Vec<_>, sl_wire::WireError>>()?;
+        for message in fill_messages_or_one_empty(blocks, MAX_VARIABLE_BLOCKS, |query_data| {
+            AnyMessage::PlacesReply(PlacesReply {
+                agent_data: PlacesReplyAgentDataBlock {
+                    agent_id: self.agent_id.map_or_else(Uuid::nil, |a| a.uuid()),
+                    query_id,
+                },
+                transaction_data: PlacesReplyTransactionDataBlock { transaction_id },
+                query_data,
+            })
+        })? {
+            self.send(&message, Reliability::Reliable, now)?;
+        }
+        Ok(())
+    }
+
+    /// Enqueues the event-queue `DirLandReply` answering a client's
+    /// `DirLandQuery` (surfaced as [`ServerEvent::DirLandQuery`]), echoing its
+    /// `query_id`: how Second Life answers a land search, with each row's land
+    /// product (`ProductSKU`), where [`send_dir_land_reply`](Self::send_dir_land_reply)
+    /// is the UDP form the template marks `UDPDeprecated`. The whole answer is
+    /// one event, however many rows it holds.
+    ///
+    /// # Errors
+    ///
+    /// A row whose price or area does not fit its signed 32-bit field.
+    pub fn enqueue_dir_land_reply(
+        &mut self,
+        query_id: Uuid,
+        results: &[DirLandResult],
+    ) -> Result<(), Error> {
+        let agent = self.agent_id.map_or_else(Uuid::nil, |a| a.uuid());
+        let body = crate::dir_land_reply_to_caps_llsd(agent, query_id, results)?;
+        self.enqueue_caps_event("DirLandReply", body);
+        Ok(())
+    }
+
+    /// Enqueues the event-queue `PlacesReply` answering a client's
+    /// `PlacesQuery` (surfaced as [`ServerEvent::PlacesQuery`]), echoing its
+    /// `query_id` and `transaction_id`: how Second Life answers a land
+    /// holdings lookup, with each row's land product, where
+    /// [`send_places_reply`](Self::send_places_reply) is the UDP form the
+    /// template marks `UDPDeprecated`. The whole answer is one event.
+    ///
+    /// # Errors
+    ///
+    /// A row whose area or price does not fit its signed 32-bit field.
+    pub fn enqueue_places_reply(
+        &mut self,
+        query_id: Uuid,
+        transaction_id: Uuid,
+        results: &[PlacesResult],
+    ) -> Result<(), Error> {
+        let agent = self.agent_id.map_or_else(Uuid::nil, |a| a.uuid());
+        let body = crate::places_reply_to_caps_llsd(agent, query_id, transaction_id, results)?;
+        self.enqueue_caps_event("PlacesReply", body);
         Ok(())
     }
 

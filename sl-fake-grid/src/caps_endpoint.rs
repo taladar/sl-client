@@ -207,6 +207,12 @@ pub(crate) async fn dispatch_caps(
                 crate::groups::change_bans(core, group_id, action, &agents);
                 return SimCaps::group_bans_changed_response(action);
             }
+            // The picker searches the grid's residents, as each grid does
+            // (`crate::directory`).
+            CapsDispatch::AvatarPickerSearch { names, page_size } => {
+                let found = crate::directory::avatar_picker_search(core, &names, page_size);
+                return SimCaps::avatar_picker_search_response(&found);
+            }
             // The profiles are the grid's. An avatar it has no profile of is
             // not found: neither grid was measured asking for one.
             CapsDispatch::AgentProfileRead { reader, avatar } => {

@@ -6205,6 +6205,152 @@ pub(crate) fn places_reply_from_caps_llsd(
     Ok(Some((query_id, transaction_id, results)))
 }
 
+/// The event-queue `DirLandReply` body answering a land search: the inverse of
+/// the client's decoding, and how Second Life answers a `DirLandQuery`
+/// (`book/src/gridspec/search.md`).
+///
+/// `{ AgentData: [ { AgentID } ], QueryData: [ { QueryID } ], QueryReplies: [
+/// { ParcelID, Name, Auction, ForSale, SalePrice, ActualArea, ProductSKU } ]
+/// }`, the UDP message block for block plus the land type's `ProductSKU` (an
+/// empty string for a row without one). No rows leave `QueryReplies` out, as a
+/// search that matched nothing does.
+///
+/// # Errors
+///
+/// A row whose price or area does not fit its signed 32-bit field.
+pub fn dir_land_reply_to_caps_llsd(
+    agent_id: Uuid,
+    query_id: Uuid,
+    results: &[DirLandResult],
+) -> Result<Llsd, sl_wire::WireError> {
+    let mut entries = vec![
+        (
+            "AgentData",
+            Llsd::Array(vec![llsd_map(vec![("AgentID", Llsd::Uuid(agent_id))])]),
+        ),
+        (
+            "QueryData",
+            Llsd::Array(vec![llsd_map(vec![("QueryID", Llsd::Uuid(query_id))])]),
+        ),
+    ];
+    if !results.is_empty() {
+        let rows = results
+            .iter()
+            .map(|row| {
+                Ok(llsd_map(vec![
+                    ("ParcelID", Llsd::Uuid(row.parcel_id.uuid())),
+                    ("Name", Llsd::String(row.name.clone())),
+                    ("Auction", Llsd::Boolean(row.auction)),
+                    ("ForSale", Llsd::Boolean(row.for_sale)),
+                    (
+                        "SalePrice",
+                        Llsd::Integer(crate::types::linden_price_to_wire(
+                            "SalePrice",
+                            row.sale_price.as_ref(),
+                        )?),
+                    ),
+                    (
+                        "ActualArea",
+                        Llsd::Integer(crate::types::land_area_to_wire(
+                            "ActualArea",
+                            &row.actual_area,
+                        )?),
+                    ),
+                    (
+                        "ProductSKU",
+                        Llsd::String(row.product_sku.clone().unwrap_or_default()),
+                    ),
+                ]))
+            })
+            .collect::<Result<Vec<_>, sl_wire::WireError>>()?;
+        entries.push(("QueryReplies", Llsd::Array(rows)));
+    }
+    Ok(llsd_map(entries))
+}
+
+/// The event-queue `PlacesReply` body answering a land holdings lookup: the
+/// inverse of the client's decoding, and how Second Life answers a
+/// `PlacesQuery` (`book/src/gridspec/search.md`).
+///
+/// `{ AgentData: [ { AgentID, QueryID } ], TransactionData: [ { TransactionID
+/// } ], QueryData: [ { OwnerID, Name, Desc, ActualArea, BillableArea, Flags,
+/// GlobalX, GlobalY, GlobalZ, SimName, SnapshotID, Dwell, Price, ProductSKU }
+/// ] }`, with the land type's `ProductSKU` (an empty string for a row without
+/// one).
+///
+/// # Errors
+///
+/// A row whose area or price does not fit its signed 32-bit field.
+pub fn places_reply_to_caps_llsd(
+    agent_id: Uuid,
+    query_id: Uuid,
+    transaction_id: Uuid,
+    results: &[PlacesResult],
+) -> Result<Llsd, sl_wire::WireError> {
+    let rows = results
+        .iter()
+        .map(|row| {
+            Ok(llsd_map(vec![
+                ("OwnerID", Llsd::Uuid(row.owner_id)),
+                ("Name", Llsd::String(row.name.clone())),
+                ("Desc", Llsd::String(row.description.clone())),
+                (
+                    "ActualArea",
+                    Llsd::Integer(crate::types::land_area_to_wire(
+                        "ActualArea",
+                        &row.actual_area,
+                    )?),
+                ),
+                (
+                    "BillableArea",
+                    Llsd::Integer(crate::types::land_area_to_wire(
+                        "BillableArea",
+                        &row.billable_area,
+                    )?),
+                ),
+                ("Flags", u32_to_llsd(u32::from(row.flags))),
+                ("GlobalX", Llsd::Real(row.global_position.x())),
+                ("GlobalY", Llsd::Real(row.global_position.y())),
+                ("GlobalZ", Llsd::Real(row.global_position.z())),
+                (
+                    "SimName",
+                    Llsd::String(sl_wire::region_name_to_wire(row.sim_name.as_ref())),
+                ),
+                (
+                    "SnapshotID",
+                    Llsd::Uuid(row.snapshot_id.map_or_else(Uuid::nil, |id| id.uuid())),
+                ),
+                ("Dwell", Llsd::Real(f64::from(row.dwell))),
+                (
+                    "Price",
+                    Llsd::Integer(crate::types::linden_to_wire("Price", &row.price)?),
+                ),
+                (
+                    "ProductSKU",
+                    Llsd::String(row.product_sku.clone().unwrap_or_default()),
+                ),
+            ]))
+        })
+        .collect::<Result<Vec<_>, sl_wire::WireError>>()?;
+    Ok(llsd_map(vec![
+        (
+            "AgentData",
+            Llsd::Array(vec![llsd_map(vec![
+                ("AgentID", Llsd::Uuid(agent_id)),
+                ("QueryID", Llsd::Uuid(query_id)),
+            ])]),
+        ),
+        (
+            "TransactionData",
+            Llsd::Array(vec![llsd_map(vec![(
+                "TransactionID",
+                Llsd::Uuid(transaction_id),
+            )])]),
+        ),
+        ("QueryData", Llsd::Array(rows)),
+    ]))
+}
+
 /// Decodes one `DataExtended` entry of a CAPS `LandStatReply`.
 fn land_stat_extended_from_llsd(entry: &Llsd) -> LandStatExtended {
     LandStatExtended {
@@ -10973,6 +11119,74 @@ mod caps_serializer_tests {
         assert_eq!(
             super::environment_update_from_llsd(&sl_wire::parse_llsd_xml("<llsd><map/></llsd>")?),
             None
+        );
+        Ok(())
+    }
+
+    /// The event-queue forms Second Life answers a land search and a land
+    /// holdings lookup with round-trip through the client's decoders, the
+    /// land product included, and a row without one decodes as without one.
+    #[test]
+    fn event_queue_land_and_holdings_replies_round_trip() -> Result<(), String> {
+        use crate::types::{DirLandResult, PlacesResult};
+        use sl_types::key::ParcelKey;
+        use sl_types::map::{GlobalCoordinates, RegionName};
+        let agent = Uuid::from_u128(0xA);
+        let query = Uuid::from_u128(0x0E);
+        let land = vec![
+            DirLandResult {
+                parcel_id: ParcelKey::from(Uuid::from_u128(0x1)),
+                name: "Linden Shore".to_owned(),
+                auction: false,
+                for_sale: true,
+                sale_price: Some(LindenAmount(4_500)),
+                actual_area: LandArea(1_024),
+                product_sku: Some("023".to_owned()),
+            },
+            DirLandResult {
+                parcel_id: ParcelKey::from(Uuid::from_u128(0x2)),
+                name: "Plain".to_owned(),
+                auction: false,
+                for_sale: true,
+                sale_price: Some(LindenAmount(10)),
+                actual_area: LandArea(512),
+                product_sku: None,
+            },
+        ];
+        let body = super::dir_land_reply_to_caps_llsd(agent, query, &land)
+            .map_err(|error| error.to_string())?;
+        assert_eq!(
+            super::dir_land_reply_from_caps_llsd(&body).map_err(|error| error.to_string())?,
+            Some((query, land))
+        );
+        let none = super::dir_land_reply_to_caps_llsd(agent, query, &[])
+            .map_err(|error| error.to_string())?;
+        assert!(none.get("QueryReplies").is_none());
+        assert_eq!(
+            super::dir_land_reply_from_caps_llsd(&none).map_err(|error| error.to_string())?,
+            Some((query, Vec::new()))
+        );
+
+        let transaction = Uuid::from_u128(0x7);
+        let holdings = vec![PlacesResult {
+            owner_id: agent,
+            name: "Home".to_owned(),
+            description: "Where the heart is".to_owned(),
+            actual_area: LandArea(512),
+            billable_area: LandArea(512),
+            flags: 0x80,
+            global_position: GlobalCoordinates::new(256_128.0, 256_064.0, 22.0),
+            sim_name: Some(RegionName::try_new("Mauve").map_err(|error| error.to_string())?),
+            snapshot_id: Some(TextureKey::from(Uuid::from_u128(0x5))),
+            dwell: 12.5,
+            price: LindenAmount(0),
+            product_sku: Some("024".to_owned()),
+        }];
+        let body = super::places_reply_to_caps_llsd(agent, query, transaction, &holdings)
+            .map_err(|error| error.to_string())?;
+        assert_eq!(
+            super::places_reply_from_caps_llsd(&body).map_err(|error| error.to_string())?,
+            Some((query, transaction, holdings))
         );
         Ok(())
     }

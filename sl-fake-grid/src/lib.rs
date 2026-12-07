@@ -14,6 +14,7 @@ mod changes;
 pub mod chat;
 pub mod client_run;
 pub mod crossing;
+pub mod directory;
 mod driver;
 mod economy_endpoint;
 pub mod economy_policy;
@@ -84,6 +85,10 @@ pub use bakes::{BakePolicy, REGION_PROTOCOL_BAKES_ON_MESH, REGION_PROTOCOL_SERVE
 pub use benefits::{DEFAULT_PACKAGE, second_life_packages};
 pub use client_run::{RunningClient, run_client};
 pub use crossing::CROSSING_ARRIVAL_TIMEOUT;
+pub use directory::{
+    CapPicker, DirectoryListings, DirectoryPolicy, GroupSearch, ListedEvent, ListedGroup,
+    ListedParcel, ListedRegion, ListedResident, PeopleSearch, UdpPicker,
+};
 pub use economy_policy::{EconomyConfig, EconomyEvent, open_sim_prices, second_life_prices};
 pub use error::Error;
 pub use estate::EstateFixture;

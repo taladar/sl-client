@@ -121,6 +121,7 @@
 //! | `CopyInventoryFromNotecard` (the inventory dialect, `crate::notecards`) | `200` and an undefined body, copied or not; the copy announced over the event queue | `200` and no body; an item of the agent's under the same id copied as itself; `400` and an alert "Failed to retrieve item" for nothing to copy |
 //! | a gesture's active state (the inventory dialect, `crate::notecards`) | the next login's `gestures` array alone, when asked for | that array, always, and the item's flags bit 1 |
 //! | the mute list ([`mutes_policy`](ImitatedGrid::mutes_policy)) | an entry keyed by its id: a second name renames it, a removal under any name removes it; a by-name entry's flags field left empty in the file | keyed by its id and name: a second name files a second entry, a removal needs the exact name; every flags field written; the entries in the order of that key |
+//! | search ([`directory_policy`](ImitatedGrid::directory_policy)) | an index of the whole grid, the rest of it listed ([`DirectoryListings`](crate::DirectoryListings)): people, groups, events, places, land (with its product), classifieds and land holdings; pages of 100 and a marker row; a nil row for nothing found | people and groups from the account and groups services alone; nothing else answered |
 //!
 //! | an `ObjectDelete` ([`RezPolicy::object_delete`]) | deletes the object, leaving no item | ignored |
 //! | the kill a derez sends ([`RezPolicy::derez_kill`]) | one `KillObject` naming every prim of the linkset | two, each naming the root alone |
@@ -2028,6 +2029,37 @@ impl ImitatedGrid {
             Self::OpenSim => MutesPolicy {
                 keying: MuteKeying::ByIdAndName,
                 by_name_flags: ByNameFlagsField::Written,
+            },
+        }
+    }
+
+    /// How this grid answers search — measured by the `search-directory`
+    /// conformance case on aditi and the local OpenSim (2026-10-16 and
+    /// 2026-12-07, `book/src/gridspec/search.md`), and tabulated in
+    /// [`crate::directory`].
+    ///
+    /// Second Life answers every search from an index of the whole grid;
+    /// OpenSim answers people and groups from its account and groups
+    /// services, and nothing else.
+    #[must_use]
+    pub const fn directory_policy(self) -> crate::directory::DirectoryPolicy {
+        use crate::directory::{CapPicker, DirectoryPolicy, GroupSearch, PeopleSearch, UdpPicker};
+        match self {
+            Self::SecondLife => DirectoryPolicy {
+                people: PeopleSearch::Index,
+                groups: GroupSearch::Index,
+                index_searches: true,
+                udp_picker: UdpPicker::NilRow,
+                cap_picker: CapPicker::Index,
+                rest_of_grid: true,
+            },
+            Self::OpenSim => DirectoryPolicy {
+                people: PeopleSearch::AccountService,
+                groups: GroupSearch::GroupsService,
+                index_searches: false,
+                udp_picker: UdpPicker::AccountService,
+                cap_picker: CapPicker::AccountService,
+                rest_of_grid: false,
             },
         }
     }

@@ -1150,8 +1150,17 @@ mod test {
         let query = avatar_picker_search_query("marina.vector", AVATAR_PICKER_PAGE_SIZE);
         let query = query.trim_start_matches('?').to_owned();
         let path = granted_cap_path(&caps, "AvatarPickerSearch")?;
-        let (status, body) = respond(&mut caps, &mut sim, &get(&path, Some(&query)))?;
-        assert_eq!(status, 200);
+        // Who a name finds is the driver's; this one answers from the
+        // session's display-name store.
+        let response = match caps.dispatch(&mut sim, &get(&path, Some(&query))) {
+            CapsDispatch::AvatarPickerSearch { names, page_size } => {
+                assert_eq!((names.as_str(), page_size), ("marina vector", 100));
+                SimCaps::avatar_picker_search_response(&sim.search_display_names(&names, page_size))
+            }
+            other => return Err(format!("unexpected {other:?}").into()),
+        };
+        assert_eq!(response.status, 200);
+        let body = String::from_utf8(response.body)?;
 
         // The runtime stamps the query id it minted before handing the reply on.
         let query_id = uuid::Uuid::from_u128(0x7603);

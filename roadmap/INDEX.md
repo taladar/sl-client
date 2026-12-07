@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 295 |
+| ready | 294 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1682 |
+| done | 1683 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2205** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (295)
+## ready (294)
 
 ### viewer
 
@@ -977,9 +977,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### server
 
-- [`server-fake-grid-directory-search`](ready/server-fake-grid-directory-search.md)
-  — Fake grid — answer directory searches from an index of accounts, parcels and
-  fixtures (blocked by `gridspec-search-directory` (done))
 - [`server-fake-grid-edit-permission-enforcement`](ready/server-fake-grid-edit-permission-enforcement.md)
   — Fake grid — refuse edits the editor may not make, as each grid refuses them
   (blocked by `gridspec-object-edit` (done))
@@ -1176,7 +1173,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1682)
+## done (1683)
 
 ### protocol
 
@@ -4561,6 +4558,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Fake grid — the agent's own five experience lists
 - [`server-fake-grid-attachment-resources`](done/server-fake-grid-attachment-resources.md)
   — Fake grid — list what is worn in the attachment resources answer
+- [`server-fake-grid-directory-search`](done/server-fake-grid-directory-search.md)
+  — Fake grid — answer directory searches from an index of accounts, parcels and
+  fixtures (blocked by `gridspec-search-directory` (done))
 - [`server-fake-grid-friends-presence`](done/server-fake-grid-friends-presence.md)
   — Fake grid — a mutable friendship store with rights, presence fan-out and
   calling cards (blocked by `gridspec-friends-presence` (done))

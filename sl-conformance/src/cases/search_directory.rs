@@ -7,12 +7,14 @@
 //! question a leg:
 //!
 //! 1. **People** (`DirFindQuery` with `DFQ_PEOPLE`): A's own name, B's name
-//!    with `DFQ_ONLINE`, an empty text, a two-letter text, and a common word
-//!    on its first and second page.
-//! 2. **Groups**: a common word, both pages.
+//!    with `DFQ_ONLINE`, an empty text, a two-letter text, a text nobody has,
+//!    and a common word on its first and second page.
+//! 2. **Groups**: a common word, both pages, a two-letter text and a text no
+//!    group has.
 //! 3. **Events**: the reference's upcoming-events query (`u|0|`).
 //! 4. **Places** (`DirPlacesQuery`): the Linden-location browse, a common word
-//!    on both pages, the same word for General only, and a two-letter text.
+//!    on both pages, the same word for General only, a two-letter text and a
+//!    text no place has.
 //! 5. **Land** (`DirLandQuery`): every parcel for sale on both pages, and
 //!    General only; each row's land product (`ProductSKU`).
 //! 6. **Classifieds** (`DirClassifiedQuery`): every rating in the classifieds'
@@ -34,8 +36,9 @@
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/search.md`; every run is held to it.
 //!
-//! `2av`, live grids only: the fake grid answers no directory search yet
-//! (`server-fake-grid-directory-search`).
+//! `2av`, on both live grids and both fake flavours: the fake grid answers
+//! search as each grid does (`sl_fake_grid::directory`), with the conformance
+//! harness's population standing in for the rest of Second Life.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -78,6 +81,11 @@ const PAGE: usize = 100;
 /// than a page of everything for it.
 const COMMON_WORD: &str = "linden";
 
+/// A text no resident, group or place has in its name: what a search that
+/// finds nothing is answered with. A run of the alphabet backwards is not one:
+/// aditi has residents named `zyxwvutsrqp` and longer (2026-12-07).
+const NO_MATCH_TEXT: &str = "qqqqxjjjzzv";
+
 /// A text too short for the reference to send (`MIN_SEARCH_STRING_SIZE` is
 /// two, and it refuses a text of that length or less).
 const SHORT_TEXT: &str = "ab";
@@ -118,25 +126,23 @@ const fn each(second_life: Answer, opensim: Answer) -> Measured<Answer> {
 /// Not held: how long the census took, and the land products' full list
 /// (`product_info_list`, recorded for the fake grid to serve). Held as
 /// [`Answer::Any`]: how a places search's second page relates to its first on
-/// Second Life, which turns on the parcels' traffic at the moment of asking.
+/// Second Life, which turns on the parcels' traffic at the moment of asking,
+/// and what Second Life's classified search finds, which turns on its
+/// catalogue (none on 2026-10-16, one on 2026-12-07). The no-match and
+/// short-text legs of groups, the no-match legs of people and places, and the
+/// picker's count as a word were measured on 2026-12-07.
 const MEASURED: &[(&str, Measured<Answer>)] = &[
     (
         "classifieds_dfq_bits",
-        each(
-            Answer::Text("1 DirClassifiedReply(s) over UDP: no rows, no nil row, status 0x4"),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Any, Answer::Text("nothing")),
     ),
     (
         "classifieds_dfq_bits_against_every_rating",
-        both(Answer::Text("neither has a row")),
+        both(Answer::Text("the same rows")),
     ),
     (
         "classifieds_every_rating",
-        each(
-            Answer::Text("1 DirClassifiedReply(s) over UDP: no rows, no nil row, status 0x4"),
-            Answer::Text("nothing"),
-        ),
+        each(Answer::Any, Answer::Text("nothing")),
     ),
     (
         "events_upcoming",
@@ -164,6 +170,20 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("one of the same rows and others"),
             Answer::Text("neither has a row"),
+        ),
+    ),
+    (
+        "groups_no_match",
+        each(
+            Answer::Text("1 DirGroupsReply(s) over UDP: 1 row, the one row nil"),
+            Answer::Text("1 DirGroupsReply(s) over UDP: no rows, no nil row"),
+        ),
+    ),
+    (
+        "groups_short_text",
+        each(
+            Answer::Text("1 DirGroupsReply(s) over UDP: 1 row, the one row nil"),
+            Answer::Text("1 DirGroupsReply(s) over UDP: no rows, no nil row"),
         ),
     ),
     (
@@ -265,6 +285,13 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         both(Answer::Text("present, offline")),
     ),
     (
+        "people_no_match",
+        each(
+            Answer::Text("1 DirPeopleReply(s) over UDP: 1 row, the one row nil"),
+            Answer::Text("1 DirPeopleReply(s) over UDP: no rows, no nil row"),
+        ),
+    ),
+    (
         "people_own_name",
         each(
             Answer::Text("1 DirPeopleReply(s) over UDP: 1 row, no nil row"),
@@ -286,10 +313,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "picker_cap_own_name",
         each(
             Answer::Text(
-                "200, 1 agent(s), an agent {display_name:string,display_name_next_update:date,id:uuid,is_display_name_default:boolean,legacy_first_name:string,legacy_last_name:string,username:string}",
+                "200, 1 agent, an agent {display_name:string,display_name_next_update:date,id:uuid,is_display_name_default:boolean,legacy_first_name:string,legacy_last_name:string,username:string}",
             ),
             Answer::Text(
-                "200, 3 agent(s), an agent {display_name:string,id:uuid,is_display_name_default:boolean,legacy_first_name:string,legacy_last_name:string,username:string}",
+                "200, several agents, an agent {display_name:string,id:uuid,is_display_name_default:boolean,legacy_first_name:string,legacy_last_name:string,username:string}",
             ),
         ),
     ),
@@ -373,6 +400,13 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             Answer::Text(
                 "several DirPlacesReply(s) over UDP: a page and one more row, no nil row, status 0x0",
             ),
+            Answer::Text("nothing"),
+        ),
+    ),
+    (
+        "places_no_match",
+        each(
+            Answer::Text("1 DirPlacesReply(s) over UDP: 1 row, the one row nil, status 0x4"),
             Answer::Text("nothing"),
         ),
     ),
@@ -913,7 +947,7 @@ impl GridTest for SearchDirectory {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -1060,6 +1094,16 @@ async fn people(
     .await?;
     metrics.set("people_short_text", answer_text(&leg, id, Kind::People));
 
+    let id = new_query();
+    let leg = ask(
+        a,
+        dir_find(id, NO_MATCH_TEXT, DirFindFlags::PEOPLE, 0),
+        id,
+        Kind::People,
+    )
+    .await?;
+    metrics.set("people_no_match", answer_text(&leg, id, Kind::People));
+
     let (first, second) = two_pages(a, Kind::People, |id, start| {
         dir_find(id, COMMON_WORD, DirFindFlags::PEOPLE, start)
     })
@@ -1133,6 +1177,31 @@ async fn groups(a: &mut Session, metrics: &mut Metrics) -> Result<(), TestFailur
     })
     .await?;
     record_pages(metrics, "groups_common", Kind::Groups, &first, &second);
+
+    let id = new_query();
+    let leg = ask(
+        a,
+        dir_find(
+            id,
+            NO_MATCH_TEXT,
+            DirFindFlags::GROUPS.union(EVERY_RATING),
+            0,
+        ),
+        id,
+        Kind::Groups,
+    )
+    .await?;
+    metrics.set("groups_no_match", answer_text(&leg, id, Kind::Groups));
+
+    let id = new_query();
+    let leg = ask(
+        a,
+        dir_find(id, SHORT_TEXT, DirFindFlags::GROUPS.union(EVERY_RATING), 0),
+        id,
+        Kind::Groups,
+    )
+    .await?;
+    metrics.set("groups_short_text", answer_text(&leg, id, Kind::Groups));
     Ok(())
 }
 
@@ -1246,6 +1315,16 @@ async fn places(a: &mut Session, metrics: &mut Metrics) -> Result<(), TestFailur
     )
     .await?;
     metrics.set("places_short_text", answer_text(&leg, id, Kind::Places));
+
+    let id = new_query();
+    let leg = ask(
+        a,
+        dir_places(id, NO_MATCH_TEXT, every, ParcelCategory::Any, 0),
+        id,
+        Kind::Places,
+    )
+    .await?;
+    metrics.set("places_no_match", answer_text(&leg, id, Kind::Places));
     Ok(())
 }
 
@@ -1348,9 +1427,14 @@ async fn classifieds(a: &mut Session, metrics: &mut Metrics) -> Result<(), TestF
         "classifieds_dfq_bits",
         answer_text(&dfq, id, Kind::Classifieds),
     );
+    // Two empty answers are the same answer: which rows there are turns on
+    // the grid's catalogue at the moment, the sameness does not.
     metrics.set(
         "classifieds_dfq_bits_against_every_rating",
-        relation_text(&reference.rows(reference_id), &dfq.rows(id)),
+        match relation_text(&reference.rows(reference_id), &dfq.rows(id)) {
+            "neither has a row" => "the same rows",
+            other => other,
+        },
     );
     Ok(())
 }
@@ -1418,8 +1502,12 @@ async fn picker(a: &mut Session, a_id: Uuid, metrics: &mut Metrics) -> Result<()
             metrics.set(
                 "picker_cap_own_name",
                 format!(
-                    "{status}, {} agent(s), an agent {}",
-                    agents.len(),
+                    "{status}, {}, an agent {}",
+                    match agents.len() {
+                        0 => "no agents",
+                        1 => "1 agent",
+                        _ => "several agents",
+                    },
                     agents.first().map_or_else(|| "absent".to_owned(), shape_of)
                 ),
             );

@@ -174,6 +174,7 @@ mod test {
         script_permissions => "script-permissions" [fake_sl, fake_opensim],
         instant_messages => "instant-messages" [fake_sl, fake_opensim],
         mute_list => "mute-list" [fake_sl, fake_opensim],
+        search_directory => "search-directory" [fake_sl, fake_opensim],
     }
 
     /// The tests declared above are exactly the offline cases, each on exactly

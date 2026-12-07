@@ -330,6 +330,15 @@ pub(crate) struct ProfileStore {
 }
 
 impl ProfileStore {
+    /// Every classified, in the order they were listed.
+    pub(crate) fn listed_classifieds(&self) -> Vec<ClassifiedInfo> {
+        self.classified_order
+            .iter()
+            .filter_map(|id| self.classifieds.get(id))
+            .map(|classified| classified.info.clone())
+            .collect()
+    }
+
     /// A store holding every account's seeded profile.
     pub(crate) fn with_accounts(accounts: &[crate::accounts::Account]) -> Self {
         let mut store = Self::default();
