@@ -33,6 +33,7 @@ pub mod imitates;
 pub mod inventory;
 mod keyframes;
 mod land_sales;
+mod land_shapes;
 mod link_sets;
 mod login_endpoint;
 pub mod login_sections;
@@ -102,9 +103,9 @@ pub use heartbeat::{DEFAULT_STEP, HeartbeatConfig, HeartbeatMode, Tick, TickStat
 pub use imitates::{
     AbsentTile, ChildSale, ContentsAudience, ContentsPolicy, CopiedSerial, DerezKill, DotName,
     EditEcho, EditPolicy, EmptyCells, EnvironmentChangeReply, EstatePolicy, GroupObjectTrash,
-    HomeNotice, HomeNotices, HomePolicy, ImitatedGrid, LandOrigin, LandmarkBody, LastOwner,
-    LinkPolicy, LoginFields, LoginRefusals, LogoutReply, MapLayerAnswer, MapPolicy, MaskRules,
-    NameMatch, Newcomers, NoBuildAlert, OPENSIM_ALL_PERMISSIONS, OPENSIM_FOLDED_BITS,
+    HomeNotice, HomeNotices, HomePolicy, ImitatedGrid, JoinCount, LandOrigin, LandmarkBody,
+    LastOwner, LinkPolicy, LoginFields, LoginRefusals, LogoutReply, MapLayerAnswer, MapPolicy,
+    MaskRules, NameMatch, Newcomers, NoBuildAlert, OPENSIM_ALL_PERMISSIONS, OPENSIM_FOLDED_BITS,
     OPENSIM_MAX_AGENT_GROUPS, ObjectDelete, OutOfWorld, ParcelPolicy, Placement, PlainSeat,
     PrimResent, Promoted, PropertiesPolicy, RayAtNothing, RegionCapacity, RemovedItem,
     RestartNoticeForm, RestoreToWorld, ReturnNotice, RezPolicy, RootRecord,

@@ -2,7 +2,7 @@
 id: server-fake-grid-parcel-divide-join
 title: Fake grid — divide and join parcels
 topic: server
-status: ready
+status: done
 origin: gridspec survey (2026-10-03)
 refs: [gridspec-survey, server-fake-grid-agent-avatars-shared]
 ---
@@ -61,3 +61,36 @@ new listing, no landing point and no search flag, both parcels sent to the
 avatars on them and every viewer the overlay. A viewer's `DivideParcel` /
 `JoinParcels` can share them once its own rules (measured: OpenSim answers an
 ordinary resident with the overlay alone) are in.
+
+## Done (2026-12-07)
+
+- **Measured the refusal on Second Life** with a new census,
+  `parcel-divide-join-refused` (a resident divides the region centre's 4 m
+  square off somebody else's parcel, then joins the whole region; on the fake
+  grid the secondary, since the primary is the estate owner). aditi alerts
+  "Cannot subdivide land.\nYou do not have permission to subdivide your group
+  land." (the parcel was a group's sandbox) and "Not enough leased parcels in
+  selection to join."; OpenSim says nothing; neither pushes a record or the
+  overlay. The overlay the 2026-10-05 note took for OpenSim's answer was the
+  arrival burst's last chunks and the neighbours' over their child circuits:
+  the census now listens those out and reads the root region's overlay only.
+- **sl-fake-grid**: the new `land_shapes` module holds the bitmap surgery
+  (`subdivide`, `join`, `Blocks`), shared by `osParcelSubdivide` /
+  `osParcelJoin` and the new `parcel_edits` handlers for `DivideParcel` and
+  `JoinParcels`, which follow `LandManagementModule.Subdivide` / `Join`:
+  `Math.Round`'s half-to-even rounding, the owner or the estate owner (no group
+  powers, no estate managers), the whole rectangle on one parcel, the join's
+  4 m column walk and largest-first master, the same owner throughout. Per
+  flavour through `ParcelPolicy::divide_refused_told` and `join_count`
+  (`JoinCount::AllParcels` / `OwnLand(alert)`). A new
+  `RegionChange::ParcelToOccupants` pushes a reshaped parcel to the avatars on
+  it alone (`SendLandUpdateToAvatarsOverMe`), where `ParcelChanged` reaches the
+  whole region on OpenSim; the OSSL writers and a parcel environment change
+  use it too.
+- `parcel-divide-join` and `parcel-crossing` run on both fake flavours,
+  `parcel-privacy` on `FakeOpensim` (`SINGLE_FLAVOUR`: no land of the avatars'
+  own on Second Life), all four cases in the offline list.
+
+Not done: `land-transactions` divides its plot on `FakeOpensim` now but still
+differs from the measured tables in four places, and `FakeSl` has no stand-in
+for aditi's sandbox — [[server-fake-grid-land-transactions-offline]].

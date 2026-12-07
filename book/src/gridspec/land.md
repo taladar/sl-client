@@ -11,7 +11,8 @@ standalone by the conformance cases `parcel-properties`, `parcel-crossing`,
 `parcel-edit`, `parcel-edit-refused`, `parcel-divide-join`,
 `parcel-object-owners`, `parcel-info-dwell`, `parcel-access-list`,
 `parcel-ban-enforcement` and `parcel-ban-line`, on 2026-10-17 by
-`land-transactions` and on 2026-10-28 by `ban-line-trigger`. Each case but the
+`land-transactions`, on 2026-10-28 by `ban-line-trigger` and on 2026-12-07 by
+`parcel-divide-join-refused`. Each case but the
 last holds both grids, and both fake-grid flavours, to these answers as
 `Measured` constants; `ban-line-trigger` is a probe whose record is the
 measurement. The aditi
@@ -97,9 +98,9 @@ viewer since 2026-10-05 — About Land counts down from -100000, the land tool
 from -10000. The session finds the agent's parcel from its position and the
 pushed parcels' bitmaps, not from the sequence id.
 
-The case itself is live only for now: it divides its line off the region on
-OpenSim, and the fake grid answers no divide
-(`server-fake-grid-parcel-divide-join`). The fake grid's pushes are held by
+The case divides its line off the region on OpenSim and on both fake-grid
+flavours, whose start region is one parcel too, and runs offline on both. The
+fake grid's pushes are also held by
 `walking_over_a_parcel_line_pushes_each_parcel` in its own client tests.
 
 ## Parcel info
@@ -202,12 +203,49 @@ parcel by its region-local id.
 
 ### Dividing and joining
 
-On OpenSim neither `ParcelDivide` nor `ParcelJoin` is answered: the region
-re-sends the parcel overlay and nothing else. The land tool therefore asks for
-the selected rectangle again after sending either, so the selection describes
-the new parcel rather than the one that was split or merged. Second Life is not
-measured. The fake grid has no divide or join yet
-(`server-fake-grid-parcel-divide-join`).
+Neither `ParcelDivide` nor `ParcelJoin` has a reply. What a viewer reads back
+is what the land change pushes: on OpenSim the reshaped parcels to the avatars
+standing on them (`SendLandUpdateToAvatarsOverMe`) and the overlay to every
+viewer. The land tool therefore asks for the selected rectangle again after
+sending either, so the selection describes the new parcel rather than the one
+that was split or merged. `parcel-divide-join` measured a divide and a join by
+OpenSim's estate owner; Second Life's is not measured, for want of land.
+
+A refusal is measured on both (`parcel-divide-join-refused`: a resident cuts
+the 4 m square at the region centre off somebody else's parcel, then joins the
+whole region):
+
+| behaviour | Second Life | OpenSim | fake grid |
+| --- | --- | --- | --- |
+| a refused divide | alert "Cannot subdivide land.\nYou do not have permission to subdivide your group land." (the parcel was a group's) | nothing | as its grid; `FakeSl` says the same of any land |
+| a whole-region join by a resident holding nothing there | alert "Not enough leased parcels in selection to join." | nothing | as its grid |
+| a parcel record or the overlay after either | none | none | none |
+
+The overlay that does arrive in the first seconds of a session is the arrival
+burst's, and a neighbour's arrives over its child circuit: the case listens
+both out before it asks anything.
+
+From OpenSim's source (`LandManagementModule.Subdivide` and `Join`, both
+rounding the rectangle with `Math.Round`): a divide is allowed to the parcel's
+owner, a member holding the divide/join power of a group that owns it, the
+estate owner and a grid god — not an estate manager, with the stock
+`region_manager_is_god = false`. Every metre of the rectangle must be on the
+parcel under its south-west corner. The cut is a copy of that parcel with the
+next local id, a new key, no dwell, no search listing and no landing point,
+and a landing point the old parcel no longer covers goes too. A join takes the
+parcels under the rectangle in 4 m steps, column by column, needs two, joins
+them into the largest (the first met of equal ones) if the agent may reshape
+it and every other has its owner, and adds their dwell to it. Every refusal
+is silent.
+
+The fake grid does both by those rules on both flavours, with three
+differences: it keeps no group powers, so group land is reshaped by the
+estate owner alone; it refuses an empty rectangle and one that is the whole
+parcel, which OpenSim takes (the first adds a parcel of no land, the second
+leaves the old one with none) and the reference viewer never sends; and on
+the Second Life flavour a join counts only the land the agent may reshape
+(`JoinCount`), as the alert's wording says Second Life does. `osParcelSubdivide`
+and `osParcelJoin` reshape land through the same code (`land_shapes`).
 
 ### The objects panel
 
@@ -299,9 +337,11 @@ back came under the group A had just founded). The fake grid writes whatever
 group the buy names. OpenSim writes `SalePrice` 0 after every change of hands.
 
 None of this is measured on Second Life, and none of it runs against the fake
-grid's flavours yet: the census divides its plot, which the fake grid cannot
-do (`server-fake-grid-parcel-divide-join`). The fake grid's rules are held by
-its own unit tests (`sl-fake-grid/src/land_sales.rs`) until then.
+grid's flavours yet. The fake grid divides the plot now, but it still differs
+from these tables in what it pushes the acting avatar, a reclaim, a deed's
+listing and the land helper's answer, and has no stand-in for aditi's sandbox
+(`server-fake-grid-land-transactions-offline`). The fake grid's rules are held
+by its own unit tests (`sl-fake-grid/src/land_sales.rs`) until then.
 
 ## Access
 

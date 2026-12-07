@@ -497,6 +497,12 @@ pub enum RegionChange {
     /// of it as an unsolicited `ParcelProperties`, to the avatars standing on
     /// that parcel.
     ParcelChanged(Box<ParcelInfo>),
+    /// A parcel's record pushed to the avatars standing on it and to nobody
+    /// else, on every grid: what OpenSim's `SendLandUpdateToAvatarsOverMe`
+    /// sends after a divide, a join or a parcel environment change, where an
+    /// About Land save on OpenSim reaches the whole region
+    /// ([`ParcelChanged`](Self::ParcelChanged)).
+    ParcelToOccupants(Box<ParcelInfo>),
     /// Land changed hands, so the region's ownership overlay reads
     /// differently: every session re-sends its viewer the overlay as that
     /// viewer sees it (whose land is whose is relative to the viewer), as

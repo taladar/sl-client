@@ -484,6 +484,8 @@ impl ImitatedGrid {
                 abandon_marks_abandoned: true,
                 pass_needs_pass_list: false,
                 pass_sale_told: Some("You purchased a pass."),
+                divide_refused_told: Some(SL_DIVIDE_REFUSED),
+                join_count: JoinCount::OwnLand("Not enough leased parcels in selection to join."),
             },
             Self::OpenSim => ParcelPolicy {
                 answers_request_by_id: false,
@@ -504,6 +506,8 @@ impl ImitatedGrid {
                 abandon_marks_abandoned: false,
                 pass_needs_pass_list: true,
                 pass_sale_told: None,
+                divide_refused_told: None,
+                join_count: JoinCount::AllParcels,
             },
         }
     }
@@ -2548,6 +2552,11 @@ pub const OPENSIM_MAX_AGENT_GROUPS: u32 = 42;
 /// the reference viewer's `SELECTED_PARCEL_SEQ_ID`.
 pub const SELECTED_PARCEL_SEQUENCE_ID: i32 = -10_000;
 
+/// What Second Life alerts an agent that divides land it may not
+/// (`parcel-divide-join-refused` on aditi, 2026-12-07, a group's sandbox).
+const SL_DIVIDE_REFUSED: &str =
+    "Cannot subdivide land.\nYou do not have permission to subdivide your group land.";
+
 /// How a grid labels a region's default day ([`ImitatedGrid::stock_day`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StockDay {
@@ -3287,6 +3296,32 @@ pub struct ParcelPolicy {
     /// What the buyer of a pass is told: Second Life alerts "You purchased a
     /// pass.", OpenSim says nothing (`land-transactions`, 2026-10-17).
     pub pass_sale_told: Option<&'static str>,
+    /// What an agent is told when it divides land it may not: Second Life
+    /// alerts, OpenSim says nothing (`parcel-divide-join-refused`,
+    /// 2026-12-07). Second Life's text was measured on group land, and names
+    /// it; the fake grid tells it for any land.
+    pub divide_refused_told: Option<&'static str>,
+    /// Which parcels a join counts towards the two it needs, and what an agent
+    /// is told when there are fewer ([`JoinCount`]).
+    pub join_count: JoinCount,
+}
+
+/// Which parcels in a join's rectangle a grid counts, and what it says when
+/// there are fewer than two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinCount {
+    /// Every parcel in the rectangle, and nothing said: OpenSim's
+    /// `LandManagementModule.Join` collects them all, needs two, and only
+    /// then asks whether the agent may join the largest (read from source;
+    /// `parcel-divide-join-refused` measured the silence, 2026-12-07).
+    AllParcels,
+    /// Only the land the agent may reshape — its own, or any as the estate
+    /// owner — and the alert when that is fewer than two: Second Life
+    /// answered a whole-region join by an agent who holds nothing there
+    /// "Not enough leased parcels in selection to join." (measured by
+    /// `parcel-divide-join-refused`, 2026-12-07; the reference viewer's
+    /// `CantJoinTooFewLeasedParcels`).
+    OwnLand(&'static str),
 }
 
 impl ParcelPolicy {

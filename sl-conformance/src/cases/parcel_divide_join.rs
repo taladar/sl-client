@@ -8,6 +8,8 @@
 //! absorbed). Both take a region-local `west/south/east/north` rectangle and need
 //! land-divide/join rights, so this case runs as the **estate-owner** avatar
 //! (`--avatar estate-owner`), who owns the region-wide parcel on the local grid.
+//! On the fake grid the primary is the estate owner, and the region-wide parcel
+//! is the catalogue owner's.
 //!
 //! Neither message has a direct reply: the confirmation is the simulator's
 //! reshaped parcel layout, which the case reads back with `ParcelPropertiesRequest`
@@ -17,7 +19,7 @@
 //!
 //! 1. Wait for the region, and learn the region-centre parcel's region-local id,
 //!    owner, and total area `A0` from a `ParcelPropertiesRequest` reply. Confirm we
-//!    own it (divide/join need land rights).
+//!    own it or the estate (divide/join need land rights).
 //! 2. Divide the south-west corner rectangle out into a new parcel. Re-query:
 //!    - a point inside the chopped corner now resolves to a **new** parcel (a
 //!      different region-local id) whose area is the corner's area; and
@@ -32,7 +34,7 @@
 //!    - the chopped corner now resolves to that **same** parcel id — the region is
 //!      a single parcel once more.
 //!
-//! `1av`, `[both]`. On OpenSim's Default Region the single region-wide parcel
+//! `1av`, `[both]`, and both fake flavours. On OpenSim's Default Region the single region-wide parcel
 //! (area 65536 m²) is owned by the estate owner; the 64×64 m corner divides out as
 //! a 4096 m² parcel leaving 61440 m², and the join restores the full 65536 m² under
 //! the original local id. Second Life enforces the same message flow. The aditi run
@@ -141,7 +143,7 @@ impl GridTest for ParcelDivideJoin {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
@@ -294,14 +296,14 @@ async fn exercise(ctx: &mut TestContext) -> Result<(), TestFailure> {
     restore_single_parcel(session).await?;
 
     // 1. Learn the region-centre parcel's local id, owner, and total area.
-    //    Confirm we own it (divide/join need land-divide/join rights).
+    //    Confirm we own it or the estate (divide/join need land rights).
     let initial = query_parcel(session, CENTRE_SQUARE, SEQ_INITIAL).await?;
     let original_id = initial.local_id;
     let a0 = initial.area.0;
-    check_eq(
-        "parcel owner is the logged-in (estate-owner) avatar",
-        &initial.owner.uuid(),
-        &agent.uuid(),
+    let estate_owner = session.region_identity().map(|region| region.sim_owner);
+    check(
+        initial.owner.uuid() == agent.uuid() || estate_owner == Some(agent.uuid()),
+        "the logged-in avatar neither owns the region-centre parcel nor is the estate owner",
     )?;
     check(
         a0 > CHOP_AREA,

@@ -19,9 +19,10 @@
 //! The corner is joined back into the region's parcel on every path, as
 //! `parcel-divide-join` does it.
 //!
-//! OpenSim only: on aditi our avatars own no land
+//! OpenSim and its fake flavour only: on aditi our avatars own no land
 //! (`gridspec-aditi-test-land`). Run it as the avatar that owns the region's
-//! parcel (`--avatar estate-owner`).
+//! parcel (`--avatar estate-owner`); on the fake grid the primary is the estate
+//! owner.
 
 use std::time::{Duration, Instant};
 
@@ -188,9 +189,11 @@ async fn exercise(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Te
 
     restore_single_parcel(owner).await?;
     let whole = parcel_at(owner, (OUTSIDE.0, OUTSIDE.1)).await?;
+    let estate_owner = owner.region_identity().map(|region| region.sim_owner);
     check(
-        whole.owner.uuid() == owner_id,
-        "the primary avatar does not own the region's parcel (run with --avatar estate-owner)",
+        whole.owner.uuid() == owner_id || estate_owner == Some(owner_id),
+        "the primary avatar neither owns the region's parcel nor is the estate owner (run \
+         with --avatar estate-owner)",
     )?;
     owner
         .send(Command::DivideParcel {
@@ -310,17 +313,21 @@ impl GridTest for ParcelPrivacy {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        // Not aditi: our avatars own no land there. Not the fake grid: it
-        // cannot divide a parcel yet (`server-fake-grid-parcel-divide-join`).
-        &[Grid::Opensim]
+        // Not aditi: our avatars own no land there. The Second-Life-flavoured
+        // fake grid neither (`SINGLE_FLAVOUR`).
+        &[Grid::Opensim, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
         2
     }
 
-    fn start_location(&self, _grid: Grid) -> &'static str {
-        OPENSIM_START
+    fn start_location(&self, grid: Grid) -> &'static str {
+        if grid.is_fake() {
+            "last"
+        } else {
+            OPENSIM_START
+        }
     }
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {

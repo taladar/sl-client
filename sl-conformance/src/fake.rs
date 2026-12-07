@@ -227,6 +227,10 @@ pub const OFFLINE_CASES: &[&str] = &[
     "object-rez-land",
     "parcel-edit",
     "parcel-access-list",
+    "parcel-divide-join",
+    "parcel-divide-join-refused",
+    "parcel-crossing",
+    "parcel-privacy",
     "region-info",
     "terrain-editing",
     "estate-info",
@@ -301,6 +305,13 @@ pub const SINGLE_FLAVOUR: &[(&str, Grid, &str)] = &[
         Grid::FakeSl,
         "OpenSim's stock money module drops every transfer, so there the case \
          can only find the echo missing and mark itself partial",
+    ),
+    (
+        "parcel-privacy",
+        Grid::FakeOpensim,
+        "it needs land of the avatars' own to hide, which they hold on OpenSim \
+         alone; on aditi the case never runs, and a Second-Life-flavoured grid \
+         has no measured answer to hold it to",
     ),
     (
         "teleport-lure-rated",

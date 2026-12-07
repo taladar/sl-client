@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1683 |
+| done | 1684 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2205** |
+| **total** | **2206** |
 
 ## ideas (130)
 
@@ -991,6 +991,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-inventory-persists-across-logins`](ready/server-fake-grid-inventory-persists-across-logins.md)
   — Fake grid — keep an account's inventory, versions included, from one login
   to the next (blocked by `gridspec-inventory-fetch` (done))
+- [`server-fake-grid-land-transactions-offline`](ready/server-fake-grid-land-transactions-offline.md)
+  — Fake grid — answer land-transactions as each grid does, and run it offline
 - [`server-fake-grid-material-edits`](ready/server-fake-grid-material-edits.md)
   — Fake grid — apply legacy and PBR material edits and push overrides
 - [`server-fake-grid-mesh-upload-cost`](ready/server-fake-grid-mesh-upload-cost.md)
@@ -1011,8 +1013,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `gridspec-parcel-access-and-ban-lines` (done),
   `server-fake-grid-parcel-on-movement` (done), `server-world-agent-movement`
   (done))
-- [`server-fake-grid-parcel-divide-join`](ready/server-fake-grid-parcel-divide-join.md)
-  — Fake grid — divide and join parcels
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
@@ -1173,7 +1173,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1683)
+## done (1684)
 
 ### protocol
 
@@ -4594,6 +4594,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Keep each object's rez time, and key Second Life's box beat to it
 - [`server-fake-grid-object-undo`](done/server-fake-grid-object-undo.md) — Fake
   grid — keep an object's edit history for Undo / Redo
+- [`server-fake-grid-parcel-divide-join`](done/server-fake-grid-parcel-divide-join.md)
+  — Fake grid — divide and join parcels
 - [`server-fake-grid-parcel-on-movement`](done/server-fake-grid-parcel-on-movement.md)
   — Fake grid — push the parcel an agent walks onto, and serve parcel
   environments

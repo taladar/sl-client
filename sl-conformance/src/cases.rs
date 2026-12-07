@@ -122,6 +122,7 @@ pub mod parcel_ban_enforcement;
 pub mod parcel_ban_line;
 pub mod parcel_crossing;
 pub mod parcel_divide_join;
+pub mod parcel_divide_join_refused;
 pub mod parcel_edit;
 pub mod parcel_edit_refused;
 pub mod parcel_info_dwell;

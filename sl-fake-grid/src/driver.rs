@@ -1633,6 +1633,12 @@ pub(crate) async fn run_region_watcher(
                                         }
                                         Ok(())
                                     }
+                                    RegionChange::ParcelToOccupants(parcel) => {
+                                        if stands_on(state, parcel.local_id) {
+                                            state.sim.enqueue_parcel_properties(parcel);
+                                        }
+                                        Ok(())
+                                    }
                                     // The overlay as this session's viewer
                                     // sees whose land is whose.
                                     RegionChange::OverlayChanged => {

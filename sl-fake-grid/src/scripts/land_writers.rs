@@ -12,25 +12,16 @@ use sl_lsl_runtime::vm::land::{
 };
 use sl_proto::AssetSource as _;
 use sl_proto::{
-    AgentKey, EnvironmentAsset, EnvironmentSettings, GroupKey, LandArea, LandingType, OwnerKey,
-    ParcelInfo, RegionIdentity, RegionLocalParcelId,
+    AgentKey, EnvironmentAsset, EnvironmentSettings, GroupKey, OwnerKey, RegionIdentity,
+    RegionLocalParcelId,
 };
 use sl_types::environment::{CloudPosDensity, Color, ColorAlpha, Glow};
 use sl_types::lsl::{Rotation, Vector};
-use sl_types::map::{Direction, RegionCoordinates};
 
 use super::{Delivery, Effect, RegionHost, narrow};
 use crate::estate::Notice;
+use crate::land_shapes;
 use crate::world::RegionChange;
-
-/// The blocks along each edge of a region's parcel bitmap.
-const BLOCKS: usize = 64;
-
-/// The edge of one parcel block, in metres.
-const BLOCK_METRES: f32 = 4.0;
-
-/// `ParcelFlags.ShowDirectory`, which a cut-off parcel loses.
-const PARCEL_FLAG_SHOW_DIRECTORY: u32 = 0x400;
 
 /// How many statistics OpenSim keeps (`StatsIndex.ArraySize`).
 const STATS: usize = 48;
@@ -447,7 +438,7 @@ impl RegionHost<'_> {
                 settings: settings.map(Box::new),
                 told: None,
             },
-            RegionChange::ParcelChanged(Box::new(record)),
+            RegionChange::ParcelToOccupants(Box::new(record)),
         ]);
         true
     }
@@ -468,48 +459,11 @@ impl RegionHost<'_> {
         let Some((master, others)) = ids.split_first() else {
             return false;
         };
-        let mut blocks = Vec::new();
-        let mut dwell = 0.0;
-        for other in others {
-            let Some(index) = self
-                .world
-                .parcels
-                .iter()
-                .position(|parcel| parcel.local_id == *other)
-            else {
-                continue;
-            };
-            let slave = self.world.parcels.remove(index);
-            blocks.push(slave.bitmap);
-            if let Some(listing) = self
-                .world
-                .listings
-                .iter()
-                .position(|listing| listing.local_id == *other)
-            {
-                dwell += self.world.listings.remove(listing).dwell;
-            }
-        }
-        if let Some(listing) = self
-            .world
-            .listings
-            .iter_mut()
-            .find(|listing| listing.local_id == *master)
-        {
-            listing.dwell += dwell;
-        }
-        let Some(parcel) = self.world.parcel_mut(*master) else {
+        let Some(record) = land_shapes::join(self.world, *master, others) else {
             return false;
         };
-        for bitmap in blocks {
-            for (into, from) in parcel.bitmap.iter_mut().zip(bitmap) {
-                *into |= from;
-            }
-        }
-        recount(parcel);
-        let record = parcel.clone();
         self.tell(vec![
-            RegionChange::ParcelChanged(Box::new(record)),
+            RegionChange::ParcelToOccupants(Box::new(record)),
             RegionChange::OverlayChanged,
         ]);
         true
@@ -525,68 +479,13 @@ impl RegionHost<'_> {
         local_id: RegionLocalParcelId,
         (start, end): ((i32, i32), (i32, i32)),
     ) -> bool {
-        let Some(original) = self.world.parcel_by_local_id(local_id).cloned() else {
+        let blocks = land_shapes::Blocks::of_metres(start.0, start.1, end.0, end.1);
+        let Some((cut, original)) = land_shapes::subdivide(self.world, local_id, blocks) else {
             return false;
         };
-        let block = |metre: i32| {
-            usize::try_from(metre.div_euclid(4))
-                .unwrap_or(0)
-                .min(BLOCKS)
-        };
-        let (west, south) = (block(start.0), block(start.1));
-        let (east, north) = (block(end.0), block(end.1));
-        let next = self
-            .world
-            .parcels
-            .iter()
-            .map(|parcel| parcel.local_id.0)
-            .max()
-            .unwrap_or(0)
-            .saturating_add(1);
-        let mut cut = original.clone();
-        cut.local_id = RegionLocalParcelId(next);
-        cut.bitmap = vec![0; BLOCKS * BLOCKS / 8];
-        for block_y in south..north {
-            for block_x in west..east {
-                set_block(&mut cut.bitmap, block_x, block_y, true);
-            }
-        }
-        cut.raw_parcel_flags &= !PARCEL_FLAG_SHOW_DIRECTORY;
-        cut.landing_type = LandingType::Anywhere;
-        cut.user_location = RegionCoordinates::new(0.0, 0.0, 0.0);
-        cut.user_look_at = Direction::new(0.0, 0.0, 0.0);
-        recount(&mut cut);
-        let Some(parcel) = self.world.parcel_mut(local_id) else {
-            return false;
-        };
-        for block_y in south..north {
-            for block_x in west..east {
-                set_block(&mut parcel.bitmap, block_x, block_y, false);
-            }
-        }
-        recount(parcel);
-        if parcel.landing_type == LandingType::LandingPoint {
-            let (x, y) = (
-                parcel.user_location.x().trunc(),
-                parcel.user_location.y().trunc(),
-            );
-            if !parcel.contains_point(x, y) {
-                parcel.landing_type = LandingType::Anywhere;
-                parcel.user_location = RegionCoordinates::new(0.0, 0.0, 0.0);
-                parcel.user_look_at = Direction::new(0.0, 0.0, 0.0);
-            }
-        }
-        let original = parcel.clone();
-        let key = sl_proto::ParcelKey::from(self.world.script_instances.mint_id());
-        self.world.listings.push(crate::world::ParcelListing {
-            local_id: cut.local_id,
-            parcel_id: key,
-            dwell: 0.0,
-        });
-        self.world.parcels.push(cut.clone());
         self.tell(vec![
-            RegionChange::ParcelChanged(Box::new(cut)),
-            RegionChange::ParcelChanged(Box::new(original)),
+            RegionChange::ParcelToOccupants(Box::new(cut)),
+            RegionChange::ParcelToOccupants(Box::new(original)),
             RegionChange::OverlayChanged,
         ]);
         true
@@ -640,55 +539,6 @@ impl RegionHost<'_> {
         }
         true
     }
-}
-
-/// Sets or clears the block `(x, y)` of a parcel bitmap.
-fn set_block(bitmap: &mut [u8], x: usize, y: usize, on: bool) {
-    let bit = y.saturating_mul(BLOCKS).saturating_add(x);
-    if let Some(byte) = bitmap.get_mut(bit / 8) {
-        let mask = 1_u8 << (bit % 8);
-        if on {
-            *byte |= mask;
-        } else {
-            *byte &= !mask;
-        }
-    }
-}
-
-/// Recounts a parcel's area and bounding box from its bitmap, as OpenSim's
-/// `ForceUpdateLandInfo` does: a parcel holding no block has no area and a
-/// box at the origin.
-fn recount(parcel: &mut ParcelInfo) {
-    let mut blocks = 0_u32;
-    let mut bounds: Option<(usize, usize, usize, usize)> = None;
-    for y in 0..BLOCKS {
-        for x in 0..BLOCKS {
-            let bit = y.saturating_mul(BLOCKS).saturating_add(x);
-            let set = parcel
-                .bitmap
-                .get(bit / 8)
-                .is_some_and(|byte| byte & (1 << (bit % 8)) != 0);
-            if !set {
-                continue;
-            }
-            blocks = blocks.saturating_add(1);
-            bounds = Some(bounds.map_or((x, y, x, y), |(west, south, east, north)| {
-                (west.min(x), south.min(y), east.max(x), north.max(y))
-            }));
-        }
-    }
-    let edge = |block: usize| f32::from(u16::try_from(block).unwrap_or(u16::MAX)) * BLOCK_METRES;
-    let (west, south, east, north) = bounds.map_or((0.0, 0.0, 0.0, 0.0), |(w, s, e, n)| {
-        (
-            edge(w),
-            edge(s),
-            edge(e.saturating_add(1)),
-            edge(n.saturating_add(1)),
-        )
-    });
-    parcel.aabb_min = RegionCoordinates::new(west, south, 0.0);
-    parcel.aabb_max = RegionCoordinates::new(east, north, 0.0);
-    parcel.area = LandArea(blocks.saturating_mul(16));
 }
 
 /// `Quaternion.Normalize` then OpenSim's `Xrot`: the way the rotation turns
@@ -1014,24 +864,5 @@ mod test {
         assert_eq!(back.max_altitude, scene.max_altitude);
         assert_eq!(back.normal_map_texture, scene.normal_map_texture);
         assert!(!back.cloud_scroll_x_lock);
-    }
-
-    /// A cut and a join recount the area and the box from the bitmap.
-    #[test]
-    fn a_recount_reads_the_blocks_the_bitmap_holds() {
-        let mut parcel = crate::world::rect_parcel(
-            RegionLocalParcelId(1),
-            OwnerKey::Agent(AgentKey::from(uuid::Uuid::nil())),
-            "box",
-            8.0,
-            4.0,
-            16.0,
-            12.0,
-        );
-        set_block(&mut parcel.bitmap, 2, 1, false);
-        recount(&mut parcel);
-        assert_eq!(parcel.area, LandArea(3 * 16));
-        assert_eq!(parcel.aabb_min, RegionCoordinates::new(8.0, 4.0, 0.0));
-        assert_eq!(parcel.aabb_max, RegionCoordinates::new(16.0, 12.0, 0.0));
     }
 }

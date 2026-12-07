@@ -31,8 +31,9 @@ use sl_proto::{
 use sl_types::key::{AgentKey, OwnerKey};
 use sl_types::map::RegionCoordinates;
 
-use crate::imitates::{EditEcho, ParcelPolicy};
+use crate::imitates::{EditEcho, JoinCount, ParcelPolicy};
 use crate::land_sales;
+use crate::land_shapes::{self, Blocks};
 use crate::world::{AvatarIdentity, RegionChange, SceneFixtures};
 
 /// The sequence id of an unsolicited parcel push — what a simulator re-sends a
@@ -146,6 +147,28 @@ pub(crate) fn answer_parcel_edit(
             }
             land_sales::reclaim(parcel, estate_owner);
             return Some(hands_changed(world, *local_id, agent, sim, now));
+        }
+        // Cutting a rectangle off a parcel, and joining the parcels in one.
+        // Neither has a reply of its own: what a viewer reads back is the
+        // records pushed to the avatars on the land and every viewer's
+        // overlay.
+        ServerEvent::DivideParcel {
+            west,
+            south,
+            east,
+            north,
+        } => {
+            let rectangle = [*west, *south, *east, *north];
+            return Some(divide(world, (region, agent), policy, sim, rectangle, now));
+        }
+        ServerEvent::JoinParcels {
+            west,
+            south,
+            east,
+            north,
+        } => {
+            let rectangle = [*west, *south, *east, *north];
+            return Some(join(world, (region, agent), policy, sim, rectangle, now));
         }
         // A pass is sold by the money responder, which charges for it
         // ([`crate::money`]).
@@ -672,6 +695,212 @@ fn echo_parcel(
     let mut record = echo;
     record.sequence_id = UNSOLICITED_SEQUENCE_ID;
     vec![RegionChange::ParcelChanged(Box::new(record))]
+}
+
+/// The edge of a region, in metres.
+const REGION_METRES: u16 = 256;
+
+/// A divide or join rectangle in whole metres, `[west, south, east, north]`,
+/// rounded as OpenSim's `LLClientView` rounds it (`Math.Round`, which rounds a
+/// half to the even neighbour); [`None`] when an edge lies outside the region,
+/// where OpenSim's `GetLandObject` finds no land and the request goes
+/// unanswered.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the value is checked to lie in 0..=256 before the cast; no From impl exists"
+)]
+fn whole_metres(rectangle: [f32; 4]) -> Option<[u16; 4]> {
+    let mut metres = [0_u16; 4];
+    for (into, edge) in metres.iter_mut().zip(rectangle) {
+        let rounded = edge.round_ties_even();
+        if !(0.0..=f32::from(REGION_METRES)).contains(&rounded) {
+            return None;
+        }
+        *into = rounded as u16;
+    }
+    Some(metres)
+}
+
+/// Whether `agent` may divide or join `parcel`: it holds the land, or it is
+/// the estate owner. The rule is OpenSim's `CanEditParcelProperties` with its
+/// defaults — the region owner is an administrator, an estate manager is not
+/// (`region_manager_is_god`) — less its group branch: the fake grid keeps no
+/// group powers, as nowhere else in its land does.
+fn may_reshape(parcel: &ParcelInfo, region: &RegionIdentity, agent: &AvatarIdentity) -> bool {
+    land_sales::holds(parcel, agent.agent_id) || agent.agent_id == AgentKey::from(region.sim_owner)
+}
+
+/// A `ParcelDivide`, as OpenSim's `LandManagementModule.Subdivide` makes it:
+/// the parcel under the rectangle's south-west corner must be the agent's to
+/// divide and must cover the whole rectangle, and the cut is a new parcel.
+/// Both are pushed to the avatars on them and every viewer gets the overlay.
+///
+/// A refusal is silent on OpenSim and an alert on Second Life
+/// ([`ParcelPolicy::divide_refused_told`]).
+///
+/// Two requests OpenSim takes the fake grid refuses without a word: an empty
+/// rectangle, which OpenSim turns into a parcel of no land, and one that is the
+/// whole parcel, which leaves the old parcel with none. The reference viewer
+/// sends neither (`CannotDivideLandNothingSelected`,
+/// `CannotDivideLandPartialSelection`).
+fn divide(
+    world: &mut SceneFixtures,
+    (region, agent): (&RegionIdentity, &AvatarIdentity),
+    policy: ParcelPolicy,
+    sim: &mut SimSession,
+    rectangle: [f32; 4],
+    now: Instant,
+) -> Vec<RegionChange> {
+    let Some([west, south, east, north]) = whole_metres(rectangle) else {
+        return Vec::new();
+    };
+    if west >= REGION_METRES || south >= REGION_METRES {
+        return Vec::new();
+    }
+    let Some(subject) = world.parcel_at(f32::from(west), f32::from(south)).cloned() else {
+        return Vec::new();
+    };
+    if !may_reshape(&subject, region, agent) {
+        if let Some(told) = policy.divide_refused_told {
+            tell(sim, told, now);
+        }
+        return Vec::new();
+    }
+    if east <= west || north <= south {
+        return Vec::new();
+    }
+    let blocks = Blocks::of_metres(
+        i32::from(west),
+        i32::from(south),
+        i32::from(east),
+        i32::from(north),
+    );
+    // Every metre of the rectangle on the one parcel; a parcel's land comes
+    // in whole blocks, so one point a block touched decides it.
+    let block_of = |metre: u16| usize::from(metre / 4);
+    let mut touched = (block_of(south)..=block_of(north.saturating_sub(1))).flat_map(|block_y| {
+        (block_of(west)..=block_of(east.saturating_sub(1))).map(move |block_x| (block_x, block_y))
+    });
+    let centre =
+        |block: usize| f32::from(u16::try_from(block).unwrap_or(u16::MAX)).mul_add(4.0, 2.0);
+    if !touched.all(|(block_x, block_y)| {
+        world
+            .parcel_at(centre(block_x), centre(block_y))
+            .is_some_and(|parcel| parcel.local_id == subject.local_id)
+    }) {
+        return Vec::new();
+    }
+    let blocks_held = u32::try_from(blocks.east.saturating_sub(blocks.west))
+        .unwrap_or(0)
+        .saturating_mul(u32::try_from(blocks.north.saturating_sub(blocks.south)).unwrap_or(0));
+    if blocks_held == 0 || blocks_held.saturating_mul(16) >= subject.area.0 {
+        return Vec::new();
+    }
+    let Some((cut, rest)) = land_shapes::subdivide(world, subject.local_id, blocks) else {
+        return Vec::new();
+    };
+    let changes = vec![
+        RegionChange::ParcelToOccupants(Box::new(cut)),
+        RegionChange::ParcelToOccupants(Box::new(rest)),
+        RegionChange::OverlayChanged,
+    ];
+    tell_self(world, agent, sim, &changes, now);
+    changes
+}
+
+/// A `ParcelJoin`, as OpenSim's `LandManagementModule.Join` makes it: the
+/// parcels under the rectangle, met every 4 m column by column, the largest
+/// (the first met of equal ones) the one the rest join; the agent must be
+/// allowed to reshape it, and every other must have its owner. The joined
+/// parcel is pushed to the avatars on it and every viewer gets the overlay.
+///
+/// Which parcels count towards the two a join needs, and what is said when
+/// there are fewer, is the grid's ([`JoinCount`]); any other refusal is
+/// silent on both.
+fn join(
+    world: &mut SceneFixtures,
+    (region, agent): (&RegionIdentity, &AvatarIdentity),
+    policy: ParcelPolicy,
+    sim: &mut SimSession,
+    rectangle: [f32; 4],
+    now: Instant,
+) -> Vec<RegionChange> {
+    let Some([west, south, east, north]) = whole_metres(rectangle) else {
+        return Vec::new();
+    };
+    let mut selected: Vec<ParcelInfo> = Vec::new();
+    for x in (west..east).step_by(4) {
+        for y in (south..north).step_by(4) {
+            let Some(parcel) = world.parcel_at(f32::from(x), f32::from(y)) else {
+                continue;
+            };
+            let counted = match policy.join_count {
+                JoinCount::AllParcels => true,
+                JoinCount::OwnLand(_) => may_reshape(parcel, region, agent),
+            };
+            if counted && !selected.iter().any(|kept| kept.local_id == parcel.local_id) {
+                selected.push(parcel.clone());
+            }
+        }
+    }
+    if selected.len() < 2 {
+        if let JoinCount::OwnLand(told) = policy.join_count {
+            tell(sim, told, now);
+        }
+        return Vec::new();
+    }
+    let mut master = 0;
+    for (index, parcel) in selected.iter().enumerate() {
+        if selected
+            .get(master)
+            .is_some_and(|largest| parcel.area.0 > largest.area.0)
+        {
+            master = index;
+        }
+    }
+    let master = selected.swap_remove(master);
+    if !may_reshape(&master, region, agent)
+        || selected.iter().any(|other| other.owner != master.owner)
+    {
+        return Vec::new();
+    }
+    let others: Vec<RegionLocalParcelId> = selected.iter().map(|other| other.local_id).collect();
+    let Some(joined) = land_shapes::join(world, master.local_id, &others) else {
+        return Vec::new();
+    };
+    let changes = vec![
+        RegionChange::ParcelToOccupants(Box::new(joined)),
+        RegionChange::OverlayChanged,
+    ];
+    tell_self(world, agent, sim, &changes, now);
+    changes
+}
+
+/// Tells this session's own agent of `changes` — what the region's other
+/// sessions are told by the driver: a parcel record if it stands on that
+/// parcel, and the overlay.
+fn tell_self(
+    world: &SceneFixtures,
+    agent: &AvatarIdentity,
+    sim: &mut SimSession,
+    changes: &[RegionChange],
+    now: Instant,
+) {
+    let standing = sim.arrival_position().position;
+    let on = world
+        .parcel_at(standing.x(), standing.y())
+        .map(|parcel| parcel.local_id);
+    for change in changes {
+        match change {
+            RegionChange::ParcelToOccupants(parcel) if Some(parcel.local_id) == on => {
+                sim.enqueue_parcel_properties(parcel);
+            }
+            RegionChange::OverlayChanged => resend_overlay(world, agent, sim, now),
+            _ => {}
+        }
+    }
 }
 
 /// Tells the agent of this session `text` in an alert.

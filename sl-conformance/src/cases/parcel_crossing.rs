@@ -8,7 +8,7 @@
 //! decide and this case's to measure.
 //!
 //! 1. Wait for the region and our own avatar's position.
-//! 2. On OpenSim, where the region is one parcel, divide off everything east of
+//! 2. On OpenSim and the fake grid, where the region is one parcel, divide off everything east of
 //!    a line `LINE_OFFSET_M` east of the avatar (as the estate owner, like
 //!    `parcel-divide-join`); the region is joined back afterwards under the
 //!    same cleanup guard.
@@ -26,9 +26,9 @@
 //! walk began it came (`crossing_push_secs`), and the push of the first parcel
 //! on the way back (`return_push`).
 //!
-//! `1av`, `[both]`, live only: the fake grid simulates no movement
-//! (`server-fake-grid-parcel-on-movement`). OpenSim runs as the estate owner
-//! (`--avatar estate-owner`); aditi as anyone, from wherever the login lands.
+//! `1av`, `[both]`, and both fake flavours. OpenSim runs as the estate owner
+//! (`--avatar estate-owner`), as the fake grid's primary is; aditi as anyone,
+//! from wherever the login lands.
 
 use std::time::{Duration, Instant};
 
@@ -103,7 +103,7 @@ impl GridTest for ParcelCrossing {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn start_location(&self, grid: Grid) -> &'static str {
@@ -116,7 +116,7 @@ impl GridTest for ParcelCrossing {
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
         Box::pin(async move {
-            if !is_opensim(ctx.grid()) {
+            if !divides(ctx.grid()) {
                 return cross(ctx).await;
             }
             // The divide leaves the region split until it is joined back, so
@@ -138,6 +138,13 @@ impl GridTest for ParcelCrossing {
     }
 }
 
+/// Whether the case divides its own line off the region: on OpenSim, whose
+/// Default Region is one parcel, and on the fake grid, whose start region is
+/// one too. Second Life's regions have lines of their own.
+const fn divides(grid: Grid) -> bool {
+    is_opensim(grid) || grid.is_fake()
+}
+
 /// The walk itself: find a line, cross it, record what came.
 ///
 /// # Errors
@@ -145,7 +152,7 @@ impl GridTest for ParcelCrossing {
 /// Returns a [`TestFailure`] for a send or wait failure, an avatar that never
 /// shows up, or a walk that cannot reach the far side.
 async fn cross(ctx: &mut TestContext) -> Result<(), TestFailure> {
-    let opensim = is_opensim(ctx.grid());
+    let divide = divides(ctx.grid());
     let session = ctx.primary();
     session.wait_for_region(REGION_TIMEOUT).await?;
     let here = own_position(session).await?;
@@ -157,7 +164,7 @@ async fn cross(ctx: &mut TestContext) -> Result<(), TestFailure> {
     );
     let mut sequence = SEQUENCE_BASE;
 
-    if opensim {
+    if divide {
         // Start from one parcel, whatever an interrupted run left behind.
         restore_single_parcel(session).await?;
         let line_x = ((here.x + LINE_OFFSET_M) / STEP_M).round() * STEP_M;
