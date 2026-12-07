@@ -31,10 +31,11 @@ use sl_proto::{
 use sl_types::key::{AgentKey, OwnerKey};
 use sl_types::map::RegionCoordinates;
 
+use crate::groups::AgentGroups;
 use crate::imitates::{EditEcho, JoinCount, ParcelPolicy};
 use crate::land_sales;
 use crate::land_shapes::{self, Blocks};
-use crate::world::{AvatarIdentity, RegionChange, SceneFixtures};
+use crate::world::{AvatarIdentity, OverlayViewer, RegionChange, SceneFixtures};
 
 /// The sequence id of an unsolicited parcel push — what a simulator re-sends a
 /// changed parcel under, and what the arrival burst already uses.
@@ -47,12 +48,16 @@ const UNSOLICITED_SEQUENCE_ID: i32 = 0;
 /// on looking.
 pub(crate) fn answer_parcel_edit(
     world: &mut SceneFixtures,
-    (region, agent): (&RegionIdentity, &AvatarIdentity),
+    (region, agent, groups): (&RegionIdentity, &AvatarIdentity, &AgentGroups),
     policy: ParcelPolicy,
     sim: &mut SimSession,
     event: &ServerEvent,
     now: Instant,
 ) -> Option<Vec<RegionChange>> {
+    let viewer = OverlayViewer {
+        agent: agent.agent_id,
+        groups,
+    };
     match event {
         // The whole About Land form. Every field is re-asserted, so the record
         // is rewritten rather than patched — which is what a real simulator
@@ -94,12 +99,12 @@ pub(crate) fn answer_parcel_edit(
                         _ => OwnerKey::Agent(agent.agent_id),
                     };
                     land_sales::change_hands(parcel, owner, *group_id);
-                    return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
+                    return Some(hands_changed(world, *local_id, (viewer, policy), sim, now));
                 }
                 Err(land_sales::BuyRefused::NotForSale) => {
                     if let Some(told) = policy.not_for_sale_told {
                         tell(sim, told, now);
-                        resend_overlay(world, agent, sim, now);
+                        resend_overlay(world, viewer, sim, now);
                     }
                 }
                 Err(land_sales::BuyRefused::ToSomebodyElse | land_sales::BuyRefused::TooLittle) => {
@@ -119,7 +124,7 @@ pub(crate) fn answer_parcel_edit(
                 return Some(Vec::new());
             }
             land_sales::change_hands(parcel, OwnerKey::Group(*group_id), Some(*group_id));
-            return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
+            return Some(hands_changed(world, *local_id, (viewer, policy), sim, now));
         }
         // Abandoning, by the land's own holder only, hands it back to the
         // estate. Neither grid says anything to an agent that may not.
@@ -131,7 +136,7 @@ pub(crate) fn answer_parcel_edit(
                 return Some(Vec::new());
             }
             land_sales::abandon(parcel, AgentKey::from(region.sim_owner), policy);
-            return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
+            return Some(hands_changed(world, *local_id, (viewer, policy), sim, now));
         }
         // Reclaiming is the estate taking land back into use: its owner or a
         // manager may, of any land -- the estate owner's own included, which
@@ -148,7 +153,7 @@ pub(crate) fn answer_parcel_edit(
                 return Some(Vec::new());
             }
             land_sales::reclaim(parcel, estate_owner);
-            return Some(hands_changed(world, *local_id, (agent, policy), sim, now));
+            return Some(hands_changed(world, *local_id, (viewer, policy), sim, now));
         }
         // Cutting a rectangle off a parcel, and joining the parcels in one.
         // Neither has a reply of its own: what a viewer reads back is the
@@ -161,7 +166,14 @@ pub(crate) fn answer_parcel_edit(
             north,
         } => {
             let rectangle = [*west, *south, *east, *north];
-            return Some(divide(world, (region, agent), policy, sim, rectangle, now));
+            return Some(divide(
+                world,
+                (region, agent, groups),
+                policy,
+                sim,
+                rectangle,
+                now,
+            ));
         }
         ServerEvent::JoinParcels {
             west,
@@ -170,7 +182,14 @@ pub(crate) fn answer_parcel_edit(
             north,
         } => {
             let rectangle = [*west, *south, *east, *north];
-            return Some(join(world, (region, agent), policy, sim, rectangle, now));
+            return Some(join(
+                world,
+                (region, agent, groups),
+                policy,
+                sim,
+                rectangle,
+                now,
+            ));
         }
         // A pass is sold by the money responder, which charges for it
         // ([`crate::money`]).
@@ -766,7 +785,7 @@ fn may_reshape(parcel: &ParcelInfo, region: &RegionIdentity, agent: &AvatarIdent
 /// `CannotDivideLandPartialSelection`).
 fn divide(
     world: &mut SceneFixtures,
-    (region, agent): (&RegionIdentity, &AvatarIdentity),
+    (region, agent, groups): (&RegionIdentity, &AvatarIdentity, &AgentGroups),
     policy: ParcelPolicy,
     sim: &mut SimSession,
     rectangle: [f32; 4],
@@ -825,7 +844,11 @@ fn divide(
         RegionChange::ParcelToOccupants(Box::new(rest)),
         RegionChange::OverlayChanged,
     ];
-    tell_self(world, agent, sim, &changes, now);
+    let viewer = OverlayViewer {
+        agent: agent.agent_id,
+        groups,
+    };
+    tell_self(world, viewer, sim, &changes, now);
     changes
 }
 
@@ -840,7 +863,7 @@ fn divide(
 /// silent on both.
 fn join(
     world: &mut SceneFixtures,
-    (region, agent): (&RegionIdentity, &AvatarIdentity),
+    (region, agent, groups): (&RegionIdentity, &AvatarIdentity, &AgentGroups),
     policy: ParcelPolicy,
     sim: &mut SimSession,
     rectangle: [f32; 4],
@@ -893,7 +916,11 @@ fn join(
         RegionChange::ParcelToOccupants(Box::new(joined)),
         RegionChange::OverlayChanged,
     ];
-    tell_self(world, agent, sim, &changes, now);
+    let viewer = OverlayViewer {
+        agent: agent.agent_id,
+        groups,
+    };
+    tell_self(world, viewer, sim, &changes, now);
     changes
 }
 
@@ -902,7 +929,7 @@ fn join(
 /// parcel, and the overlay.
 fn tell_self(
     world: &SceneFixtures,
-    agent: &AvatarIdentity,
+    viewer: OverlayViewer<'_>,
     sim: &mut SimSession,
     changes: &[RegionChange],
     now: Instant,
@@ -916,7 +943,7 @@ fn tell_self(
             RegionChange::ParcelToOccupants(parcel) if Some(parcel.local_id) == on => {
                 sim.enqueue_parcel_properties(parcel);
             }
-            RegionChange::OverlayChanged => resend_overlay(world, agent, sim, now),
+            RegionChange::OverlayChanged => resend_overlay(world, viewer, sim, now),
             _ => {}
         }
     }
@@ -933,12 +960,12 @@ fn tell(sim: &mut SimSession, text: &str, now: Instant) {
 /// the session's `RemoteParcelRequest` covers up to the land it shows.
 fn resend_overlay(
     world: &SceneFixtures,
-    agent: &AvatarIdentity,
+    viewer: OverlayViewer<'_>,
     sim: &mut SimSession,
     now: Instant,
 ) {
     sim.set_parcels(world.parcel_covers());
-    if let Err(error) = sim.send_parcel_overlay(&world.overlay_for(agent.agent_id), now) {
+    if let Err(error) = sim.send_parcel_overlay(&world.overlay_for_viewer(viewer), now) {
         tracing::warn!("re-sending the parcel overlay failed: {error}");
     }
 }
@@ -949,12 +976,12 @@ fn resend_overlay(
 fn hands_changed(
     world: &SceneFixtures,
     local_id: RegionLocalParcelId,
-    (agent, policy): (&AvatarIdentity, ParcelPolicy),
+    (viewer, policy): (OverlayViewer<'_>, ParcelPolicy),
     sim: &mut SimSession,
     now: Instant,
 ) -> Vec<RegionChange> {
     let mut changes = push_parcel(world, local_id, policy, sim);
-    resend_overlay(world, agent, sim, now);
+    resend_overlay(world, viewer, sim, now);
     changes.push(RegionChange::OverlayChanged);
     changes
 }

@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 293 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 6 |
-| done | 1685 |
+| bugs | 5 |
+| done | 1686 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2207** |
@@ -1155,7 +1155,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (6)
+## bugs (5)
 
 ### viewer
 
@@ -1171,12 +1171,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-### server
-
-- [`server-fake-grid-overlay-for-sale-class`](bugs/server-fake-grid-overlay-for-sale-class.md)
-  — Fake grid — the overlay calls land for sale whenever it has a price
-
-## done (1685)
+## done (1686)
 
 ### protocol
 
@@ -4599,6 +4594,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Keep each object's rez time, and key Second Life's box beat to it
 - [`server-fake-grid-object-undo`](done/server-fake-grid-object-undo.md) — Fake
   grid — keep an object's edit history for Undo / Redo
+- [`server-fake-grid-overlay-for-sale-class`](done/server-fake-grid-overlay-for-sale-class.md)
+  — Fake grid — the overlay calls land for sale whenever it has a price
 - [`server-fake-grid-parcel-divide-join`](done/server-fake-grid-parcel-divide-join.md)
   — Fake grid — divide and join parcels
 - [`server-fake-grid-parcel-on-movement`](done/server-fake-grid-parcel-on-movement.md)

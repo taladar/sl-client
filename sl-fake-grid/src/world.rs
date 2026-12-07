@@ -32,7 +32,8 @@ use sl_proto::{
     TaskInventoryItem, TerrainLayerType, TransactionId, pcode, prim_flags,
 };
 use sl_types::key::{
-    AgentKey, ExperienceKey, InventoryFolderKey, InventoryKey, ObjectKey, OwnerKey, ParcelKey,
+    AgentKey, ExperienceKey, GroupKey, InventoryFolderKey, InventoryKey, ObjectKey, OwnerKey,
+    ParcelKey,
 };
 use sl_types::lsl::{Rotation, Vector};
 use sl_types::map::{Direction, LandArea, RegionCoordinates};
@@ -44,12 +45,15 @@ const CELL_METRES: f32 = 4.0;
 const CELLS_PER_EDGE: usize = 64;
 /// The parcel-overlay ownership class of public land.
 const OVERLAY_PUBLIC: u8 = 0;
-/// The parcel-overlay ownership class of land the requesting agent owns.
-const OVERLAY_OWNED_BY_REQUESTER: u8 = 1;
-/// The parcel-overlay ownership class of group-owned land.
+/// The parcel-overlay ownership class of land somebody else owns
+/// (`PARCEL_OWNED`, OpenSim's `LAND_TYPE_OWNED_BY_OTHER`).
+const OVERLAY_OWNED_BY_OTHER: u8 = 1;
+/// The parcel-overlay ownership class of land a group the requesting agent
+/// is a member of owns (`PARCEL_GROUP`).
 const OVERLAY_OWNED_BY_GROUP: u8 = 2;
-/// The parcel-overlay ownership class of land somebody else owns.
-const OVERLAY_OWNED_BY_OTHER: u8 = 3;
+/// The parcel-overlay ownership class of land the requesting agent owns
+/// (`PARCEL_SELF`, OpenSim's `LAND_TYPE_OWNED_BY_REQUESTER`).
+const OVERLAY_OWNED_BY_REQUESTER: u8 = 3;
 /// The parcel-overlay ownership class of land for sale.
 const OVERLAY_FOR_SALE: u8 = 4;
 /// The parcel-overlay bit marking a cell on a parcel's west edge.
@@ -1726,11 +1730,16 @@ impl SceneFixtures {
     /// The 4096-byte parcel overlay of a 256 m region (one ownership byte
     /// per 4 m cell, row-major from the south-west corner) as seen by
     /// `viewer`: the cell's parcel classifies as public / own / group /
-    /// other / for sale, with the west and south parcel-edge bits set, the
-    /// way OpenSim's `SendParcelOverlay` builds it. Cells no parcel covers
-    /// are public.
+    /// other / for sale by `SendParcelOverlay`'s rule (the viewer's own land,
+    /// then a group's it is a member of, then land priced above L$ 0 offered
+    /// to nobody in particular or to it, then a nil owner's as public), with
+    /// the west and south parcel-edge bits set, the way OpenSim builds it.
+    /// Cells no parcel covers are public.
+    ///
+    /// `member_of` says whether `agent` is a member of a group, which decides
+    /// how a group's land is drawn.
     #[must_use]
-    pub fn overlay_for(&self, viewer: AgentKey) -> Vec<u8> {
+    pub fn overlay_for(&self, agent: AgentKey, member_of: impl Fn(GroupKey) -> bool) -> Vec<u8> {
         let mut overlay = vec![OVERLAY_PUBLIC; CELLS_PER_EDGE.saturating_mul(CELLS_PER_EDGE)];
         for (index, byte) in overlay.iter_mut().enumerate() {
             let cell_x = index % CELLS_PER_EDGE;
@@ -1740,7 +1749,7 @@ impl SceneFixtures {
             let Some(parcel) = self.parcel_at(x, y) else {
                 continue;
             };
-            let mut value = overlay_class(parcel, viewer);
+            let mut value = overlay_class(parcel, agent, &member_of);
             if cell_x == 0 || !parcel.contains_point(x - CELL_METRES, y) {
                 value |= OVERLAY_WEST_LINE;
             }
@@ -1750,6 +1759,13 @@ impl SceneFixtures {
             *byte = value;
         }
         overlay
+    }
+
+    /// [`overlay_for`](Self::overlay_for) as a session sends it: for its
+    /// agent and the groups the session knows it is a member of.
+    #[must_use]
+    pub(crate) fn overlay_for_viewer(&self, viewer: OverlayViewer<'_>) -> Vec<u8> {
+        self.overlay_for(viewer.agent, |group| viewer.groups.is_member(group))
     }
 }
 
@@ -1762,15 +1778,51 @@ fn cell_metres(cell: usize) -> f32 {
         .min(f32::from(u16::MAX))
 }
 
-/// A parcel's overlay ownership class relative to `viewer`.
-fn overlay_class(parcel: &ParcelInfo, viewer: AgentKey) -> u8 {
-    if parcel.sale_price.is_some() {
+/// Who a parcel overlay is drawn for: the agent, and the groups it is a
+/// member of, since both grids colour a group's land by whether the viewer
+/// belongs to it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OverlayViewer<'a> {
+    /// The agent the overlay is sent to.
+    pub(crate) agent: AgentKey,
+    /// Its groups.
+    pub(crate) groups: &'a crate::groups::AgentGroups,
+}
+
+/// A parcel's overlay ownership class as `viewer`, a member of the groups
+/// `member_of` names, sees it, by
+/// `LandManagementModule.SendParcelOverlay`'s rule, first match wins: the
+/// viewer's own land, then land a group it is a member of owns, then land
+/// priced above L$ 0 that names no buyer or names the viewer, then land with
+/// a nil owner (public), and somebody else's land otherwise.
+///
+/// The for-sale test reads the price, not the `FOR_SALE` flag, as OpenSim
+/// does: land sold at L$ 0 draws as owned, and land just bought — which
+/// keeps a price of L$ 0 — draws as its new owner's. A viewer's own land
+/// stays its own while it is for sale, and land for sale to somebody else
+/// draws as theirs. Second Life is unmeasured (the test avatars own no land
+/// on aditi) and is drawn by the same rule.
+fn overlay_class(
+    parcel: &ParcelInfo,
+    viewer: AgentKey,
+    member_of: &impl Fn(GroupKey) -> bool,
+) -> u8 {
+    match parcel.owner {
+        OwnerKey::Agent(agent) if agent == viewer => return OVERLAY_OWNED_BY_REQUESTER,
+        OwnerKey::Group(group) if member_of(group) => {
+            return OVERLAY_OWNED_BY_GROUP;
+        }
+        OwnerKey::Agent(_) | OwnerKey::Group(_) => {}
+    }
+    let priced = parcel.sale_price.as_ref().is_some_and(|price| price.0 > 0);
+    let offered = parcel.auth_buyer_id.is_none_or(|buyer| buyer == viewer);
+    if priced && offered {
         return OVERLAY_FOR_SALE;
     }
-    match parcel.owner {
-        OwnerKey::Agent(agent) if agent == viewer => OVERLAY_OWNED_BY_REQUESTER,
-        OwnerKey::Agent(_) => OVERLAY_OWNED_BY_OTHER,
-        OwnerKey::Group(_) => OVERLAY_OWNED_BY_GROUP,
+    if parcel.owner.uuid().is_nil() {
+        OVERLAY_PUBLIC
+    } else {
+        OVERLAY_OWNED_BY_OTHER
     }
 }
 
@@ -2340,7 +2392,7 @@ pub fn avatar_prim(
 pub(crate) fn push_arrival_world(
     world: &SceneFixtures,
     ground: Ground<'_>,
-    identity: &AvatarIdentity,
+    (identity, groups): (&AvatarIdentity, &crate::groups::AgentGroups),
     assets: &crate::assets::GridAssets,
     bakes: crate::bakes::BakePolicy,
     sim: &mut SimSession,
@@ -2398,7 +2450,11 @@ pub(crate) fn push_arrival_world(
         &listed_worn(world, identity.agent_id),
         now,
     );
-    if let Err(error) = sim.send_parcel_overlay(&world.overlay_for(identity.agent_id), now) {
+    let viewer = OverlayViewer {
+        agent: identity.agent_id,
+        groups,
+    };
+    if let Err(error) = sim.send_parcel_overlay(&world.overlay_for_viewer(viewer), now) {
         tracing::warn!("sending the parcel overlay failed: {error}");
     }
     if let Some(parcel) = world.parcel_at(arrival.x, arrival.y) {
@@ -2622,7 +2678,11 @@ fn coarse_others(
 pub(crate) fn push_child_world(
     world: &SceneFixtures,
     ground: Ground<'_>,
-    (identity, viewer): (&sl_proto::RegionIdentity, AgentKey),
+    (identity, viewer, groups): (
+        &sl_proto::RegionIdentity,
+        AgentKey,
+        &crate::groups::AgentGroups,
+    ),
     bakes: crate::bakes::BakePolicy,
     sim: &mut SimSession,
     now: Instant,
@@ -2649,10 +2709,14 @@ pub(crate) fn push_child_world(
     push_terrain(world, ground, !world.withholds_ground, false, sim, now);
     // The overlay is the whole region's parcel layout, which a neighbouring
     // region draws on the minimap; it needs no viewer to be standing on it.
-    // `overlay_for` colours the cells by owner, and a child agent owns nothing
-    // here, so the nil key asks for the "somebody else's land" colouring.
-    let nobody = AgentKey::from(uuid::Uuid::nil());
-    if let Err(error) = sim.send_parcel_overlay(&world.overlay_for(nobody), now) {
+    // It is coloured for the agent the circuit is for, as OpenSim's
+    // `SendParcelOverlay` colours it for the child agent's own id: land the
+    // agent or one of its groups holds over there is drawn as its own.
+    let overlay = world.overlay_for_viewer(OverlayViewer {
+        agent: viewer,
+        groups,
+    });
+    if let Err(error) = sim.send_parcel_overlay(&overlay, now) {
         tracing::warn!("sending a neighbour's parcel overlay failed: {error}");
     }
     let name = identity
@@ -3118,9 +3182,14 @@ pub(crate) fn answer_world_request(
     ) {
         return changes;
     }
-    if let Some(changes) =
-        crate::parcel_edits::answer_parcel_edit(world, (region, identity), parcels, sim, event, now)
-    {
+    if let Some(changes) = crate::parcel_edits::answer_parcel_edit(
+        world,
+        (region, identity, groups.groups),
+        parcels,
+        sim,
+        event,
+        now,
+    ) {
         return changes;
     }
     match event {
@@ -5343,9 +5412,196 @@ mod test {
         }
     }
 
+    /// The overlay `agent`, a member of no group, is sent.
+    fn overlay_seen_by(world: &SceneFixtures, agent: AgentKey) -> Vec<u8> {
+        world.overlay_for_viewer(OverlayViewer {
+            agent,
+            groups: &crate::groups::AgentGroups::default(),
+        })
+    }
+
+    /// The class of the cell at the region's centre in the overlay `viewer`
+    /// is sent, the edge bits masked off.
+    fn centre_class(world: &SceneFixtures, viewer: OverlayViewer<'_>) -> Option<u8> {
+        let centre = (CELLS_PER_EDGE / 2)
+            .saturating_mul(CELLS_PER_EDGE)
+            .saturating_add(CELLS_PER_EDGE / 2);
+        world
+            .overlay_for_viewer(viewer)
+            .get(centre)
+            .map(|byte| byte & 0x07)
+    }
+
+    /// A world of one region-wide parcel held by `owner`.
+    fn one_parcel(owner: OwnerKey) -> SceneFixtures {
+        let mut world = SceneFixtures::new();
+        world
+            .parcels
+            .push(region_wide_parcel(RegionLocalParcelId(1), owner, "Plot"));
+        world
+    }
+
+    /// The overlay's class numbers are the reference viewer's
+    /// (`llparcel.h`) and OpenSim's (`LandChannel`): somebody else's land 1,
+    /// a group's 2, the viewer's own 3.
+    #[test]
+    fn overlay_classes_are_the_reference_numbers() {
+        assert_eq!(
+            (
+                OVERLAY_PUBLIC,
+                OVERLAY_OWNED_BY_OTHER,
+                OVERLAY_OWNED_BY_GROUP,
+                OVERLAY_OWNED_BY_REQUESTER,
+                OVERLAY_FOR_SALE
+            ),
+            (0, 1, 2, 3, 4)
+        );
+    }
+
+    /// Land just bought keeps a price of L$ 0, as OpenSim writes it, and is
+    /// drawn as its new owner's: to the buyer as its own, to anybody else as
+    /// somebody else's — never as for sale.
+    #[test]
+    fn land_just_bought_draws_as_its_new_owners() {
+        let mut world = one_parcel(OwnerKey::Agent(agent(1)));
+        if let Some(parcel) = world.parcels.first_mut() {
+            parcel.sale_price = Some(LindenAmount(5));
+            parcel.auth_buyer_id = Some(agent(2));
+            crate::land_sales::change_hands(parcel, OwnerKey::Agent(agent(2)), None);
+        }
+        assert_eq!(
+            world
+                .parcels
+                .first()
+                .map(|parcel| parcel.sale_price.clone()),
+            Some(Some(LindenAmount(0)))
+        );
+        let none = crate::groups::AgentGroups::default();
+        let seen = |agent| OverlayViewer {
+            agent,
+            groups: &none,
+        };
+        assert_eq!(
+            centre_class(&world, seen(agent(2))),
+            Some(OVERLAY_OWNED_BY_REQUESTER)
+        );
+        assert_eq!(
+            centre_class(&world, seen(agent(1))),
+            Some(OVERLAY_OWNED_BY_OTHER)
+        );
+        assert_eq!(
+            centre_class(&world, seen(agent(3))),
+            Some(OVERLAY_OWNED_BY_OTHER)
+        );
+    }
+
+    /// Land priced above L$ 0 is for sale to everybody it is offered to,
+    /// and to nobody else: its owner still sees its own land, and land
+    /// offered to one buyer is somebody else's to a third avatar. Land
+    /// offered for L$ 0 is drawn as owned, whatever its flag says.
+    #[test]
+    fn land_for_sale_draws_by_price_and_buyer() {
+        let none = crate::groups::AgentGroups::default();
+        let seen = |agent| OverlayViewer {
+            agent,
+            groups: &none,
+        };
+        let mut world = one_parcel(OwnerKey::Agent(agent(1)));
+        if let Some(parcel) = world.parcels.first_mut() {
+            parcel.sale_price = Some(LindenAmount(10));
+        }
+        assert_eq!(
+            centre_class(&world, seen(agent(1))),
+            Some(OVERLAY_OWNED_BY_REQUESTER)
+        );
+        assert_eq!(centre_class(&world, seen(agent(3))), Some(OVERLAY_FOR_SALE));
+        if let Some(parcel) = world.parcels.first_mut() {
+            parcel.auth_buyer_id = Some(agent(2));
+        }
+        assert_eq!(centre_class(&world, seen(agent(2))), Some(OVERLAY_FOR_SALE));
+        assert_eq!(
+            centre_class(&world, seen(agent(3))),
+            Some(OVERLAY_OWNED_BY_OTHER)
+        );
+        if let Some(parcel) = world.parcels.first_mut() {
+            parcel.sale_price = Some(LindenAmount(0));
+        }
+        assert_eq!(
+            centre_class(&world, seen(agent(2))),
+            Some(OVERLAY_OWNED_BY_OTHER)
+        );
+    }
+
+    /// A group's land is the group's to its members and somebody else's —
+    /// or for sale — to everybody else; land with a nil owner is public.
+    #[test]
+    fn group_land_draws_by_membership_and_nil_land_is_public() {
+        let group = GroupKey::from(uuid::Uuid::from_u128(0x6000));
+        let member = crate::groups::AgentGroups {
+            active: None,
+            powers: BTreeMap::from([(group, 0)]),
+        };
+        let none = crate::groups::AgentGroups::default();
+        let mut world = one_parcel(OwnerKey::Group(group));
+        assert_eq!(
+            centre_class(
+                &world,
+                OverlayViewer {
+                    agent: agent(4),
+                    groups: &member
+                }
+            ),
+            Some(OVERLAY_OWNED_BY_GROUP)
+        );
+        assert_eq!(
+            centre_class(
+                &world,
+                OverlayViewer {
+                    agent: agent(4),
+                    groups: &none
+                }
+            ),
+            Some(OVERLAY_OWNED_BY_OTHER)
+        );
+        if let Some(parcel) = world.parcels.first_mut() {
+            parcel.sale_price = Some(LindenAmount(1));
+        }
+        assert_eq!(
+            centre_class(
+                &world,
+                OverlayViewer {
+                    agent: agent(4),
+                    groups: &member
+                }
+            ),
+            Some(OVERLAY_OWNED_BY_GROUP)
+        );
+        assert_eq!(
+            centre_class(
+                &world,
+                OverlayViewer {
+                    agent: agent(4),
+                    groups: &none
+                }
+            ),
+            Some(OVERLAY_FOR_SALE)
+        );
+        let nil = one_parcel(OwnerKey::Agent(AgentKey::from(uuid::Uuid::nil())));
+        assert_eq!(
+            centre_class(
+                &nil,
+                OverlayViewer {
+                    agent: agent(4),
+                    groups: &none
+                }
+            ),
+            Some(OVERLAY_PUBLIC)
+        );
+    }
+
     #[test]
     fn empty_world_overlay_is_all_public() {
-        let overlay = SceneFixtures::new().overlay_for(agent(1));
+        let overlay = overlay_seen_by(&SceneFixtures::new(), agent(1));
         assert_eq!(overlay.len(), 4096);
         assert!(overlay.iter().all(|&byte| byte == OVERLAY_PUBLIC));
     }
@@ -5358,7 +5614,7 @@ mod test {
             OwnerKey::Agent(agent(7)),
             "Mine",
         ));
-        let own = world.overlay_for(agent(7));
+        let own = overlay_seen_by(&world, agent(7));
         // South-west corner: own land, both edge lines.
         assert_eq!(
             own.first().copied(),
@@ -5369,7 +5625,7 @@ mod test {
             own.get(CELLS_PER_EDGE + 1).copied(),
             Some(OVERLAY_OWNED_BY_REQUESTER)
         );
-        let other = world.overlay_for(agent(8));
+        let other = overlay_seen_by(&world, agent(8));
         assert_eq!(
             other.get(CELLS_PER_EDGE + 1).copied(),
             Some(OVERLAY_OWNED_BY_OTHER)
@@ -5434,7 +5690,7 @@ mod test {
             world.parcels.first().map(|parcel| parcel.area),
             Some(LandArea(0x0000_8000))
         );
-        let overlay = world.overlay_for(agent(7));
+        let overlay = overlay_seen_by(&world, agent(7));
         // The interior boundary: the first cell of the eastern parcel's west
         // column (`x = 128` is block 32) carries the west-edge bit, and the
         // cell west of it does not.
@@ -5456,7 +5712,7 @@ mod test {
             OwnerKey::Agent(agent(7)),
             "All",
         ));
-        let joined = whole.overlay_for(agent(7));
+        let joined = overlay_seen_by(&whole, agent(7));
         assert_eq!(
             joined
                 .get(8_usize.saturating_mul(CELLS_PER_EDGE).saturating_add(32))

@@ -4319,7 +4319,8 @@ mod tests {
         let viewer = agent.agent_id();
         harness.grid(agent.with_world(move |world, sim| {
             world.parcels = replacement;
-            let overlay = world.overlay_for(viewer);
+            // The test's agent belongs to no group the region's land is held by.
+            let overlay = world.overlay_for(viewer, |_group| false);
             sim.send_parcel_overlay(&overlay, now)
         }))?;
         harness.mark("parcels")?;

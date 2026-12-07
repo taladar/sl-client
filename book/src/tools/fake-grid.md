@@ -870,8 +870,9 @@ does the same on `AgentArrived`, right after `AgentMovementComplete`:
    account) at the arrival point — the client's `current_parcel()` /
    `can_fly()` resolve the agent's parcel from this object's position;
 2. the **parcel overlay** as `ParcelOverlay` chunks (one ownership byte
-   per 4 m cell relative to the arriving agent, with the west/south
-   parcel-edge bits, the way OpenSim's `SendParcelOverlay` builds it);
+   per 4 m cell relative to the arriving agent and its groups, with the
+   west/south parcel-edge bits, the way OpenSim's `SendParcelOverlay`
+   builds it — see the land chapter's "The overlay after a sale");
 3. the **`ParcelProperties`** of the parcel under the arrival point
    (sequence id `0`, OpenSim's unsolicited-push convention);
 4. the region's **ground** — the 256 LAND patches as `LayerData` messages,

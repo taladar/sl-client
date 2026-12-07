@@ -425,6 +425,11 @@ impl AgentGroups {
         }
     }
 
+    /// Whether the agent is a member of `group`.
+    pub(crate) fn is_member(&self, group: GroupKey) -> bool {
+        self.powers.contains_key(&group)
+    }
+
     /// Whether the agent holds `power` in `group`.
     pub(crate) fn may(&self, group: GroupKey, power: u64) -> bool {
         self.powers

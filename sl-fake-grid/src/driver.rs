@@ -468,7 +468,7 @@ impl SharedSim {
                             fixture: &state.terrain,
                             policy: &state.terrain_policy,
                         },
-                        (&state.identity, state.avatar.agent_id),
+                        (&state.identity, state.avatar.agent_id, &state.groups),
                         state.bakes,
                         &mut state.sim,
                         now,
@@ -601,7 +601,7 @@ impl SharedSim {
                         fixture: &state.terrain,
                         policy: &state.terrain_policy,
                     },
-                    &state.avatar,
+                    (&state.avatar, &state.groups),
                     &state.assets,
                     state.bakes,
                     &mut state.sim,
@@ -1647,7 +1647,12 @@ pub(crate) async fn run_region_watcher(
                                         let (overlay, covers) = {
                                             let world = state.world.lock();
                                             (
-                                                world.overlay_for(state.avatar.agent_id),
+                                                world.overlay_for_viewer(
+                                                    crate::world::OverlayViewer {
+                                                        agent: state.avatar.agent_id,
+                                                        groups: &state.groups,
+                                                    },
+                                                ),
                                                 world.parcel_covers(),
                                             )
                                         };

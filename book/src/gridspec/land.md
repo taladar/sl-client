@@ -346,6 +346,32 @@ grid resolves a location against covers drawn from the parcels' bitmaps and
 redrawn after a divide or a join, so the plot's listing is the plot's and not
 that of the parcel it was cut from.
 
+### The overlay after a sale
+
+Each cell of the overlay (`ParcelOverlay`) carries an ownership class in its
+low three bits, numbered as the reference viewer's `llparcel.h` and OpenSim's
+`LandChannel` number them: public `0`, somebody else's `1`, a group's `2`, the
+viewer's own `3`, for sale `4`, auction `5`. The class is chosen per viewer,
+which is why every viewer is sent its own overlay after land changes hands.
+
+OpenSim's `LandManagementModule.SendParcelOverlay`, read from source, takes the
+first of these that holds:
+
+| test | class |
+| --- | --- |
+| the viewer owns the parcel | own |
+| a group owns it and the viewer is a member | group |
+| `SalePrice` above L$ 0, and no buyer named or the viewer named | for sale |
+| the owner is nil | public |
+| anything else | somebody else's |
+
+The `ForSale` flag is not read: land offered for L$ 0 draws as owned, and so
+does land just bought, which keeps the price of L$ 0 the change of hands
+writes. The seller's own land stays its own while it is for sale, and land
+offered to one buyer is somebody else's to everybody else. The fake grid draws
+both flavours by this rule. Second Life's is unmeasured, since the test avatars
+own no land on aditi.
+
 ## Access
 
 Who may enter a parcel: its **allow list** (`AL_ACCESS`) and **ban list**
