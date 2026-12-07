@@ -1182,6 +1182,11 @@ pub(crate) fn advance(state: &mut SimState, step: Duration, now: Instant) {
         seat(state, now);
         return;
     }
+    // A frozen avatar stays where it stands, whatever its viewer asks
+    // (OpenSim's `AllowMovement` off for the freeze).
+    if state.frozen.is_some() {
+        return;
+    }
     let placement = state.sim.arrival_position().clone();
     let from = Vector {
         x: placement.position.x(),

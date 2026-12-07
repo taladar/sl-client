@@ -270,7 +270,7 @@ pub(crate) async fn dispatch_caps(
             // four `undef` lists or OpenSim's `401`.
             CapsDispatch::EstateAccess => {
                 let guard = shared.state.lock().await;
-                let lists = guard.world.lock().estate.access_lists();
+                let lists = guard.world.lock().estate.access_lists(&core.wall);
                 let style = if guard.policy.estate_manager {
                     Some(sl_proto::EstateAccessStyle::Arrays)
                 } else if guard.estate_policy.access_capability_refuses_residents {

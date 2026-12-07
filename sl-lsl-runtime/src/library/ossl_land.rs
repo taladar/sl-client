@@ -981,12 +981,17 @@ fn region_restart(
     } else {
         format!("{message}\n\nTime remaining: {{0}}.\n")
     };
-    let first = alerts.first().copied().unwrap_or(0);
-    let notice = dotnet_format(&template, &[Element::String(time_remaining(first))])
-        .map_err(|exception| CallError::Exception { id, exception })?;
+    // Every notice is the one template filled with its own time remaining,
+    // as each `DoOneNotice` formats `m_Message` afresh.
+    let mut countdown = Vec::with_capacity(alerts.len());
+    for seconds in alerts {
+        let notice = dotnet_format(&template, &[Element::String(time_remaining(seconds))])
+            .map_err(|exception| CallError::Exception { id, exception })?;
+        countdown.push((seconds, notice));
+    }
     let _scheduled = ctx
         .host()
-        .edit_region(caller, &RegionEdit::Restart { alerts, notice });
+        .edit_region(caller, &RegionEdit::Restart { countdown });
     Ok(1)
 }
 

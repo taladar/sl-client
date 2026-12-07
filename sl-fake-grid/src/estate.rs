@@ -39,7 +39,7 @@ use sl_proto::{
 };
 
 use crate::agent_requests::AgentPolicy;
-use crate::imitates::{EstatePolicy, RestartNoticeForm};
+use crate::imitates::{EstatePolicy, RestartNoticeForm, RestartRecall};
 use crate::world::{AvatarIdentity, RegionChange, SceneFixtures};
 
 /// The estate command a viewer's "regenerate the map tile" nudge issues.
@@ -74,7 +74,7 @@ const TEXTURE_HEIGHTS: &str = "textureheights";
 const TEXTURE_COMMIT: &str = "texturecommit";
 
 /// The estate command that adds to or removes from one of the four lists.
-const ACCESS_DELTA: &str = "estateaccessdelta";
+pub(crate) const ACCESS_DELTA: &str = "estateaccessdelta";
 
 /// The estate command that points the estate at a new covenant notecard.
 const CHANGE_COVENANT: &str = "estatechangecovenantid";
@@ -84,6 +84,23 @@ const RESTART: &str = "restart";
 
 /// The estate command that messages everyone in the region.
 const REGION_MESSAGE: &str = "simulatormessage";
+
+/// The estate command that sends one avatar home.
+pub(crate) const TELEPORT_HOME_USER: &str = "teleporthomeuser";
+
+/// The estate command that sends every avatar in the region home.
+pub(crate) const TELEPORT_HOME_ALL: &str = "teleporthomeallusers";
+
+/// The estate command that kicks one avatar off the grid.
+pub(crate) const KICK_ESTATE: &str = "kickestate";
+
+/// How far a restart of `-1` puts one off on OpenSim
+/// (`RestartModule.DelayRestart(3600, …)`).
+const RESTART_DELAY: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// How many restarts of `-1` OpenSim honours in a region's life
+/// (`m_delayCount`).
+const RESTART_DELAYS: u8 = 3;
 
 /// The estate command that messages everyone in the estate.
 const ESTATE_MESSAGE: &str = "instantmessage";
@@ -149,6 +166,64 @@ pub fn restart_notice(form: RestartNoticeForm, seconds: u32, region_name: &str) 
                          <key>NAME</key><string>{name}</string></map></llsd>\n"
                     ),
                 }],
+            }
+        }
+    }
+}
+
+/// `at` as a ban's date on `wall`: `yyyy-mm-dd hh:mm`, UTC, as OpenSim's
+/// `EstateAccess` capability writes it.
+fn ban_date(wall: &crate::time::WallClock, at: Instant) -> Option<String> {
+    let seconds = wall
+        .read_at(at)
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let at = time::OffsetDateTime::from_unix_timestamp(i64::try_from(seconds).ok()?).ok()?;
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        at.year(),
+        u8::from(at.month()),
+        at.day(),
+        at.hour(),
+        at.minute()
+    ))
+}
+
+/// The points of an estate restart's countdown `seconds` ahead, in seconds
+/// before the restart, the first now: every two minutes above five minutes,
+/// every half minute above half a minute, then every fifteen seconds
+/// (OpenSim's `HandleEstateRestartSimRequest`) — 30 s is notices at 30 and
+/// 15, and the restart 15 s after the last.
+fn restart_schedule(seconds: u32) -> Vec<u32> {
+    let mut points = Vec::new();
+    let mut left = seconds;
+    while left > 0 {
+        points.push(left);
+        left = left.saturating_sub(if left > 300 {
+            120
+        } else if left > 30 {
+            30
+        } else {
+            15
+        });
+    }
+    points
+}
+
+/// A restart of `-1` seconds, as the grid takes it: the countdown called
+/// off, or put off by an hour three times in the region's life — counted
+/// whether or not one was pending, as OpenSim counts it.
+fn recall_restart(world: &mut SceneFixtures, recall: RestartRecall, now: Instant) {
+    match recall {
+        RestartRecall::Cancels => world.edits.restart = None,
+        RestartRecall::DelaysAnHour => {
+            world.edits.restart_delays = world.edits.restart_delays.saturating_add(1);
+            if world.edits.restart_delays > RESTART_DELAYS {
+                return;
+            }
+            if let Some(countdown) = world.edits.restart.as_mut() {
+                countdown.put_off(RESTART_DELAY, now);
             }
         }
     }
@@ -225,16 +300,19 @@ pub struct EstateFixture {
     pub banned_agents: Vec<uuid::Uuid>,
     /// Who banned each of [`banned_agents`](Self::banned_agents), where the
     /// ban came through this grid — what the `EstateAccess` capability tells
-    /// beside the list. When is not kept: a fake grid has no wall clock it may
-    /// read.
+    /// beside the list.
     pub banned_by: std::collections::BTreeMap<uuid::Uuid, uuid::Uuid>,
+    /// When each ban that came through this grid was made, on the grid's
+    /// clock: the capability states it as a calendar date on the grid's wall
+    /// clock ([`EstateFixture::access_lists`]).
+    pub banned_at: std::collections::BTreeMap<uuid::Uuid, Instant>,
     /// The agents who may issue this estate's commands.
     ///
-    /// A record, not the gate: whether *this session* may issue a command is
-    /// [`AgentPolicy::estate_manager`], which comes off the account the grid
-    /// was built with. The two are deliberately separate — the list is what the
-    /// floater shows, and an account can hold the power without being on it,
-    /// exactly as an estate *owner* does.
+    /// Whether *a session* may issue a command is
+    /// [`AgentPolicy::estate_manager`]: the account's own power, as an estate
+    /// owner holds it without being on the list, or a place on this list —
+    /// read at login, and set on the agent's sessions in the region when an
+    /// estate owner adds or removes it (`crate::estate_actions`).
     pub managers: Vec<uuid::Uuid>,
 }
 
@@ -242,7 +320,7 @@ impl Default for EstateFixture {
     fn default() -> Self {
         Self {
             name: DEFAULT_ESTATE_NAME.to_owned(),
-            flags: sl_proto::RegionFlags::default(),
+            flags: sl_proto::RegionFlags::from_legacy(crate::imitates::STOCK_ESTATE_FLAGS),
             sun_position: 0,
             covenant: None,
             covenant_timestamp: 0,
@@ -251,6 +329,7 @@ impl Default for EstateFixture {
             allowed_groups: Vec::new(),
             banned_agents: Vec::new(),
             banned_by: std::collections::BTreeMap::new(),
+            banned_at: std::collections::BTreeMap::new(),
             managers: Vec::new(),
         }
     }
@@ -301,8 +380,10 @@ impl EstateFixture {
     /// The four lists as the `EstateAccess` capability answers them: a ban
     /// with its banner where this grid knows it, and at no known time, as
     /// OpenSim answers a ban whose time it holds none for.
+    /// Each ban made through this grid is dated on `wall` as OpenSim dates
+    /// it, `yyyy-mm-dd hh:mm` in UTC; one in the fixture is undated.
     #[must_use]
-    pub fn access_lists(&self) -> EstateAccessLists {
+    pub fn access_lists(&self, wall: &crate::time::WallClock) -> EstateAccessLists {
         EstateAccessLists {
             allowed_agents: self
                 .allowed_agents
@@ -322,7 +403,7 @@ impl EstateFixture {
                 .map(|agent| sl_proto::EstateBan {
                     agent: AgentKey::from(*agent),
                     banning_agent: self.banned_by.get(agent).copied().map(AgentKey::from),
-                    ban_date: None,
+                    ban_date: self.banned_at.get(agent).and_then(|at| ban_date(wall, *at)),
                     last_login_date: None,
                 })
                 .collect(),
@@ -605,8 +686,10 @@ pub(crate) fn answer_estate_request(
                         .estate
                         .banned_by
                         .insert(target, asker.agent.agent_id.uuid());
+                    let _previous = world.estate.banned_at.insert(target, now);
                 } else {
                     let _removed = world.estate.banned_by.remove(&target);
+                    let _removed = world.estate.banned_at.remove(&target);
                 }
             }
             let estate_id = world.limits(identity).estate_id;
@@ -647,39 +730,56 @@ pub(crate) fn answer_estate_request(
             world.estate.covenant = covenant;
             world.estate.covenant_timestamp = world.estate.covenant_timestamp.saturating_add(1);
         }
-        // A restart: the first notice to everyone in the region, in the
-        // grid's own form. The countdown's later notices and the restart
-        // itself are `server-fake-grid-estate-actions`; a `-1` (the
-        // reference's cancel, OpenSim's delay) with nothing pending is
-        // answered with nothing, as OpenSim answers it.
+        // A restart: the first notice to everyone in the region now, in the
+        // grid's own form, the countdown's later ones and the restart itself
+        // by the region's tick ([`crate::region_edits::Countdown`]). A `-1`
+        // is the reference's cancel and OpenSim's delay; with nothing
+        // pending, both grids answer it with nothing.
         RESTART => {
-            let Some(seconds) = params
+            let Some(asked) = params
                 .first()
                 .and_then(|value| value.trim().parse::<f32>().ok())
-                .filter(|seconds| *seconds > 0.0)
             else {
                 return Some(Vec::new());
             };
-            let Some(seconds) = format!("{:.0}", seconds.trunc())
+            if (asked + 1.0).abs() < f32::EPSILON {
+                recall_restart(world, asker.estate.restart_recall, now);
+                return Some(Vec::new());
+            }
+            let Some(seconds) = format!("{:.0}", asked.trunc())
                 .parse::<u32>()
                 .ok()
                 .filter(|seconds| *seconds > 0)
             else {
                 return Some(Vec::new());
             };
-            let notice = restart_notice(
-                asker.estate.restart_notice,
-                seconds,
-                &identity
-                    .sim_name
-                    .as_ref()
-                    .map_or_else(String::new, ToString::to_string),
-            );
+            let region_name = identity
+                .sim_name
+                .as_ref()
+                .map_or_else(String::new, ToString::to_string);
+            let schedule = restart_schedule(seconds)
+                .into_iter()
+                .map(|ahead| {
+                    (
+                        ahead,
+                        restart_notice(asker.estate.restart_notice, ahead, &region_name),
+                    )
+                })
+                .collect();
+            let Some((countdown, notice)) = crate::region_edits::Countdown::start(schedule, now)
+            else {
+                return Some(Vec::new());
+            };
+            world.edits.restart = Some(countdown);
             if let Err(error) = send_notice(sim, asker.agent.agent_id, &notice, now) {
                 tracing::warn!("announcing a restart failed: {error}");
             }
             return Some(vec![RegionChange::Notice(Box::new(notice))]);
         }
+        // What an estate manager does to another avatar — sends it home,
+        // kicks it — is the estate responder's
+        // ([`crate::estate_actions`]): it reaches that avatar's own session.
+        TELEPORT_HOME_USER | TELEPORT_HOME_ALL | KICK_ESTATE => {}
         // The region and the estate messages: OpenSim sends both as a
         // non-modal agent alert with the text alone, to everyone in the
         // region (measured by the `estate` census, 2026-10-17). The fake
@@ -846,4 +946,24 @@ fn pair(parameter: &str) -> Option<(usize, &str)> {
     let (corner, value) = parameter.split_once(' ')?;
     let corner: usize = corner.trim().parse().ok()?;
     (corner < TERRAIN_CORNERS).then_some((corner, value.trim()))
+}
+
+#[cfg(test)]
+mod test {
+    use pretty_assertions::assert_eq;
+
+    use super::restart_schedule;
+
+    /// OpenSim's countdown: every two minutes above five minutes, every half
+    /// minute above half a minute, then every fifteen seconds.
+    #[test]
+    fn a_restart_counts_down_as_opensim_does() {
+        assert_eq!(restart_schedule(30), [30, 15]);
+        assert_eq!(restart_schedule(120), [120, 90, 60, 30, 15]);
+        assert_eq!(
+            restart_schedule(420),
+            [420, 300, 270, 240, 210, 180, 150, 120, 90, 60, 30, 15]
+        );
+        assert_eq!(restart_schedule(10), [10]);
+    }
 }

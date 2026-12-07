@@ -1088,6 +1088,9 @@ impl GridCore {
             self.logout_reply,
             crate::imitates::LogoutReply::Withheld
         ));
+        // A resident's change of the region's experience lists is refused, as
+        // Second Life refuses it; OpenSim grants no experience capability.
+        sim.set_region_experiences_writable(account.config.estate_manager);
         let telemetry_identity = region.identity(
             self.estate_owner,
             self.region_protocols,
@@ -1376,13 +1379,22 @@ impl GridCore {
             minter: self.minter.clone(),
             economy: self.economy.prices.clone(),
             policy: crate::agent_requests::AgentPolicy {
-                estate_manager: account.config.estate_manager,
+                // The account's own rights, or a place among the estate's
+                // managers an estate owner gave it since the grid started.
+                estate_manager: account.config.estate_manager
+                    || region
+                        .world
+                        .lock()
+                        .estate
+                        .list(sl_proto::EstateAccessKind::Managers)
+                        .contains(&account.agent_id.uuid()),
                 legacy_udp_inventory: self.legacy_udp_inventory,
                 wearables_reply: self.imitated.wearables_reply(),
             },
             home_policy: self.imitated.home_policy(),
             item_names: self.imitated.item_names(),
             home_told: None,
+            frozen: None,
             homes: self.homes.clone(),
             god_powers: self.imitated.god_powers(),
             untrusted_style: self.imitated.untrusted_message_style(),
@@ -1457,6 +1469,10 @@ impl GridCore {
             prepared.shared.clone(),
         ));
         tokio::spawn(crate::mutes::run_mutes_responder(
+            Arc::clone(self),
+            prepared.shared.clone(),
+        ));
+        tokio::spawn(crate::estate_actions::run_estate_responder(
             Arc::clone(self),
             prepared.shared.clone(),
         ));
@@ -3405,8 +3421,9 @@ impl FakeGrid {
     /// the time down counted against a sleep and the timer
     /// ([`crate::scripts`]).
     ///
-    /// Only the scripts: the countdown before a restart, and the agents it
-    /// sends away, are the estate's (`server-fake-grid-estate-actions`).
+    /// Only the scripts: a restart counted down in the region, an estate
+    /// manager's or a script's, kicks its avatars as well
+    /// (`region_edits::Countdown`).
     ///
     /// # Errors
     ///

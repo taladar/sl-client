@@ -40,7 +40,7 @@
 // patience out and ends.
 string ID = "persistence/restart";
 integer CHANNEL = 7;
-integer PATIENCE = 40;
+integer PATIENCE = 80;
 integer COMEBACK = 90;
 float SLEEP = 60.0;
 integer SECONDS = 15;

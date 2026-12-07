@@ -36,7 +36,12 @@
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/estate.md`; every run is held to it.
 //!
-//! `2av`, live grids.
+//! On the fake grid both avatars stand in its start region, its first account
+//! — the estate manager — as A. The Second-Life-flavoured fake grid is taken
+//! as aditi's resident A (`NOT_IMITATED_AS_SECOND_LIFE`): its manager legs
+//! read "not measured", as aditi's do.
+//!
+//! `2av`, live grids and both fake flavours.
 
 use std::time::{Duration, Instant};
 
@@ -66,8 +71,14 @@ use crate::support::{REGION_TIMEOUT, is_opensim};
 /// How long both avatars are listened to after a leg's request.
 const WINDOW: Duration = Duration::from_secs(8);
 
+/// [`WINDOW`] on the fake grid, which answers at once.
+const FAKE_WINDOW: Duration = Duration::from_secs(2);
+
 /// How long a freeze is listened to for its wearing off: OpenSim's lasts 30 s.
 const FREEZE_WINDOW: Duration = Duration::from_secs(40);
+
+/// [`FREEZE_WINDOW`] on the fake grid, whose freeze lasts 30 s too.
+const FAKE_FREEZE_WINDOW: Duration = Duration::from_secs(33);
 
 /// How long a restart is listened to: its notices, and the region going down.
 const RESTART_WINDOW: Duration = Duration::from_secs(75);
@@ -142,6 +153,27 @@ const OWNER_READS: [&str; 12] = [
 /// Where the measurements below are written down.
 const SOURCE: &str = "book/src/gridspec/estate.md (estate, 2026-10-17)";
 
+/// What a Second-Life-flavoured fake grid is not held to: who holds estate
+/// rights and what a manager reads — its first account is an estate manager,
+/// as on OpenSim, where on aditi neither test avatar is
+/// (`gridspec-aditi-test-land`), so the census treats it as aditi's resident
+/// A and skips the manager's legs — and the covenant's estate, which on aditi
+/// is the mainland's, owned by nobody, and on the fake grid its one estate.
+const NOT_IMITATED_AS_SECOND_LIFE: &[&str] = &[
+    "a_holds_rights",
+    "info_a",
+    "access_cap_a",
+    "covenant_a",
+    "covenant_b",
+];
+
+/// What an OpenSim-flavoured fake grid is not held to: B setting its home at
+/// the spot, which the live Default Region allows anyone because its centre
+/// parcel holds the region's telehub (`LandManagementModule.ClientOnSetHome`'s
+/// rule for a parcel with a telehub), where the fake region has none and only
+/// the land's owner and the estate's managers may (`server-fake-grid-telehubs`).
+const NOT_IMITATED_AS_OPENSIM: &[&str] = &["b_set_home_told_b"];
+
 /// An answer both grids give.
 const fn both(answer: Answer) -> Measured<Answer> {
     Measured {
@@ -163,7 +195,8 @@ const fn each(second_life: Answer, opensim: Answer) -> Measured<Answer> {
 /// What each grid was measured to answer, by the metric the census records it
 /// under: every run is held to it.
 ///
-/// Not held: the estate's id.
+/// Not held: the estate's id, and how many rounds of sends home a send of
+/// everybody home is (`home_all_rounds_*`): one per region of the estate.
 const MEASURED: &[(&str, Measured<Answer>)] = &[
     (
         "a_holds_rights",
@@ -465,7 +498,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("not measured: no estate rights on aditi (gridspec-aditi-test-land)"),
             Answer::Text(
-                "teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128; teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128; teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128; teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128",
+                "teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128",
             ),
         ),
     ),
@@ -474,7 +507,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("not measured: no estate rights on aditi (gridspec-aditi-test-land)"),
             Answer::Text(
-                "teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128; teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128; teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128; teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128",
+                "teleport start 0x10; teleport start 0x22; teleport local to 128,128; teleport start 0x22; teleport local to 128,128",
             ),
         ),
     ),
@@ -708,7 +741,7 @@ impl GridTest for Estate {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -733,7 +766,15 @@ impl GridTest for Estate {
             let outcome = census(ctx, &mut metrics).await;
             let grid = ctx.grid();
             ctx.metrics().merge(metrics.clone());
-            outcome.and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
+            let held: Vec<(&str, Measured<Answer>)> = MEASURED
+                .iter()
+                .filter(|(key, _measured)| {
+                    !(grid == Grid::FakeSl && NOT_IMITATED_AS_SECOND_LIFE.contains(key)
+                        || grid == Grid::FakeOpensim && NOT_IMITATED_AS_OPENSIM.contains(key))
+                })
+                .copied()
+                .collect();
+            outcome.and_then(|()| hold_to_measured(grid, &metrics, &held, SOURCE))
         })
     }
 }
@@ -991,6 +1032,44 @@ async fn watch(scene: &Scene, session: &mut Session, window: Duration) -> Result
     }
 }
 
+/// `lines` as the round they repeat and how many times, where they are the
+/// same lines over and over (each round a send home starting "via
+/// location"); otherwise all of them, once.
+fn rounds_of(lines: &[String]) -> (String, u32) {
+    let starts: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_index, line)| line.as_str() == "teleport start 0x10")
+        .map(|(index, _line)| index)
+        .collect();
+    let whole = || {
+        let words = if lines.is_empty() {
+            "nothing".to_owned()
+        } else {
+            lines.join("; ")
+        };
+        (words, 1)
+    };
+    let (Some(&first), Some(&second)) = (starts.first(), starts.get(1)) else {
+        return whole();
+    };
+    let length = second.saturating_sub(first);
+    if first != 0 || length == 0 || !lines.len().is_multiple_of(length) {
+        return whole();
+    }
+    let mut chunks = lines.chunks(length);
+    let Some(round) = chunks.next() else {
+        return whole();
+    };
+    if !chunks.clone().all(|chunk| chunk == round) {
+        return whole();
+    }
+    let count = u32::try_from(chunks.count())
+        .unwrap_or(u32::MAX)
+        .saturating_add(1);
+    (round.join("; "), count)
+}
+
 /// What `got` holds, in words; `nothing` for an empty window.
 fn describe_got(got: &Got) -> String {
     if got.lines.is_empty() {
@@ -1103,6 +1182,8 @@ struct Census<'s> {
     /// Whether B's session ended in the last leg (a kick, a failed send
     /// home): its handle still says connected until it is logged back in.
     b_gone: bool,
+    /// How long both avatars are listened to after a request.
+    window: Duration,
 }
 
 impl Census<'_> {
@@ -1125,8 +1206,9 @@ impl Census<'_> {
     /// Lets both avatars hear out what the grid still had to say.
     async fn settle(&mut self) -> Result<(), TestFailure> {
         let scene = self.scene.clone();
+        let window = self.window;
         let (got_a, got_b) =
-            tokio::join!(watch(&scene, self.a, WINDOW), watch(&scene, self.b, WINDOW));
+            tokio::join!(watch(&scene, self.a, window), watch(&scene, self.b, window));
         let _heard: (Got, Got) = (got_a?, got_b?);
         Ok(())
     }
@@ -1164,7 +1246,8 @@ impl Census<'_> {
         who: Who,
         commands: Vec<Command>,
     ) -> Result<(Got, Got), TestFailure> {
-        self.leg_for(metrics, key, who, commands, WINDOW).await
+        let window = self.window;
+        self.leg_for(metrics, key, who, commands, window).await
     }
 
     /// Brings B back to the spot after a leg that sent it away: logs it back
@@ -1224,7 +1307,8 @@ impl Census<'_> {
     ) -> Result<Got, TestFailure> {
         self.session(who).send(Command::RequestEstateInfo).await?;
         let scene = self.scene.clone();
-        let got = watch(&scene, self.session(who), WINDOW).await?;
+        let window = self.window;
+        let got = watch(&scene, self.session(who), window).await?;
         metrics.set(key, describe_got(&got));
         Ok(got)
     }
@@ -1242,7 +1326,8 @@ impl Census<'_> {
             .send(Command::RequestEstateCovenant)
             .await?;
         let scene = self.scene.clone();
-        let got = watch(&scene, self.session(who), WINDOW).await?;
+        let window = self.window;
+        let got = watch(&scene, self.session(who), window).await?;
         let words = got.covenants.last().map_or_else(
             || describe_got(&got),
             |covenant| describe_covenant(&scene, covenant, &self.estate_name, timed),
@@ -1289,7 +1374,12 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
     // The longest first, so a legacy name is not half-replaced by its first
     // name.
     names.sort_by_key(|(name, _word)| std::cmp::Reverse(name.len()));
-    let spot = if is_opensim(grid) {
+    let spot = if grid.is_fake() {
+        // The fake region's centre, where B is brought as on OpenSim.
+        let handle = a.require_region_handle()?;
+        teleport(b, handle, &OPENSIM_SPOT).await?;
+        OPENSIM_SPOT
+    } else if is_opensim(grid) {
         OPENSIM_SPOT
     } else {
         let (region, point) = somewhere.ok_or_else(|| {
@@ -1314,12 +1404,13 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         estate_name: String::new(),
         sequence: SEQUENCE_BASE,
         b_gone: false,
+        window: if grid.is_fake() { FAKE_WINDOW } else { WINDOW },
     };
     census.settle().await?;
     let outcome = legs(&mut census, metrics, grid).await;
     let cleaned = clean_up(&census, grid).await;
     outcome.and(cleaned)?;
-    restart(&mut census, metrics).await
+    restart(&mut census, metrics, grid).await
 }
 
 /// Every leg, in order.
@@ -1330,9 +1421,10 @@ async fn legs(
 ) -> Result<(), TestFailure> {
     // 1. Reads.
     census.a.send(Command::RequestEstateInfo).await?;
+    let window = census.window;
     let info = census
         .a
-        .wait_for(WINDOW, |event| match event {
+        .wait_for(window, |event| match event {
             Event::EstateInfo(info) => Some(Some((**info).clone())),
             _ => None,
         })
@@ -1341,10 +1433,13 @@ async fn legs(
             TestFailure::Timeout(_) => Ok(None),
             other => Err(other),
         })?;
-    let rights = info
+    let owns = info
         .as_ref()
         .is_some_and(|info| info.estate_owner == census.scene.a);
-    metrics.set("a_holds_rights", rights);
+    metrics.set("a_holds_rights", owns);
+    // The Second-Life-flavoured fake grid is held to what aditi's resident is
+    // told, so its manager's legs are skipped as aditi's are.
+    let rights = owns && grid != Grid::FakeSl;
     if let Some(info) = &info {
         census.estate_name.clone_from(&info.estate_name);
         metrics.set("estate_id", info.estate_id);
@@ -1675,7 +1770,11 @@ async fn legs(
                 target: b,
                 action: FreezeAction::Freeze,
             }],
-            FREEZE_WINDOW,
+            if grid.is_fake() {
+                FAKE_FREEZE_WINDOW
+            } else {
+                FREEZE_WINDOW
+            },
         )
         .await?;
     census
@@ -1737,7 +1836,7 @@ async fn legs(
         )
         .await?;
     census.bring_back(metrics, "home").await?;
-    census
+    let (home_all_a, home_all_b) = census
         .leg(
             metrics,
             "home_all",
@@ -1745,6 +1844,14 @@ async fn legs(
             vec![Command::TeleportHomeAllUsers],
         )
         .await?;
+    // One round of sends home per region of the estate: the live OpenSim's
+    // estate is its 2×2 megaregion, so it sends four, the fake grid's one
+    // region one. The round is what the grid does; how many is the estate.
+    for (side, got) in [("a", &home_all_a), ("b", &home_all_b)] {
+        let (round, rounds) = rounds_of(&got.lines);
+        metrics.set(&format!("home_all_told_{side}"), round);
+        metrics.set(&format!("home_all_rounds_{side}"), rounds);
+    }
     census.bring_back(metrics, "home_all").await?;
     census
         .leg(
@@ -1759,8 +1866,15 @@ async fn legs(
 }
 
 /// The restart legs, after the clean-up: the region goes down.
-async fn restart(census: &mut Census<'_>, metrics: &mut Metrics) -> Result<(), TestFailure> {
-    if metrics.get("a_holds_rights") != Some(&crate::record::MetricValue::Bool(true)) {
+async fn restart(
+    census: &mut Census<'_>,
+    metrics: &mut Metrics,
+    grid: Grid,
+) -> Result<(), TestFailure> {
+    // As the other manager's legs: not on the Second-Life-flavoured fake grid.
+    if metrics.get("a_holds_rights") != Some(&crate::record::MetricValue::Bool(true))
+        || grid == Grid::FakeSl
+    {
         return Ok(());
     }
     // The clean-up's replies, heard out before the restart's window opens.
@@ -1853,4 +1967,33 @@ async fn clean_up(census: &Census<'_>, grid: Grid) -> Result<(), TestFailure> {
         .send(Command::SetEstateCovenant { covenant: None })
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod test {
+    use pretty_assertions::assert_eq;
+
+    use super::rounds_of;
+
+    /// Lines of `words`.
+    fn lines(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    /// Repeated rounds of sends home read as one round and their count;
+    /// anything else as it came.
+    #[test]
+    fn repeated_rounds_read_as_one() {
+        let round = [
+            "teleport start 0x10",
+            "teleport start 0x22",
+            "teleport local to 128,128",
+        ];
+        let four: Vec<&str> = round.iter().copied().cycle().take(12).collect();
+        assert_eq!(rounds_of(&lines(&four)), (round.join("; "), 4));
+        assert_eq!(rounds_of(&lines(&round)), (round.join("; "), 1));
+        let uneven = ["teleport start 0x10", "a", "teleport start 0x10", "b"];
+        assert_eq!(rounds_of(&lines(&uneven)), (uneven.join("; "), 1));
+        assert_eq!(rounds_of(&[]), ("nothing".to_owned(), 1));
+    }
 }

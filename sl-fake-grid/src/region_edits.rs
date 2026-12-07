@@ -10,10 +10,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use sl_lsl_runtime::vm::land::WindParamError;
 use sl_proto::{AgentKey, EnvironmentSettings};
 
+use crate::estate::Notice;
 use crate::terrain::{Heightmap, LiveGround, PATCH_CELLS, TerrainFixture};
 
 /// The region's changes a script made, beside its prims and parcels.
@@ -31,10 +33,94 @@ pub(crate) struct RegionEdits {
     pub(crate) wind: WindModels,
     /// The environments set since the region started.
     pub(crate) environments: EnvironmentEdits,
-    /// The restart being counted down: the seconds before it at which a
-    /// notice is still due. The countdown's later notices and the restart
-    /// itself are `server-fake-grid-estate-actions`'.
-    pub(crate) restart: Option<Vec<i32>>,
+    /// The restart being counted down, by an estate manager or a script
+    /// ([`Countdown`]); the region's tick sends its notices and restarts the
+    /// region when it runs out.
+    pub(crate) restart: Option<Countdown>,
+    /// How many restarts of `-1` seconds the region has been asked for: OpenSim
+    /// puts a restart off by an hour three times in a region's life at most
+    /// ([`crate::imitates::RestartRecall::DelaysAnHour`]).
+    pub(crate) restart_delays: u8,
+}
+
+/// What a restart is announced with when it comes: OpenSim's `Scene.Close`
+/// kicks every root agent of the region with this before it goes down
+/// (`estate`, 2026-10-17). Second Life's is unmeasured and taken to be the
+/// same.
+pub(crate) const GOING_DOWN: &str = "The simulator is going down.";
+
+/// A restart being counted down: when the region goes down, and the notices
+/// due on the way (OpenSim's `RestartModule`).
+#[derive(Debug, Clone)]
+pub(crate) struct Countdown {
+    /// When the region goes down, on the grid's clock.
+    pub(crate) at: Instant,
+    /// Every notice of the countdown, the earliest first: how long before
+    /// the restart it is due, and what it says. Kept whole, sent or not, as
+    /// a restart put off sends them all again.
+    pub(crate) notices: Vec<(Duration, Notice)>,
+    /// How many of [`notices`](Self::notices) have gone out.
+    pub(crate) sent: usize,
+}
+
+/// What one look at a region's countdown found due.
+#[derive(Debug, Default)]
+pub(crate) struct CountdownStep {
+    /// The notices that came due, in order.
+    pub(crate) notices: Vec<Notice>,
+    /// Whether the region goes down now.
+    pub(crate) restart: bool,
+}
+
+impl Countdown {
+    /// A countdown with a notice due at each of `schedule`'s points (seconds
+    /// before the restart), the restart as far from `now` as the earliest of
+    /// them, and that first notice — due now — taken as sent; with that
+    /// notice. [`None`] for an empty schedule.
+    pub(crate) fn start(schedule: Vec<(u32, Notice)>, now: Instant) -> Option<(Self, Notice)> {
+        let mut notices: Vec<(Duration, Notice)> = schedule
+            .into_iter()
+            .map(|(seconds, notice)| (Duration::from_secs(u64::from(seconds)), notice))
+            .collect();
+        // Earliest first: the most seconds ahead, as `ScheduleRestart` sorts
+        // them.
+        notices.sort_by(|(left, _), (right, _)| right.cmp(left));
+        let (ahead, first) = notices.first().cloned()?;
+        let at = now.checked_add(ahead)?;
+        Some((
+            Self {
+                at,
+                notices,
+                sent: 1,
+            },
+            first,
+        ))
+    }
+
+    /// The countdown put off to `delay` from `now`, its notices due again
+    /// from the first, none sent now (OpenSim's `DelayRestart`).
+    pub(crate) fn put_off(&mut self, delay: Duration, now: Instant) {
+        if let Some(at) = now.checked_add(delay) {
+            self.at = at;
+            self.sent = 0;
+        }
+    }
+
+    /// What has come due by `now`: each notice whose time has come, and
+    /// whether the restart has.
+    pub(crate) fn step(&mut self, now: Instant) -> CountdownStep {
+        let mut step = CountdownStep::default();
+        while let Some((ahead, notice)) = self.notices.get(self.sent) {
+            let due = self.at.checked_sub(*ahead).unwrap_or(self.at);
+            if now < due {
+                break;
+            }
+            step.notices.push(notice.clone());
+            self.sent = self.sent.saturating_add(1);
+        }
+        step.restart = now >= self.at;
+        step
+    }
 }
 
 impl RegionEdits {
@@ -234,5 +320,78 @@ impl EditedEnvironment {
             Self::Set(settings) => Some(settings),
             Self::Dropped => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use std::time::{Duration, Instant};
+
+    use pretty_assertions::assert_eq;
+
+    use super::Countdown;
+    use crate::estate::Notice;
+
+    /// A notice reading `text`.
+    fn notice(text: &str) -> Notice {
+        Notice::AgentAlert(text.to_owned())
+    }
+
+    /// The texts of `notices`.
+    fn texts(notices: &[Notice]) -> Vec<String> {
+        notices
+            .iter()
+            .map(|notice| match notice {
+                Notice::AgentAlert(text) => text.clone(),
+                Notice::Alert { message, .. } => message.clone(),
+            })
+            .collect()
+    }
+
+    /// A countdown sends its first notice at once, each later one when its
+    /// time comes, and restarts the region the last one's seconds after it.
+    #[test]
+    fn a_countdown_sends_each_notice_then_restarts() -> Result<(), &'static str> {
+        let now = Instant::now();
+        let Some((mut countdown, first)) =
+            Countdown::start(vec![(15, notice("15")), (30, notice("30"))], now)
+        else {
+            return Err("a countdown with notices starts");
+        };
+        assert_eq!(texts(&[first]), ["30"]);
+        let early = countdown.step(now + Duration::from_secs(10));
+        assert_eq!((texts(&early.notices).len(), early.restart), (0, false));
+        let second = countdown.step(now + Duration::from_secs(15));
+        assert_eq!(
+            (texts(&second.notices), second.restart),
+            (vec!["15".to_owned()], false)
+        );
+        let end = countdown.step(now + Duration::from_secs(30));
+        assert_eq!((end.notices.len(), end.restart), (0, true));
+        Ok(())
+    }
+
+    /// A countdown put off sends its notices again, from the first, an hour
+    /// on.
+    #[test]
+    fn a_countdown_put_off_starts_its_notices_again() -> Result<(), &'static str> {
+        let now = Instant::now();
+        let Some((mut countdown, _first)) =
+            Countdown::start(vec![(30, notice("30")), (15, notice("15"))], now)
+        else {
+            return Err("a countdown with notices starts");
+        };
+        countdown.put_off(Duration::from_secs(3600), now + Duration::from_secs(5));
+        let before = countdown.step(now + Duration::from_secs(60));
+        assert_eq!((before.notices.len(), before.restart), (0, false));
+        let again = countdown.step(now + Duration::from_secs(3575));
+        assert_eq!(texts(&again.notices), ["30"]);
+        Ok(())
+    }
+
+    /// An empty schedule is no countdown.
+    #[test]
+    fn an_empty_schedule_starts_nothing() {
+        assert!(Countdown::start(Vec::new(), Instant::now()).is_none());
     }
 }

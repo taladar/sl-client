@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 291 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1688 |
+| bugs | 6 |
+| done | 1689 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2207** |
+| **total** | **2209** |
 
 ## ideas (130)
 
@@ -977,8 +977,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### server
 
-- [`server-fake-grid-estate-actions`](ready/server-fake-grid-estate-actions.md)
-  — Fake grid — kick, eject, freeze, teleport home, estate messages and restarts
 - [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
   grid — god tools as OpenSim answers them (blocked by `gridspec-god-tools`
   (done))
@@ -1005,6 +1003,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `gridspec-parcel-access-and-ban-lines` (done),
   `server-fake-grid-parcel-on-movement` (done), `server-world-agent-movement`
   (done))
+- [`server-fake-grid-telehubs`](ready/server-fake-grid-telehubs.md) — Fake grid
+  — a region's telehub, and anyone setting home on its parcel
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
@@ -1149,7 +1149,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (6)
 
 ### viewer
 
@@ -1165,7 +1165,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1688)
+### test
+
+- [`test-fake-grid-scene-settle-takes-twice-as-long`](bugs/test-fake-grid-scene-settle-takes-twice-as-long.md)
+  — A probe run's scene settle takes 10 s on the fake grid, 5 s on OpenSim
+
+## done (1689)
 
 ### protocol
 
@@ -4556,6 +4561,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-edit-permission-enforcement`](done/server-fake-grid-edit-permission-enforcement.md)
   — Fake grid — refuse edits the editor may not make, as each grid refuses them
   (blocked by `gridspec-object-edit` (done))
+- [`server-fake-grid-estate-actions`](done/server-fake-grid-estate-actions.md) —
+  Fake grid — kick, eject, freeze, teleport home, estate messages and restarts
 - [`server-fake-grid-friends-presence`](done/server-fake-grid-friends-presence.md)
   — Fake grid — a mutable friendship store with rights, presence fan-out and
   calling cards (blocked by `gridspec-friends-presence` (done))

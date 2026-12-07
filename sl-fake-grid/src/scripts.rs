@@ -189,6 +189,10 @@ mod npcs;
 mod sensing;
 mod task_inventory;
 
+/// How long a region a restart's countdown took down is down for: none,
+/// as the fake region comes straight back.
+const RESTART_DOWN: Duration = Duration::ZERO;
+
 /// The address [`Host::agent_ip`] gives for an agent in the region: every
 /// circuit of the fake grid is a loopback one.
 const LOOPBACK_ADDRESS: &str = "127.0.0.1";
@@ -4504,8 +4508,8 @@ fn force_sit(
 /// ([`npcs::heal`]), and its objects are kept as the grid keeps them
 /// ([`crate::returns::housekeep`]): expired temporary objects go, what a
 /// parcel's auto-return is due goes back to its owner, and returned objects
-/// and their notices are handed on. What the region's sessions are to be
-/// told, and what is to be sent to viewers.
+/// and their notices are handed on; and a restart is counted down. What the
+/// region's sessions are to be told, and what is to be sent to viewers.
 fn region_life(
     core: &GridCore,
     config: &crate::runtime::RegionConfig,
@@ -4546,6 +4550,27 @@ fn region_life(
         agent: message.to_agent_id,
         message: Box::new(message),
     }));
+    // A restart being counted down: its notices as they come due, and once
+    // it runs out every avatar in the region kicked as the region goes down
+    // (OpenSim's `RestartModule` and `Scene.Close`). The fake region comes
+    // straight back with what it held, its scripts saved and brought back as
+    // their engine does it, `CHANGED_REGION_START` raised.
+    if let Some(countdown) = world.edits.restart.as_mut() {
+        let due = countdown.step((core.clock)());
+        walked.extend(
+            due.notices
+                .into_iter()
+                .map(|notice| RegionChange::Notice(Box::new(notice))),
+        );
+        if due.restart {
+            world.edits.restart = None;
+            world.script_instances.restart(RESTART_DOWN);
+            sent.extend(world.residents().map(|(agent, _resident)| Delivery::Kick {
+                agent,
+                reason: crate::region_edits::GOING_DOWN.to_owned(),
+            }));
+        }
+    }
     (walked, sent)
 }
 

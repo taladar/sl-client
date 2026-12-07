@@ -15,9 +15,14 @@ Region's centre; every leg is run. On aditi neither test avatar holds rights on
 any estate (`gridspec-aditi-test-land`), so both stand at the build location in
 Mauve (mainland) and only what a resident without rights sees is measured;
 every manager's leg reads "not measured" there. Each run is held to these
-answers as `Measured` constants; the census runs on the live grids only, since
-the fake grid does not yet answer the actions
-(`server-fake-grid-estate-actions`).
+answers as `Measured` constants, the fake grid's two flavours too: there A is
+the grid's first account, its estate manager, and both stand at the fake
+region's centre. `FakeSl` is taken as aditi's resident A, its manager's legs
+read "not measured" as aditi's do, and who holds the rights, what a manager
+reads and the covenant's estate are not held there. `FakeOpensim` runs every
+leg and is held to all of it but B's setting of its home (see
+[Freeze and eject](#freeze-and-eject)); sending everybody home is held to one
+round, and how many rounds came is recorded beside it.
 
 ## Reading the estate
 
@@ -26,11 +31,11 @@ the fake grid does not yet answer the actions
 | `getinfo`, by a resident | nothing | nothing | nothing (both flavours gate on the account's estate rights) |
 | `getinfo`, by the estate owner | not measured | the configuration, then four `setaccess` replies in the order managers, allowed agents, allowed groups, banned agents, each sent even when empty | the same |
 | `getinfo`, by an estate manager | not measured | answered as to the owner, the manager on the managers list | the same |
-| the configuration (`estateupdateinfo`) | — | owner A, flags `0x14128026`, sun 0, a parent estate id, the covenant as the nil id when there is none, no abuse address | its fixture's |
+| the configuration (`estateupdateinfo`) | — | owner A, flags `0x14128026`, sun 0, a parent estate id, the covenant as the nil id when there is none, no abuse address | its fixture's; the stock estate states OpenSim's flags (`STOCK_ESTATE_FLAGS`, `EstateSettings`' defaults) |
 | `EstateCovenantRequest`, by anybody | answered: no covenant, the estate named `mainland`, owned by the nil id | answered: no covenant, the estate's name, owned by A | answered, as the fixture holds it |
 | the `EstateAccess` capability, by a resident | HTTP 200, every list `undef` | HTTP **401**, no body | each flavour as its grid |
 | … by the estate owner or a manager | not measured | HTTP 200, every list an array, empty ones `[]` | arrays, on both flavours |
-| a ban as the capability gives it | not measured | `id`, `banning_id` (who banned), `ban_date` as `yyyy-mm-dd hh:mm`, `last_login_date` always `na` | the ban with no banner and unknown dates (`0000-00-00 00:00`, `na`) — the fake grid keeps no ban details |
+| a ban as the capability gives it | not measured | `id`, `banning_id` (who banned), `ban_date` as `yyyy-mm-dd hh:mm`, `last_login_date` always `na` | the same, the date on the grid's wall clock; a ban in a fixture names no banner and an unknown date (`0000-00-00 00:00`) |
 
 The covenant summary and `getinfo` disagree on OpenSim about an estate without
 a covenant: the summary says none (no id), the configuration names the nil id.
@@ -54,12 +59,15 @@ B, holding no estate rights, tries each estate command on A.
 | add itself to the allowed agents | nothing | nothing | nothing |
 | set the covenant | nothing | nothing | nothing |
 | ask for the telehub | nothing | nothing | nothing |
-| freeze A (`FreezeUser`) | an alert keyed `AvatarFreezeFailure`: "Freeze failed because you don't have admin permission for that parcel." | nothing | — (`server-fake-grid-estate-actions`) |
-| eject A (`EjectUser`) | an alert keyed `AvatarEjectFailed`: "Eject failed because you don't have admin permission for that parcel." | nothing | — |
+| freeze A (`FreezeUser`) | an alert keyed `AvatarFreezeFailure`: "Freeze failed because you don't have admin permission for that parcel." | nothing | each flavour as its grid (`EstatePolicy::land_admin_refusals`) |
+| eject A (`EjectUser`) | an alert keyed `AvatarEjectFailed`: "Eject failed because you don't have admin permission for that parcel." | nothing | the same |
 
 A is told nothing of any of them, on either grid. Freezing and ejecting are
 the parcel's powers rather than the estate's, which is why Second Life answers
-them where it answers no estate command.
+them where it answers no estate command. The fake grid asks about the asker's
+rights before the target's — that an estate manager or a god cannot be
+ejected — since aditi's resident was refused aloud an eject of the other test
+avatar; OpenSim refuses both in silence, so the order shows only on `FakeSl`.
 
 ## Messages
 
@@ -87,9 +95,9 @@ A changes the lists about B, while B is in the region.
 | allows B | A is sent the allowed agents **and** the banned agents (`setaccess` ×2); B is told nothing | the same |
 | removes B from the allowed agents | the two lists again | the same |
 | makes B a manager | A is sent the managers list alone; B nothing | the same |
-| as a manager B reads the capability and `getinfo` | both answered, as to the owner | — |
-| bans B | A is sent the two lists; B is **sent home**: `TeleportStart` with `VIA_HOME`, then — B's home being in the region — `TeleportLocal`, so B stays | the lists; B is not moved (`server-fake-grid-estate-actions`) |
-| … where B has no home set | B is told "Home set not" (a teleport failure), then kicked: "Your access to the region was revoked and TP home failed - you have been logged out." | — |
+| as a manager B reads the capability and `getinfo` | both answered, as to the owner | the same: a manager added holds the estate's powers from its next request on, its sessions in the region told so |
+| bans B | A is sent the two lists; B is **sent home**: `TeleportStart` with `VIA_HOME`, then — B's home being in the region — `TeleportLocal`, so B stays | the same |
+| … where B has no home set | B is told "Home set not" (a teleport failure), then kicked: "Your access to the region was revoked and TP home failed - you have been logged out." | kicked with the same words; an account with no home of its own goes to its start region, so only one whose home is nowhere is |
 | unbans B | the two lists | the same |
 | removes B from a list it is not on | an alert "User is not on the region ban list" (for the ban list) and the lists | the lists |
 
@@ -113,24 +121,35 @@ that reads is set.
 
 | behaviour | OpenSim | fake grid |
 | --- | --- | --- |
-| A freezes B | A: alert "Avatar Frozen."; B: alert "A has frozen you for 30 seconds.  You cannot move or interact with the world." | — (`server-fake-grid-estate-actions`) |
-| A unfreezes B | A: "Avatar Unfrozen."; B: "A has unfrozen you." | — |
-| a freeze left to wear off | B, 30 s later: an agent alert "/The freeze has worn off; you may go about your business." | — |
-| A ejects B | A: "Avatar Ejected."; B: "You have been ejected by A", and moved to the nearest place it may be | — |
-| … with a ban | the same alerts; B goes onto the parcel's ban list | — |
+| A freezes B | A: alert "Avatar Frozen."; B: alert "A has frozen you for 30 seconds.  You cannot move or interact with the world." | the same; B's avatar stands still, whatever its viewer asks |
+| A unfreezes B | A: "Avatar Unfrozen."; B: "A has unfrozen you." | the same |
+| a freeze left to wear off | B, 30 s later: an agent alert "/The freeze has worn off; you may go about your business." | the same; an unfreeze or a later freeze cancels it |
+| A ejects B | A: "Avatar Ejected."; B: "You have been ejected by A", and moved to the nearest place it may be | the same: to the nearest point of another parcel, or to the region's nearest edge, half a metre in, where the parcel is the whole region |
+| … with a ban | the same alerts; B goes onto the parcel's ban list | the same |
 
 In the alerts, "A" stands for A's legacy name. They are `AlertMessage`s, but
-for the freeze wearing off.
+for the freeze wearing off. Who may freeze and eject is OpenSim's: the land's
+owner, a member of the group owning it with `GP_LAND_ADMIN`, an estate
+manager; a god cannot be frozen, and neither a god nor an estate manager
+ejected.
+
+The census first has B set its home at the spot, so that sending it home is a
+teleport. The live Default Region lets it, "Home position set.", because the
+region's telehub stands on its centre parcel, and OpenSim lets anybody set home
+on a parcel holding the telehub. The fake grid has no telehubs and refuses B,
+"You are not allowed to set your home location in this parcel." —
+`server-fake-grid-telehubs`; B then goes home to its start region, which on the
+fake grid is the same region.
 
 ## Home, kick and restart
 
 | behaviour | OpenSim | fake grid |
 | --- | --- | --- |
-| A sends B home (`teleporthomeuser`) | B: `TeleportStart` `VIA_LOCATION`, `TeleportStart` `VIA_HOME`, `TeleportLocal` (B's home is in the region); A nothing | — |
-| A sends everybody home (`teleporthomeallusers`) | A **and** B are sent home, four times over each (one per region of the local megaregion's estate) | — |
-| A kicks B (`kickestate`) | B: `KickUser` "You have been kicked out", then the circuit closes; A nothing | — |
+| A sends B home (`teleporthomeuser`) | B: `TeleportStart` `VIA_LOCATION`, `TeleportStart` `VIA_HOME`, `TeleportLocal` (B's home is in the region); A nothing | the same; an avatar with nowhere to go kicked, "You were teleported home by the region owner, but the TP failed" |
+| A sends everybody home (`teleporthomeallusers`) | A **and** B: `TeleportStart` `VIA_LOCATION`, then sent home twice; the round four times over (one per region of the local megaregion's estate) | the same round, once: the fake grid's estate is its one region |
+| A kicks B (`kickestate`) | B: `KickUser` "You have been kicked out", then the circuit closes; A nothing | the same |
 | A cancels a restart with none pending (`restart -1`) | nothing | nothing |
-| A restarts the region in 30 s | both: agent alerts "/Region will restart in 30 seconds" and, 15 s later, "/Region will restart in 15 seconds"; at 30 s both are kicked, "The simulator is going down." | the first notice to everybody in the region, in each flavour's form; no countdown and no restart |
+| A restarts the region in 30 s | both: agent alerts "/Region will restart in 30 seconds" and, 15 s later, "/Region will restart in 15 seconds"; at 30 s both are kicked, "The simulator is going down." | the same, in each flavour's form of the notice; the fake region is back at once, with what it held |
 
 OpenSim's restart schedule counts down from the delay in steps of 2 min, then
 30 s, then 15 s, a notice at each; `-1` is "delay by an hour" there, up to three
@@ -139,7 +158,11 @@ not measured — no test avatar may restart a region there. The reference viewer
 reads it as an `AlertMessage` keyed `RegionRestartMinutes` (parameters
 `MINUTES`, `NAME`) or `RegionRestartSeconds` (`SECONDS`, `NAME`), its
 parameters serialized LLSD, and closes its countdown on a system message
-beginning "Region restart cancelled.". `FakeSl` sends the keyed form.
+beginning "Region restart cancelled.". `FakeSl` sends the keyed form, and takes
+`-1` as the reference means it, calling the countdown off without a word
+(`EstatePolicy::restart_recall`); `FakeOpensim` puts the restart off by an hour,
+three times in the region's life. A script's `osRegionRestart` is counted down
+the same way, its own notices sent as alerts at its own times.
 
 ## Region info
 

@@ -756,7 +756,7 @@ fn landing_point(
 /// there to every viewer; with `announced`, its viewer is told of the move as
 /// a local teleport looking the way given (or as it looked), flying or not as
 /// given (or as it was).
-async fn move_in_place(
+pub(crate) async fn move_in_place(
     source: &SharedSim,
     position: &sl_types::lsl::Vector,
     velocity: Option<&sl_types::lsl::Vector>,
@@ -808,6 +808,33 @@ async fn move_in_place(
     if let Err(error) = moved {
         tracing::warn!("a script's local teleport failed: {error}");
     }
+}
+
+/// Sends the agent of `source` home on the grid's own word — an estate
+/// manager's `teleporthomeuser`, a ban (OpenSim's `Scene.TeleportClientHome`):
+/// a home teleport as the client's own request of it is run, carried out
+/// whatever the agent's maturity preference, and awaited. [`None`] when the
+/// agent has no home to go to, and nothing was sent.
+///
+/// # Errors
+///
+/// As [`teleport_session`].
+pub(crate) async fn send_home(
+    core: &Arc<GridCore>,
+    source: &SharedSim,
+) -> Result<Option<TeleportOutcome>, Error> {
+    let agent = source.state.lock().await.avatar.agent_id;
+    let Some((region, arrival)) = home_of(core, agent) else {
+        return Ok(None);
+    };
+    let request = TeleportRequest {
+        region,
+        arrival,
+        flags: TeleportFlags::VIA_HOME | core.teleport_policy.kind_flags,
+        kind_line: Some(teleport_strings::SENDING_HOME),
+        client_requested: false,
+    };
+    teleport_session(core, source, request).await.map(Some)
 }
 
 /// Hands a teleport a script of the region at `index` asked for

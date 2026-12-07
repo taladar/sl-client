@@ -82,7 +82,7 @@ group experience.
 | `AgentExperiences`, `GetAdminExperiences`, `GetCreatorExperiences` for an avatar with none (**held**) | `experience_ids: []` (an array, not `<undef/>`) | the fixture agent owns two, administers three, contributes to one |
 | `IsExperienceAdmin` / `IsExperienceContributor` for a stranger's experience (**held**) | false, false | false, false |
 | `RegionExperiences` GET, not a manager (**held**: two allowed) | answered: Mauve allows two; `blocked` / `trusted` `<undef/>`, `default` the **nil id**, and a `disabled` key, `<undef/>` | the fixture's three lists and a real default; the nil id when there is none, `disabled` `<undef/>` |
-| `RegionExperiences` POST, not a manager | **405 Method Not Allowed**, body `Method Not Allowed` | applied (the fake grid models no estate rights yet: `server-fake-grid-estate-actions`) |
+| `RegionExperiences` POST, not a manager | **405 Method Not Allowed**, body `Method Not Allowed` | refused the same to a resident; applied for an estate manager |
 | `ExperienceQuery` on the parcel for Mauve's two and one other | `{ experiences: { …: true, true, false }, parcel_id: 3, parcelid: 3 }` — the region's two admitted, the grid-wide stranger not | a parcel given a list admits that list, one given none admits everything; which of the two Mauve's parcel is could not be read (its own experience lists need land rights), so the undeclared case is unmeasured |
 | `UpdateExperience`, not an administrator | **403 Forbidden**, a sentence: `Agent <id> is not an admin for experience <id>` | the same |
 

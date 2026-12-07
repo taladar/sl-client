@@ -26,6 +26,16 @@ pub(super) enum ParcelEnvironments {
     Inherited,
 }
 
+/// Whether a `RegionExperiences` POST is applied
+/// ([`SimSession::set_region_experiences_writable`](super::SimSession::set_region_experiences_writable)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RegionExperiencesWrites {
+    /// Applied, and the lists now in force answered.
+    Applied,
+    /// Refused `405 Method Not Allowed`, as Second Life refuses a resident.
+    Refused,
+}
+
 /// What a simulator states of an object's owner in its updates
 /// ([`SimSession::set_update_owner`](super::SimSession::set_update_owner),
 /// [`SimSession::set_owner_modify_to_others`](super::SimSession::set_owner_modify_to_others)).
@@ -58,6 +68,9 @@ pub(super) struct GridBehaviour {
     /// answers `is_default`; see
     /// [`SimSession::set_serves_parcel_environments`](super::SimSession::set_serves_parcel_environments).
     pub(super) parcel_environments: ParcelEnvironments,
+    /// Whether a `RegionExperiences` POST is applied; see
+    /// [`SimSession::set_region_experiences_writable`](super::SimSession::set_region_experiences_writable).
+    pub(super) region_experiences_writes: RegionExperiencesWrites,
     /// Whether a `LogoutRequest` closes the session without its `LogoutReply`;
     /// see [`SimSession::set_withholds_logout_reply`](super::SimSession::set_withholds_logout_reply).
     pub(super) withholds_logout_reply: bool,
@@ -85,6 +98,7 @@ impl Default for GridBehaviour {
             inventory_dialect: InventoryDialect::SecondLife,
             bare_environment_replies: false,
             parcel_environments: ParcelEnvironments::Served,
+            region_experiences_writes: RegionExperiencesWrites::Applied,
             withholds_logout_reply: false,
             timeout_kick: None,
             object_update_coding: BodyCoding::Plain,

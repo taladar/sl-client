@@ -145,12 +145,29 @@ impl RegionHost<'_> {
                     modal: false,
                 });
             }
-            RegionEdit::Restart { alerts, notice } => {
-                self.world.edits.restart = Some(alerts.iter().skip(1).copied().collect());
-                self.tell(vec![RegionChange::Notice(Box::new(Notice::Alert {
-                    message: notice.clone(),
-                    info: Vec::new(),
-                }))]);
+            // The first notice now, the rest by the region's tick, each an
+            // `AlertMessage` (`ScheduleRestart` with `notice` set).
+            RegionEdit::Restart { countdown } => {
+                let schedule = countdown
+                    .iter()
+                    .filter_map(|(seconds, notice)| {
+                        let seconds = u32::try_from(*seconds).ok()?;
+                        Some((
+                            seconds,
+                            Notice::Alert {
+                                message: notice.clone(),
+                                info: Vec::new(),
+                            },
+                        ))
+                    })
+                    .collect();
+                let now = (self.core.clock)();
+                if let Some((countdown, first)) =
+                    crate::region_edits::Countdown::start(schedule, now)
+                {
+                    self.world.edits.restart = Some(countdown);
+                    self.tell(vec![RegionChange::Notice(Box::new(first))]);
+                }
             }
             RegionEdit::AbortRestart => {
                 if self.world.edits.restart.take().is_some() {

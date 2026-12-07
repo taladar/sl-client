@@ -1412,20 +1412,6 @@ between = ["opensim-yengine", "fake-opensim"]
 reason = "osGetGridName and osGetGridNick name the fake grid; the fake-opensim record, made before osGetWindParam was written, also stops at that call and never prints its end (osGetGender, osGetHealth and osIsNpc after it) until it is recorded again"
 
 [[difference]]
-probe = "persistence/restart"
-between = ["opensim-yengine", "fake-opensim"]
-reason = "The fake grid announces an estate restart and never restarts the region, so the probe times out waiting for CHANGED_REGION_START"
-task = "server-fake-grid-estate-actions"
-
-[[difference]]
-probe = "persistence/lists"
-between = ["opensim-yengine", "fake-opensim"]
-record = "timeout"
-fields = { awaited = "region_start" }
-reason = "The fake grid announces an estate restart and never restarts the region, so the probe times out waiting for CHANGED_REGION_START"
-task = "server-fake-grid-estate-actions"
-
-[[difference]]
 probe = "prim/identity"
 between = ["aditi", "fake-sl"]
 record = "details"

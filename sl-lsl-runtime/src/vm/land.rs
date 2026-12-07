@@ -303,14 +303,12 @@ pub enum RegionEdit {
         text: String,
     },
     /// `osRegionRestart`: a restart scheduled, its first notice sent to every
-    /// avatar in the region now; `alerts` are the seconds before the restart
-    /// at which a notice is due, the first now, and `notice` the first
-    /// notice's text.
+    /// avatar in the region now; `countdown` holds, for every notice due, the
+    /// seconds before the restart it is due at and its text — the first one
+    /// now.
     Restart {
-        /// The countdown, in seconds before the restart.
-        alerts: Vec<i32>,
-        /// The first notice.
-        notice: String,
+        /// The countdown: seconds before the restart, and the notice then.
+        countdown: Vec<(i32, String)>,
     },
     /// `osRegionRestart` with less than 15 seconds: a scheduled restart
     /// called off, its avatars told so; nothing when none is scheduled.

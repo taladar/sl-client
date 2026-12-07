@@ -1119,8 +1119,9 @@ scope of 236` as this was written):
   raised to a power of). A join merges the parcels' blocks and dwell into the
   largest; a cut takes the next local id, a new key, no dwell, no search
   listing and no landing point; both resend every viewer the overlay. A
-  restart's countdown after its first notice, and the restart itself, are
-  `server-fake-grid-estate-actions`'.
+  restart is counted down as an estate's is, its later notices at their times,
+  and the region restarted at the end: its avatars kicked, its scripts saved
+  and brought back.
 
 - **Inertia, floating and object teleports** — the inertia functions keep
   what they set on the object (`osGetInertiaData` reads it back of a
@@ -1433,8 +1434,8 @@ is.
   saved nothing, or no longer fits its program, starts afresh with `on_rez`,
   and the misfit is logged. `FakeGrid::restart_region` takes the region's
   scripts through `Engine::shut_down` and `Engine::start_up` with the time
-  down; the countdown and the agents a restart sends away are
-  `server-fake-grid-estate-actions`'.
+  down; a restart's countdown, an estate's or a script's, ends in the same,
+  the region down for no time, after kicking every avatar in it.
 - **Experiences.** A script compiled into an experience (the experience
   its upload named, kept on the item) stands where its prim is as the
   experience documentation says, which no live measurement has held yet:

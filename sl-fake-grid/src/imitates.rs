@@ -118,6 +118,8 @@
 //! | a change of the region's settings ([`RegionInfoPolicy`]) | the Region tab answered with a `RegionInfo` to everybody, the Debug tab told by `SimStats` alone (OpenSim's, unmeasured here) | the same, measured |
 //! | the region settings write and the restart schedule (`DispatchRegionInfo`, `RegionSchedule`) | granted; a resident refused `403`, an empty schedule `undef` | not granted |
 //! | the RAW heightmap transfers ([`EstatePolicy::terrain_transfer_alerts`]) | an estate manager's only, a resident's ignored without a word; no alert (unmeasured) | the same, each step narrated in an alert |
+//! | a freeze or an eject by somebody without the land's powers ([`EstatePolicy::land_admin_refusals`]) | an alert keyed `AvatarFreezeFailure` / `AvatarEjectFailed` | nothing |
+//! | a restart of `-1` seconds while one is counted down ([`EstatePolicy::restart_recall`]) | the countdown called off, nobody told (the reference viewer's meaning; unmeasured) | the restart put off by an hour, three times at most |
 //! | when new terrain heights are told ([`EstatePolicy::terrain_heights_told_per_corner`]) | a handshake on the commit (unmeasured) | a `RegionInfo` and a handshake per corner, nothing on the commit |
 //! | the region's PBR terrain overrides (`ModifyRegion`) | granted; four `undef` overrides read, a resident's write refused `403` with an LLSD answer naming the region | not granted |
 //! | who may set home, and what is said ([`home_policy`](ImitatedGrid::home_policy)) | the land's owner; the `HomeLocation` answer echoes the position asked, stored or not, with a refusal keyed `HomeLocationLimits` beside it (`ListValidHomeLocations` over UDP), the same notice left unsaid for 10 s, and `undef` for a body naming no location | the land's owner and an estate manager, anywhere in the region; the answer names the position only when stored, as `text/html`, with plain alerts and "Home position set." keyed `HomePositionSet` |
@@ -737,12 +739,16 @@ impl ImitatedGrid {
             Self::SecondLife => EstatePolicy {
                 access_capability_refuses_residents: false,
                 restart_notice: RestartNoticeForm::Keyed,
+                restart_recall: RestartRecall::Cancels,
+                land_admin_refusals: LandAdminRefusal::Keyed,
                 terrain_transfer_alerts: false,
                 terrain_heights_told_per_corner: false,
             },
             Self::OpenSim => EstatePolicy {
                 access_capability_refuses_residents: true,
                 restart_notice: RestartNoticeForm::Spelled,
+                restart_recall: RestartRecall::DelaysAnHour,
+                land_admin_refusals: LandAdminRefusal::Silent,
                 terrain_transfer_alerts: true,
                 terrain_heights_told_per_corner: true,
             },
@@ -2700,6 +2706,14 @@ pub enum EnvironmentChangeReply {
     /// A verdict and nothing else.
     Bare,
 }
+
+/// The estate flags a stock OpenSim estate states in its `estateupdateinfo`
+/// (`estate` census, 2026-10-17): `EstateManagementModule.GetEstateFlags`
+/// over `EstateSettings`' defaults — landmarks, set-home, the parcel access
+/// override (`TaxFree` off), public access (bits 15 and 17), direct teleport,
+/// parcel changes and voice. Second Life's is unmeasured, as no test avatar
+/// may read an estate's record there, and taken to be the same.
+pub const STOCK_ESTATE_FLAGS: u32 = 0x1412_8026;
 
 /// The region flags both live grids' stock regions were measured sending in
 /// their handshake (2026-10-07): landmarks and set-home allowed, direct
@@ -4869,6 +4883,11 @@ pub struct EstatePolicy {
     pub access_capability_refuses_residents: bool,
     /// How a restart is announced to the region.
     pub restart_notice: RestartNoticeForm,
+    /// What a restart of `-1` seconds does to one being counted down.
+    pub restart_recall: RestartRecall,
+    /// How a freeze or an eject from somebody without the powers over the
+    /// target's land is answered.
+    pub land_admin_refusals: LandAdminRefusal,
     /// Whether the region's RAW heightmap transfers are narrated in alerts —
     /// OpenSim's "Terrain file written, starting download...", "Terrain
     /// Upload Complete. Loading...." and "Your terrain was loaded as a .raw
@@ -4893,6 +4912,38 @@ pub enum RestartNoticeForm {
     /// OpenSim's: a non-modal agent alert, `/Region will restart in 30
     /// seconds`, the duration spelled out in minutes and seconds.
     Spelled,
+}
+
+/// How a freeze or an eject from somebody without the powers over the
+/// target's land is answered ([`EstatePolicy::land_admin_refusals`]),
+/// measured by the `estate` census (2026-10-17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LandAdminRefusal {
+    /// Second Life's: an alert keyed `AvatarFreezeFailure` or
+    /// `AvatarEjectFailed`, saying the asker has no admin permission for the
+    /// parcel.
+    Keyed,
+    /// OpenSim's: nothing.
+    Silent,
+}
+
+/// What a restart of `-1` seconds does to a restart being counted down
+/// ([`EstatePolicy::restart_recall`]).
+///
+/// With none counted down both grids answer it with nothing (OpenSim measured
+/// by the `estate` census, 2026-10-17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestartRecall {
+    /// The reference viewer's meaning, the one its Region tab's cancel button
+    /// sends: the countdown called off. Nobody is told — what Second Life
+    /// says, if anything, is unmeasured, as no test avatar may restart a
+    /// region there.
+    Cancels,
+    /// OpenSim's (`EstateManagementModule.HandleEstateRestartSimRequest`): the
+    /// restart put off to an hour from now, its notices then due again at the
+    /// times they were; three times in the region's life at most, every `-1`
+    /// counted whether or not a restart was pending.
+    DelaysAnHour,
 }
 
 /// How a grid answers a sit request ([`ImitatedGrid::sit_policy`]).

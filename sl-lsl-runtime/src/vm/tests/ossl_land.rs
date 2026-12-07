@@ -273,14 +273,37 @@ fn notices_and_restarts_need_an_estate_manager() -> Result<(), String> {
                 text: "you\n".to_owned(),
             },
             RegionEdit::Restart {
-                alerts: vec![125, 65, 35, 20, 5],
-                notice: "Region: Testing Ground is about to restart.\n\nIf you stay here you \
-                         will be logged out.\n\n\nTime remaining: 2 minutes and 5 seconds.\n"
-                    .to_owned(),
+                countdown: [
+                    (125, "2 minutes and 5 seconds"),
+                    (65, "1 minute and 5 seconds"),
+                    (35, "35 seconds"),
+                    (20, "20 seconds"),
+                    (5, "5 seconds"),
+                ]
+                .into_iter()
+                .map(|(seconds, left)| {
+                    (
+                        seconds,
+                        format!(
+                            "Region: Testing Ground is about to restart.\n\nIf you stay here \
+                             you will be logged out.\n\n\nTime remaining: {left}.\n"
+                        ),
+                    )
+                })
+                .collect(),
             },
             RegionEdit::Restart {
-                alerts: vec![60, 45, 30, 15],
-                notice: "Going down\n\nTime remaining: 1 minute.\n".to_owned(),
+                countdown: [
+                    (60, "1 minute"),
+                    (45, "45 seconds"),
+                    (30, "30 seconds"),
+                    (15, "15 seconds"),
+                ]
+                .into_iter()
+                .map(|(seconds, left)| {
+                    (seconds, format!("Going down\n\nTime remaining: {left}.\n"))
+                })
+                .collect(),
             },
             RegionEdit::AbortRestart,
         ]

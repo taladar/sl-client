@@ -269,6 +269,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "terrain-editing",
     "estate-info",
     "estate-access",
+    "estate",
     "logout-clean",
     "logout-seated",
     "attachments",

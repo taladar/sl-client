@@ -180,7 +180,7 @@ mod stores;
 mod transfers;
 mod uploads;
 
-use self::behaviour::{GridBehaviour, ParcelEnvironments};
+use self::behaviour::{GridBehaviour, ParcelEnvironments, RegionExperiencesWrites};
 use self::feeds::PeriodicFeeds;
 use self::stores::ServingStores;
 use self::transfers::{
@@ -4619,6 +4619,29 @@ impl SimSession {
         } else {
             ParcelEnvironments::Inherited
         };
+    }
+
+    /// Sets whether a `RegionExperiences` POST is applied (default `true`).
+    /// Off, the POST is refused `405 Method Not Allowed` and nothing changes
+    /// — Second Life's answer to a resident without estate rights (measured
+    /// by the `estate` census on aditi, 2026-10-17); a GET is answered either
+    /// way.
+    pub const fn set_region_experiences_writable(&mut self, writable: bool) {
+        self.grid.region_experiences_writes = if writable {
+            RegionExperiencesWrites::Applied
+        } else {
+            RegionExperiencesWrites::Refused
+        };
+    }
+
+    /// Whether a `RegionExperiences` POST is applied
+    /// ([`set_region_experiences_writable`](Self::set_region_experiences_writable)).
+    #[must_use]
+    pub const fn region_experiences_writable(&self) -> bool {
+        matches!(
+            self.grid.region_experiences_writes,
+            RegionExperiencesWrites::Applied
+        )
     }
 
     /// Sets whether an `ExtEnvironment` PUT or DELETE is answered with a bare

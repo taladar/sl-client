@@ -1,5 +1,5 @@
 grid: fake-sl
-date: 2026-11-15
+date: 2026-12-07
 runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
 region: Fake Region
 engine: sl-lsl-runtime imitating Mono
@@ -15,11 +15,19 @@ PROBE persistence/restart rec=before state=kept gi=42 gf=2.500000 gs="kept" gk_i
 PROBE persistence/restart rec=waiting drive=restart seconds=15
 # restart seconds=15
 # alert text=""
+# region-down told="The simulator is going down."
+# alert by=other text=""
+# region-up
+# animations avatar=owner playing="stand@other-object"
+# back prims=all
+# animations avatar=other playing="stand@other-object"
 PROBE persistence/restart rec=woke script_time=60.022220 wall=60 key_same=1
 PROBE persistence/restart rec=event seq=2 type=link_message number=1 text="queued"
 PROBE persistence/restart rec=event seq=3 type=link_message number=2 text="queued"
 PROBE persistence/restart rec=event seq=4 type=link_message number=3 text="queued"
-# region-down response=none
-PROBE persistence/restart rec=timeout awaited=region_start
+PROBE persistence/restart rec=event seq=5 type=changed change=1024
+PROBE persistence/restart rec=after state=kept gi=42 gf=2.500000 gs="kept" gk_is_owner=1 gv="<1.00000, 2.00000, 3.00000>" gr="<0.00000, 0.00000, 0.70711, 0.70711>" gl="1, two, 3.000000" perms=1040 perms_key_is_owner=1 stopped_state=0 script_time=60.022220 timer=1 key_same=1
+PROBE persistence/restart rec=waiting drive=chat channel=7 text="after"
+# chat channel=7 text="after"
+PROBE persistence/restart rec=event seq=6 type=listen message="after" timer=1
 PROBE persistence/restart rec=end
-# alert by=other text=""

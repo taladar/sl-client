@@ -58,6 +58,11 @@ pub(crate) struct SimState {
     /// How many times as fast as the policy says the avatar moves, as a
     /// script set it (`osSetSpeed`); 1 until one does.
     pub(crate) speed: f32,
+    /// The freeze the agent is held in, by the number it was given
+    /// ([`crate::estate_actions`]): its avatar does not move while it lasts,
+    /// and only the wearing off of that same freeze ends it. [`None`] while
+    /// the agent may move.
+    pub(crate) frozen: Option<u64>,
     /// Whether a parcel's own environment is served only while the estate
     /// allows parcel environments
     /// ([`crate::ImitatedGrid::parcel_environments_need_estate`]).

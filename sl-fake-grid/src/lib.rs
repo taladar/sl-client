@@ -20,6 +20,7 @@ mod economy_endpoint;
 pub mod economy_policy;
 pub mod error;
 pub mod estate;
+mod estate_actions;
 pub mod experiences;
 pub mod fixtures;
 pub mod gifts;
@@ -107,15 +108,16 @@ pub use heartbeat::{DEFAULT_STEP, HeartbeatConfig, HeartbeatMode, Tick, TickStat
 pub use imitates::{
     AbsentTile, ChildSale, ContentsAudience, ContentsPolicy, CopiedSerial, DerezKill, DotName,
     EditEcho, EditPolicy, EmptyCells, EnvironmentChangeReply, EstatePolicy, GroupObjectTrash,
-    HomeNotice, HomeNotices, HomePolicy, ImitatedGrid, JoinCount, LandOrigin, LandmarkBody,
-    LastOwner, LinkPolicy, LoginFields, LoginRefusals, LogoutReply, MapLayerAnswer, MapPolicy,
-    MaskRules, NameMatch, Newcomers, NoBuildAlert, OPENSIM_ALL_PERMISSIONS, OPENSIM_FOLDED_BITS,
-    OPENSIM_MAX_AGENT_GROUPS, ObjectDelete, OutOfWorld, ParcelPolicy, Placement, PlainSeat,
-    PrimResent, Promoted, PropertiesPolicy, RayAtNothing, RegionCapacity, RemovedItem,
-    RestartNoticeForm, RestoreToWorld, ReturnNotice, ReturnNotices, RezPolicy, RootRecord,
-    SECOND_LIFE_PLAIN_REACH_M, SELECTED_PARCEL_SEQUENCE_ID, SIT_TARGET_RAISE_M, SaveTold,
-    ScriptStart, SecondLogin, SentOrder, SitPolicy, SitRefusal, StockDay, StoppedScript,
-    StoredText, Sweeps, TakenItemMasks, TerrainPolicy, TrashFolder, WindStart,
+    HomeNotice, HomeNotices, HomePolicy, ImitatedGrid, JoinCount, LandAdminRefusal, LandOrigin,
+    LandmarkBody, LastOwner, LinkPolicy, LoginFields, LoginRefusals, LogoutReply, MapLayerAnswer,
+    MapPolicy, MaskRules, NameMatch, Newcomers, NoBuildAlert, OPENSIM_ALL_PERMISSIONS,
+    OPENSIM_FOLDED_BITS, OPENSIM_MAX_AGENT_GROUPS, ObjectDelete, OutOfWorld, ParcelPolicy,
+    Placement, PlainSeat, PrimResent, Promoted, PropertiesPolicy, RayAtNothing, RegionCapacity,
+    RemovedItem, RestartNoticeForm, RestartRecall, RestoreToWorld, ReturnNotice, ReturnNotices,
+    RezPolicy, RootRecord, SECOND_LIFE_PLAIN_REACH_M, SELECTED_PARCEL_SEQUENCE_ID,
+    SIT_TARGET_RAISE_M, SaveTold, ScriptStart, SecondLogin, SentOrder, SitPolicy, SitRefusal,
+    StockDay, StoppedScript, StoredText, Sweeps, TakenItemMasks, TerrainPolicy, TrashFolder,
+    WindStart,
 };
 pub use inventory::{
     InventoryAnnouncement, LegacyUdpInventory, UploadAnnouncement, UploadAnnouncements,

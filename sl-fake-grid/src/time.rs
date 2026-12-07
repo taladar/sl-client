@@ -96,6 +96,13 @@ impl WallClock {
         self.epoch.checked_add(elapsed).unwrap_or(self.epoch)
     }
 
+    /// The calendar time the grid's clock read as `instant`.
+    #[must_use]
+    pub fn read_at(&self, instant: Instant) -> SystemTime {
+        let elapsed = instant.saturating_duration_since(self.at);
+        self.epoch.checked_add(elapsed).unwrap_or(self.epoch)
+    }
+
     /// How long after the UNIX epoch it is now (zero before it).
     fn since_unix_epoch(&self) -> Duration {
         self.read()

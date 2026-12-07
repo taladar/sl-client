@@ -4534,6 +4534,11 @@ impl SimCaps {
             "GET" => CapsResponse::llsd_xml(build_region_experiences_response(
                 &sim.experiences().region_lists(),
             )),
+            // Second Life's refusal of a resident, its reason phrase as the
+            // body (`experiences` census, aditi).
+            "POST" if !sim.region_experiences_writable() => {
+                CapsResponse::words(405, "Method Not Allowed")
+            }
             "POST" => {
                 let Ok(body) = std::str::from_utf8(request.body) else {
                     return CapsResponse::bad_request();
