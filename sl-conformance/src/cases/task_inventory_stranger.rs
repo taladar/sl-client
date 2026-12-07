@@ -19,8 +19,8 @@
 //! Contents tab has shown the change already. What each grid answers is
 //! written up in `book/src/gridspec/building.md` § Contents.
 //!
-//! `2av`, live grids only: the fake grid lets a stranger write anything
-//! (`server-fake-grid-edit-permission-enforcement`).
+//! `2av`, `[both]`, and offline on both fake flavours, which refuse a
+//! stranger's writes as each grid does (`sl-fake-grid`'s `object_rights`).
 
 use sl_client_tokio::{
     AssetType, Command, InventoryType, Object, RestoreItem, RezScriptParams, TaskInventoryKey,
@@ -167,7 +167,7 @@ impl GridTest for TaskInventoryStranger {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -241,6 +241,9 @@ impl Census<'_> {
     /// reads them.
     async fn write(&mut self, command: Command) -> Result<Written, TestFailure> {
         let before = self.held.clone();
+        // Whatever the owner was sent before the write — a script it made
+        // starting late — is not what the write told it.
+        listen(self.owner, DRAIN).await?;
         self.stranger.send(command).await?;
         let to_writer = listen(self.stranger, self.pace.quiet).await?;
         let to_other = listen(self.owner, DRAIN).await?;

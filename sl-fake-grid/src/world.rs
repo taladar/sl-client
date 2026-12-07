@@ -3130,6 +3130,17 @@ pub(crate) fn answer_world_request(
         mint,
         groups,
     } = policies;
+    // An edit the agent holds no right to make goes no further: it is refused
+    // as the grid refuses it, or narrowed to the objects the agent may touch.
+    let narrowed;
+    let event = match crate::object_rights::gate(world, sim, &groups, event, now) {
+        crate::object_rights::Gate::Pass => event,
+        crate::object_rights::Gate::Refused => return Vec::new(),
+        crate::object_rights::Gate::Narrowed(rewritten) => {
+            narrowed = *rewritten;
+            &narrowed
+        }
+    };
     // The object and parcel edit families are bodies of work of their own; each
     // answers first and says so, so nothing here has to enumerate what they
     // cover.
@@ -3175,6 +3186,7 @@ pub(crate) fn answer_world_request(
             selection,
             sim,
         },
+        &groups,
         announcement,
         mint,
         event,
@@ -3426,7 +3438,9 @@ pub(crate) fn answer_world_request(
             let contents = world.objects.contents(*local_id);
             let result = match contents {
                 Some(contents) if !contents.items.is_empty() => {
-                    sim.serve_task_inventory(object.full_id, contents.serial, &contents.items, now)
+                    let items =
+                        crate::object_rights::listed_to(world, *local_id, &groups, &contents.items);
+                    sim.serve_task_inventory(object.full_id, contents.serial, &items, now)
                 }
                 empty => sim.send_reply_task_inventory(
                     &sl_proto::TaskInventoryReply {
@@ -5135,7 +5149,11 @@ pub(crate) fn taken_item(
     // and owner masks, and the four slam bits set.
     let mut permissions =
         properties.map_or(NEW_OBJECT_PERMISSIONS, |properties| properties.permissions);
-    if masks == crate::imitates::TakenItemMasks::Folded {
+    if properties.is_some_and(|properties| properties.owner != OwnerKey::Agent(owner)) {
+        // A copy of somebody else's object: the next owner's masks
+        // (`object-edit-stranger`, 2026-10-10).
+        permissions = next_owners_item(permissions, masks);
+    } else if masks == crate::imitates::TakenItemMasks::Folded {
         let fold = |mask: sl_wire::Permissions| {
             sl_wire::Permissions::from_bits(
                 mask.difference(sl_wire::Permissions::EXPORT).bits()
@@ -5172,6 +5190,43 @@ pub(crate) fn taken_item(
         permissions,
     }
 }
+
+/// The masks of an item somebody files of an object somebody else owns — a
+/// take of a copy: base and owner the object's cut to its next-owner mask.
+/// Second Life leaves it at that (`0x0008a000` of a next-owner mask of
+/// `0x0008a000`); OpenSim's `PermissionsUtil.FixAndFoldPermissions` then
+/// gives transfer to a mask with neither copy nor transfer, sets move, and folds
+/// the result's copy, modify, transfer and export bits into its low four
+/// (`0x0008a005`), as its `AddPermissions` does for a taker who is not the
+/// owner (`object-edit-stranger`, 2026-10-10).
+fn next_owners_item(
+    masks: sl_wire::Permissions5,
+    rules: crate::imitates::TakenItemMasks,
+) -> sl_wire::Permissions5 {
+    let next = masks.next_owner;
+    let mut base = masks.base & next;
+    if rules == crate::imitates::TakenItemMasks::Folded {
+        let mut bits = base.bits();
+        if bits & (sl_wire::Permissions::COPY | sl_wire::Permissions::TRANSFER).bits() == 0 {
+            bits |= sl_wire::Permissions::TRANSFER.bits();
+        }
+        bits |= sl_wire::Permissions::MOVE.bits();
+        bits &= !crate::imitates::OPENSIM_FOLDED_BITS;
+        bits |= (bits >> OPENSIM_FOLDING_SHIFT) & crate::imitates::OPENSIM_FOLDED_BITS;
+        base = sl_wire::Permissions::from_bits(bits);
+    }
+    sl_wire::Permissions5 {
+        base,
+        owner: base,
+        group: base & masks.group,
+        everyone: base & masks.everyone,
+        next_owner: base & next,
+    }
+}
+
+/// How far OpenSim shifts the copy, modify, transfer and export bits down to
+/// fold them (`PermissionMask.FoldingShift`).
+const OPENSIM_FOLDING_SHIFT: u32 = 13;
 
 /// Hands a client the inventory items the simulator just created, the way the
 /// live grid this one is imitating does.

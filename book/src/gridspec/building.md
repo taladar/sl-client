@@ -311,9 +311,8 @@ estate manager — sends everything a build floater and a pie menu can. After
 each attempt the owner asks the grid for the cube and its record again, so
 that whether the attempt took is read from the grid. It ran three times on
 aditi and three on the local OpenSim (`--secondary resident`); every row is
-checked on every run. The fake grid lets anybody edit anything
-(`server-fake-grid-edit-permission-enforcement`), so these are the live
-grids' answers alone.
+checked on every run. The fake grid answers as each grid does and runs the
+case on both flavours (§ The fake grid's rights, below).
 
 Nothing a stranger sent changed the cube on either grid, with one
 exception: **on OpenSim a stranger's `Undo` steps back out of the owner's
@@ -385,6 +384,42 @@ OpenSim the owner founds one for the run and the stranger joins it.
 Not measured: a deed by a member who has the power, which a plain resident
 cannot take back; an owner's friend with edit rights; an estate manager;
 what the owner is told of any of it beyond what it asks.
+
+### The fake grid's rights
+
+Both fake flavours ask **who** may do what by OpenSim's rule
+(`PermissionsModule.GetObjectPermissions` over the masks
+`SceneObjectGroup.AggregatePerms` shares out), read off the linkset's root,
+and answer a refusal as their grid does (`sl-fake-grid`'s `object_rights`,
+`EditPolicy::refusals`):
+
+- The owner holds the owner mask. A member of the object's group holds the
+  group and everyone masks, and the owner mask where the group owns the
+  object and the member may manipulate its objects. Anybody else holds the
+  everyone mask, never with modify, and with the owner's transfer. An object
+  its owner may not move is locked: nobody moves or modifies it.
+- A move and a turn ask for move, a resize, a shape, a flag, a material, a
+  click action, a name, a description and a write into the contents for
+  modify; a sale and the masks for the owner (or a manipulating member of
+  the owning group); a duplicate and a take of a copy for copy, and transfer
+  where the object is somebody else's; a take, a return, a delete to the
+  Trash and an `ObjectDelete` for the owner or a member the group lets. A
+  move of a group's object is left to § A group and a deed's answer.
+- A message naming several objects is cut to the ones the agent may touch;
+  OpenSim's link, which drops the children the linker may not modify and
+  refuses prims of two owners, likewise.
+- A copy a stranger makes is the stranger's, names the original's owner
+  its last owner and carries the next owner's masks; OpenSim keeps the
+  export bit on its base mask. The item a stranger's take of a copy files
+  carries them too, folded on OpenSim.
+- The listing of a prim the agent may not modify, over UDP and over the
+  capability, names no asset.
+
+Three rights are left out: OpenSim's estate owner as a god of its region
+(`region_owner_is_god`), since the fake conformance grid's primary is its
+estate owner as no live test avatar is; a friend with edit rights
+(`server-fake-grid-friend-edit-rights`); and a parcel owner's return of
+somebody else's object (`server-fake-grid-object-return`).
 
 ## Linking
 
@@ -505,9 +540,9 @@ the owner asks the grid for all three again, so that what hangs off what is
 read from the grid. Before each attempt a third of a minute passes without
 a word, so that no alert goes unsent for having just been sent. It ran
 twice on aditi and twice on the local OpenSim (`--secondary secondary`);
-every row is checked on every run. The fake grid lets anybody edit anything
-(`server-fake-grid-edit-permission-enforcement`), so these are the live
-grids' answers alone.
+every row is checked on every run. The fake grid answers as each grid does
+and runs the case on both flavours (§ Somebody else's object § The fake
+grid's rights).
 
 Nothing linked that joined prims of two owners, and nothing a stranger sent
 changed the owner's set, on either grid. OpenSim says nothing of any of it.
@@ -662,9 +697,8 @@ the **stranger**, a second avatar with no right over it, reads and writes.
 After each write the owner reads the listing back, and both are listened
 to. It ran twice on aditi and twice on the local OpenSim
 (`--secondary secondary`); every row is checked on every run. The fake grid
-lets anybody edit anything
-(`server-fake-grid-edit-permission-enforcement`), so these are the live
-grids' answers alone.
+answers as each grid does and runs the case on both flavours (§ Somebody
+else's object § The fake grid's rights).
 
 | the stranger | Second Life | OpenSim |
 | --- | --- | --- |

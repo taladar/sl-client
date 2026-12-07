@@ -42,6 +42,10 @@ pub const CATALOGUE_PARCEL_LOCAL_ID: RegionLocalParcelId = RegionLocalParcelId(1
 /// The agent that owns and created every catalogue prim.
 const CATALOGUE_OWNER: u128 = 0xCA7_0000;
 
+/// The agent that owns and created every catalogue prim: the one account
+/// that may take, move or edit them (`object_rights`).
+pub const CATALOGUE_OWNER_ID: AgentKey = AgentKey(Key(uuid::Uuid::from_u128(CATALOGUE_OWNER)));
+
 /// The grid-wide id of the catalogue's parcel: what a `RemoteParcelRequest`
 /// resolves a location in it to, and what its dwell and search listing are
 /// keyed on.

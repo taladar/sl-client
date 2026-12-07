@@ -8486,8 +8486,12 @@ default
     {
         let light_box = sl_fake_grid::fixtures::catalogue::entry("light-box")
             .ok_or("the catalogue has no light-box")?;
+        // The catalogue's owner, since nobody else may take its prims.
         let grid = FakeGridBuilder::new()
-            .account(AccountConfig::new("First", "User", "password"))
+            .account(
+                AccountConfig::new("First", "User", "password")
+                    .with_agent_id(sl_fake_grid::fixtures::catalogue::CATALOGUE_OWNER_ID),
+            )
             .event_queue_hold(Duration::from_secs(2))
             .region(sl_fake_grid::catalogue().into_region(RegionConfig::default()))
             .start()

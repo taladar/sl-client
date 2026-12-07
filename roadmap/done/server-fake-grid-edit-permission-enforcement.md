@@ -2,7 +2,7 @@
 id: server-fake-grid-edit-permission-enforcement
 title: Fake grid — refuse edits the editor may not make, as each grid refuses them
 topic: server
-status: ready
+status: done
 origin: gridspec survey (2026-10-03)
 refs: [gridspec-survey]
 blocked_by: [gridspec-object-edit]
@@ -68,3 +68,27 @@ in `book/src/gridspec/building.md` § Contents § Somebody else's prim; its
 stranger with every asset id nil and refuses each write with an alert of
 its own (`UnableEditItem`, `NoPermToEdit`, `NoPermToCopyInventory`,
 `NoPermissionToEdit`); OpenSim neither lists nor answers.
+
+## Done (2026-12-07)
+
+`sl-fake-grid/src/object_rights.rs` gates every object edit before the edit
+handlers see it: OpenSim's `GetObjectPermissions` over the masks
+`AggregatePerms` shares out, read off the linkset's root, with group sharing
+and the group's manipulate power; refusals per flavour in
+`EditPolicy::refusals`. A stranger's duplicate and take of a copy carry the
+next owner's masks, the UDP and capability listings hide asset ids from a
+non-modifier, contents writes ask for modify, and a member's refused deed is
+answered with the record on OpenSim. The three stranger cases joined the
+offline list on both flavours. `task-inventory-stranger` now drains the
+owner before each write, since a script it started late was read as the
+write's answer, and `object_edit::reread` keeps the last update of a short
+settle rather than the first, since an owner that had not listened still
+held the stranger's previous edit and read the cube as it stood before.
+Two fake-grid tests that took a prim they did not own log in as its owner
+(`fixtures::catalogue::CATALOGUE_OWNER_ID`).
+
+Left out, as the book's § The fake grid's rights says: OpenSim's estate
+owner as a god (the fake conformance grid's primary is its estate owner, as
+no live test avatar is), a friend's edit rights
+([[server-fake-grid-friend-edit-rights]]) and a parcel owner's return
+([[server-fake-grid-object-return]]).

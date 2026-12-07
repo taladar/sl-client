@@ -46,6 +46,7 @@ pub mod mutes;
 pub mod neighbours;
 mod notecards;
 mod object_edits;
+mod object_rights;
 mod parcel_edits;
 pub mod physics;
 pub(crate) mod prim_state;

@@ -1912,35 +1912,38 @@ async fn reread_if_silent(
 
 /// Asks the grid for `cube` again and brings it up to the answer, where
 /// there is one.
+///
+/// The answer is the **last** update of `cube` a short settle after the
+/// first: a session that was not listening when somebody else edited the
+/// cube still holds that edit's update, older than the answer, and taking the
+/// first would read the cube as it stood before.
 pub(crate) async fn reread(
     session: &mut Session,
     run: &Run,
     cube: &mut Object,
 ) -> Result<(), TestFailure> {
-    let local_id = cube.scoped_id();
+    let local_id = cube.local_id;
     session
         .send(Command::RequestObjects {
-            local_ids: vec![local_id],
+            local_ids: vec![cube.scoped_id()],
         })
         .await?;
-    match session
-        .wait_for(run.pace.quiet, |event| match event {
-            Event::ObjectAdded(object) | Event::ObjectUpdated(object)
-                if object.scoped_id() == local_id =>
-            {
-                Some((**object).clone())
-            }
-            _ => None,
-        })
-        .await
-    {
-        Ok(object) => {
-            *cube = object;
-            Ok(())
-        }
-        Err(TestFailure::Timeout(_)) => Ok(()),
-        Err(other) => Err(other),
+    let heard = listen(
+        session,
+        run.pace.quiet,
+        run.pace.quiet.checked_div(3).unwrap_or(run.pace.quiet),
+        |heard| {
+            heard
+                .changed
+                .iter()
+                .any(|object| object.local_id == local_id)
+        },
+    )
+    .await?;
+    if let Some(object) = latest(&heard, cube) {
+        *cube = object;
     }
+    Ok(())
 }
 
 /// What a window brought of `cube`: the forms it came in, its record, an

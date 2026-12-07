@@ -87,6 +87,16 @@
 //! | how far apart the prims of a linkset may stand ([`LinkPolicy::reach_m`]) | 64 m, a link past it refused whole with an alert | any distance |
 //! | a link or a delink of a prim the owner has taken modify off ([`LinkPolicy::unmodifiable`]) | refused with the alert `LinkFailedNoPermToEdit`, a delink with `Unlink failed: no edit permissions.` | an owner cannot take modify off |
 //! | how many prims a physical linkset may have ([`LinkPolicy::most_physical_prims`]) | 32, more refused with the alert `CantEnablePhysCostTooGreat` | any number |
+//! | a refused move or turn of somebody else's object ([`Refusals`]) | a terse update and the alert "Can't reposition -- permission denied" or "Can't rotate -- permission denied" | a move a full update, a turn nothing |
+//! | a refused resize, shape or flag ([`Refusals`]) | a full update and the grid's alert | nothing |
+//! | a refused name, description or sale ([`Refusals`]) | the object's record | a name nothing; a sale the alert "You don't have permission to set object on sale" |
+//! | a stranger's undo or redo ([`UndoRight`]) | refused in silence | taken: OpenSim's handler asks nobody |
+//! | a refused duplicate, take of a copy, take or return ([`Refusals`]) | an alert naming the object (`NoCopyPermsNoObject`, `NoCopyNoSelCopy`, `NoPermsNoRemoval`) | a take of a copy "No permission to take copy object …", the rest nothing |
+//! | a link or delink of somebody else's prims ([`LinkRights`]) | refused whole with an alert: `LinkFailedNoPermToEdit`, `LinkFailedOwnersDiffer`, a delink "Unlink failed: no edit permissions." | the root unmodifiable or two owners refused in silence, children the linker may not modify dropped |
+//! | a deed refused to a member without the power ([`Refusals::member_deed_record`]) | the alert alone | the object's record, unchanged |
+//! | a stranger's write into a prim's contents ([`ContentsRefusals`]) | an alert per write: `UnableEditItem`, `NoPermToEdit`, `NoPermToCopyInventory`, `NoPermissionToEdit` | nothing |
+//! | the base mask of a copy a stranger makes (`object_rights`) | the next-owner mask | the next-owner mask and the export bit |
+//! | the item a stranger's take of a copy files | base and owner the next-owner mask | the same, folded (`FixAndFoldPermissions`) |
 //! | a child prim's sale state in its record ([`PropertiesPolicy::child_sale`]) | its own | the root's |
 //! | a new prim's record ([`PropertiesPolicy::new_prim_owner_mask`], [`PropertiesPolicy::new_prim_last_owner`], [`PropertiesPolicy::ownership_cost`]) | base and owner masks `0x7fffffff`, no last owner, an ownership cost of 10 | masks `0x0009e000`, the rezzer as last owner, a cost of 0 |
 //! | whether a write into a prim's contents sends the prim again ([`ContentsPolicy::resends`]) | after every write but a move, to every viewer | when a script lands and when something is removed |
@@ -1519,6 +1529,73 @@ impl ImitatedGrid {
                 ray_at_nothing: RayAtNothing::CopiesAtItsEnd,
                 out_of_world: OutOfWorld::Returned,
                 refused_drag: RefusedDrag::Silent,
+                refusals: Refusals {
+                    move_: RefusedEdit {
+                        resent: Resent::Terse,
+                        alert: Some(Refusals::CANT_REPOSITION),
+                    },
+                    turn: RefusedEdit {
+                        resent: Resent::Terse,
+                        alert: Some(Refusals::CANT_ROTATE),
+                    },
+                    resize: RefusedEdit {
+                        resent: Resent::Full,
+                        alert: Some(Refusals::CANT_RESCALE),
+                    },
+                    shape: RefusedEdit {
+                        resent: Resent::Full,
+                        alert: Some(NoBuildAlert {
+                            text: "You are not allowed to change this shape.",
+                            key: None,
+                        }),
+                    },
+                    flags: RefusedEdit {
+                        resent: Resent::Full,
+                        alert: Some(NoBuildAlert {
+                            text: "You don't have permissions to modify that object",
+                            key: None,
+                        }),
+                    },
+                    text: RefusedEdit {
+                        resent: Resent::Record,
+                        alert: None,
+                    },
+                    sale: RefusedEdit {
+                        resent: Resent::Record,
+                        alert: None,
+                    },
+                    undo: UndoRight::Modify,
+                    duplicate: Some(NamedAlert {
+                        text: "Copy failed because you lack permission to copy the object 'NAME'.",
+                        key: Some("NoCopyPermsNoObject"),
+                    }),
+                    take_copy: Some(NamedAlert {
+                        text: "You cannot copy your selection because you do not have \
+                               permission to copy the object 'NAME'.",
+                        key: Some("NoCopyNoSelCopy"),
+                    }),
+                    removal: Some(NamedAlert {
+                        text: "Removal of the object 'NAME' from the simulator is disallowed \
+                               by the permissions system.",
+                        key: Some("NoPermsNoRemoval"),
+                    }),
+                    link: LinkRights::Alerted,
+                    member_deed_record: false,
+                    contents: ContentsRefusals {
+                        script: Some(NoBuildAlert {
+                            text: "Not permitted to edit this!",
+                            key: Some("NoPermToEdit"),
+                        }),
+                        remove: Some(NoBuildAlert {
+                            text: "Not permitted to edit this.",
+                            key: Some("NoPermissionToEdit"),
+                        }),
+                        copy_out: Some(NoBuildAlert {
+                            text: "Not permitted to copy that inventory.",
+                            key: Some("NoPermToCopyInventory"),
+                        }),
+                    },
+                },
             },
             Self::OpenSim => EditPolicy {
                 quiet_edits_resend: false,
@@ -1534,6 +1611,38 @@ impl ImitatedGrid {
                 ray_at_nothing: RayAtNothing::Ignored,
                 out_of_world: OutOfWorld::Kept,
                 refused_drag: RefusedDrag::Resent,
+                refusals: Refusals {
+                    move_: RefusedEdit {
+                        resent: Resent::Full,
+                        alert: None,
+                    },
+                    turn: RefusedEdit::SILENT,
+                    resize: RefusedEdit::SILENT,
+                    shape: RefusedEdit::SILENT,
+                    flags: RefusedEdit::SILENT,
+                    text: RefusedEdit::SILENT,
+                    sale: RefusedEdit {
+                        resent: Resent::Nothing,
+                        alert: Some(NoBuildAlert {
+                            text: "/You don't have permission to set object on sale",
+                            key: None,
+                        }),
+                    },
+                    undo: UndoRight::Anyone,
+                    duplicate: None,
+                    take_copy: Some(NamedAlert {
+                        text: "No permission to take copy object NAME",
+                        key: None,
+                    }),
+                    removal: None,
+                    link: LinkRights::OpenSims,
+                    member_deed_record: true,
+                    contents: ContentsRefusals {
+                        script: None,
+                        remove: None,
+                        copy_out: None,
+                    },
+                },
             },
         }
     }
@@ -3728,6 +3837,13 @@ impl LinkPolicy {
         key: Some("LinkFailedNoPermToEdit"),
     };
 
+    /// What Second Life says of a link that brings a prim of somebody other
+    /// than the root's owner (`object-link-stranger`, 2026-10-11).
+    pub const OWNERS_DIFFER: NoBuildAlert = NoBuildAlert {
+        text: "Link failed -- owners differ",
+        key: Some("LinkFailedOwnersDiffer"),
+    };
+
     /// What Second Life says of a delink that names a prim its owner may not
     /// modify.
     pub const UNLINK_REFUSED: NoBuildAlert = NoBuildAlert {
@@ -3760,7 +3876,7 @@ impl ChangePolicy {
     /// edit, which allows no drops, it refused (`events/changed-contents`).
     pub const REFUSED_DROP: NoBuildAlert = NoBuildAlert {
         text: "Unable to edit this!",
-        key: None,
+        key: Some("UnableEditItem"),
     };
 }
 
@@ -4211,6 +4327,169 @@ pub struct EditPolicy {
     /// — the prim is somebody else's, or a script in it takes the touch — is
     /// answered with.
     pub refused_drag: RefusedDrag,
+    /// What an edit, a copy, a take, a link or a write into the contents of
+    /// an object the editor holds no right over is answered with
+    /// (`object_rights`).
+    pub refusals: Refusals,
+}
+
+/// What a grid answers an agent with that sent an edit of an object it holds
+/// no right to make ([`EditPolicy::refusals`]) — measured by the conformance
+/// cases `object-edit-stranger`, `object-link-stranger` and
+/// `task-inventory-stranger` on aditi and the local OpenSim
+/// (`book/src/gridspec/building.md` § Somebody else's object, § Linking
+/// § Somebody else's prims, § Contents § Somebody else's prim).
+///
+/// Who holds which right is the same rule on both
+/// (`object_rights::effective`); what differs is what
+/// a refusal says. Second Life puts a viewer right that has drawn the edit
+/// and says why; OpenSim mostly says nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusals {
+    /// A move the agent may not make.
+    pub move_: RefusedEdit,
+    /// A turn the agent may not make.
+    pub turn: RefusedEdit,
+    /// A resize: it needs modify, which the move bit does not give.
+    pub resize: RefusedEdit,
+    /// A shape.
+    pub shape: RefusedEdit,
+    /// The physical, temporary and phantom flags.
+    pub flags: RefusedEdit,
+    /// A name and a description.
+    pub text: RefusedEdit,
+    /// A sale.
+    pub sale: RefusedEdit,
+    /// Who may step an object back out of its moves.
+    pub undo: UndoRight,
+    /// What a duplicate the agent may not make is answered with.
+    pub duplicate: Option<NamedAlert>,
+    /// What a take of a copy the agent may not make is answered with.
+    pub take_copy: Option<NamedAlert>,
+    /// What a take or a return the agent may not make is answered with. A
+    /// delete to the Trash and an `ObjectDelete` are refused in silence on
+    /// both grids.
+    pub removal: Option<NamedAlert>,
+    /// How a link of prims the linker may not modify, or of two owners'
+    /// prims, is refused.
+    pub link: LinkRights,
+    /// Whether a member without the power to deed, refused, is sent the
+    /// object's record: OpenSim, measured; its `ObjectOwner` handler sends
+    /// nothing itself, so the record is presumably the group set's pending
+    /// update. Second Life alerts instead ([`EditPolicy::deed_refusal`]).
+    pub member_deed_record: bool,
+    /// What a write into a prim's contents the agent may not make is
+    /// answered with.
+    pub contents: ContentsRefusals,
+}
+
+impl Refusals {
+    /// What Second Life says of a refused move.
+    const CANT_REPOSITION: NoBuildAlert = NoBuildAlert {
+        text: "Can't reposition -- permission denied",
+        key: None,
+    };
+
+    /// What Second Life says of a refused turn.
+    const CANT_ROTATE: NoBuildAlert = NoBuildAlert {
+        text: "Can't rotate -- permission denied",
+        key: None,
+    };
+
+    /// What Second Life says of a refused resize.
+    const CANT_RESCALE: NoBuildAlert = NoBuildAlert {
+        text: "Can't rescale -- permission denied",
+        key: None,
+    };
+}
+
+/// What one refused edit is answered with ([`Refusals`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefusedEdit {
+    /// What the agent is sent of the object as the grid has it.
+    pub resent: Resent,
+    /// The alert beside it, where there is one.
+    pub alert: Option<NoBuildAlert>,
+}
+
+impl RefusedEdit {
+    /// Nothing at all.
+    pub const SILENT: Self = Self {
+        resent: Resent::Nothing,
+        alert: None,
+    };
+}
+
+/// What a refused edit sends the agent of the object as the grid has it
+/// ([`RefusedEdit::resent`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resent {
+    /// Nothing.
+    Nothing,
+    /// A terse update of where it stands.
+    Terse,
+    /// A full `ObjectUpdate`.
+    Full,
+    /// Its record, unchanged.
+    Record,
+}
+
+/// Who may step an object back out of its moves ([`Refusals::undo`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoRight {
+    /// An agent that may modify it: Second Life, where a stranger's `Undo` is
+    /// answered with nothing. Which right it asks for is not measured; the
+    /// fake grid asks for modify.
+    Modify,
+    /// Anybody: OpenSim, whose handler asks nobody's permission.
+    Anyone,
+}
+
+/// An alert that names the object it refuses ([`Refusals`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NamedAlert {
+    /// The alert's text, `NAME` standing for the object's name.
+    pub text: &'static str,
+    /// The key of the `AlertInfo` block that comes with it, where there is
+    /// one.
+    pub key: Option<&'static str>,
+}
+
+impl NamedAlert {
+    /// The text, naming `name`.
+    #[must_use]
+    pub fn naming(&self, name: &str) -> String {
+        self.text.replace("NAME", name)
+    }
+}
+
+/// How a link the linker has no right to make is refused
+/// ([`Refusals::link`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkRights {
+    /// Whole and with an alert: Second Life asks first whether the linker
+    /// may modify the root (`LinkFailedNoPermToEdit`), then whether every
+    /// prim it brings is the root owner's (`LinkFailedOwnersDiffer`), then
+    /// whether it may modify each.
+    Alerted,
+    /// Without a word, OpenSim's `Scene.LinkObjects`: nothing links where the
+    /// linker may not modify the root or where the prims it brings have more
+    /// than one owner between them; a prim the linker may not modify is left
+    /// out, and a link left with none links nothing.
+    OpenSims,
+}
+
+/// What a write into a prim's contents the writer may not make is answered
+/// with ([`Refusals::contents`]). Nothing lands, and the prim's owner is told
+/// nothing, on either grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentsRefusals {
+    /// A script made or dropped in.
+    pub script: Option<NoBuildAlert>,
+    /// An item removed.
+    pub remove: Option<NoBuildAlert>,
+    /// An item copied out into the writer's inventory.
+    pub copy_out: Option<NoBuildAlert>,
 }
 
 /// What an update of a held mouse button that moves nothing is answered with

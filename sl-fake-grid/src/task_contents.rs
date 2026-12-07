@@ -73,6 +73,7 @@ pub(crate) struct ContentsStores<'a> {
 /// contents, or a question about a script in one. `None` for anything else.
 pub(crate) fn answer_contents_write(
     stores: ContentsStores<'_>,
+    rights: &crate::object_edits::GroupRights<'_>,
     announcement: InventoryAnnouncement,
     mint: &dyn Fn() -> uuid::Uuid,
     event: &ServerEvent,
@@ -85,6 +86,12 @@ pub(crate) fn answer_contents_write(
         sim,
     } = stores;
     let policy = world.contents;
+    let refused = world.edit.refusals.contents;
+    // Who may write into a prim: an agent that may modify it
+    // ([`crate::object_rights`]).
+    let editor = |world: &SceneFixtures, local_id: RegionLocalObjectId| {
+        crate::object_rights::may(world, local_id, rights, sl_wire::Permissions::MODIFY)
+    };
     match event {
         // An agent inventory item dropped into a prim. The simulator resolves
         // the item by id from the agent's *own* inventory rather than trusting
@@ -92,8 +99,7 @@ pub(crate) fn answer_contents_write(
         // task copy is a new item, not the same one in two places.
         ServerEvent::UpdateTaskInventory { local_id, item, .. } => {
             let object = world.object_by_local_id(*local_id)?;
-            let agent = sim.agent_id()?;
-            let editor = object.owner_id == agent.uuid();
+            let editor = editor(world, *local_id);
             // An item the prim holds already: the contents tab's rename, which
             // writes the item back with its new name and description.
             if world
@@ -167,7 +173,8 @@ pub(crate) fn answer_contents_write(
             let agent = sim.agent_id()?;
             // Nobody but the prim's editor puts a script into it, whether or
             // not it allows drops.
-            if object.owner_id != agent.uuid() {
+            if !editor(world, *local_id) {
+                tell_refused(sim, refused.script, now);
                 return Some(Vec::new());
             }
             let mut script = if params.item.item_id.uuid().is_nil() {
@@ -201,8 +208,9 @@ pub(crate) fn answer_contents_write(
             Some(changes)
         }
         ServerEvent::RemoveTaskInventory { local_id, item_id } => {
-            let object = world.object_by_local_id(*local_id)?;
-            if object.owner_id != sim.agent_id()?.uuid() {
+            let _object = world.object_by_local_id(*local_id)?;
+            if !editor(world, *local_id) {
+                tell_refused(sim, refused.remove, now);
                 return Some(Vec::new());
             }
             let contents = world.objects.contents_mut(*local_id)?;
@@ -232,6 +240,12 @@ pub(crate) fn answer_contents_write(
             item_id,
         } => {
             let _object = world.object_by_local_id(*local_id)?;
+            // Nothing is copied out of a prim the agent may not modify, on
+            // either grid (OpenSim's `CanCopyObjectInventory`).
+            if !editor(world, *local_id) {
+                tell_refused(sim, refused.copy_out, now);
+                return Some(Vec::new());
+            }
             let contents = world.objects.contents_mut(*local_id)?;
             let held = contents
                 .items
@@ -363,6 +377,14 @@ fn start_script(
         tracing::warn!("telling of a started script failed: {error}");
     }
     vec![RegionChange::ContentsListed { local_id }]
+}
+
+/// Sends a writer refused a write into a prim's contents `alert`, where its
+/// grid says anything ([`ContentsRefusals`](crate::imitates::ContentsRefusals)).
+fn tell_refused(sim: &mut SimSession, alert: Option<crate::imitates::NoBuildAlert>, now: Instant) {
+    if let Some(alert) = alert {
+        crate::object_edits::send_alert(sim, alert, &[], now);
+    }
 }
 
 /// Says what a grid says of a write into the prim `local_id`: to the session

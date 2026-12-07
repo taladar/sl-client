@@ -1505,7 +1505,8 @@ region's own lock:
   works them out for that session's agent (`as_seen_by`, OpenSim's
   `GenerateClientFlags`) from the object's owner and masks. The owner gets what
   the owner mask grants; anyone else what the everyone mask grants. Group
-  sharing is not modelled. A prim nobody has changed carries OpenSim's new-prim
+  sharing is not modelled in the flags; it is in what an edit is let do
+  (`object_rights.rs`). A prim nobody has changed carries OpenSim's new-prim
   masks — everything to the owner, nothing to anyone else — so a prim one viewer
   rezzes is editable there and nowhere else, and a permissions edit re-sends the
   object so each viewer's flags follow. Until 2026-09-30 the flags were whatever

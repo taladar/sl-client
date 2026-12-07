@@ -802,6 +802,15 @@ fn deed(
         if let Some(alert) = world.edit.deed_refusal {
             send_alert(sim, alert, &[], now);
         }
+        // OpenSim sends a member its object's record, unchanged; somebody
+        // outside the group nothing.
+        if world.edit.refusals.member_deed_record && rights.groups.is_member(group) {
+            for local_id in local_ids {
+                if let Some(record) = world.record_of(*local_id) {
+                    push_properties(sim, &record, now);
+                }
+            }
+        }
         return Vec::new();
     }
     let mut changes = Vec::new();
@@ -1031,7 +1040,20 @@ fn copy_object(
     if let Some(record) = record.as_mut() {
         record.object_id = copy.full_id;
         if let Some(agent) = sim.agent_id() {
-            record.last_owner_id = agent.uuid();
+            // A copy somebody else makes is theirs, with the masks the next
+            // owner is given, and names the original's owner its last owner.
+            let theirs = OwnerKey::Agent(agent);
+            if record.owner == theirs {
+                record.last_owner_id = agent.uuid();
+            } else {
+                record.last_owner_id = record.owner.uuid();
+                record.owner = theirs;
+                record.permissions = crate::object_rights::next_owners(
+                    record.permissions,
+                    world.edit.masks == crate::imitates::MaskRules::OpenSim,
+                );
+                copy.owner_id = agent.uuid();
+            }
         }
     }
     copy.properties = record;

@@ -132,16 +132,36 @@ pub(crate) async fn dispatch_caps(
             // A prim's contents are the region's: the listing is read out of
             // the world the session shares with its neighbours.
             CapsDispatch::TaskInventory(query) => {
-                let world = Arc::clone(&shared.state.lock().await.world);
+                let state = shared.state.lock().await;
+                let world = Arc::clone(&state.world);
                 let world = world.lock();
-                let contents = world.local_id_of(query.task).map(|local_id| {
-                    world
-                        .objects
-                        .contents(local_id)
-                        .map_or((0, &[][..]), |held| (held.serial, held.items.as_slice()))
+                let rights = crate::object_edits::GroupRights {
+                    agent: state.avatar.agent_id,
+                    groups: &state.groups,
+                    policy: &state.groups_policy,
+                };
+                let listed = world.local_id_of(query.task).map(|local_id| {
+                    world.objects.contents(local_id).map_or_else(
+                        || (0, Vec::new()),
+                        |held| {
+                            (
+                                held.serial,
+                                crate::object_rights::listed_to(
+                                    &world,
+                                    local_id,
+                                    &rights,
+                                    &held.items,
+                                ),
+                            )
+                        },
+                    )
                 });
+                let contents = listed
+                    .as_ref()
+                    .map(|(serial, items)| (*serial, items.as_slice()));
                 let response = SimCaps::task_inventory_response(query, contents, dialect);
                 drop(world);
+                drop(state);
                 return response;
             }
             // The compiler is the grid's, and what a compile does to the

@@ -827,7 +827,20 @@ default
     /// `changed(CHANGED_REGION_START)` and by `on_rez`.
     async fn a_script_keeps_its_state(imitated: ImitatedGrid) -> Result<(), TestError> {
         let region = counting_region()?;
-        let mut scene = scene_of(imitated, region).await?;
+        // The box's owner, since nobody else may take it.
+        let mut scene = scene_with(
+            imitated,
+            region,
+            RegionConfig {
+                heartbeat: HeartbeatConfig::stepped(Duration::from_millis(100)),
+                ..RegionConfig::default()
+            },
+            AccountConfig {
+                agent_id: Some(box_owner()),
+                ..AccountConfig::new("Test", "User", "password")
+            },
+        )
+        .await?;
         scene.tick(2).await?;
         assert_eq!(scene.count("one").await?, "heard 1");
         assert_eq!(scene.count("two").await?, "heard 2");

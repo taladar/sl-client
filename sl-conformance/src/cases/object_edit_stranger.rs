@@ -24,9 +24,8 @@
 //!
 //! What each live grid answered is stated in `MEASURED` and written up in
 //! `book/src/gridspec/building.md` § Somebody else's object; every run is
-//! held to it. The fake grid lets anybody edit anything
-//! (`server-fake-grid-edit-permission-enforcement`), so the case is live
-//! only.
+//! held to it, and it runs offline on both fake flavours, which refuse a
+//! stranger's edits as each grid does (`sl-fake-grid`'s `object_rights`).
 //!
 //! `2av`, `[both]`. Everything either avatar left standing is derezzed to its
 //! Trash at the end, also when a leg fails.
@@ -661,7 +660,7 @@ impl GridTest for ObjectEditStranger {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {

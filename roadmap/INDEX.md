@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 293 |
+| ready | 292 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1686 |
+| done | 1687 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2207** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (293)
+## ready (292)
 
 ### viewer
 
@@ -977,9 +977,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### server
 
-- [`server-fake-grid-edit-permission-enforcement`](ready/server-fake-grid-edit-permission-enforcement.md)
-  — Fake grid — refuse edits the editor may not make, as each grid refuses them
-  (blocked by `gridspec-object-edit` (done))
 - [`server-fake-grid-estate-actions`](ready/server-fake-grid-estate-actions.md)
   — Fake grid — kick, eject, freeze, teleport home, estate messages and restarts
 - [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
@@ -1171,7 +1168,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1686)
+## done (1687)
 
 ### protocol
 
@@ -4559,6 +4556,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-directory-search`](done/server-fake-grid-directory-search.md)
   — Fake grid — answer directory searches from an index of accounts, parcels and
   fixtures (blocked by `gridspec-search-directory` (done))
+- [`server-fake-grid-edit-permission-enforcement`](done/server-fake-grid-edit-permission-enforcement.md)
+  — Fake grid — refuse edits the editor may not make, as each grid refuses them
+  (blocked by `gridspec-object-edit` (done))
 - [`server-fake-grid-friends-presence`](done/server-fake-grid-friends-presence.md)
   — Fake grid — a mutable friendship store with rights, presence fan-out and
   calling cards (blocked by `gridspec-friends-presence` (done))
