@@ -788,6 +788,15 @@ impl SharedSim {
                     )
                     .unwrap_or_default(),
                 );
+                // The estate's `telehub` method, which `SimSession` decodes
+                // into events of their own.
+                crate::telehubs::answer_telehub_request(
+                    &mut world,
+                    state.policy.estate_manager,
+                    &mut state.sim,
+                    &event,
+                    now,
+                );
                 // A display-name change is the agent's own session's to
                 // store and say; the rest of the region learns it here.
                 if let ServerEvent::DisplayNameChanged(update) = &event {
@@ -908,9 +917,16 @@ impl SharedSim {
                     })
                     .unwrap_or_default()
             };
+            let worlds = Arc::clone(&state.worlds);
+            let hubs = move |handle: sl_proto::RegionHandle| {
+                worlds
+                    .iter()
+                    .find(|(region, _world)| *region == handle)
+                    .and_then(|(_region, world)| crate::telehubs::hub_mark(&world.lock()))
+            };
             crate::world_map::answer_map_request(
                 &state.map_policy,
-                (&state.map, &roster),
+                (&state.map, &roster, &hubs),
                 state.identity.region_handle,
                 &mut state.sim,
                 &event,

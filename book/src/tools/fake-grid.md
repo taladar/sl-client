@@ -747,10 +747,13 @@ Each request is answered as the imitated grid answers it
   the asker, as each flavour draws them: a count per 64 m square at its
   corner (Second Life) or an item each at its whole metre (OpenSim); with
   nobody to show, the one item both grids send then, a count of zero on the
-  region's corner (Second Life) or a metre in (OpenSim). Any other type gets
-  no reply, since the grid has no telehubs, land for sale or events — except
-  that the OpenSim flavour answers any request naming the agent's own
-  region with its agent locations, as OpenSim does.
+  region's corner (Second Life) or a metre in (OpenSim). For telehubs, every
+  region's telehub, whichever region is named (Second Life), or the agent's
+  own region's for a handle of zero (OpenSim); the OpenSim flavour also
+  answers any request naming the agent's own region with its agent locations
+  and then its telehub, as OpenSim does, and follows another region's agent
+  locations with that region's telehub, its id set. Any other type gets no
+  reply, since the grid has no land for sale or events.
 - **`MapLayerRequest`** — a reply with no layers (Second Life) or OpenSim's
   one whole-grid layer.
 

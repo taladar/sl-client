@@ -107,8 +107,9 @@ const SEQUENCE_BASE: i32 = 7300;
 
 /// The legs only an avatar with estate rights can run, in order: what each
 /// grid without them records instead.
-const OWNER_LEGS: [&str; 23] = [
+const OWNER_LEGS: [&str; 24] = [
     "b_set_home",
+    "telehub",
     "region_message",
     "estate_message",
     "allow_add",
@@ -166,13 +167,6 @@ const NOT_IMITATED_AS_SECOND_LIFE: &[&str] = &[
     "covenant_a",
     "covenant_b",
 ];
-
-/// What an OpenSim-flavoured fake grid is not held to: B setting its home at
-/// the spot, which the live Default Region allows anyone because its centre
-/// parcel holds the region's telehub (`LandManagementModule.ClientOnSetHome`'s
-/// rule for a parcel with a telehub), where the fake region has none and only
-/// the land's owner and the estate's managers may (`server-fake-grid-telehubs`).
-const NOT_IMITATED_AS_OPENSIM: &[&str] = &["b_set_home_told_b"];
 
 /// An answer both grids give.
 const fn both(answer: Answer) -> Measured<Answer> {
@@ -297,7 +291,21 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "b_set_home_told_b",
         each(
             Answer::Text("not measured: no estate rights on aditi (gridspec-aditi-test-land)"),
-            Answer::Text("agent alert \"Home position set.\""),
+            Answer::Text("alert \"Home position set.\" keyed HomePositionSet []"),
+        ),
+    ),
+    (
+        "telehub_told_a",
+        each(
+            Answer::Text("not measured: no estate rights on aditi (gridspec-aditi-test-land)"),
+            Answer::Text("telehub \"Object\", spawn points at 2.65,-2.69,0.00"),
+        ),
+    ),
+    (
+        "telehub_told_b",
+        each(
+            Answer::Text("not measured: no estate rights on aditi (gridspec-aditi-test-land)"),
+            Answer::Text("nothing"),
         ),
     ),
     (
@@ -769,8 +777,7 @@ impl GridTest for Estate {
             let held: Vec<(&str, Measured<Answer>)> = MEASURED
                 .iter()
                 .filter(|(key, _measured)| {
-                    !(grid == Grid::FakeSl && NOT_IMITATED_AS_SECOND_LIFE.contains(key)
-                        || grid == Grid::FakeOpensim && NOT_IMITATED_AS_OPENSIM.contains(key))
+                    !(grid == Grid::FakeSl && NOT_IMITATED_AS_SECOND_LIFE.contains(key))
                 })
                 .copied()
                 .collect();
@@ -903,6 +910,34 @@ fn describe_im(scene: &Scene, im: &InstantMessage) -> String {
     )
 }
 
+/// A `TelehubInfo` in words: the telehub's name and each spawn point's offset
+/// from it, to the centimetre, or `no telehub`. The telehub's own position is
+/// left out, since it stands on the ground and the grounds differ.
+fn describe_telehub(scene: &Scene, info: &sl_client_tokio::TelehubInfo) -> String {
+    if info.object_id.is_none() {
+        return "no telehub".to_owned();
+    }
+    let spawns = info
+        .spawn_points
+        .iter()
+        // Plus zero, so a negative zero reads as zero.
+        .map(|offset| {
+            format!(
+                "{:.2},{:.2},{:.2}",
+                offset.x + 0.0,
+                offset.y + 0.0,
+                offset.z + 0.0
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    format!(
+        "telehub \"{}\", spawn points at {}",
+        scene.scrub(&info.object_name),
+        if spawns.is_empty() { "none" } else { &spawns }
+    )
+}
+
 /// Folds one event into `got`; `None` for an event the census does not read.
 fn fold(scene: &Scene, got: &mut Got, event: &Event) -> Option<()> {
     let line = match event {
@@ -940,6 +975,7 @@ fn fold(scene: &Scene, got: &mut Got, event: &Event) -> Option<()> {
             scene.scrub(&chat.message)
         ),
         Event::EstateInfo(info) => describe_info(scene, info),
+        Event::TelehubInfo(info) => describe_telehub(scene, info),
         Event::EstateAccessList { kind, members, .. } => {
             got.lists.push((*kind, members.clone()));
             format!(
@@ -1594,6 +1630,15 @@ async fn legs(
                     z: 0.0,
                 },
             }],
+        )
+        .await?;
+    // What B could set its home on: the region's telehub, as A reads it.
+    census
+        .leg(
+            metrics,
+            "telehub",
+            Who::A,
+            vec![Command::RequestTelehubInfo],
         )
         .await?;
 

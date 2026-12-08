@@ -169,7 +169,7 @@ pub(crate) async fn teleport_session(
 
     // Read what the destination session inherits, and reject a session
     // whose agent is not actually here.
-    let (source_seq, source_region, ids, agent_id, standing) = {
+    let (source_seq, source_region, ids, agent_id, standing, manages_estate) = {
         let state = source.state.lock().await;
         if !state.sim.is_root_agent() {
             return Err(Error::NotRootAgent);
@@ -180,13 +180,48 @@ pub(crate) async fn teleport_session(
             state.ids,
             state.avatar.agent_id,
             state.sim.arrival_position().position,
+            state.policy.estate_manager,
         )
     };
     let policy = core.teleport_policy;
 
-    // A parcel's landing point, on a grid that routes to it.
+    // The region's telehub, where its estate does not allow direct teleport:
+    // it has the say before any landing point (OpenSim's
+    // `CheckLocalTPLandingPoint` and `CheckAndAdjustLandingPoint_OS`).
     let local = source_region == request.region;
-    let routed = landing_point(core, &request, agent_id);
+    let hub = {
+        let world = dest_region.world.lock();
+        let aim = vector_of(request.arrival.position);
+        if local {
+            crate::telehubs::routed_local_teleport(
+                &world,
+                (&vector_of(standing), &aim),
+                manages_estate,
+                request.flags,
+            )
+        } else if crate::telehubs::routes(request.flags) {
+            crate::telehubs::routed_arrival(&world, &aim).map(crate::telehubs::LocalRouting::To)
+        } else {
+            None
+        }
+    };
+    let routed = match hub {
+        Some(crate::telehubs::LocalRouting::NoCloser) => {
+            let refusal = Refusal::plain(
+                request.flags | policy.local_flags,
+                Vec::new(),
+                policy.no_closer,
+            );
+            report_refusal(source, &policy, &refusal).await;
+            return Ok(TeleportOutcome::Refused);
+        }
+        Some(crate::telehubs::LocalRouting::To(spawn)) => {
+            request.arrival.position = RegionCoordinates::new(spawn.x, spawn.y, spawn.z);
+            None
+        }
+        // A parcel's landing point, on a grid that routes to it.
+        None => landing_point(core, &request, agent_id),
+    };
     if let Some(landing) = routed {
         // A local teleport the landing point brings no closer fails, before
         // anything moves (OpenSim's `CheckLocalTPLandingPoint`, which mimics
@@ -688,6 +723,15 @@ fn landmark_place(
     }?;
     let position = asset.local_position()?;
     Some((region, position))
+}
+
+/// `at` as a vector.
+const fn vector_of(at: RegionCoordinates) -> sl_types::lsl::Vector {
+    sl_types::lsl::Vector {
+        x: at.x(),
+        y: at.y(),
+        z: at.z(),
+    }
 }
 
 /// The straight-line distance between two places in a region.

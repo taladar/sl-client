@@ -1150,6 +1150,7 @@ impl GridCore {
             crate::imitates::EnvironmentChangeReply::Bare
         ));
         sim.set_attachment_resources_label(self.attachment_resources_label);
+        let arrival = arrival.map(|arrival| route_login(region, arrival));
         if let Some(arrival) = arrival {
             sim.set_arrival_position(arrival.position, arrival.look_at);
         } else {
@@ -1171,18 +1172,22 @@ impl GridCore {
                 .edits
                 .ground(&region.config.terrain)
                 .height_at(center.x, center.y);
-            sim.set_arrival_position(
-                sl_types::map::RegionCoordinates::new(
-                    center.x,
-                    center.y,
-                    ground + AVATAR_CENTRE_ABOVE_GROUND_M,
-                ),
-                Vector {
-                    x: 1.0,
-                    y: 0.0,
-                    z: 0.0,
+            let arrival = route_login(
+                region,
+                ArrivalPlacement {
+                    position: sl_types::map::RegionCoordinates::new(
+                        center.x,
+                        center.y,
+                        ground + AVATAR_CENTRE_ABOVE_GROUND_M,
+                    ),
+                    look_at: Vector {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
                 },
             );
+            sim.set_arrival_position(arrival.position, arrival.look_at);
         }
         // The region's environment: the scene's own, or the stock day labelled
         // as the imitated grid labels its default. Either names its region, as
@@ -1687,6 +1692,35 @@ fn region_id_base(index: usize) -> RegionLocalObjectId {
 /// How many region-local ids apart two regions of a grid start minting
 /// ([`region_id_base`]).
 const REGION_ID_SPAN: u32 = 1 << 20;
+
+/// Where a login asking for `arrival` lands in `region`: at the spawn point
+/// its telehub routes a login to, where it routes one
+/// ([`crate::telehubs::routed_arrival`]), stood on the ground where that is
+/// below it; where it asked otherwise.
+fn route_login(region: &RegionEntry, arrival: ArrivalPlacement) -> ArrivalPlacement {
+    let world = region.world.lock();
+    let aim = arrival.position;
+    let Some(spawn) = crate::telehubs::routed_arrival(
+        &world,
+        &Vector {
+            x: aim.x(),
+            y: aim.y(),
+            z: aim.z(),
+        },
+    ) else {
+        return arrival;
+    };
+    let ground = world
+        .edits
+        .ground(&region.config.terrain)
+        .height_at(spawn.x, spawn.y)
+        + AVATAR_CENTRE_ABOVE_GROUND_M;
+    drop(world);
+    ArrivalPlacement {
+        position: sl_types::map::RegionCoordinates::new(spawn.x, spawn.y, spawn.z.max(ground)),
+        look_at: arrival.look_at,
+    }
+}
 
 /// Derives the `get_grid_info` document: the login URI doubles as the
 /// economy helper URI (the helper scripts live next to the login endpoint).

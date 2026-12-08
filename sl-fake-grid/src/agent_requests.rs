@@ -172,7 +172,8 @@ impl SetHome {
 /// Applies the grid's set-home rule to a Set-Home of `position` by `agent_id`,
 /// storing it where the rule allows: the land's owner may set home on it, and
 /// on a grid that lets them an estate manager may set home anywhere in the
-/// region (OpenSim's `IsAdministrator`).
+/// region (OpenSim's `IsAdministrator`) and anybody on the parcel holding the
+/// region's telehub.
 pub(crate) fn set_home(
     estate_manager: bool,
     store: HomeStore<'_>,
@@ -185,7 +186,9 @@ pub(crate) fn set_home(
         return SetHome::Outside;
     };
     let allowed = parcel.owner.uuid() == agent_id.uuid()
-        || (store.policy.managers_may_set_home && estate_manager);
+        || (store.policy.managers_may_set_home && estate_manager)
+        || (store.policy.telehub_parcel_open
+            && crate::telehubs::on_telehub_parcel(world, position.x(), position.y()));
     if !allowed {
         return SetHome::Refused;
     }

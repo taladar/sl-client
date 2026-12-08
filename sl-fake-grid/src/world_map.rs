@@ -15,8 +15,11 @@
 //! says when it matches nothing, and whether there are map layers at all.
 //!
 //! What this grid has nothing to say about is left unanswered, as both live
-//! grids leave it: it has no telehubs, no land for sale and no events, and a
-//! request for those items gets no reply. A region's agent locations are its
+//! grids leave it: it has no land for sale and no events, and a request for
+//! those items gets no reply. A region's telehub ([`crate::telehubs`]) is an
+//! item as the flavour's grid lists it ([`TelehubItems`]): every region's,
+//! whichever is named, on Second Life; the agent's own region's, and a named
+//! region's after its agent locations, on OpenSim. A region's agent locations are its
 //! residents but the asker, as the flavour's grid makes items of them
 //! ([`AgentItems`]), or the one item both grids send for a region with nobody
 //! to show. Both are answered as the region stands: OpenSim's habit of
@@ -36,8 +39,11 @@ use sl_types::key::{AgentKey, TextureKey};
 use sl_types::lsl::Vector;
 use sl_types::map::{GlobalCoordinates, GridCoordinates, GridRectangle};
 
-use crate::imitates::{AgentItems, DotName, EmptyCells, MapLayerAnswer, MapPolicy, NameMatch};
+use crate::imitates::{
+    AgentItems, DotName, EmptyCells, MapLayerAnswer, MapPolicy, NameMatch, TelehubItems,
+};
 use crate::runtime::RegionEntry;
+use crate::telehubs::HubMark;
 
 /// The width and height, in metres, of every region a fake grid serves.
 ///
@@ -84,12 +90,17 @@ fn block_for(entry: &RegionEntry) -> MapRegionInfo {
 /// position in the region ([`crate::world::SceneFixtures::residents`]).
 pub(crate) type Roster<'a> = &'a dyn Fn(RegionHandle) -> Vec<(AgentKey, Vector)>;
 
+/// Each region's telehub object, by its handle
+/// ([`crate::telehubs::hub_mark`]).
+pub(crate) type Hubs<'a> = &'a dyn Fn(RegionHandle) -> Option<HubMark>;
+
 /// Answers one world-map request from `map`, the grid's whole region
 /// catalogue, as `policy`'s grid does. `here` is the region handle of the
-/// session answering, and `roster` who stands where in each region.
+/// session answering, `roster` who stands where in each region and `hubs`
+/// each region's telehub.
 pub(crate) fn answer_map_request(
     policy: &MapPolicy,
-    (map, roster): (&[MapRegionInfo], Roster<'_>),
+    (map, roster, hubs): (&[MapRegionInfo], Roster<'_>, Hubs<'_>),
     here: RegionHandle,
     sim: &mut SimSession,
     event: &ServerEvent,
@@ -135,7 +146,7 @@ pub(crate) fn answer_map_request(
             for (kind, items) in item_answer(
                 policy,
                 map,
-                (here, asker, roster),
+                (here, asker, roster, hubs),
                 *item_type,
                 *region_handle,
             ) {
@@ -322,14 +333,15 @@ fn name_answer(
 
 /// The replies to a `MapItemRequest`: each a type and its items.
 ///
-/// Only agent locations are ever answered, since this grid has no other
-/// item: the region's residents but the asker ([`agent_items`]), or the one
-/// item both grids send for a region with nobody to show. A region the grid
-/// does not have is not answered about on either.
+/// Agent locations — the region's residents but the asker ([`agent_items`]),
+/// or the one item both grids send for a region with nobody to show — and
+/// telehubs, as the grid lists them ([`TelehubItems`]); this grid has no
+/// other item. A region the grid does not have is not answered about on
+/// either.
 fn item_answer(
     policy: &MapPolicy,
     map: &[MapRegionInfo],
-    (here, asker, roster): (RegionHandle, Option<AgentKey>, Roster<'_>),
+    (here, asker, roster, hubs): (RegionHandle, Option<AgentKey>, Roster<'_>, Hubs<'_>),
     item_type: MapItemType,
     region_handle: RegionHandle,
 ) -> Vec<(MapItemType, Vec<MapItem>)> {
@@ -339,9 +351,30 @@ fn item_answer(
     if !map.iter().any(|block| block.region_handle == target) {
         return Vec::new();
     }
+    let telehubs_asked = matches!(item_type, MapItemType::Telehub);
+    if telehubs_asked && policy.telehubs == TelehubItems::GridWide {
+        let items: Vec<MapItem> = map
+            .iter()
+            .filter_map(|block| {
+                hubs(block.region_handle).map(|mark| hub_item(block.region_handle, &mark, false))
+            })
+            .collect();
+        return if items.is_empty() {
+            Vec::new()
+        } else {
+            vec![(MapItemType::Telehub, items)]
+        };
+    }
     let agents = matches!(item_type, MapItemType::AgentLocations)
         || (policy.named_region_sends_agents && named && target == here);
     if !agents {
+        // OpenSim's own region's telehub, asked for with a zero handle; a
+        // region without one is not answered.
+        if telehubs_asked && !named && policy.telehubs == TelehubItems::OwnRegion {
+            return hubs(here)
+                .map(|mark| vec![(MapItemType::Telehub, vec![hub_item(here, &mark, false)])])
+                .unwrap_or_default();
+        }
         return Vec::new();
     }
     let others: Vec<Vector> = roster(target)
@@ -350,14 +383,47 @@ fn item_answer(
         .map(|(_agent, at)| at)
         .collect();
     let items = agent_items(policy, target, &others);
-    vec![(
+    let mut answer = vec![(
         MapItemType::AgentLocations,
         if items.is_empty() {
             vec![empty_region_dot(policy, target)]
         } else {
             items
         },
-    )]
+    )];
+    // OpenSim follows a named region's agent locations with its telehub: its
+    // own region's whatever type was asked for, another region's with the
+    // object's id (`WorldMapModule`'s remote answer).
+    if named
+        && policy.telehubs == TelehubItems::OwnRegion
+        && let Some(mark) = hubs(target)
+    {
+        answer.push((
+            MapItemType::Telehub,
+            vec![hub_item(target, &mark, target != here)],
+        ));
+    }
+    answer
+}
+
+/// The map item of `region`'s telehub `mark`: at its position cut to whole
+/// metres, called by its object's name, with `Extra` and `Extra2` zero (a
+/// telehub rather than an infohub), and naming the object where `with_id`.
+fn hub_item(region: RegionHandle, mark: &HubMark, with_id: bool) -> MapItem {
+    MapItem {
+        position: GlobalCoordinates::from_grid_and_region(
+            GridCoordinates::from(region),
+            sl_types::map::RegionCoordinates::new(
+                f32::from(whole_metre(mark.position.x)),
+                f32::from(whole_metre(mark.position.y)),
+                0.0,
+            ),
+        ),
+        id: with_id.then(|| mark.object.uuid()),
+        extra: 0,
+        extra2: 0,
+        name: mark.name.clone(),
+    }
 }
 
 /// The agent-location items of `region`'s avatars standing at `others`, as
@@ -492,6 +558,12 @@ mod test {
         within,
     };
     use crate::imitates::{ImitatedGrid, NameMatch};
+    use crate::telehubs::HubMark;
+
+    /// No region has a telehub.
+    const fn no_hubs(_region: RegionHandle) -> Option<HubMark> {
+        None
+    }
 
     /// A map block for a region called `name` at grid `(x, y)`.
     fn block(name: &str, x: u32, y: u32) -> MapRegionInfo {
@@ -697,7 +769,7 @@ mod test {
                 let answer = item_answer(
                     &policy,
                     &pair(),
-                    (here, None, &nobody),
+                    (here, None, &nobody, &no_hubs),
                     MapItemType::AgentLocations,
                     handle,
                 );
@@ -715,7 +787,7 @@ mod test {
                 item_answer(
                     &policy,
                     &pair(),
-                    (here, None, &nobody),
+                    (here, None, &nobody, &no_hubs),
                     MapItemType::AgentLocations,
                     RegionHandle::from_grid(100, 100)
                 )
@@ -726,7 +798,7 @@ mod test {
                 item_answer(
                     &policy,
                     &pair(),
-                    (here, None, &nobody),
+                    (here, None, &nobody, &no_hubs),
                     MapItemType::Telehub,
                     RegionHandle(0)
                 )
@@ -737,7 +809,7 @@ mod test {
             item_answer(
                 &grid.map_policy(),
                 &pair(),
-                (here, None, &nobody),
+                (here, None, &nobody, &no_hubs),
                 MapItemType::Telehub,
                 handle,
             )
@@ -746,6 +818,85 @@ mod test {
         assert_eq!(named(ImitatedGrid::SecondLife, here), 0);
         assert_eq!(named(ImitatedGrid::OpenSim, here), 1);
         assert_eq!(named(ImitatedGrid::OpenSim, east), 0);
+        Ok(())
+    }
+
+    /// A telehub is an item as each grid lists it: the whole grid's, with no
+    /// id, on Second Life whichever region is named; on OpenSim the agent's
+    /// own region's for a zero handle, after the agent locations of its own
+    /// region named, and with its id after another region's.
+    #[test]
+    fn a_telehub_is_an_item_as_each_grid_lists_it() -> Result<(), String> {
+        let here = RegionHandle::from_grid(1000, 1000);
+        let east = RegionHandle::from_grid(1001, 1000);
+        let object = sl_types::key::ObjectKey::from(uuid::Uuid::from_u128(0x7e1e));
+        let hubs = move |region: RegionHandle| {
+            (region == here).then(|| HubMark {
+                object,
+                local_id: sl_proto::RegionLocalObjectId(77),
+                name: "Object".to_owned(),
+                position: Vector {
+                    x: 129.9,
+                    y: 128.7,
+                    z: 21.25,
+                },
+                rotation: sl_types::lsl::Rotation {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                    s: 1.0,
+                },
+            })
+        };
+        let nobody = |_region: RegionHandle| Vec::new();
+        let ask = |grid: ImitatedGrid, from: RegionHandle, kind, handle| {
+            item_answer(
+                &grid.map_policy(),
+                &pair(),
+                (from, None, &nobody, &hubs),
+                kind,
+                handle,
+            )
+        };
+        let telehubs = |answer: &[(MapItemType, Vec<sl_proto::MapItem>)]| {
+            answer
+                .iter()
+                .filter(|(kind, _items)| *kind == MapItemType::Telehub)
+                .flat_map(|(_kind, items)| items.iter())
+                .map(|item| {
+                    (
+                        item.position.x() - 256_000.0,
+                        item.position.y() - 256_000.0,
+                        item.id,
+                        item.name.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let hub = (129.0, 128.0, None, "Object".to_owned());
+        let with_id = (129.0, 128.0, Some(object.uuid()), "Object".to_owned());
+        for handle in [RegionHandle(0), here, east] {
+            let answer = ask(ImitatedGrid::SecondLife, east, MapItemType::Telehub, handle);
+            assert_eq!(telehubs(&answer), vec![hub.clone()], "{handle:?}");
+        }
+        let os = ImitatedGrid::OpenSim;
+        let own = ask(os, here, MapItemType::Telehub, RegionHandle(0));
+        assert_eq!((own.len(), telehubs(&own)), (1, vec![hub.clone()]));
+        assert!(ask(os, east, MapItemType::Telehub, RegionHandle(0)).is_empty());
+        let named_own = ask(os, here, MapItemType::Telehub, here);
+        let kinds: Vec<MapItemType> = named_own.iter().map(|(kind, _items)| *kind).collect();
+        assert_eq!(
+            kinds,
+            vec![MapItemType::AgentLocations, MapItemType::Telehub]
+        );
+        assert_eq!(telehubs(&named_own), vec![hub]);
+        let remote = ask(os, east, MapItemType::AgentLocations, here);
+        assert_eq!(telehubs(&remote), vec![with_id]);
+        let zero = ask(os, here, MapItemType::AgentLocations, RegionHandle(0));
+        assert!(
+            telehubs(&zero).is_empty(),
+            "a zero handle is the type asked"
+        );
         Ok(())
     }
 
@@ -772,7 +923,7 @@ mod test {
             let answer = item_answer(
                 &grid.map_policy(),
                 &pair(),
-                (here, Some(agent(asker)), &roster),
+                (here, Some(agent(asker)), &roster, &no_hubs),
                 MapItemType::AgentLocations,
                 RegionHandle(0),
             );

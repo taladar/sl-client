@@ -62,7 +62,7 @@ the region the agent is in. Every reply echoed flags of 2.
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| telehubs (1) | the whole grid's, whichever region is named: eleven items in one reply, `Extra2` 0 for a telehub and 1 for an infohub, no id | handle zero: the agent's region's telehub, `Extra` and `Extra2` 0, in one reply. A region without one: no reply (its source) | no reply: it has none |
+| telehubs (1) | the whole grid's, whichever region is named: eleven items in one reply, `Extra2` 0 for a telehub and 1 for an infohub, no id | handle zero: the agent's region's telehub, `Extra` and `Extra2` 0, in one reply. A region without one: no reply (its source) | each flavour's: every region's telehub on `FakeSl`, the agent's own region's on `FakeOpensim`. The conformance grid's `FakeOpensim` start region has the live Default Region's telehub; its `FakeSl` regions have none |
 | land for sale (7) | the whole grid's, whichever region is named: 10,800 to 14,400 items in 490 to 650 replies of up to 27, the first seven at once and the rest over 16 to 28 s; the total differed from one request to the next. `Extra` the area, `Extra2` the price, the id set | handle zero: no reply (nothing was for sale) | no reply |
 | adult land for sale (10) | the whole grid's: 435 items in 25 replies within 4 ms | no reply | no reply |
 | events (2, 3, 9), classifieds (8), 4, 5 and 11 | no reply. Aditi may simply have no events | no reply | no reply |
@@ -81,7 +81,7 @@ the region the agent is in. Every reply echoed flags of 2.
 | `Extra` | how many others are at that spot. The first run's counts were one higher throughout, which a third resident in the region would explain | 1 | each flavour's |
 | `Name` | a UUID for another region; seven or eight characters that are not digits for the agent's own | 32 hexadecimal digits: an MD5 of the region's name and a clock tick | a UUID on `FakeSl`, 32 digits on `FakeOpensim` |
 | how soon somebody leaving shows | in the first answer, 2 s later, in both regions | in its own region at once. Asked from another region, the answer is kept for two minutes: the neighbour went on reading as empty 75 s after somebody arrived there and showed them at 150 s | at once, from any region: nothing is kept |
-| a region with one resident, asked about from another | that resident | that resident, and the region's telehub with it, this time with an id | that resident; no telehub |
+| a region with one resident, asked about from another | that resident | that resident, and the region's telehub with it, this time with an id | each flavour's |
 
 A viewer has to skip an item whose `Extra` is zero on both grids, and ours
 does. On Second Life the items are a count at a coarse position and not a

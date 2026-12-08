@@ -128,6 +128,53 @@ pub const START_REGION: &str = "Fake Region";
 /// region keeps the live grid's minute.
 pub const OBJECT_MINUTE: Duration = Duration::from_secs(6);
 
+/// The region-local id of the telehub an OpenSim-flavoured [`START_REGION`]
+/// has ([`live_default_region_telehub`]): clear of the catalogue's.
+const TELEHUB_LOCAL_ID: u32 = 0x7E10;
+
+/// The full id of that telehub.
+const TELEHUB_ID: u128 = 0x7E1E_0000_0001;
+
+/// The telehub the live OpenSim's Default Region has, given to an
+/// OpenSim-flavoured [`START_REGION`]: a half-metre box called `Object` where
+/// the local OpenSim's stands, on the fake region's higher ground, with its
+/// one spawn point (`regionsettings.TelehubObject` and `spawn_points` in its
+/// `OpenSim.db`, 2026-12-08). It stands on the region's one parcel, so anybody
+/// may set home anywhere in the region there, as the `estate` census's B does
+/// on the live grid; and its estate allows direct teleport, so it routes
+/// nobody.
+fn live_default_region_telehub(world: &mut sl_fake_grid::world::SceneFixtures) {
+    let object = sl_client_tokio::ObjectKey::from(Uuid::from_u128(TELEHUB_ID));
+    let half = sl_client_tokio::Vector {
+        x: 0.5,
+        y: 0.5,
+        z: 0.5,
+    };
+    let ground = f32::from(sl_fake_grid::scenario::STOCK_TERRAIN_HEIGHT_M);
+    world.objects.push(
+        sl_fake_grid::PrimFixture::boxed(
+            sl_client_tokio::RegionLocalObjectId(TELEHUB_LOCAL_ID),
+            object,
+            sl_fake_grid::fixtures::catalogue::CATALOGUE_OWNER_ID,
+            sl_client_tokio::Vector {
+                x: 129.886_26,
+                y: 128.691_2,
+                z: ground + 0.25,
+            },
+            half,
+        )
+        .build(),
+    );
+    world.telehub = Some(sl_fake_grid::Telehub {
+        object,
+        spawn_points: vec![sl_fake_grid::SpawnPoint {
+            yaw: -0.793_452_2,
+            pitch: 0.0,
+            distance: 3.775_838,
+        }],
+    });
+}
+
 /// The name of the region east of [`START_REGION`], announced as its
 /// neighbour: the border scene, whose marker pillar stands just past the
 /// shared edge.
@@ -501,6 +548,10 @@ impl FakeGridHarness {
                 .saturating_add(SCRIPTS_REGION_OFFSET),
             ..sl_fake_grid::RegionConfig::default()
         };
+        let mut start_scene = sl_fake_grid::catalogue();
+        if imitates == sl_fake_grid::ImitatedGrid::OpenSim {
+            live_default_region_telehub(&mut start_scene.world);
+        }
         let (_primary, founder, _founder_id) = ACCOUNTS[0];
         let (_secondary, member, _member_id) = ACCOUNTS[1];
         builder = builder
@@ -514,7 +565,7 @@ impl FakeGridHarness {
             // The rest of the grid search lists, as a grid-wide index does;
             // the OpenSim flavour has no such index and never sees it.
             .directory(sl_fake_grid::fixtures::directory::population())
-            .region(sl_fake_grid::catalogue().into_region(start))
+            .region(start_scene.into_region(start))
             .region(sl_fake_grid::fixtures::border::border().into_region(east))
             .region(far)
             .region(sl_fake_grid::fixtures::scripts_scene::region().into_region(scripts));

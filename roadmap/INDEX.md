@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 291 |
+| ready | 290 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1690 |
+| done | 1691 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2209** |
@@ -266,7 +266,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The OpenSim flavour names solid fixture bakes where OpenSim names the
   default placeholder
 - [`server-fake-grid-telehub-routing`](ideas/server-fake-grid-telehub-routing.md)
-  — Fake grid — route teleports to a region's telehub and spawn points
+  — Fake grid — route a scripted teleport by a telehub placed as Mauve's
 - [`server-fake-grid-teleport-edges`](ideas/server-fake-grid-teleport-edges.md)
   — Fake grid — the teleport edges each grid was measured handling and the fake
   grid does not model
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (291)
+## ready (290)
 
 ### viewer
 
@@ -1003,8 +1003,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `gridspec-parcel-access-and-ban-lines` (done),
   `server-fake-grid-parcel-on-movement` (done), `server-world-agent-movement`
   (done))
-- [`server-fake-grid-telehubs`](ready/server-fake-grid-telehubs.md) — Fake grid
-  — a region's telehub, and anyone setting home on its parcel
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
@@ -1165,7 +1163,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1690)
+## done (1691)
 
 ### protocol
 
@@ -4631,6 +4629,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `server-lsl-lib-avatar-control` (done), `server-fake-grid-money-ledger`
   (done), `server-lsl-lib-task-inventory` (done),
   `server-world-collision-and-physics` (done))
+- [`server-fake-grid-telehubs`](done/server-fake-grid-telehubs.md) — Fake grid —
+  a region's telehub, and anyone setting home on its parcel
 - [`server-fake-grid-top-objects-report`](done/server-fake-grid-top-objects-report.md)
   — Fake grid — a top-objects report with rows in it, and a return that finds
   them

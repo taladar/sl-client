@@ -407,7 +407,7 @@ an alert sent beside it.
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| who may set home | not a resident on land it does not own: refused in the sandbox, at a corner of the region and where a home teleport had just put the avatar ("on your land or at a mainland Infohub") | the land's owner and an estate manager, anywhere in the region (`IsAdministrator`; the test avatar manages the estate); a parcel with the telehub, and a group role with the power, by the source | the land's owner on both flavours, and an estate manager on OpenSim's |
+| who may set home | not a resident on land it does not own: refused in the sandbox, at a corner of the region and where a home teleport had just put the avatar ("on your land or at a mainland Infohub") | the land's owner and an estate manager, anywhere in the region (`IsAdministrator`; the test avatar manages the estate); a parcel with the telehub, and a group role with the power, by the source | the land's owner on both flavours; on OpenSim's an estate manager, and anybody on the parcel holding the region's telehub |
 | the capability's answer | `success` the **string** `"false"`, and `HomeLocation.LocationPos` the position it was asked, `X`/`Y`/`Z` reals — echoed although refused | stored: `success` `"true"` and the position as sent; refused: `{ success: "false" }` alone | each flavour's |
 | its media type | `application/llsd+xml` | `text/html;charset=UTF-8`: the handler sets none | each flavour's |
 | told beside a refusal | an `AlertMessage` "You can only set your 'Home Location' on your land or at a mainland Infohub." keyed `HomeLocationLimits` | — | each flavour's |
@@ -442,7 +442,10 @@ One refusal was met on the first run and is the telehub's: with the avatar at
 its home and a landmark made there, a teleport to it was refused
 `Could not teleport closer to destination` with the alert `CouldntTPCloser` —
 the telehub would have put it further from the landmark than it stood. The
-fake grid models no telehub, and holds no one to where an arrival lands.
+fake grid has telehubs, and routes to one only where the region's estate does
+not allow direct teleport, by OpenSim's rules (see
+[Estate](estate.md#the-telehub)); the conformance grid's regions allow it, so
+it holds no one to where an arrival lands.
 
 Not measured: a successful Set Home on Second Life (no test avatar owns land
 or stands at an Infohub, `gridspec-aditi-test-land`), Second Life's refusal

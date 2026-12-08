@@ -6722,6 +6722,105 @@ default
             .await?)
     }
 
+    /// **The telehub is an estate manager's to set up**, answered after every
+    /// command with the record as it then stands (OpenSim's
+    /// `HandleOnEstateManageTelehub`), while a resident is answered with
+    /// nothing (`estate`, `refuse_telehub`); and on OpenSim anybody may set
+    /// home on the parcel holding it, where only the land's owner and the
+    /// estate's managers could before.
+    #[tokio::test]
+    async fn an_estate_manager_sets_up_the_telehub() -> Result<(), TestError> {
+        let grid = two_avatar_grid_imitating(ImitatedGrid::OpenSim).await?;
+        let mut manager = join(&grid, "First").await?;
+        let mut resident = join(&grid, "Second").await?;
+        let telehub_info = |event: &Event| match event {
+            Event::TelehubInfo(info) => Some(info.clone()),
+            _other => None,
+        };
+        let home_answer = |event: &Event| match event {
+            Event::HomeLocationAnswered(answer) => Some(answer.success),
+            _other => None,
+        };
+        let set_home = async |commands: mpsc::Sender<Command>| {
+            commands
+                .send(Command::SetStartLocation {
+                    slot: sl_client_tokio::StartLocationSlot::Home,
+                    position: RegionCoordinates::new(30.0, 40.0, 25.0),
+                    look_at: Vector {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                })
+                .await
+        };
+
+        resident.commands.send(Command::RequestTelehubInfo).await?;
+        let refused = tokio::time::timeout(Duration::from_secs(3), async {
+            while let Some(event) = resident.events.recv().await {
+                if matches!(event, Event::TelehubInfo(_)) {
+                    return;
+                }
+            }
+        })
+        .await;
+        assert!(refused.is_err(), "a resident was told the telehub");
+        set_home(resident.commands.clone()).await?;
+        assert!(
+            !wait_on(&mut resident.events, home_answer).await?,
+            "a resident set home on land it does not own, with no telehub"
+        );
+
+        manager.commands.send(Command::RequestTelehubInfo).await?;
+        let none = wait_on(&mut manager.events, telehub_info).await?;
+        assert_eq!((none.object_id, none.spawn_points.len()), (None, 0));
+
+        let hub = sl_client_tokio::ScopedObjectId::new(
+            manager.circuit,
+            sl_fake_grid::scenario::STOCK_SCRIPTED_OBJECT_LOCAL_ID,
+        );
+        manager
+            .commands
+            .send(Command::ConnectTelehub {
+                object_local_id: hub,
+            })
+            .await?;
+        let connected = wait_on(&mut manager.events, telehub_info).await?;
+        assert_eq!(
+            connected.object_id,
+            Some(sl_fake_grid::scenario::stock_scripted_object())
+        );
+        assert_eq!(
+            connected.position,
+            sl_fake_grid::scenario::STOCK_SCRIPTED_OBJECT_POSITION
+        );
+        manager
+            .commands
+            .send(Command::AddTelehubSpawnPoint {
+                object_local_id: hub,
+            })
+            .await?;
+        let spawned = wait_on(&mut manager.events, telehub_info).await?;
+        assert_eq!(spawned.spawn_points.len(), 1);
+
+        set_home(resident.commands.clone()).await?;
+        assert!(
+            wait_on(&mut resident.events, home_answer).await?,
+            "a resident could not set home on the telehub's parcel"
+        );
+
+        manager
+            .commands
+            .send(Command::RemoveTelehubSpawnPoint { spawn_index: 0 })
+            .await?;
+        let removed = wait_on(&mut manager.events, telehub_info).await?;
+        assert_eq!(removed.spawn_points.len(), 0);
+        manager.commands.send(Command::DisconnectTelehub).await?;
+        let gone = wait_on(&mut manager.events, telehub_info).await?;
+        assert_eq!(gone.object_id, None);
+        Ok(())
+    }
+
     /// The two residents of one region are shown each other, as both live
     /// grids show them (`avatar-presence` and `animations`, 2026-10-08 and
     /// 2026-10-19): the one already there is in the newcomer's arrival burst,

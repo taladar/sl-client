@@ -122,7 +122,7 @@
 //! | a restart of `-1` seconds while one is counted down ([`EstatePolicy::restart_recall`]) | the countdown called off, nobody told (the reference viewer's meaning; unmeasured) | the restart put off by an hour, three times at most |
 //! | when new terrain heights are told ([`EstatePolicy::terrain_heights_told_per_corner`]) | a handshake on the commit (unmeasured) | a `RegionInfo` and a handshake per corner, nothing on the commit |
 //! | the region's PBR terrain overrides (`ModifyRegion`) | granted; four `undef` overrides read, a resident's write refused `403` with an LLSD answer naming the region | not granted |
-//! | who may set home, and what is said ([`home_policy`](ImitatedGrid::home_policy)) | the land's owner; the `HomeLocation` answer echoes the position asked, stored or not, with a refusal keyed `HomeLocationLimits` beside it (`ListValidHomeLocations` over UDP), the same notice left unsaid for 10 s, and `undef` for a body naming no location | the land's owner and an estate manager, anywhere in the region; the answer names the position only when stored, as `text/html`, with plain alerts and "Home position set." keyed `HomePositionSet` |
+//! | who may set home, and what is said ([`home_policy`](ImitatedGrid::home_policy)) | the land's owner; the `HomeLocation` answer echoes the position asked, stored or not, with a refusal keyed `HomeLocationLimits` beside it (`ListValidHomeLocations` over UDP), the same notice left unsaid for 10 s, and `undef` for a body naming no location | the land's owner and an estate manager, anywhere in the region, and anybody on the parcel holding the region's telehub; the answer names the position only when stored, as `text/html`, with plain alerts and "Home position set." keyed `HomePositionSet` |
 //! | a landmark's body and masks ([`HomePolicy::landmark_body`], [`HomePolicy::landmark_masks`]) | the position to two decimals, no handle; masks `0x7fffffff`, everyone `0x7fffbfff` | the position as its floats print, and the region's handle; masks `0x0009e000`, everyone `0x0009a000` |
 //! | the flags beside a home or a landmark teleport's kind ([`TeleportPolicy::kind_flags`]) | none — and within a region no `WITHIN_REGION`, and the kind line all the same | `SET_LAST_TO_TARGET` |
 //! | how an instant message is passed on ([`im_policy`](ImitatedGrid::im_policy)) | stated by the grid but for the viewer's time; a script's dialog from a viewer dropped; fourteen a second; what the grid says signed "Second Life"; an automatic reply to an avatar that is away kept | as the viewer wrote it, the time now; a script's dialog passed on; no limit; signed "System"; an automatic reply to an avatar that is away refused |
@@ -981,6 +981,7 @@ impl ImitatedGrid {
                 no_match_alert: None,
                 layers: MapLayerAnswer::None,
                 named_region_sends_agents: false,
+                telehubs: TelehubItems::GridWide,
                 agent_items: AgentItems::CountedPerCell {
                     cell_m: AgentItems::SECOND_LIFE_CELL_M,
                 },
@@ -999,6 +1000,7 @@ impl ImitatedGrid {
                 no_match_alert: Some("No regions found with that name."),
                 layers: MapLayerAnswer::WholeGrid,
                 named_region_sends_agents: true,
+                telehubs: TelehubItems::OwnRegion,
                 agent_items: AgentItems::EachAtWholeMetres,
                 empty_region_dot_m: 1,
                 absent_tile: AbsentTile::BlankTile,
@@ -1373,6 +1375,7 @@ impl ImitatedGrid {
             Self::SecondLife => HomePolicy {
                 capability: sl_proto::HomeLocationStyle::SecondLife,
                 managers_may_set_home: false,
+                telehub_parcel_open: false,
                 udp: HomeNotices {
                     stored: HomeNotice::AgentAlert(HOME_SET),
                     refused: HomeNotice::Alert {
@@ -1401,6 +1404,7 @@ impl ImitatedGrid {
             Self::OpenSim => HomePolicy {
                 capability: sl_proto::HomeLocationStyle::OpenSim,
                 managers_may_set_home: true,
+                telehub_parcel_open: true,
                 udp: HomeNotices {
                     stored: HomeNotice::AgentAlert(HOME_SET),
                     refused: HomeNotice::AgentAlert(OPENSIM_HOME_REFUSED),
@@ -3068,6 +3072,12 @@ pub struct HomePolicy {
     /// Whether an estate manager may set home anywhere in the region
     /// (OpenSim's `IsAdministrator`); the land's owner always may.
     pub managers_may_set_home: bool,
+    /// Whether anybody may set home on the parcel holding the region's
+    /// telehub (OpenSim's `LandManagementModule.ClientOnSetHome`, its rule
+    /// (d): the live Default Region's telehub stands on its one parcel, so
+    /// the `estate` census's resident sets home there). Second Life's rule is
+    /// unmeasured, and the land's owner alone is what was measured there.
+    pub telehub_parcel_open: bool,
     /// What the UDP `SetStartLocationRequest` is answered with.
     pub udp: HomeNotices,
     /// What is told beside the capability's answer.
@@ -3529,6 +3539,8 @@ pub struct MapPolicy {
     pub named_region_sends_agents: bool,
     /// How a region's avatars become agent-location items.
     pub agent_items: AgentItems,
+    /// Which telehubs a `MapItemRequest` is answered with.
+    pub telehubs: TelehubItems,
     /// How far inside a region's south-west corner the one agent-location
     /// item of a region with nobody to show sits, in metres along each axis.
     /// Both grids send such an item with an `Extra` of zero; Second Life puts
@@ -3561,6 +3573,20 @@ impl MapPolicy {
 
     /// The `Access` byte both grids give an entry that is not a region.
     pub const NON_EXISTENT_ACCESS: u8 = 255;
+}
+
+/// Which telehubs a `MapItemRequest` is answered with
+/// ([`MapPolicy::telehubs`], `book/src/gridspec/world-map.md` § Items).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TelehubItems {
+    /// The whole grid's telehubs, whichever region the request names, with
+    /// no id (Second Life: eleven items in one reply on aditi).
+    GridWide,
+    /// The agent's own region's telehub, asked for with a handle of zero; and
+    /// the telehub of a region named by its handle after its agent locations,
+    /// with its id where that region is another (OpenSim's
+    /// `WorldMapModule`).
+    OwnRegion,
 }
 
 /// How a region's avatars become agent-location items

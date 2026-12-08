@@ -161,6 +161,10 @@ pub struct SceneFixtures {
     /// The region's restart schedule, as an estate manager wrote it over
     /// the `RegionSchedule` capability; `None` for none.
     pub restart_schedule: Option<sl_proto::RegionSchedule>,
+    /// The region's telehub, or [`None`] for a region with none: what the
+    /// estate's `telehub` methods read and write, and what routes arrivals
+    /// and lets anybody set home on its parcel ([`crate::telehubs`]).
+    pub telehub: Option<crate::telehubs::Telehub>,
     /// The region's PBR terrain overrides, as an estate manager wrote them
     /// over the `ModifyRegion` capability: none on any slot until then,
     /// stated `undef` as Second Life states them (`terrain-editing`,
@@ -983,6 +987,7 @@ impl SceneFixtures {
             estate: EstateFixture::default(),
             limits: None,
             restart_schedule: None,
+            telehub: None,
             terrain_material_overrides: sl_proto::TerrainMaterialOverrides(core::array::from_fn(
                 |_slot| sl_proto::Llsd::Undef,
             )),

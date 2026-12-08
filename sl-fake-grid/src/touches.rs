@@ -522,7 +522,7 @@ fn minus(left: &Vector, right: &Vector) -> Vector {
 
 /// Where the prim `local_id` is in the region: a root's own position, a
 /// child's offset turned and put by its root.
-fn prim_position(world: &SceneFixtures, local_id: RegionLocalObjectId) -> Vector {
+pub(crate) fn prim_position(world: &SceneFixtures, local_id: RegionLocalObjectId) -> Vector {
     let Some(prim) = world.objects.get(local_id) else {
         return sl_lsl_runtime::ZERO_VECTOR;
     };

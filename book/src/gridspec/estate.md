@@ -135,11 +135,35 @@ ejected.
 
 The census first has B set its home at the spot, so that sending it home is a
 teleport. The live Default Region lets it, "Home position set.", because the
-region's telehub stands on its centre parcel, and OpenSim lets anybody set home
-on a parcel holding the telehub. The fake grid has no telehubs and refuses B,
-"You are not allowed to set your home location in this parcel." —
-`server-fake-grid-telehubs`; B then goes home to its start region, which on the
-fake grid is the same region.
+region's telehub stands on its one parcel, and OpenSim lets anybody set home on
+a parcel holding the telehub. Since 2026-10-19 the client sets home over the
+`HomeLocation` capability, so the notice is the keyed `AlertMessage` beside its
+answer rather than the agent alert the first runs read. The fake grid's
+OpenSim flavour has the same telehub (see below) and lets B as well.
+
+## The telehub
+
+A asks for the region's telehub (`telehub`, `info ui`) after B has set home.
+
+| behaviour | OpenSim | fake grid |
+| --- | --- | --- |
+| A asks for the telehub | A: a `TelehubInfo` naming the object, "Object", with one spawn point at 2.65, −2.69, 0 from it; B nothing | the same, on `FakeOpensim`, whose start region has the live Default Region's telehub |
+| connect, delete, add or remove a spawn point | the change, then the record as it now stands, sent after each one; nothing for an object the region does not have, or a spawn point the telehub has none at (its source) | the same |
+
+Second Life's side is not measured, as no test avatar holds estate rights on
+aditi; `FakeSl` answers as OpenSim does. A spawn point is a bearing and a
+distance from the telehub in the telehub's own frame, so it turns and moves
+with the object, and a `TelehubInfo` lists each as its offset in that frame;
+the telehub is named by its linkset's root and is gone with it.
+
+The live Default Region's telehub is a half-metre box at 129.9, 128.7 with one
+spawn point, on the region's one parcel. The estate allows direct teleport, so
+it routes nobody: OpenSim lands a login, a teleport to a location and a
+landmark teleport at the spawn point closest to where it asked only in a region
+whose estate does not, estate managers too (`CheckAndAdjustTelehub` with its
+default `SpawnPointRouting = closest`), and fails a teleport within that region
+which no spawn point brings closer, estate managers and accepted lures exempt
+(`CheckLocalTPLandingPoint`). The fake grid routes by the same rules.
 
 ## Home, kick and restart
 

@@ -68,6 +68,7 @@ pub mod scripts;
 mod seating;
 pub mod social;
 mod task_contents;
+pub mod telehubs;
 mod teleport;
 mod temporary;
 pub mod terrain;
@@ -116,8 +117,8 @@ pub use imitates::{
     RemovedItem, RestartNoticeForm, RestartRecall, RestoreToWorld, ReturnNotice, ReturnNotices,
     RezPolicy, RootRecord, SECOND_LIFE_PLAIN_REACH_M, SELECTED_PARCEL_SEQUENCE_ID,
     SIT_TARGET_RAISE_M, SaveTold, ScriptStart, SecondLogin, SentOrder, SitPolicy, SitRefusal,
-    StockDay, StoppedScript, StoredText, Sweeps, TakenItemMasks, TerrainPolicy, TrashFolder,
-    WindStart,
+    StockDay, StoppedScript, StoredText, Sweeps, TakenItemMasks, TelehubItems, TerrainPolicy,
+    TrashFolder, WindStart,
 };
 pub use inventory::{
     InventoryAnnouncement, LegacyUdpInventory, UploadAnnouncement, UploadAnnouncements,
@@ -151,6 +152,7 @@ pub use scripted_avatars::{
     PermissionAnswer, Progress, ScriptedAvatar, ScriptedAvatarHandle, Target, Telling, Transcript,
 };
 pub use scripts::{REGION_SOURCE, RegionScripts, ScriptFault, StubbedCall};
+pub use telehubs::{SpawnPoint, Telehub};
 pub use teleport::TELEPORT_ARRIVAL_TIMEOUT;
 pub use terrain::{Heightfield, TerrainFixture};
 pub use time::{Now, SEEDED_EPOCH_SECONDS, WallClock, system_clock, tokio_clock};

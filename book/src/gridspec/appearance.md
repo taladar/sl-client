@@ -244,7 +244,7 @@ back, with `cube1` worn, B staying behind; then a new login with it worn.
 | the attachment in the destination (**held**) | sent anew, the **same full id**, a **new local id**, parented to the avatar's new local id | the same | the same, its scripts carried with what they held (a crossing too) |
 | the region left, before the arrival (**held**) | kills A's avatar for A, never the attachment | kills nothing | as the flavour's grid |
 | B, left behind (**held**) | sent a kill of A's avatar, **none** of its attachments | sent nothing | as the flavour's grid |
-| back in the region left (**held** but B) | a new local id again; B is not sent A (the telehub is out of its sight) | the local id it had in the region it came from, kept; B is sent it again | a new local id on `FakeSl`, the one it had on `FakeOpensim`; B is sent A again on both: a fake region has no telehub |
+| back in the region left (**held** but B) | a new local id again; B is not sent A (the telehub is out of its sight) | the local id it had in the region it came from, kept; B is sent it again | a new local id on `FakeSl`, the one it had on `FakeOpensim`; B is sent A again on both: no fake region routes an arrival to a telehub |
 | a new login with an item worn (**held**) | the grid puts it back on unasked, with everything else A wore | the same | the same |
 | the agent's `AvatarAppearance` at the arrival (**held**) | lists it | sent, listing nothing | as the flavour's grid |
 
