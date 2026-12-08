@@ -169,6 +169,7 @@ async fn respond(core: &Arc<GridCore>, parsed: &ParsedLoginRequest) -> LoginResp
     let response = LoginServer::respond(parsed, &account.credential, &core.gates, success);
     if matches!(response, LoginResponse::Success(_)) {
         core.activate_session(&prepared).await;
+        core.groups.lock().note_login(account.agent_id);
         let notice = LoginNotice {
             session_seq: prepared.seq,
             agent_id: account.agent_id,

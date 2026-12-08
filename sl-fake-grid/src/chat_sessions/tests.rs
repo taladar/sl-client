@@ -28,6 +28,7 @@ fn group() -> GroupInfo {
         members: [(agent(OWNER), true), (agent(MEMBER), false)]
             .into_iter()
             .collect(),
+        joined_this_login: BTreeSet::new(),
     }
 }
 
@@ -274,5 +275,37 @@ fn opensim_line_into_nothing_comes_back() -> TestResult {
     let stated = nth(&lines(&line, OWNER), 0)?;
     assert!(stated.from_group);
     assert_eq!(stated.binary_bucket, [0]);
+    Ok(())
+}
+
+/// Whether `told` is a start reply taken, or refused and why.
+fn start_answer(told: &[Telling]) -> Result<Result<(), String>, String> {
+    match told.iter().find_map(|(_, what)| match what {
+        Told::Started(reply) => Some(&**reply),
+        _ => None,
+    }) {
+        Some(Event::ChatSessionStarted { success: true, .. }) => Ok(Ok(())),
+        Some(Event::ChatSessionStarted { error, .. }) => Ok(Err(error.clone())),
+        _ => Err(format!("no start reply in {told:?}")),
+    }
+}
+
+/// Second Life refuses the start of a member that joined the group during
+/// its present login "unverified", as an outsider's; OpenSim takes it.
+#[test]
+fn a_member_joined_this_login_is_refused_on_second_life_alone() -> TestResult {
+    let online = everybody();
+    let mut group = group();
+    group.joined_this_login.insert(agent(MEMBER));
+    let sl = scene(ChatPolicy::second_life(), &online);
+    let mut sessions = ChatSessions::default();
+    let fresh = sessions.start_group(sl, agent(MEMBER), group.id, Some(&group));
+    assert_eq!(start_answer(&fresh)?, Err("unverified".to_owned()));
+    let owner = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    assert_eq!(start_answer(&owner)?, Ok(()));
+    let opensim = scene(ChatPolicy::opensim(), &online);
+    let mut sessions = ChatSessions::default();
+    let fresh = sessions.start_group(opensim, agent(MEMBER), group.id, Some(&group));
+    assert_eq!(start_answer(&fresh)?, Ok(()));
     Ok(())
 }

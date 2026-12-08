@@ -18,6 +18,7 @@
 //! | a start | with voice; a roster of the group's members online, its owners moderators, to the starter on joining | without voice; the starter alone entered, at every start |
 //! | a member not in the session | invited by each line until it answers | invited by the first line and entered in a roster, plainly sent every line after |
 //! | a non-member | its start refused "unverified", its lines "generic" | taken, and its lines passed to every member |
+//! | a member that founded or joined the group during its present login | its start refused "unverified" until it logs in again | taken |
 //! | moderation | `mute update`: the moderated agent's lines refused | no capability |
 //! | a leave, a decline, a logout | the agent is out: sent nothing more, not invited again, and a lone speaker told so | nothing changes, but a new session of the avatar forgets every session it was in |
 //! | the history | the live session's lines over `fetch history`; a conference's refused `403` | no capability |
@@ -27,8 +28,9 @@
 //! empty after a burst of lines, and stays so; not measured,
 //! `gridspec-group-history-emptied`), voice in a session, the roster pushes
 //! Second Life sometimes sends others on a decline, a leave or an invitation
-//! (held as anything by the census), and a group's start refused to the agent
-//! that founded it seconds before.
+//! (held as anything by the census), and what else of a session a member
+//! that joined during its login is kept from (its lines and the invitations
+//! a line brings it are not measured).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -117,6 +119,10 @@ pub struct ChatPolicy {
     /// Whether a new session of an avatar forgets the sessions it was in
     /// (OpenSim's `ResetAgentGroupChatSessions`, at every new client).
     pub forgets_at_new_session: bool,
+    /// Whether a group's session knows a member by the groups it was in at
+    /// its login: the start of a member that founded or joined the group
+    /// since refused, as a non-member's is, until it logs in again.
+    pub members_as_at_login: bool,
 }
 
 impl ChatPolicy {
@@ -133,6 +139,7 @@ impl ChatPolicy {
             leaving_ends_lines: true,
             conferences: true,
             forgets_at_new_session: false,
+            members_as_at_login: true,
         }
     }
 
@@ -149,6 +156,7 @@ impl ChatPolicy {
             leaving_ends_lines: false,
             conferences: false,
             forgets_at_new_session: true,
+            members_as_at_login: false,
         }
     }
 }
@@ -212,6 +220,8 @@ pub(crate) struct GroupInfo {
     pub(crate) name: String,
     /// Its members, and whether each owns it.
     pub(crate) members: BTreeMap<AgentKey, bool>,
+    /// The members that joined it during their present login.
+    pub(crate) joined_this_login: BTreeSet<AgentKey>,
 }
 
 impl GroupInfo {
@@ -391,6 +401,9 @@ impl ChatSessions {
             };
         };
         if scene.policy.members_only && !group.has(who) {
+            return refused();
+        }
+        if scene.policy.members_as_at_login && group.joined_this_login.contains(&who) {
             return refused();
         }
         let session = self.group_session(group);
@@ -877,15 +890,7 @@ impl ChatSessions {
 
 /// The group of `id`, as a session needs it, where the grid has one.
 fn group_info(core: &GridCore, id: Uuid) -> Option<GroupInfo> {
-    let group = GroupKey::from(id);
-    core.groups
-        .lock()
-        .chat_members(group)
-        .map(|(name, members)| GroupInfo {
-            id: group,
-            name,
-            members,
-        })
+    core.groups.lock().chat_members(GroupKey::from(id))
 }
 
 /// The avatars logged in among `agents`.

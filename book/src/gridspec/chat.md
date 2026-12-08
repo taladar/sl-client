@@ -406,7 +406,15 @@ speak.
 | a line sent with an **empty bucket** (**held**) | **refused**: `ChatterBoxSessionEventReply` "message", error "generic", to the sender alone | passed on |
 | C, who is no member, opens the session (**held**) | refused: a start reply with error "unverified" | **taken**, and C enters the roster |
 | C speaks into it (**held**) | refused, "generic" | **passed on** to every member |
-| A, the founder, opens the session of a group it founded seconds before | refused: a start reply with error "unverified", as for a non-member, every time within 2.4 s of the `CreateGroupReply` (seen five times 2026-11-19); the same group's start **taken** 2.5 h later | taken |
+| A, the founder, opens the session of a group it founded during this login (**held**, the `groups` census) | refused: a start reply with error "unverified", as for a non-member — every 5 s for the 10 minutes asked (2026-12-08), and within 2.4 s five times (2026-11-19) | taken |
+| the same, after A logged out and in again (**held**, the `groups` census) | **taken** (2.5 min after the founding, 2026-12-08; 2.5 h after it, 2026-11-19) | taken |
+| an avatar that joined an open group during this login opens its session | refused "unverified", twice, 8 s and 18 s after the join (2026-12-08) | not measured |
+
+So Second Life's chat service knows an agent's groups as they stood at its
+login: a group founded or joined since is not one of them until the agent
+logs in again, however long it waits. Whether such a member is also kept
+from the lines said into the session, and from the invitations a line
+brings, is not measured.
 
 Two things a client has to read from this. The **bucket**: the reference
 packs a one-zero-byte bucket (`EMPTY_BINARY_BUCKET`, size 1) into every
@@ -493,17 +501,20 @@ admits the invitee, whether an empty bucket is refused, whether a group's
 session is its members' alone, whether a leave, a decline and a logout take
 an agent out (and a lone speaker is told), whether there are conferences,
 moderation and a history, and whether a new session of an avatar forgets the
-sessions it was in, as OpenSim's groups module does at every new client.
+sessions it was in, as OpenSim's groups module does at every new client,
+and whether a session knows a member by the groups it was in at its login
+(`members_as_at_login`): the groups store notes how many memberships it had
+made when each avatar logged in, and on the Second Life flavour the start of
+a member that founded or joined the group since is refused "unverified".
 
 Both fake flavours run the `group-chat` census offline, but for the history
 readings after the bursts and after B's return: what empties Second Life's
 history is not measured (`gridspec-group-history-emptied`), so the fake
 grid keeps every line of the live session and those readings are held on
-the live grids alone. Nor does it refuse the start of a group founded
-seconds before, nor send the roster pushes Second Life sends in one run and
-not the next. A conference is named for its starter's legacy name, so its
-bucket is as long as the account's name; the census states a bucket without
-its length.
+the live grids alone. Nor does it send the roster pushes Second Life sends
+in one run and not the next. A conference is named for its starter's legacy
+name, so its bucket is as long as the account's name; the census states a
+bucket without its length.
 
 ### What the viewer does with it
 

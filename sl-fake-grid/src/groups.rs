@@ -44,6 +44,7 @@ use sl_types::money::LindenAmount;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
+use crate::chat_sessions::GroupInfo;
 use crate::driver::{SharedSim, SimState};
 use crate::runtime::{GridCore, SessionRole};
 use crate::social::{Whereabouts, legacy_name, message_from, tell, warn_on};
@@ -407,6 +408,10 @@ pub(crate) struct GroupStore {
     active: HashMap<AgentKey, GroupKey>,
     /// How many memberships the grid has made.
     joins: u64,
+    /// How many memberships the grid had made when each avatar last logged
+    /// in: a membership counted after it was made during the avatar's
+    /// present login.
+    joins_at_login: HashMap<AgentKey, u64>,
 }
 
 /// What a session knows of its agent's groups: what it says of the active
@@ -469,22 +474,36 @@ pub struct GroupConfig {
 }
 
 impl GroupStore {
-    /// The name of `group` and its members, each with whether it holds the
-    /// Owners role: what a chat session needs of it
-    /// ([`crate::chat_sessions`]).
-    pub(crate) fn chat_members(
-        &self,
-        group: GroupKey,
-    ) -> Option<(String, BTreeMap<AgentKey, bool>)> {
-        let group = self.groups.get(&group)?;
-        Some((
-            group.name.clone(),
-            group
+    /// What a chat session needs of `group` ([`crate::chat_sessions`]): its
+    /// name, its members, each with whether it holds the Owners role, and
+    /// the members that joined it during their present login.
+    pub(crate) fn chat_members(&self, group: GroupKey) -> Option<GroupInfo> {
+        let entry = self.groups.get(&group)?;
+        Some(GroupInfo {
+            id: group,
+            name: entry.name.clone(),
+            members: entry
                 .members
                 .keys()
-                .map(|agent| (*agent, group.is_owner(*agent)))
+                .map(|agent| (*agent, entry.is_owner(*agent)))
                 .collect(),
-        ))
+            joined_this_login: entry
+                .members
+                .iter()
+                .filter(|(agent, member)| {
+                    self.joins_at_login
+                        .get(agent)
+                        .is_some_and(|at_login| member.joined > *at_login)
+                })
+                .map(|(agent, _member)| *agent)
+                .collect(),
+        })
+    }
+
+    /// `agent` logged in: the memberships it holds now are the ones it held
+    /// at its login.
+    pub(crate) fn note_login(&mut self, agent: AgentKey) {
+        self.joins_at_login.insert(agent, self.joins);
     }
 
     /// The groups shown in search, in id order (the groups service's order):
@@ -2369,4 +2388,55 @@ pub(crate) fn change_bans(
         }
     }
     drop(groups);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    /// The agent `id`.
+    fn agent(id: u128) -> AgentKey {
+        AgentKey::from(Uuid::from_u128(id))
+    }
+
+    /// A chat session counts a membership made after its member's last login
+    /// as made during it, and one made before as held at it.
+    #[test]
+    fn a_membership_since_the_login_is_counted_as_this_logins() {
+        let policy = GroupsPolicy::default();
+        let mint = || Uuid::new_v4();
+        let mut store = GroupStore::default();
+        let (founder, joiner) = (agent(1), agent(2));
+        let group = GroupKey::from(Uuid::from_u128(9));
+        store.note_login(founder);
+        store.note_login(joiner);
+        store.found(
+            group,
+            &CreateGroupParams {
+                name: "Fresh".to_owned(),
+                charter: String::new(),
+                show_in_list: false,
+                insignia_id: None,
+                membership_fee: LindenAmount(0),
+                open_enrollment: true,
+                allow_publish: false,
+                mature_publish: false,
+            },
+            founder,
+            &policy,
+            &mint,
+        );
+        store.add_member(group, joiner);
+        let joined = |store: &GroupStore| {
+            store
+                .chat_members(group)
+                .map(|info| info.joined_this_login.into_iter().collect::<Vec<_>>())
+        };
+        assert_eq!(joined(&store), Some(vec![founder, joiner]));
+        store.note_login(founder);
+        assert_eq!(joined(&store), Some(vec![joiner]));
+        store.note_login(joiner);
+        assert_eq!(joined(&store), Some(Vec::new()));
+    }
 }

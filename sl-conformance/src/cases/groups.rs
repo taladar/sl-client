@@ -10,8 +10,8 @@
 //! 1. **A deed by the owner**: A rezzes a cube, sets it to the group and
 //!    deeds it; who may then move it, and who may take it away.
 //! 2. **Founding**: A founds a fresh group — what it is told, what it is
-//!    charged, and what the new group's profile, roles, members and titles
-//!    read.
+//!    charged, whether it may open the group's session at once, and what the
+//!    new group's profile, roles, members and titles read.
 //! 3. **Leaving**: B leaves the census group, then reads its profile, roles
 //!    and members as an outsider; A edits the charter and B reads it again.
 //! 4. **Joining**: B joins; A reads the members over UDP and over
@@ -31,8 +31,9 @@
 //!     accepted as the viewer does ([`Command::RequestOfflineMessages`], then
 //!     the accept the client makes of what it read); and by reading
 //!     `ReadOfflineMsgs` and declining through `DeclineGroupInvite` itself.
-//! 12. **Leaving a group one founded**, and founding one with a name of 36
-//!     characters.
+//! 12. **Leaving a group one founded**: A logs out and in again and opens
+//!     the fresh group's session, then leaves the group; and founding one with
+//!     a name of 36 characters.
 //!
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/groups.md`; every run is held to it.
@@ -75,6 +76,7 @@ use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
     REGION_TIMEOUT, is_opensim, secs_metric, settle_scene, wait_for_avatar_departure,
+    wait_for_group_session_start,
 };
 
 /// What every text of the census begins with.
@@ -221,8 +223,8 @@ const NO_CAPABILITY: &str = "no capability";
 const LONG_NAME_LENGTH: usize = 36;
 
 /// Where the measurements below are written down.
-const SOURCE: &str =
-    "book/src/gridspec/groups.md (groups, 2026-10-14; Second Life again 2026-12-03)";
+const SOURCE: &str = "book/src/gridspec/groups.md (groups, 2026-10-14; Second Life again \
+                      2026-12-03 and 2026-12-08)";
 
 /// An answer both grids give.
 const fn both(answer: Answer) -> Measured<Answer> {
@@ -580,6 +582,14 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         ),
     ),
     ("founder_leaves_told_b", both(Answer::Text("nothing"))),
+    (
+        "fresh_start",
+        each(
+            Answer::Text("refused \"unverified\""),
+            Answer::Text("taken"),
+        ),
+    ),
+    ("fresh_start_after_login", both(Answer::Text("taken"))),
     (
         "fresh_members",
         each(
@@ -2424,6 +2434,8 @@ impl Census<'_> {
         else {
             return Ok(());
         };
+        self.start_fresh_session(metrics, "fresh_start", fresh)
+            .await?;
         // The fresh group's records are written once it lists its founder.
         let _listed = self.membership_until(Who::A, fresh, true).await?;
         self.ask(
@@ -2470,6 +2482,25 @@ impl Census<'_> {
             None,
         )
         .await
+    }
+
+    /// A opens the session of `fresh`, answered `key`, and leaves it where
+    /// the grid took the start.
+    async fn start_fresh_session(
+        &mut self,
+        metrics: &mut Metrics,
+        key: &str,
+        fresh: GroupKey,
+    ) -> Result<(), TestFailure> {
+        self.a.send(Command::StartGroupSession(fresh)).await?;
+        let (taken, error) = wait_for_group_session_start(self.a, fresh, self.w.echo).await?;
+        if taken {
+            metrics.set(key, "taken");
+            self.a.send(Command::LeaveGroupSession(fresh)).await?;
+        } else {
+            metrics.set(key, format!("refused \"{error}\""));
+        }
+        Ok(())
     }
 
     /// The roles of `group`, as A reads them.
@@ -3295,6 +3326,16 @@ impl Census<'_> {
         Ok(())
     }
 
+    /// A logs out and in again, and both are left to hear what that brings.
+    async fn a_comes_back(&mut self) -> Result<(), TestFailure> {
+        self.a.disconnect().await?;
+        self.a.relogin().await?;
+        self.a.wait_for_region(REGION_TIMEOUT).await?;
+        watch(self.a, DRAIN).await?;
+        watch(self.b, DRAIN).await?;
+        Ok(())
+    }
+
     /// B comes back: what each is told while B is left alone, and what B was
     /// told before anything was asked.
     async fn b_comes(&mut self, metrics: &mut Metrics, key: &str) -> Result<Got, TestFailure> {
@@ -3468,6 +3509,10 @@ impl Census<'_> {
     /// character too long for Second Life.
     async fn leaving_a_founded_group(&mut self, metrics: &mut Metrics) -> Result<(), TestFailure> {
         if let Some(fresh) = self.founded.first().copied() {
+            self.a_comes_back().await?;
+            self.start_fresh_session(metrics, "fresh_start_after_login", fresh)
+                .await?;
+            watch(self.a, DRAIN).await?;
             let brought = self
                 .act_until(Who::A, vec![Command::LeaveGroup(fresh)], |got| {
                     !got.left.is_empty()
@@ -3483,6 +3528,7 @@ impl Census<'_> {
             }
             self.record(metrics, "founder_leaves", &brought, None);
         } else {
+            metrics.set("fresh_start_after_login", "no group was founded");
             metrics.set("founder_leaves_told_a", "no group was founded");
             metrics.set("founder_leaves_told_b", "no group was founded");
         }

@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 290 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1693 |
+| bugs | 6 |
+| done | 1694 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2211** |
+| **total** | **2213** |
 
 ## ideas (130)
 
@@ -980,8 +980,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
   grid — god tools as OpenSim answers them (blocked by `gridspec-god-tools`
   (done))
-- [`server-fake-grid-group-start-after-founding`](ready/server-fake-grid-group-start-after-founding.md)
-  — Fake grid — a group's session refused just after its founding
 - [`server-fake-grid-inventory-persists-across-logins`](ready/server-fake-grid-inventory-persists-across-logins.md)
   — Fake grid — keep an account's inventory, versions included, from one login
   to the next (blocked by `gridspec-inventory-fetch` (done))
@@ -1014,6 +1012,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   measurements
 - [`gridspec-group-history-emptied`](ready/gridspec-group-history-emptied.md) —
   Measure what empties Second Life's group chat history
+- [`gridspec-group-member-joined-this-login`](ready/gridspec-group-member-joined-this-login.md)
+  — Measure what a member that joined during its login is kept from in a group
+  session
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
@@ -1143,7 +1144,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (6)
 
 ### viewer
 
@@ -1159,7 +1160,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1693)
+### test
+
+- [`test-groups-census-opensim-kept-invitation`](bugs/test-groups-census-opensim-kept-invitation.md)
+  — The groups census fails on the local OpenSim — no kept invitation for an
+  away B
+
+## done (1694)
 
 ### protocol
 
@@ -4560,6 +4567,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-group-chat`](done/server-fake-grid-group-chat.md) — Fake
   grid — group chat sessions and conferences (blocked by
   `gridspec-group-chat-and-conference` (done))
+- [`server-fake-grid-group-start-after-founding`](done/server-fake-grid-group-start-after-founding.md)
+  — Fake grid — a group's session refused just after its founding
 - [`server-fake-grid-groups`](done/server-fake-grid-groups.md) — Fake grid — a
   group store: membership, roles, notices, invitations and group sessions
   (blocked by `gridspec-groups` (done))

@@ -39,6 +39,8 @@ OpenSim's roles do not have it.
 | its members over UDP (**held**) | **none** (a count of 0 and one block naming nobody) | the founder |
 | its role members (**held**) | the founder in the owners' role only | the founder in the owners' role and in the Everyone role |
 | its titles (**held**) | "Member" and "Owner", Owner worn | "Everyone" and "Owners", Owners worn |
+| the founder opens the new group's session at once (**held**) | **refused** "unverified", as a non-member's start, and so until the founder logs in again (2026-12-08; see [the chat chapter](chat.md#a-line-in-a-group-session)) | taken |
+| the founder opens it after logging out and in again (**held**) | taken | taken |
 | a name of 36 characters (**held**) | founded, **cut to 35**, and charged | founded as it is |
 | the founder leaves, the only member (**held**) | alerts "0 users remain in group. Group will be disbanded by nightly cleanup." and "You have left the group '…'."; the leave taken; `AgentDropGroup` **over the event queue** (since December 2026; in October nothing more) | the leave taken; `AgentDropGroup`; no active group; a membership list without it |
 
