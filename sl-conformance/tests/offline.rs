@@ -165,6 +165,7 @@ mod test {
         avatar_presence => "avatar-presence" [fake_sl, fake_opensim],
         friends_presence => "friends-presence" [fake_sl, fake_opensim],
         groups => "groups" [fake_sl, fake_opensim],
+        group_chat => "group-chat" [fake_sl, fake_opensim],
         display_names => "display-names" [fake_sl, fake_opensim],
         profiles => "profiles" [fake_sl, fake_opensim],
         experience_info => "experience-info" [fake_sl, fake_opensim],

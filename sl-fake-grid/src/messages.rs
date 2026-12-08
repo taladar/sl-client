@@ -45,9 +45,8 @@
 //!
 //! Not modelled here: how long
 //! Second Life's suspension after a burst lasts (it is not measured; the fake
-//! grid's lasts [`SECOND_LIFE_SUSPENSION`]), messages forwarded as mail, and
-//! conferences, which start over `ChatSessionRequest` and wait for the group
-//! sessions they share a road with (`server-fake-grid-group-chat`).
+//! grid's lasts [`SECOND_LIFE_SUSPENSION`]) and messages forwarded as mail.
+//! Group sessions and conferences are [`crate::chat_sessions`]'s.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -316,7 +315,7 @@ impl Messages {
 
 /// `text` cut to the [`LONGEST_TEXT_BYTES`] both grids pass on, at a
 /// character's boundary.
-fn cut(text: &str) -> String {
+pub(crate) fn cut(text: &str) -> String {
     let end = (0..=LONGEST_TEXT_BYTES.min(text.len()))
         .rev()
         .find(|at| text.is_char_boundary(*at))

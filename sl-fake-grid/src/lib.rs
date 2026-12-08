@@ -12,6 +12,7 @@ pub mod benefits;
 mod caps_endpoint;
 mod changes;
 pub mod chat;
+pub mod chat_sessions;
 pub mod client_run;
 pub mod crossing;
 pub mod directory;
@@ -89,6 +90,7 @@ pub use agent_requests::{AgentPolicy, WearablesReply};
 pub use assets::ObjectAssetPolicy;
 pub use bakes::{BakePolicy, REGION_PROTOCOL_BAKES_ON_MESH, REGION_PROTOCOL_SERVER_BAKES};
 pub use benefits::{DEFAULT_PACKAGE, second_life_packages};
+pub use chat_sessions::{ChatPolicy, SessionLines, StartRoster};
 pub use client_run::{RunningClient, run_client};
 pub use crossing::CROSSING_ARRIVAL_TIMEOUT;
 pub use directory::{

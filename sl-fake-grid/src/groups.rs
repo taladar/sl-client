@@ -24,8 +24,7 @@
 //! | an invitation | from the sender's user name, with the charter; to a member too | from its name, with the group's region; not to a member |
 //! | bans | over `GroupAPIv1` | no such capability |
 //!
-//! Not modelled: group chat (`gridspec-group-chat-and-conference`), a join
-//! fee, a closed group, land and money held by a group, and proposals that
+//! Group chat is [`crate::chat_sessions`]'s. Not modelled: a join fee, a closed group, land and money held by a group, and proposals that
 //! exist.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -148,6 +147,8 @@ pub struct GroupsPolicy {
     /// The alert a move of a group's object without the power is refused
     /// with; `None` for a silent refusal.
     pub refused_move: Option<&'static str>,
+    /// How group chat and conferences run ([`crate::chat_sessions`]).
+    pub chat: crate::chat_sessions::ChatPolicy,
 }
 
 impl Default for GroupsPolicy {
@@ -468,6 +469,24 @@ pub struct GroupConfig {
 }
 
 impl GroupStore {
+    /// The name of `group` and its members, each with whether it holds the
+    /// Owners role: what a chat session needs of it
+    /// ([`crate::chat_sessions`]).
+    pub(crate) fn chat_members(
+        &self,
+        group: GroupKey,
+    ) -> Option<(String, BTreeMap<AgentKey, bool>)> {
+        let group = self.groups.get(&group)?;
+        Some((
+            group.name.clone(),
+            group
+                .members
+                .keys()
+                .map(|agent| (*agent, group.is_owner(*agent)))
+                .collect(),
+        ))
+    }
+
     /// The groups shown in search, in id order (the groups service's order):
     /// each one's id, name, member count and whether it is listed as mature.
     pub(crate) fn search_listing(&self) -> Vec<(GroupKey, String, usize, bool)> {

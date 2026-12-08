@@ -4788,6 +4788,30 @@ pub(crate) fn chatterbox_session_event_reply_from_llsd(body: &Llsd) -> Event {
     }
 }
 
+/// Serializes an [`Event::ChatSessionEventReply`] as a
+/// `ChatterBoxSessionEventReply` event body (inverse of
+/// `chatterbox_session_event_reply_from_llsd`): `{ session_id, success,
+/// event, error }`, as Second Life refuses a line (`group-chat` census). Any
+/// other [`Event`] variant serializes as undefined.
+#[must_use]
+pub fn chatterbox_session_event_reply_to_llsd(event: &Event) -> Llsd {
+    let Event::ChatSessionEventReply {
+        session_id,
+        success,
+        event,
+        error,
+    } = event
+    else {
+        return Llsd::Undef;
+    };
+    llsd_map(vec![
+        ("session_id", Llsd::Uuid(*session_id)),
+        ("success", Llsd::Boolean(*success)),
+        ("event", Llsd::String(event.clone())),
+        ("error", Llsd::String(error.clone())),
+    ])
+}
+
 /// Decodes a `ForceCloseChatterBoxSession` CAPS event body
 /// (`LLViewerForceCloseChatterBoxSession`, `llimview.cpp:4957`):
 /// `{ session_id, reason }`.

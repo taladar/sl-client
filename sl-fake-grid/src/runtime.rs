@@ -506,6 +506,8 @@ pub(crate) struct GridCore {
     pub(crate) active_gestures: crate::notecards::ActiveGestures,
     /// How groups run ([`ImitatedGrid::groups_policy`]).
     pub(crate) groups_policy: crate::groups::GroupsPolicy,
+    /// The grid's group chats and conferences ([`crate::chat_sessions`]).
+    pub(crate) chat_sessions: parking_lot::Mutex<crate::chat_sessions::ChatSessions>,
     /// Every avatar's profile, picks and classifieds ([`crate::profiles`]).
     pub(crate) profiles: parking_lot::Mutex<crate::profiles::ProfileStore>,
     /// How profiles run ([`ImitatedGrid::profiles_policy`]).
@@ -1091,6 +1093,9 @@ impl GridCore {
         // A resident's change of the region's experience lists is refused, as
         // Second Life refuses it; OpenSim grants no experience capability.
         sim.set_region_experiences_writable(account.config.estate_manager);
+        // A group's session and a conference span avatars no one session
+        // knows: the grid keeps them (`crate::chat_sessions`).
+        sim.set_chat_sessions_kept_by_driver(true);
         let telemetry_identity = region.identity(
             self.estate_owner,
             self.region_protocols,
@@ -1467,6 +1472,10 @@ impl GridCore {
             prepared.shared.clone(),
         ));
         tokio::spawn(crate::groups::run_groups_responder(
+            Arc::clone(self),
+            prepared.shared.clone(),
+        ));
+        tokio::spawn(crate::chat_sessions::run_chat_session_responder(
             Arc::clone(self),
             prepared.shared.clone(),
         ));
@@ -2788,6 +2797,7 @@ impl FakeGridBuilder {
             inventories: crate::inventory::Inventories::default(),
             active_gestures: crate::notecards::ActiveGestures::default(),
             groups_policy,
+            chat_sessions: parking_lot::Mutex::default(),
             profiles: parking_lot::Mutex::new(profiles),
             profiles_policy: self.imitates.profiles_policy(),
             mutes: parking_lot::Mutex::new(crate::mutes::MuteStore::default()),
@@ -3095,6 +3105,33 @@ impl FakeGrid {
         &self,
     ) -> tokio::sync::mpsc::UnboundedReceiver<crate::scripts::StubbedCall> {
         self.core.stubbed_calls.subscribe()
+    }
+
+    /// Opens an ad-hoc conference called `name` under `session`, `host` in
+    /// it and `invitees` invited by it, as a `start conference` of `host`'s
+    /// would, but telling nobody: what a test that sends the invitation
+    /// itself starts from ([`crate::chat_sessions`]).
+    pub fn open_conference(
+        &self,
+        session: sl_proto::ImSessionId,
+        name: &str,
+        host: AgentKey,
+        invitees: &[AgentKey],
+    ) {
+        self.core
+            .chat_sessions
+            .lock()
+            .open_conference(session.get(), name, host, invitees);
+    }
+
+    /// Whether `agent` has joined the group session or conference `session`
+    /// the grid keeps ([`crate::chat_sessions`]).
+    #[must_use]
+    pub fn has_joined_chat_session(&self, session: sl_proto::ImSessionId, agent: AgentKey) -> bool {
+        self.core
+            .chat_sessions
+            .lock()
+            .has_joined(session.get(), agent)
     }
 
     /// Every line said in the region called `region` from now on, by an

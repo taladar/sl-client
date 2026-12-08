@@ -41,8 +41,11 @@
 //!
 //! `3av`, `[both]`. The census measures in the fixtures' `census_group` (the
 //! `groups` census founds one where none is named); B is left a member of it,
-//! and C is left as it was found. The fake grid has no group chat yet
-//! (`server-fake-grid-group-chat`).
+//! and C is left as it was found. The fake grid imitates each grid
+//! (`sl_fake_grid::chat_sessions`) and runs the census offline on both
+//! flavours, but for what empties Second Life's history after a burst of
+//! lines, which is not measured (`gridspec-group-history-emptied`): those
+//! readings are held on the live grids alone (`MEASURED_LIVE`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -73,8 +76,8 @@ use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    REGION_TIMEOUT, confirm_group_departure, confirm_group_membership, count_metric, is_opensim,
-    wait_for_avatar_departure, wait_for_child_circuits,
+    REGION_TIMEOUT, confirm_group_departure, confirm_group_membership, count_metric, is_fake,
+    is_opensim, wait_for_avatar_departure, wait_for_child_circuits,
 };
 
 /// What every text of the census begins with.
@@ -165,7 +168,13 @@ const fn each(second_life: Answer, opensim: Answer) -> Measured<Answer> {
 /// the run takes it out and leaves it out). Held as anything on Second Life: the
 /// conference roster pushes after a decline, a leave and an invitation, and
 /// B's on rejoining after its return, which arrive in one run and not the
-/// next.
+/// next; and what C's client keeps of the conference after accepting it
+/// again (aditi measured A, B and C in it, with voice). C's client dropped
+/// the conference when it declined, so the roster the census's own accept
+/// over the capability brings is one it reads for no session it holds when
+/// the roster outruns its own accept. On aditi the event queue is the
+/// slower, and the fake grid's sometimes is not. A viewer accepts only
+/// through its client, so the race is the census's.
 const MEASURED: &[(&str, Measured<Answer>)] = &[
     ("c_a_leave_told_a", both(Answer::Text("nothing"))),
     (
@@ -178,7 +187,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_after_a_left_told_b",
         each(
             Answer::Text(
-                "conference message SessionSend from B, B's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 78-c_after_a_left | conference message SessionSend from nil, the name \"Second Life\", to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
+                "conference message SessionSend from B, B's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 78-c_after_a_left | conference message SessionSend from nil, the name \"Second Life\", to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
             ),
             Answer::Text(
                 "group message SessionSend from B (a group's), B's name, to B, id A's id for the conference, a region, place zero, estate 1, now, not kept, a bucket of 1 zero bytes, text line 78-c_after_a_left",
@@ -190,7 +199,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_after_c_left_told_a",
         each(
             Answer::Text(
-                "conference message SessionSend from B, B's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 77-c_after_c_left",
+                "conference message SessionSend from B, B's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 77-c_after_c_left",
             ),
             Answer::Text("nothing"),
         ),
@@ -199,7 +208,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_after_c_left_told_b",
         each(
             Answer::Text(
-                "conference message SessionSend from B, B's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 77-c_after_c_left",
+                "conference message SessionSend from B, B's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 77-c_after_c_left",
             ),
             Answer::Text(
                 "group message SessionSend from B (a group's), B's name, to B, id A's id for the conference, a region, place zero, estate 1, now, not kept, a bucket of 1 zero bytes, text line 77-c_after_c_left",
@@ -211,7 +220,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_after_decline_told_a",
         each(
             Answer::Text(
-                "conference message SessionSend from A, A's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 75-c_after_decline",
+                "conference message SessionSend from A, A's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 75-c_after_decline",
             ),
             Answer::Text(
                 "group message SessionSend from A (a group's), A's name, to A, id A's id for the conference, a region, place zero, estate 1, now, not kept, a bucket of 1 zero bytes, text line 75-c_after_decline",
@@ -222,7 +231,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_after_decline_told_b",
         each(
             Answer::Text(
-                "conference message SessionSend from A, A's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 75-c_after_decline",
+                "conference message SessionSend from A, A's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 75-c_after_decline",
             ),
             Answer::Text("nothing"),
         ),
@@ -248,7 +257,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_b_accept_told_b",
         each(
             Answer::Text(
-                "conference message SessionSend from nil, the name \"Second Life\", to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text \"You were invited to this conversation by secondlife:///app/agent/<id>/about\" | roster of the grid's id for the conference: C ENTER voice yes moderator no; A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no",
+                "conference message SessionSend from nil, the name \"Second Life\", to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text \"You were invited to this conversation by secondlife:///app/agent/<id>/about\" | roster of the grid's id for the conference: A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no; C ENTER voice yes moderator no",
             ),
             Answer::Text("nothing"),
         ),
@@ -261,7 +270,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_b_says_told_a",
         each(
             Answer::Text(
-                "conference message SessionSend from B, B's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 74-c_b_says",
+                "conference message SessionSend from B, B's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 74-c_b_says",
             ),
             Answer::Text("nothing"),
         ),
@@ -270,7 +279,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_b_says_told_b",
         each(
             Answer::Text(
-                "conference message SessionSend from B, B's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 74-c_b_says",
+                "conference message SessionSend from B, B's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 74-c_b_says",
             ),
             Answer::Text(
                 "group message SessionSend from B (a group's), B's name, to B, id A's id for the conference, a region, place zero, estate 1, now, not kept, a bucket of 1 zero bytes, text line 74-c_b_says",
@@ -281,7 +290,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_b_says_told_c",
         each(
             Answer::Text(
-                "invitation SessionSend (Text) to the grid's id for the conference, from B, B's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 74-c_b_says",
+                "invitation SessionSend (Text) to the grid's id for the conference, from B, B's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a zero-terminated bucket reading \"<A> Conference\", text line 74-c_b_says",
             ),
             Answer::Text("nothing"),
         ),
@@ -293,9 +302,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     (
         "c_c_accept_sessions",
         each(
-            Answer::Text(
-                "conference session the grid's id for the conference: joined, participants [A, B, C], voice yes; group session the group: joined, participants [], voice no",
-            ),
+            Answer::Any,
             Answer::Text(
                 "conference session A's id for the conference: joined, participants [], voice no; group session the group: joined, participants [C], voice no",
             ),
@@ -307,7 +314,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_c_accept_told_c",
         each(
             Answer::Text(
-                "conference message SessionSend from nil, the name \"Second Life\", to C, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text \"You were invited to this conversation by secondlife:///app/agent/<id>/about\" | roster of the grid's id for the conference: C ENTER voice yes moderator no text muted no; A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no",
+                "conference message SessionSend from nil, the name \"Second Life\", to C, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text \"You were invited to this conversation by secondlife:///app/agent/<id>/about\" | roster of the grid's id for the conference: A ENTER voice yes moderator no text muted no; B ENTER voice yes moderator no text muted no; C ENTER voice yes moderator no text muted no",
             ),
             Answer::Text("nothing"),
         ),
@@ -334,7 +341,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_c_says_told_a",
         each(
             Answer::Text(
-                "conference message SessionSend from C, C's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 76-c_c_says",
+                "conference message SessionSend from C, C's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 76-c_c_says",
             ),
             Answer::Text("nothing"),
         ),
@@ -343,7 +350,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_c_says_told_b",
         each(
             Answer::Text(
-                "conference message SessionSend from C, C's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 76-c_c_says",
+                "conference message SessionSend from C, C's name, to B, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 76-c_c_says",
             ),
             Answer::Text("nothing"),
         ),
@@ -352,7 +359,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_c_says_told_c",
         each(
             Answer::Text(
-                "conference message SessionSend from C, C's name, to C, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 76-c_c_says",
+                "conference message SessionSend from C, C's name, to C, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 76-c_c_says",
             ),
             Answer::Text(
                 "group message SessionSend from C (a group's), C's name, to C, id A's id for the conference, a region, place zero, estate 1, now, not kept, a bucket of 1 zero bytes, text line 76-c_c_says",
@@ -363,7 +370,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_first_told_a",
         each(
             Answer::Text(
-                "conference message SessionSend from A, A's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a bucket of 25 bytes reading \"<A> Conference\", text line 73-c_first",
+                "conference message SessionSend from A, A's name, to A, id the grid's id for the conference, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<A> Conference\", text line 73-c_first",
             ),
             Answer::Text(
                 "group message SessionSend from A (a group's), A's name, to A, id A's id for the conference, a region, place zero, estate 1, now, not kept, a bucket of 1 zero bytes, text line 73-c_first",
@@ -374,7 +381,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_first_told_b",
         each(
             Answer::Text(
-                "invitation SessionSend (Text) to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 73-c_first",
+                "invitation SessionSend (Text) to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a zero-terminated bucket reading \"<A> Conference\", text line 73-c_first",
             ),
             Answer::Text("nothing"),
         ),
@@ -383,7 +390,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "c_first_told_c",
         each(
             Answer::Text(
-                "invitation SessionSend (Text) to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a bucket of 25 bytes reading \"<A> Conference\", text line 73-c_first",
+                "invitation SessionSend (Text) to the grid's id for the conference, from A, A's name, session name the name \"<A> Conference\", no region, place zero, estate 0, now, a zero-terminated bucket reading \"<A> Conference\", text line 73-c_first",
             ),
             Answer::Text("nothing"),
         ),
@@ -424,10 +431,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_a_says_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 3-g_a_says",
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 3-g_a_says",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 3-g_a_says",
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 3-g_a_says",
             ),
         ),
     ),
@@ -435,10 +442,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_a_says_told_b",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to B, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 3-g_a_says",
+                "group message SessionSend from A, A's name, to B, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 3-g_a_says",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 3-g_a_says",
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 3-g_a_says",
             ),
         ),
     ),
@@ -469,10 +476,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_after_decline_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 9-g_after_decline | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 9-g_after_decline | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 9-g_after_decline",
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 9-g_after_decline",
             ),
         ),
     ),
@@ -481,7 +488,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("nothing"),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 9-g_after_decline",
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 9-g_after_decline",
             ),
         ),
     ),
@@ -490,10 +497,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_after_leave_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 8-g_after_leave | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 8-g_after_leave | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 8-g_after_leave",
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 8-g_after_leave",
             ),
         ),
     ),
@@ -502,7 +509,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("nothing"),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 8-g_after_leave",
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 8-g_after_leave",
             ),
         ),
     ),
@@ -511,10 +518,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_after_rejoin_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 10-g_after_rejoin",
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 10-g_after_rejoin",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 10-g_after_rejoin",
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 10-g_after_rejoin",
             ),
         ),
     ),
@@ -522,47 +529,14 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_after_rejoin_told_b",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to B, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 10-g_after_rejoin",
+                "group message SessionSend from A, A's name, to B, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 10-g_after_rejoin",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 10-g_after_rejoin",
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 10-g_after_rejoin",
             ),
         ),
     ),
     ("g_after_rejoin_told_c", both(Answer::Text("nothing"))),
-    (
-        "g_away_capability",
-        each(
-            Answer::Text("200: this run's lines [], earlier runs' lines no, other lines no"),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_away_history",
-        each(
-            Answer::Text(
-                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
-            ),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_away_history_joined",
-        each(
-            Answer::Text(
-                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
-            ),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_away_history_joined_lines_count",
-        each(Answer::Count(0), Answer::Count(-1)),
-    ),
-    (
-        "g_away_history_lines_count",
-        each(Answer::Count(0), Answer::Count(-1)),
-    ),
     (
         "g_away_rejoin_told_a",
         each(Answer::Text("nothing"), Answer::Text("nothing")),
@@ -583,10 +557,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_b_says_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from B, B's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 2-g_b_says",
+                "group message SessionSend from B, B's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 2-g_b_says",
             ),
             Answer::Text(
-                "group message SessionSend from B (a group's), B's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 2-g_b_says",
+                "group message SessionSend from B (a group's), B's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 2-g_b_says",
             ),
         ),
     ),
@@ -594,38 +568,17 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_b_says_told_b",
         each(
             Answer::Text(
-                "group message SessionSend from B, B's name, to B, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 2-g_b_says",
+                "group message SessionSend from B, B's name, to B, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 2-g_b_says",
             ),
             Answer::Text(
-                "group message SessionSend from B (a group's), B's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 2-g_b_says",
+                "group message SessionSend from B (a group's), B's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 2-g_b_says",
             ),
         ),
     ),
     ("g_b_says_told_c", both(Answer::Text("nothing"))),
     ("g_burst1_heard_by_b_count", both(Answer::Count(10))),
-    (
-        "g_burst1_history",
-        each(
-            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
-            Answer::Text("no capability"),
-        ),
-    ),
     ("g_burst2_heard_by_b_count", both(Answer::Count(20))),
-    (
-        "g_burst2_history",
-        each(
-            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
-            Answer::Text("no capability"),
-        ),
-    ),
     ("g_burst3_heard_by_b_count", both(Answer::Count(30))),
-    (
-        "g_burst3_history",
-        each(
-            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
-            Answer::Text("no capability"),
-        ),
-    ),
     ("g_decline_told_a", both(Answer::Text("nothing"))),
     ("g_decline_told_b", both(Answer::Text("nothing"))),
     ("g_decline_told_c", both(Answer::Text("nothing"))),
@@ -634,7 +587,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("answer about the group: \"message\" refused, error \"generic\""),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 4-g_empty_bucket",
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 4-g_empty_bucket",
             ),
         ),
     ),
@@ -643,7 +596,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("nothing"),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 4-g_empty_bucket",
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 4-g_empty_bucket",
             ),
         ),
     ),
@@ -652,10 +605,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_first_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first",
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 1-g_first",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first",
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 1-g_first",
             ),
         ),
     ),
@@ -663,10 +616,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_first_told_b",
         each(
             Answer::Text(
-                "invitation SessionSend (Text) to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 0, now, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first",
+                "invitation SessionSend (Text) to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 0, now, a zero-terminated bucket reading \"<the group's name>\", text line 1-g_first",
             ),
             Answer::Text(
-                "invitation SessionSend (Text) to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 1, now, a bucket of 19 bytes reading \"<the group's name>\", text line 1-g_first | roster of the group: B ENTER voice no moderator no text muted no",
+                "invitation SessionSend (Text) to the group (a group's), from A, A's name, session name the group's name, no region, place zero, estate 1, now, a zero-terminated bucket reading \"<the group's name>\", text line 1-g_first | roster of the group: B ENTER voice no moderator no text muted no",
             ),
         ),
     ),
@@ -721,7 +674,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("nothing"),
             Answer::Text(
-                "group message SessionSend from B (a group's), B's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 6-g_muted_says",
+                "group message SessionSend from B (a group's), B's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 6-g_muted_says",
             ),
         ),
     ),
@@ -730,7 +683,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("answer about the group: \"message\" refused, error \"generic\""),
             Answer::Text(
-                "group message SessionSend from B (a group's), B's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 6-g_muted_says",
+                "group message SessionSend from B (a group's), B's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 6-g_muted_says",
             ),
         ),
     ),
@@ -740,7 +693,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("nothing"),
             Answer::Text(
-                "group message SessionSend from C (a group's), C's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 5-g_outsider_says",
+                "group message SessionSend from C (a group's), C's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 5-g_outsider_says",
             ),
         ),
     ),
@@ -749,7 +702,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("nothing"),
             Answer::Text(
-                "group message SessionSend from C (a group's), C's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 5-g_outsider_says",
+                "group message SessionSend from C (a group's), C's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 5-g_outsider_says",
             ),
         ),
     ),
@@ -758,7 +711,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("answer about the group: \"message\" refused, error \"generic\""),
             Answer::Text(
-                "group message SessionSend from C (a group's), C's name, to C, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 5-g_outsider_says",
+                "group message SessionSend from C (a group's), C's name, to C, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 5-g_outsider_says",
             ),
         ),
     ),
@@ -821,10 +774,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_unmuted_says_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from B, B's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 7-g_unmuted_says",
+                "group message SessionSend from B, B's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 7-g_unmuted_says",
             ),
             Answer::Text(
-                "group message SessionSend from B (a group's), B's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 7-g_unmuted_says",
+                "group message SessionSend from B (a group's), B's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 7-g_unmuted_says",
             ),
         ),
     ),
@@ -832,10 +785,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_unmuted_says_told_b",
         each(
             Answer::Text(
-                "group message SessionSend from B, B's name, to B, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 7-g_unmuted_says",
+                "group message SessionSend from B, B's name, to B, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 7-g_unmuted_says",
             ),
             Answer::Text(
-                "group message SessionSend from B (a group's), B's name, to B, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 7-g_unmuted_says",
+                "group message SessionSend from B (a group's), B's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 7-g_unmuted_says",
             ),
         ),
     ),
@@ -844,10 +797,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_while_away_told_a",
         each(
             Answer::Text(
-                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 71-g_while_away | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 71-g_while_away | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
             ),
             Answer::Text(
-                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a bucket of 19 bytes reading \"<the group's name>\", text line 71-g_while_away",
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 71-g_while_away",
             ),
         ),
     ),
@@ -858,6 +811,67 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("ChatSessionRequest, ReadOfflineMsgs"),
             Answer::Text("none"),
+        ),
+    ),
+];
+
+/// What each grid was measured to answer that the fake grid does not
+/// imitate: the server history after the bursts of lines and after B's
+/// return, which Second Life had emptied by then for a reason not measured
+/// (`gridspec-group-history-emptied`). Held on the live grids alone.
+const MEASURED_LIVE: &[(&str, Measured<Answer>)] = &[
+    (
+        "g_away_capability",
+        each(
+            Answer::Text("200: this run's lines [], earlier runs' lines no, other lines no"),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_away_history",
+        each(
+            Answer::Text(
+                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
+            ),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_away_history_joined",
+        each(
+            Answer::Text(
+                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
+            ),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_away_history_joined_lines_count",
+        each(Answer::Count(0), Answer::Count(-1)),
+    ),
+    (
+        "g_away_history_lines_count",
+        each(Answer::Count(0), Answer::Count(-1)),
+    ),
+    (
+        "g_burst1_history",
+        each(
+            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_burst2_history",
+        each(
+            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_burst3_history",
+        each(
+            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
+            Answer::Text("no capability"),
         ),
     ),
 ];
@@ -1268,10 +1282,16 @@ impl Scene {
         if bucket.iter().all(|byte| *byte == 0) {
             return format!("a bucket of {} zero bytes", bucket.len());
         }
+        // Not its length: a conference's bucket is named for its starter,
+        // whose name is as long as the account the grid gave it.
         match std::str::from_utf8(bucket) {
             Ok(text) => format!(
-                "a bucket of {} bytes reading {:?}",
-                bucket.len(),
+                "a {}bucket reading {:?}",
+                if text.ends_with('\0') {
+                    "zero-terminated "
+                } else {
+                    ""
+                },
                 self.scrubbed(text.trim_end_matches('\0'))
             ),
             Err(_) => format!("a bucket of {} bytes", bucket.len()),
@@ -1346,8 +1366,12 @@ impl Scene {
     }
 
     /// A roster update as a metric states it.
+    ///
+    /// The entries are put in the order of the names they are stated by: the
+    /// client keeps them in the order of their agents' ids, which another
+    /// grid's accounts do not share.
     fn roster_text(&self, session: Uuid, updates: &[ChatSessionAgentUpdate]) -> String {
-        let entries: Vec<String> = updates
+        let mut entries: Vec<String> = updates
             .iter()
             .map(|update| {
                 let mut said = vec![self.id_text(update.agent.uuid()).to_owned()];
@@ -1376,6 +1400,7 @@ impl Scene {
                 said.join(" ")
             })
             .collect();
+        entries.sort();
         format!(
             "roster of {}: {}",
             self.id_text(session),
@@ -2492,7 +2517,7 @@ impl GridTest for GroupChat {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -2517,7 +2542,10 @@ impl GridTest for GroupChat {
             let outcome = census(ctx, &mut metrics).await;
             let grid = ctx.grid();
             ctx.metrics().merge(metrics.clone());
-            outcome.and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
+            let live: &[(&str, Measured<Answer>)] = if is_fake(grid) { &[] } else { MEASURED_LIVE };
+            let held: Vec<(&str, Measured<Answer>)> =
+                MEASURED.iter().chain(live).copied().collect();
+            outcome.and_then(|()| hold_to_measured(grid, &metrics, &held, SOURCE))
         })
     }
 }

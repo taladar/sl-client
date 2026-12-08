@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 289 |
+| ready | 290 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1692 |
+| done | 1693 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2209** |
+| **total** | **2211** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (289)
+## ready (290)
 
 ### viewer
 
@@ -980,9 +980,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
   grid — god tools as OpenSim answers them (blocked by `gridspec-god-tools`
   (done))
-- [`server-fake-grid-group-chat`](ready/server-fake-grid-group-chat.md) — Fake
-  grid — group chat sessions and conferences (blocked by
-  `gridspec-group-chat-and-conference` (done))
+- [`server-fake-grid-group-start-after-founding`](ready/server-fake-grid-group-start-after-founding.md)
+  — Fake grid — a group's session refused just after its founding
 - [`server-fake-grid-inventory-persists-across-logins`](ready/server-fake-grid-inventory-persists-across-logins.md)
   — Fake grid — keep an account's inventory, versions included, from one login
   to the next (blocked by `gridspec-inventory-fetch` (done))
@@ -1013,6 +1012,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-aditi-test-land`](ready/gridspec-aditi-test-land.md) — Decide how
   we get land and estate rights on aditi for the land, estate and terraform
   measurements
+- [`gridspec-group-history-emptied`](ready/gridspec-group-history-emptied.md) —
+  Measure what empties Second Life's group chat history
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
@@ -1158,7 +1159,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1692)
+## done (1693)
 
 ### protocol
 
@@ -4556,6 +4557,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-friends-presence`](done/server-fake-grid-friends-presence.md)
   — Fake grid — a mutable friendship store with rights, presence fan-out and
   calling cards (blocked by `gridspec-friends-presence` (done))
+- [`server-fake-grid-group-chat`](done/server-fake-grid-group-chat.md) — Fake
+  grid — group chat sessions and conferences (blocked by
+  `gridspec-group-chat-and-conference` (done))
 - [`server-fake-grid-groups`](done/server-fake-grid-groups.md) — Fake grid — a
   group store: membership, roles, notices, invitations and group sessions
   (blocked by `gridspec-groups` (done))

@@ -376,12 +376,19 @@ aditi and five on the local OpenSim, the last of each held to 132 answers
 (eight of them, roster pushes Second Life delivers in one run and not the
 next, held as anything there). Avatars **A** and **B** are members of a
 long-lived census group (the `groups` census's), avatar **C** is not. The
-fake grid has no group chat yet (`server-fake-grid-group-chat`), so the
-tables have no column for it.
+fake grid runs the sessions as each grid does, and both fake flavours are
+held to the census on every test run ("The fake grid's sessions" below).
 
 Two runs on aditi on 2026-12-03 found Second Life sending far fewer group
 rosters: none for a mute, an unmute, a leave or a rejoin, in both runs. The
-rows below say what changed.
+rows below say what changed. A run on 2026-12-08 found them back, each sent
+to A twice and to B once, as in October.
+
+The same run, made with the client accepting before the census's own accept
+over the capability, found Second Life refusing the second accept: `500`
+for a group's and for a conference's B had accepted. C's accept of the
+conference after declining it and being invited again was refused `404`
+both times, and C's lines into it were then refused "generic".
 
 ### A line in a group session
 
@@ -470,6 +477,33 @@ viewer minted.
 | A invites C again (`invite`) (**held**) | C is told nothing until it accepts |
 | C leaves (**held**) | nothing more for C |
 | A, who started it, leaves (**held**) | the conference goes on; B, the only participant, is told so when it speaks |
+
+### The fake grid's sessions
+
+`sl-fake-grid`'s `chat_sessions` module keeps every group session and
+conference for the whole grid, since a session spans avatars no one
+simulator session knows: `SimSession` hands the `ChatSessionRequest`
+methods to it (`set_chat_sessions_kept_by_driver`,
+`CapsDispatch::ChatSession`), and a responder on each session acts on the
+group start, the lines, the conference start and the leave the client
+sends. Each row above where the grids part is a field of `ChatPolicy`
+(`GroupsPolicy::chat`): how a line is stated, whether a session has voice,
+whom a start's roster enters, whether an invitation comes with a roster and
+admits the invitee, whether an empty bucket is refused, whether a group's
+session is its members' alone, whether a leave, a decline and a logout take
+an agent out (and a lone speaker is told), whether there are conferences,
+moderation and a history, and whether a new session of an avatar forgets the
+sessions it was in, as OpenSim's groups module does at every new client.
+
+Both fake flavours run the `group-chat` census offline, but for the history
+readings after the bursts and after B's return: what empties Second Life's
+history is not measured (`gridspec-group-history-emptied`), so the fake
+grid keeps every line of the live session and those readings are held on
+the live grids alone. Nor does it refuse the start of a group founded
+seconds before, nor send the roster pushes Second Life sends in one run and
+not the next. A conference is named for its starter's legacy name, so its
+bucket is as long as the account's name; the census states a bucket without
+its length.
 
 ### What the viewer does with it
 

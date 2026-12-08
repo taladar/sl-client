@@ -2,7 +2,7 @@
 id: server-fake-grid-group-chat
 title: Fake grid — group chat sessions and conferences
 topic: server
-status: ready
+status: done
 origin: server-fake-grid-groups (2026-10-15)
 refs: [server-fake-grid-groups, gridspec-group-chat-and-conference, server-fake-grid-im-relay]
 blocked_by: [gridspec-group-chat-and-conference]
@@ -84,3 +84,50 @@ the viewer's id.
 
 The `group-chat` census holds both; once it runs on the fake flavours, its
 conference legs are held there too.
+
+## Outcome (2026-12-08)
+
+- The new `sl-fake-grid` `chat_sessions` module keeps every group session
+  and conference for the whole grid (`GridCore::chat_sessions`), each agent
+  joined, invited by somebody, or out. A responder on each session acts on
+  the group start, the lines, the UDP conference start and the leave, and
+  `SimSession` hands the `ChatSessionRequest` methods to the driver
+  (`set_chat_sessions_kept_by_driver`, `CapsDispatch::ChatSession` with a
+  `ChatSessionAsk` answered by `SimCaps::chat_session_response`). The new
+  `mute update` method has its constant (`CHAT_SESSION_MUTE_UPDATE`), and a
+  refused line is sent with the new `chatterbox_session_event_reply_to_llsd`.
+- Every divergence is a field of `ChatPolicy` (`GroupsPolicy::chat`): how a
+  line is stated, voice, whom a start's roster enters, an invitation that
+  comes with a roster and admits the invitee, the empty bucket refused, a
+  group's session its members' alone, a leave, a decline and a logout taking
+  the agent out (and the lone-speaker notice), conferences with moderation
+  and a history, and OpenSim's forgetting at every new session of an avatar
+  (`ResetAgentGroupChatSessions`). Moderation, a leave and an invitation tell
+  nobody, as the December re-measurement on aditi found, not the October
+  roster pushes described above.
+- `FakeGrid::open_conference` and `has_joined_chat_session` open a
+  conference in the grid's store and read who joined it; the viewer e2e test
+  `a_conference_invitation_is_joined_without_a_click` uses them, since its
+  accept now reaches the grid rather than the session's own registry.
+- `ServerEvent::SessionMessageSent` now carries the name, place and bucket
+  the viewer wrote, which OpenSim passes on.
+- The `group-chat` census runs on `FakeSl` and `FakeOpensim`, offline on
+  every test run. Its roster lines are stated in the order of the names (the
+  client orders them by agent id, which the fake accounts do not share with
+  aditi's), and a bucket without its length (a conference's is named for its
+  starter's legacy name). The history readings after the bursts and after B's
+  return are held on the live grids alone (`MEASURED_LIVE`): what empties
+  Second Life's history is not measured, so the fake grid keeps every line of
+  the live session, as the task said ([[gridspec-group-history-emptied]]).
+- The census's `c_c_accept_sessions` is held as anything on Second Life: the
+  census's own accept over the capability brings C a roster before the client
+  holds the conference again (it dropped it on declining), which the client
+  reads for no session. aditi's slower event queue hid the race; the fake
+  grid's lost it in one run of four. Swapping the two accepts was tried on
+  aditi and measures something else: Second Life refuses the second accept
+  (`book/src/gridspec/chat.md`).
+- Not done: the membership propagation delay (Second Life refusing a group's
+  start "unverified" within 2.4 s of founding it), filed as
+  [[server-fake-grid-group-start-after-founding]], since the window is not
+  measured. Also not done: the roster pushes Second Life sends in one run and
+  not the next (held as anything), and voice.

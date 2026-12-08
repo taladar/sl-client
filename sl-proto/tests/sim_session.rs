@@ -9287,8 +9287,11 @@ mod test {
         assert!(
             server_events.iter().any(|e| matches!(
                 e,
-                ServerEvent::SessionMessageSent { session_id: sid, message }
+                ServerEvent::SessionMessageSent { session_id: sid, message, binary_bucket, .. }
                     if *sid == session_id && message == "hello group"
+                        // The reference's one zero byte, which Second Life
+                        // refuses a line without.
+                        && binary_bucket.as_slice() == [0]
             )),
             "expected SessionMessageSent, got {server_events:?}"
         );
@@ -9423,7 +9426,7 @@ mod test {
         assert!(
             server_events.iter().any(|e| matches!(
                 e,
-                ServerEvent::SessionMessageSent { session_id: sid, message }
+                ServerEvent::SessionMessageSent { session_id: sid, message, .. }
                     if *sid == session_id && message == "here"
             )),
             "expected SessionMessageSent on B's sim, got {server_events:?}"

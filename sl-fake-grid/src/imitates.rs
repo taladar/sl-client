@@ -2070,6 +2070,7 @@ impl ImitatedGrid {
                 invitation: InvitationForm::SecondLife,
                 deeds_unshared: false,
                 refused_move: Some("Can't reposition -- permission denied"),
+                chat: crate::chat_sessions::ChatPolicy::second_life(),
             },
             Self::OpenSim => GroupsPolicy {
                 founding_fee: 0,
@@ -2092,6 +2093,7 @@ impl ImitatedGrid {
                 invitation: InvitationForm::OpenSim,
                 deeds_unshared: true,
                 refused_move: None,
+                chat: crate::chat_sessions::ChatPolicy::opensim(),
             },
         }
     }

@@ -207,6 +207,11 @@ pub(crate) async fn dispatch_caps(
                 shared.finish_flush(outcome).await;
                 return SimCaps::copy_from_notecard_response(answer);
             }
+            // A group's session and a conference are the grid's.
+            CapsDispatch::ChatSession(ask) => {
+                let answer = crate::chat_sessions::answer(core, shared, ask).await;
+                return SimCaps::chat_session_response(&answer);
+            }
             // The groups are the grid's.
             CapsDispatch::GroupMembers { group_id } => {
                 let members = crate::groups::roster_for_capability(core, group_id).await;

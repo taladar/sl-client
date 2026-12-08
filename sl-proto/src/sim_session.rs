@@ -205,8 +205,9 @@ use crate::session::{
     XFER_STALL_TIMEOUT, XFER_TIMEOUT_RESULT, agent_drop_group_to_llsd, agent_list_updates_to_llsd,
     agent_state_update_to_llsd, build_map_block_batch_reply, build_map_block_reply,
     build_map_item_reply, build_map_layer_reply, build_task_inventory,
-    chatterbox_invitation_to_llsd, chatterbox_session_start_reply_to_llsd,
-    crossed_region_to_caps_llsd, display_name_update_to_llsd, enable_simulator_to_caps_llsd,
+    chatterbox_invitation_to_llsd, chatterbox_session_event_reply_to_llsd,
+    chatterbox_session_start_reply_to_llsd, crossed_region_to_caps_llsd,
+    display_name_update_to_llsd, enable_simulator_to_caps_llsd,
     establish_agent_communication_to_llsd, full_update_block, instant_message,
     land_stat_reply_to_caps_llsd, nav_mesh_status_to_llsd, open_region_info_to_llsd,
     parcel_object_owners_to_caps_llsd, parcel_properties_to_llsd, parcel_properties_to_wire,
@@ -1175,6 +1176,14 @@ pub enum ServerEvent {
         session_id: ImSessionId,
         /// The message text.
         message: String,
+        /// The sender's name, as the client wrote it.
+        from_name: String,
+        /// Where the client said it stands.
+        position: RegionCoordinates,
+        /// The binary bucket, as the client sent it: the reference packs one
+        /// zero byte (`EMPTY_BINARY_BUCKET`), and Second Life refuses a line
+        /// without one.
+        binary_bucket: Vec<u8>,
     },
     /// The client left a group/conference session
     /// (`ImprovedInstantMessage`, `SessionLeave`) — the inverse of the
@@ -3651,6 +3660,10 @@ pub struct SimSession {
     /// (a group session's id **is** the group id) —
     /// [`SimSession::chat_session`].
     chat_sessions: BTreeMap<ImSessionId, SimChatSession>,
+    /// Whether the driver keeps the group and conference sessions, so that
+    /// the `ChatSessionRequest` methods about them are handed to it
+    /// ([`SimSession::set_chat_sessions_kept_by_driver`]).
+    chat_sessions_kept_by_driver: bool,
     /// Which objects the client asked to be sent
     /// ([`SimSession::interest_list_mode`]).
     interest_list_mode: InterestListMode,
@@ -3857,6 +3870,7 @@ impl SimSession {
             script_grants: BTreeMap::new(),
             script_dialog_replies: BTreeMap::new(),
             chat_sessions: BTreeMap::new(),
+            chat_sessions_kept_by_driver: false,
             interest_list_mode: InterestListMode::Default,
             handshake_reply_flags: None,
             teleport_cancel: TeleportCancelState::None,
@@ -4619,6 +4633,25 @@ impl SimSession {
         } else {
             ParcelEnvironments::Inherited
         };
+    }
+
+    /// Sets whether the driver keeps the group and conference sessions
+    /// (default `false`). On, the `ChatSessionRequest` methods about them —
+    /// `accept invitation`, `decline invitation`, `invite`, `start
+    /// conference`, `fetch history` and `mute update` — are handed to the
+    /// driver as [`CapsDispatch::ChatSession`](crate::CapsDispatch::ChatSession)
+    /// rather than answered from this session's own registry, which knows
+    /// nothing of the other avatars a grid's session spans. A 1:1 call's
+    /// methods are answered here either way.
+    pub const fn set_chat_sessions_kept_by_driver(&mut self, kept: bool) {
+        self.chat_sessions_kept_by_driver = kept;
+    }
+
+    /// Whether the driver keeps the group and conference sessions
+    /// ([`SimSession::set_chat_sessions_kept_by_driver`]).
+    #[must_use]
+    pub const fn chat_sessions_kept_by_driver(&self) -> bool {
+        self.chat_sessions_kept_by_driver
     }
 
     /// Sets whether a `RegionExperiences` POST is applied (default `true`).
@@ -11344,6 +11377,29 @@ impl SimSession {
         );
     }
 
+    /// Queues a `ChatterBoxSessionEventReply` on the event queue — the grid's
+    /// answer to something said or done in `session_id`: `event` names it
+    /// (`"message"` for a line), `success` whether it was taken, `error` why
+    /// not (Second Life's `"generic"` for a refused line). The inverse of the
+    /// client's [`Event::ChatSessionEventReply`](crate::Event::ChatSessionEventReply).
+    pub fn enqueue_chatterbox_session_event_reply(
+        &mut self,
+        session_id: Uuid,
+        success: bool,
+        event: &str,
+        error: &str,
+    ) {
+        self.enqueue_caps_event(
+            "ChatterBoxSessionEventReply",
+            chatterbox_session_event_reply_to_llsd(&Event::ChatSessionEventReply {
+                session_id,
+                success,
+                event: event.to_owned(),
+                error: error.to_owned(),
+            }),
+        );
+    }
+
     /// Enqueues a CAPS `ChatterBoxSessionAgentListUpdates` push: what changed
     /// of each agent of the chat session `session_id` — its transition, voice,
     /// moderator and mute flags — in the shape
@@ -12054,6 +12110,13 @@ impl SimSession {
                         self.events.push_back(ServerEvent::SessionMessageSent {
                             session_id,
                             message,
+                            from_name: trimmed_string(&block.from_agent_name),
+                            position: RegionCoordinates::new(
+                                block.position.x,
+                                block.position.y,
+                                block.position.z,
+                            ),
+                            binary_bucket: block.binary_bucket.clone(),
                         });
                     }
                     ImDialog::SessionLeave => {

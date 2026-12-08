@@ -121,9 +121,9 @@ use crate::{
     CAP_UPDATE_SETTINGS_TASK_INVENTORY, CAP_UPLOAD_AGENT_PROFILE_IMAGE, CAP_UPLOAD_BAKED_TEXTURE,
     CAP_VOICE_SIGNALING, CHAT_SESSION_ACCEPT, CHAT_SESSION_CALL, CHAT_SESSION_DECLINE,
     CHAT_SESSION_DECLINE_P2P_VOICE, CHAT_SESSION_FETCH_HISTORY, CHAT_SESSION_INVITE,
-    CHAT_SESSION_START_CONFERENCE, CHAT_SESSION_START_P2P_VOICE, ChatSessionKind, Event,
-    InventoryItem, InventoryListing, ServerEvent, VoiceChannelInfo, VoiceProvisionRefusal,
-    offline_messages_to_llsd,
+    CHAT_SESSION_MUTE_UPDATE, CHAT_SESSION_START_CONFERENCE, CHAT_SESSION_START_P2P_VOICE,
+    ChatSessionKind, Event, InventoryItem, InventoryListing, ServerEvent, ServerHistoryMessage,
+    VoiceChannelInfo, VoiceProvisionRefusal, offline_messages_to_llsd,
 };
 use sl_wire::{
     AvatarRenderInfo, AvatarRenderReport, EstateAccessLists, EstateAccessStyle,
@@ -872,6 +872,83 @@ pub enum CapsDispatch {
     /// driver compiles it, applies what a compile does to the script, and
     /// answers with [`SimCaps::script_upload_response`].
     ScriptUpload(UploadedScript),
+    /// A `ChatSessionRequest` about a group or conference session, on a
+    /// session whose driver keeps them
+    /// ([`SimSession::set_chat_sessions_kept_by_driver`]): a grid's session
+    /// spans avatars no one simulator session knows. The driver acts on it
+    /// and answers with [`SimCaps::chat_session_response`].
+    ChatSession(ChatSessionAsk),
+}
+
+/// A `ChatSessionRequest` method the driver answers
+/// ([`CapsDispatch::ChatSession`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ChatSessionAsk {
+    /// `accept invitation`: the agent joins `session_id`.
+    Accept {
+        /// The session.
+        session_id: ImSessionId,
+    },
+    /// `decline invitation`: the agent refuses `session_id`.
+    Decline {
+        /// The session.
+        session_id: ImSessionId,
+    },
+    /// `invite`: the agent invites `invitees` into `session_id`, which exists.
+    Invite {
+        /// The session.
+        session_id: ImSessionId,
+        /// The agents invited.
+        invitees: Vec<AgentKey>,
+    },
+    /// `start conference`: the agent starts an ad-hoc conference with
+    /// `invitees` under the temporary `session_id` it minted; the grid
+    /// answers its real id over the event queue.
+    StartConference {
+        /// The temporary id.
+        session_id: ImSessionId,
+        /// The agents invited.
+        invitees: Vec<AgentKey>,
+    },
+    /// `fetch history`: the agent reads `session_id`'s server history.
+    FetchHistory {
+        /// The session.
+        session_id: ImSessionId,
+    },
+    /// `mute update`: a moderator takes `agent`'s text or voice away in
+    /// `session_id`, or gives it back; what the body does not state is
+    /// [`None`].
+    MuteUpdate {
+        /// The session.
+        session_id: ImSessionId,
+        /// The agent moderated.
+        agent: AgentKey,
+        /// Whether its text is taken away.
+        text: Option<bool>,
+        /// Whether its voice is taken away.
+        voice: Option<bool>,
+    },
+}
+
+/// How the driver answers a [`ChatSessionAsk`]
+/// ([`SimCaps::chat_session_response`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ChatSessionAnswer {
+    /// `200` and an empty map: what Second Life answers an accept, a decline,
+    /// an invitation, a start and a moderation.
+    Done,
+    /// `200` and the session's history, oldest first.
+    History(Vec<ServerHistoryMessage>),
+    /// Refused with `status` and `text` as a plain-text body, as Second Life
+    /// refuses a conference's history (`403` "You cannot join chat").
+    Refused {
+        /// The HTTP status.
+        status: u16,
+        /// The body.
+        text: &'static str,
+    },
 }
 
 /// A script upload the session has stored, for the driver to compile
@@ -1437,9 +1514,7 @@ impl SimCaps {
             ResolvedPath::Capability(name) => {
                 match Self::handler_for(name) {
                     Some(CapHandler::EventQueue) => self.dispatch_event_queue(sim, request),
-                    Some(CapHandler::ChatSession) => {
-                        CapsDispatch::Response(Self::dispatch_chat_session(sim, request))
-                    }
+                    Some(CapHandler::ChatSession) => Self::dispatch_chat_session(sim, request),
                     Some(CapHandler::OfflineMessages) => {
                         CapsDispatch::Response(Self::dispatch_offline_messages(sim, request))
                     }
@@ -1690,18 +1765,115 @@ impl SimCaps {
     /// channel ([`Self::voice_call`]); `"fetch history"` answers the session's server-side backlog
     /// (an empty array for an unknown session). Any other method — or a
     /// method-less / malformed body — answers `400`.
-    fn dispatch_chat_session(sim: &mut SimSession, request: &CapsRequest<'_>) -> CapsResponse {
+    ///
+    /// On a session whose driver keeps the group and conference sessions
+    /// ([`SimSession::set_chat_sessions_kept_by_driver`]) those methods, and
+    /// `mute update`, are handed to it instead ([`Self::driver_chat_session`]).
+    fn dispatch_chat_session(sim: &mut SimSession, request: &CapsRequest<'_>) -> CapsDispatch {
         if request.method != "POST" {
-            return CapsResponse::method_not_allowed();
+            return CapsDispatch::Response(CapsResponse::method_not_allowed());
         }
         let Some(body) = parse_llsd_body(request.body) else {
-            return CapsResponse::bad_request();
+            return CapsDispatch::Response(CapsResponse::bad_request());
         };
         let Some((method, session_uuid)) = chat_session_request_from_llsd(&body) else {
-            return CapsResponse::bad_request();
+            return CapsDispatch::Response(CapsResponse::bad_request());
         };
         let session_id = ImSessionId::from(session_uuid);
-        match method.as_str() {
+        if sim.chat_sessions_kept_by_driver()
+            && let Some(ask) = Self::driver_chat_session(&method, session_id, &body)
+        {
+            return ask;
+        }
+        CapsDispatch::Response(Self::session_chat_session(sim, &method, session_id, &body))
+    }
+
+    /// The [`CapsDispatch::ChatSession`] a driver that keeps the sessions is
+    /// handed for `method`; [`None`] for a method answered here either way (a
+    /// 1:1 call's). A body that names nobody to invite, or no agent to
+    /// moderate, is answered `400` without troubling the driver.
+    fn driver_chat_session(
+        method: &str,
+        session_id: ImSessionId,
+        body: &Llsd,
+    ) -> Option<CapsDispatch> {
+        let invitees = || chat_session_agent_params_from_llsd(body);
+        let ask = match method {
+            CHAT_SESSION_ACCEPT => ChatSessionAsk::Accept { session_id },
+            CHAT_SESSION_DECLINE => ChatSessionAsk::Decline { session_id },
+            CHAT_SESSION_FETCH_HISTORY => ChatSessionAsk::FetchHistory { session_id },
+            CHAT_SESSION_INVITE | CHAT_SESSION_START_CONFERENCE => {
+                let invitees = invitees();
+                if invitees.is_empty() {
+                    return Some(CapsDispatch::Response(CapsResponse::bad_request()));
+                }
+                if method == CHAT_SESSION_INVITE {
+                    ChatSessionAsk::Invite {
+                        session_id,
+                        invitees,
+                    }
+                } else {
+                    ChatSessionAsk::StartConference {
+                        session_id,
+                        invitees,
+                    }
+                }
+            }
+            CHAT_SESSION_MUTE_UPDATE => {
+                let params = body.get("params");
+                let Some(agent) = params
+                    .and_then(|params| params.get("agent_id"))
+                    .and_then(Llsd::as_uuid)
+                else {
+                    return Some(CapsDispatch::Response(CapsResponse::bad_request()));
+                };
+                let mute = |name: &str| {
+                    params
+                        .and_then(|params| params.get("mute_info"))
+                        .and_then(|info| info.get(name))
+                        .and_then(Llsd::as_bool)
+                };
+                ChatSessionAsk::MuteUpdate {
+                    session_id,
+                    agent: AgentKey::from(agent),
+                    text: mute("text"),
+                    voice: mute("voice"),
+                }
+            }
+            _ => return None,
+        };
+        Some(CapsDispatch::ChatSession(ask))
+    }
+
+    /// Answers a [`CapsDispatch::ChatSession`] the driver acted on.
+    #[must_use]
+    pub fn chat_session_response(answer: &ChatSessionAnswer) -> CapsResponse {
+        match answer {
+            ChatSessionAnswer::Done => {
+                CapsResponse::llsd_xml(Llsd::Map(HashMap::new()).to_llsd_xml())
+            }
+            ChatSessionAnswer::History(history) => {
+                CapsResponse::llsd_xml(session_history_to_llsd(history).to_llsd_xml())
+            }
+            ChatSessionAnswer::Refused { status, text } => CapsResponse {
+                status: *status,
+                content_type: "text/plain",
+                content_range: None,
+                headers: Vec::new(),
+                body: text.as_bytes().to_vec(),
+            },
+        }
+    }
+
+    /// Answers a `ChatSessionRequest` `method` from the session's own
+    /// registry.
+    fn session_chat_session(
+        sim: &mut SimSession,
+        method: &str,
+        session_id: ImSessionId,
+        body: &Llsd,
+    ) -> CapsResponse {
+        match method {
             CHAT_SESSION_ACCEPT => {
                 let roster = sim.chat_session_accept(session_id).unwrap_or_default();
                 CapsResponse::llsd_xml(chat_session_roster_to_llsd(&roster).to_llsd_xml())
@@ -1714,7 +1886,7 @@ impl SimCaps {
                 // Adding to a session that exists: the roster grows and the
                 // driver relays the invitations, but no session is minted, so
                 // no start reply follows.
-                let invitees = chat_session_agent_params_from_llsd(&body);
+                let invitees = chat_session_agent_params_from_llsd(body);
                 if invitees.is_empty() {
                     return CapsResponse::bad_request();
                 }
@@ -1732,7 +1904,7 @@ impl SimCaps {
                 // afterwards over the event queue
                 // ([`SimSession::enqueue_chatterbox_session_start_reply`]),
                 // which is the driver's call, not the cap's.
-                let invitees = chat_session_agent_params_from_llsd(&body);
+                let invitees = chat_session_agent_params_from_llsd(body);
                 if invitees.is_empty() {
                     // A conference of nobody: the body named no `params`, or
                     // none of them was a uuid.
@@ -1742,7 +1914,7 @@ impl SimCaps {
                 CapsResponse::llsd_xml(chat_session_roster_to_llsd(&roster).to_llsd_xml())
             }
             CHAT_SESSION_DECLINE_P2P_VOICE => CapsResponse::llsd_xml(UNDEF_LLSD_BODY.to_owned()),
-            CHAT_SESSION_START_P2P_VOICE => Self::start_p2p_voice(sim, &body, session_id),
+            CHAT_SESSION_START_P2P_VOICE => Self::start_p2p_voice(sim, body, session_id),
             CHAT_SESSION_CALL => Self::voice_call(sim, session_id),
             CHAT_SESSION_FETCH_HISTORY => {
                 let history = sim.chat_session(session_id).map_or_else(

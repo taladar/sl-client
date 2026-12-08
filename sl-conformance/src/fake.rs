@@ -344,6 +344,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "avatar-presence",
     "friends-presence",
     "groups",
+    "group-chat",
     "display-names",
     "profiles",
     "experience-info",

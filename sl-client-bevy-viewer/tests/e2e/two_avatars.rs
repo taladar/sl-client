@@ -858,13 +858,12 @@ mod test {
                 let own = account_id(stage, "Alpha")?;
                 let session = sl_proto::ImSessionId::from(Uuid::from_u128(CONFERENCE));
                 let agent = stage.agent("Alpha").await?;
+                // The grid keeps the conference; the invitation is sent by
+                // hand, as the host's first line would bring it.
+                let grid = stage.grid()?;
+                grid.open_conference(session, "Planning", host, &[own]);
                 agent
                     .with_sim(|sim| {
-                        sim.open_chat_session(
-                            session,
-                            sl_proto::SimChatSessionKind::Conference,
-                            &[host],
-                        );
                         sim.enqueue_chatterbox_invitation(&sl_proto::Event::ConferenceInvited {
                             session_id: session.get(),
                             from_agent_id: host,
@@ -892,13 +891,7 @@ mod test {
                     .await?;
                 let joined = tokio::time::timeout(WAIT, async {
                     loop {
-                        let in_roster = agent
-                            .with_sim(|sim| {
-                                sim.chat_session(session)
-                                    .is_some_and(|chat| chat.participants.contains(&own))
-                            })
-                            .await;
-                        if in_roster {
+                        if grid.has_joined_chat_session(session, own) {
                             return;
                         }
                         tokio::time::sleep(Duration::from_millis(100)).await;
