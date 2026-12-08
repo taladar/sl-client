@@ -6722,6 +6722,104 @@ default
             .await?)
     }
 
+    /// **Second Life pushes a ban line by the camera**: a resident whose
+    /// camera looks at a parcel that keeps it out from a few metres away is
+    /// pushed that parcel's record under the not-on-the-list sequence id
+    /// twice a second, wherever its avatar stands, and nothing once the
+    /// camera looks away (`ban-line-trigger`, aditi, 2026-10-28). OpenSim
+    /// pushes it by the avatar's movement, so the camera alone brings
+    /// nothing there.
+    #[tokio::test]
+    async fn the_camera_brings_the_ban_line_on_second_life_only() -> Result<(), TestError> {
+        use sl_fake_grid::fixtures::closed_parcel::{CLOSED_PARCEL_LOCAL_ID, closed_parcel};
+        let looking_east = |x: f32| sl_client_tokio::Camera {
+            center: Vector {
+                x,
+                y: 128.0,
+                z: 27.0,
+            },
+            at_axis: Vector {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            },
+            left_axis: Vector {
+                x: 0.0,
+                y: 1.0,
+                z: 0.0,
+            },
+            up_axis: Vector {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0,
+            },
+        };
+        let ban_line = |event: &Event| match event {
+            Event::ParcelProperties(parcel) if parcel.sequence_id < 0 => {
+                Some((parcel.sequence_id, parcel.local_id))
+            }
+            _other => None,
+        };
+        for imitates in [ImitatedGrid::SecondLife, ImitatedGrid::OpenSim] {
+            let holder = sl_client_tokio::AgentKey::from(uuid::Uuid::from_u128(0x0C10_5ED0));
+            let grid = FakeGridBuilder::new()
+                .account(AccountConfig::new("Second", "User", "password"))
+                .imitates(imitates)
+                .event_queue_hold(Duration::from_secs(2))
+                .region(closed_parcel(holder, None).into_region(RegionConfig::default()))
+                .start()
+                .await?;
+            let mut resident = join(&grid, "Second").await?;
+            resident
+                .commands
+                .send(Command::SetCamera(looking_east(166.0)))
+                .await?;
+            let seen = tokio::time::timeout(Duration::from_secs(4), async {
+                while let Some(event) = resident.events.recv().await {
+                    if let Some(line) = ban_line(&event) {
+                        return Some(line);
+                    }
+                }
+                None
+            })
+            .await
+            .ok()
+            .flatten();
+            if imitates == ImitatedGrid::SecondLife {
+                assert_eq!(
+                    seen,
+                    Some((
+                        sl_fake_grid::parcel_access::NOT_ON_LIST_SEQUENCE_ID,
+                        CLOSED_PARCEL_LOCAL_ID
+                    ))
+                );
+                // Turned away: after a straggler, nothing.
+                resident
+                    .commands
+                    .send(Command::SetCamera(looking_east(100.0)))
+                    .await?;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                while resident.events.try_recv().is_ok() {}
+                let after = tokio::time::timeout(Duration::from_secs(2), async {
+                    while let Some(event) = resident.events.recv().await {
+                        if ban_line(&event).is_some() {
+                            return;
+                        }
+                    }
+                })
+                .await;
+                assert!(
+                    after.is_err(),
+                    "a ban line came with the camera turned away"
+                );
+            } else {
+                assert_eq!(seen, None, "OpenSim pushed a ban line for a camera");
+            }
+            resident.run.abort();
+        }
+        Ok(())
+    }
+
     /// **The telehub is an estate manager's to set up**, answered after every
     /// command with the record as it then stands (OpenSim's
     /// `HandleOnEstateManageTelehub`), while a resident is answered with

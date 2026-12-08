@@ -31,10 +31,12 @@
 //! (`*_pushes`, each `sequence/local id/result/collision`), every alert
 //! (`*_alerts`) and every teleport message (`*_teleports`).
 //!
-//! `2av`, OpenSim only, live only. Second Life needs land the primary owns
-//! (`gridspec-aditi-test-land`); what a resident meets at somebody else's
-//! closed parcel there is [`super::parcel_ban_line`]. The fake grid enforces nothing
-//! (`server-fake-grid-parcel-access-enforcement`).
+//! `2av`, OpenSim and the OpenSim-flavoured fake grid, which runs it offline
+//! (its primary is an estate manager, as the estate owner is here). Second
+//! Life needs land the primary owns (`gridspec-aditi-test-land`), so neither
+//! aditi nor the Second-Life-flavoured fake grid has an answer to hold it to;
+//! what a resident meets at somebody else's closed parcel there is
+//! [`super::parcel_ban_line`].
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -115,15 +117,19 @@ impl GridTest for ParcelBanEnforcement {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim]
+        &[Grid::Opensim, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
         2
     }
 
-    fn start_location(&self, _grid: Grid) -> &'static str {
-        OPENSIM_START
+    fn start_location(&self, grid: Grid) -> &'static str {
+        if grid == Grid::Opensim {
+            OPENSIM_START
+        } else {
+            "last"
+        }
     }
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {

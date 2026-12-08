@@ -300,6 +300,13 @@ pub trait Ground {
     fn blocks(&self) -> &[Block] {
         &[]
     }
+
+    /// The parcel columns the avatar may not come into
+    /// ([`crate::parcel_access::Fence`]); none unless the ground says
+    /// otherwise.
+    fn fences(&self) -> &[crate::parcel_access::Fence] {
+        &[]
+    }
 }
 
 /// A solid prim as the controller meets it: the axis-aligned box it fills,
@@ -318,6 +325,8 @@ pub(crate) struct Surroundings<'ground> {
     pub(crate) terrain: crate::terrain::LiveGround<'ground>,
     /// The prims.
     pub(crate) blocks: Vec<Block>,
+    /// The parcels the avatar may not come into.
+    pub(crate) fences: Vec<crate::parcel_access::Fence>,
 }
 
 impl Ground for Surroundings<'_> {
@@ -327,6 +336,10 @@ impl Ground for Surroundings<'_> {
 
     fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    fn fences(&self) -> &[crate::parcel_access::Fence] {
+        &self.fences
     }
 }
 
@@ -542,6 +555,8 @@ pub struct Stepped {
     pub posture_changed: bool,
     /// The update to send, when one is due.
     pub update: Option<sl_proto::ObjectMotion>,
+    /// Why a parcel's fence stopped the avatar this tick, if one did.
+    pub fenced: Option<crate::parcel_access::Refusal>,
 }
 
 impl Motion {
@@ -770,6 +785,23 @@ impl Motion {
         if stopped {
             self.velocity.y = 0.0;
         }
+        // A parcel the avatar may not enter stops it at its line, and lifts
+        // one flying into it.
+        let fenced = ground
+            .fences()
+            .iter()
+            .find(|fence| fence.stops(position, &at, ground.height_at(at.x, at.y)));
+        if let Some(fence) = fenced {
+            at.x = position.x;
+            at.y = position.y;
+            self.velocity.x = 0.0;
+            self.velocity.y = 0.0;
+            self.braking = 0.0;
+            if flying && let Some(lift) = fence.lift_m_per_s {
+                self.velocity.z = self.velocity.z.max(lift);
+            }
+        }
+        let fenced = fenced.map(|fence| fence.refusal);
         let rise = self.velocity.z * dt;
         at.z += rise;
         if rise > 0.0
@@ -813,6 +845,7 @@ impl Motion {
             position: at,
             posture_changed,
             update,
+            fenced,
         }
     }
 
@@ -1178,6 +1211,8 @@ pub(crate) fn advance(state: &mut SimState, step: Duration, now: Instant) {
     if !state.sim.is_root_agent() || state.arrived_at.is_none() {
         return;
     }
+    // A camera sees a ban line whatever its avatar does.
+    crate::parcel_access::look(state, now);
     if state.sim.seated_on().is_some() {
         seat(state, now);
         return;
@@ -1204,8 +1239,11 @@ pub(crate) fn advance(state: &mut SimState, step: Duration, now: Instant) {
     let surroundings = Surroundings {
         terrain: state.terrain.live(edits.as_deref()),
         blocks,
+        fences: crate::parcel_access::fences(state),
     };
     let stepped = state.motion.step(&policy, &surroundings, &from, step);
+    drop(surroundings);
+    crate::parcel_access::met_fence(state, stepped.fenced, now);
     let to = stepped.position;
     if stepped.posture_changed {
         tracing::debug!(posture = ?state.motion.posture(), ?to, "the avatar's posture changed");
@@ -1236,7 +1274,12 @@ pub(crate) fn advance(state: &mut SimState, step: Duration, now: Instant) {
     if stepped.posture_changed {
         state_posture(state, now);
     }
-    if let Some(motion) = stepped.update {
+    // Where the avatar stands on a parcel that keeps it out, it is put back
+    // after the region has been told where it came to: the update the tick
+    // owes is then the put-back's own.
+    let velocity = state.motion.velocity().clone();
+    let put_back = crate::parcel_access::after_step(state, &to, &velocity, now);
+    if let Some(motion) = stepped.update.filter(|_motion| put_back.is_none()) {
         let update = sl_proto::TerseUpdate {
             local_id: avatar,
             state: 0,
@@ -1269,6 +1312,9 @@ pub(crate) fn advance(state: &mut SimState, step: Duration, now: Instant) {
         let mut record = parcel;
         record.sequence_id = sequence_id;
         state.sim.enqueue_parcel_properties(&record);
+    }
+    if let Some(position) = put_back {
+        crate::parcel_access::put_back(state, &position, now);
     }
 }
 
@@ -1722,6 +1768,104 @@ mod test {
         assert_eq!(second_life.crossed_into(east, true), Some(1));
         assert_eq!(second_life.crossed_into(west, true), Some(2));
         assert_eq!(second_life.crossed_into(None, true), None);
+    }
+
+    /// Level ground at 25 m with a parcel the avatar may not enter east of
+    /// 132 m.
+    struct Fenced(Vec<crate::parcel_access::Fence>);
+
+    impl Ground for Fenced {
+        fn height_at(&self, _x: f32, _y: f32) -> f32 {
+            25.0
+        }
+
+        fn fences(&self) -> &[crate::parcel_access::Fence] {
+            &self.0
+        }
+    }
+
+    /// Second Life's fence east of 132 m, 50 m high, lifting a flying
+    /// avatar at 20 m/s unless it is a ban's.
+    fn fence(refusal: crate::parcel_access::Refusal) -> Fenced {
+        let mut bitmap = vec![0_u8; 512];
+        for row in 0..64 {
+            for column in 33..64 {
+                crate::land_shapes::set_block(&mut bitmap, column, row, true);
+            }
+        }
+        Fenced(vec![crate::parcel_access::Fence {
+            bitmap,
+            height_m: 50.0,
+            lift_m_per_s: (refusal != crate::parcel_access::Refusal::Banned).then_some(20.0),
+            refusal,
+        }])
+    }
+
+    /// A parcel's fence stops a walk at its line, and keeps it there while
+    /// the walk goes on, saying why.
+    #[test]
+    fn a_parcel_fence_stops_a_walk_at_its_line() {
+        let policy = ImitatedGrid::SecondLife.movement_policy();
+        let fenced = fence(crate::parcel_access::Refusal::NotOnList);
+        let mut motion = Motion::default();
+        hold(&mut motion, ControlFlags::AT_POS, 0.0);
+        let mut at = standing();
+        let mut why = None;
+        for _tick in 0..60 {
+            let stepped = motion.step(&policy, &fenced, &at, STEP);
+            at = stepped.position;
+            why = why.or(stepped.fenced);
+        }
+        assert!(at.x < 132.0 && at.x > 131.0, "{at:?}");
+        assert!(same(at.z, standing().z), "{at:?}");
+        assert_eq!(why, Some(crate::parcel_access::Refusal::NotOnList));
+    }
+
+    /// A flight into an allow list's fence is lifted straight up over its
+    /// top, 40 m in two seconds, and then let across.
+    #[test]
+    fn a_flight_into_a_fence_is_lifted_over_it() {
+        let policy = ImitatedGrid::SecondLife.movement_policy();
+        let fenced = fence(crate::parcel_access::Refusal::NotInGroup);
+        let mut motion = Motion::default();
+        hold(&mut motion, ControlFlags::AT_POS | ControlFlags::FLY, 0.0);
+        let mut at = standing();
+        let mut stopped_at = None;
+        let mut crossed_at = None;
+        for tick in 0..400_u32 {
+            let stepped = motion.step(&policy, &fenced, &at, STEP);
+            at = stepped.position;
+            if stepped.fenced.is_some() && stopped_at.is_none() {
+                stopped_at = Some((tick, at.z));
+            }
+            if at.x >= 132.0 {
+                crossed_at = Some(at.z);
+                break;
+            }
+        }
+        assert!(stopped_at.is_some(), "the fence never stopped the flight");
+        let (stopped_tick, stopped_z) = stopped_at.unwrap_or_default();
+        let crossed = crossed_at.unwrap_or_default();
+        assert!(
+            crossed >= 25.0 + 50.0,
+            "crossed at {crossed} m, stopped at tick {stopped_tick} at {stopped_z} m"
+        );
+        assert!(
+            crossed < 25.0 + 50.0 + 2.0,
+            "lifted on past the top: {crossed}"
+        );
+    }
+
+    /// A ban's fence lifts nobody: a flight into it is stopped at the line.
+    #[test]
+    fn a_ban_fence_lifts_nobody() {
+        let policy = ImitatedGrid::SecondLife.movement_policy();
+        let fenced = fence(crate::parcel_access::Refusal::Banned);
+        let mut motion = Motion::default();
+        hold(&mut motion, ControlFlags::AT_POS | ControlFlags::FLY, 0.0);
+        let at = run(&mut motion, &policy, &fenced, standing(), 200);
+        assert!(at.x < 132.0, "{at:?}");
+        assert!(at.z < 30.0, "{at:?}");
     }
 
     /// A prim too tall to step on stops a walk where the avatar meets it.

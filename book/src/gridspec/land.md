@@ -435,14 +435,14 @@ Second Life is not measured: it needs land to ban somebody from.
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| who is never kept out | not measured | the parcel's owner, estate owner and managers, administrators (`LandObject.IsBannedFromLand`) | — nobody is kept out (`server-fake-grid-parcel-access-enforcement`) |
-| the refusal | `AlertMessage` naming a notification: `NOTIFY: Cannot enter parcel: not a group member` | `AlertMessage` with the text: "You are banned from parcel" / "You do not have access to the parcel" | — |
-| walking in | stopped at the line; stays there while it keeps walking | — (flown, below) | — |
-| flying in | stopped, then **lifted** straight up — 40 m in two seconds — and let across above the line's top, about 50 m over the ground | crosses the line, is alerted and put back just outside it, again and again while it keeps flying | — |
-| teleporting in | not measured | the teleport lands (`TeleportLocal` to the spot asked for); the avatar is alerted and moved out | — |
-| banned while standing on the parcel | not measured | nothing until it moves; then alerted and put outside | — |
-| after the ban is lifted | not measured | walks in at once | — |
-| how high the line reaches | about 50 m above the ground for an allow list (the lifted avatar crossed at 80 m over ground at 35 m; the reference viewer's `PARCEL_HEIGHT` is 50 m); a ban's is not measured — the reference draws 5000 m (`BAN_HEIGHT`) | 100 m above the ground, ban and allow list alike (`BanLineSafeHeight`, from the source, `EnforceBans`) | — |
+| who is never kept out | not measured | the parcel's owner, estate owner and managers, administrators (`LandObject.IsBannedFromLand`) | OpenSim's, both flavours |
+| the refusal | `AlertMessage` naming a notification: `NOTIFY: Cannot enter parcel: not a group member` | `AlertMessage` with the text: "You are banned from parcel" / "You do not have access to the parcel" | as its grid; `FakeSl` names the reference viewer's `banned` and `not on access list` for the unmeasured two |
+| walking in | stopped at the line; stays there while it keeps walking | — (flown, below) | as its grid: `FakeSl` alerts once a contact, `FakeOpensim` puts it back as a flight |
+| flying in | stopped, then **lifted** straight up — 40 m in two seconds — and let across above the line's top, about 50 m over the ground | crosses the line, is alerted and put back just outside it, again and again while it keeps flying | as its grid; a ban lifts nobody on `FakeSl`, and `FakeOpensim` puts the avatar back at every tick it comes in, faster than OpenSim's five a second |
+| teleporting in | not measured | the teleport lands (`TeleportLocal` to the spot asked for); the avatar is alerted and moved out | as OpenSim, both flavours |
+| banned while standing on the parcel | not measured | nothing until it moves; then alerted and put outside | as OpenSim, both flavours |
+| after the ban is lifted | not measured | walks in at once | the same |
+| how high the line reaches | about 50 m above the ground for an allow list (the lifted avatar crossed at 80 m over ground at 35 m; the reference viewer's `PARCEL_HEIGHT` is 50 m); a ban's is not measured — the reference draws 5000 m (`BAN_HEIGHT`) | 100 m above the ground, ban and allow list alike (`BanLineSafeHeight`, from the source, `EnforceBans`) | as its grid, `FakeSl`'s ban at 5000 m |
 
 ### The ban line
 
@@ -462,9 +462,9 @@ where the fence goes. The client reads the three ids as
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| transport | event queue | event queue | — |
-| when it is pushed | by the agent's **camera**, not its avatar: every 0.53 s for as long as part of the parcel's 50 m column is in the camera's view and within about 20 m of it (below) | on every significant movement near a parcel that keeps the avatar out, nearest parcel only (`SendOutNearestBanLine`): one or two before the avatar reaches the line, another each time it is put back | — |
-| off-switch | — | `ShowParcelBansLines` and `DisableParcelBans` in `[LandManagement]`; never on a tax-free estate | — |
+| transport | event queue | event queue | event queue |
+| when it is pushed | by the agent's **camera**, not its avatar: every 0.53 s for as long as part of the parcel's 50 m column is in the camera's view and within about 20 m of it (below) | on every significant movement near a parcel that keeps the avatar out, nearest parcel only (`SendOutNearestBanLine`): one or two before the avatar reaches the line, another each time it is put back | as its grid; `FakeSl` takes the half-angle as 40° and the avatar's eyes for the camera before the first `AgentUpdate` |
+| off-switch | — | `ShowParcelBansLines` and `DisableParcelBans` in `[LandManagement]`; never on a tax-free estate | none |
 
 #### What makes Second Life push it
 
@@ -517,3 +517,41 @@ This viewer raises Second Life's named refusals as the notifications they
 name since 2026-10-05; before that it showed the raw
 `NOTIFY: Cannot enter parcel: …` string. It does not draw the fence yet
 (`viewer-parcel-ban-lines-on-refusal`).
+
+### The fake grid's edge
+
+The fake grid enforces both lists since 2026-12-08
+(`sl_fake_grid::parcel_access`, each difference a row of
+`imitates::AccessPolicy`). Who is kept out is OpenSim's rule on both
+flavours: a ban counts where the parcel uses its ban list, an allow list
+closes the parcel where it is used, the parcel's group is let in beside it
+where the parcel says so, and an entry past its expiry counts for nothing;
+the parcel's owner, an estate manager and an administrator are never kept
+out. Neither a parcel's payment nor its age restriction is enforced, since
+the fake grid's accounts hold both.
+
+On the Second-Life-flavoured grid the line is a wall the avatar's
+controller meets (`parcel_access::Fence`): a walk stops at it, a flight is
+stopped and lifted at 20 m/s until it is over the line's top. On the
+OpenSim-flavoured one `EnforceBans` is ported: an avatar that moves on a
+parcel that keeps it out is put back where it was last allowed, or — where
+that was on the parcel — at the point `GetNearestAllowedPosition` finds,
+ported with its cell walk; its re-look at the spot it was put on is what
+lets the next entry alert again. OpenSim looks at an avatar once it has moved
+half a metre and when it comes onto another parcel; the fake grid looks at
+every tick that moves it while it stands where it may not, so no update ever
+shows it there, and a ban bites an avatar standing still only once it moves.
+An avatar already on a parcel that keeps it out — teleported there, banned
+where it stands — is put out the same way on both flavours, which on Second
+Life is unmeasured.
+
+`parcel-ban-enforcement` runs offline on the OpenSim flavour, as an estate
+manager bans a resident as the estate owner does on the live grid; Second
+Life's side of it needs land the test avatars hold, so the Second-Life
+flavour has nothing to hold it to. `parcel-ban-line` runs offline on both,
+in a region its fixtures name (`Fake Region Closed`,
+`fixtures::closed_parcel`) whose 64 m² parcel is closed by its allow list —
+and by its group on the Second Life flavour, as the aditi parcel was — and
+walked into by the secondary, since the fake grid's primary is an estate
+manager. `ban-line-trigger` stays live only; the camera test is held to its
+table by the unit test `the_camera_sees_the_column_as_aditi_did`.

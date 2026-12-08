@@ -265,6 +265,15 @@ impl Fixtures {
         self
     }
 
+    /// These fixtures with the regions `parcel-ban-line` looks for a closed
+    /// parcel in after its login region — what the fake grid supplies for
+    /// itself, as it supplies [`with_other_avatar`](Self::with_other_avatar).
+    #[must_use]
+    pub fn with_ban_line_regions(mut self, regions: Vec<String>) -> Self {
+        self.ban_line_regions = regions;
+        self
+    }
+
     /// These fixtures with the census group set — what the fake grid supplies
     /// for itself, as it supplies [`with_other_avatar`](Self::with_other_avatar).
     #[must_use]

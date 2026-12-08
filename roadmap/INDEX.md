@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 290 |
+| ready | 289 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1691 |
+| done | 1692 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2209** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (290)
+## ready (289)
 
 ### viewer
 
@@ -998,11 +998,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-object-update-forms`](ready/server-fake-grid-object-update-forms.md)
   — Fake grid — send compressed, terse and cached object updates as each grid
   does (blocked by `gridspec-object-update-stream` (done))
-- [`server-fake-grid-parcel-access-enforcement`](ready/server-fake-grid-parcel-access-enforcement.md)
-  — Fake grid — enforce parcel access and push ban lines (blocked by
-  `gridspec-parcel-access-and-ban-lines` (done),
-  `server-fake-grid-parcel-on-movement` (done), `server-world-agent-movement`
-  (done))
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
@@ -1163,7 +1158,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1691)
+## done (1692)
 
 ### protocol
 
@@ -4598,6 +4593,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   grid — keep an object's edit history for Undo / Redo
 - [`server-fake-grid-overlay-for-sale-class`](done/server-fake-grid-overlay-for-sale-class.md)
   — Fake grid — the overlay calls land for sale whenever it has a price
+- [`server-fake-grid-parcel-access-enforcement`](done/server-fake-grid-parcel-access-enforcement.md)
+  — Fake grid — enforce parcel access and push ban lines (blocked by
+  `gridspec-parcel-access-and-ban-lines` (done),
+  `server-fake-grid-parcel-on-movement` (done), `server-world-agent-movement`
+  (done))
 - [`server-fake-grid-parcel-divide-join`](done/server-fake-grid-parcel-divide-join.md)
   — Fake grid — divide and join parcels
 - [`server-fake-grid-parcel-on-movement`](done/server-fake-grid-parcel-on-movement.md)

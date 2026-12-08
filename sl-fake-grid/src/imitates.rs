@@ -510,6 +510,7 @@ impl ImitatedGrid {
                 pass_sale_told: Some("You purchased a pass."),
                 divide_refused_told: Some(SL_DIVIDE_REFUSED),
                 join_count: JoinCount::OwnLand("Not enough leased parcels in selection to join."),
+                access: AccessPolicy::SECOND_LIFE,
             },
             Self::OpenSim => ParcelPolicy {
                 answers_request_by_id: false,
@@ -532,6 +533,7 @@ impl ImitatedGrid {
                 pass_sale_told: None,
                 divide_refused_told: None,
                 join_count: JoinCount::AllParcels,
+                access: AccessPolicy::OPENSIM,
             },
         }
     }
@@ -3454,6 +3456,133 @@ pub struct ParcelPolicy {
     /// Which parcels a join counts towards the two it needs, and what an agent
     /// is told when there are fewer ([`JoinCount`]).
     pub join_count: JoinCount,
+    /// What an avatar a parcel's lists keep out meets at its edge
+    /// ([`AccessPolicy`]).
+    pub access: AccessPolicy,
+}
+
+/// What an avatar a parcel's allow or ban list keeps out meets at the
+/// parcel's edge, and when it is pushed the ban line — measured by
+/// `parcel-ban-enforcement` on OpenSim, `parcel-ban-line` and
+/// `ban-line-trigger` on aditi (2026-10-05 and 2026-10-28,
+/// `book/src/gridspec/land.md` § At the parcel's edge, § The ban line).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccessPolicy {
+    /// How the avatar is kept out ([`AccessEdge`]).
+    pub edge: AccessEdge,
+    /// How far above the ground an allow list reaches, metres: about 50 on
+    /// Second Life (the lifted avatar crossed 45 m over the ground; the
+    /// reference viewer's `PARCEL_HEIGHT`), 100 on OpenSim
+    /// (`BanLineSafeHeight`, read from source).
+    pub list_height_m: u16,
+    /// How far above the ground a ban reaches, metres: 100 on OpenSim, as an
+    /// allow list; Second Life's is unmeasured — a ban needs land to ban
+    /// somebody from — and is the reference viewer's `BAN_HEIGHT`, 5000.
+    pub ban_height_m: u16,
+    /// When the ban line is pushed ([`BanLineTrigger`]).
+    pub ban_lines: BanLineTrigger,
+    /// How the avatar is told it is kept out ([`RefusalWords`]).
+    pub refusal: RefusalWords,
+    /// Whether an avatar kept out of a parcel that admits its group only
+    /// for not being in the group is told so apart, under the ban line's
+    /// `-20000`: Second Life's, measured on a parcel flagged for list and
+    /// group; OpenSim has only the banned and the not-on-the-list lines.
+    pub group_line: bool,
+}
+
+impl AccessPolicy {
+    /// Second Life's.
+    pub const SECOND_LIFE: Self = Self {
+        edge: AccessEdge::Wall { lift_m_per_s: 20 },
+        list_height_m: 50,
+        ban_height_m: 5000,
+        ban_lines: BanLineTrigger::Camera {
+            period: Duration::from_millis(530),
+            reach_m: 20,
+            half_angle_deg: 40,
+        },
+        refusal: RefusalWords::Named,
+        group_line: true,
+    };
+
+    /// OpenSim's.
+    pub const OPENSIM: Self = Self {
+        edge: AccessEdge::PutBack,
+        list_height_m: 100,
+        ban_height_m: 100,
+        ban_lines: BanLineTrigger::Movement,
+        refusal: RefusalWords::Plain,
+        group_line: false,
+    };
+}
+
+/// How a grid keeps an avatar out of a parcel its lists close to it
+/// ([`AccessPolicy::edge`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessEdge {
+    /// Second Life's: the line is a wall up to the parcel's height. A walking
+    /// avatar is stopped at it and stays there while it keeps walking; a
+    /// flying one is stopped and lifted straight up, `lift_m_per_s` metres a
+    /// second (40 m in two seconds on aditi), until it is above the line,
+    /// which then lets it across. Measured for an allow list only; a ban is
+    /// walled the same way and lifts nobody, its line reaching 5000 m. What
+    /// Second Life does with an avatar that is already on the parcel — one
+    /// teleported there, one banned where it stands — is unmeasured, and the
+    /// fake grid puts it out as OpenSim does once it moves.
+    Wall {
+        /// How fast a flying avatar against the line is lifted.
+        lift_m_per_s: u8,
+    },
+    /// OpenSim's `LandManagementModule.EnforceBans`: an avatar that moves on
+    /// a parcel that keeps it out, below the line, is put back where it last
+    /// stood allowed (or, when that was on the parcel, at the nearest point
+    /// of the nearest parcel that lets it in), its motion stopped; one within
+    /// four metres under the line's top is lifted four metres over it
+    /// instead. Each time it comes in from somewhere it was allowed it is
+    /// alerted again, so an avatar that keeps flying at the line is alerted
+    /// and put back again and again. One banned where it stands is left
+    /// alone until it moves; a teleport onto the parcel lands, and the
+    /// avatar is put back where it came from.
+    PutBack,
+}
+
+/// When a grid pushes an avatar the ban line of a parcel that keeps it out
+/// ([`AccessPolicy::ban_lines`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BanLineTrigger {
+    /// Second Life's, by the agent's **camera**: every `period` for as long
+    /// as part of the parcel's column — from the ground to the line's top —
+    /// lies within `reach_m` of the camera and within `half_angle_deg` of
+    /// where it looks, wherever the avatar is (`ban-line-trigger`, aditi,
+    /// 2026-10-28: 0.53 s, about 20 m, a half-angle between 30° and 45°).
+    /// Before the viewer's first `AgentUpdate` the avatar stands in for the
+    /// camera, looking the way it faces.
+    Camera {
+        /// How often the camera is looked at.
+        period: Duration,
+        /// How close to the camera the column has to come, metres.
+        reach_m: u8,
+        /// How far off the camera's axis it may lie, degrees.
+        half_angle_deg: u8,
+    },
+    /// OpenSim's `SendOutNearestBanLine`: on every significant movement
+    /// (four metres since the last), the first parcel within eight metres
+    /// that keeps the avatar out, sampled every four.
+    Movement,
+}
+
+/// How a grid tells an avatar it may not enter a parcel
+/// ([`AccessPolicy::refusal`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusalWords {
+    /// Second Life's: an alert naming a notification,
+    /// `NOTIFY: Cannot enter parcel: not a group member` (measured), and the
+    /// reference viewer's `banned` and `not on access list` for the other
+    /// two, once each time the avatar comes up against the line.
+    Named,
+    /// OpenSim's: "You are banned from parcel" or "You do not have access to
+    /// the parcel", each time it comes in from somewhere it was allowed.
+    Plain,
 }
 
 /// Which parcels in a join's rectangle a grid counts, and what it says when

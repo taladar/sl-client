@@ -1411,6 +1411,7 @@ impl GridCore {
             avatar,
             selection: crate::object_edits::Selection::new(),
             camera_at: None,
+            access: crate::parcel_access::AccessWatch::default(),
             hidden: std::collections::BTreeSet::new(),
             rewear_on_arrival: false,
             arrived_at: None,

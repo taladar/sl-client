@@ -211,6 +211,10 @@ pub(crate) struct SimState {
     /// metres; [`None`] until an `AgentUpdate` says. OpenSim sends a gaze only
     /// to a camera near the avatar gazing ([`crate::relays`]).
     pub(crate) camera_at: Option<sl_types::lsl::Vector>,
+    /// The watch over the parcels the avatar moves among: where it was last
+    /// allowed, whether it was put back, when its camera is next looked
+    /// through for a ban line ([`crate::parcel_access`]).
+    pub(crate) access: crate::parcel_access::AccessWatch,
     /// This session's sequence number (its CAPS path component and the key
     /// in the grid's session table).
     pub(crate) seq: u64,

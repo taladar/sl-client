@@ -19,6 +19,7 @@
 pub mod arrival;
 pub mod border;
 pub mod catalogue;
+pub mod closed_parcel;
 pub mod directory;
 pub mod far_floor;
 pub mod npcs;

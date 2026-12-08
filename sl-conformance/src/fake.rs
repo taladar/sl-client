@@ -227,6 +227,22 @@ const SANDBOX_GROUP: u128 = 0xC0_4F_A6_00_5A;
 /// balance reply names it.
 const SANDBOX_GROUP_NAME: &str = "Public Sandbox Group";
 
+/// The name of a region west of [`START_REGION`], far from it, with a small
+/// parcel that keeps strangers out ([`sl_fake_grid::fixtures::closed_parcel`]):
+/// the stand-in for the closed aditi parcel `parcel-ban-line` walks into,
+/// which the fake grid's fixtures name as the region to look in
+/// ([`FakeGridHarness::fixtures`]).
+///
+/// The tertiary holds the land, so neither avatar a two-avatar case logs in
+/// is let in. On the Second-Life-flavoured grid the parcel lets its group in
+/// beside its list, as the aditi parcel did, and the group is the sandbox's,
+/// which neither of them is in; OpenSim was measured with an allow list
+/// alone.
+pub const CLOSED_REGION: &str = "Fake Region Closed";
+
+/// How many regions west of [`START_REGION`] [`CLOSED_REGION`] lies.
+const CLOSED_REGION_OFFSET: u32 = 10;
+
 /// The cases that run against the fake grid on every `cargo test`.
 ///
 /// Two rules decide membership. Each case's fixtures must all be **offline** —
@@ -311,6 +327,8 @@ pub const OFFLINE_CASES: &[&str] = &[
     "parcel-divide-join-refused",
     "parcel-crossing",
     "parcel-privacy",
+    "parcel-ban-enforcement",
+    "parcel-ban-line",
     "land-transactions",
     "region-info",
     "terrain-editing",
@@ -394,6 +412,13 @@ pub const SINGLE_FLAVOUR: &[(&str, Grid, &str)] = &[
         "it needs land of the avatars' own to hide, which they hold on OpenSim \
          alone; on aditi the case never runs, and a Second-Life-flavoured grid \
          has no measured answer to hold it to",
+    ),
+    (
+        "parcel-ban-enforcement",
+        Grid::FakeOpensim,
+        "it bans a resident from land the primary holds, which the test \
+         avatars hold on OpenSim alone; on aditi the case never runs, and a \
+         Second-Life-flavoured grid has no measured answer to hold it to",
     ),
     (
         "teleport-lure-rated",
@@ -570,6 +595,24 @@ impl FakeGridHarness {
             .region(far)
             .region(sl_fake_grid::fixtures::scripts_scene::region().into_region(scripts));
         // After the others, since the first region is where an account starts.
+        let (_tertiary, _holder, holder_id) = ACCOUNTS[2];
+        let closed = sl_fake_grid::RegionConfig {
+            name: CLOSED_REGION.to_owned(),
+            heartbeat,
+            grid_x: sl_fake_grid::RegionConfig::default()
+                .grid_x
+                .saturating_sub(CLOSED_REGION_OFFSET),
+            ..sl_fake_grid::RegionConfig::default()
+        };
+        let closed_group = (imitates == sl_fake_grid::ImitatedGrid::SecondLife)
+            .then(|| GroupKey::from(Uuid::from_u128(SANDBOX_GROUP)));
+        builder = builder.region(
+            sl_fake_grid::fixtures::closed_parcel::closed_parcel(
+                AgentKey::from(Uuid::from_u128(holder_id)),
+                closed_group,
+            )
+            .into_region(closed),
+        );
         if imitates == sl_fake_grid::ImitatedGrid::SecondLife {
             let (_tertiary, sandbox_founder, _sandbox_founder_id) = ACCOUNTS[2];
             let group = GroupKey::from(Uuid::from_u128(SANDBOX_GROUP));
@@ -614,6 +657,7 @@ impl FakeGridHarness {
             .with_other_avatar(other_avatar_id())
             .with_census_group(GroupKey::from(Uuid::from_u128(CENSUS_GROUP)))
             .with_experience(sl_fake_grid::experiences::stranger_experience())
+            .with_ban_line_regions(vec![CLOSED_REGION.to_owned()])
     }
 
     /// The synthesised credentials: three avatars, each naming this grid's

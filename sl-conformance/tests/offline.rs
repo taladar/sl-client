@@ -149,6 +149,8 @@ mod test {
         parcel_divide_join_refused => "parcel-divide-join-refused" [fake_sl, fake_opensim],
         parcel_crossing => "parcel-crossing" [fake_sl, fake_opensim],
         parcel_privacy => "parcel-privacy" [fake_opensim],
+        parcel_ban_enforcement => "parcel-ban-enforcement" [fake_opensim],
+        parcel_ban_line => "parcel-ban-line" [fake_sl, fake_opensim],
         land_transactions => "land-transactions" [fake_sl, fake_opensim],
         region_info => "region-info" [fake_sl, fake_opensim],
         terrain_editing => "terrain-editing" [fake_sl, fake_opensim],

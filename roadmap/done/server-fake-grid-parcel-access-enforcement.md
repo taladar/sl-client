@@ -2,7 +2,7 @@
 id: server-fake-grid-parcel-access-enforcement
 title: Fake grid — enforce parcel access and push ban lines
 topic: server
-status: ready
+status: done
 origin: gridspec survey (2026-10-03)
 refs: [gridspec-survey, gridspec-sl-ban-line-trigger]
 blocked_by: [gridspec-parcel-access-and-ban-lines,
@@ -44,3 +44,22 @@ the side) and a 0.53 s tick, and must not push on the avatar's movement as the
 OpenSim flavour does. A ban proper waits on land.
 `parcel-ban-enforcement` is the case to add to the offline list once this is
 built.
+
+## Done (2026-12-08)
+
+`sl_fake_grid::parcel_access`, each divergence a row of
+`imitates::AccessPolicy`; the book's `gridspec/land.md` § The fake grid's
+edge describes it. Who is kept out is OpenSim's rule on both flavours. The
+Second Life flavour stops a walk at a wall in the controller and lifts a
+flight over a list's 50 m top at 20 m/s (a ban, 5000 m high, lifts nobody),
+alerts once a contact with the named notification and pushes the line by the
+camera's view (half-angle taken as 40°, held to the `ban-line-trigger` table
+by a unit test). The OpenSim flavour ports `EnforceBans`,
+`GetNearestAllowedPosition` and `SendOutNearestBanLine`.
+`parcel-ban-enforcement` runs offline on `FakeOpensim` (Second Life's side
+needs land the test avatars hold) and `parcel-ban-line` on both, in the new
+`Fake Region Closed` (`fixtures::closed_parcel`), walked by the secondary
+since the fake primary is an estate manager. Not enforced: a parcel's payment
+and age restrictions (the fake accounts hold both). An avatar already inside
+a closed parcel on Second Life is put out as on OpenSim, which is
+unmeasured. `ban-line-trigger` stays live only.

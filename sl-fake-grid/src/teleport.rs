@@ -807,51 +807,63 @@ pub(crate) async fn move_in_place(
     announced: Option<(Option<sl_types::lsl::Vector>, Option<bool>)>,
 ) {
     let moved = source
-        .with_state(|state| {
-            let now = source.now();
-            let agent = state.avatar.agent_id;
-            let _stood = crate::seating::stand(&mut state.world.lock(), agent);
-            let _was = state.sim.unseat_agent();
-            let landing = RegionCoordinates::new(position.x, position.y, position.z);
-            let mut look_at = state.sim.arrival_position().look_at.clone();
-            if let Some((Some(look), _fly)) = &announced {
-                look_at = look.clone();
-            }
-            state.sim.set_arrival_position(landing, look_at.clone());
-            if let Some((_look, fly)) = &announced {
-                let flying = fly
-                    .unwrap_or_else(|| state.motion.posture() == crate::movement::Posture::Flying);
-                let flags = if flying {
-                    TeleportFlags::VIA_LOCATION | TeleportFlags::IS_FLYING
-                } else {
-                    TeleportFlags::VIA_LOCATION
-                };
-                state
-                    .sim
-                    .send_teleport_local(landing, look_at, flags, now)?;
-            }
-            if let Some(velocity) = velocity {
-                state.motion.launch(velocity.clone());
-            }
-            let mut world = state.world.lock();
-            world.objects.move_wearer(agent, position);
-            let avatar =
-                crate::world::avatar_prim(world.avatar_id(agent), &state.avatar, position.clone());
-            drop(world);
-            let sent =
-                crate::world::send_objects(&mut state.sim, core::slice::from_ref(&avatar), now);
-            let mut world = state.world.lock();
-            if let Some(shown) = world.reshow_resident(agent, &avatar) {
-                state.publish(shown);
-            }
-            drop(world);
-            crate::driver::refresh_privacy(state, now);
-            sent
-        })
+        .with_state(|state| place(state, position, velocity, announced, source.now()))
         .await;
     if let Err(error) = moved {
         tracing::warn!("a script's local teleport failed: {error}");
     }
+}
+
+/// [`move_in_place`] under the session's lock: the avatar of `state` stood up
+/// and put at `position`, given `velocity` if one is given, shown there to
+/// every viewer, and with `announced` told of it as a local teleport.
+///
+/// # Errors
+///
+/// When the local teleport or the avatar's update cannot be queued.
+pub(crate) fn place(
+    state: &mut crate::driver::SimState,
+    position: &sl_types::lsl::Vector,
+    velocity: Option<&sl_types::lsl::Vector>,
+    announced: Option<(Option<sl_types::lsl::Vector>, Option<bool>)>,
+    now: std::time::Instant,
+) -> Result<(), sl_proto::Error> {
+    let agent = state.avatar.agent_id;
+    let _stood = crate::seating::stand(&mut state.world.lock(), agent);
+    let _was = state.sim.unseat_agent();
+    let landing = RegionCoordinates::new(position.x, position.y, position.z);
+    let mut look_at = state.sim.arrival_position().look_at.clone();
+    if let Some((Some(look), _fly)) = &announced {
+        look_at = look.clone();
+    }
+    state.sim.set_arrival_position(landing, look_at.clone());
+    if let Some((_look, fly)) = &announced {
+        let flying =
+            fly.unwrap_or_else(|| state.motion.posture() == crate::movement::Posture::Flying);
+        let flags = if flying {
+            TeleportFlags::VIA_LOCATION | TeleportFlags::IS_FLYING
+        } else {
+            TeleportFlags::VIA_LOCATION
+        };
+        state
+            .sim
+            .send_teleport_local(landing, look_at, flags, now)?;
+    }
+    if let Some(velocity) = velocity {
+        state.motion.launch(velocity.clone());
+    }
+    let mut world = state.world.lock();
+    world.objects.move_wearer(agent, position);
+    let avatar = crate::world::avatar_prim(world.avatar_id(agent), &state.avatar, position.clone());
+    drop(world);
+    let sent = crate::world::send_objects(&mut state.sim, core::slice::from_ref(&avatar), now);
+    let mut world = state.world.lock();
+    if let Some(shown) = world.reshow_resident(agent, &avatar) {
+        state.publish(shown);
+    }
+    drop(world);
+    crate::driver::refresh_privacy(state, now);
+    sent
 }
 
 /// Sends the agent of `source` home on the grid's own word — an estate

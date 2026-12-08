@@ -37,10 +37,13 @@
 //! (`leaned_from`), and whether the avatar was on the parcel at any point
 //! (`entered`).
 //!
-//! `1av`, `[both]`, live only, from wherever the login lands. On the local
-//! OpenSim no parcel restricts access unless a run of
-//! `parcel-ban-enforcement` was interrupted, so there the case records
-//! `partial`; it exists for Second Life. The case holds the grid to the
+//! `1av`, `[both]`, from wherever the login lands. On the local OpenSim no
+//! parcel restricts access unless a run of `parcel-ban-enforcement` was
+//! interrupted, so there the case records `partial`; it exists for Second
+//! Life. Both fake flavours run it offline: their fixtures name a region with
+//! a closed parcel (`sl_fake_grid::fixtures::closed_parcel`), and since the
+//! fake grid's primary is an estate manager, whom no parcel keeps out, the
+//! secondary walks there instead (`2av` on the fake grids). The case holds the grid to the
 //! refusal — the alert, and the avatar kept off the parcel — and only records
 //! the ban lines. This session leaves the camera at the region's middle, and
 //! Second Life pushes a ban line only while the camera sees the parcel from
@@ -150,7 +153,11 @@ impl GridTest for ParcelBanLine {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
+    }
+
+    fn accounts_on(&self, grid: Grid) -> u8 {
+        if grid.is_fake() { 2 } else { 1 }
     }
 
     fn timeout(&self) -> Duration {
@@ -161,7 +168,7 @@ impl GridTest for ParcelBanLine {
         Box::pin(async move {
             let grid = ctx.grid();
             let regions = ctx.ban_line_regions().to_vec();
-            let session = ctx.primary();
+            let session = walker(ctx)?;
             session.wait_for_region(REGION_TIMEOUT).await?;
             let agent = session.require_agent_id()?.uuid();
             let here = own_position(session, agent).await?;
@@ -203,7 +210,7 @@ impl GridTest for ParcelBanLine {
             // ground (the reference viewer draws its lines `PARCEL_HEIGHT`,
             // 50 m, high), and an avatar that logs in where it last hovered
             // would sail over the line it came to meet.
-            let session = ctx.primary();
+            let session = walker(ctx)?;
             session
                 .send(Command::SetControls(ControlFlags::empty()))
                 .await?;
@@ -346,6 +353,20 @@ impl GridTest for ParcelBanLine {
                 &(!seen.alerts.is_empty(), seen.entered_at.is_some()),
             )
         })
+    }
+}
+
+/// The avatar that walks into the parcel: the primary, or on a fake grid —
+/// whose primary is an estate manager no parcel keeps out — the secondary.
+///
+/// # Errors
+///
+/// [`TestFailure`] when a fake grid's run has no secondary.
+fn walker(ctx: &mut TestContext) -> Result<&mut Session, TestFailure> {
+    if ctx.grid().is_fake() {
+        ctx.secondary_or_fail()
+    } else {
+        Ok(ctx.primary())
     }
 }
 
