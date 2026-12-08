@@ -334,7 +334,11 @@ What has bitten already, and how a probe should be shaped for it:
   walks it to the build location before it answers anything, which can take
   half a minute on Second Life; a probe that asks a question right after the
   owner returns should wait longer for the answer than it otherwise would
-  (`money/lapse`), or its timeout and the late answer cross.
+  (`money/lapse`), or its timeout and the late answer cross. The same holds
+  back from a restart, where it settles both avatars in again before it
+  answers (`persistence/restart`). Each settle ends on a quiet gap in the
+  object stream, 5 s on a live grid and 1 s on the fake grid, which streams a
+  scene at once.
 - **A refused HTTP request counts on Second Life.** After the burst of 25,
   a script that retries every half second is refused every time, for as long
   as it retries; twenty seconds of silence reopen the whole allowance

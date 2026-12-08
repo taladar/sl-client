@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 291 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 6 |
-| done | 1689 |
+| bugs | 5 |
+| done | 1690 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2209** |
@@ -1149,7 +1149,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (6)
+## bugs (5)
 
 ### viewer
 
@@ -1165,12 +1165,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-### test
-
-- [`test-fake-grid-scene-settle-takes-twice-as-long`](bugs/test-fake-grid-scene-settle-takes-twice-as-long.md)
-  — A probe run's scene settle takes 10 s on the fake grid, 5 s on OpenSim
-
-## done (1689)
+## done (1690)
 
 ### protocol
 
@@ -4200,6 +4195,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The fake grid takes an object but cannot rez one back
 - [`test-fake-grid-rezzed-prim-texture`](done/test-fake-grid-rezzed-prim-texture.md)
   — A prim the fake grid rezzes carries no TextureEntry
+- [`test-fake-grid-scene-settle-takes-twice-as-long`](done/test-fake-grid-scene-settle-takes-twice-as-long.md)
+  — A probe run's scene settle takes 10 s on the fake grid, 5 s on OpenSim
 - [`test-fake-grid-seated-crossing`](done/test-fake-grid-seated-crossing.md) —
   Crossing a border seated on a vehicle, alone and with other riders
 - [`test-fake-grid-self-avatar-baked-textures-rejected`](done/test-fake-grid-self-avatar-baked-textures-rejected.md)

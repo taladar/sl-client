@@ -74,6 +74,7 @@ mod edits;
 
 use super::object_rez_derez::rez_params;
 use super::task_inventory::drop_item;
+use crate::cases::object_rez_derez::FAKE_SETTLE_IDLE;
 use crate::context::{Session, StandbyLogin, TestContext, TestFailure, now_rfc3339};
 use crate::grid::Grid;
 use crate::probe_corpus::{
@@ -96,8 +97,23 @@ const OPENSIM_START: &str = "uri:Default Region&128&128&30";
 /// The overall budget for settling the initial scene.
 const SETTLE_WINDOW: Duration = Duration::from_secs(15);
 
-/// The idle gap that ends the settle.
+/// The idle gap that ends the settle on a live grid.
 const SETTLE_IDLE: Duration = Duration::from_secs(5);
+
+/// The idle gap that ends a settle on `grid`: [`SETTLE_IDLE`] on a live grid,
+/// and on the fake grid, which streams a scene at once, the gap the other
+/// cases settle it with ([`FAKE_SETTLE_IDLE`]). A settle with a build
+/// position drains twice — and three times after a walk — so the live gap
+/// made each settle on the fake grid 10 s, against the local OpenSim's 5 s,
+/// which has no build position, and outlasted `persistence/restart`'s
+/// patience after a restart.
+const fn settle_idle(grid: Grid) -> Duration {
+    if grid.is_fake() {
+        FAKE_SETTLE_IDLE
+    } else {
+        SETTLE_IDLE
+    }
+}
 
 /// How long each step's confirming event may take: a rez, a listing, a
 /// derez.
@@ -1068,7 +1084,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
             grid,
             build_position.clone(),
             SETTLE_WINDOW,
-            SETTLE_IDLE,
+            settle_idle(grid),
         )
         .await?;
         let trip = if travels {
@@ -1121,7 +1137,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
                 grid,
                 build_position.clone(),
                 SETTLE_WINDOW,
-                SETTLE_IDLE,
+                settle_idle(grid),
             )
             .await?;
         }
@@ -2701,7 +2717,7 @@ async fn restart(
         avatars.comeback.grid,
         avatars.comeback.build_position.clone(),
         SETTLE_WINDOW,
-        SETTLE_IDLE,
+        settle_idle(avatars.comeback.grid),
         |event| {
             if let Event::ObjectAdded(object) = event
                 && keys.contains(&object.full_id)
@@ -2736,7 +2752,7 @@ async fn restart(
             avatars.comeback.grid,
             avatars.comeback.build_position.clone(),
             SETTLE_WINDOW,
-            SETTLE_IDLE,
+            settle_idle(avatars.comeback.grid),
         )
         .await?;
     }
@@ -2943,7 +2959,7 @@ async fn away(
         trip.grid,
         trip.build_position.clone(),
         SETTLE_WINDOW,
-        SETTLE_IDLE,
+        settle_idle(trip.grid),
         |event| {
             if let Event::ObjectAdded(object) = event
                 && keys.contains(&object.full_id)
