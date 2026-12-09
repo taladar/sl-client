@@ -90,6 +90,13 @@ Life as anything, and the rest of those profiles as before.
 | B stops taking notices; A posts (**held**) | B is sent nothing; A still is | the same |
 | a notice with a notecard (**held**) | a bucket of 32 bytes: inventory 1, type 7, the group, the item's name; listed with an attachment of type 7 | the same |
 | a group without notices, listed | one entry of no id, "No notices." (seen once, on a group founded that run) | not seen |
+| a list that outgrows a packet | not seen | **several** `GroupNoticesListReply` messages, each with a share of the notices (the census group's 33 notices came as three, 2026-12-08) |
+
+OpenSim builds one `GroupNoticesListReply` holding every notice. Its UDP
+layer cuts a packet that is too big into several (`Packet.ToBytesMultiple`),
+and each piece goes out as a complete message. So a reply is a share of the
+list, not the whole list. The census joins every reply it reads at once, each
+notice once.
 
 ## Accounts and proposals
 
@@ -151,6 +158,18 @@ So an invitation read over the capability names its group only in
 an invitation however it was read (the first runs accepted one read over
 UDP through `AcceptGroupInvite`).
 
+OpenSim keeps nothing for an away avatar after one of its regions restarts,
+until the whole simulator process restarts. Its `OfflineIMRegionModule`
+subscribes to the message transfer module's undelivered-message event only
+for the first region it is loaded into. Then `RemoveRegion` drops that
+subscription when any region goes away. After a region restart, an
+invitation, a notice or an IM to an away avatar is still handed to the
+transfer module, which reports it undelivered, and nothing stores it. The
+census's runs after the estate census restarted `Default Region` on
+2026-12-07 read "nothing" here. The local OpenSim carries a fix: subscribe
+once, and unsubscribe only when the last region goes. A stock OpenSim does
+not have it.
+
 ## A deed by the owner
 
 The owner rezzes a cube, sets it to the group and deeds it.
@@ -176,6 +195,11 @@ seen there. A deed without the power is in [Building](building.md).
   toast, on both grids.
 - **Empty answers** — a roster, a role list or a notice list of one entry
   naming nobody — read as empty.
+- **A notice list is the union of its replies**: the Notices tab adds each
+  `GroupNoticesListReply`'s notices to the ones it holds and skips those it
+  already lists (`LLPanelGroupNotices::processNotices`). Before 2026-12-08 it
+  replaced the list on each reply, so a group whose list OpenSim split showed
+  only the last share.
 - **A kept invitation is answered over the capabilities** where the region
   grants them, over UDP otherwise, and a refusal is logged.
 - **The kept messages are read over `ReadOfflineMsgs`** where the region

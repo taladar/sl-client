@@ -2,7 +2,7 @@
 id: test-groups-census-opensim-kept-invitation
 title: The groups census fails on the local OpenSim — no kept invitation for an away B
 topic: test
-status: bugs
+status: done
 origin: server-fake-grid-group-start-after-founding (2026-12-08)
 refs: [server-fake-grid-group-start-after-founding]
 ---
@@ -39,3 +39,31 @@ message.
 - Whether A's invitation was sent while OpenSim still counted B present
   (the census's `AWAY_TIMEOUT` wait against what the region reports).
 - Bisect `1c7178b..1bf2a60` with this case (OpenSim needs no cooldown).
+
+## Resolution (2026-12-09)
+
+Neither symptom was a client change. Both came from the grid's own state.
+
+**The kept invitation was OpenSim's.** A's invitation reached OpenSim's
+offline path ("Message Sent: Failed" in the groups log), and MariaDB's query
+log showed that no row was even counted or inserted. `OfflineIMRegionModule`
+subscribes to the message transfer module's `OnUndeliveredMessage` only for
+the first region loaded (`m_TransferModule == null`), but `RemoveRegion`
+unsubscribes on every region removal. So after any region restart, nothing
+is stored offline until the simulator process restarts. The estate census
+restarted `Default Region` on 2026-12-07 23:28. That was the only restart
+between the last pass (2026-12-03) and the first "nothing" (2026-12-08).
+The local OpenSim fork now subscribes once and unsubscribes only when the
+last region goes. The census then kept the invitation after a deliberate
+region restart. The book's groups chapter states the defect.
+
+**The joined notice list was a split reply.** The census group (the
+fixtures' `census_group`) holds 33 notices from earlier runs, and OpenSim's
+UDP layer cuts its one oversized `GroupNoticesListReply` into several
+complete messages (`Packet.ToBytesMultiple`). The census now joins every
+reply read at once, each notice once, as the reference does
+(`LLPanelGroupNotices::processNotices`). The viewer's Notices tab had the
+same fault: it replaced its list on each reply, so it showed only the last
+share. It now merges replies (`merge_notices`, with a unit test).
+
+The census passed on the local OpenSim at `5152d4ab` plus these changes.

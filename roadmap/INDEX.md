@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 290 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 6 |
-| done | 1694 |
+| bugs | 5 |
+| done | 1695 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2213** |
@@ -1144,7 +1144,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (6)
+## bugs (5)
 
 ### viewer
 
@@ -1160,13 +1160,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-### test
-
-- [`test-groups-census-opensim-kept-invitation`](bugs/test-groups-census-opensim-kept-invitation.md)
-  — The groups census fails on the local OpenSim — no kept invitation for an
-  away B
-
-## done (1694)
+## done (1695)
 
 ### protocol
 
@@ -4283,6 +4277,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — open a group session, send, leave
 - [`test-group-session-message-aditi`](done/test-group-session-message-aditi-add-the-aditi-variant.md)
   — Group session message — [aditi] variant
+- [`test-groups-census-opensim-kept-invitation`](done/test-groups-census-opensim-kept-invitation.md)
+  — The groups census fails on the local OpenSim — no kept invitation for an
+  away B
 - [`test-handover-mock-grid-harness`](done/test-handover-mock-grid-harness.md) —
   Mock-grid simulator harness for deterministic handover/timeout testing
 - [`test-im-1to1`](done/test-im-1to1-send-im-peer-receives-reply-back.md) — send

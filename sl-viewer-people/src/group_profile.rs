@@ -421,6 +421,28 @@ impl MemberRoster {
     }
 }
 
+/// Fold one [`SlSessionEvent::GroupNotices`] reply into the notice list,
+/// appending only notices not already listed, and say whether it grew.
+///
+/// A grid answers one request with several replies when the list outgrows a
+/// packet (OpenSim's UDP layer splits a long `GroupNoticesListReply`), and a
+/// repeated request is answered again, so a reply is a share of the list, not
+/// the list. The reference adds each reply's rows and skips the ids it knows
+/// (`LLPanelGroupNotices::processNotices`). Appending keeps every index into
+/// the list, the selected notice's among them, valid.
+fn merge_notices(listed: &mut Vec<GroupNotice>, reply: &[GroupNotice]) -> bool {
+    let before = listed.len();
+    for notice in reply {
+        if !listed
+            .iter()
+            .any(|known| known.notice_id == notice.notice_id)
+        {
+            listed.push(notice.clone());
+        }
+    }
+    listed.len() != before
+}
+
 // ---------------------------------------------------------------------------
 // State.
 // ---------------------------------------------------------------------------
@@ -1699,8 +1721,9 @@ fn ingest_for_window(
             SlSessionEvent::GroupNotices {
                 group_id, notices, ..
             } if *group_id == target => {
-                state.notices.clone_from(notices);
-                state.notices_revision = state.notices_revision.wrapping_add(1);
+                if merge_notices(&mut state.notices, notices) {
+                    state.notices_revision = state.notices_revision.wrapping_add(1);
+                }
             }
             SlSessionEvent::InstantMessageReceived(im)
                 if matches!(
@@ -3925,12 +3948,44 @@ fn role_or_everyone(role_id: Option<GroupRoleKey>) -> GroupRoleKey {
 #[cfg(test)]
 mod tests {
     use super::{
-        GroupMember, MemberRoster, has_power, member_sort_key, next_cycle_index, role_or_everyone,
-        split_notice,
+        GroupMember, GroupNotice, MemberRoster, has_power, member_sort_key, merge_notices,
+        next_cycle_index, role_or_everyone, split_notice,
     };
     use crate::world_api::{AvatarState, NameAlias};
     use pretty_assertions::assert_eq;
-    use sl_client_bevy::{AgentKey, GroupRoleKey, LandArea, Uuid, group_powers};
+    use sl_client_bevy::{AgentKey, GroupNoticeKey, GroupRoleKey, LandArea, Uuid, group_powers};
+
+    /// A test notice header with the given id and subject.
+    fn notice(id: u128, subject: &str) -> GroupNotice {
+        GroupNotice {
+            notice_id: GroupNoticeKey::from(Uuid::from_u128(id)),
+            timestamp: 1_700_000_000,
+            from_name: "Avatar Poster".to_owned(),
+            subject: subject.to_owned(),
+            has_attachment: false,
+            asset_type: 0,
+        }
+    }
+
+    /// A notice list that came over several replies is the union of them, in
+    /// arrival order, each notice once: a second share adds to the first rather
+    /// than replacing it, and a repeated reply changes nothing.
+    #[test]
+    fn notice_replies_accumulate_and_dedup() {
+        let mut listed = Vec::new();
+        assert!(merge_notices(
+            &mut listed,
+            &[notice(1, "a"), notice(2, "b")]
+        ));
+        assert!(merge_notices(&mut listed, &[notice(3, "c")]));
+        assert!(!merge_notices(
+            &mut listed,
+            &[notice(1, "a"), notice(2, "b")]
+        ));
+        assert!(!merge_notices(&mut listed, &[]));
+        let subjects: Vec<&str> = listed.iter().map(|n| n.subject.as_str()).collect();
+        assert_eq!(subjects, ["a", "b", "c"]);
+    }
 
     /// A test member with the given agent id.
     fn member(id: u128) -> GroupMember {

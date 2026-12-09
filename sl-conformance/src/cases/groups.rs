@@ -45,7 +45,7 @@
 //! grid holds a census group of its own from its start, owned by A with B a
 //! member, and imitates each grid's groups.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
@@ -1804,23 +1804,32 @@ impl Scene {
                 .iter()
                 .map(|profile| format!("profile: {}", self.profile_text(profile, sent))),
         );
-        all.extend(got.notice_lists.iter().map(|notices| {
-            // In no order a grid keeps.
-            let mut ours: Vec<String> = notices
+        if !got.notice_lists.is_empty() {
+            // One list however many replies carried it: OpenSim's UDP layer
+            // splits a list that outgrows a packet, and a reply to an earlier
+            // ask can arrive beside this one, so the replies are joined as the
+            // reference joins them (each notice once), in no order a grid
+            // keeps.
+            let mut seen = HashSet::new();
+            let mut ours: Vec<String> = got
+                .notice_lists
                 .iter()
-                .filter(|notice| self.knows(notice.notice_id.uuid()))
+                .flatten()
+                .filter(|notice| {
+                    self.knows(notice.notice_id.uuid()) && seen.insert(notice.notice_id)
+                })
                 .map(|notice| self.notice_text(notice, sent))
                 .collect();
             ours.sort_unstable();
-            format!(
+            all.push(format!(
                 "notice list: {}",
                 if ours.is_empty() {
                     "none of the census's".to_owned()
                 } else {
                     ours.join("; ")
                 }
-            )
-        }));
+            ));
+        }
         all.extend(got.accounts.iter().cloned());
         all.extend(got.money.iter().map(Self::money_text));
         all.extend(got.items.iter().map(|item| {
