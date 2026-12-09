@@ -471,14 +471,44 @@ integer), oldest first. OpenSim has no capability.
 | read again ten seconds later (**held**) | the same |
 | an earlier run's lines (**held**) | never there |
 | read after everybody left the session and it was opened again (**held**) | only the lines since it was opened again (2026-12-09) |
-| read after A says ten lines in 2.5 s, then after twenty and thirty more (**held**) | `200` and an **empty array**, every time — and still empty after B logs out, comes back and joins again |
+| read after A says ten lines in 2.5 s, then after twenty and thirty more (**held**) | `200` and an **empty array**, every time — and still empty after B logs out, comes back and joins again: these are B's sixth read and after (below) |
 | a conference's history (**held**) | **`403`** "You cannot join chat", to a participant |
 | a group's history, asked by the agent that started the session before its start reply | **`403`** "You cannot join chat" (seen 2026-11-19, the start then refused `unverified`) |
+| an agent's sixth read in about six minutes | `200` and an **empty array**, and every read of that agent's for five minutes after it; another agent's reads are answered as before (2026-12-09) |
 
 So the history is the live session's, and a session everybody has left
-starts again with none. The empty reads after the bursts are B's alone:
-on 2026-12-09 C, joining later in the same run, read all 70 lines, the
-bursts among them. What makes B's reads empty is not measured.
+starts again with none. It is never emptied: an agent that reads it too
+often is answered an empty array instead.
+
+#### How often an agent may read it
+
+Four probes on aditi (2026-12-09, two members reading one group session)
+measured the rule. Five reads of one agent's are answered within a window of
+about six minutes, and a sixth comes back `200` with an empty array, as
+does every read of that agent's for the next five minutes. A read after
+those five minutes is counted again, and refused again while five answered
+reads still lie in the window.
+
+- **The count is the agent's.** Another member reads the same session in
+  full meanwhile, which is why C read all 70 lines of a run whose B read
+  nothing.
+- **Neither the session nor the lines matter.** Leaving the session and
+  opening it again does not end the empty reads, nor do new lines, a slow
+  pace of lines or a burst of them.
+- **A viewer's own reads count.** The client reads a session's history by
+  itself each time it joins one (the reference's `FetchGroupChatHistory`),
+  so in the `group-chat` census B's two joins, the census's two reads and
+  the client's read are its five, and the readings after the bursts are its
+  sixth and after.
+- **The figures are fitted, not read off a clock.** Every read of the four
+  probes fits a window from 324 s to 371 s with a penalty of 300 s, or from
+  304 s if the reads answered empty count in the window too, and nothing
+  else: four reads in four minutes and four in five both miss reads the
+  probes made. A read within a few seconds of either edge may go the other
+  way.
+
+The fake grid imitates it on its Second Life flavour (`HistoryReads`, five
+in 360 s and 300 s empty).
 
 ### A conference
 
@@ -522,16 +552,16 @@ whether a founder is refused its group's start until it logs in again
 is left out of the rosters and the invitations until it opens the session
 (`fresh_members_unlisted`), whether a second accept is refused `500`
 (`second_accept_refused`), and whether a group's session that everybody
-left forgets its history (`deserted_forgets_history`). The groups store
-notes how many memberships it had made when each avatar logged in, which
-tells the founding and the joins of the present login from those before.
+left forgets its history (`deserted_forgets_history`), and how often an
+agent may read a history before its reads come back empty
+(`history_reads`, a `HistoryReads` of five reads in six minutes and five
+minutes empty after on the Second Life flavour). The groups store notes how
+many memberships it had made when each avatar logged in, which tells the
+founding and the joins of the present login from those before.
 
-Both fake flavours run the `group-chat` census offline, but for the history
-readings after the bursts and after B's return: what empties Second Life's
-history is not measured (`gridspec-group-history-emptied`), so the fake
-grid keeps every line of the live session and those readings are held on
-the live grids alone. Nor does it send the roster pushes Second Life sends
-in one run and not the next. A conference is named for its starter's legacy
+Both fake flavours run the `group-chat` census offline, the history readings
+included. The fake grid does not send the roster pushes Second Life sends in
+one run and not the next. A conference is named for its starter's legacy
 name, so its bucket is as long as the account's name; the census states a
 bucket without its length.
 

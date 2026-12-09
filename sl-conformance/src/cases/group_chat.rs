@@ -49,10 +49,16 @@
 //! `groups` census founds one where none is named); B is left a member of it,
 //! and C is left as it was found. The fake grid imitates each grid
 //! (`sl_fake_grid::chat_sessions`) and runs the census offline on both
-//! flavours, but for what makes B's reads of Second Life's history empty
-//! after a burst of lines, which is not measured
-//! (`gridspec-group-history-emptied`): those readings are held on the live
-//! grids alone (`MEASURED_LIVE`).
+//! flavours.
+//!
+//! Second Life answers an agent five reads of the history in about six
+//! minutes, and its reads are empty for five minutes after a sixth
+//! (`sl_fake_grid::HistoryReads`). B's client reads the history by itself
+//! each time it joins the group session, so B's two joins, the census's two
+//! reads and the client's read in step 4 are its five, and every read after
+//! them comes back empty: the bursts' and the return's. The census's own
+//! reads keep to that order; another read of B's before them would empty
+//! `g_history_again` instead.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -83,8 +89,8 @@ use crate::measured::Measured;
 use crate::metrics::Metrics;
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{
-    REGION_TIMEOUT, confirm_group_departure, confirm_group_membership, count_metric, is_fake,
-    is_opensim, wait_for_avatar_departure, wait_for_child_circuits,
+    REGION_TIMEOUT, confirm_group_departure, confirm_group_membership, count_metric, is_opensim,
+    wait_for_avatar_departure, wait_for_child_circuits,
 };
 
 /// What every text of the census begins with.
@@ -547,6 +553,39 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     ("g_after_rejoin_told_c", both(Answer::Text("nothing"))),
     (
+        "g_away_capability",
+        each(
+            Answer::Text("200: this run's lines [], earlier runs' lines no, other lines no"),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_away_history",
+        each(
+            Answer::Text(
+                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
+            ),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_away_history_joined",
+        each(
+            Answer::Text(
+                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
+            ),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_away_history_joined_lines_count",
+        each(Answer::Count(0), Answer::Count(-1)),
+    ),
+    (
+        "g_away_history_lines_count",
+        each(Answer::Count(0), Answer::Count(-1)),
+    ),
+    (
         "g_away_rejoin_told_a",
         each(Answer::Any, Answer::Text("nothing")),
     ),
@@ -588,6 +627,27 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ("g_burst1_heard_by_b_count", both(Answer::Count(10))),
     ("g_burst2_heard_by_b_count", both(Answer::Count(20))),
     ("g_burst3_heard_by_b_count", both(Answer::Count(30))),
+    (
+        "g_burst1_history",
+        each(
+            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_burst2_history",
+        each(
+            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "g_burst3_history",
+        each(
+            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
+            Answer::Text("no capability"),
+        ),
+    ),
     ("g_decline_told_a", both(Answer::Text("nothing"))),
     ("g_decline_told_b", both(Answer::Text("nothing"))),
     ("g_decline_told_c", both(Answer::Text("nothing"))),
@@ -1033,68 +1093,6 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(
             Answer::Text("ChatSessionRequest, ReadOfflineMsgs"),
             Answer::Text("none"),
-        ),
-    ),
-];
-
-/// What each grid was measured to answer that the fake grid does not
-/// imitate: B's reads of the server history after the bursts of lines and
-/// after its return, which Second Life answers empty although C's read of
-/// the same session later holds every line, for a reason not measured
-/// (`gridspec-group-history-emptied`). Held on the live grids alone.
-const MEASURED_LIVE: &[(&str, Measured<Answer>)] = &[
-    (
-        "g_away_capability",
-        each(
-            Answer::Text("200: this run's lines [], earlier runs' lines no, other lines no"),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_away_history",
-        each(
-            Answer::Text(
-                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
-            ),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_away_history_joined",
-        each(
-            Answer::Text(
-                "200: an array; this run's lines [], earlier runs' lines no, other lines no; a record -",
-            ),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_away_history_joined_lines_count",
-        each(Answer::Count(0), Answer::Count(-1)),
-    ),
-    (
-        "g_away_history_lines_count",
-        each(Answer::Count(0), Answer::Count(-1)),
-    ),
-    (
-        "g_burst1_history",
-        each(
-            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_burst2_history",
-        each(
-            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
-            Answer::Text("no capability"),
-        ),
-    ),
-    (
-        "g_burst3_history",
-        each(
-            Answer::Text("200: 0 lines, 0 of this run's, oldest -, newest -"),
-            Answer::Text("no capability"),
         ),
     ),
 ];
@@ -2836,10 +2834,7 @@ impl GridTest for GroupChat {
             let outcome = census(ctx, &mut metrics).await;
             let grid = ctx.grid();
             ctx.metrics().merge(metrics.clone());
-            let live: &[(&str, Measured<Answer>)] = if is_fake(grid) { &[] } else { MEASURED_LIVE };
-            let held: Vec<(&str, Measured<Answer>)> =
-                MEASURED.iter().chain(live).copied().collect();
-            outcome.and_then(|()| hold_to_measured(grid, &metrics, &held, SOURCE))
+            outcome.and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
         })
     }
 }

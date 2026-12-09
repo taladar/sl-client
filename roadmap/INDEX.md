@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1697 |
+| done | 1698 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2214** |
+| **total** | **2215** |
 
 ## ideas (130)
 
@@ -1010,8 +1010,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-aditi-test-land`](ready/gridspec-aditi-test-land.md) — Decide how
   we get land and estate rights on aditi for the land, estate and terraform
   measurements
-- [`gridspec-group-history-emptied`](ready/gridspec-group-history-emptied.md) —
-  Measure what empties Second Life's group chat history
+- [`gridspec-group-accept-after-leave`](ready/gridspec-group-accept-after-leave.md)
+  — Measure Second Life's answer to an accept of a reopened group session
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
@@ -1157,7 +1157,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1697)
+## done (1698)
 
 ### protocol
 
@@ -4855,6 +4855,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   answers them
 - [`gridspec-group-chat-and-conference`](done/gridspec-group-chat-and-conference.md)
   — Group chat sessions and ad-hoc conferences on each grid
+- [`gridspec-group-history-emptied`](done/gridspec-group-history-emptied.md) —
+  Measure what empties Second Life's group chat history
 - [`gridspec-group-member-joined-this-login`](done/gridspec-group-member-joined-this-login.md)
   — Measure what a member that joined during its login is kept from in a group
   session

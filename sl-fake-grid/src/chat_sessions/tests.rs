@@ -132,7 +132,8 @@ fn second_life_invites_until_answered() -> TestResult {
     ));
     let empty = sessions.line(scene, &speaker(OWNER), id, ("y", &[]), Some(&group));
     assert_eq!(kinds(&empty, OWNER), ["refused"]);
-    let ChatSessionAnswer::History(history) = sessions.history(agent(MEMBER), id, Some(&group))
+    let ChatSessionAnswer::History(history) =
+        sessions.history(agent(MEMBER), id, Some(&group), unlimited())
     else {
         return Err("a member reads the history".into());
     };
@@ -217,7 +218,7 @@ fn second_life_conference() -> TestResult {
     let outsider = sessions.line(scene, &speaker(OUTSIDER), real, ("x", &[0]), None);
     assert_eq!(kinds(&outsider, OUTSIDER), ["refused"]);
     assert!(matches!(
-        sessions.history(agent(OWNER), real, None),
+        sessions.history(agent(OWNER), real, None, unlimited()),
         ChatSessionAnswer::Refused { status: 403, .. }
     ));
     Ok(())
@@ -370,15 +371,68 @@ fn a_deserted_session_forgets_its_history_on_second_life() -> TestResult {
     let _line = sessions.line(sl, &speaker(OWNER), id, ("one", &[0]), Some(&group));
     let _accepted = sessions.accept(sl, agent(MEMBER), id, Some(&group));
     sessions.leave(sl.policy, agent(MEMBER), id);
-    let history_lines =
-        |sessions: &ChatSessions| match sessions.history(agent(OWNER), id, Some(&group)) {
-            ChatSessionAnswer::History(history) => Ok(history.len()),
-            other => Err(format!("a member reads the history, got {other:?}")),
-        };
-    assert_eq!(history_lines(&sessions)?, 1);
+    let history_lines = |sessions: &mut ChatSessions| match sessions.history(
+        agent(OWNER),
+        id,
+        Some(&group),
+        unlimited(),
+    ) {
+        ChatSessionAnswer::History(history) => Ok(history.len()),
+        other => Err(format!("a member reads the history, got {other:?}")),
+    };
+    assert_eq!(history_lines(&mut sessions)?, 1);
     sessions.leave(sl.policy, agent(OWNER), id);
-    assert_eq!(history_lines(&sessions)?, 0);
+    assert_eq!(history_lines(&mut sessions)?, 0);
     let reopened = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
     assert_eq!(entered(&reopened, OWNER), [agent(OWNER)]);
+    Ok(())
+}
+
+/// A read of a history with no limit on how often, now.
+fn unlimited() -> (Option<HistoryReads>, Instant) {
+    (None, Instant::now())
+}
+
+/// Second Life answers an agent five reads of the history in any six
+/// minutes; a sixth is answered empty, as is every read for five minutes
+/// after it, whatever the session; another agent reads on.
+#[test]
+fn second_life_answers_five_history_reads_in_six_minutes() -> TestResult {
+    let online = everybody();
+    let sl = scene(ChatPolicy::second_life(), &online);
+    let group = group();
+    let id = group.id.uuid();
+    let mut sessions = ChatSessions::default();
+    let _started = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    let _line = sessions.line(sl, &speaker(OWNER), id, ("one", &[0]), Some(&group));
+    let start = Instant::now();
+    let read = |sessions: &mut ChatSessions, who: u128, secs: u64| {
+        let at = start
+            .checked_add(Duration::from_secs(secs))
+            .ok_or_else(|| format!("no instant {secs} s on"))?;
+        match sessions.history(agent(who), id, Some(&group), (sl.policy.history_reads, at)) {
+            ChatSessionAnswer::History(history) => Ok(history.len()),
+            other => Err(format!("a member reads the history, got {other:?}")),
+        }
+    };
+    // Two now and three at five minutes; the oldest two have left the window
+    // at six, so two more are answered there, and a sixth is not.
+    for secs in [0, 0, 300, 300, 300, 360, 360] {
+        assert_eq!(read(&mut sessions, OWNER, secs)?, 1, "a read at {secs} s");
+    }
+    assert_eq!(read(&mut sessions, OWNER, 361)?, 0);
+    assert_eq!(read(&mut sessions, MEMBER, 361)?, 1);
+    // The reads answered empty do not lengthen the five minutes.
+    for secs in [400, 500, 660] {
+        assert_eq!(read(&mut sessions, OWNER, secs)?, 0, "a read at {secs} s");
+    }
+    // After them a read is counted again: the two at six minutes are still
+    // in the window, so three more are answered, and then none.
+    for _read in 0..3 {
+        assert_eq!(read(&mut sessions, OWNER, 661)?, 1);
+    }
+    assert_eq!(read(&mut sessions, OWNER, 661)?, 0);
+    // OpenSim has no limit (nor a capability for it).
+    assert_eq!(ChatPolicy::opensim().history_reads, None);
     Ok(())
 }

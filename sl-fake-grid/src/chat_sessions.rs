@@ -24,17 +24,16 @@
 //! | moderation | `mute update`: the moderated agent's lines refused | no capability |
 //! | a leave, a decline, a logout | the agent is out: sent nothing more, not invited again, and a lone speaker told so | nothing changes, but a new session of the avatar forgets every session it was in |
 //! | the history | the live session's lines over `fetch history`, forgotten once everybody has left; a conference's refused `403` | no capability |
+//! | reading the history often | five reads of an agent's answered in about six minutes, and every read empty for five minutes after a sixth ([`HistoryReads`]) | no capability |
 //! | a conference | started over `start conference` under an id the grid gives, named for its starter, its invitees invited by each line, told who invited them on accepting | none: a line comes back to its sender alone, as a group line under the id the viewer minted |
 //!
-//! Not modelled: what makes one member's reads of Second Life's history
-//! come back empty after a burst of lines while another's hold them (not
-//! measured, `gridspec-group-history-emptied`), voice in a session, and the
-//! roster pushes Second Life sends others on some days and not on others (on
-//! a moderation, a start, a decline, a leave or an invitation; held as
-//! anything by the census).
+//! Not modelled: voice in a session, and the roster pushes Second Life sends
+//! others on some days and not on others (on a moderation, a start, a
+//! decline, a leave or an invitation; held as anything by the census).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use sl_proto::{
     ChatSessionAgentUpdate, ChatSessionAnswer, ChatSessionAsk, ChatSessionKind, Event, ImDialog,
@@ -134,6 +133,70 @@ pub struct ChatPolicy {
     /// Whether a group's session that everybody has left forgets its
     /// history, so that it is opened again with none.
     pub deserted_forgets_history: bool,
+    /// How often an agent may read a history before the reads come back
+    /// empty; `None` for as often as it likes.
+    pub history_reads: Option<HistoryReads>,
+}
+
+/// How often an agent may read a session's history: the reads of any one
+/// session count together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryReads {
+    /// How many reads answer within [`Self::window`].
+    pub reads: usize,
+    /// The window the reads are counted in, ending at the read.
+    pub window: Duration,
+    /// How long every read is answered empty once one more was asked for:
+    /// counted from that read, and not lengthened by those it answers; a
+    /// read after it is counted again, and refused again while
+    /// [`Self::reads`] answered reads still lie within [`Self::window`].
+    pub penalty: Duration,
+}
+
+impl HistoryReads {
+    /// Second Life's, as four aditi probes put it (2026-12-09): five in any
+    /// six minutes, and five minutes of empty answers after a sixth. Every
+    /// read of the probes fits a window from 324 s to 371 s, and a penalty of
+    /// 300 s; six minutes is the middle of that range.
+    pub const SECOND_LIFE: Self = Self {
+        reads: 5,
+        window: Duration::from_secs(360),
+        penalty: Duration::from_secs(300),
+    };
+}
+
+/// An agent's reads of histories, as [`HistoryReads`] counts them.
+#[derive(Debug, Default)]
+struct ReadsOf {
+    /// When each read that answered was made, oldest first.
+    answered: VecDeque<Instant>,
+    /// Until when every read is answered empty.
+    empty_until: Option<Instant>,
+}
+
+impl ReadsOf {
+    /// Whether a read at `now` is answered, counting it if it is.
+    fn take(&mut self, limit: HistoryReads, now: Instant) -> bool {
+        if self.empty_until.is_some_and(|until| now < until) {
+            return false;
+        }
+        self.empty_until = None;
+        while self
+            .answered
+            .front()
+            .is_some_and(|at| now.saturating_duration_since(*at) >= limit.window)
+        {
+            self.answered.pop_front();
+        }
+        if self.answered.len() >= limit.reads {
+            // An instant a penalty past the clock's end has no empty
+            // answers to give; no clock reaches it.
+            self.empty_until = now.checked_add(limit.penalty);
+            return false;
+        }
+        self.answered.push_back(now);
+        true
+    }
 }
 
 impl ChatPolicy {
@@ -154,6 +217,7 @@ impl ChatPolicy {
             fresh_members_unlisted: true,
             second_accept_refused: true,
             deserted_forgets_history: true,
+            history_reads: Some(HistoryReads::SECOND_LIFE),
         }
     }
 
@@ -174,6 +238,7 @@ impl ChatPolicy {
             fresh_members_unlisted: false,
             second_accept_refused: false,
             deserted_forgets_history: false,
+            history_reads: None,
         }
     }
 }
@@ -311,6 +376,8 @@ const fn nowhere() -> RegionCoordinates {
 pub(crate) struct ChatSessions {
     /// Every session.
     sessions: HashMap<Uuid, Session>,
+    /// Each agent's reads of histories.
+    history_reads: HashMap<AgentKey, ReadsOf>,
 }
 
 impl ChatSessions {
@@ -879,26 +946,35 @@ impl ChatSessions {
             .is_some_and(|session| session.has_joined(agent))
     }
 
-    /// The history of `session_id`, read by `who`: a group's lines of its
-    /// live session, to a member; a conference's is refused, as is a group's
-    /// to an outsider.
+    /// The history of `session_id`, read by `who` at `now`: a group's lines
+    /// of its live session, to a member, and none to one that has read too
+    /// often by `limit`; a conference's is refused, as is a group's to an
+    /// outsider.
     pub(crate) fn history(
-        &self,
+        &mut self,
         who: AgentKey,
         session_id: Uuid,
         group: Option<&GroupInfo>,
+        (limit, now): (Option<HistoryReads>, Instant),
     ) -> ChatSessionAnswer {
         let refused = ChatSessionAnswer::Refused {
             status: 403,
             text: NO_HISTORY,
         };
         match group {
-            Some(group) if group.has(who) => ChatSessionAnswer::History(
-                self.sessions
-                    .get(&session_id)
-                    .map(|session| session.history.clone())
-                    .unwrap_or_default(),
-            ),
+            Some(group) if group.has(who) => {
+                let answered = limit.is_none_or(|limit| {
+                    self.history_reads.entry(who).or_default().take(limit, now)
+                });
+                ChatSessionAnswer::History(if answered {
+                    self.sessions
+                        .get(&session_id)
+                        .map(|session| session.history.clone())
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                })
+            }
             _ => refused,
         }
     }
@@ -1072,9 +1148,12 @@ pub(crate) async fn answer(
         }
         ChatSessionAsk::FetchHistory { session_id } => {
             let group = group_info(core, session_id.get());
-            core.chat_sessions
-                .lock()
-                .history(who, session_id.get(), group.as_ref())
+            core.chat_sessions.lock().history(
+                who,
+                session_id.get(),
+                group.as_ref(),
+                (policy.history_reads, (core.clock)()),
+            )
         }
         ChatSessionAsk::MuteUpdate {
             session_id,
