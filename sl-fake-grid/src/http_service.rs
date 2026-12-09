@@ -8,7 +8,8 @@
 //! long-poll never starves other requests (the client's HTTP stack pools
 //! connections and opens new ones as needed). Each connection task holds a
 //! semaphore permit (a bound on concurrent connections), is dropped if it
-//! does not send its request head in time, and shuts down with the grid.
+//! says nothing in time, stays open between requests longer than a client
+//! pools it, and shuts down with the grid.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -50,9 +51,21 @@ const MAX_CONNECTIONS: usize = 256;
 /// again, so an exhausted descriptor table cannot spin the task.
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(50);
 
-/// How long a connection may take to send its request head before it is
-/// dropped — a peer that connects and then says nothing never pins a task.
-const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a fresh connection may stay silent before it is dropped — a peer
+/// that connects and then says nothing never pins a task.
+const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long a connection may take over a request head, counted from the
+/// moment hyper starts waiting for one.
+///
+/// hyper restarts this timer for every request on a kept-alive connection,
+/// so it is also how long an idle connection lives between two requests.
+/// It must outlast every client's connection pool: a connection the server
+/// closes just as a client reuses it fails the request at the connection
+/// level ("error sending request"), with nothing to retry. reqwest keeps an
+/// idle connection 90 s and libcurl 118 s; at the old 15 s a census idle
+/// through a 25 s window lost a capability request now and then.
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// How long a connection may take to finish its in-flight request after the
 /// grid asked it to shut down, before it is dropped outright.
@@ -109,10 +122,11 @@ pub(crate) async fn run_http(core: Arc<GridCore>, listener: TcpListener, host: H
     }
 }
 
-/// Serves one accepted connection, holding `permit` for its lifetime: the
-/// request head must arrive within [`HEADER_READ_TIMEOUT`], and a shutdown
-/// ends the connection gracefully — or, if it does not finish within
-/// [`SHUTDOWN_GRACE`], by dropping it.
+/// Serves one accepted connection, holding `permit` for its lifetime: its
+/// first bytes must arrive within [`FIRST_BYTE_TIMEOUT`], each request head
+/// within [`HEADER_READ_TIMEOUT`], and a shutdown ends the connection
+/// gracefully — or, if it does not finish within [`SHUTDOWN_GRACE`], by
+/// dropping it.
 async fn serve_connection(
     core: Arc<GridCore>,
     host: Host,
@@ -120,6 +134,22 @@ async fn serve_connection(
     mut shutdown_rx: watch::Receiver<bool>,
     permit: OwnedSemaphorePermit,
 ) {
+    tokio::select! {
+        readable = tokio::time::timeout(FIRST_BYTE_TIMEOUT, stream.readable()) => {
+            match readable {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    tracing::debug!("an HTTP connection failed before its first request: {error}");
+                    return;
+                }
+                Err(_) => {
+                    tracing::debug!("dropping an HTTP connection that sent nothing");
+                    return;
+                }
+            }
+        }
+        _ = shutdown_rx.changed() => return,
+    }
     let service = hyper::service::service_fn(move |request| {
         let core = Arc::clone(&core);
         async move { handle_request(core, host, request).await }

@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 289 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 6 |
-| done | 1696 |
+| bugs | 5 |
+| done | 1697 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2214** |
@@ -1141,7 +1141,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (6)
+## bugs (5)
 
 ### viewer
 
@@ -1157,13 +1157,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-### test
-
-- [`test-fake-grid-cap-request-send-error`](bugs/test-fake-grid-cap-request-send-error.md)
-  — A census's capability request to the fake grid fails "error sending request"
-  now and then
-
-## done (1696)
+## done (1697)
 
 ### protocol
 
@@ -4133,6 +4127,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   built-in UI sounds the viewer plays on arrival 404
 - [`test-fake-grid-builtin-textures`](done/test-fake-grid-builtin-textures.md) —
   Serve the built-in sky, water and prim textures the viewer asks for
+- [`test-fake-grid-cap-request-send-error`](done/test-fake-grid-cap-request-send-error.md)
+  — A census's capability request to the fake grid fails "error sending request"
+  now and then
 - [`test-fake-grid-catalogue-clears-inventory-root`](done/test-fake-grid-catalogue-clears-inventory-root.md)
   — --catalogue clears the account inventory, so no SL-derived viewer can log in
 - [`test-fake-grid-circuit-code-as-i4-crashes-viewers`](done/test-fake-grid-circuit-code-as-i4-crashes-viewers.md)

@@ -2,7 +2,7 @@
 id: test-fake-grid-cap-request-send-error
 title: A census's capability request to the fake grid fails "error sending request" now and then
 topic: test
-status: bugs
+status: done
 origin: gridspec-group-member-joined-this-login, a fake-sl run of group-chat (2026-12-09)
 refs: [gridspec-group-member-joined-this-login]
 ---
@@ -42,3 +42,22 @@ closed), not an HTTP status.
   belongs on one side for every census: a pool idle timeout below the
   server's, or a server that lets an idle connection live longer than a
   client pools it.
+
+## Cause and fix (2026-12-09)
+
+The idle kept-alive connection. hyper 1.13's server starts its header-read
+timer each time it waits for a request head (`Conn::poll_read_head`), and on
+a kept-alive connection it waits for the next head as soon as a response is
+written. So the 15 s `HEADER_READ_TIMEOUT` closed every connection idle for
+15 s, while reqwest pools one for 90 s. A request written as the server closes
+fails at the connection level, and hyper-util cannot retry it because it was
+already sent. Which of the two away-leg requests it was is not known, and it
+does not matter: both reuse the pooled connection.
+
+The fix is on the server, so it covers the viewer and Firestorm too, not just
+the censuses. `serve_connection` now waits for a fresh connection's first bytes
+itself, for 15 s (`FIRST_BYTE_TIMEOUT`), so a silent peer is still dropped.
+hyper's timer is now 300 s, longer than reqwest's 90 s and libcurl's 118 s.
+Two paused-clock tests in `sl-fake-grid/tests/http_misc.rs` cover it: an idle
+kept-alive connection is served again after 120 s (this one fails on the old
+server, whose read gets EOF), and a silent connection is dropped after 20 s.

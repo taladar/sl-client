@@ -495,4 +495,84 @@ mod test {
         assert_eq!(success.agent_access_max.as_deref(), Some("A"));
         Ok(())
     }
+
+    /// The request a kept-alive connection sends, again and again.
+    const GRID_INFO_REQUEST: &[u8] = b"GET /get_grid_info HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+
+    /// Reads one HTTP/1.1 response off `stream`: its status line, or `None`
+    /// when the server closed the connection instead of answering.
+    async fn read_response(
+        stream: &mut tokio::net::TcpStream,
+    ) -> Result<Option<String>, TestError> {
+        use tokio::io::AsyncReadExt as _;
+        let mut received = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        loop {
+            let text = String::from_utf8_lossy(&received).into_owned();
+            if let Some(head_end) = text.find("\r\n\r\n") {
+                let head = text.get(..head_end).unwrap_or_default();
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>())
+                    })
+                    .transpose()?
+                    .unwrap_or(0);
+                if received.len() >= head_end.saturating_add(4).saturating_add(length) {
+                    return Ok(head.lines().next().map(str::to_owned));
+                }
+            }
+            let read = stream.read(&mut chunk).await?;
+            if read == 0 {
+                return Ok(None);
+            }
+            received.extend_from_slice(chunk.get(..read).unwrap_or_default());
+        }
+    }
+
+    /// A kept-alive connection idle for longer than a client pools it is
+    /// still served, so a client reusing it never meets a connection the
+    /// grid closed under it.
+    ///
+    /// hyper restarts its header-read timer for every request on a
+    /// connection, so that timer is also the idle limit. At 15 s it closed a
+    /// census's pooled connection (reqwest pools for 90 s) and the next
+    /// capability request failed with "error sending request".
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_kept_alive_connection_outlives_a_client_pool() -> Result<(), TestError> {
+        use tokio::io::AsyncWriteExt as _;
+        let grid = start_grid(EconomyConfig::default()).await?;
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", grid.http_port())).await?;
+
+        stream.write_all(GRID_INFO_REQUEST).await?;
+        assert_eq!(
+            read_response(&mut stream).await?.as_deref(),
+            Some("HTTP/1.1 200 OK")
+        );
+
+        // Longer than libcurl's 118 s, the longest pool of the grid's clients.
+        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+
+        stream.write_all(GRID_INFO_REQUEST).await?;
+        assert_eq!(
+            read_response(&mut stream).await?.as_deref(),
+            Some("HTTP/1.1 200 OK")
+        );
+        Ok(())
+    }
+
+    /// A peer that connects and then says nothing is still dropped, well
+    /// before the idle limit of a connection that has sent a request.
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_connection_is_dropped() -> Result<(), TestError> {
+        let grid = start_grid(EconomyConfig::default()).await?;
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", grid.http_port())).await?;
+
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+
+        assert_eq!(read_response(&mut stream).await?, None);
+        Ok(())
+    }
 }
