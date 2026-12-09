@@ -20,7 +20,8 @@
 //! 5. **Roles**: A makes a role, puts B in it, B wears its title, A takes B
 //!    out and deletes the role.
 //! 6. **Notices**: A posts a notice; B asks for it again; B stops taking
-//!    notices and A posts another; A posts one with a notecard.
+//!    notices and A posts another; A posts one with a notecard. Then B joins
+//!    the fresh group, opens its session and leaves it.
 //! 7. **Accounts and proposals**: A asks for the accounts and the proposals.
 //! 8. **Ejection**: A ejects B.
 //! 9. **Invitations**: A invites B, B declines; A invites again, B accepts; A
@@ -32,7 +33,8 @@
 //!     the accept the client makes of what it read); and by reading
 //!     `ReadOfflineMsgs` and declining through `DeclineGroupInvite` itself.
 //! 12. **Leaving a group one founded**: A logs out and in again and opens
-//!     the fresh group's session, then leaves the group; and founding one with
+//!     the fresh group's session; B joins it, opens its session and leaves it
+//!     again; A leaves the group; and founding one with
 //!     a name of 36 characters.
 //!
 //! What each live grid answered is stated as a [`Measured`] and written up in
@@ -224,7 +226,7 @@ const LONG_NAME_LENGTH: usize = 36;
 
 /// Where the measurements below are written down.
 const SOURCE: &str = "book/src/gridspec/groups.md (groups, 2026-10-14; Second Life again \
-                      2026-12-03 and 2026-12-08)";
+                      2026-12-03, 2026-12-08 and 2026-12-09)";
 
 /// An answer both grids give.
 const fn both(answer: Answer) -> Measured<Answer> {
@@ -590,6 +592,60 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         ),
     ),
     ("fresh_start_after_login", both(Answer::Text("taken"))),
+    ("fresh_join_start", both(Answer::Text("taken"))),
+    ("fresh_join_start_joined", both(Answer::Flag(true))),
+    (
+        "fresh_join_start_after_founder_login",
+        both(Answer::Text("taken")),
+    ),
+    (
+        "fresh_join_start_after_founder_login_joined",
+        both(Answer::Flag(true)),
+    ),
+    (
+        "fresh_join_start_after_founder_login_join_told_b",
+        each(
+            Answer::Text(
+                "alert \"You have been added to the group.\" | join of the fresh group taken",
+            ),
+            Answer::Text(
+                "join of the fresh group taken | active group the fresh group, the fresh group's name, title \"Member of <the fresh group's name>\", powers 0x390018010000 | memberships: the fresh group (the fresh group's name): powers 0x390018010000, notices taken, contribution 0, insignia none",
+            ),
+        ),
+    ),
+    (
+        "fresh_join_start_after_founder_login_leave_told_b",
+        each(
+            Answer::Text(
+                "alert \"You have left the group '<the fresh group's name>'.\" | leave of the fresh group taken | dropped from the fresh group (AgentDropGroup over the event queue) | balance (failed), description \"\", no transaction | balance (failed), description \"\", no transaction",
+            ),
+            Answer::Text(
+                "leave of the fresh group taken | dropped from the fresh group (AgentDropGroup) | active group none, no name, title \"\", powers 0x0 | memberships: none of the census's",
+            ),
+        ),
+    ),
+    (
+        "fresh_join_start_join_told_b",
+        each(
+            Answer::Text(
+                "alert \"You have been added to the group.\" | join of the fresh group taken",
+            ),
+            Answer::Text(
+                "join of the fresh group taken | active group the fresh group, the fresh group's name, title \"Member of <the fresh group's name>\", powers 0x390018010000 | memberships: the fresh group (the fresh group's name): powers 0x390018010000, notices taken, contribution 0, insignia none; the group (the group's name): powers 0x390018010000, notices taken, contribution 0, insignia none",
+            ),
+        ),
+    ),
+    (
+        "fresh_join_start_leave_told_b",
+        each(
+            Answer::Text(
+                "alert \"You have left the group '<the fresh group's name>'.\" | leave of the fresh group taken | dropped from the fresh group (AgentDropGroup over the event queue) | balance (failed), description \"\", no transaction | balance (failed), description \"\", no transaction",
+            ),
+            Answer::Text(
+                "leave of the fresh group taken | dropped from the fresh group (AgentDropGroup) | active group none, no name, title \"\", powers 0x0 | memberships: the group (the group's name): powers 0x390018010000, notices taken, contribution 0, insignia none",
+            ),
+        ),
+    ),
     (
         "fresh_members",
         each(
@@ -2443,7 +2499,7 @@ impl Census<'_> {
         else {
             return Ok(());
         };
-        self.start_fresh_session(metrics, "fresh_start", fresh)
+        self.start_fresh_session(metrics, "fresh_start", Who::A, fresh)
             .await?;
         // The fresh group's records are written once it lists its founder.
         let _listed = self.membership_until(Who::A, fresh, true).await?;
@@ -2493,19 +2549,61 @@ impl Census<'_> {
         .await
     }
 
-    /// A opens the session of `fresh`, answered `key`, and leaves it where
-    /// the grid took the start.
-    async fn start_fresh_session(
+    /// B joins `fresh`, opens its session, answered `key`, and leaves the
+    /// group again: whether a start is refused for the group or for the
+    /// member that joined it during its login.
+    async fn join_fresh_and_start(
         &mut self,
         metrics: &mut Metrics,
         key: &str,
         fresh: GroupKey,
     ) -> Result<(), TestFailure> {
-        self.a.send(Command::StartGroupSession(fresh)).await?;
-        let (taken, error) = wait_for_group_session_start(self.a, fresh, self.w.echo).await?;
+        let brought = self
+            .act_until(Who::B, vec![Command::JoinGroup(fresh)], |got| {
+                !got.joined.is_empty()
+            })
+            .await?;
+        metrics.set(
+            &format!("{key}_join_told_b"),
+            self.scene.everything(&brought.b, None),
+        );
+        let joined = self.membership_until(Who::B, fresh, true).await?;
+        metrics.set(&format!("{key}_joined"), joined);
+        self.start_fresh_session(metrics, key, Who::B, fresh)
+            .await?;
+        let brought = self
+            .act_until(Who::B, vec![Command::LeaveGroup(fresh)], |got| {
+                !got.left.is_empty()
+            })
+            .await?;
+        metrics.set(
+            &format!("{key}_leave_told_b"),
+            self.scene.everything(&brought.b, None),
+        );
+        let _left = self.membership_until(Who::B, fresh, false).await?;
+        watch(self.a, DRAIN).await?;
+        watch(self.b, DRAIN).await.map(|_drained| ())
+    }
+
+    /// `who` opens the session of `fresh`, answered `key`, and leaves it
+    /// where the grid took the start.
+    async fn start_fresh_session(
+        &mut self,
+        metrics: &mut Metrics,
+        key: &str,
+        who: Who,
+        fresh: GroupKey,
+    ) -> Result<(), TestFailure> {
+        let echo = self.w.echo;
+        let session = match who {
+            Who::A => &mut *self.a,
+            Who::B => &mut *self.b,
+        };
+        session.send(Command::StartGroupSession(fresh)).await?;
+        let (taken, error) = wait_for_group_session_start(session, fresh, echo).await?;
         if taken {
             metrics.set(key, "taken");
-            self.a.send(Command::LeaveGroupSession(fresh)).await?;
+            session.send(Command::LeaveGroupSession(fresh)).await?;
         } else {
             metrics.set(key, format!("refused \"{error}\""));
         }
@@ -2972,7 +3070,26 @@ impl Census<'_> {
             "the listed notice with the notecard's id",
         )
         .await?;
-        Ok(())
+        // Here, with no join or leave of B's in the legs on either side: on
+        // Second Life an alert of B's join or leave that followed B's leave of
+        // the fresh group closely did not come.
+        match self.founded.first().copied() {
+            Some(fresh) => {
+                self.join_fresh_and_start(metrics, "fresh_join_start", fresh)
+                    .await
+            }
+            None => {
+                for key in [
+                    "fresh_join_start",
+                    "fresh_join_start_join_told_b",
+                    "fresh_join_start_leave_told_b",
+                ] {
+                    metrics.set(key, "no group was founded");
+                }
+                metrics.set("fresh_join_start_joined", false);
+                Ok(())
+            }
+        }
     }
 
     /// Reads B's memberships until the census group's entry takes notices
@@ -3519,9 +3636,10 @@ impl Census<'_> {
     async fn leaving_a_founded_group(&mut self, metrics: &mut Metrics) -> Result<(), TestFailure> {
         if let Some(fresh) = self.founded.first().copied() {
             self.a_comes_back().await?;
-            self.start_fresh_session(metrics, "fresh_start_after_login", fresh)
+            self.start_fresh_session(metrics, "fresh_start_after_login", Who::A, fresh)
                 .await?;
-            watch(self.a, DRAIN).await?;
+            self.join_fresh_and_start(metrics, "fresh_join_start_after_founder_login", fresh)
+                .await?;
             let brought = self
                 .act_until(Who::A, vec![Command::LeaveGroup(fresh)], |got| {
                     !got.left.is_empty()
@@ -3538,6 +3656,14 @@ impl Census<'_> {
             self.record(metrics, "founder_leaves", &brought, None);
         } else {
             metrics.set("fresh_start_after_login", "no group was founded");
+            for key in [
+                "fresh_join_start_after_founder_login",
+                "fresh_join_start_after_founder_login_join_told_b",
+                "fresh_join_start_after_founder_login_leave_told_b",
+            ] {
+                metrics.set(key, "no group was founded");
+            }
+            metrics.set("fresh_join_start_after_founder_login_joined", false);
             metrics.set("founder_leaves_told_a", "no group was founded");
             metrics.set("founder_leaves_told_b", "no group was founded");
         }

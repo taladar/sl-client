@@ -29,6 +29,7 @@ fn group() -> GroupInfo {
             .into_iter()
             .collect(),
         joined_this_login: BTreeSet::new(),
+        founded_this_login: None,
     }
 }
 
@@ -290,22 +291,94 @@ fn start_answer(told: &[Telling]) -> Result<Result<(), String>, String> {
     }
 }
 
-/// Second Life refuses the start of a member that joined the group during
-/// its present login "unverified", as an outsider's; OpenSim takes it.
+/// Second Life refuses the start of a founder still in the login it founded
+/// the group in "unverified", as an outsider's, and takes a member's that
+/// joined during its login; OpenSim takes both.
 #[test]
-fn a_member_joined_this_login_is_refused_on_second_life_alone() -> TestResult {
+fn a_founder_in_its_founding_login_is_refused_on_second_life_alone() -> TestResult {
     let online = everybody();
     let mut group = group();
-    group.joined_this_login.insert(agent(MEMBER));
+    group.founded_this_login = Some(agent(OWNER));
     let sl = scene(ChatPolicy::second_life(), &online);
     let mut sessions = ChatSessions::default();
-    let fresh = sessions.start_group(sl, agent(MEMBER), group.id, Some(&group));
-    assert_eq!(start_answer(&fresh)?, Err("unverified".to_owned()));
-    let owner = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
-    assert_eq!(start_answer(&owner)?, Ok(()));
+    let founder = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    assert_eq!(start_answer(&founder)?, Err("unverified".to_owned()));
+    let member = sessions.start_group(sl, agent(MEMBER), group.id, Some(&group));
+    assert_eq!(start_answer(&member)?, Ok(()));
     let opensim = scene(ChatPolicy::opensim(), &online);
     let mut sessions = ChatSessions::default();
-    let fresh = sessions.start_group(opensim, agent(MEMBER), group.id, Some(&group));
-    assert_eq!(start_answer(&fresh)?, Ok(()));
+    let founder = sessions.start_group(opensim, agent(OWNER), group.id, Some(&group));
+    assert_eq!(start_answer(&founder)?, Ok(()));
+    Ok(())
+}
+
+/// The agents a roster enters.
+fn entered(told: &[Telling], to: u128) -> Vec<AgentKey> {
+    told.iter()
+        .filter(|(whom, _)| *whom == agent(to))
+        .filter_map(|(_, what)| match what {
+            Told::Roster(_, updates) => Some(updates.iter().map(|update| update.agent)),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// Second Life leaves a member that joined during its login out of the
+/// rosters and the invitations until it opens the session, and then sends it
+/// every line; OpenSim invites it by the first line.
+#[test]
+fn a_member_joined_this_login_is_unlisted_until_it_opens_the_session() -> TestResult {
+    let online = everybody();
+    let sl = scene(ChatPolicy::second_life(), &online);
+    let mut group = group();
+    group.members.insert(agent(OUTSIDER), false);
+    group.joined_this_login.insert(agent(OUTSIDER));
+    let id = group.id.uuid();
+    let mut sessions = ChatSessions::default();
+    let started = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    assert_eq!(entered(&started, OWNER), [agent(OWNER), agent(MEMBER)]);
+    let line = sessions.line(sl, &speaker(OWNER), id, ("one", &[0]), Some(&group));
+    assert_eq!(kinds(&line, OUTSIDER), Vec::<&str>::new());
+    assert_eq!(kinds(&line, MEMBER), ["invitation"]);
+    let opened = sessions.start_group(sl, agent(OUTSIDER), group.id, Some(&group));
+    assert_eq!(start_answer(&opened)?, Ok(()));
+    assert_eq!(
+        entered(&opened, OUTSIDER),
+        [agent(OWNER), agent(MEMBER), agent(OUTSIDER)]
+    );
+    let after = sessions.line(sl, &speaker(OWNER), id, ("two", &[0]), Some(&group));
+    assert_eq!(kinds(&after, OUTSIDER), ["line"]);
+    let opensim = scene(ChatPolicy::opensim(), &online);
+    let mut sessions = ChatSessions::default();
+    let _started = sessions.start_group(opensim, agent(OWNER), group.id, Some(&group));
+    let line = sessions.line(opensim, &speaker(OWNER), id, ("one", &[0]), Some(&group));
+    assert_eq!(kinds(&line, OUTSIDER), ["invitation", "roster"]);
+    Ok(())
+}
+
+/// Second Life leaves a member that left the session out of the roster, and
+/// a group's session that everybody left forgets its history.
+#[test]
+fn a_deserted_session_forgets_its_history_on_second_life() -> TestResult {
+    let online = everybody();
+    let sl = scene(ChatPolicy::second_life(), &online);
+    let group = group();
+    let id = group.id.uuid();
+    let mut sessions = ChatSessions::default();
+    let _started = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    let _line = sessions.line(sl, &speaker(OWNER), id, ("one", &[0]), Some(&group));
+    let _accepted = sessions.accept(sl, agent(MEMBER), id, Some(&group));
+    sessions.leave(sl.policy, agent(MEMBER), id);
+    let history_lines =
+        |sessions: &ChatSessions| match sessions.history(agent(OWNER), id, Some(&group)) {
+            ChatSessionAnswer::History(history) => Ok(history.len()),
+            other => Err(format!("a member reads the history, got {other:?}")),
+        };
+    assert_eq!(history_lines(&sessions)?, 1);
+    sessions.leave(sl.policy, agent(OWNER), id);
+    assert_eq!(history_lines(&sessions)?, 0);
+    let reopened = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    assert_eq!(entered(&reopened, OWNER), [agent(OWNER)]);
     Ok(())
 }

@@ -15,22 +15,23 @@
 //! | --- | --- | --- |
 //! | a line | `from_group` clear, no region, place zero, estate 0, the time, the sender's name, the session's name as the bucket | `from_group` set, the sender's region, the place and name the viewer wrote, estate 1, the time, the group's name as the bucket where the viewer's was empty |
 //! | a line without a bucket | refused, "generic" | passed on |
-//! | a start | with voice; a roster of the group's members online, its owners moderators, to the starter on joining | without voice; the starter alone entered, at every start |
+//! | a start | with voice; a roster of the group's members online that have not left the session, its owners moderators, to the starter on joining | without voice; the starter alone entered, at every start |
 //! | a member not in the session | invited by each line until it answers | invited by the first line and entered in a roster, plainly sent every line after |
 //! | a non-member | its start refused "unverified", its lines "generic" | taken, and its lines passed to every member |
-//! | a member that founded or joined the group during its present login | its start refused "unverified" until it logs in again | taken |
+//! | the founder, in the login it founded the group in | its start refused "unverified" until it logs in again | taken |
+//! | a member that joined the group during its present login | taken, but left out of the rosters and not invited by a line until it opens the session itself | invited as any member |
+//! | an accept of a session joined already | refused `500` | no capability |
 //! | moderation | `mute update`: the moderated agent's lines refused | no capability |
 //! | a leave, a decline, a logout | the agent is out: sent nothing more, not invited again, and a lone speaker told so | nothing changes, but a new session of the avatar forgets every session it was in |
-//! | the history | the live session's lines over `fetch history`; a conference's refused `403` | no capability |
+//! | the history | the live session's lines over `fetch history`, forgotten once everybody has left; a conference's refused `403` | no capability |
 //! | a conference | started over `start conference` under an id the grid gives, named for its starter, its invitees invited by each line, told who invited them on accepting | none: a line comes back to its sender alone, as a group line under the id the viewer minted |
 //!
-//! Not modelled: what empties Second Life's history (the census found it
-//! empty after a burst of lines, and stays so; not measured,
-//! `gridspec-group-history-emptied`), voice in a session, the roster pushes
-//! Second Life sometimes sends others on a decline, a leave or an invitation
-//! (held as anything by the census), and what else of a session a member
-//! that joined during its login is kept from (its lines and the invitations
-//! a line brings it are not measured).
+//! Not modelled: what makes one member's reads of Second Life's history
+//! come back empty after a burst of lines while another's hold them (not
+//! measured, `gridspec-group-history-emptied`), voice in a session, and the
+//! roster pushes Second Life sends others on some days and not on others (on
+//! a moderation, a start, a decline, a leave or an invitation; held as
+//! anything by the census).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -119,10 +120,20 @@ pub struct ChatPolicy {
     /// Whether a new session of an avatar forgets the sessions it was in
     /// (OpenSim's `ResetAgentGroupChatSessions`, at every new client).
     pub forgets_at_new_session: bool,
-    /// Whether a group's session knows a member by the groups it was in at
-    /// its login: the start of a member that founded or joined the group
-    /// since refused, as a non-member's is, until it logs in again.
-    pub members_as_at_login: bool,
+    /// Whether the founder of a group refuses its start while it is in the
+    /// login it founded the group in: refused, as a non-member's is, until
+    /// it logs in again. A member that joined during its login is taken.
+    pub founder_waits_for_login: bool,
+    /// Whether a member that joined the group during its present login is
+    /// left out of the session's rosters and not invited by a line until it
+    /// opens the session itself.
+    pub fresh_members_unlisted: bool,
+    /// Whether an accept of a session the agent has joined already is
+    /// refused (`500`).
+    pub second_accept_refused: bool,
+    /// Whether a group's session that everybody has left forgets its
+    /// history, so that it is opened again with none.
+    pub deserted_forgets_history: bool,
 }
 
 impl ChatPolicy {
@@ -139,7 +150,10 @@ impl ChatPolicy {
             leaving_ends_lines: true,
             conferences: true,
             forgets_at_new_session: false,
-            members_as_at_login: true,
+            founder_waits_for_login: true,
+            fresh_members_unlisted: true,
+            second_accept_refused: true,
+            deserted_forgets_history: true,
         }
     }
 
@@ -156,7 +170,10 @@ impl ChatPolicy {
             leaving_ends_lines: false,
             conferences: false,
             forgets_at_new_session: true,
-            members_as_at_login: false,
+            founder_waits_for_login: false,
+            fresh_members_unlisted: false,
+            second_accept_refused: false,
+            deserted_forgets_history: false,
         }
     }
 }
@@ -222,6 +239,8 @@ pub(crate) struct GroupInfo {
     pub(crate) members: BTreeMap<AgentKey, bool>,
     /// The members that joined it during their present login.
     pub(crate) joined_this_login: BTreeSet<AgentKey>,
+    /// Its founder, where it founded the group during its present login.
+    pub(crate) founded_this_login: Option<AgentKey>,
 }
 
 impl GroupInfo {
@@ -328,7 +347,11 @@ impl ChatSessions {
                 .members
                 .keys()
                 .copied()
-                .filter(|agent| scene.online.contains(agent))
+                .filter(|agent| {
+                    scene.online.contains(agent)
+                        && session.standing.get(agent) != Some(&Standing::Left)
+                        && !Self::unlisted(scene, session, group, *agent)
+                })
                 .collect(),
             None => session
                 .standing
@@ -353,6 +376,15 @@ impl ChatSessions {
                 }
             })
             .collect()
+    }
+
+    /// Whether `agent`, a member of `group`, is left out of `session`: one
+    /// that joined during its present login and has not joined the session,
+    /// where the grid leaves such a member out.
+    fn unlisted(scene: Scene<'_>, session: &Session, group: &GroupInfo, agent: AgentKey) -> bool {
+        scene.policy.fresh_members_unlisted
+            && group.joined_this_login.contains(&agent)
+            && !session.takes_part(agent)
     }
 
     /// The one entry OpenSim's roster has: `agent` entered, without voice,
@@ -403,7 +435,7 @@ impl ChatSessions {
         if scene.policy.members_only && !group.has(who) {
             return refused();
         }
-        if scene.policy.members_as_at_login && group.joined_this_login.contains(&who) {
+        if scene.policy.founder_waits_for_login && group.founded_this_login == Some(who) {
             return refused();
         }
         let session = self.group_session(group);
@@ -505,6 +537,9 @@ impl ChatSessions {
         let mut heard_by_anybody = false;
         for to in audience {
             if !scene.online.contains(&to) {
+                continue;
+            }
+            if group.is_some_and(|group| Self::unlisted(scene, session, group, to)) {
                 continue;
             }
             match session.standing.get(&to).copied() {
@@ -659,18 +694,28 @@ impl ChatSessions {
         if let Some(session) = self.sessions.get_mut(&session_id) {
             session.standing.insert(who, Standing::Left);
         }
-        self.drop_deserted();
+        self.drop_deserted(policy);
     }
 
-    /// Drops every conference nobody is in any more.
-    fn drop_deserted(&mut self) {
-        self.sessions.retain(|_id, session| {
-            session.group.is_some()
-                || session
-                    .standing
-                    .values()
-                    .any(|standing| *standing == Standing::Joined)
-        });
+    /// Drops every conference nobody is in any more, and on a grid where a
+    /// deserted session forgets its history, the history of every group's
+    /// session nobody is in.
+    fn drop_deserted(&mut self, policy: ChatPolicy) {
+        let joined = |session: &Session| {
+            session
+                .standing
+                .values()
+                .any(|standing| *standing == Standing::Joined)
+        };
+        self.sessions
+            .retain(|_id, session| session.group.is_some() || joined(session));
+        if policy.deserted_forgets_history {
+            for session in self.sessions.values_mut() {
+                if !joined(session) {
+                    session.history.clear();
+                }
+            }
+        }
     }
 
     /// `agent` is no longer logged in: on a grid where leaving ends the lines
@@ -683,7 +728,7 @@ impl ChatSessions {
         for session in self.sessions.values_mut() {
             session.standing.remove(&agent);
         }
-        self.drop_deserted();
+        self.drop_deserted(policy);
     }
 
     /// A new session of `agent`'s began: on a grid that forgets at a new
@@ -984,6 +1029,14 @@ pub(crate) async fn answer(
     let policy = core.groups_policy.chat;
     match ask {
         ChatSessionAsk::Accept { session_id } => {
+            if policy.second_accept_refused
+                && core.chat_sessions.lock().has_joined(session_id.get(), who)
+            {
+                return ChatSessionAnswer::Refused {
+                    status: 500,
+                    text: "Internal Server Error",
+                };
+            }
             decide_and_tell(
                 core,
                 session_id.get(),

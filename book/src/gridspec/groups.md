@@ -41,6 +41,7 @@ OpenSim's roles do not have it.
 | its titles (**held**) | "Member" and "Owner", Owner worn | "Everyone" and "Owners", Owners worn |
 | the founder opens the new group's session at once (**held**) | **refused** "unverified", as a non-member's start, and so until the founder logs in again (2026-12-08; see [the chat chapter](chat.md#a-line-in-a-group-session)) | taken |
 | the founder opens it after logging out and in again (**held**) | taken | taken |
+| B joins the new group and opens its session, before the founder's new login and after it (**held**) | **taken** both times: only the founder waits (2026-12-09) | taken |
 | a name of 36 characters (**held**) | founded, **cut to 35**, and charged | founded as it is |
 | the founder leaves, the only member (**held**) | alerts "0 users remain in group. Group will be disbanded by nightly cleanup." and "You have left the group '…'."; the leave taken; `AgentDropGroup` **over the event queue** (since December 2026; in October nothing more) | the leave taken; `AgentDropGroup`; no active group; a membership list without it |
 
@@ -67,6 +68,17 @@ Life as anything, and the rest of those profiles as before.
 | the members over UDP (**held**) | **none** | both, with titles, powers and "Online" |
 | the members over `GroupMemberData` (**held**) | both, with titles, powers and "Online" | both, the same as over UDP |
 | B makes it its active group, and none (**held**) | `AgentDataUpdate` naming it, title "Member"; then none; a membership list each time | the same, title "Member of …" |
+
+The alerts of a join and a leave do not always come. On 2026-12-09 B
+joined, opened the session of and left the fresh group straight before
+leaving the census group: the leave was taken and told over the event
+queue, but its alert "You have left the group '…'." did not come, in two
+runs out of two. With the same step moved straight before B joining the
+census group, the join's alert did not come instead. The fresh group's own
+alerts came every time. So the census does that step where no join or
+leave of B's follows it closely, and a client must not take a missing alert
+for a refused join or leave: the `AgentDropGroup` and the join's reply are
+what say so.
 
 ## Roles and titles
 

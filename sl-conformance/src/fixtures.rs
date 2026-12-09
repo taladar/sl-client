@@ -24,8 +24,9 @@
 //! # first, `chat-invite-accept-decline` uses the first two (it needs two
 //! # distinct pending sessions). On Second Life the secondary avatar should be
 //! # a member of both and is left one, and neither should be founded or
-//! # joined during the run's login: Second Life refuses a member's session
-//! # start in a group it was not in at its login.
+//! # joined during the run's login: Second Life refuses the founder's
+//! # session start in a group founded during its login, and invites a member
+//! # that joined during its login by no line.
 //! premade_groups = [
 //!     "00000000-0000-0000-0000-000000000000",
 //!     "11111111-1111-1111-1111-111111111111",

@@ -408,13 +408,25 @@ speak.
 | C speaks into it (**held**) | refused, "generic" | **passed on** to every member |
 | A, the founder, opens the session of a group it founded during this login (**held**, the `groups` census) | refused: a start reply with error "unverified", as for a non-member — every 5 s for the 10 minutes asked (2026-12-08), and within 2.4 s five times (2026-11-19) | taken |
 | the same, after A logged out and in again (**held**, the `groups` census) | **taken** (2.5 min after the founding, 2026-12-08; 2.5 h after it, 2026-11-19) | taken |
-| an avatar that joined an open group during this login opens its session | refused "unverified", twice, 8 s and 18 s after the join (2026-12-08) | not measured |
+| B joins the group A founded during this login and opens its session (**held**, the `groups` census) | **taken**, at once, while A's start is refused; and taken again after A's new login (2026-12-09) | taken |
+| C joins the census group during this login, and A speaks (**held**) | C is sent **nothing**: no invitation (2026-12-09, twice) | the line, as to every member |
+| everybody leaves the session, A opens it again and speaks (**held**) | A's roster lists **A alone**, not C, nor B who left; nobody is invited, and A is told it is the only participant | a roster of A; B and C are sent the line |
+| C opens the session (**held**) | taken; a roster of A and C; the history holds the lines since the session was opened again | taken; a roster of C |
+| C speaks, and accepts the session over the capability (**held**) | the line reaches A; the accept, which C needs no more, is answered **`500`** | the line reaches every member; no capability |
+| A speaks once C is in (**held**) | the line, to C | the line, to C |
+| B, a member since before its login, leaves the session and the group, then opens the session (**held**) | refused "unverified", at once | taken |
+| B speaks into it (**held**) | refused, "generic" | passed on |
 
-So Second Life's chat service knows an agent's groups as they stood at its
-login: a group founded or joined since is not one of them until the agent
-logs in again, however long it waits. Whether such a member is also kept
-from the lines said into the session, and from the invitations a line
-brings, is not measured.
+So Second Life's chat service checks a start and a line against the
+group's members as they are now, with one exception: the agent that
+founded the group is refused until it logs in again, however long it
+waits. A member that joined during its login is taken at once, but the
+session does not know it until it opens the session itself: it is left
+out of the rosters, and a line invites it no more than it invites one
+who left. That is what `chat_invite_accept_decline` noted as Second Life
+"dropping messages to a fresh member". (A note of 2026-12-08 that a join
+of an open group was refused 8 s and 18 s after it did not come back in
+the runs of 2026-12-09, a fresh group's joiner included.)
 
 Two things a client has to read from this. The **bucket**: the reference
 packs a one-zero-byte bucket (`EMPTY_BINARY_BUCKET`, size 1) into every
@@ -458,12 +470,15 @@ integer), oldest first. OpenSim has no capability.
 | read by B after ten lines (**held**) | `200`, the session's lines of this run in order — those said while A was the only participant too, not the line refused under moderation |
 | read again ten seconds later (**held**) | the same |
 | an earlier run's lines (**held**) | never there |
+| read after everybody left the session and it was opened again (**held**) | only the lines since it was opened again (2026-12-09) |
 | read after A says ten lines in 2.5 s, then after twenty and thirty more (**held**) | `200` and an **empty array**, every time — and still empty after B logs out, comes back and joins again |
 | a conference's history (**held**) | **`403`** "You cannot join chat", to a participant |
 | a group's history, asked by the agent that started the session before its start reply | **`403`** "You cannot join chat" (seen 2026-11-19, the start then refused `unverified`) |
 
-So the history is the live session's, and something empties it: not its
-size (ten lines did), and not a second read. What does is not measured.
+So the history is the live session's, and a session everybody has left
+starts again with none. The empty reads after the bursts are B's alone:
+on 2026-12-09 C, joining later in the same run, read all 70 lines, the
+bursts among them. What makes B's reads empty is not measured.
 
 ### A conference
 
@@ -502,10 +517,14 @@ session is its members' alone, whether a leave, a decline and a logout take
 an agent out (and a lone speaker is told), whether there are conferences,
 moderation and a history, and whether a new session of an avatar forgets the
 sessions it was in, as OpenSim's groups module does at every new client,
-and whether a session knows a member by the groups it was in at its login
-(`members_as_at_login`): the groups store notes how many memberships it had
-made when each avatar logged in, and on the Second Life flavour the start of
-a member that founded or joined the group since is refused "unverified".
+whether a founder is refused its group's start until it logs in again
+(`founder_waits_for_login`), whether a member that joined during its login
+is left out of the rosters and the invitations until it opens the session
+(`fresh_members_unlisted`), whether a second accept is refused `500`
+(`second_accept_refused`), and whether a group's session that everybody
+left forgets its history (`deserted_forgets_history`). The groups store
+notes how many memberships it had made when each avatar logged in, which
+tells the founding and the joins of the present login from those before.
 
 Both fake flavours run the `group-chat` census offline, but for the history
 readings after the bursts and after B's return: what empties Second Life's

@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 290 |
+| ready | 289 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1695 |
+| bugs | 6 |
+| done | 1696 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2213** |
+| **total** | **2214** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (290)
+## ready (289)
 
 ### viewer
 
@@ -1012,9 +1012,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   measurements
 - [`gridspec-group-history-emptied`](ready/gridspec-group-history-emptied.md) —
   Measure what empties Second Life's group chat history
-- [`gridspec-group-member-joined-this-login`](ready/gridspec-group-member-joined-this-login.md)
-  — Measure what a member that joined during its login is kept from in a group
-  session
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
@@ -1144,7 +1141,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (6)
 
 ### viewer
 
@@ -1160,7 +1157,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1695)
+### test
+
+- [`test-fake-grid-cap-request-send-error`](bugs/test-fake-grid-cap-request-send-error.md)
+  — A census's capability request to the fake grid fails "error sending request"
+  now and then
+
+## done (1696)
 
 ### protocol
 
@@ -4855,6 +4858,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   answers them
 - [`gridspec-group-chat-and-conference`](done/gridspec-group-chat-and-conference.md)
   — Group chat sessions and ad-hoc conferences on each grid
+- [`gridspec-group-member-joined-this-login`](done/gridspec-group-member-joined-this-login.md)
+  — Measure what a member that joined during its login is kept from in a group
+  session
 - [`gridspec-groups`](done/gridspec-groups.md) — Groups: membership, roles,
   notices, invitations and accounting on each grid
 - [`gridspec-infra-fake-flavour-conformance`](done/gridspec-infra-fake-flavour-conformance.md)

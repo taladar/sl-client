@@ -475,10 +475,21 @@ pub struct GroupConfig {
 
 impl GroupStore {
     /// What a chat session needs of `group` ([`crate::chat_sessions`]): its
-    /// name, its members, each with whether it holds the Owners role, and
-    /// the members that joined it during their present login.
+    /// name, its members, each with whether it holds the Owners role, the
+    /// members that joined it during their present login, and its founder
+    /// where it founded the group during its present login.
     pub(crate) fn chat_members(&self, group: GroupKey) -> Option<GroupInfo> {
         let entry = self.groups.get(&group)?;
+        let joined_this_login: BTreeSet<AgentKey> = entry
+            .members
+            .iter()
+            .filter(|(agent, member)| {
+                self.joins_at_login
+                    .get(agent)
+                    .is_some_and(|at_login| member.joined > *at_login)
+            })
+            .map(|(agent, _member)| *agent)
+            .collect();
         Some(GroupInfo {
             id: group,
             name: entry.name.clone(),
@@ -487,16 +498,9 @@ impl GroupStore {
                 .keys()
                 .map(|agent| (*agent, entry.is_owner(*agent)))
                 .collect(),
-            joined_this_login: entry
-                .members
-                .iter()
-                .filter(|(agent, member)| {
-                    self.joins_at_login
-                        .get(agent)
-                        .is_some_and(|at_login| member.joined > *at_login)
-                })
-                .map(|(agent, _member)| *agent)
-                .collect(),
+            founded_this_login: Some(entry.founder)
+                .filter(|founder| joined_this_login.contains(founder)),
+            joined_this_login,
         })
     }
 
@@ -2400,10 +2404,11 @@ mod tests {
         AgentKey::from(Uuid::from_u128(id))
     }
 
-    /// A chat session counts a membership made after its member's last login
-    /// as made during it, and one made before as held at it.
+    /// A chat session counts a group founded, and a membership made, after
+    /// the member's last login as founded or made during it, until the
+    /// member logs in again.
     #[test]
-    fn a_membership_since_the_login_is_counted_as_this_logins() {
+    fn a_group_founded_since_the_login_is_counted_as_this_logins() {
         let policy = GroupsPolicy::default();
         let mint = || Uuid::new_v4();
         let mut store = GroupStore::default();
@@ -2428,15 +2433,18 @@ mod tests {
             &mint,
         );
         store.add_member(group, joiner);
-        let joined = |store: &GroupStore| {
-            store
-                .chat_members(group)
-                .map(|info| info.joined_this_login.into_iter().collect::<Vec<_>>())
+        let since = |store: &GroupStore| {
+            store.chat_members(group).map(|info| {
+                (
+                    info.founded_this_login,
+                    info.joined_this_login.into_iter().collect::<Vec<_>>(),
+                )
+            })
         };
-        assert_eq!(joined(&store), Some(vec![founder, joiner]));
-        store.note_login(founder);
-        assert_eq!(joined(&store), Some(vec![joiner]));
+        assert_eq!(since(&store), Some((Some(founder), vec![founder, joiner])));
         store.note_login(joiner);
-        assert_eq!(joined(&store), Some(Vec::new()));
+        assert_eq!(since(&store), Some((Some(founder), vec![founder])));
+        store.note_login(founder);
+        assert_eq!(since(&store), Some((None, Vec::new())));
     }
 }

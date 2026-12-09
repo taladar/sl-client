@@ -34,6 +34,12 @@
 //!    speaks; C declines and A speaks; A invites C again, C accepts and
 //!    speaks; B reads the conference's history; C leaves and B speaks; A, who
 //!    started it, leaves and B speaks.
+//! 7. **This login's members**: C joins the group and A speaks; A and B
+//!    leave the session, A opens it again and speaks; C opens the session,
+//!    speaks, accepts it and reads its history, and A speaks again; C leaves
+//!    the group. B, a member since before its login, leaves the
+//!    session and the group, opens the session and speaks, A speaks, and B
+//!    joins the group again.
 //!
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/chat.md` § Group and conference sessions; every run is
@@ -43,9 +49,10 @@
 //! `groups` census founds one where none is named); B is left a member of it,
 //! and C is left as it was found. The fake grid imitates each grid
 //! (`sl_fake_grid::chat_sessions`) and runs the census offline on both
-//! flavours, but for what empties Second Life's history after a burst of
-//! lines, which is not measured (`gridspec-group-history-emptied`): those
-//! readings are held on the live grids alone (`MEASURED_LIVE`).
+//! flavours, but for what makes B's reads of Second Life's history empty
+//! after a burst of lines, which is not measured
+//! (`gridspec-group-history-emptied`): those readings are held on the live
+//! grids alone (`MEASURED_LIVE`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -138,7 +145,7 @@ const NO_CAPABILITY: &str = "no capability";
 const AWAY: &str = "away";
 
 /// Where the measurements below are written down.
-const SOURCE: &str = "book/src/gridspec/chat.md § Group and conference sessions (group-chat, 2026-10-15; Second Life again 2026-12-03)";
+const SOURCE: &str = "book/src/gridspec/chat.md § Group and conference sessions (group-chat, 2026-10-15; Second Life again 2026-12-03 and 2026-12-09)";
 
 /// An answer both grids give.
 const fn both(answer: Answer) -> Measured<Answer> {
@@ -168,7 +175,9 @@ const fn each(second_life: Answer, opensim: Answer) -> Measured<Answer> {
 /// the run takes it out and leaves it out). Held as anything on Second Life: the
 /// conference roster pushes after a decline, a leave and an invitation, and
 /// B's on rejoining after its return, which arrive in one run and not the
-/// next; and what C's client keeps of the conference after accepting it
+/// next; the group session's roster pushes to the others on a moderation, a
+/// leave, a start and a rejoin, which aditi sent in October, not on
+/// 2026-12-03 and again, each twice, on 2026-12-09; and what C's client keeps of the conference after accepting it
 /// again (aditi measured A, B and C in it, with voice). C's client dropped
 /// the conference when it declined, so the roster the census's own accept
 /// over the capability brings is one it reads for no session it holds when
@@ -539,7 +548,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ("g_after_rejoin_told_c", both(Answer::Text("nothing"))),
     (
         "g_away_rejoin_told_a",
-        each(Answer::Text("nothing"), Answer::Text("nothing")),
+        each(Answer::Any, Answer::Text("nothing")),
     ),
     (
         "g_away_rejoin_told_b",
@@ -650,24 +659,15 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "g_history_lines_count",
         each(Answer::Count(7), Answer::Count(-1)),
     ),
-    (
-        "g_leave_told_a",
-        each(Answer::Text("nothing"), Answer::Text("nothing")),
-    ),
+    ("g_leave_told_a", each(Answer::Any, Answer::Text("nothing"))),
     ("g_leave_told_b", both(Answer::Text("nothing"))),
     ("g_leave_told_c", both(Answer::Text("nothing"))),
     (
         "g_mute_answer",
         each(Answer::Text("200: {}"), Answer::Text("no capability")),
     ),
-    (
-        "g_mute_told_a",
-        each(Answer::Text("nothing"), Answer::Text("nothing")),
-    ),
-    (
-        "g_mute_told_b",
-        each(Answer::Text("nothing"), Answer::Text("nothing")),
-    ),
+    ("g_mute_told_a", each(Answer::Any, Answer::Text("nothing"))),
+    ("g_mute_told_b", each(Answer::Any, Answer::Text("nothing"))),
     ("g_mute_told_c", both(Answer::Text("nothing"))),
     (
         "g_muted_says_told_a",
@@ -730,14 +730,12 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "g_rejoin_told_a",
-        each(Answer::Text("nothing"), Answer::Text("nothing")),
+        each(Answer::Any, Answer::Text("nothing")),
     ),
     (
         "g_rejoin_told_b",
         each(
-            Answer::Text(
-                "roster of the group: A ENTER voice yes moderator yes; B ENTER voice yes moderator no text muted no | start of the group kept its id, taken, name the group's name, voice yes | server history of the group: this run's lines [1-g_first, 2-g_b_says, 3-g_a_says, 7-g_unmuted_says, 8-g_after_leave, 9-g_after_decline], earlier runs' lines no, other lines no",
-            ),
+            Answer::Any,
             Answer::Text(
                 "roster of the group: B ENTER voice no moderator no text muted no | start of the group kept its id, taken, name the group's name, voice no",
             ),
@@ -763,11 +761,11 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
     (
         "g_unmute_told_a",
-        each(Answer::Text("nothing"), Answer::Text("nothing")),
+        each(Answer::Any, Answer::Text("nothing")),
     ),
     (
         "g_unmute_told_b",
-        each(Answer::Text("nothing"), Answer::Text("nothing")),
+        each(Answer::Any, Answer::Text("nothing")),
     ),
     ("g_unmute_told_c", both(Answer::Text("nothing"))),
     (
@@ -807,6 +805,230 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ("g_while_away_told_b", both(Answer::Text("away"))),
     ("g_while_away_told_c", both(Answer::Text("nothing"))),
     (
+        "j_a_restart_told_a",
+        each(
+            Answer::Any,
+            Answer::Text(
+                "roster of the group: A ENTER voice no moderator no text muted no | start of the group kept its id, taken, name the group's name, voice no",
+            ),
+        ),
+    ),
+    ("j_a_restart_told_b", both(Answer::Text("nothing"))),
+    ("j_a_restart_told_c", both(Answer::Text("nothing"))),
+    (
+        "j_a_says_first_told_a",
+        each(
+            Answer::Text(
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 79-j_a_says_first",
+            ),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 79-j_a_says_first",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_first_told_b",
+        each(
+            Answer::Text(
+                "group message SessionSend from A, A's name, to B, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 79-j_a_says_first",
+            ),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 79-j_a_says_first",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_first_told_c",
+        each(
+            Answer::Text("nothing"),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to C, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 79-j_a_says_first",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_reopened_told_a",
+        each(
+            Answer::Text(
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 80-j_a_says_reopened | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
+            ),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 80-j_a_says_reopened",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_reopened_told_b",
+        each(
+            Answer::Text("nothing"),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 80-j_a_says_reopened",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_reopened_told_c",
+        each(
+            Answer::Text("nothing"),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to C, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 80-j_a_says_reopened",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_told_a",
+        each(
+            Answer::Text(
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 82-j_a_says",
+            ),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 82-j_a_says",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_told_b",
+        each(
+            Answer::Text("nothing"),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 82-j_a_says",
+            ),
+        ),
+    ),
+    (
+        "j_a_says_told_c",
+        each(
+            Answer::Text(
+                "group message SessionSend from A, A's name, to C, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 82-j_a_says",
+            ),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to C, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 82-j_a_says",
+            ),
+        ),
+    ),
+    (
+        "j_c_accept_raw",
+        each(Answer::Text("500: no LLSD"), Answer::Text("no capability")),
+    ),
+    (
+        "j_c_accept_sessions",
+        each(
+            Answer::Text("group session the group: joined, participants [A, C], voice yes"),
+            Answer::Text(
+                "group session A's id for the conference: joined, participants [], voice no; group session the group: joined, participants [C], voice no",
+            ),
+        ),
+    ),
+    ("j_c_accept_told_a", both(Answer::Text("nothing"))),
+    ("j_c_accept_told_b", both(Answer::Text("nothing"))),
+    ("j_c_accept_told_c", both(Answer::Text("nothing"))),
+    (
+        "j_c_history",
+        each(
+            Answer::Text(
+                "200: an array; this run's lines [80-j_a_says_reopened, 81-j_c_says], earlier runs' lines no, other lines no; a record {from:string,from_id:uuid,message:string,num:integer,time:integer}",
+            ),
+            Answer::Text("no capability"),
+        ),
+    ),
+    (
+        "j_c_history_lines_count",
+        each(Answer::Count(2), Answer::Count(-1)),
+    ),
+    (
+        "j_c_says_told_a",
+        each(
+            Answer::Text(
+                "group message SessionSend from C, C's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 81-j_c_says",
+            ),
+            Answer::Text(
+                "group message SessionSend from C (a group's), C's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 81-j_c_says",
+            ),
+        ),
+    ),
+    (
+        "j_c_says_told_b",
+        each(
+            Answer::Text("nothing"),
+            Answer::Text(
+                "group message SessionSend from C (a group's), C's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 81-j_c_says",
+            ),
+        ),
+    ),
+    (
+        "j_c_says_told_c",
+        each(
+            Answer::Text(
+                "group message SessionSend from C, C's name, to C, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 81-j_c_says",
+            ),
+            Answer::Text(
+                "group message SessionSend from C (a group's), C's name, to C, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 81-j_c_says",
+            ),
+        ),
+    ),
+    (
+        "j_c_start_told_a",
+        each(Answer::Any, Answer::Text("nothing")),
+    ),
+    ("j_c_start_told_b", both(Answer::Text("nothing"))),
+    (
+        "j_c_start_told_c",
+        each(
+            Answer::Any,
+            Answer::Text(
+                "roster of the group: C ENTER voice no moderator no text muted no | start of the group kept its id, taken, name the group's name, voice no",
+            ),
+        ),
+    ),
+    (
+        "j_left_a_says_told_a",
+        each(
+            Answer::Text(
+                "group message SessionSend from A, A's name, to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 84-j_left_a_says | group message SessionSend from nil, the name \"Second Life\", to A, id the group, no region, place zero, estate 0, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text \"You are the only participant in this IM session. Your message is not being broadcast at this time.\"",
+            ),
+            Answer::Text(
+                "group message SessionSend from A (a group's), A's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 84-j_left_a_says",
+            ),
+        ),
+    ),
+    ("j_left_a_says_told_b", both(Answer::Text("nothing"))),
+    ("j_left_a_says_told_c", both(Answer::Text("nothing"))),
+    (
+        "j_left_says_told_a",
+        each(
+            Answer::Text("nothing"),
+            Answer::Text(
+                "group message SessionSend from B (a group's), B's name, to A, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 83-j_left_says",
+            ),
+        ),
+    ),
+    (
+        "j_left_says_told_b",
+        each(
+            Answer::Text("answer about the group: \"message\" refused, error \"generic\""),
+            Answer::Text(
+                "group message SessionSend from B (a group's), B's name, to B, id the group, a region, place zero, estate 1, now, not kept, a zero-terminated bucket reading \"<the group's name>\", text line 83-j_left_says",
+            ),
+        ),
+    ),
+    ("j_left_says_told_c", both(Answer::Text("nothing"))),
+    (
+        "j_left_start_told_a",
+        each(Answer::Any, Answer::Text("nothing")),
+    ),
+    (
+        "j_left_start_told_b",
+        each(
+            Answer::Text(
+                "start of the group kept its id, refused, name no name, voice no, error \"unverified\"",
+            ),
+            Answer::Text(
+                "roster of the group: B ENTER voice no moderator no text muted no | start of the group kept its id, taken, name the group's name, voice no",
+            ),
+        ),
+    ),
+    ("j_left_start_told_c", both(Answer::Text("nothing"))),
+    (
         "session_capabilities_granted",
         each(
             Answer::Text("ChatSessionRequest, ReadOfflineMsgs"),
@@ -816,8 +1038,9 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
 ];
 
 /// What each grid was measured to answer that the fake grid does not
-/// imitate: the server history after the bursts of lines and after B's
-/// return, which Second Life had emptied by then for a reason not measured
+/// imitate: B's reads of the server history after the bursts of lines and
+/// after its return, which Second Life answers empty although C's read of
+/// the same session later holds every line, for a reason not measured
 /// (`gridspec-group-history-emptied`). Held on the live grids alone.
 const MEASURED_LIVE: &[(&str, Measured<Answer>)] = &[
     (
@@ -2449,6 +2672,73 @@ impl Census<'_> {
         Ok(())
     }
 
+    /// This login's members: C joins the group and A speaks, A and B leave
+    /// the session and A opens it again and speaks, C opens the session,
+    /// speaks, accepts it and reads its history, A speaks again, and C leaves
+    /// the group; B, a member at its login, leaves the session and
+    /// the group, opens the session and speaks, A speaks, and B joins the
+    /// group again.
+    async fn this_logins_members(&mut self, metrics: &mut Metrics) -> Result<(), TestFailure> {
+        let group = self.group();
+        self.c.send(Command::JoinGroup(group)).await?;
+        confirm_group_membership(self.c, group).await?;
+        self.group_says(metrics, "j_a_says_first", Who::A).await?;
+        // Everybody leaves the session and A opens it again: whether a line
+        // invites C once the session is opened after C joined.
+        // Each leave is given a window to land before the next step: nothing
+        // answers a leave every time, and a leave of B's that reached the
+        // grid after A's new start would leave the session never empty.
+        self.b.send(Command::LeaveGroupSession(group)).await?;
+        watch(self.b, LISTEN).await?;
+        self.a.send(Command::LeaveGroupSession(group)).await?;
+        watch(self.a, LISTEN).await?;
+        self.leg(
+            metrics,
+            "j_a_restart",
+            Who::A,
+            vec![Command::StartGroupSession(group)],
+        )
+        .await?;
+        self.group_says(metrics, "j_a_says_reopened", Who::A)
+            .await?;
+        self.leg(
+            metrics,
+            "j_c_start",
+            Who::C,
+            vec![Command::StartGroupSession(group)],
+        )
+        .await?;
+        self.group_says(metrics, "j_c_says", Who::C).await?;
+        self.accept(
+            metrics,
+            "j_c_accept",
+            Who::C,
+            ChatSessionKind::Group { group_id: group },
+        )
+        .await?;
+        self.history(metrics, "j_c_history", Who::C, group.uuid())
+            .await?;
+        self.group_says(metrics, "j_a_says", Who::A).await?;
+        self.c.send(Command::LeaveGroupSession(group)).await?;
+        self.c.send(Command::LeaveGroup(group)).await?;
+        confirm_group_departure(self.c, group).await?;
+        self.b.send(Command::LeaveGroupSession(group)).await?;
+        self.b.send(Command::LeaveGroup(group)).await?;
+        confirm_group_departure(self.b, group).await?;
+        self.leg(
+            metrics,
+            "j_left_start",
+            Who::B,
+            vec![Command::StartGroupSession(group)],
+        )
+        .await?;
+        self.group_says(metrics, "j_left_says", Who::B).await?;
+        self.group_says(metrics, "j_left_a_says", Who::A).await?;
+        self.b.send(Command::LeaveGroupSession(group)).await?;
+        self.b.send(Command::JoinGroup(group)).await?;
+        confirm_group_membership(self.b, group).await
+    }
+
     /// Leaves what the census changed: B back and a member, its text given
     /// back, the sessions left, C a member again where it was one.
     async fn clean_up(&mut self) -> Result<(), TestFailure> {
@@ -2478,6 +2768,10 @@ impl Census<'_> {
             self.session(who)
                 .send(Command::LeaveGroupSession(group))
                 .await?;
+        }
+        if self.is_member(Who::C).await? {
+            self.c.send(Command::LeaveGroup(group)).await?;
+            confirm_group_departure(self.c, group).await?;
         }
         if !self.is_member(Who::B).await? {
             self.b.send(Command::JoinGroup(group)).await?;
@@ -2627,7 +2921,8 @@ async fn legs(
     census.leaving(metrics).await?;
     census.group_history(metrics).await?;
     census.away(metrics).await?;
-    census.conference_legs(metrics).await
+    census.conference_legs(metrics).await?;
+    census.this_logins_members(metrics).await
 }
 
 #[cfg(test)]

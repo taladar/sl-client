@@ -41,8 +41,9 @@ use crate::support::{
 ///
 /// On Second Life the groups are pre-made: the founder's start in a group it
 /// founded during its present login is refused `unverified` (its refusal of a
-/// non-member), while a group both avatars were members of at login works at
-/// once.
+/// non-member), and a member that joined during its login is invited by no
+/// line until it opens the session itself, while a group both avatars were
+/// members of at login works at once.
 /// There the secondary stays a member between runs — an invitation reaches any
 /// member who has not opened the session, and a group left with its founder
 /// alone is purged — so it joins only when it is not a member yet. Either way
@@ -76,11 +77,12 @@ const DELIVERY_ATTEMPTS: u32 = 6;
 
 /// How long the primary keeps asking to start a group session the grid refuses.
 ///
-/// Second Life refuses the start of a member that founded or joined the group
-/// during its present login with `unverified` — its refusal of a non-member —
-/// and takes it once the member has logged in again (measured on aditi
+/// Second Life refuses the start of the agent that founded the group during
+/// its present login with `unverified` — its refusal of a non-member — and
+/// takes it once the founder has logged in again (measured on aditi
 /// 2026-12-08: refused every 5 s for ten minutes, taken at once after a
-/// relogin; `book/src/gridspec/chat.md`). A retry within the login does not
+/// relogin; a member that joined is taken at once, 2026-12-09;
+/// `book/src/gridspec/chat.md`). A retry within the login does not
 /// outlast that; the start is retried for a minute only so that a refusal
 /// reads as the grid's answer rather than a lost reply.
 const START_BUDGET: Duration = Duration::from_secs(60);
@@ -119,9 +121,9 @@ fn no_invitation_outcome(
         NoInvitation::StartRefused(error) if is_aditi(grid) => {
             ctx.mark_partial(&format!(
                 "the primary's start of the {half} half's group session was refused \
-                 \"{error}\" for {} s — Second Life refuses the start of a member that \
-                 founded or joined the group during its present login; name groups both \
-                 avatars are members of as premade_groups in the fixtures",
+                 \"{error}\" for {} s — Second Life refuses the founder's start in a group \
+                 founded during its present login; name groups both avatars are members \
+                 of as premade_groups in the fixtures",
                 START_BUDGET.as_secs()
             ));
             Ok(())
@@ -133,8 +135,8 @@ fn no_invitation_outcome(
             ctx.mark_partial(&format!(
                 "no group-session invitation was delivered within the retry budget for the \
                  {half} half — the secondary joined the group during the run, and Second \
-                 Life drops messages to a fresh member until its group service has \
-                 propagated the membership"
+                 Life invites a member that joined during its login by no line until it \
+                 opens the session itself"
             ));
             Ok(())
         }

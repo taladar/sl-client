@@ -33,3 +33,16 @@ live session (`sl-fake-grid`'s `chat_sessions`), and the census holds the
 readings after the bursts and the return on live grids alone
 (`MEASURED_LIVE` in `group_chat.rs`). Once the rule is known, imitate it on
 the `FakeSl` flavour and move those readings back into `MEASURED`.
+
+## Seen 2026-12-09: not emptied, empty to B
+
+The aditi run of 2026-12-09 read the same session's history by two
+avatars. B's reads after the three bursts were empty, as before, and still
+empty after its return. But C, which joined the group later in the same run,
+read `200` and **all 70 lines**: the run's earlier lines, every burst line,
+the line said while B was away and the lines just before its read. The
+history pushed with C's start reply held the same. So nothing empties the
+history; something makes B's reads come back empty. Candidates: how often B
+has read it (it polls every second for up to 15 s after each burst), B's
+leave, decline and rejoin earlier in the run, or B's moderation. Vary those
+first.
