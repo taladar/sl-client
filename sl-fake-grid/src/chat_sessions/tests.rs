@@ -388,6 +388,57 @@ fn a_deserted_session_forgets_its_history_on_second_life() -> TestResult {
     Ok(())
 }
 
+/// Second Life refuses an accept `500` to a member in the session and `404`
+/// to one that left it, alive or opened again, and takes it from one invited;
+/// OpenSim refuses none.
+#[test]
+fn second_life_takes_an_accept_only_from_one_invited() -> TestResult {
+    let online = everybody();
+    let sl = scene(ChatPolicy::second_life(), &online);
+    let group = group();
+    let id = group.id.uuid();
+    let mut sessions = ChatSessions::default();
+    let _started = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    let _line = sessions.line(sl, &speaker(OWNER), id, ("one", &[0]), Some(&group));
+    assert_eq!(
+        sessions.accept_refusal(sl.policy, agent(MEMBER), id),
+        None,
+        "an invited member's accept"
+    );
+    let _accepted = sessions.accept(sl, agent(MEMBER), id, Some(&group));
+    assert_eq!(
+        sessions.accept_refusal(sl.policy, agent(MEMBER), id),
+        Some(ChatSessionAnswer::Refused {
+            status: 500,
+            text: "Internal Server Error",
+        })
+    );
+    let not_found = Some(ChatSessionAnswer::Refused {
+        status: 404,
+        text: "Not Found",
+    });
+    sessions.leave(sl.policy, agent(MEMBER), id);
+    assert_eq!(
+        sessions.accept_refusal(sl.policy, agent(MEMBER), id),
+        not_found,
+        "the session goes on with the owner in it"
+    );
+    sessions.leave(sl.policy, agent(OWNER), id);
+    let _reopened = sessions.start_group(sl, agent(OWNER), group.id, Some(&group));
+    let line = sessions.line(sl, &speaker(OWNER), id, ("two", &[0]), Some(&group));
+    assert!(kinds(&line, MEMBER).is_empty());
+    assert_eq!(
+        sessions.accept_refusal(sl.policy, agent(MEMBER), id),
+        not_found,
+        "the session opened again"
+    );
+    assert_eq!(
+        sessions.accept_refusal(ChatPolicy::opensim(), agent(MEMBER), id),
+        None
+    );
+    Ok(())
+}
+
 /// A read of a history with no limit on how often, now.
 fn unlimited() -> (Option<HistoryReads>, Instant) {
     (None, Instant::now())

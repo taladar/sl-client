@@ -130,6 +130,10 @@ pub struct ChatPolicy {
     /// Whether an accept of a session the agent has joined already is
     /// refused (`500`).
     pub second_accept_refused: bool,
+    /// Whether an accept by an agent that left or declined the session, and
+    /// was not invited to it again since, is refused (`404`) and leaves it
+    /// out.
+    pub left_accept_refused: bool,
     /// Whether a group's session that everybody has left forgets its
     /// history, so that it is opened again with none.
     pub deserted_forgets_history: bool,
@@ -216,6 +220,7 @@ impl ChatPolicy {
             founder_waits_for_login: true,
             fresh_members_unlisted: true,
             second_accept_refused: true,
+            left_accept_refused: true,
             deserted_forgets_history: true,
             history_reads: Some(HistoryReads::SECOND_LIFE),
         }
@@ -237,6 +242,7 @@ impl ChatPolicy {
             founder_waits_for_login: false,
             fresh_members_unlisted: false,
             second_accept_refused: false,
+            left_accept_refused: false,
             deserted_forgets_history: false,
             history_reads: None,
         }
@@ -946,6 +952,36 @@ impl ChatSessions {
             .is_some_and(|session| session.has_joined(agent))
     }
 
+    /// How the grid refuses `who`'s accept of `session_id`, where it does:
+    /// `500` to one already in the session, `404` to one that left it and
+    /// was not invited again, each where `policy` refuses it.
+    pub(crate) fn accept_refusal(
+        &self,
+        policy: ChatPolicy,
+        who: AgentKey,
+        session_id: Uuid,
+    ) -> Option<ChatSessionAnswer> {
+        match self
+            .sessions
+            .get(&session_id)
+            .and_then(|session| session.standing.get(&who))
+        {
+            Some(Standing::Joined) if policy.second_accept_refused => {
+                Some(ChatSessionAnswer::Refused {
+                    status: 500,
+                    text: "Internal Server Error",
+                })
+            }
+            Some(Standing::Left) if policy.left_accept_refused => {
+                Some(ChatSessionAnswer::Refused {
+                    status: 404,
+                    text: "Not Found",
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// The history of `session_id`, read by `who` at `now`: a group's lines
     /// of its live session, to a member, and none to one that has read too
     /// often by `limit`; a conference's is refused, as is a group's to an
@@ -1105,13 +1141,12 @@ pub(crate) async fn answer(
     let policy = core.groups_policy.chat;
     match ask {
         ChatSessionAsk::Accept { session_id } => {
-            if policy.second_accept_refused
-                && core.chat_sessions.lock().has_joined(session_id.get(), who)
-            {
-                return ChatSessionAnswer::Refused {
-                    status: 500,
-                    text: "Internal Server Error",
-                };
+            let refusal = core
+                .chat_sessions
+                .lock()
+                .accept_refusal(policy, who, session_id.get());
+            if let Some(refusal) = refusal {
+                return refusal;
             }
             decide_and_tell(
                 core,

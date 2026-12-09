@@ -411,6 +411,7 @@ speak.
 | B joins the group A founded during this login and opens its session (**held**, the `groups` census) | **taken**, at once, while A's start is refused; and taken again after A's new login (2026-12-09) | taken |
 | C joins the census group during this login, and A speaks (**held**) | C is sent **nothing**: no invitation (2026-12-09, twice) | the line, as to every member |
 | everybody leaves the session, A opens it again and speaks (**held**) | A's roster lists **A alone**, not C, nor B who left; nobody is invited, and A is told it is the only participant | a roster of A; B and C are sent the line |
+| B accepts the reopened session over the capability, without opening it, and reads its history (**held**, 2026-12-09) | the accept **refused `404`**, nobody told anything; B hears none of the lines after it (C's, A's); the history `200` and an empty array, read while B's reads may still have been limited (below), so it does not tell whether B was let in | no capability; B is sent the lines, as every member |
 | C opens the session (**held**) | taken; a roster of A and C; the history holds the lines since the session was opened again | taken; a roster of C |
 | C speaks, and accepts the session over the capability (**held**) | the line reaches A; the accept, which C needs no more, is answered **`500`** | the line reaches every member; no capability |
 | A speaks once C is in (**held**) | the line, to C | the line, to C |
@@ -454,10 +455,21 @@ and gives it back. OpenSim has no such capability.
 | --- | --- | --- |
 | B leaves the session (dialog 18) (**held**) | **nothing** (in October A was sent a roster in which B leaves) | nothing |
 | A speaks after B left (**held**) | B is sent nothing; A is told, from no id under the name "Second Life", "You are the only participant in this IM session. Your message is not being broadcast at this time." | **B is still sent the line** |
+| B accepts the session it left over the capability, without opening it (`accept invitation`), and A speaks (**held**, 2026-12-09) | **refused `404`**, with no body; nobody is told anything, B stays out: A's next line is not sent it, and A is told it is the only participant | no capability; B is sent the line, as before |
 | B declines (**held**) | nothing | nothing, and B is still sent A's next line |
 | B opens the session again (**held**) | a start reply and a roster of A and B to B; A is sent nothing (in October A saw B enter) | a start reply, and B enters |
 | B logs out and A speaks (**held**) | A is told it is the only participant; nothing is kept | nothing is kept |
 | B comes back (**held**) | sent nothing unasked; nothing over `RetrieveInstantMessages` or `ReadOfflineMsgs` | sent nothing; nothing kept |
+
+So Second Life answers `accept invitation` by where the agent stands in the
+session: `200` to one invited (a line's invitation, a conference's `invite`),
+**`404`** to one that left or declined it and was not invited since, whether
+the session went on or was deserted and opened again, and `500` to one in it
+already, as after a start of its own. A refused accept changes nothing. Only
+a start (`IM_SESSION_GROUP_START`) brings back a member that left a group's
+session; the `group-chat` census does so in each leg that rejoins. A history
+probe of the same day saw B's accept of a reopened session answered `500`
+rather than `404`, once, and the census has not met that answer since.
 
 ### Server history
 
@@ -551,7 +563,9 @@ whether a founder is refused its group's start until it logs in again
 (`founder_waits_for_login`), whether a member that joined during its login
 is left out of the rosters and the invitations until it opens the session
 (`fresh_members_unlisted`), whether a second accept is refused `500`
-(`second_accept_refused`), and whether a group's session that everybody
+(`second_accept_refused`), whether the accept of an agent that left the
+session and was not invited since is refused `404` (`left_accept_refused`),
+and whether a group's session that everybody
 left forgets its history (`deserted_forgets_history`), and how often an
 agent may read a history before its reads come back empty
 (`history_reads`, a `HistoryReads` of five reads in six minutes and five

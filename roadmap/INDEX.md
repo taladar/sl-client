@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 289 |
+| ready | 288 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1698 |
+| done | 1699 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2215** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (289)
+## ready (288)
 
 ### viewer
 
@@ -1010,8 +1010,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-aditi-test-land`](ready/gridspec-aditi-test-land.md) — Decide how
   we get land and estate rights on aditi for the land, estate and terraform
   measurements
-- [`gridspec-group-accept-after-leave`](ready/gridspec-group-accept-after-leave.md)
-  — Measure Second Life's answer to an accept of a reopened group session
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
@@ -1157,7 +1155,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1698)
+## done (1699)
 
 ### protocol
 
@@ -4853,6 +4851,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   rights, presence notifications and calling cards on each grid
 - [`gridspec-god-tools`](done/gridspec-god-tools.md) — God tools as OpenSim
   answers them
+- [`gridspec-group-accept-after-leave`](done/gridspec-group-accept-after-leave.md)
+  — Measure Second Life's answer to an accept of a reopened group session
 - [`gridspec-group-chat-and-conference`](done/gridspec-group-chat-and-conference.md)
   — Group chat sessions and ad-hoc conferences on each grid
 - [`gridspec-group-history-emptied`](done/gridspec-group-history-emptied.md) —
