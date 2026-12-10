@@ -42,6 +42,12 @@ StageBuilder::new("floater_and_marker")
   factor through the avatar's `mfa_command`. Run a live grid under
   `cargo nextest run --profile live`: the default profile kills a test after
   12 minutes, and a killed test strands its avatars' sessions on the grid.
+  `--profile live-opensim` / `live-aditi` run the tests side by side. Each
+  test claims its avatars from rationd's account pool of the grid
+  (`account:opensim`, `account:aditi`), and the viewers log in as the
+  avatars named in `RATION_UNITS`, whatever `SL_E2E_AVATARS` says. If rationd
+  assigned fewer avatars than the stage has viewers, the stage fails rather
+  than skips.
 - **Teardown always runs**, also after a failed or panicking body: every
   viewer is asked to log out, and the run fails if one would not or if the
   fake grid still holds a session afterwards.

@@ -70,7 +70,8 @@ mod test {
         StageBuilder::new("teleport_back")
             .viewer_binary(VIEWER)
             .viewer("Alpha")
-            .needs(Need::LiveGrid(
+            // Aditi's regions Mauve and Ahern, by name.
+            .needs(Need::SecondLife(
                 "Second Life's answer to a teleport back to a region left a minute ago",
             ))
             .run(async |stage: &Stage| {

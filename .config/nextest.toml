@@ -74,6 +74,72 @@ filter = "binary(e2e)"
 test-group = "live-e2e"
 slow-timeout = { period = "300s" }
 
+# The same tier with the grid's avatars handed out by rationd, the machine's
+# resource broker, through the nextest fork that asks it for a grant per test
+# (stock nextest warns about the `ration-*` keys and runs these like `live`).
+# Run with the profile of the grid `SL_E2E_GRID` names, `live-opensim` or
+# `live-aditi`: each test claims avatars of that grid's account pool
+# (`account:opensim`, `account:aditi`, configured in rationd with the
+# credentials files' keys as units) and its viewers log in as the avatars
+# rationd assigned it, read from `RATION_UNITS` (sl-e2e's `live` module).
+# Tests then run side by side as far as the pool has avatars, rather than
+# one at a time; aditi's login cooldown still applies per avatar. A stage
+# with more viewers than its claim fails and names the claim it needs: list
+# it below. A stage skipped on live grids (one that needs grid control or a
+# grid it configures itself) holds its avatars only for the moment it takes
+# to skip. Without rationd, the `live-e2e-accounts` group runs one test at a
+# time, and the stage takes the credentials file's avatars as under `live`.
+#
+# A test that must have the region to itself, or must log in as the
+# avatars it always had, claims the whole pool: it waits until no other
+# test of the tier runs, and the stage then takes the avatars in the
+# credentials file's order (`primary` first), as without rationd. These are
+# the tests that count the region's objects, the group test that needs the
+# three avatars sharing a group, and on aditi the tests that know where the
+# first two avatars stand (Mauve, within chat range, on land they may build
+# on), where the third does not.
+[profile.live-opensim]
+inherits = "live"
+
+[[profile.live-opensim.overrides]]
+filter = "binary(e2e) & test(/::(objects_out_of_range_leave_whole_and_come_back|the_viewers_world_holds_the_regions_objects|a_live_group_tab_draws_recalled_fetched_and_live_lines_apart)$/)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:opensim:5"]
+
+[[profile.live-opensim.overrides]]
+filter = "binary(e2e) & test(/::(a_line_on_the_debug_channel_is_heard_as_each_grid_says_it|a_line_said_in_one_viewer_is_heard_in_the_other|a_prim_rezzed_by_one_viewer_is_selected_but_not_editable_in_another|an_own_objects_errors_open_the_window_and_others_are_not_shown|one_viewer_opens_a_floater_while_the_other_waits_for_a_marker|a_live_block_is_kept_by_the_grid_and_the_radar_unblocks_it|a_live_profile_shows_its_avatar_online_with_its_groups|a_live_region_states_each_avatars_complexity_where_it_grants_render_info|a_live_teleport_offer_is_declined_in_silence_and_then_taken|an_allow_list_save_moves_the_anyone_can_visit_box|an_open_about_land_follows_the_owners_rename|another_viewer_sees_the_published_bake|a_resident_sees_another_type|the_live_world_map_knows_the_region_and_who_is_in_it|two_residents_befriend_trade_rights_and_contest_one_prim|a_manager_who_does_not_own_the_region_cannot_transfer_terrain)$/)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:opensim:2"]
+
+[[profile.live-opensim.overrides]]
+filter = "binary(e2e)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:opensim"]
+
+[profile.live-aditi]
+inherits = "live"
+
+[[profile.live-aditi.overrides]]
+filter = "binary(e2e) & (test(/^objects::/) | test(/::(a_line_said_in_one_viewer_is_heard_in_the_other|a_live_group_tab_draws_recalled_fetched_and_live_lines_apart)$/))"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:aditi:3"]
+
+[[profile.live-aditi.overrides]]
+filter = "binary(e2e) & test(/::(a_line_on_the_debug_channel_is_heard_as_each_grid_says_it|a_line_said_in_one_viewer_is_heard_in_the_other|a_prim_rezzed_by_one_viewer_is_selected_but_not_editable_in_another|an_own_objects_errors_open_the_window_and_others_are_not_shown|one_viewer_opens_a_floater_while_the_other_waits_for_a_marker|a_live_block_is_kept_by_the_grid_and_the_radar_unblocks_it|a_live_profile_shows_its_avatar_online_with_its_groups|a_live_region_states_each_avatars_complexity_where_it_grants_render_info|a_live_teleport_offer_is_declined_in_silence_and_then_taken|an_allow_list_save_moves_the_anyone_can_visit_box|an_open_about_land_follows_the_owners_rename|another_viewer_sees_the_published_bake|a_resident_sees_another_type|the_live_world_map_knows_the_region_and_who_is_in_it|two_residents_befriend_trade_rights_and_contest_one_prim|a_manager_who_does_not_own_the_region_cannot_transfer_terrain)$/)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:aditi:2"]
+
+[[profile.live-aditi.overrides]]
+filter = "binary(e2e)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:aditi"]
+
 # Every test, and every viewer a test starts, keeps its RADV command buffers in
 # system memory, so that another open viewer does not slow the tests that draw
 # several times over. The script says why, and how to turn it off. This is not
@@ -104,3 +170,11 @@ max-threads = 3
 
 [test-groups.live-e2e]
 max-threads = 1
+
+# The live tier under `live-opensim` / `live-aditi`: one at a time without
+# rationd, as many as its avatars allow with it, since every test there
+# claims the avatars it logs in as.
+[test-groups.live-e2e-accounts]
+max-threads = 1
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-managed = true

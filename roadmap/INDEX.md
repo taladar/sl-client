@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 286 |
+| ready | 287 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
 | done | 1703 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2218** |
+| **total** | **2219** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (286)
+## ready (287)
 
 ### viewer
 
@@ -963,6 +963,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
   — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
   on aditi
+- [`test-live-e2e-side-by-side`](ready/test-live-e2e-side-by-side.md) — Live
+  end-to-end tests that crowd each other when run side by side
 - [`test-speed-conformance-fake-pace`](ready/test-speed-conformance-fake-pace.md)
   — Offline conformance cases use fake-grid timing windows instead of the
   live-grid ones

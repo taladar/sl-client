@@ -12,6 +12,17 @@
 //!   `home` or `uri:Region&x&y&z`); unset, the grid's
 //!   ([`Grid::default_start`]): one spot for every viewer on OpenSim, `last`
 //!   on aditi.
+//! - `RATION_UNITS` names the avatars rationd (the machine's resource broker)
+//!   assigned the test, when the run claims the grid's account pool
+//!   (`account:opensim` or `account:aditi`, units named by the credentials
+//!   file's keys): the viewers take exactly those, whatever `SL_E2E_AVATARS`
+//!   says, so that tests running at the same time never share an avatar.
+//!   They take them in the default order above, so a test that claims the
+//!   whole pool (one that must have the region to itself) has the avatars of
+//!   a run without rationd. The nextest profiles `live-opensim` and `live-aditi`
+//!   claim the pools. Without such units (no rationd, the plain `live`
+//!   profile) the order above applies, and the live tests must run one at a
+//!   time.
 
 use std::path::{Path, PathBuf};
 
@@ -29,6 +40,10 @@ pub const AVATARS_VARIABLE: &str = "SL_E2E_AVATARS";
 
 /// The variable naming the start location on a live grid.
 pub const START_VARIABLE: &str = "SL_E2E_START";
+
+/// The variable carrying the units rationd assigned the test's grant, as
+/// JSON: `{"account:aditi": [{"name": "primary"}, …], …}`.
+pub const UNITS_VARIABLE: &str = "RATION_UNITS";
 
 /// The keys the viewers take first, in this order, when `SL_E2E_AVATARS`
 /// is unset — the keys the credentials files and `sl-conformance` use.
@@ -62,9 +77,98 @@ pub(crate) struct LiveAccounts {
     pub(crate) accounts: Vec<LiveAccount>,
     /// Where every viewer starts.
     pub(crate) start: StartLocation,
+    /// The account pool rationd assigned the accounts from, if it did: then
+    /// they are all the test may use.
+    pub(crate) assigned_from: Option<String>,
+}
+
+/// The account pool of `grid` that rationd hands avatars out of.
+fn account_pool(grid: Grid) -> String {
+    format!("account:{}", grid.name())
+}
+
+/// Sorts assigned avatar keys as the credentials file's are taken by default:
+/// the preferred keys first, the rest by name. Viewers then take the avatars
+/// they took before rationd assigned them wherever those were assigned, as
+/// some tests know who stands where (`primary` in Mauve on aditi), and a
+/// claim on the whole pool gets exactly the fixed assignment.
+fn sort_preferred(keys: &mut [String]) {
+    keys.sort_by(|a, b| {
+        let rank = |key: &str| {
+            PREFERRED
+                .iter()
+                .position(|preferred| *preferred == key)
+                .unwrap_or(PREFERRED.len())
+        };
+        rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
+    });
+}
+
+/// The avatar keys rationd assigned from `grid`'s account pool, read from
+/// `units` (a [`UNITS_VARIABLE`] value), or `None` when it assigned none:
+/// no rationd, or the run claims no account.
+///
+/// # Errors
+///
+/// [`StageError::Credentials`] when `units` is not the JSON rationd writes,
+/// or when it assigned accounts of another grid only: the run claims one
+/// grid's avatars and logs into another, so nothing keeps two tests off the
+/// same avatar.
+fn assigned_keys(grid: Grid, units: Option<&str>) -> Result<Option<Vec<String>>, StageError> {
+    let Some(units) = units.map(str::trim).filter(|units| !units.is_empty()) else {
+        return Ok(None);
+    };
+    let units: serde_json::Map<String, serde_json::Value> = serde_json::from_str(units)
+        .map_err(|error| StageError::Credentials(format!("{UNITS_VARIABLE}: {error}")))?;
+    let pool = account_pool(grid);
+    let Some(assigned) = units.get(&pool) else {
+        if let Some(other) = units
+            .keys()
+            .find(|resource| resource.starts_with("account:"))
+        {
+            return Err(StageError::Credentials(format!(
+                "rationd assigned avatars of {other}, but the stage runs on the {grid} grid: \
+                 run it with the nextest profile live-{grid}"
+            )));
+        }
+        return Ok(None);
+    };
+    let names = assigned
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|unit| {
+            unit.get("name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| {
+                    StageError::Credentials(format!(
+                        "{UNITS_VARIABLE}: a unit of {pool} without a name: {unit}"
+                    ))
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(names))
 }
 
 impl LiveAccounts {
+    /// Why a stage with `viewers` viewers cannot run with these accounts
+    /// although the run is set up for it: rationd assigned fewer avatars than
+    /// it has viewers, which the test's claim in `.config/nextest.toml` has
+    /// to say. `None` when it can, or when the accounts are the credentials
+    /// file's (too few of those is a skip).
+    pub(crate) fn too_few_assigned(&self, viewers: usize) -> Option<String> {
+        let pool = self.assigned_from.as_deref()?;
+        (self.accounts.len() < viewers).then(|| {
+            format!(
+                "rationd assigned {} avatar(s) of {pool} and the stage has {viewers} \
+                 viewers: claim \"{pool}:{viewers}\" for this test in \
+                 .config/nextest.toml",
+                self.accounts.len()
+            )
+        })
+    }
+
     /// `grid`'s accounts, as the environment configures them.
     ///
     /// # Errors
@@ -82,9 +186,34 @@ impl LiveAccounts {
                 workspace_root().join(name)
             }
         };
-        let order = std::env::var(AVATARS_VARIABLE).ok();
+        let mut assigned = assigned_keys(grid, std::env::var(UNITS_VARIABLE).ok().as_deref())?;
+        if let Some(keys) = &mut assigned {
+            sort_preferred(keys);
+        }
+        let order = match &assigned {
+            Some(keys) => Some(keys.join(",")),
+            None => std::env::var(AVATARS_VARIABLE).ok(),
+        };
         let start = std::env::var(START_VARIABLE).ok();
-        Self::load(grid, &file, order.as_deref(), start.as_deref())
+        let mut live = Self::load(grid, &file, order.as_deref(), start.as_deref())?;
+        live.assigned_from = assigned.map(|_| account_pool(grid));
+        let keys: Vec<&str> = live
+            .accounts
+            .iter()
+            .map(|account| account.key.as_str())
+            .collect();
+        match &live.assigned_from {
+            Some(pool) => tracing::info!(
+                "the viewers take the avatars rationd assigned from {pool}: {}",
+                keys.join(", ")
+            ),
+            None => tracing::info!(
+                "the viewers take the avatars of {} in this order: {}",
+                file.display(),
+                keys.join(", ")
+            ),
+        }
+        Ok(live)
     }
 
     /// `grid`'s accounts from the credentials `file`, taken in `order` (a
@@ -137,6 +266,7 @@ impl LiveAccounts {
             file,
             accounts,
             start,
+            assigned_from: None,
         })
     }
 }
@@ -196,7 +326,7 @@ fn login_uri(grid: Grid, avatar: &Avatar) -> Option<String> {
 mod tests {
     use pretty_assertions::assert_eq;
 
-    use super::{LiveAccounts, avatar_order};
+    use super::{LiveAccounts, assigned_keys, avatar_order, sort_preferred};
     use crate::error::StageError;
     use crate::grid::Grid;
 
@@ -283,6 +413,57 @@ login_uri = \"http://127.0.0.1:9100/\"
             ["https://login.aditi.lindenlab.com/cgi-bin/login.cgi"]
         );
         assert_eq!(aditi.start.to_wire_string(), "uri:Somewhere&10&20&30");
+        fs_err::remove_file(&file)?;
+        Ok(())
+    }
+
+    /// The avatars rationd assigned from the grid's pool are the ones taken,
+    /// in its order; units of other resources are not avatars, and none at
+    /// all leaves the credentials file's order.
+    #[test]
+    fn rationd_assigns_the_avatars_of_the_grids_pool() -> Result<(), StageError> {
+        let units = r#"{
+            "account:opensim": [{"name": "secondary"}, {"name": "resident", "data": {}}],
+            "worktree:/repo": [{"name": "wt1", "data": {"path": "/repo-wt1"}}]
+        }"#;
+        assert_eq!(
+            assigned_keys(Grid::OpenSim, Some(units))?,
+            Some(vec!["secondary".to_owned(), "resident".to_owned()])
+        );
+        assert_eq!(assigned_keys(Grid::OpenSim, None)?, None);
+        let mut keys = ["resident", "secondary", "estate-owner", "primary"].map(str::to_owned);
+        sort_preferred(&mut keys);
+        assert_eq!(
+            keys,
+            ["primary", "secondary", "estate-owner", "resident"],
+            "the viewers take them in the credentials file's default order"
+        );
+        assert_eq!(
+            assigned_keys(Grid::OpenSim, Some(r#"{"worktree:/repo": []}"#))?,
+            None
+        );
+        Ok(())
+    }
+
+    /// Avatars of another grid's pool mean the run claims the wrong pool,
+    /// and too few assigned avatars a claim too small: both are errors, since
+    /// a skip would hide them.
+    #[test]
+    fn a_wrong_or_too_small_claim_is_refused() -> Result<(), Box<dyn core::error::Error>> {
+        let aditi = r#"{"account:aditi": [{"name": "primary"}]}"#;
+        assert!(matches!(
+            assigned_keys(Grid::OpenSim, Some(aditi)),
+            Err(StageError::Credentials(message)) if message.contains("live-opensim")
+        ));
+        let file = credentials_file("assigned")?;
+        let mut live = LiveAccounts::load(Grid::OpenSim, &file, Some("secondary"), None)?;
+        assert_eq!(live.too_few_assigned(2), None, "unassigned: a skip");
+        live.assigned_from = Some("account:opensim".to_owned());
+        assert_eq!(live.too_few_assigned(1), None);
+        assert!(
+            live.too_few_assigned(2)
+                .is_some_and(|problem| problem.contains("\"account:opensim:2\""))
+        );
         fs_err::remove_file(&file)?;
         Ok(())
     }

@@ -58,7 +58,10 @@ live grid with `SL_E2E_GRID=opensim|aditi` under
 `cargo nextest run --profile live`, which never kills a slow test (a killed test
 strands its avatars on the grid) — never in the commit hook, which leaves it
 unset: the fake grid; a test that needs the fake grid's control handle or scene
-says so (`Need`) and skips there with its reason.
+says so (`Need`) and skips there with its reason. `--profile live-opensim` or
+`live-aditi` runs the live tests side by side, each on the avatars rationd
+assigned it from the grid's account pool (`ration-claims` in
+`.config/nextest.toml`, read from `RATION_UNITS`).
 
 ## Shared foundations
 

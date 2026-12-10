@@ -13,7 +13,7 @@ mod test {
 
     use serde_json::json;
     use sl_automation_proto::{Locator, Probe, Role};
-    use sl_e2e::{BodyError, Stage, StageBuilder};
+    use sl_e2e::{BodyError, Need, Stage, StageBuilder};
     use sl_proto::{AgentKey, ChatSource, ChatType, ObjectKey, Uuid, Vector};
 
     /// A failed stage, or a test that could not set one up.
@@ -89,6 +89,8 @@ mod test {
             .viewer_binary(VIEWER)
             .viewer("Alpha")
             .viewer("Beta")
+            // The grid's side says the lines.
+            .needs(Need::GridControl)
             .run(async |stage: &Stage| {
                 let alpha = &stage.viewer("Alpha")?;
                 let beta = &stage.viewer("Beta")?;

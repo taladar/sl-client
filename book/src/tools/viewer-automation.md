@@ -266,13 +266,25 @@ session it has left).
 accounts of its credentials file, under nextest's `live` profile (which
 never kills a test — a killed test strands its avatars). Tests that need the
 fake grid skip there, saying why. Aditi logins share one cooldown with every
-other unattended harness.
+other unattended harness. Under `live` the tests run one at a time, since
+they share the grid's few avatars.
+
+The profiles `live-opensim` and `live-aditi`, for the grid `SL_E2E_GRID`
+names, let them run side by side. Each test claims as many avatars of the
+grid's account pool as it has viewers from rationd, the machine's resource
+broker, through the nextest fork that asks it for a grant per test. The
+stage then logs in as the avatars rationd assigned, which it reads from
+`RATION_UNITS`. Without rationd these profiles run like `live`. A stage
+with more viewers than its claim fails and names the claim to add to
+`.config/nextest.toml`.
 
 ```sh
 cargo nextest run --release -p sl-client-bevy-viewer --test e2e \
   -E 'test(/^windows::/)'
 SL_E2E_GRID=opensim cargo nextest run --release --profile live \
   -p sl-client-bevy-viewer --test e2e -E 'test(/^pilot::/)'
+SL_E2E_GRID=opensim cargo nextest run --release --profile live-opensim \
+  -p sl-client-bevy-viewer --test e2e
 ```
 
 Stage viewers run without the Khronos Vulkan validation layer, which wgpu

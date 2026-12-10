@@ -412,6 +412,9 @@ impl StageBuilder {
             return Ok(Ok(None));
         }
         let live = LiveAccounts::from_env(grid)?;
+        if let Some(problem) = live.too_few_assigned(viewers) {
+            return Err(StageError::Credentials(problem));
+        }
         Ok(
             match unmet(&self.needs, viewers, grid, Some(live.accounts.len())) {
                 Some(reason) => Err(reason),
