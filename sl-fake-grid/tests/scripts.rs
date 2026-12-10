@@ -161,6 +161,18 @@ mod test {
         account: AccountConfig,
         others: Vec<RegionConfig>,
     ) -> Result<Scene, TestError> {
+        scene_grouped(imitated, fixture, config, account, others, Vec::new()).await
+    }
+
+    /// As [`scene_beside`], the grid also holding the groups `groups`.
+    async fn scene_grouped(
+        imitated: ImitatedGrid,
+        fixture: sl_fake_grid::RegionFixture,
+        config: RegionConfig,
+        account: AccountConfig,
+        others: Vec<RegionConfig>,
+        groups: Vec<sl_fake_grid::GroupConfig>,
+    ) -> Result<Scene, TestError> {
         let region = fixture.into_region(config);
         let mut builder = FakeGridBuilder::new()
             .imitates(imitated)
@@ -168,6 +180,9 @@ mod test {
             .region(region);
         for other in others {
             builder = builder.region(other);
+        }
+        for group in groups {
+            builder = builder.group(group);
         }
         let grid = builder.start().await?;
         let mut logins = grid.logins();
@@ -3494,6 +3509,152 @@ default
     #[tokio::test]
     async fn a_bought_original_tells_its_scripts_on_opensim() -> Result<(), TestError> {
         a_bought_original_tells_its_scripts(ImitatedGrid::OpenSim).await
+    }
+
+    /// A script that asks its owner for `PERMISSION_CHANGE_LINKS` when told
+    /// `ask` on channel 7, shouts what it got, and shouts each `changed` it
+    /// hears with whether its owner is then its object's group and the
+    /// permissions it then holds and whom from.
+    const DEED_WATCH_SOURCE: &str = "default
+{
+    state_entry()
+    {
+        llListen(7, \"\", NULL_KEY, \"\");
+    }
+
+    listen(integer channel, string name, key id, string message)
+    {
+        llRequestPermissions(llGetOwner(), PERMISSION_CHANGE_LINKS);
+    }
+
+    run_time_permissions(integer perms)
+    {
+        llShout(0, \"granted \" + (string)perms);
+    }
+
+    changed(integer change)
+    {
+        key group = llList2Key(llGetObjectDetails(llGetKey(), [OBJECT_GROUP]), 0);
+        llShout(0, \"changed \" + (string)change + \" owner_is_group=\"
+            + (string)(llGetOwner() == group) + \" perms=\" + (string)llGetPermissions()
+            + \" from=\" + (string)llGetPermissionsKey());
+    }
+}
+";
+
+    /// The client's scripted box, its script granted `PERMISSION_CHANGE_LINKS`
+    /// by the client, is set to a group the client founded, shared with it
+    /// and deeded to it: the group owns it, and its script hears
+    /// `changed(CHANGED_OWNER)` once, with the group already its owner and
+    /// the grant gone, on both grids (`events/changed-deed`).
+    async fn a_deeded_object_tells_its_scripts(imitated: ImitatedGrid) -> Result<(), TestError> {
+        let deeded = sl_proto::RegionLocalObjectId(0x920);
+        let group = sl_types::key::GroupKey::from(uuid::Uuid::from_u128(0x6A0));
+        let region = region_of(&[ScriptedBox {
+            local_id: deeded,
+            source: DEED_WATCH_SOURCE.to_owned(),
+            experience: None,
+        }])?;
+        let mut account = AccountConfig::new("Test", "User", "password");
+        account.agent_id = Some(box_owner());
+        let mut scene = scene_grouped(
+            imitated,
+            region,
+            RegionConfig {
+                heartbeat: HeartbeatConfig::stepped(Duration::from_millis(100)),
+                ..RegionConfig::default()
+            },
+            account,
+            Vec::new(),
+            vec![sl_fake_grid::GroupConfig {
+                group_id: group,
+                name: "Deed Group".to_owned(),
+                charter: String::new(),
+                founder: ("Test".to_owned(), "User".to_owned()),
+                members: Vec::new(),
+            }],
+        )
+        .await?;
+        scene.tick(2).await?;
+        let _quiet = said_lines(&mut scene).await;
+
+        let question = scene.ask("ask").await?;
+        scene
+            .answer(&question, sl_types::lsl::ScriptPermissions(0x80))
+            .await?;
+        scene.tick(2).await?;
+        assert_eq!(said_lines(&mut scene).await, vec!["granted 128".to_owned()]);
+
+        let local_ids = vec![sl_client_tokio::ScopedObjectId::new(scene.circuit, deeded)];
+        scene
+            .send(
+                Command::SetObjectGroup {
+                    local_ids: local_ids.clone(),
+                    group_id: group,
+                },
+                |event| matches!(event, ServerEvent::ObjectGroupSet { .. }),
+            )
+            .await?;
+        scene
+            .send(
+                Command::SetObjectPermissions {
+                    local_ids: local_ids.clone(),
+                    field: sl_proto::PermissionField::Group,
+                    set: true,
+                    mask: sl_proto::Permissions::MOVE
+                        | sl_proto::Permissions::MODIFY
+                        | sl_proto::Permissions::COPY,
+                },
+                |event| matches!(event, ServerEvent::ObjectPermissionsSet { .. }),
+            )
+            .await?;
+        scene.tick(2).await?;
+        assert_eq!(
+            said_lines(&mut scene).await,
+            Vec::<String>::new(),
+            "setting the group and sharing raise nothing"
+        );
+
+        scene
+            .send(
+                Command::DeedObjectsToGroup {
+                    local_ids,
+                    group_id: group,
+                },
+                |event| matches!(event, ServerEvent::ObjectOwnerSet { .. }),
+            )
+            .await?;
+        scene.tick(3).await?;
+        assert_eq!(
+            said_lines(&mut scene).await,
+            vec![
+                "changed 128 owner_is_group=1 perms=0 from=00000000-0000-0000-0000-000000000000"
+                    .to_owned()
+            ]
+        );
+        let owner = scene
+            .agent
+            .with_world(|world, _sim| {
+                world
+                    .properties_of(deeded)
+                    .map(|properties| properties.owner)
+            })
+            .await;
+        assert_eq!(owner, Some(sl_types::key::OwnerKey::Group(group)));
+        scene.stop();
+        Ok(())
+    }
+
+    /// On a grid imitating Second Life.
+    #[tokio::test]
+    async fn a_deeded_object_tells_its_scripts_on_second_life() -> Result<(), TestError> {
+        a_deeded_object_tells_its_scripts(ImitatedGrid::SecondLife).await
+    }
+
+    /// On a grid imitating OpenSim.
+    #[tokio::test]
+    async fn a_deeded_object_tells_its_scripts_on_opensim() -> Result<(), TestError> {
+        a_deeded_object_tells_its_scripts(ImitatedGrid::OpenSim).await
     }
 
     /// The rezzer of [`a_prim_reads_rezzes_from_and_changes_its_contents`]:

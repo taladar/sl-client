@@ -2283,9 +2283,10 @@ after it.
 
 Measured on 2026-11-03 by `events/changed-edits`, `events/changed-contents`,
 `events/changed-owner` and `events/changed-worn`, on aditi (Mauve) and the
-local OpenSim under both engines, which agree but where the last table says.
+local OpenSim under both engines, which agree but where the last table says;
+`events/changed-deed` on 2026-12-10 likewise.
 The runner made each change as the reference viewer makes it, one every few
-seconds (the `edit`, `contents` and `buy` drives,
+seconds (the `edit`, `contents`, `buy` and `deed` drives,
 [the probe corpus](../tools/lsl-probes.md#writing-a-probe)); prims A (the
 root) and B (its child) each printed every `changed` event they got.
 
@@ -2315,6 +2316,8 @@ root) and B (its child) each printed every `changed` event they got.
 | an owner or a region change | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
 | the other avatar buys the original for L$ 0 | **one** `CHANGED_OWNER`, the new owner read at once; the buyer is told `You are now the owner of object Object`, and both get a balance reply of type 5000 | **three** `CHANGED_OWNER` | as its grid (`sl_fake_grid::money`) |
+| the owner sets the linked object to a group it founded and shares it with the group (measured 2026-12-10, `events/changed-deed`) | nothing; both prims read the group as their object's | the same | the same (`sl_fake_grid::object_edits`) |
+| … then deeds it to that group (`ObjectOwner` naming the root alone) | **one** `CHANGED_OWNER` in each prim; `llGetOwner()` is the group already in the handler; the scripts run on, with no `state_entry` again and their globals kept, but `PERMISSION_CHANGE_LINKS`, granted by the owner before, is gone (`llGetPermissions()` 0, `llGetPermissionsKey()` `NULL_KEY`); the last owner reads the deeder (it read `NULL_KEY` before, the object never having changed hands) | the same under both engines, but for the last owner before the deed, which reads the owner itself on OpenSim | the same, the last owner before as its grid |
 | worn, its wearer teleports to another region and back | `CHANGED_REGION \| CHANGED_TELEPORT` on arrival, each way, and nothing else | YEngine: 32768 as it leaves, run while the script is still in the region it leaves, then `CHANGED_REGION \| CHANGED_TELEPORT` on arrival, each way; **XEngine runs `state_entry` again** in the object on each arrival, so the script loses its globals and nothing it held of the trip survives | each flavour as its grid: the region left gives the script its next tick to run the 32768 before the object goes |
 | … then dropped (measured 2026-11-10) | `attach(NULL_KEY)` alone | `attach(NULL_KEY)` alone under both engines, and nothing in the five seconds after — where a drop of an object put on in the region raises 32768 first (`events/attach`) | each flavour as its grid |
 

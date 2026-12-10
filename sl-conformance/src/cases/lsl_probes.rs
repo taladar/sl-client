@@ -59,9 +59,9 @@ use std::time::{Duration, Instant};
 use sl_client_tokio::{
     AgentKey, AssetType, AttachmentMode, AttachmentPoint, ChatAudible, ChatChannel, ChatMessage,
     ChatSource, ChatType, Command, ControlFlags, DeRezDestination, DisconnectReason, Event,
-    FolderType, InstantMessage, InventoryFolder, InventoryFolderKey, InventoryKey, InventoryType,
-    LindenAmount, MoneyBalance, MoneyTransactionType, Object, ObjectKey, OwnerKey, PrimShape,
-    RegionHandle, RegionLocalObjectId, Rotation, ScopedObjectId, ScriptDialog,
+    FolderType, GroupKey, InstantMessage, InventoryFolder, InventoryFolderKey, InventoryKey,
+    InventoryType, LindenAmount, MoneyBalance, MoneyTransactionType, Object, ObjectKey, OwnerKey,
+    PrimShape, RegionHandle, RegionLocalObjectId, Rotation, ScopedObjectId, ScriptDialog,
     ScriptPermissionRequest, ScriptPermissions, ScriptTarget, ScriptUploadLocation, SimStatId,
     SurfaceInfo, TaskInventoryItem, TaskInventoryKey, TransactionId, Uuid, Vector,
 };
@@ -1144,6 +1144,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
         (clear_active_group(other).await?, other_trash)
     };
     let other_home = ctx.secondary().and_then(|other| home_of(other, "other"));
+    let deed_group = ctx.census_group();
     let Some(reference) = reference else {
         if is_opensim(grid) {
             return Err(TestFailure::Assertion(
@@ -1188,6 +1189,7 @@ async fn run_corpus(ctx: &mut TestContext, xengine: bool) -> Result<(), TestFail
                     build_position: build_position.clone(),
                 },
                 other_trash,
+                deed_group,
             },
             probe,
             engine,
@@ -1316,6 +1318,9 @@ struct Avatars<'a> {
     /// The other avatar's Trash, where it makes what it drops into a prim;
     /// `None` when no probe of the run changes a prim's contents.
     other_trash: Option<InventoryFolderKey>,
+    /// The group a probe's prim is deeded to: the fixtures' census group,
+    /// which the owner founded; `None` when the fixtures name none.
+    deed_group: Option<GroupKey>,
 }
 
 /// How both avatars come back to the probe's prims after a restart: logged
@@ -1803,6 +1808,7 @@ async fn stimulate(
             .await;
         }
         Action::Buy => return edits::buy(avatars, probe, scene, keys, transcript).await,
+        Action::Deed => return edits::deed(avatars, probe, scene, keys, transcript).await,
         Action::Fetch(fetch) => {
             return fetch_url(avatars.session, probe, keys, transcript, fetch).await;
         }
@@ -1904,7 +1910,8 @@ async fn stimulate(
         | Action::Revoke { .. }
         | Action::Edit { .. }
         | Action::Contents { .. }
-        | Action::Buy => Ok(()),
+        | Action::Buy
+        | Action::Deed => Ok(()),
         Action::Touch(surface) => {
             let prim = prims
                 .get("A")

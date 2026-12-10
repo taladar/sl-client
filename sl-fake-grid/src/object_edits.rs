@@ -155,7 +155,9 @@ pub(crate) fn answer_object_edit(
         // afterwards on both.
         ServerEvent::ObjectCategorySet { .. } => {}
         // An object is set to a group its owner is in, without a word on
-        // either grid; a group the agent is not in leaves it as it was.
+        // either grid, every prim of its set (a child reads the group as its
+        // object's in `events/changed-deed`); a group the agent is not in
+        // leaves it as it was.
         ServerEvent::ObjectGroupSet {
             local_ids,
             group_id,
@@ -165,9 +167,12 @@ pub(crate) fn answer_object_edit(
             }
             for local_id in local_ids {
                 if owned_by(world, *local_id, rights.agent) {
-                    edit_properties(world, *local_id, Some((&mut *sim, now)), |properties| {
-                        properties.group = *group_id;
-                    });
+                    for prim in linkset_of(world, *local_id) {
+                        let echo = (prim == *local_id).then_some((&mut *sim, now));
+                        edit_properties(world, prim, echo, |properties| {
+                            properties.group = *group_id;
+                        });
+                    }
                 }
             }
         }
@@ -784,13 +789,31 @@ fn owned_by(
 /// `0x00082000`).
 const OPENSIM_DEED_KEPT_BASE: u32 = 0x0001_0000;
 
+/// Every permission bit, for a lapse of all an agent granted.
+const EVERY_PERMISSION: i32 = -1;
+
+/// The `changed` bit of an owner change (`CHANGED_OWNER`).
+const CHANGED_OWNER: i32 = 0x80;
+
+/// The prims of the set `local_id` is in: its root, then the children in
+/// link order.
+fn linkset_of(world: &SceneFixtures, local_id: RegionLocalObjectId) -> Vec<RegionLocalObjectId> {
+    let root = world.root_of(local_id);
+    std::iter::once(root)
+        .chain(crate::link_sets::children_in_order(world, root))
+        .collect()
+}
+
 /// A deed of `local_ids` to `owner`. A deed to an agent is a god's, which
 /// this grid has none of; a deed to a group the agent may not deed for is
 /// refused as the grid refuses it. Otherwise each object of the agent's set
-/// to that group is the group's — on Second Life only one shared with the
-/// group — with the next-owner mask its base and owner masks and nothing for
-/// the group and everyone, and the agent its last owner. Either way the
-/// object is sent again, in full and with its record.
+/// to that group is the group's, every prim of it — on Second Life only one
+/// shared with the group — with the next-owner mask its base and owner masks
+/// and nothing for the group and everyone, and the agent its last owner. Its
+/// scripts lose all the agent granted them and hear `changed(CHANGED_OWNER)`
+/// once, in every prim, with the group their owner, and run on (on both
+/// grids, `events/changed-deed`). Either way the object is sent again, in
+/// full and with its record.
 fn deed(
     world: &mut SceneFixtures,
     sim: &mut SimSession,
@@ -832,28 +855,40 @@ fn deed(
         edit_properties(world, *local_id, None, |properties| {
             properties.last_owner_id = agent.uuid();
         });
+        let prims = linkset_of(world, *local_id);
         if shared || rights.policy.deeds_unshared {
             let keeps_export = rights.policy.deeds_unshared;
-            edit_properties(world, *local_id, None, |properties| {
-                let masks = &mut properties.permissions;
-                let next = masks.next_owner;
-                masks.base = if keeps_export {
-                    sl_wire::Permissions::from_bits(
-                        next.bits() | (masks.base.bits() & OPENSIM_DEED_KEPT_BASE),
-                    )
-                } else {
-                    next
-                };
-                masks.owner = next;
-                masks.group = sl_wire::Permissions::NONE;
-                masks.everyone = sl_wire::Permissions::NONE;
-                properties.owner = owner;
-                properties.last_owner_id = agent.uuid();
-            });
+            for prim in &prims {
+                edit_properties(world, *prim, None, |properties| {
+                    let masks = &mut properties.permissions;
+                    let next = masks.next_owner;
+                    masks.base = if keeps_export {
+                        sl_wire::Permissions::from_bits(
+                            next.bits() | (masks.base.bits() & OPENSIM_DEED_KEPT_BASE),
+                        )
+                    } else {
+                        next
+                    };
+                    masks.owner = next;
+                    masks.group = sl_wire::Permissions::NONE;
+                    masks.everyone = sl_wire::Permissions::NONE;
+                    properties.owner = owner;
+                    properties.last_owner_id = agent.uuid();
+                    properties.group = Some(group);
+                });
+                if let Some(mut object) = world.object_mut(*prim) {
+                    object.owner_id = group.uuid();
+                }
+            }
+            let root = world.root_of(*local_id);
+            crate::scripts::lapse(world, root, agent, EVERY_PERMISSION);
+            crate::scripts::raise_changed(world, root, CHANGED_OWNER);
         }
-        if let Some(object) = world.object_by_local_id(*local_id) {
-            push_object(sim, &object, now);
-            changes.push(RegionChange::Updated(Box::new(object)));
+        for prim in &prims {
+            if let Some(object) = world.object_by_local_id(*prim) {
+                push_object(sim, &object, now);
+                changes.push(RegionChange::Updated(Box::new(object)));
+            }
         }
         if let Some(record) = world.record_of(*local_id) {
             push_properties(sim, &record, now);

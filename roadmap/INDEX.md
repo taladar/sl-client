@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 288 |
+| ready | 287 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1699 |
+| done | 1700 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2215** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (288)
+## ready (287)
 
 ### viewer
 
@@ -1001,9 +1001,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-world-changed-object-crossing`](ready/server-world-changed-object-crossing.md)
   — Measure and raise changed() when an unworn object crosses a region border
   (blocked by `gridspec-neighbours-crossing` (done))
-- [`server-world-changed-owner-deed`](ready/server-world-changed-owner-deed.md)
-  — Measure and raise CHANGED_OWNER when an object is deeded to a group (blocked
-  by `server-fake-grid-groups` (done))
 
 ### gridspec
 
@@ -1155,7 +1152,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1699)
+## done (1700)
 
 ### protocol
 
@@ -4792,6 +4789,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   agent never moves — AgentUpdate is decoded and ignored (blocked by
   `server-world-heartbeat` (done), `gridspec-neighbours-crossing` (done),
   `gridspec-agent-movement` (done))
+- [`server-world-changed-owner-deed`](done/server-world-changed-owner-deed.md) —
+  Measure and raise CHANGED_OWNER when an object is deeded to a group (blocked
+  by `server-fake-grid-groups` (done))
 - [`server-world-changed-raisers`](done/server-world-changed-raisers.md) — Raise
   changed() from every grid-side cause, with the right bit (blocked by
   `server-fake-grid-script-engine-wiring` (done), `gridspec-lsl-events` (done))

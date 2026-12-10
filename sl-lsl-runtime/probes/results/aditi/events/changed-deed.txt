@@ -1,0 +1,27 @@
+grid: aditi
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Mauve
+engine: Mono
+settings: Linden Lab's; a resident cannot set them
+
+# animations avatar=other playing=""
+PROBE events/changed-deed rec=start region="Mauve" channel="Luau" version="2026-11-10.42914476267"
+PROBE events/changed-deed rec=waiting drive=answer grant=128
+# question permissions=128 object="Object" owner="<first> <last>" experience=none
+# answer grant=128
+PROBE events/changed-deed rec=permissions prim=A got=128
+PROBE events/changed-deed rec=changed prim=B phase=link bits=LINK owner=owner
+PROBE events/changed-deed rec=changed prim=A phase=link bits=LINK owner=owner
+PROBE events/changed-deed rec=state prim=B phase=before owner=owner perms=0 perms_from=none
+PROBE events/changed-deed rec=state prim=A phase=before owner=owner perms=128 perms_from=owner last_owner=none
+PROBE events/changed-deed rec=waiting drive=deed
+# group prim=A group=census
+# share prim=A group=move|modify|copy
+# deed prim=A group=census
+PROBE events/changed-deed rec=changed prim=B phase=deed bits=OWNER owner=group
+PROBE events/changed-deed rec=changed prim=A phase=deed bits=OWNER owner=group
+# animations avatar=owner playing=""
+PROBE events/changed-deed rec=state prim=B phase=deed owner=group perms=0 perms_from=none
+PROBE events/changed-deed rec=state prim=A phase=deed owner=group perms=0 perms_from=none last_owner=owner
+PROBE events/changed-deed rec=end

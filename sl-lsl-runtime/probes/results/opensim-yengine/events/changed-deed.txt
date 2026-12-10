@@ -1,0 +1,32 @@
+grid: opensim-yengine
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Default Region
+engine: YEngine
+settings: OpenSimDefaults.ini: [YEngine] MinTimerInterval=0.1; [XEngine] MinTimerInterval unset (LSL_Api default 0.5); ScriptDelayFactor=1.0, SensorMaxRange=96, SensorMaxResults=16, UseLlCastRayV3=false (defaults) on both; [YEngine] ScriptHeapSize=1024 KiB, ScriptStackSize=2048 KiB (defaults); OpenSim.ini [Network] OutboundDisallowForUserScriptsExcept=127.0.0.1:9000 (the simulator itself), [ScriptsHttpRequestModule] and llHTTPRequest limits at their defaults
+
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+PROBE events/changed-deed rec=start region="Default Region" channel="OpenSim" version="OpenSim 0.9.2.1 Yeti Dev   5f136fc (Unix/Mono)"
+PROBE events/changed-deed rec=waiting drive=answer grant=128
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# question permissions=128 object="Object" owner="<first> <last>" experience=none
+# answer grant=128
+PROBE events/changed-deed rec=permissions prim=A got=128
+PROBE events/changed-deed rec=changed prim=B phase=link bits=32768 owner=owner
+PROBE events/changed-deed rec=changed prim=B phase=link bits=LINK owner=owner
+PROBE events/changed-deed rec=changed prim=A phase=link bits=LINK owner=owner
+PROBE events/changed-deed rec=state prim=B phase=before owner=owner perms=0 perms_from=none
+PROBE events/changed-deed rec=state prim=A phase=before owner=owner perms=128 perms_from=owner last_owner=owner
+PROBE events/changed-deed rec=waiting drive=deed
+# group prim=A group=census
+# share prim=A group=move|modify|copy
+# deed prim=A group=census
+PROBE events/changed-deed rec=changed prim=A phase=deed bits=OWNER owner=group
+PROBE events/changed-deed rec=changed prim=B phase=deed bits=OWNER owner=group
+PROBE events/changed-deed rec=state prim=B phase=deed owner=group perms=0 perms_from=none
+PROBE events/changed-deed rec=state prim=A phase=deed owner=group perms=0 perms_from=none last_owner=owner
+PROBE events/changed-deed rec=end

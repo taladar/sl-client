@@ -1,7 +1,7 @@
 //! The drives that change a probe's prims from a viewer, as a resident would
 //! with the build floater and the contents tab: an edit (`drive=edit`), a
-//! change to a prim's contents (`drive=contents`), and a sale of prim A to the
-//! other avatar (`drive=buy`).
+//! change to a prim's contents (`drive=contents`), a sale of prim A to the
+//! other avatar (`drive=buy`) and a deed of it to a group (`drive=deed`).
 //!
 //! Each is sent as the reference viewer sends it, and noted; what the grid
 //! made of it is the probe's to say. The face edits go as an `ObjectImage` of
@@ -14,9 +14,10 @@ use std::time::Duration;
 use sl_client_tokio::{
     AssetType, AssetUpdateLocation, Command, Event, GroupKey, InventoryFolderKey, InventoryItem,
     InventoryType, LightData, LindenAmount, MediaEntry, NewInventoryItem, Object, ObjectBuyItem,
-    ObjectFlagSettings, ObjectKey, ObjectTransform, Permissions, RestoreItem, Rotation, SaleType,
-    ScriptTarget, ScriptUploadLocation, TaskInventoryItem, TaskInventoryKey, TextureFace,
-    TextureKey, UpdatableAssetType, Uuid, Vector, WearableType, decode_texture_entry, prim_flags,
+    ObjectFlagSettings, ObjectKey, ObjectTransform, PermissionField, Permissions, RestoreItem,
+    Rotation, SaleType, ScriptTarget, ScriptUploadLocation, TaskInventoryItem, TaskInventoryKey,
+    TextureFace, TextureKey, UpdatableAssetType, Uuid, Vector, WearableType, decode_texture_entry,
+    prim_flags,
 };
 use sl_lsl_runtime::probe::{By, ContentsOp, Edit};
 
@@ -564,4 +565,77 @@ pub(super) async fn buy(
     )
     .await?;
     drain_other(avatars.other, keys, transcript).await
+}
+
+/// The owner deeds prim A's object to the fixtures' census group, as the
+/// reference's build floater does: it sets the object to the group, shares
+/// it with the group (the Share box: move, modify and copy), which Second Life
+/// asks of a deed, and deeds it (`ObjectOwner` with no owner, prim A's root
+/// alone named, as the reference names only roots).
+pub(super) async fn deed(
+    avatars: &mut Avatars<'_>,
+    probe: &Probe,
+    scene: &Scene<'_>,
+    keys: &HashSet<ObjectKey>,
+    transcript: &mut Transcript,
+) -> Result<(), TestFailure> {
+    let group = avatars.deed_group.ok_or_else(|| {
+        TestFailure::State(format!(
+            "{}: a deed needs a group the owner may deed for: name the census_group in the \
+             fixtures",
+            probe.id
+        ))
+    })?;
+    let prim = labelled(scene, probe, transcript, "A")?;
+    let local_id = scoped_for(avatars.session, &prim);
+    transcript
+        .body
+        .push("# group prim=A group=census".to_owned());
+    avatars
+        .session
+        .send(Command::SetObjectGroup {
+            local_ids: vec![local_id],
+            group_id: group,
+        })
+        .await?;
+    collect(
+        avatars.session,
+        probe,
+        keys,
+        transcript,
+        after(SALE_SETTLE),
+        Until::Deadline,
+    )
+    .await?;
+    transcript
+        .body
+        .push("# share prim=A group=move|modify|copy".to_owned());
+    avatars
+        .session
+        .send(Command::SetObjectPermissions {
+            local_ids: vec![local_id],
+            field: PermissionField::Group,
+            set: true,
+            mask: Permissions::MOVE | Permissions::MODIFY | Permissions::COPY,
+        })
+        .await?;
+    collect(
+        avatars.session,
+        probe,
+        keys,
+        transcript,
+        after(SALE_SETTLE),
+        Until::Deadline,
+    )
+    .await?;
+    transcript
+        .body
+        .push("# deed prim=A group=census".to_owned());
+    avatars
+        .session
+        .send(Command::DeedObjectsToGroup {
+            local_ids: vec![local_id],
+            group_id: group,
+        })
+        .await
 }

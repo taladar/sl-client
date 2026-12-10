@@ -73,6 +73,8 @@ pub enum Drive {
     Contents,
     /// The other avatar buying prim A, which the owner puts up for sale.
     Buy,
+    /// The owner deeding prim A's object to a group it may deed for.
+    Deed,
 }
 
 impl Drive {
@@ -98,6 +100,7 @@ impl Drive {
             "edit" => Some(Self::Edit),
             "contents" => Some(Self::Contents),
             "buy" => Some(Self::Buy),
+            "deed" => Some(Self::Deed),
             _ => None,
         }
     }
@@ -756,6 +759,10 @@ pub enum Action {
     /// The owner puts prim A up for sale, the original for L$ 0, and the
     /// other avatar buys it (`ObjectSaleInfo`, then `ObjectBuy`).
     Buy,
+    /// The owner sets prim A's object to a group it may deed for, shares it
+    /// with that group and deeds it, as the build floater's General tab does
+    /// (`ObjectGroup`, `ObjectPermissions`, then `ObjectOwner` with no owner).
+    Deed,
 }
 
 /// What an `edit` stimulus changes: `what=<kind>`, and for every kind but
@@ -1066,13 +1073,14 @@ impl Action {
             Self::Edit { .. } => Drive::Edit,
             Self::Contents { .. } => Drive::Contents,
             Self::Buy => Drive::Buy,
+            Self::Deed => Drive::Deed,
         }
     }
 }
 
 /// What a `waiting` record asks the runner for:
 /// `rec=waiting
-/// drive=touch|chat|answer|sit|stand|control|dialog|away|attach|drop|rerez|fetch|pay|pay-price|revoke|restart|edit|contents|buy
+/// drive=touch|chat|answer|sit|stand|control|dialog|away|attach|drop|rerez|fetch|pay|pay-price|revoke|restart|edit|contents|buy|deed
 /// [by=owner|other]`, and for a touch optionally `face=<n> uv=<u>,<v>
 /// st=<s>,<t> at=<x>,<y>,<z> normal=<x>,<y>,<z> binormal=<x>,<y>,<z>` (all of
 /// them, or none), for chat `channel=<n> text="…"`, for an answer
@@ -1083,7 +1091,7 @@ impl Action {
 /// for a restart `seconds=<n>`, for an edit what [`Edit`] reads and
 /// `[prim=<label>]`, for a contents change what [`ContentsOp`] reads and
 /// `[prim=<label>]`. Without `by` it is the owner; only the owner goes `away`,
-/// attaches, drops, re-rezzes or edits, only the other avatar buys, neither a
+/// attaches, drops, re-rezzes, edits or deeds, only the other avatar buys, neither a
 /// fetch nor a restart comes from either avatar — a fetch comes from no avatar
 /// at all, a restart from the estate's — and of the contents changes the other
 /// avatar may only drop an item in.
@@ -1217,6 +1225,7 @@ impl Stimulus {
                 prim: line.field("prim").unwrap_or("A").to_owned(),
             },
             Some(Drive::Buy) => Action::Buy,
+            Some(Drive::Deed) => Action::Deed,
             None => return Err(format!("`drive={drive}` is not a drive")),
         };
         let owners_alone = match &action {
@@ -1224,7 +1233,8 @@ impl Stimulus {
             | Action::Attach { .. }
             | Action::Drop
             | Action::Rerez
-            | Action::Edit { .. } => true,
+            | Action::Edit { .. }
+            | Action::Deed => true,
             Action::Contents { op, .. } => !matches!(op, ContentsOp::Drop { .. }),
             _ => false,
         };
@@ -1734,7 +1744,12 @@ mod tests {
             read("PROBE a/b rec=waiting drive=buy by=other")?.action,
             Action::Buy
         );
+        assert_eq!(
+            read("PROBE a/b rec=waiting drive=deed")?.action,
+            Action::Deed
+        );
         for refused in [
+            "PROBE a/b rec=waiting drive=deed by=other",
             "PROBE a/b rec=waiting drive=edit",
             "PROBE a/b rec=waiting drive=edit what=color",
             "PROBE a/b rec=waiting drive=edit what=color value=255,0",

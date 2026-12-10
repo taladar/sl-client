@@ -144,10 +144,17 @@ for sale, the original at no price, and the other avatar buy it: a probe that
 asks for it should have prim A report through a prim the owner keeps, since its
 owner-says go to the buyer, and delete itself before the end, since the runner
 cannot clear away a prim it no longer owns (it skips any prim the region already
-removed). `by=other` has the runner's second avatar do it, which owns nothing of
-the probe's; without `by` it is the owner (a `fetch` and a `restart` take no
-`by`). A probe asks only for the drives its header declares, and the run fails
-if it asks for another.
+removed). `drive=deed` has the owner deed prim A's object to the fixtures'
+`census_group` (a group the owner founded) as the build floater's General tab
+does: it sets the object to the group (`ObjectGroup`), shares it with the group
+(the Share box, move, modify and copy, which Second Life asks of a deed), and
+deeds it (`ObjectOwner` with no owner, naming the root alone). It is the owner's
+alone, the run fails without a `census_group`, and a probe that asks for it
+should report and clear away as one that is bought does, since a group-owned
+object's owner-says reach nobody. `by=other` has the runner's second avatar do
+it, which owns nothing of the probe's; without `by` it is the owner (a `fetch`
+and a `restart` take no `by`). A probe asks only for the drives its header
+declares, and the run fails if it asks for another.
 
 ```text
 PROBE avatar/permissions rec=waiting drive=answer grant=1044
@@ -167,6 +174,7 @@ PROBE events/changed-edits rec=waiting drive=edit what=color value=255,0,0 prim=
 PROBE events/changed-contents rec=waiting drive=contents op=rename name=A to=B
 PROBE events/changed-contents rec=waiting drive=contents by=other op=drop name=Gift
 PROBE events/changed-owner rec=waiting drive=buy by=other
+PROBE events/changed-deed rec=waiting drive=deed
 ```
 
 What a probe prints is one `llOwnerSay` line per observation:
