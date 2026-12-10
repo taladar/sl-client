@@ -1,0 +1,47 @@
+grid: opensim-xengine
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Default Region
+engine: XEngine
+settings: OpenSimDefaults.ini: [YEngine] MinTimerInterval=0.1; [XEngine] MinTimerInterval unset (LSL_Api default 0.5); ScriptDelayFactor=1.0, SensorMaxRange=96, SensorMaxResults=16, UseLlCastRayV3=false (defaults) on both; [YEngine] ScriptHeapSize=1024 KiB, ScriptStackSize=2048 KiB (defaults); OpenSim.ini [Network] OutboundDisallowForUserScriptsExcept=127.0.0.1:9000 (the simulator itself), [ScriptsHttpRequestModule] and llHTTPRequest limits at their defaults; osslDefaultEnable.ini stock but Allow_osTeleportObject=true (stock: estate owner and managers)
+
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+PROBE events/os-teleport-crossing rec=start region="Default Region" channel="OpenSim" version="OpenSim 0.9.2.1 Yeti Dev   5f136fc (Unix/Mono)"
+PROBE events/os-teleport-crossing rec=waiting drive=answer grant=128
+# question permissions=128 object="Object" owner="<first> <last>" experience=none
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# answer grant=128
+PROBE events/os-teleport-crossing rec=permissions prim=A got=128
+PROBE events/os-teleport-crossing rec=linked bits=LINK
+PROBE events/os-teleport-crossing rec=edge edge=north void=west
+PROBE events/os-teleport-crossing rec=leg leg=inside answered=1 crossed=0 result=1 second=1 inside=5 since=0 beat=-1 back=0 armed=1 where=home
+PROBE events/os-teleport-crossing rec=child leg=inside answered=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=reset prim=A leg=self where=home
+PROBE events/os-teleport-crossing rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/os-teleport-crossing rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/os-teleport-crossing rec=leg leg=reset answered=1 crossed=0 result=-9 second=-9 inside=-1 since=-1 beat=-1 back=0 armed=0 where=home
+PROBE events/os-teleport-crossing rec=reset prim=B leg=self where=home
+PROBE events/os-teleport-crossing rec=reset prim=B leg=self bits=0 where=home
+PROBE events/os-teleport-crossing rec=child leg=self answered=1 armed=0 where=home
+PROBE events/os-teleport-crossing rec=reset prim=A leg=again where=home
+PROBE events/os-teleport-crossing rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/os-teleport-crossing rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/os-teleport-crossing rec=leg leg=reset answered=1 crossed=0 result=-9 second=-9 inside=-1 since=-1 beat=-1 back=0 armed=0 where=home
+PROBE events/os-teleport-crossing rec=reset prim=B leg=again where=home
+PROBE events/os-teleport-crossing rec=reset prim=B leg=again bits=0 where=home
+PROBE events/os-teleport-crossing rec=child leg=again answered=1 armed=0 where=home
+PROBE events/os-teleport-crossing rec=other result=0
+PROBE events/os-teleport-crossing rec=reset prim=A leg=other where=home
+PROBE events/os-teleport-crossing rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/os-teleport-crossing rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/os-teleport-crossing rec=leg leg=reset answered=1 crossed=0 result=-9 second=-9 inside=-1 since=-1 beat=-1 back=0 armed=0 where=home
+PROBE events/os-teleport-crossing rec=reset prim=B leg=other where=home
+PROBE events/os-teleport-crossing rec=reset prim=B leg=other bits=0 where=home
+PROBE events/os-teleport-crossing rec=child leg=other answered=1 armed=0 where=home
+PROBE events/os-teleport-crossing rec=leg leg=void answered=1 crossed=0 result=0 second=-9 inside=4 since=-1 beat=-1 back=0 armed=0 where=home
+PROBE events/os-teleport-crossing rec=child leg=void answered=1 armed=0 where=home
+PROBE events/os-teleport-crossing rec=end

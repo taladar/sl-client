@@ -1,0 +1,38 @@
+grid: fake-opensim
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Fake Region
+engine: sl-lsl-runtime imitating YEngine
+settings: sl-fake-grid's: each flavour's measured timer floor, ScriptDelayFactor=1.0, the stock [OSSL] settings but osTeleportObject allowed to everyone, llHTTPRequest answered by the injected responder
+
+PROBE events/os-teleport-crossing rec=start region="Fake Region" channel="OpenSim" version="sl-fake-grid 0.1.0"
+PROBE events/os-teleport-crossing rec=waiting drive=answer grant=128
+# question permissions=128 object="Object" owner="<first> <last>" experience=none
+# answer grant=128
+PROBE events/os-teleport-crossing rec=permissions prim=A got=128
+PROBE events/os-teleport-crossing rec=linked bits=LINK
+PROBE events/os-teleport-crossing rec=edge edge=east void=south
+PROBE events/os-teleport-crossing rec=leg leg=inside answered=1 crossed=0 result=1 second=1 inside=5 since=0 beat=-1 back=0 armed=1 where=home
+PROBE events/os-teleport-crossing rec=child leg=inside answered=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=changed prim=A leg=self bits=REGION where=away
+PROBE events/os-teleport-crossing rec=changed prim=A leg=self bits=REGION|TELEPORT where=home
+PROBE events/os-teleport-crossing rec=leg leg=self answered=1 crossed=1 result=0 second=-9 inside=4 since=3 beat=-1 back=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=changed prim=B leg=self bits=REGION where=away
+PROBE events/os-teleport-crossing rec=changed prim=B leg=self bits=REGION|TELEPORT where=home
+PROBE events/os-teleport-crossing rec=child leg=self answered=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=changed prim=A leg=again bits=REGION where=away
+PROBE events/os-teleport-crossing rec=changed prim=A leg=again bits=REGION|TELEPORT where=home
+PROBE events/os-teleport-crossing rec=leg leg=again answered=1 crossed=1 result=0 second=-9 inside=4 since=9 beat=-1 back=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=changed prim=B leg=again bits=REGION where=away
+PROBE events/os-teleport-crossing rec=changed prim=B leg=again bits=REGION|TELEPORT where=home
+PROBE events/os-teleport-crossing rec=child leg=again answered=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=other result=0
+PROBE events/os-teleport-crossing rec=changed prim=A leg=other bits=REGION where=away
+PROBE events/os-teleport-crossing rec=changed prim=A leg=other bits=REGION|TELEPORT where=home
+PROBE events/os-teleport-crossing rec=leg leg=other answered=1 crossed=1 result=0 second=-9 inside=4 since=-1 beat=-1 back=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=changed prim=B leg=other bits=REGION where=away
+PROBE events/os-teleport-crossing rec=changed prim=B leg=other bits=REGION|TELEPORT where=home
+PROBE events/os-teleport-crossing rec=child leg=other answered=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=leg leg=void answered=1 crossed=0 result=0 second=-9 inside=4 since=19 beat=-1 back=0 armed=1 where=home
+PROBE events/os-teleport-crossing rec=child leg=void answered=1 armed=1 where=home
+PROBE events/os-teleport-crossing rec=end

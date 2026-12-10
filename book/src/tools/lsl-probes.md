@@ -339,9 +339,15 @@ What has bitten already, and how a probe should be shaped for it:
   description, and tells a fresh start from such a restart by
   `llGetAttached`. An object that crosses a border by itself is started again
   in every prim on each arrival likewise, with no `changed` at all
-  (`events/changed-crossing`, whose prims keep the region they began in, the
-  edge they cross and the restarts not yet reported in their descriptions, and
-  step home on a restart over the border).
+  (`events/changed-crossing` and `events/os-teleport-crossing`, whose prims
+  keep the region they began in, the edge they cross and the restarts not yet
+  reported in their descriptions, and step home on a restart over the border).
+- **`osTeleportObject` needs the local OpenSim's `[OSSL]` changed.** Stock
+  `osslDefaultEnable.ini` allows it only the estate's owner and managers, and
+  the probes' owner is neither, so `events/os-teleport-crossing` runs against
+  `Allow_osTeleportObject = true`, which its transcripts' header states (the
+  operator's `lsl_settings` fixture); the conformance fake grid's probe regions
+  allow it likewise.
 - **The runner is slow back from a trip `away`.** It settles the owner in and
   walks it to the build location before it answers anything, which can take
   half a minute on Second Life; a probe that asks a question right after the

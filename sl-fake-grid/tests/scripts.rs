@@ -2072,6 +2072,141 @@ default
         an_object_crosses_into_the_next_region(ImitatedGrid::OpenSim).await
     }
 
+    /// A script that `osTeleportObject`s its object over the region's west
+    /// edge, where there is no neighbour, says what that answered and where
+    /// it left it, then asks [`SENDER_SOURCE`] to teleport it over the east
+    /// edge into the neighbour there, keeping what the sender says it was
+    /// answered, and steps home from the neighbour as [`CROSSER_SOURCE`]
+    /// does. Every line starts `changed `, which [`changes_ticking`]
+    /// collects.
+    const TELEPORTER_SOURCE: &str = "integer crossings;
+integer heard = -9;
+default
+{
+    state_entry()
+    {
+        llListen(7, \"\", NULL_KEY, \"go\");
+        llListen(8, \"\", NULL_KEY, \"\");
+    }
+    listen(integer channel, string name, key id, string message)
+    {
+        if (channel == 8)
+        {
+            heard = (integer)message;
+            return;
+        }
+        llSetRegionPos(<252.0, 128.0, 25.5>);
+        integer west = osTeleportObject(llGetKey(), <-2.0, 128.0, 25.5>, ZERO_ROTATION, 0);
+        vector here = llGetPos();
+        llRegionSay(9, \"send\");
+        llRegionSayTo(llGetOwner(), 0, \"changed answered \" + (string)west + \" \"
+            + (string)llRound(here.x));
+        llSetTimerEvent(0.5);
+    }
+    timer()
+    {
+        if (llGetRegionName() == \"Fake Region East\")
+        {
+            llSetPos(llGetPos() - <8.0, 0.0, 0.0>);
+        }
+    }
+    changed(integer change)
+    {
+        change = change & ~32768;
+        if (change == 0)
+        {
+            return;
+        }
+        ++crossings;
+        if (llGetRegionName() != \"Fake Region East\")
+        {
+            llSetTimerEvent(0.0);
+            llRegionSayTo(llGetOwner(), 0, \"changed \" + (string)change + \" \"
+                + llGetRegionName() + \" \" + (string)crossings + \" heard \" + (string)heard);
+        }
+    }
+}
+";
+
+    /// A script that, asked on channel 9, `osTeleportObject`s the asker over
+    /// the region's east edge and says on channel 8, in the same event, what
+    /// that answered.
+    const SENDER_SOURCE: &str = "default
+{
+    state_entry()
+    {
+        llListen(9, \"\", NULL_KEY, \"send\");
+    }
+    listen(integer channel, string name, key id, string message)
+    {
+        integer got = osTeleportObject(id, <258.0, 128.0, 25.5>, ZERO_ROTATION, 0);
+        llRegionSay(8, (string)got);
+    }
+}
+";
+
+    /// The box running [`SENDER_SOURCE`].
+    const SENDER: sl_proto::RegionLocalObjectId = sl_proto::RegionLocalObjectId(0x701);
+
+    /// `osTeleportObject` to a point off the region answers 0, as OpenSim's
+    /// asynchronous crossing does: over an edge with no neighbour the object
+    /// stays where it was; into a neighbour it crosses once OpenSim's next
+    /// async pass has handed its scripts what they heard, so it hears the
+    /// line its sender said in the same event as the call; its script runs on
+    /// there, and moved back it hears `CHANGED_REGION | CHANGED_TELEPORT` at
+    /// home, as after any crossing (`events/os-teleport-crossing`). The
+    /// region allows the function to everyone, as the local OpenSim was set
+    /// to for the probe.
+    #[tokio::test]
+    async fn an_object_teleports_itself_into_the_next_region_on_opensim() -> Result<(), TestError> {
+        let region = region_of(&[
+            ScriptedBox {
+                local_id: SEAT,
+                source: TELEPORTER_SOURCE.to_owned(),
+                experience: None,
+            },
+            ScriptedBox {
+                local_id: SENDER,
+                source: SENDER_SOURCE.to_owned(),
+                experience: None,
+            },
+        ])?;
+        let mut ossl = sl_lsl_runtime::vm::ossl::Settings::stock();
+        let _stock = ossl.permits.insert(
+            "osTeleportObject".to_owned(),
+            sl_lsl_runtime::vm::ossl::Permit {
+                everyone: true,
+                ..sl_lsl_runtime::vm::ossl::Permit::default()
+            },
+        );
+        let mut scene = scene_beside(
+            ImitatedGrid::OpenSim,
+            region,
+            RegionConfig {
+                heartbeat: HeartbeatConfig::stepped(Duration::from_millis(100)),
+                ossl: Some(ossl),
+                ..RegionConfig::default()
+            },
+            AccountConfig {
+                agent_id: Some(box_owner()),
+                ..AccountConfig::new("Test", "User", "password")
+            },
+            vec![east_region()],
+        )
+        .await?;
+        scene.tick(2).await?;
+        scene.shout("go").await?;
+        assert_eq!(
+            changes_ticking(&mut scene, 2).await?,
+            vec![
+                "changed answered 0 252".to_owned(),
+                format!("changed 768 {REGION} 2 heard 0")
+            ]
+        );
+        scene.stop();
+        Ok(())
+    }
+
     /// On a grid imitating Second Life.
     #[tokio::test]
     async fn an_object_is_worn_dropped_and_worn_again_on_second_life() -> Result<(), TestError> {

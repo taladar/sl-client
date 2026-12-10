@@ -53,6 +53,26 @@ pub(crate) struct ObjectCrossing {
     /// The roots standing past an edge, waiting for the heartbeat to carry
     /// them over, in the order they got there.
     departures: Vec<RegionLocalObjectId>,
+    /// The `osTeleportObject` crossings waiting for OpenSim's next async
+    /// pass ([`release_teleports`]), in the order they were asked for.
+    held: Vec<HeldTeleport>,
+}
+
+/// An `osTeleportObject` of an object to a point in a neighbour, answered
+/// and not yet made. OpenSim crosses it on a thread of its own, and the
+/// `events/os-teleport-crossing` probe found a line said in the same event
+/// as the call reach the object's scripts before it left, and one said a
+/// tenth of a second later never (2026-12-10): the crossing is made once
+/// the async pass after the call has handed out what the scripts heard.
+/// Meanwhile the object stays where it was, in transit.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HeldTeleport {
+    /// The object's root.
+    pub(crate) root: RegionLocalObjectId,
+    /// Where it lands past the edge, and how it moves on.
+    pub(crate) landing: crate::script_physics::Landing,
+    /// The tick the call was made in.
+    pub(crate) since: sl_lsl_runtime::vm::Tick,
 }
 
 impl ObjectCrossing {
@@ -91,6 +111,53 @@ impl ObjectCrossing {
     pub(crate) fn depart(&mut self, root: RegionLocalObjectId) {
         if !self.departures.contains(&root) {
             self.departures.push(root);
+        }
+    }
+
+    /// The roots filed to cross, in order.
+    #[cfg(test)]
+    pub(crate) fn departures(&self) -> &[RegionLocalObjectId] {
+        &self.departures
+    }
+
+    /// Holds an `osTeleportObject` crossing for OpenSim's next async pass.
+    pub(crate) fn hold(&mut self, teleport: HeldTeleport) {
+        self.held.retain(|held| held.root != teleport.root);
+        self.held.push(teleport);
+    }
+
+    /// Whether the object whose root is `root` is in transit, an
+    /// `osTeleportObject` crossing held for it.
+    pub(crate) fn in_transit(&self, root: RegionLocalObjectId) -> bool {
+        self.held.iter().any(|held| held.root == root)
+    }
+}
+
+/// Makes the `osTeleportObject` crossings held in `world` whose async pass
+/// has come: those asked for before the last tick its scripts ran, when that
+/// tick held a pass, or at once in a region with no script left to hear
+/// anything. Each goes past its edge and is filed to cross, or, where it may
+/// no longer cross, stays and stops, as a failed crossing leaves it.
+pub(crate) fn release_teleports(world: &mut SceneFixtures) {
+    if world.crossing.held.is_empty() {
+        return;
+    }
+    let unscripted = world.script_instances.is_empty();
+    if !unscripted && !world.script_instances.last_turn_held_a_pass() {
+        return;
+    }
+    let now = world.script_instances.last_turn();
+    let (due, waiting): (Vec<HeldTeleport>, Vec<HeldTeleport>) =
+        std::mem::take(&mut world.crossing.held)
+            .into_iter()
+            .partition(|held| unscripted || held.since < now);
+    world.crossing.held = waiting;
+    for teleport in due {
+        if may_cross(world, teleport.root, &teleport.landing.position) {
+            crate::script_physics::land(world, teleport.root, teleport.landing);
+            world.crossing.depart(teleport.root);
+        } else {
+            crate::script_physics::stop(world, teleport.root);
         }
     }
 }
@@ -177,7 +244,11 @@ pub(crate) async fn cross_departures(core: &GridCore, index: usize) {
     let Some(region) = core.region(index) else {
         return;
     };
-    let departures = std::mem::take(&mut region.world.lock().crossing.departures);
+    let departures = {
+        let mut world = region.world.lock();
+        release_teleports(&mut world);
+        std::mem::take(&mut world.crossing.departures)
+    };
     for root in departures {
         let now = (core.clock)();
         let Some(crossing) = pack(&mut region.world.lock(), root, now) else {
@@ -408,6 +479,7 @@ mod test {
             policy: crate::ImitatedGrid::SecondLife.object_crossing_policy(),
             neighbours: BTreeSet::from([(1, 0)]),
             departures: Vec::new(),
+            held: Vec::new(),
         }
     }
 

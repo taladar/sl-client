@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1701 |
+| done | 1702 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2217** |
+| **total** | **2218** |
 
 ## ideas (130)
 
@@ -998,8 +998,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
-- [`server-os-teleport-object-crossing`](ready/server-os-teleport-object-crossing.md)
-  — Measure and imitate osTeleportObject to a point in a neighbouring region
+- [`server-os-teleport-object-far-region`](ready/server-os-teleport-object-far-region.md)
+  — Measure and imitate osTeleportObject to a region that does not touch the
+  object's
 
 ### gridspec
 
@@ -1154,7 +1155,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1701)
+## done (1702)
 
 ### protocol
 
@@ -4787,6 +4788,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-lsl-vm-execution`](done/server-lsl-vm-execution.md) — The script VM —
   suspendable execution in per-tick slices (blocked by `server-lsl-compiler-ir`
   (done))
+- [`server-os-teleport-object-crossing`](done/server-os-teleport-object-crossing.md)
+  — Measure and imitate osTeleportObject to a point in a neighbouring region
 - [`server-world-agent-movement`](done/server-world-agent-movement.md) — The
   agent never moves — AgentUpdate is decoded and ignored (blocked by
   `server-world-heartbeat` (done), `gridspec-neighbours-crossing` (done),

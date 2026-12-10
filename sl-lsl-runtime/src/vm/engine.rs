@@ -1351,13 +1351,12 @@ impl Engine {
         });
     }
 
-    /// Hand the scripts the lines they heard since OpenSim's last async
-    /// command pass, when one falls in tick `now`: the first tick at or after
-    /// each [`OPENSIM_ASYNC_PASS`] of region time.
-    fn pass_heard(&mut self, now: Tick) {
-        if self.overheard.is_empty() {
-            return;
-        }
+    /// Whether tick `tick` holds one of OpenSim's async command passes: the
+    /// first tick at or after each 100 ms of region time. On
+    /// an OpenSim flavour the lines scripts heard since the last pass reach
+    /// them in it (at its start under YEngine, at its end under XEngine).
+    #[must_use]
+    pub fn holds_pass(&self, tick: Tick) -> bool {
         let pass = OPENSIM_ASYNC_PASS.as_micros();
         let at = |tick: u64| {
             u128::from(tick)
@@ -1365,7 +1364,13 @@ impl Engine {
                 .checked_div(pass)
                 .unwrap_or(0)
         };
-        if now.0 > 0 && at(now.0) == at(now.0.saturating_sub(1)) {
+        tick.0 == 0 || at(tick.0) != at(tick.0.saturating_sub(1))
+    }
+
+    /// Hand the scripts the lines they heard since OpenSim's last async
+    /// command pass, when one falls in tick `now` ([`Self::holds_pass`]).
+    fn pass_heard(&mut self, now: Tick) {
+        if self.overheard.is_empty() || !self.holds_pass(now) {
             return;
         }
         for (id, heard) in core::mem::take(&mut self.overheard) {

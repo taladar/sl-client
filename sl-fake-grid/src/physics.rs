@@ -478,9 +478,6 @@ pub struct Physics {
     rezzed_mass: BTreeMap<ObjectKey, f32>,
     /// Each pathfinding character, by its root's key.
     pub(crate) characters: BTreeMap<ObjectKey, Walker>,
-    /// When an object last moved another by `osTeleportObject`, physics
-    /// time, by the moved object and the mover.
-    pub(crate) teleports: BTreeMap<(ObjectKey, ObjectKey), Duration>,
     /// How much physics time has passed.
     pub(crate) clock: Duration,
     /// The events a script's physics call raised in the linkset of a root,

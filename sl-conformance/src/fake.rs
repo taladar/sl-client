@@ -92,6 +92,23 @@ fn other_avatar_id() -> AgentKey {
     AgentKey::from(Uuid::from_u128(id))
 }
 
+/// The `[OSSL]` settings of the regions the probes run in and cross into:
+/// the stock ones, with `osTeleportObject` allowed to everyone, as the local
+/// OpenSim is configured for the `events/os-teleport-crossing` probe (stock
+/// allows it the estate's owner and managers, and the probes' owner is
+/// neither). The Second Life flavour compiles none of OpenSim's functions.
+fn probe_ossl() -> sl_lsl_runtime::vm::ossl::Settings {
+    let mut settings = sl_lsl_runtime::vm::ossl::Settings::stock();
+    let _stock = settings.permits.insert(
+        "osTeleportObject".to_owned(),
+        sl_lsl_runtime::vm::ossl::Permit {
+            everyone: true,
+            ..sl_lsl_runtime::vm::ossl::Permit::default()
+        },
+    );
+    settings
+}
+
 /// The group a fake grid holds from its start, owned by the primary with the
 /// secondary a member: the census group of the `groups` case
 /// ([`Fixtures::with_census_group`]), as a live grid's is a group an
@@ -547,11 +564,13 @@ impl FakeGridHarness {
             name: START_REGION.to_owned(),
             heartbeat,
             object_minute: OBJECT_MINUTE,
+            ossl: Some(probe_ossl()),
             ..sl_fake_grid::RegionConfig::default()
         };
         let east = sl_fake_grid::RegionConfig {
             name: EAST_REGION.to_owned(),
             heartbeat,
+            ossl: Some(probe_ossl()),
             grid_x: sl_fake_grid::RegionConfig::default()
                 .grid_x
                 .saturating_add(1),

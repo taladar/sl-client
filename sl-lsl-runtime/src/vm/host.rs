@@ -268,12 +268,13 @@ pub trait Host {
     /// What the host's physics says of the object `caller` is in.
     fn physics_reading(&self, caller: CallerId) -> PhysicsReading;
 
-    /// `osTeleportObject`: moves the object keyed `object` to `position` in
-    /// the region, turned by `rotation` (or to it, with `OSTPOBJ_SETROT`),
-    /// keeping its velocity unless `OSTPOBJ_STOPATTARGET`. OpenSim's answer:
-    /// 1 when it moved, −1 for an object that cannot be moved (none, worn,
-    /// playing a keyframed motion, or a stranger's on land the script's owner
-    /// has no say over), −2 for one moved by the same object within a second.
+    /// `osTeleportObject`: moves the object keyed `object` to `position`,
+    /// turned by `rotation` (or to it, with `OSTPOBJ_SETROT`), keeping its
+    /// velocity unless `OSTPOBJ_STOPATTARGET`. OpenSim's answer: 1 when it
+    /// moved within the region, 0 for a point off the region (a crossing,
+    /// made after the answer or not at all), −1 for an object that cannot be
+    /// moved (none, worn, playing a keyframed motion, or a stranger's on land
+    /// the script's owner has no say over).
     fn teleport_object(
         &mut self,
         caller: CallerId,

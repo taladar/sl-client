@@ -498,18 +498,75 @@ const STOP_AT_TARGET: i32 = 0x1;
 /// `OSTPOBJ_SETROT`.
 const SET_ROTATION: i32 = 0x4;
 
-/// How soon one object may move another again by `osTeleportObject`.
-const TELEPORT_COOLDOWN: core::time::Duration = core::time::Duration::from_secs(1);
+/// Where an `osTeleportObject` leaves an object, and how it moves on.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Landing {
+    /// The root's position, in the region the call was made in.
+    pub(crate) position: Vector,
+    /// The root's rotation.
+    pub(crate) rotation: Rotation,
+    /// Its velocity.
+    pub(crate) velocity: Vector,
+    /// Its angular velocity.
+    pub(crate) omega: Vector,
+}
 
-/// `osTeleportObject` of the object `target`'s linkset by the object keyed
-/// `mover` (`SceneObjectGroup.TeleportObject`): within the region — a
-/// destination outside it is a crossing, which the fake grid's objects do
-/// not make, and is answered −1 —, kept above the ground by half its
-/// height, its velocity kept unless `OSTPOBJ_STOPATTARGET` and turned with
-/// it. `allowed` is the land check the host made for a stranger's object.
+/// Puts the linkset whose root is `root` where `landing` says, moving as it
+/// says, in the store and in physics.
+pub(crate) fn land(world: &mut SceneFixtures, root: RegionLocalObjectId, landing: Landing) {
+    let Some(key) = key_of(world, root) else {
+        return;
+    };
+    if let Some(mut stored) = world.object_mut(root) {
+        stored.motion.position = landing.position;
+        stored.motion.rotation = landing.rotation;
+        stored.motion.velocity = landing.velocity.clone();
+        stored.motion.angular_velocity = landing.omega.clone();
+    }
+    if world.physics.body_of(key).is_some() {
+        let settings = world.physics.settings_mut(key);
+        settings.velocity = Some(landing.velocity);
+        settings.omega = Some(landing.omega);
+    }
+}
+
+/// Stops the linkset whose root is `root` where it stands, as OpenSim's
+/// `CrossAsyncCompleted` stops an object whose crossing found no way over.
+pub(crate) fn stop(world: &mut SceneFixtures, root: RegionLocalObjectId) {
+    let Some(key) = key_of(world, root) else {
+        return;
+    };
+    if let Some(mut stored) = world.object_mut(root) {
+        stored.motion.velocity = ZERO;
+        stored.motion.angular_velocity = ZERO;
+    }
+    if world.physics.body_of(key).is_some() {
+        let settings = world.physics.settings_mut(key);
+        settings.velocity = Some(ZERO);
+        settings.omega = Some(ZERO);
+    }
+}
+
+/// `osTeleportObject` of the object `target`'s linkset
+/// (`SceneObjectGroup.TeleportObject`), measured by the
+/// `events/os-teleport-crossing` probe on the local OpenSim (2026-12-10,
+/// `book/src/gridspec/lsl.md` § `changed`). Within the region it is kept
+/// above the ground by half its height, its velocity kept unless
+/// `OSTPOBJ_STOPATTARGET` and turned with it, and answered 1. A point off
+/// the region is a crossing, answered 0 before it is made: into a neighbour
+/// it is held for OpenSim's next async pass
+/// ([`crate::object_crossing::HeldTeleport`]), then goes there, turned and
+/// moving as within the region, and crosses; where it may not cross (no
+/// neighbour there, worn or ridden) it stays where it was and stops, as
+/// OpenSim's failed crossing leaves it. An object in transit is answered −1.
+/// `since` is the tick the call is made in.
+/// OpenSim names a cool-down per mover, a second within the region and
+/// twenty seconds for a crossing, but never records a mover, so none holds:
+/// two calls in a row both move. The land check for a stranger's object is
+/// the host's.
 pub(crate) fn teleport_object(
     world: &mut SceneFixtures,
-    (target, mover): (RegionLocalObjectId, ObjectKey),
+    (target, since): (RegionLocalObjectId, sl_lsl_runtime::vm::Tick),
     (position, rotation, flags): (Vector, Rotation, i32),
     ground: impl Fn(f32, f32) -> f32,
 ) -> i32 {
@@ -517,22 +574,21 @@ pub(crate) fn teleport_object(
     let Some(key) = key_of(world, root) else {
         return -1;
     };
-    if world.objects.attached_to(root).is_some() || world.physics.players.contains_key(&key) {
-        return -1;
-    }
-    if !(0.0..256.0).contains(&position.x) || !(0.0..256.0).contains(&position.y) {
-        return -1;
-    }
-    let now = world.physics.clock;
-    if world
-        .physics
-        .teleports
-        .get(&(key, mover))
-        .is_some_and(|last| now.saturating_sub(*last) < TELEPORT_COOLDOWN)
+    if world.objects.attached_to(root).is_some()
+        || world.physics.players.contains_key(&key)
+        || world.crossing.in_transit(root)
     {
-        return -2;
+        return -1;
     }
-    let _previous = world.physics.teleports.insert((key, mover), now);
+    let within = (0.0..256.0).contains(&position.x) && (0.0..256.0).contains(&position.y);
+    // OpenSim looks for whatever region holds the point, however far; the
+    // fake grid's objects cross only into a region that touches this one, so
+    // a point beyond those finds none (`server-os-teleport-object-far-region`).
+    let touching = (-256.0..512.0).contains(&position.x) && (-256.0..512.0).contains(&position.y);
+    if !within && !(touching && crate::object_crossing::may_cross(world, root, &position)) {
+        stop(world, root);
+        return 0;
+    }
     let stop = flags & STOP_AT_TARGET != 0;
     let set_rotation = flags & SET_ROTATION != 0;
     let Some(object) = world.objects.get(root).cloned() else {
@@ -600,19 +656,25 @@ pub(crate) fn teleport_object(
         .z
         .abs();
     let mut to = position;
-    to.z = to.z.max(0.5f32.mul_add(reach, ground(to.x, to.y)) + 0.01);
-    if let Some(mut stored) = world.object_mut(root) {
-        stored.motion.position = to;
-        stored.motion.rotation = orientation;
-        stored.motion.velocity = velocity.clone();
-        stored.motion.angular_velocity = omega.clone();
+    if within {
+        to.z = to.z.max(0.5f32.mul_add(reach, ground(to.x, to.y)) + 0.01);
     }
-    if world.physics.body_of(key).is_some() {
-        let settings = world.physics.settings_mut(key);
-        settings.velocity = Some(velocity);
-        settings.omega = Some(omega);
+    let landing = Landing {
+        position: to,
+        rotation: orientation,
+        velocity,
+        omega,
+    };
+    if within {
+        land(world, root, landing);
+        return 1;
     }
-    1
+    world.crossing.hold(crate::object_crossing::HeldTeleport {
+        root,
+        landing,
+        since,
+    });
+    0
 }
 
 #[cfg(test)]
@@ -628,6 +690,9 @@ mod tests {
 
     /// The moved box's region-local id.
     const BOX: RegionLocalObjectId = RegionLocalObjectId(7);
+
+    /// The tick an `osTeleportObject` is called in.
+    const NOW: sl_lsl_runtime::vm::Tick = sl_lsl_runtime::vm::Tick(1);
 
     /// A region holding one half-metre box at `<100, 100, 30>`, its physics
     /// imitating `policy`.
@@ -661,9 +726,8 @@ mod tests {
     }
 
     #[test]
-    fn a_teleported_object_lands_above_the_ground_and_cools_down() {
+    fn a_teleported_object_lands_above_the_ground_and_never_cools_down() {
         let mut world = region(PhysicsPolicy::OPENSIM);
-        let mover = ObjectKey::from(uuid::Uuid::from_u128(0x90));
         let identity = Rotation {
             x: 0.0,
             y: 0.0,
@@ -679,7 +743,7 @@ mod tests {
         assert_eq!(
             teleport_object(
                 &mut world,
-                (BOX, mover),
+                (BOX, NOW),
                 (to.clone(), identity.clone(), 0),
                 flat
             ),
@@ -694,23 +758,111 @@ mod tests {
                 z: 20.26,
             })
         );
-        // The same mover again within the second.
+        // Again at once: OpenSim names a cool-down it never records.
+        let next = Vector { x: 51.0, ..to };
+        assert_eq!(
+            teleport_object(&mut world, (BOX, NOW), (next, identity, 0), flat),
+            1
+        );
+        assert_eq!(
+            at(&world),
+            Some(Vector {
+                x: 51.0,
+                y: 60.0,
+                z: 20.26,
+            })
+        );
+    }
+
+    #[test]
+    fn a_teleport_off_the_region_answers_zero_and_crosses_only_into_a_neighbour() {
+        let mut world = region(PhysicsPolicy::OPENSIM);
+        world.crossing.neighbours = std::collections::BTreeSet::from([(1, 0)]);
+        let identity = Rotation {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            s: 1.0,
+        };
+        let flat = |_x: f32, _y: f32| 20.0;
+        if let Some(mut stored) = world.object_mut(BOX) {
+            stored.motion.velocity = Vector {
+                x: 1.0,
+                y: 0.0,
+                z: 0.0,
+            };
+        }
+        // West has no neighbour: it stays where it was, and stops.
+        let west = Vector {
+            x: -2.0,
+            y: 100.0,
+            z: 30.0,
+        };
+        assert_eq!(
+            teleport_object(&mut world, (BOX, NOW), (west, identity.clone(), 0), flat),
+            0
+        );
+        assert_eq!(
+            at(&world),
+            Some(Vector {
+                x: 100.0,
+                y: 100.0,
+                z: 30.0,
+            })
+        );
+        assert_eq!(
+            world
+                .objects
+                .get(BOX)
+                .map(|box_| box_.motion.velocity.clone()),
+            Some(ZERO)
+        );
+        assert!(world.crossing.departures().is_empty());
+        // Two regions east: no region the fake grid's objects cross into.
+        let far = Vector {
+            x: 600.0,
+            y: 100.0,
+            z: 30.0,
+        };
+        assert_eq!(
+            teleport_object(&mut world, (BOX, NOW), (far, identity.clone(), 0), flat),
+            0
+        );
+        assert!(!world.crossing.in_transit(BOX));
+        // East has one: answered at once, the object in transit where it
+        // was until the async pass, then past the edge, unclamped, and filed
+        // to cross (a region with no script left releases it at once).
+        let east = Vector {
+            x: 258.0,
+            y: 100.0,
+            z: 30.0,
+        };
         assert_eq!(
             teleport_object(
                 &mut world,
-                (BOX, mover),
-                (to.clone(), identity.clone(), 0),
+                (BOX, NOW),
+                (east.clone(), identity.clone(), 0),
                 flat
             ),
-            -2
+            0
         );
-        world.physics.clock = Duration::from_secs(2);
-        // Off the region: a crossing, which the fake grid does not make.
-        let off = Vector { x: 300.0, ..to };
         assert_eq!(
-            teleport_object(&mut world, (BOX, mover), (off, identity, 0), flat),
+            at(&world),
+            Some(Vector {
+                x: 100.0,
+                y: 100.0,
+                z: 30.0,
+            })
+        );
+        assert!(world.crossing.departures().is_empty());
+        assert_eq!(
+            teleport_object(&mut world, (BOX, NOW), (east.clone(), identity, 0), flat),
             -1
         );
+        crate::object_crossing::release_teleports(&mut world);
+        assert_eq!(at(&world), Some(east));
+        assert_eq!(world.crossing.departures(), [BOX]);
+        assert!(!world.crossing.in_transit(BOX));
     }
 
     #[test]
@@ -738,9 +890,8 @@ mod tests {
             z: 0.0,
             s: 1.0,
         };
-        let mover = ObjectKey::from(uuid::Uuid::from_u128(0x90));
         assert_eq!(
-            teleport_object(&mut world, (BOX, mover), (ZERO, identity, 0), |_x, _y| 0.0),
+            teleport_object(&mut world, (BOX, NOW), (ZERO, identity, 0), |_x, _y| 0.0),
             -1
         );
         apply(

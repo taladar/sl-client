@@ -232,7 +232,8 @@ const FAKE_BUILD_POSITION: Vector = Vector {
 
 /// The fake grid's engine settings, as a result header states them.
 const FAKE_SETTINGS: &str = "sl-fake-grid's: each flavour's measured timer floor, \
-                             ScriptDelayFactor=1.0, the stock [OSSL] settings, \
+                             ScriptDelayFactor=1.0, the stock [OSSL] settings but \
+                             osTeleportObject allowed to everyone, \
                              llHTTPRequest answered by the injected responder";
 
 /// Runs the corpus under Second Life's Mono or OpenSim's YEngine.

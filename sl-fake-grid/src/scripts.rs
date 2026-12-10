@@ -565,6 +565,13 @@ impl RegionScripts {
         self.engine.now()
     }
 
+    /// Whether the last tick the region's scripts had their turn in held one
+    /// of OpenSim's async command passes ([`Engine::holds_pass`]).
+    #[must_use]
+    pub(crate) fn last_turn_held_a_pass(&self) -> bool {
+        self.engine.holds_pass(self.engine.now())
+    }
+
     /// The instance of the script `item` in the prim `prim`, if it has one.
     #[must_use]
     pub fn instance_of(&self, prim: ObjectKey, item: InventoryKey) -> Option<CallerId> {
@@ -1598,6 +1605,9 @@ struct RegionHost<'tick> {
     index: usize,
     /// The region's world, its engine lent to the tick.
     world: &'tick mut SceneFixtures,
+    /// The tick being run, which the lent engine's place-holder does not
+    /// know.
+    tick: Tick,
     /// The grid's experience key-value stores, held for the tick.
     stores: parking_lot::MutexGuard<'tick, BTreeMap<String, KeyValueStore>>,
     /// The avatars in the region when the tick started.
@@ -2782,9 +2792,6 @@ impl Host for RegionHost<'_> {
         if moved.owner_id != owner && !self.may_move_on(owner, &moved.motion.position) {
             return -1;
         }
-        let Some(mover) = self.world.objects.get(origin.root).map(|root| root.full_id) else {
-            return -1;
-        };
         let region = self.core.region(self.index);
         let edits = self.world.edits.ground.clone();
         let ground = |x: f32, y: f32| {
@@ -2794,7 +2801,7 @@ impl Host for RegionHost<'_> {
         };
         crate::script_physics::teleport_object(
             self.world,
-            (target, mover),
+            (target, self.tick),
             (position, rotation, flags),
             ground,
         )
@@ -4342,10 +4349,12 @@ fn tick_locked(
     };
     let mut engine = core::mem::replace(&mut world.script_instances.engine, Engine::new(config));
     world.script_instances.deferred = Some(Vec::new());
+    let tick = engine.now().after(1);
     let mut host = RegionHost {
         core,
         index,
         world: &mut *world,
+        tick,
         stores: core.experience_stores.lock(),
         present,
         children,
