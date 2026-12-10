@@ -260,6 +260,15 @@ pub const CLOSED_REGION: &str = "Fake Region Closed";
 /// How many regions west of [`START_REGION`] [`CLOSED_REGION`] lies.
 const CLOSED_REGION_OFFSET: u32 = 10;
 
+/// The name of a region two west of [`START_REGION`], touching no other
+/// region: the stand-in for the local OpenSim's Far West Region, where the
+/// `events/os-teleport-far` probe teleports an object to a region that does
+/// not touch its own.
+pub const TWO_WEST_REGION: &str = "Fake Region Two West";
+
+/// How many regions west of [`START_REGION`] [`TWO_WEST_REGION`] lies.
+const TWO_WEST_REGION_OFFSET: u32 = 2;
+
 /// The cases that run against the fake grid on every `cargo test`.
 ///
 /// Two rules decide membership. Each case's fixtures must all be **offline** —
@@ -626,13 +635,24 @@ impl FakeGridHarness {
         };
         let closed_group = (imitates == sl_fake_grid::ImitatedGrid::SecondLife)
             .then(|| GroupKey::from(Uuid::from_u128(SANDBOX_GROUP)));
-        builder = builder.region(
-            sl_fake_grid::fixtures::closed_parcel::closed_parcel(
-                AgentKey::from(Uuid::from_u128(holder_id)),
-                closed_group,
+        let two_west = sl_fake_grid::RegionConfig {
+            name: TWO_WEST_REGION.to_owned(),
+            heartbeat,
+            ossl: Some(probe_ossl()),
+            grid_x: sl_fake_grid::RegionConfig::default()
+                .grid_x
+                .saturating_sub(TWO_WEST_REGION_OFFSET),
+            ..sl_fake_grid::RegionConfig::default()
+        };
+        builder = builder
+            .region(
+                sl_fake_grid::fixtures::closed_parcel::closed_parcel(
+                    AgentKey::from(Uuid::from_u128(holder_id)),
+                    closed_group,
+                )
+                .into_region(closed),
             )
-            .into_region(closed),
-        );
+            .region(two_west);
         if imitates == sl_fake_grid::ImitatedGrid::SecondLife {
             let (_tertiary, sandbox_founder, _sandbox_founder_id) = ACCOUNTS[2];
             let group = GroupKey::from(Uuid::from_u128(SANDBOX_GROUP));

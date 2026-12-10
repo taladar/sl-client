@@ -127,6 +127,9 @@ sl-lsl-runtime/probes/ossl/strings/strings.lsl skipchecks=lsl:::lslint;;;calls[[
 # Child is plain LSL and stays linted.
 sl-lsl-runtime/probes/events/os-teleport-crossing/mover.lsl skipchecks=lsl:::lslint;;;calls[[space]]OpenSim-only[[space]]functions
 sl-lsl-runtime/probes/events/os-teleport-crossing/relay.lsl skipchecks=lsl:::lslint;;;calls[[space]]OpenSim-only[[space]]functions
+# events/os-teleport-far's Mover calls osTeleportObject; its Child and Relay
+# are plain LSL and stay linted.
+sl-lsl-runtime/probes/events/os-teleport-far/mover.lsl skipchecks=lsl:::lslint;;;calls[[space]]OpenSim-only[[space]]functions
 
 # A probe's notecards are test data whose whitespace is the measurement (a
 # line with spaces at both ends, a last line with no newline after it): unset

@@ -581,11 +581,9 @@ pub(crate) fn teleport_object(
         return -1;
     }
     let within = (0.0..256.0).contains(&position.x) && (0.0..256.0).contains(&position.y);
-    // OpenSim looks for whatever region holds the point, however far; the
-    // fake grid's objects cross only into a region that touches this one, so
-    // a point beyond those finds none (`server-os-teleport-object-far-region`).
-    let touching = (-256.0..512.0).contains(&position.x) && (-256.0..512.0).contains(&position.y);
-    if !within && !(touching && crate::object_crossing::may_cross(world, root, &position)) {
+    // OpenSim looks for whatever region holds the point, however far
+    // (`events/os-teleport-far`, 2026-12-10).
+    if !within && !crate::object_crossing::may_teleport(world, root, &position) {
         stop(world, root);
         return 0;
     }
@@ -775,9 +773,9 @@ mod tests {
     }
 
     #[test]
-    fn a_teleport_off_the_region_answers_zero_and_crosses_only_into_a_neighbour() {
+    fn a_teleport_off_the_region_answers_zero_and_crosses_only_into_a_region() {
         let mut world = region(PhysicsPolicy::OPENSIM);
-        world.crossing.neighbours = std::collections::BTreeSet::from([(1, 0)]);
+        world.crossing.regions = std::collections::BTreeSet::from([(1, 0)]);
         let identity = Rotation {
             x: 0.0,
             y: 0.0,
@@ -818,7 +816,7 @@ mod tests {
             Some(ZERO)
         );
         assert!(world.crossing.departures().is_empty());
-        // Two regions east: no region the fake grid's objects cross into.
+        // Two regions east: no region holds it.
         let far = Vector {
             x: 600.0,
             y: 100.0,
@@ -863,6 +861,60 @@ mod tests {
         assert_eq!(at(&world), Some(east));
         assert_eq!(world.crossing.departures(), [BOX]);
         assert!(!world.crossing.in_transit(BOX));
+    }
+
+    #[test]
+    fn a_teleport_reaches_a_region_that_does_not_touch_this_one() {
+        let mut world = region(PhysicsPolicy::OPENSIM);
+        // The local OpenSim's layout from Default Region, as the
+        // `events/os-teleport-far` probe found it reached.
+        world.crossing.regions = std::collections::BTreeSet::from([(1, 0), (1, 1), (-2, 0)]);
+        let identity = Rotation {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            s: 1.0,
+        };
+        let flat = |_x: f32, _y: f32| 20.0;
+        let far = Vector {
+            x: -412.0,
+            y: 100.0,
+            z: 33.0,
+        };
+        assert_eq!(
+            teleport_object(
+                &mut world,
+                (BOX, NOW),
+                (far.clone(), identity.clone(), 0),
+                flat
+            ),
+            0
+        );
+        assert!(world.crossing.in_transit(BOX));
+        crate::object_crossing::release_teleports(&mut world);
+        assert_eq!(at(&world), Some(far));
+        assert_eq!(world.crossing.departures(), [BOX]);
+        // Five regions west holds none: it stays.
+        let mut world = region(PhysicsPolicy::OPENSIM);
+        world.crossing.regions = std::collections::BTreeSet::from([(-2, 0)]);
+        let beyond = Vector {
+            x: -1180.0,
+            y: 100.0,
+            z: 33.0,
+        };
+        assert_eq!(
+            teleport_object(&mut world, (BOX, NOW), (beyond, identity, 0), flat),
+            0
+        );
+        assert!(!world.crossing.in_transit(BOX));
+        assert_eq!(
+            at(&world),
+            Some(Vector {
+                x: 100.0,
+                y: 100.0,
+                z: 30.0,
+            })
+        );
     }
 
     #[test]

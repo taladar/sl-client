@@ -2284,8 +2284,9 @@ after it.
 Measured on 2026-11-03 by `events/changed-edits`, `events/changed-contents`,
 `events/changed-owner` and `events/changed-worn`, on aditi (Mauve) and the
 local OpenSim under both engines, which agree but where the last table says;
-`events/changed-deed` on 2026-12-10 likewise, and `events/changed-crossing`
-and `events/os-teleport-crossing` that day on the local OpenSim alone.
+`events/changed-deed` on 2026-12-10 likewise, and `events/changed-crossing`,
+`events/os-teleport-crossing` and `events/os-teleport-far` that day on the
+local OpenSim alone.
 The runner made each change as the reference viewer makes it, one every few
 seconds (the `edit`, `contents`, `buy` and `deed` drives,
 [the probe corpus](../tools/lsl-probes.md#writing-a-probe)); prims A (the
@@ -2328,7 +2329,10 @@ root) and B (its child) each printed every `changed` event they got.
 | … its root's script `osTeleportObject`s it 2 m past that edge (`events/os-teleport-crossing`, 2026-12-10; the local OpenSim allows the function to everyone for it, where stock allows the estate's owner and managers) | does not compile (`Name not defined within scope`) | **0**, answered before the crossing is made, which follows on a thread of its own; the object crosses, and its scripts hear what `llSetPos`'s crossing raises, each engine as above; a line said in the same event as the call reaches the object's scripts before it leaves, one said a tenth of a second later never | does not compile; OpenSim's: 0, the object held where it is, in transit (a second call answered −1), until the async pass after the call has handed out what its scripts heard, then carried over as by `llSetPos` (`sl_fake_grid::object_crossing::HeldTeleport`) |
 | … the same again, 11 s after it came home from the last | — | crosses again: OpenSim's code names a 20 s cool-down per mover for a crossing and 1 s within the region, but never records a mover, so neither holds (two calls within the region in one event both answer 1 and both move) | as OpenSim |
 | … another object's script `osTeleportObject`s it there | — | **0**, and it crosses as above | as OpenSim |
-| … its root's script `osTeleportObject`s it 2 m past an edge with no neighbour | — | **0**, and it stays where it was, stopped (OpenSim finds no region there, and its failed crossing puts the object back) | as OpenSim; and likewise for a point beyond the regions touching this one, which OpenSim's code would take the object to if a region held it (not measured; `server-os-teleport-object-far-region`) |
+| … its root's script `osTeleportObject`s it 2 m past an edge with no neighbour | — | **0**, and it stays where it was, stopped (OpenSim finds no region there, and its failed crossing puts the object back) | as OpenSim |
+| … its root's script `osTeleportObject`s it to its own place in a region two to the west, which touches neither its region nor any neighbour (`events/os-teleport-far`, 2026-12-10; the local OpenSim's Far West Region at 998,1000, added for it), and from there back the same way | — | **0** each way, and it goes there and back: OpenSim asks its grid for whatever region holds the point, however far (`EntityTransferModule.GetObjectDestination`); it lands at the point, and its scripts hear what `llSetPos`'s crossing raises, `CHANGED_REGION` in every prim there and `CHANGED_REGION \| CHANGED_TELEPORT` back home, each engine as above | as OpenSim, into whatever region of the grid holds the point (`ObjectCrossing::teleport_reaches`); a move past an edge still crosses only into a region that touches this one |
+| … to its own place in the region north-east, which touches its region at a corner alone | — | **0**, and it goes there and back as above | as OpenSim (the conformance fake grid has no such region, so its transcript stays home) |
+| … to its own place five regions west, where no region is | — | **0**, and it stays where it was, as over an edge with no neighbour | as OpenSim |
 
 ### Sound, particles, texture animation and media
 

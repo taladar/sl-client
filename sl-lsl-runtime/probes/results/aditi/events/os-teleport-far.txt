@@ -1,0 +1,9 @@
+grid: aditi
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: unknown (no start record)
+engine: Mono
+settings: Linden Lab's; a resident cannot set them
+complete: no
+
+# compile error in "Mover": "(107, 79) : ERROR : Name not defined within scope\n"

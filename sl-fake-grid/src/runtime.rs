@@ -2923,11 +2923,11 @@ impl FakeGridBuilder {
                 crate::http_service::Host::Assets,
             ));
         }
-        // Where each region's neighbours lie, for an object crossing to one.
+        // Where each region's fellows lie, for an object crossing to one.
         for index in 0..core.regions.len() {
-            let offsets = crate::object_crossing::neighbour_offsets(&core, index);
+            let offsets = crate::object_crossing::region_offsets(&core, index);
             if let Some(region) = core.region(index) {
-                region.world.lock().crossing.neighbours = offsets;
+                region.world.lock().crossing.regions = offsets;
             }
         }
         // Every region ticks from the start, with or without anybody in it.

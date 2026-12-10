@@ -200,9 +200,9 @@ pub struct SceneFixtures {
     /// the live grids disagree. Second Life's unless the grid's flavour says
     /// otherwise.
     pub(crate) changes: crate::imitates::ChangePolicy,
-    /// How an object that is not worn crosses into a neighbour by itself:
-    /// the grid's rules, where the neighbours lie, and the objects waiting to
-    /// cross ([`crate::object_crossing`]).
+    /// How an object that is not worn crosses into another region by itself:
+    /// the grid's rules, where the other regions lie, and the objects waiting
+    /// to cross ([`crate::object_crossing`]).
     pub(crate) crossing: crate::object_crossing::ObjectCrossing,
     /// How the region passes a viewer's effects and sounds on to the other
     /// viewers, where the live grids disagree. Second Life's unless the

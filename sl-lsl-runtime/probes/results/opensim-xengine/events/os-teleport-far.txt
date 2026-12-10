@@ -1,0 +1,36 @@
+grid: opensim-xengine
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Default Region
+engine: XEngine
+settings: OpenSimDefaults.ini: [YEngine] MinTimerInterval=0.1; [XEngine] MinTimerInterval unset (LSL_Api default 0.5); ScriptDelayFactor=1.0, SensorMaxRange=96, SensorMaxResults=16, UseLlCastRayV3=false (defaults) on both; [YEngine] ScriptHeapSize=1024 KiB, ScriptStackSize=2048 KiB (defaults); OpenSim.ini [Network] OutboundDisallowForUserScriptsExcept=127.0.0.1:9000 (the simulator itself), [ScriptsHttpRequestModule] and llHTTPRequest limits at their defaults; osslDefaultEnable.ini stock but Allow_osTeleportObject=true (stock: estate owner and managers)
+
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+PROBE events/os-teleport-far rec=start region="Default Region" channel="OpenSim" version="OpenSim 0.9.2.1 Yeti Dev   5f136fc (Unix/Mono)"
+PROBE events/os-teleport-far rec=waiting drive=answer grant=128
+# question permissions=128 object="Object" owner="<first> <last>" experience=none
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# answer grant=128
+PROBE events/os-teleport-far rec=permissions prim=A got=128
+PROBE events/os-teleport-far rec=linked bits=LINK
+PROBE events/os-teleport-far rec=reset prim=A leg=far where=home
+PROBE events/os-teleport-far rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/os-teleport-far rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/os-teleport-far rec=leg leg=reset answered=1 crossed=1 result=-9 east=-2 north=0 drift=-1 home=-9 back=1 armed=0 where=home
+PROBE events/os-teleport-far rec=reset prim=B leg=far where=home
+PROBE events/os-teleport-far rec=reset prim=B leg=far bits=0 where=home
+PROBE events/os-teleport-far rec=child leg=far answered=1 armed=0 where=home
+PROBE events/os-teleport-far rec=reset prim=A leg=diagonal where=home
+PROBE events/os-teleport-far rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/os-teleport-far rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/os-teleport-far rec=leg leg=reset answered=1 crossed=1 result=-9 east=1 north=1 drift=-1 home=-9 back=1 armed=0 where=home
+PROBE events/os-teleport-far rec=reset prim=B leg=diagonal where=home
+PROBE events/os-teleport-far rec=reset prim=B leg=diagonal bits=0 where=home
+PROBE events/os-teleport-far rec=child leg=diagonal answered=1 armed=0 where=home
+PROBE events/os-teleport-far rec=leg leg=beyond answered=1 crossed=0 result=0 east=0 north=0 drift=-1 home=-9 back=0 armed=0 where=home
+PROBE events/os-teleport-far rec=child leg=beyond answered=1 armed=0 where=home
+PROBE events/os-teleport-far rec=end

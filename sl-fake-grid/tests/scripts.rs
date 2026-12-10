@@ -2207,6 +2207,98 @@ default
         Ok(())
     }
 
+    /// A script that, told "go" on channel 7, `osTeleportObject`s its object
+    /// into the region two to the west, says what that answered, and there
+    /// teleports itself back the same way; home again, it says what it heard
+    /// and what the call back answered. Every line starts `changed `, which
+    /// [`changes_ticking`] collects.
+    const FAR_TELEPORTER_SOURCE: &str = "integer crossings;
+integer back = -9;
+default
+{
+    state_entry()
+    {
+        llListen(7, \"\", NULL_KEY, \"go\");
+    }
+    listen(integer channel, string name, key id, string message)
+    {
+        integer got = osTeleportObject(llGetKey(), <-412.0, 128.0, 25.5>, ZERO_ROTATION, 0);
+        llRegionSayTo(llGetOwner(), 0, \"changed answered \" + (string)got);
+    }
+    changed(integer change)
+    {
+        change = change & ~32768;
+        if (change == 0)
+        {
+            return;
+        }
+        ++crossings;
+        if (llGetRegionName() == \"Fake Region Two West\")
+        {
+            back = osTeleportObject(llGetKey(), llGetPos() + <512.0, 0.0, 0.0>, ZERO_ROTATION, 0);
+            return;
+        }
+        llRegionSayTo(llGetOwner(), 0, \"changed \" + (string)change + \" \"
+            + llGetRegionName() + \" \" + (string)crossings + \" back \" + (string)back);
+    }
+}
+";
+
+    /// `osTeleportObject` reaches a region that does not touch the object's,
+    /// as OpenSim's does, which asks its grid for whatever region holds the
+    /// point (`events/os-teleport-far`, 2026-12-10): it answers 0, the object
+    /// goes two regions west and hears `CHANGED_REGION` there, teleports
+    /// itself back the same way, answered 0 again, and hears
+    /// `CHANGED_REGION | CHANGED_TELEPORT` at home, where its owner logged in.
+    #[tokio::test]
+    async fn an_object_teleports_itself_two_regions_away_on_opensim() -> Result<(), TestError> {
+        let region = region_of(&[ScriptedBox {
+            local_id: SEAT,
+            source: FAR_TELEPORTER_SOURCE.to_owned(),
+            experience: None,
+        }])?;
+        let mut ossl = sl_lsl_runtime::vm::ossl::Settings::stock();
+        let _stock = ossl.permits.insert(
+            "osTeleportObject".to_owned(),
+            sl_lsl_runtime::vm::ossl::Permit {
+                everyone: true,
+                ..sl_lsl_runtime::vm::ossl::Permit::default()
+            },
+        );
+        let two_west = RegionConfig {
+            name: "Fake Region Two West".to_owned(),
+            grid_x: RegionConfig::default().grid_x.saturating_sub(2),
+            ossl: Some(ossl.clone()),
+            ..RegionConfig::default()
+        };
+        let mut scene = scene_beside(
+            ImitatedGrid::OpenSim,
+            region,
+            RegionConfig {
+                heartbeat: HeartbeatConfig::stepped(Duration::from_millis(100)),
+                ossl: Some(ossl),
+                ..RegionConfig::default()
+            },
+            AccountConfig {
+                agent_id: Some(box_owner()),
+                ..AccountConfig::new("Test", "User", "password")
+            },
+            vec![two_west],
+        )
+        .await?;
+        scene.tick(2).await?;
+        scene.shout("go").await?;
+        assert_eq!(
+            changes_ticking(&mut scene, 2).await?,
+            vec![
+                "changed answered 0".to_owned(),
+                format!("changed 768 {REGION} 2 back 0")
+            ]
+        );
+        scene.stop();
+        Ok(())
+    }
+
     /// On a grid imitating Second Life.
     #[tokio::test]
     async fn an_object_is_worn_dropped_and_worn_again_on_second_life() -> Result<(), TestError> {

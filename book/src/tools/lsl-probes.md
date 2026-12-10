@@ -339,15 +339,22 @@ What has bitten already, and how a probe should be shaped for it:
   description, and tells a fresh start from such a restart by
   `llGetAttached`. An object that crosses a border by itself is started again
   in every prim on each arrival likewise, with no `changed` at all
-  (`events/changed-crossing` and `events/os-teleport-crossing`, whose prims
-  keep the region they began in, the edge they cross and the restarts not yet
-  reported in their descriptions, and step home on a restart over the border).
+  (`events/changed-crossing`, `events/os-teleport-crossing` and
+  `events/os-teleport-far`, whose prims keep the region they began in, the
+  edge they cross or the region they reach and the restarts not yet reported
+  in their descriptions, and go home on a restart in the other region).
 - **`osTeleportObject` needs the local OpenSim's `[OSSL]` changed.** Stock
   `osslDefaultEnable.ini` allows it only the estate's owner and managers, and
-  the probes' owner is neither, so `events/os-teleport-crossing` runs against
-  `Allow_osTeleportObject = true`, which its transcripts' header states (the
-  operator's `lsl_settings` fixture); the conformance fake grid's probe regions
-  allow it likewise.
+  the probes' owner is neither, so `events/os-teleport-crossing` and
+  `events/os-teleport-far` run against `Allow_osTeleportObject = true`, which
+  their transcripts' header states (the operator's `lsl_settings` fixture);
+  the conformance fake grid's probe regions allow it likewise.
+- **`events/os-teleport-far` needs a region two west of Default Region.**
+  The local OpenSim has one for it, Far West Region at 998,1000, which
+  touches no other region, and the conformance fake grid has its stand-in,
+  Fake Region Two West. Its `diagonal` leg reaches the local OpenSim's
+  Northeast Region; the fake grid has no region there, so its transcript of
+  that leg stays home.
 - **The runner is slow back from a trip `away`.** It settles the owner in and
   walks it to the build location before it answers anything, which can take
   half a minute on Second Life; a probe that asks a question right after the

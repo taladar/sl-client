@@ -17,6 +17,10 @@
 //! puts them into the neighbour under the same full ids and fresh local ids,
 //! announced to the neighbour's viewers, the scripts brought back as a
 //! travelling script is ([`crate::scripts::RegionScripts::travel`]).
+//!
+//! OpenSim's `osTeleportObject` off the region goes the same way, into
+//! whatever region of the grid holds the point, however far
+//! ([`ObjectCrossing::teleport_reaches`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -41,15 +45,19 @@ pub(crate) enum AgentArrival {
     Crossing,
 }
 
-/// What a region knows of crossing objects: its grid's rules, the sides a
-/// neighbour lies on, and the objects waiting to cross.
+/// A grid offset from a region: how many regions east and north.
+pub(crate) type GridOffset = (i16, i16);
+
+/// What a region knows of crossing objects: its grid's rules, where the
+/// grid's other regions lie, and the objects waiting to cross.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ObjectCrossing {
     /// The imitated grid's rules.
     pub(crate) policy: ObjectCrossingPolicy,
-    /// The grid offsets, each of `-1`, `0` or `1` east and north, of the
-    /// neighbours an object may cross into.
-    pub(crate) neighbours: BTreeSet<(i8, i8)>,
+    /// The grid offsets of the grid's other regions: those that touch this
+    /// one, which a move past an edge crosses into, and the rest, which only
+    /// `osTeleportObject` reaches.
+    pub(crate) regions: BTreeSet<GridOffset>,
     /// The roots standing past an edge, waiting for the heartbeat to carry
     /// them over, in the order they got there.
     departures: Vec<RegionLocalObjectId>,
@@ -76,25 +84,34 @@ pub(crate) struct HeldTeleport {
 }
 
 impl ObjectCrossing {
-    /// The grid offset of the region `to` lies in, from this one.
-    fn offset_of(to: &Vector) -> (i8, i8) {
-        let side = |at: f32| {
-            if at < 0.0 {
-                -1
-            } else if at >= REGION_SIDE_M {
-                1
-            } else {
-                0
-            }
+    /// The grid offset of the region of the grid that holds `to`, a point in
+    /// this region's frame, if one other than this one does.
+    fn holder_of(&self, to: &Vector) -> Option<GridOffset> {
+        let holds = |at: f32, step: i16| {
+            let low = f32::from(step) * REGION_SIDE_M;
+            (low..low + REGION_SIDE_M).contains(&at)
         };
-        (side(to.x), side(to.y))
+        self.regions
+            .iter()
+            .copied()
+            .find(|&(east, north)| holds(to.x, east) && holds(to.y, north))
     }
 
     /// Whether `to`, a point outside the region, lies in a neighbour an
-    /// object may cross into.
+    /// object may cross into: a region that touches this one, at a side or a
+    /// corner.
     pub(crate) fn enters(&self, to: &Vector) -> bool {
-        let offset = Self::offset_of(to);
-        offset != (0, 0) && self.neighbours.contains(&offset)
+        self.holder_of(to)
+            .is_some_and(|(east, north)| east.abs() <= 1 && north.abs() <= 1)
+    }
+
+    /// Whether `osTeleportObject` takes an object to `to`, a point outside the
+    /// region: whatever region of the grid holds it, however far, as OpenSim
+    /// asks its grid service (`EntityTransferModule.GetObjectDestination`),
+    /// measured reaching a region two away and a corner's neighbour by the
+    /// `events/os-teleport-far` probe (2026-12-10).
+    pub(crate) fn teleport_reaches(&self, to: &Vector) -> bool {
+        self.holder_of(to).is_some()
     }
 
     /// Whether `llSetRegionPos` takes an object to `to`: a point in a
@@ -153,7 +170,7 @@ pub(crate) fn release_teleports(world: &mut SceneFixtures) {
             .partition(|held| unscripted || held.since < now);
     world.crossing.held = waiting;
     for teleport in due {
-        if may_cross(world, teleport.root, &teleport.landing.position) {
+        if may_teleport(world, teleport.root, &teleport.landing.position) {
             crate::script_physics::land(world, teleport.root, teleport.landing);
             world.crossing.depart(teleport.root);
         } else {
@@ -168,33 +185,38 @@ pub(crate) fn release_teleports(world: &mut SceneFixtures) {
 /// [`crate::runtime::FakeGrid::cross_vehicle`]'s, asked for by a test; the
 /// moves that would take one over leave it where it was.
 pub(crate) fn may_cross(world: &SceneFixtures, root: RegionLocalObjectId, to: &Vector) -> bool {
-    world.crossing.enters(to)
-        && world.objects.attached_to(root).is_none()
+    world.crossing.enters(to) && free_to_leave(world, root)
+}
+
+/// Whether `osTeleportObject` may take the object whose root is `root` to
+/// `to`: a point in any other region of the grid
+/// ([`ObjectCrossing::teleport_reaches`]), the object not worn and nobody
+/// sitting on it, as for [`may_cross`].
+pub(crate) fn may_teleport(world: &SceneFixtures, root: RegionLocalObjectId, to: &Vector) -> bool {
+    world.crossing.teleport_reaches(to) && free_to_leave(world, root)
+}
+
+/// Whether the object whose root is `root` may leave the region by itself:
+/// not worn, and nobody sitting on any of its prims.
+fn free_to_leave(world: &SceneFixtures, root: RegionLocalObjectId) -> bool {
+    world.objects.attached_to(root).is_none()
         && std::iter::once(root)
             .chain(crate::link_sets::children_in_order(world, root))
             .all(|prim| world.objects.sitters(prim).is_empty())
 }
 
-/// The grid offsets of the neighbours of the region at `index` an object
-/// may cross into: every region of the grid that touches it, whatever its
-/// viewers are told of them.
-pub(crate) fn neighbour_offsets(core: &GridCore, index: usize) -> BTreeSet<(i8, i8)> {
+/// The grid offsets of the grid's other regions from the region at `index`,
+/// whatever its viewers are told of them: those that touch it, which an
+/// object crosses into, and the rest, which `osTeleportObject` reaches.
+pub(crate) fn region_offsets(core: &GridCore, index: usize) -> BTreeSet<GridOffset> {
     let Some(here) = core.region(index) else {
         return BTreeSet::new();
     };
     (0..)
         .map_while(|other| core.region(other))
         .filter_map(|there| {
-            let step = |from: u32, to: u32| -> Option<i8> {
-                if to == from {
-                    Some(0)
-                } else if from.checked_add(1) == Some(to) {
-                    Some(1)
-                } else if to.checked_add(1) == Some(from) {
-                    Some(-1)
-                } else {
-                    None
-                }
+            let step = |from: u32, to: u32| {
+                i16::try_from(i64::from(to).checked_sub(i64::from(from))?).ok()
             };
             Some((
                 step(here.config.grid_x, there.config.grid_x)?,
@@ -230,7 +252,7 @@ struct Crossing {
     /// The root's physics.
     physics: crate::physics::CarriedPhysics,
     /// The grid offset of the region it goes to.
-    offset: (i8, i8),
+    offset: GridOffset,
     /// The rules of the grid it crosses on.
     policy: ObjectCrossingPolicy,
     /// When it left.
@@ -238,7 +260,8 @@ struct Crossing {
 }
 
 /// Carries every object filed to cross in the region at `index` into the
-/// neighbour it stands in ([`ObjectCrossing::depart`]). Runs between ticks,
+/// region it stands in ([`ObjectCrossing::depart`]): a neighbour, or for an
+/// `osTeleportObject` any region of the grid. Runs between ticks,
 /// each world locked in turn and never two at once.
 pub(crate) async fn cross_departures(core: &GridCore, index: usize) {
     let Some(region) = core.region(index) else {
@@ -288,7 +311,7 @@ pub(crate) async fn cross_departures(core: &GridCore, index: usize) {
 }
 
 /// The index of the region `offset` grid steps from the one at `index`.
-fn destination_of(core: &GridCore, index: usize, offset: (i8, i8)) -> Option<usize> {
+fn destination_of(core: &GridCore, index: usize, offset: GridOffset) -> Option<usize> {
     let here = core.region(index)?;
     let x = here.config.grid_x.checked_add_signed(i32::from(offset.0))?;
     let y = here.config.grid_y.checked_add_signed(i32::from(offset.1))?;
@@ -325,16 +348,16 @@ async fn change_bits(core: &GridCore, destination: usize, crossing: &Crossing) -
 }
 
 /// Takes the linkset whose root is `root` out of `world`, if it is still
-/// here, unworn, nobody sits on it and it stands past an edge with a
-/// neighbour beyond: its prims with all the region kept of them, and its
-/// scripts as they stood.
+/// here, unworn, nobody sits on it and it stands in another region of the
+/// grid, where whatever filed it to cross took it: its prims with all the
+/// region kept of them, and its scripts as they stood.
 fn pack(world: &mut SceneFixtures, root: RegionLocalObjectId, now: Instant) -> Option<Crossing> {
     let record = world.objects.get(root)?;
     let position = record.motion.position.clone();
-    if record.parent_id != RegionLocalObjectId(0) || !may_cross(world, root, &position) {
+    if record.parent_id != RegionLocalObjectId(0) || !free_to_leave(world, root) {
         return None;
     }
-    let offset = ObjectCrossing::offset_of(&position);
+    let offset = world.crossing.holder_of(&position)?;
     let members: Vec<RegionLocalObjectId> = std::iter::once(root)
         .chain(crate::link_sets::children_in_order(world, root))
         .collect();
@@ -396,7 +419,7 @@ fn unpack(
     let Some(root_id) = ids.first().copied() else {
         return Vec::new();
     };
-    let shift = |at: f32, step: i8| at - f32::from(step) * REGION_SIDE_M;
+    let shift = |at: f32, step: i16| at - f32::from(step) * REGION_SIDE_M;
     let away = now.saturating_duration_since(crossing.left_at);
     let mut records = Vec::with_capacity(ids.len());
     for (prim, id) in crossing.prims.iter().zip(&ids) {
@@ -477,7 +500,7 @@ mod test {
     fn east_only() -> ObjectCrossing {
         ObjectCrossing {
             policy: crate::ImitatedGrid::SecondLife.object_crossing_policy(),
-            neighbours: BTreeSet::from([(1, 0)]),
+            regions: BTreeSet::from([(1, 0)]),
             departures: Vec::new(),
             held: Vec::new(),
         }
@@ -495,6 +518,39 @@ mod test {
         assert!(!crossing.enters(&at(-2.0, 128.0)));
         assert!(!crossing.enters(&at(258.0, 258.0)));
         assert!(!crossing.enters(&at(128.0, 128.0)));
+        assert!(!crossing.enters(&at(520.0, 128.0)));
+    }
+
+    /// The local OpenSim's layout as the `events/os-teleport-far` probe saw
+    /// it from Default Region: neighbours east, north and north-east, and a
+    /// region two to the west that touches none of them.
+    fn opensim_layout() -> ObjectCrossing {
+        ObjectCrossing {
+            policy: crate::ImitatedGrid::OpenSim.object_crossing_policy(),
+            regions: BTreeSet::from([(1, 0), (0, 1), (1, 1), (-2, 0)]),
+            ..ObjectCrossing::default()
+        }
+    }
+
+    #[test]
+    fn a_move_crosses_into_a_corner_neighbour_but_not_a_region_beyond() {
+        let crossing = opensim_layout();
+        assert!(crossing.enters(&at(258.0, 258.0)));
+        assert!(!crossing.enters(&at(-392.0, 128.0)));
+        assert!(!crossing.enters(&at(-2.0, 128.0)));
+    }
+
+    #[test]
+    fn a_teleport_reaches_any_region_that_holds_the_point() {
+        let crossing = opensim_layout();
+        assert!(crossing.teleport_reaches(&at(-392.0, 128.0)));
+        assert_eq!(crossing.holder_of(&at(-392.0, 128.0)), Some((-2, 0)));
+        assert_eq!(crossing.holder_of(&at(376.0, 384.0)), Some((1, 1)));
+        assert!(crossing.teleport_reaches(&at(258.0, 128.0)));
+        // Five to the west, and one to the west, hold no region.
+        assert!(!crossing.teleport_reaches(&at(-1160.0, 128.0)));
+        assert!(!crossing.teleport_reaches(&at(-2.0, 128.0)));
+        assert!(!crossing.teleport_reaches(&at(128.0, 128.0)));
     }
 
     #[test]

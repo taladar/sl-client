@@ -1130,11 +1130,12 @@ scope of 236` as this was written):
   the water hold a physical object up, `osVolumeDetect` is `llVolumeDetect`
   for a root and a child's own for a child, and `osTeleportObject` moves an
   object with OpenSim's answers: 1 within the region; 0 for a point off it,
-  where the object crosses into a neighbour once OpenSim's next async pass
-  has handed its scripts what they heard, or stays and stops where there is
-  none; −1 for a worn object, one with a keyframed motion, one in transit, or
-  a stranger's on land the owner has no say over. OpenSim's cool-downs per
-  mover are never in force, as its code never records one
+  where the object crosses into whatever region of the grid holds the point,
+  however far, once OpenSim's next async pass has handed its scripts what
+  they heard, or stays and stops where none does; −1 for a worn object, one
+  with a keyframed motion, one in transit, or a stranger's on land the owner
+  has no say over. OpenSim's cool-downs per mover are never in force, as its
+  code never records one
   ([what a viewer's change raises](../gridspec/lsl.md#changed-what-a-viewers-change-raises)).
 
 - **Later, with the tranche of the `ll*` functions they shadow** — URLs
