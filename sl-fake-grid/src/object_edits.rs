@@ -324,10 +324,18 @@ pub(crate) fn answer_object_edit(
             // A place the grid does not take. An object that leaves the world
             // for it is the region's to file, which has the inventory and the
             // asset store this module does not.
-            let placement = transform
-                .position
-                .as_ref()
-                .map_or(Placement::Taken, |position| policy.placement(position));
+            // A root moved over an edge with a neighbour beyond it crosses
+            // there, as on both grids (`events/changed-crossing`); the
+            // heartbeat carries it over ([`crate::object_crossing`]).
+            let crosses = transform.position.as_ref().is_some_and(|position| {
+                world.root_of(target) == target
+                    && crate::object_crossing::may_cross(world, target, position)
+            });
+            let placement = match transform.position.as_ref() {
+                Some(_position) if crosses => Placement::Taken,
+                Some(position) => policy.placement(position),
+                None => Placement::Taken,
+            };
             if placement == Placement::Returned {
                 return None;
             }
@@ -357,6 +365,9 @@ pub(crate) fn answer_object_edit(
                 return Some(Vec::new());
             };
             crate::changes::transformed(world, target, transform);
+            if crosses {
+                world.crossing.depart(target);
+            }
             // A move and a turn come back in a terse update on both grids, a
             // resize in a full one.
             if transform.scale.is_some() {

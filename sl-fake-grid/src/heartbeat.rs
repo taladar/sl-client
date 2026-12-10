@@ -223,6 +223,7 @@ pub(crate) async fn beat(core: &std::sync::Arc<GridCore>, index: usize) -> Optio
     pulse.number = pulse.number.saturating_add(1);
     let number = pulse.number;
     let _scripts = crate::scripts::run_tick(core, index).await;
+    crate::object_crossing::cross_departures(core, index).await;
     move_agents(core, index, heartbeat.config.step, now).await;
     let since = number.saturating_sub(pulse.stats_tick);
     let stats = if since >= heartbeat.ticks_per_stats {

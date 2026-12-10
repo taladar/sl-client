@@ -2,7 +2,7 @@
 id: server-world-changed-object-crossing
 title: Measure and raise changed() when an unworn object crosses a region border
 topic: server
-status: ready
+status: done
 origin: server-world-changed-raisers (2026-11-03), left unmeasured
 refs: [server-world-changed-raisers, fake-grid-own-attachments-and-region-moves,
   server-physics-integration, viewer-object-moved-region-reuse]
@@ -56,3 +56,46 @@ per mover and the `OSTPOBJ_STOPONFAIL` flag); the fake grid answers it −1
 (`script_physics::teleport_object`) until objects cross. The fake grid's
 physics now moves a physical object by forces, impulses, vehicles and
 characters as well, all clamped at the region's edge.
+
+## Done (2026-12-10)
+
+- **Measured** by the new `events/changed-crossing` probe on the local OpenSim
+  under YEngine and XEngine. Its prims are a root A, a child B and a relay C
+  that stays put. A picks the nearest edge with a neighbour (`llEdgeOfWorld`),
+  stands 4 m inside it and crosses four ways: `llSetPos` 2 m past it,
+  `llSetRegionPos` there, an owner's edit move (the `edit` drive's
+  `what=move`), and a physical push (`llSetVelocity`). After each it steps home
+  and reports. The local grid's regions are separate, not a megaregion: A
+  crossed north into North Region.
+  - YEngine: `llSetPos`, the edit and the push cross. Both prims hear
+    `CHANGED_REGION` in the neighbour and `CHANGED_REGION | CHANGED_TELEPORT`
+    back home, and the scripts keep their globals, listens and permissions.
+    `llSetRegionPos` answers `FALSE` and stays.
+  - XEngine: every arrival starts every prim's scripts again, with no
+    `changed`, losing their globals and grant. The probe keeps what it needs in
+    the prims' descriptions to recover and report this.
+- **Aditi: not run.** No border spot with scripts allowed on both sides was
+  reachable. Filed as [[gridspec-object-crossing-aditi]], blocked on
+  [[gridspec-aditi-test-land]]. The Second Life flavour follows the
+  reference's documented behaviour (and the measured ridden-vehicle crossing).
+- **Book:** the crossing rows in `book/src/gridspec/lsl.md` § `changed`; the
+  probe corpus chapter's per-circuit derez and the XEngine restart pitfall.
+- **Runner:** `clear_away` derezzes the grounded prims with one `DeRezObject`
+  per circuit, since a prim that crossed is the neighbour's to derez.
+- **Fake grid:** `sl_fake_grid::object_crossing`, with
+  `ImitatedGrid::object_crossing_policy`.
+  - A script's `llSetPos`, Second Life's `llSetRegionPos` (10 m reach), an
+    edit move, or physics taking an unworn, unridden root past an edge with a
+    neighbour files a departure.
+  - The region's heartbeat carries each departing linkset into the neighbour
+    after the tick: its contents, its scripts (saved as they leave, brought
+    back by `RegionScripts::travel` with the change bits), what scripts wrote
+    of each prim, its seats, linkset data, pay layouts, and the root's physics.
+    It is killed on the old region's circuits and announced on the new one's,
+    under the same full ids and fresh local ids.
+  - OpenSim's `CHANGED_TELEPORT` comes where the owner's root presence in the
+    destination last came by a login or a teleport (`SimState::arrived_by`).
+  - Held by `an_object_crosses_into_the_next_region` on both flavours in
+    `tests/scripts.rs`.
+- `osTeleportObject` to a neighbour is left for
+  [[server-os-teleport-object-crossing]].

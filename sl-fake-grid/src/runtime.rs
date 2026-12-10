@@ -986,6 +986,7 @@ impl GridCore {
             // A login puts back on what the account last wore, as both grids
             // do; a teleport or a crossing carries it instead.
             state.rewear_on_arrival = true;
+            state.arrived_by = Some(crate::object_crossing::AgentArrival::Login);
             // What it made, the outfit folder as it wrote it, and the outfit
             // as it last stated it.
             if let Some(kept) = inventory {
@@ -1420,6 +1421,7 @@ impl GridCore {
             hidden: std::collections::BTreeSet::new(),
             rewear_on_arrival: false,
             arrived_at: None,
+            arrived_by: None,
             seq,
             region: region_index,
             ids,
@@ -2641,6 +2643,7 @@ impl FakeGridBuilder {
                 fixtures.linking = self.imitates.link_policy();
                 fixtures.contents = self.imitates.contents_policy();
                 fixtures.changes = self.imitates.change_policy();
+                fixtures.crossing.policy = self.imitates.object_crossing_policy();
                 fixtures.relays = self.imitates.relay_policy();
                 fixtures.presence = self.imitates.presence_policy();
                 fixtures.attachments = self.imitates.attachment_policy();
@@ -2919,6 +2922,13 @@ impl FakeGridBuilder {
                 asset_listener,
                 crate::http_service::Host::Assets,
             ));
+        }
+        // Where each region's neighbours lie, for an object crossing to one.
+        for index in 0..core.regions.len() {
+            let offsets = crate::object_crossing::neighbour_offsets(&core, index);
+            if let Some(region) = core.region(index) {
+                region.world.lock().crossing.neighbours = offsets;
+            }
         }
         // Every region ticks from the start, with or without anybody in it.
         for index in 0..core.regions.len() {

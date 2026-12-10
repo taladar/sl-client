@@ -13,13 +13,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | --- | --- |
 | ideas | 130 |
 | ready | 287 |
-| blocked | 34 |
+| blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1700 |
+| done | 1701 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2215** |
+| **total** | **2217** |
 
 ## ideas (130)
 
@@ -998,9 +998,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
   grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
   (done))
-- [`server-world-changed-object-crossing`](ready/server-world-changed-object-crossing.md)
-  — Measure and raise changed() when an unworn object crosses a region border
-  (blocked by `gridspec-neighbours-crossing` (done))
+- [`server-os-teleport-object-crossing`](ready/server-os-teleport-object-crossing.md)
+  — Measure and imitate osTeleportObject to a point in a neighbouring region
 
 ### gridspec
 
@@ -1010,7 +1009,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
-## blocked (34)
+## blocked (35)
 
 ### viewer
 
@@ -1120,6 +1119,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### gridspec
 
+- [`gridspec-object-crossing-aditi`](blocked/gridspec-object-crossing-aditi.md)
+  — Measure an unworn object crossing a region border on aditi (blocked by
+  `gridspec-aditi-test-land`)
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
@@ -1152,7 +1154,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1700)
+## done (1701)
 
 ### protocol
 
@@ -4789,6 +4791,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   agent never moves — AgentUpdate is decoded and ignored (blocked by
   `server-world-heartbeat` (done), `gridspec-neighbours-crossing` (done),
   `gridspec-agent-movement` (done))
+- [`server-world-changed-object-crossing`](done/server-world-changed-object-crossing.md)
+  — Measure and raise changed() when an unworn object crosses a region border
+  (blocked by `gridspec-neighbours-crossing` (done))
 - [`server-world-changed-owner-deed`](done/server-world-changed-owner-deed.md) —
   Measure and raise CHANGED_OWNER when an object is deeded to a group (blocked
   by `server-fake-grid-groups` (done))

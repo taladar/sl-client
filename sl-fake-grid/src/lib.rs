@@ -47,6 +47,7 @@ pub mod movement;
 pub mod mutes;
 pub mod neighbours;
 mod notecards;
+mod object_crossing;
 mod object_edits;
 mod object_rights;
 pub mod parcel_access;

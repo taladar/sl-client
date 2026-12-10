@@ -1666,10 +1666,18 @@ async fn clear_away(
             })
             .await?;
     }
-    if !grounded.is_empty() {
+    // One derez per region: a probe's object may have crossed into a
+    // neighbour (`events/changed-crossing`) and not come back, and a derez
+    // names the objects of one region alone.
+    let mut by_circuit: BTreeMap<_, Vec<ScopedObjectId>> = BTreeMap::new();
+    for prim in grounded {
+        let scoped = prim.scoped_id();
+        by_circuit.entry(scoped.circuit).or_default().push(scoped);
+    }
+    for local_ids in by_circuit.into_values() {
         session
             .send(Command::DerezObjects {
-                local_ids: grounded.iter().map(|prim| prim.scoped_id()).collect(),
+                local_ids,
                 destination: DeRezDestination::Trash(trash),
                 transaction_id: TransactionId::from(Uuid::new_v4()),
                 group_id: None,

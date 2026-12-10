@@ -1,0 +1,41 @@
+grid: fake-opensim
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Fake Region
+engine: sl-lsl-runtime imitating YEngine
+settings: sl-fake-grid's: each flavour's measured timer floor, ScriptDelayFactor=1.0, the stock [OSSL] settings, llHTTPRequest answered by the injected responder
+
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+PROBE events/changed-crossing rec=start region="Fake Region" channel="OpenSim" version="sl-fake-grid 0.1.0"
+PROBE events/changed-crossing rec=waiting drive=answer grant=128
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# question permissions=128 object="Object" owner="<first> <last>" experience=none
+# answer grant=128
+PROBE events/changed-crossing rec=permissions prim=A got=128
+PROBE events/changed-crossing rec=linked bits=LINK
+PROBE events/changed-crossing rec=edge edge=east
+PROBE events/changed-crossing rec=changed prim=A leg=setpos bits=REGION where=away
+PROBE events/changed-crossing rec=changed prim=A leg=setpos bits=REGION|TELEPORT where=home
+PROBE events/changed-crossing rec=leg leg=setpos answered=1 crossed=1 result=-1 back=1 armed=1 where=home
+PROBE events/changed-crossing rec=changed prim=B leg=setpos bits=REGION where=away
+PROBE events/changed-crossing rec=changed prim=B leg=setpos bits=REGION|TELEPORT where=home
+PROBE events/changed-crossing rec=child leg=setpos answered=1 armed=1 where=home
+PROBE events/changed-crossing rec=leg leg=regionpos answered=1 crossed=0 result=0 back=0 armed=1 where=home
+PROBE events/changed-crossing rec=child leg=regionpos answered=1 armed=1 where=home
+PROBE events/changed-crossing rec=waiting drive=edit what=move value=6,0,0
+# edit prim=A what=move value=<6, 0, 0>
+PROBE events/changed-crossing rec=changed prim=A leg=edit bits=REGION where=away
+PROBE events/changed-crossing rec=changed prim=A leg=edit bits=REGION|TELEPORT where=home
+PROBE events/changed-crossing rec=leg leg=edit answered=1 crossed=1 result=-1 back=1 armed=1 where=home
+PROBE events/changed-crossing rec=changed prim=B leg=edit bits=REGION where=away
+PROBE events/changed-crossing rec=changed prim=B leg=edit bits=REGION|TELEPORT where=home
+PROBE events/changed-crossing rec=child leg=edit answered=1 armed=1 where=home
+PROBE events/changed-crossing rec=changed prim=A leg=push bits=REGION where=away
+PROBE events/changed-crossing rec=changed prim=A leg=push bits=REGION|TELEPORT where=home
+PROBE events/changed-crossing rec=leg leg=push answered=1 crossed=1 result=-1 back=1 armed=1 where=home
+PROBE events/changed-crossing rec=changed prim=B leg=push bits=REGION where=away
+PROBE events/changed-crossing rec=changed prim=B leg=push bits=REGION|TELEPORT where=home
+PROBE events/changed-crossing rec=child leg=push answered=1 armed=1 where=home
+PROBE events/changed-crossing rec=end

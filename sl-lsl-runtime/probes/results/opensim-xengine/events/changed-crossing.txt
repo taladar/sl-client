@@ -1,0 +1,46 @@
+grid: opensim-xengine
+date: 2026-12-10
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Default Region
+engine: XEngine
+settings: OpenSimDefaults.ini: [YEngine] MinTimerInterval=0.1; [XEngine] MinTimerInterval unset (LSL_Api default 0.5); ScriptDelayFactor=1.0, SensorMaxRange=96, SensorMaxResults=16, UseLlCastRayV3=false (defaults) on both; [YEngine] ScriptHeapSize=1024 KiB, ScriptStackSize=2048 KiB (defaults); OpenSim.ini [Network] OutboundDisallowForUserScriptsExcept=127.0.0.1:9000 (the simulator itself), [ScriptsHttpRequestModule] and llHTTPRequest limits at their defaults
+
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+# chat type=say from="Object" length=14 text="Script running"
+PROBE events/changed-crossing rec=start region="Default Region" channel="OpenSim" version="OpenSim 0.9.2.1 Yeti Dev   5f136fc (Unix/Mono)"
+PROBE events/changed-crossing rec=waiting drive=answer grant=128
+# question permissions=128 object="Object" owner="<first> <last>" experience=none
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# chat by=other type=say from="Object" length=14 text="Script running"
+# answer grant=128
+PROBE events/changed-crossing rec=permissions prim=A got=128
+PROBE events/changed-crossing rec=linked bits=LINK
+PROBE events/changed-crossing rec=edge edge=north
+PROBE events/changed-crossing rec=reset prim=A leg=setpos where=home
+PROBE events/changed-crossing rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/changed-crossing rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/changed-crossing rec=leg leg=reset answered=1 crossed=0 result=-1 back=0 armed=0 where=home
+PROBE events/changed-crossing rec=reset prim=B leg=setpos where=home
+PROBE events/changed-crossing rec=reset prim=B leg=setpos bits=0 where=home
+PROBE events/changed-crossing rec=child leg=setpos answered=1 armed=0 where=home
+PROBE events/changed-crossing rec=leg leg=regionpos answered=1 crossed=0 result=0 back=0 armed=0 where=home
+PROBE events/changed-crossing rec=child leg=regionpos answered=1 armed=0 where=home
+PROBE events/changed-crossing rec=waiting drive=edit what=move value=0,6,0
+# edit prim=A what=move value=<0, 6, 0>
+PROBE events/changed-crossing rec=reset prim=A leg=edit where=home
+PROBE events/changed-crossing rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/changed-crossing rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/changed-crossing rec=leg leg=reset answered=1 crossed=0 result=-1 back=0 armed=0 where=home
+PROBE events/changed-crossing rec=reset prim=B leg=edit where=home
+PROBE events/changed-crossing rec=reset prim=B leg=edit bits=0 where=home
+PROBE events/changed-crossing rec=child leg=edit answered=1 armed=0 where=home
+PROBE events/changed-crossing rec=reset prim=A leg=push where=home
+PROBE events/changed-crossing rec=reset prim=A leg=reset bits=0 where=away
+PROBE events/changed-crossing rec=reset prim=A leg=reset bits=0 where=home
+PROBE events/changed-crossing rec=leg leg=reset answered=1 crossed=0 result=-1 back=0 armed=0 where=home
+PROBE events/changed-crossing rec=reset prim=B leg=push where=home
+PROBE events/changed-crossing rec=reset prim=B leg=push bits=0 where=home
+PROBE events/changed-crossing rec=child leg=push answered=1 armed=0 where=home
+PROBE events/changed-crossing rec=end

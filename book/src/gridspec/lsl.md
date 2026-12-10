@@ -2284,7 +2284,8 @@ after it.
 Measured on 2026-11-03 by `events/changed-edits`, `events/changed-contents`,
 `events/changed-owner` and `events/changed-worn`, on aditi (Mauve) and the
 local OpenSim under both engines, which agree but where the last table says;
-`events/changed-deed` on 2026-12-10 likewise.
+`events/changed-deed` on 2026-12-10 likewise, and `events/changed-crossing`
+that day on the local OpenSim alone.
 The runner made each change as the reference viewer makes it, one every few
 seconds (the `edit`, `contents`, `buy` and `deed` drives,
 [the probe corpus](../tools/lsl-probes.md#writing-a-probe)); prims A (the
@@ -2320,6 +2321,10 @@ root) and B (its child) each printed every `changed` event they got.
 | … then deeds it to that group (`ObjectOwner` naming the root alone) | **one** `CHANGED_OWNER` in each prim; `llGetOwner()` is the group already in the handler; the scripts run on, with no `state_entry` again and their globals kept, but `PERMISSION_CHANGE_LINKS`, granted by the owner before, is gone (`llGetPermissions()` 0, `llGetPermissionsKey()` `NULL_KEY`); the last owner reads the deeder (it read `NULL_KEY` before, the object never having changed hands) | the same under both engines, but for the last owner before the deed, which reads the owner itself on OpenSim | the same, the last owner before as its grid |
 | worn, its wearer teleports to another region and back | `CHANGED_REGION \| CHANGED_TELEPORT` on arrival, each way, and nothing else | YEngine: 32768 as it leaves, run while the script is still in the region it leaves, then `CHANGED_REGION \| CHANGED_TELEPORT` on arrival, each way; **XEngine runs `state_entry` again** in the object on each arrival, so the script loses its globals and nothing it held of the trip survives | each flavour as its grid: the region left gives the script its next tick to run the 32768 before the object goes |
 | … then dropped (measured 2026-11-10) | `attach(NULL_KEY)` alone | `attach(NULL_KEY)` alone under both engines, and nothing in the five seconds after — where a drop of an object put on in the region raises 32768 first (`events/attach`) | each flavour as its grid |
+| not worn, its root's script `llSetPos`es it past an edge with a neighbour beyond, then back (measured on OpenSim 2026-12-10, `events/changed-crossing`; **not measured**: aditi offered no border our avatars could reach with scripts allowed on both sides) | the whole linkset crosses; `CHANGED_REGION` in every prim on arrival, each way, the scripts running on with their globals, listens and permissions (the reference's documented behaviour; a ridden vehicle `llSetPos`ed over a border was measured to cross and hear `CHANGED_REGION`, [A seated crossing](teleport.md#a-seated-crossing)) | YEngine: the same, but `CHANGED_REGION \| CHANGED_TELEPORT` on arriving back where the owner logged in (the arriving scripts take the owner's presence's teleport flags, and its presence there came by its login); **XEngine runs `state_entry` again** in every prim on each arrival and raises no `changed`, so the scripts lose their globals and the owner's grant | each flavour as its grid, OpenSim's `CHANGED_TELEPORT` where the owner's root presence there last came by a login or a teleport (`sl_fake_grid::object_crossing`) |
+| … `llSetRegionPos` to a point 2 m past that edge | crosses, as `llSetPos` does, up to 10 m past it (documented) | **`FALSE`**, the object stays where it is, under both engines | each flavour as its grid |
+| … the owner moves it there in the edit tools (`MultipleObjectUpdate`) | crosses (documented) | crosses, as `llSetPos` does | each flavour as its grid |
+| … made physical and pushed over it (`llSetVelocity`) | crosses (documented) | crosses, as `llSetPos` does | each flavour as its grid |
 
 ### Sound, particles, texture animation and media
 

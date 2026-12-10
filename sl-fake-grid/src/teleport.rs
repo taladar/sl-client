@@ -455,6 +455,10 @@ pub(crate) async fn teleport_session(
     let preferences = source.with_sim(|sim| sim.agent_preferences().clone()).await;
     dest.with_sim(|sim| sim.merge_agent_preferences(&preferences))
         .await;
+    dest.with_state(|state| {
+        state.arrived_by = Some(crate::object_crossing::AgentArrival::Teleport);
+    })
+    .await;
     // Subscribe before the finish goes out, or the arrival can slip past.
     let mut dest_events = dest.subscribe_events();
 

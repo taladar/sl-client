@@ -169,6 +169,7 @@ pub(crate) async fn cross_session(
     {
         let mut state = destination.state.lock().await;
         state.sim.set_arrival_position(position, look_at);
+        state.arrived_by = Some(crate::object_crossing::AgentArrival::Crossing);
         if policy.handshake_on_crossing {
             let identity = state.identity.clone();
             state.sim.greet_on_arrival(identity);

@@ -350,6 +350,17 @@ enum EngineCall {
     },
 }
 
+/// What a region's scripts keep of an object as a whole, beside each
+/// script, taken along when it leaves for another region
+/// ([`RegionScripts::take_object_data`]).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ObjectData {
+    /// Its linkset data store (`llLinksetDataWrite`).
+    linkset_data: Option<LinksetData>,
+    /// Each of its prims' pay layout (`llSetPayPrice`), by the prim's key.
+    pay_prices: BTreeMap<ObjectKey, PayPrice>,
+}
+
 /// A script arriving in the region with the object it is in.
 #[derive(Debug, Clone)]
 struct Arriving {
@@ -640,6 +651,29 @@ impl RegionScripts {
             }
         }
         saved
+    }
+
+    /// Takes out what the region keeps of the object whose root is `root`
+    /// and whose prims are `prims` as a whole, beside its scripts: its
+    /// linkset data store and each prim's pay layout, for an object leaving
+    /// for another region ([`crate::object_crossing`]).
+    pub(crate) fn take_object_data(&mut self, root: ObjectKey, prims: &[ObjectKey]) -> ObjectData {
+        ObjectData {
+            linkset_data: self.linkset_data.remove(&root),
+            pay_prices: prims
+                .iter()
+                .filter_map(|prim| Some((*prim, self.pay_prices.remove(prim)?)))
+                .collect(),
+        }
+    }
+
+    /// Puts back what [`take_object_data`](Self::take_object_data) took, for
+    /// the object whose root is `root`, arrived here.
+    pub(crate) fn restore_object_data(&mut self, root: ObjectKey, held: ObjectData) {
+        if let Some(data) = held.linkset_data {
+            let _previous = self.linkset_data.insert(root, data);
+        }
+        self.pay_prices.extend(held.pay_prices);
     }
 
     /// The script `item` arrives in `prim` with a rez, `away` after its
@@ -3047,15 +3081,27 @@ impl Host for RegionHost<'_> {
         };
         let mut to = local;
         // An unworn root's position is a place in the region: it stays out
-        // of the ground, as on both grids, and in the region. A move past the
-        // edge would cross to a neighbour on Second Life; the fake grid does
-        // not carry an object over a border yet
-        // (`server-world-changed-object-crossing`), so the prim stays where
-        // it was, as OpenSim's refusal of a position outside its region
-        // leaves it.
+        // of the ground, as on both grids, and in the region. A move past an
+        // edge with a neighbour beyond it takes the object there, as on both
+        // grids (`events/changed-crossing`): it stands past the edge until
+        // the heartbeat carries it over ([`crate::object_crossing`]). Past
+        // any other edge the prim stays where it was.
         if origin.local_id == origin.root && self.world.objects.attached_to(origin.root).is_none() {
             let edge = u16::try_from(REGION_EDGE_M).map_or(f32::MAX, f32::from);
             if !(0.0..edge).contains(&to.x) || !(0.0..edge).contains(&to.y) {
+                if !crate::object_crossing::may_cross(self.world, origin.root, &to) {
+                    return;
+                }
+                let Some(mut prim) = self.world.object_mut(origin.root) else {
+                    return;
+                };
+                prim.motion.position = to.clone();
+                drop(prim);
+                self.world.crossing.depart(origin.root);
+                self.effects.push(Effect::Moved {
+                    prim: origin.root,
+                    to,
+                });
                 return;
             }
             let ground = self.core.region(self.index).map_or(0.0, |region| {
@@ -3139,7 +3185,18 @@ impl Host for RegionHost<'_> {
         }
         let edge = u16::try_from(REGION_EDGE_M).map_or(f32::MAX, f32::from);
         if !(0.0..edge).contains(&position.x) || !(0.0..edge).contains(&position.y) {
-            return None;
+            // Second Life's reaches a little way into a neighbour, the object
+            // crossing there; OpenSim's refuses ([`ObjectCrossingPolicy`]).
+            if !self.world.crossing.region_pos_reaches(&position)
+                || !crate::object_crossing::may_cross(self.world, origin.root, &position)
+            {
+                return None;
+            }
+            let mut root = self.world.object_mut(origin.root)?;
+            root.motion.position = position.clone();
+            drop(root);
+            self.world.crossing.depart(origin.root);
+            return Some(position);
         }
         let ground = self.core.region(self.index).map_or(0.0, |region| {
             self.world

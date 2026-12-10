@@ -199,6 +199,11 @@ pub(crate) struct SimState {
     /// the arrival is handled, not where a task that heard of it wakes up —
     /// two tasks woken by one event read two different clocks.
     pub(crate) arrived_at: Option<Instant>,
+    /// How the agent last came to be rooted here: by its login, a teleport
+    /// or a crossing; [`None`] for a circuit that was never its root. Kept
+    /// when the agent moves on, as OpenSim's presence keeps its teleport
+    /// flags ([`crate::object_crossing`]).
+    pub(crate) arrived_by: Option<crate::object_crossing::AgentArrival>,
     /// The region's residents a private parcel hides from this session's
     /// viewer ([`SceneFixtures::hides`](crate::world::SceneFixtures::hides)):
     /// killed for it, or never sent, and introduced again when it no longer

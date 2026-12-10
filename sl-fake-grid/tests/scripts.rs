@@ -1974,6 +1974,104 @@ default
         a_worn_script_hears_its_departure_where_it_leaves(ImitatedGrid::OpenSim).await
     }
 
+    /// A script that, told `go` on channel 7, walks its object east into the
+    /// next region and back, counting the changes it hears in a global (but
+    /// OpenSim's `CHANGED_POSITION`) and telling its owner the one it hears
+    /// home again.
+    const CROSSER_SOURCE: &str = "integer crossings;
+default
+{
+    state_entry()
+    {
+        llListen(7, \"\", NULL_KEY, \"go\");
+    }
+    listen(integer channel, string name, key id, string message)
+    {
+        llSetRegionPos(<252.0, 128.0, 25.5>);
+        llSetPos(<258.0, 128.0, 25.5>);
+        llSetTimerEvent(0.5);
+    }
+    timer()
+    {
+        if (llGetRegionName() == \"Fake Region East\")
+        {
+            llSetPos(llGetPos() - <8.0, 0.0, 0.0>);
+        }
+    }
+    changed(integer change)
+    {
+        // OpenSim's moves raise a bit of their own.
+        change = change & ~32768;
+        if (change == 0)
+        {
+            return;
+        }
+        ++crossings;
+        if (llGetRegionName() != \"Fake Region East\")
+        {
+            llSetTimerEvent(0.0);
+            llRegionSayTo(llGetOwner(), 0, \"changed \" + (string)change + \" \"
+                + llGetRegionName() + \" \" + (string)crossings);
+        }
+    }
+}
+";
+
+    /// An object a script moves over the region's east edge crosses into the
+    /// neighbour there, leaving the region, and its script runs on there:
+    /// moved back, it hears `CHANGED_REGION` at home with its global counting
+    /// both crossings; on OpenSim with `CHANGED_TELEPORT`, as the owner's
+    /// presence there came by its login (`events/changed-crossing`).
+    async fn an_object_crosses_into_the_next_region(
+        imitated: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let region = region_of(&[ScriptedBox {
+            local_id: SEAT,
+            source: CROSSER_SOURCE.to_owned(),
+            experience: None,
+        }])?;
+        let mut scene = scene_beside(
+            imitated,
+            region,
+            RegionConfig {
+                heartbeat: HeartbeatConfig::stepped(Duration::from_millis(100)),
+                ..RegionConfig::default()
+            },
+            AccountConfig {
+                agent_id: Some(box_owner()),
+                ..AccountConfig::new("Test", "User", "password")
+            },
+            vec![east_region()],
+        )
+        .await?;
+        scene.tick(2).await?;
+        scene.shout("go").await?;
+        let home = if imitated == ImitatedGrid::OpenSim {
+            format!("changed 768 {REGION} 2")
+        } else {
+            format!("changed 256 {REGION} 2")
+        };
+        assert_eq!(
+            changes_ticking(&mut scene, 1).await?,
+            vec![home],
+            "{imitated:?}"
+        );
+        scene.stop();
+        Ok(())
+    }
+
+    /// On a grid imitating Second Life.
+    #[tokio::test]
+    async fn an_object_crosses_into_the_next_region_on_second_life() -> Result<(), TestError> {
+        an_object_crosses_into_the_next_region(ImitatedGrid::SecondLife).await
+    }
+
+    /// On a grid imitating OpenSim.
+    #[tokio::test]
+    async fn an_object_crosses_into_the_next_region_on_opensim() -> Result<(), TestError> {
+        an_object_crosses_into_the_next_region(ImitatedGrid::OpenSim).await
+    }
+
     /// On a grid imitating Second Life.
     #[tokio::test]
     async fn an_object_is_worn_dropped_and_worn_again_on_second_life() -> Result<(), TestError> {

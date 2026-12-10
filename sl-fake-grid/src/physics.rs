@@ -488,6 +488,18 @@ pub struct Physics {
     pub(crate) raised: Vec<(RegionLocalObjectId, &'static str)>,
 }
 
+/// The physics of an object leaving for another region, by its root's key
+/// ([`Physics::take_object`]).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CarriedPhysics {
+    /// What its scripts set.
+    settings: Option<Settings>,
+    /// Its motion, if it is physical.
+    body: Option<Body>,
+    /// What it weighed when first seen ([`MassRule::AsRezzed`]).
+    rezzed_mass: Option<f32>,
+}
+
 /// A prim's physics shape as last rebuilt, and the scale waiting for the
 /// next rebuild.
 #[derive(Debug, Clone, PartialEq)]
@@ -516,6 +528,32 @@ pub(crate) struct Walker {
 }
 
 impl Physics {
+    /// Takes out what the region's physics keeps of the object whose root's
+    /// key is `root`, for an object leaving for another region: what its
+    /// scripts set, its motion and its first mass. Its contacts, filters and
+    /// motions played go with what it leaves.
+    pub(crate) fn take_object(&mut self, root: ObjectKey) -> CarriedPhysics {
+        CarriedPhysics {
+            settings: self.settings.remove(&root),
+            body: self.bodies.remove(&root),
+            rezzed_mass: self.rezzed_mass.remove(&root),
+        }
+    }
+
+    /// Puts back what [`take_object`](Self::take_object) took, for the
+    /// object whose root's key is `root`, arrived here.
+    pub(crate) fn restore_object(&mut self, root: ObjectKey, carried: CarriedPhysics) {
+        if let Some(settings) = carried.settings {
+            let _previous = self.settings.insert(root, settings);
+        }
+        if let Some(body) = carried.body {
+            let _previous = self.bodies.insert(root, body);
+        }
+        if let Some(mass) = carried.rezzed_mass {
+            let _previous = self.rezzed_mass.insert(root, mass);
+        }
+    }
+
     /// A region's physics under `policy`, nothing moving yet.
     #[must_use]
     pub fn new(policy: PhysicsPolicy) -> Self {
@@ -1607,8 +1645,17 @@ fn advance(
         velocity = with(&velocity, Axis::Z, along(&velocity, Axis::Z).max(0.0));
     }
     let mut placed = plus(&position, &moved);
-    placed.x = placed.x.clamp(0.0, REGION_EDGE - CONTACT);
-    placed.y = placed.y.clamp(0.0, REGION_EDGE - CONTACT);
+    // Over an edge with a neighbour beyond it, the object crosses there, as
+    // on both grids (`events/changed-crossing`); the heartbeat carries it
+    // over ([`crate::object_crossing`]).
+    let outside =
+        !(0.0..REGION_EDGE).contains(&placed.x) || !(0.0..REGION_EDGE).contains(&placed.y);
+    if outside && crate::object_crossing::may_cross(world, root, &placed) {
+        world.crossing.depart(root);
+    } else {
+        placed.x = placed.x.clamp(0.0, REGION_EDGE - CONTACT);
+        placed.y = placed.y.clamp(0.0, REGION_EDGE - CONTACT);
+    }
     let moved = minus(&placed, &position);
     let turned = spun(&rotation, &omega, dt);
     let turning = length(&omega) * dt > 1e-6;

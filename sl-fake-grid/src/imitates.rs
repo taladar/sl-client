@@ -1734,6 +1734,36 @@ impl ImitatedGrid {
         }
     }
 
+    /// How an object that is not worn crosses into a neighbouring region by
+    /// itself — measured on OpenSim by the `events/changed-crossing` probe
+    /// under YEngine and XEngine (2026-12-10, `book/src/gridspec/lsl.md`
+    /// § `changed`); aditi offered no border our avatars could reach with
+    /// scripts allowed on both sides, so Second Life's is the reference's
+    /// documented one, not a measurement.
+    ///
+    /// On both, a script's `llSetPos` past an edge with a neighbour beyond
+    /// it, a viewer's move there and a physical object's motion over it take
+    /// the object into the neighbour, and every prim's scripts hear
+    /// `CHANGED_REGION` there, running on with their globals and listens.
+    /// OpenSim's `llSetRegionPos` refuses any point outside the region, and
+    /// its arriving scripts hear `CHANGED_TELEPORT` as well where the owner's
+    /// presence last came by a login or a teleport (in practice: back home
+    /// in the region its owner logged in to). Second Life's `llSetRegionPos`
+    /// reaches ten metres into the neighbour.
+    #[must_use]
+    pub const fn object_crossing_policy(self) -> ObjectCrossingPolicy {
+        match self {
+            Self::SecondLife => ObjectCrossingPolicy {
+                region_pos_reach: Some(10.0),
+                teleport_bit_from_owner: false,
+            },
+            Self::OpenSim => ObjectCrossingPolicy {
+                region_pos_reach: None,
+                teleport_bit_from_owner: true,
+            },
+        }
+    }
+
     /// How this grid answers a script upload — measured by the
     /// `script-compile` census on aditi and the local OpenSim (2026-10-25,
     /// `book/src/gridspec/lsl.md` § Compiling), and applied by
@@ -4061,6 +4091,30 @@ impl Default for ChangePolicy {
     /// Second Life's, as the grid's own default flavour is.
     fn default() -> Self {
         ImitatedGrid::SecondLife.change_policy()
+    }
+}
+
+/// How an object that is not worn crosses into a neighbouring region by
+/// itself, where the grids disagree ([`ImitatedGrid::object_crossing_policy`]).
+/// A script's `llSetPos` past an edge with a neighbour beyond it, and a
+/// physical object's motion over it, cross on both.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObjectCrossingPolicy {
+    /// How far past an edge with a neighbour `llSetRegionPos` takes an
+    /// object, in metres; [`None`] where it refuses any point outside the
+    /// region (`FALSE`), as OpenSim's does.
+    pub region_pos_reach: Option<f32>,
+    /// Whether the scripts of an object arriving where its owner's presence
+    /// last came by a login or a teleport hear `CHANGED_TELEPORT` with
+    /// `CHANGED_REGION`: OpenSim's, whose arriving scripts take the owner's
+    /// presence's teleport flags for their own.
+    pub teleport_bit_from_owner: bool,
+}
+
+impl Default for ObjectCrossingPolicy {
+    /// Second Life's, as the grid's own default flavour is.
+    fn default() -> Self {
+        ImitatedGrid::SecondLife.object_crossing_policy()
     }
 }
 

@@ -337,7 +337,11 @@ What has bitten already, and how a probe should be shaped for it:
   time its wearer arrives in a region (`events/changed-worn`), globals lost: a
   probe that sends a wearer `away` keeps what it must not lose in the object's
   description, and tells a fresh start from such a restart by
-  `llGetAttached`.
+  `llGetAttached`. An object that crosses a border by itself is started again
+  in every prim on each arrival likewise, with no `changed` at all
+  (`events/changed-crossing`, whose prims keep the region they began in, the
+  edge they cross and the restarts not yet reported in their descriptions, and
+  step home on a restart over the border).
 - **The runner is slow back from a trip `away`.** It settles the owner in and
   walks it to the build location before it answers anything, which can take
   half a minute on Second Life; a probe that asks a question right after the
@@ -441,7 +445,9 @@ with `pos` in the region). It keeps the probe's owner-say lines from its prims,
 and every `DEBUG_CHANNEL` message they send as a `# debug-channel:` note
 (`# debug-channel by=other:` for what the other avatar is sent; an owner-say
 line that is not a probe line as `# owner-say:`), until `end` or three minutes
-(the header's `deadline`, if it has one), then derezzes the prims to the Trash —
+(the header's `deadline`, if it has one), then derezzes the prims to the Trash,
+one `DeRezObject` for each region's circuit they stand in, since a prim that
+crossed a border (`events/changed-crossing`) is the neighbour's to derez —
 and so it does when the grid refuses one of a probe's rezzes, with the prims
 already rezzed, before the run fails. Then it puts each avatar back on the spot
 it stood on before the first probe, so that nothing a probe did to an avatar
