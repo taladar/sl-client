@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 286 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 6 |
-| done | 1704 |
+| bugs | 5 |
+| done | 1705 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2220** |
@@ -1136,7 +1136,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (6)
+## bugs (5)
 
 ### viewer
 
@@ -1152,12 +1152,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-### test
-
-- [`bug-e2e-live-script-fault-fill-indents`](bugs/bug-e2e-live-script-fault-fill-indents.md)
-  — The live script-fault test's script text comes out re-indented
-
-## done (1704)
+## done (1705)
 
 ### protocol
 
@@ -3960,6 +3955,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
+- [`bug-e2e-live-script-fault-fill-indents`](done/bug-e2e-live-script-fault-fill-indents.md)
+  — The live script-fault test's script text comes out re-indented
 - [`fake-grid-own-attachments-and-region-moves`](done/fake-grid-own-attachments-and-region-moves.md)
   — Fake grid — the agent's own attachments, the COF, and region moves (blocked
   by `gridspec-outfits-wearables` (done), `gridspec-attachments` (done))

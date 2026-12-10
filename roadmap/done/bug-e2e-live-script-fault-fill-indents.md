@@ -2,7 +2,7 @@
 id: bug-e2e-live-script-fault-fill-indents
 title: The live script-fault test's script text comes out re-indented
 topic: test
-status: bugs
+status: done
 origin: test-live-e2e-side-by-side, a live-opensim run (2026-12-10)
 refs: [test-live-e2e-side-by-side]
 ---
@@ -30,10 +30,13 @@ and the field then holds `default{` with the first newline gone and every
 later line indented further than the last, as if the text had been typed
 through the editor's auto-indent.
 
-## To find out
+## Cause and fix (2026-12-11)
 
-- Whether the fill types the text key by key on this path, and the editor's
-  auto-indent and brace handling act on it.
-- Whether the script's asset, arriving from the grid while the fill runs,
-  replaces part of the text.
-- When the test last passed live.
+The test's script was wrong, not the editor. A fill types its text key by
+key (a click, Ctrl+A, Backspace, then each character), into a script editor
+that indents each new line itself as it does for a person, and the `Enter`
+after `default` came while the completion list was open, so it accepted the
+completion instead of breaking the line. The compile test beside it already
+types its scripts as one line for this reason (`MISSING_EXPRESSION`).
+`DIVIDES_BY_ZERO` is now one line too, and the test passes on the local
+OpenSim and on aditi.

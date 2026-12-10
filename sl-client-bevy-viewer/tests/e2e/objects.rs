@@ -2345,10 +2345,12 @@ mod test {
     const FAULTY: &str = "Divides By Zero";
 
     /// A script that divides by zero as it starts: the zero is the prim's
-    /// empty description, so no compiler folds the division away.
-    const DIVIDES_BY_ZERO: &str = "default\n{\n    state_entry()\n    {\n        \
-                                   integer zero = (integer)llGetObjectDesc();\n        \
-                                   llOwnerSay((string)(1 / zero));\n    }\n}\n";
+    /// empty description, so no compiler folds the division away. One line,
+    /// as [`MISSING_EXPRESSION`], since the fill types it key by key into an
+    /// editor that indents each new line itself, and an `Enter` with the
+    /// completion list open accepts the completion.
+    const DIVIDES_BY_ZERO: &str = "default { state_entry() { integer zero = \
+                                   (integer)llGetObjectDesc(); llOwnerSay((string)(1 / zero)); } }";
 
     /// **A run-time error, live** (`SL_E2E_GRID=opensim|aditi`, where the
     /// avatar stands on land it may build on): a prim's new script is
