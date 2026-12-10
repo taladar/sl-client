@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 287 |
+| ready | 286 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1703 |
+| bugs | 6 |
+| done | 1704 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2219** |
+| **total** | **2220** |
 
 ## ideas (130)
 
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (287)
+## ready (286)
 
 ### viewer
 
@@ -963,8 +963,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
   — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
   on aditi
-- [`test-live-e2e-side-by-side`](ready/test-live-e2e-side-by-side.md) — Live
-  end-to-end tests that crowd each other when run side by side
 - [`test-speed-conformance-fake-pace`](ready/test-speed-conformance-fake-pace.md)
   — Offline conformance cases use fake-grid timing windows instead of the
   live-grid ones
@@ -1138,7 +1136,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (6)
 
 ### viewer
 
@@ -1154,7 +1152,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1703)
+### test
+
+- [`bug-e2e-live-script-fault-fill-indents`](bugs/bug-e2e-live-script-fault-fill-indents.md)
+  — The live script-fault test's script text comes out re-indented
+
+## done (1704)
 
 ### protocol
 
@@ -4305,6 +4308,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   KickUser handling
 - [`test-library-tree-fetch`](done/test-library-tree-fetch-fetch-the-read-only-library-tree.md)
   — fetch the read-only Library tree
+- [`test-live-e2e-side-by-side`](done/test-live-e2e-side-by-side.md) — Live
+  end-to-end tests that crowd each other when run side by side
 - [`test-logout-clean`](done/test-logout-clean-request-logout-assert-clean-logoutreply-shutdown.md)
   — request logout, assert clean LogoutReply / shutdown
 - [`test-lsl-content-suite`](done/test-lsl-content-suite.md) — A test harness

@@ -42,7 +42,7 @@ mod test {
     use serde_json::json;
     use sl_automation_proto::{InventoryRoot, Locator, Probe, Role};
     use sl_client_tokio::{Client, LoginParams, LoginRequest, StartLocation};
-    use sl_e2e::{BodyError, Stage, StageBuilder, StageError};
+    use sl_e2e::{BodyError, Grid, Stage, StageBuilder, StageError};
     use sl_fake_grid::{ImitatedGrid, RegionConfig, SecondLogin};
     use sl_proto::{LoginGates, ServerEvent};
     use sl_viewer_driver::Viewer;
@@ -159,9 +159,12 @@ mod test {
 
     /// A stage whose one account the grid believes is already logged in, on a
     /// grid imitating `flavour`: the run must end in that flavour's refusal,
-    /// reason and text.
+    /// reason and text. It is the fake grid's refusal that is held, so the
+    /// stage runs there under any `SL_E2E_GRID`: skipped on a live grid, its
+    /// run would end in `Ok` and read as a login that was not refused.
     fn refused_as_already_logged_in(name: &str, flavour: ImitatedGrid) -> Result<(), TestError> {
         let outcome = StageBuilder::new(name)
+            .on_grid(Grid::Fake)
             .viewer_binary(VIEWER)
             .viewer("Alpha")
             .region(RegionConfig::default())

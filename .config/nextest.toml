@@ -98,14 +98,31 @@ slow-timeout = { period = "300s" }
 # three avatars sharing a group, and on aditi the tests that know where the
 # first two avatars stand (Mauve, within chat range, on land they may build
 # on), where the third does not.
+#
+# OpenSim's avatars are pooled by type, since a test written for ordinary
+# residents fails on one that is a god to OpenSim's permissions (OpenSim
+# will not mute it, and it may edit anyone's objects): `account:opensim`
+# holds the ordinary ones, and every test claims those unless it names
+# another type. `account:opensim-object-free` holds the one that must own
+# nothing (the parcel-object-owners census), for a viewer that rezzes
+# nothing; `account:opensim-estate-owner` and `account:opensim-god` the
+# estate owner and the grid god, which no test claims yet. The whole
+# ordinary pool is enough to run alone, since every test claims from it.
 [profile.live-opensim]
 inherits = "live"
 
 [[profile.live-opensim.overrides]]
-filter = "binary(e2e) & test(/::(objects_out_of_range_leave_whole_and_come_back|the_viewers_world_holds_the_regions_objects|a_live_group_tab_draws_recalled_fetched_and_live_lines_apart)$/)"
+filter = "binary(e2e) & test(/::(objects_out_of_range_leave_whole_and_come_back|the_viewers_world_holds_the_regions_objects)$/)"
 test-group = "live-e2e-accounts"
 # tombi: lint.rules.key-not-allowed.disabled = true
-ration-claims = ["account:opensim:5"]
+ration-claims = ["account:opensim:2"]
+
+# Its third viewer only reads and says lines in the group.
+[[profile.live-opensim.overrides]]
+filter = "binary(e2e) & test(/::a_live_group_tab_draws_recalled_fetched_and_live_lines_apart$/)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:opensim:2", "account:opensim-object-free"]
 
 [[profile.live-opensim.overrides]]
 filter = "binary(e2e) & test(/::(a_line_on_the_debug_channel_is_heard_as_each_grid_says_it|a_line_said_in_one_viewer_is_heard_in_the_other|a_prim_rezzed_by_one_viewer_is_selected_but_not_editable_in_another|an_own_objects_errors_open_the_window_and_others_are_not_shown|one_viewer_opens_a_floater_while_the_other_waits_for_a_marker|a_live_block_is_kept_by_the_grid_and_the_radar_unblocks_it|a_live_profile_shows_its_avatar_online_with_its_groups|a_live_region_states_each_avatars_complexity_where_it_grants_render_info|a_live_teleport_offer_is_declined_in_silence_and_then_taken|an_allow_list_save_moves_the_anyone_can_visit_box|an_open_about_land_follows_the_owners_rename|another_viewer_sees_the_published_bake|a_resident_sees_another_type|the_live_world_map_knows_the_region_and_who_is_in_it|two_residents_befriend_trade_rights_and_contest_one_prim|a_manager_who_does_not_own_the_region_cannot_transfer_terrain)$/)"

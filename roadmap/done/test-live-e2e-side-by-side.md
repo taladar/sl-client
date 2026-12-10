@@ -2,10 +2,48 @@
 id: test-live-e2e-side-by-side
 title: Live end-to-end tests that crowd each other when run side by side
 topic: test
-status: ready
+status: done
 origin: an audit of the live tier for the live-opensim / live-aditi profiles (2026-12-10)
-refs: []
+refs: [bug-e2e-live-script-fault-fill-indents]
 ---
+
+## Outcome (2026-12-10)
+
+- **A start spot per stage on OpenSim** (`Grid::default_start(place)`): the
+  stage's first avatar's place in the credentials file's default order picks
+  one of five spots on flat, empty ground, at least 89 m apart. `primary`
+  keeps `Default Region` 128,128. Two stages running at once never share an
+  avatar, so never a spot. This covers the rezzing, pushing and ground items.
+- **OpenSim's avatars are pooled by type** in rationd: `account:opensim`
+  (ordinary: `primary`, `secondary`), `account:opensim-object-free`
+  (`resident`), `account:opensim-estate-owner` and `account:opensim-god`.
+  With one pool, the block test failed whenever it got `grid-god` as Beta:
+  OpenSim refuses to mute an administrator (`MuteListModule`), and the estate
+  owner is a god to its permissions too. sl-e2e takes the units of every
+  pool of the grid; the group test claims the object-free avatar as its
+  third, which was added to the census group on the grid.
+- Beta accepts only the offer cards that name Alpha's account.
+- The typing checks read the radar's status cell, not the whole row.
+- The block and friendship tests undo their grid changes when they fail.
+- The pilot ground test deletes the prim it rezzes; the sky editor test
+  deletes its new sky (a leftover one made the next run's row ambiguous).
+- The two login-refusal tests run on the fake grid under any `SL_E2E_GRID`
+  (skipped on a live grid, their `Ok` read as "not refused").
+- Eight prims left by failed runs were deleted from the live Default Region.
+
+The first full `live-opensim` run stopped admitting through rationd after
+120 s: the nextest fork took a queued request's silence for a dead rationd,
+which repeats `queued` only when the position or the reason changes, and the
+remaining tests all logged in as `primary` at once. The fork now applies that
+timeout only until rationd's first answer (`777eac3f` on its
+`rationd-admission` branch). After giving up, it still runs a
+`ration-managed` group at full concurrency rather than its `max-threads`.
+
+The last full run passed 170 of 173: the sky editor test (fixed since), the
+group test (its third avatar was in no group; fixed since) and
+`a_scripts_fault_opens_the_script_errors_window_on_a_live_grid`, which fails
+alone too: [[bug-e2e-live-script-fault-fill-indents]]. The aditi side was
+not run.
 
 Context: [context/testing.md](../context/testing.md).
 

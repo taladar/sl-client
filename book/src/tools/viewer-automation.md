@@ -278,6 +278,25 @@ stage then logs in as the avatars rationd assigned, which it reads from
 with more viewers than its claim fails and names the claim to add to
 `.config/nextest.toml`.
 
+OpenSim's avatars are pooled by type, because a test written for ordinary
+residents fails on one that OpenSim's permissions treat as a god: OpenSim
+will not mute it, and it may edit anyone's objects. `account:opensim` holds
+the ordinary avatars, which every test claims unless it names another type;
+`account:opensim-object-free` the one that must own nothing, for a viewer
+that rezzes nothing; `account:opensim-estate-owner` and `account:opensim-god`
+the estate owner and the grid god. The stage takes the avatars of every pool
+it was assigned from, together.
+
+On OpenSim the viewers of a stage start together at a spot picked by the
+stage's first avatar (`Grid::default_start`), unless `SL_E2E_START` names
+one. Each avatar of the credentials file has its own spot on flat, empty
+ground, at least 89 m from the next: `primary`'s is the centre of
+`Default Region`, as before, and the others lie in that region's flat west
+and on the plateau of `Northeast Region`. Two tests running at once never
+share an avatar, so they start apart, out of each other's chat and shout
+range and clear of each other's prims. A test that claims every avatar
+starts at the centre on `primary`.
+
 ```sh
 cargo nextest run --release -p sl-client-bevy-viewer --test e2e \
   -E 'test(/^windows::/)'

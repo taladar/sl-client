@@ -27,27 +27,28 @@ StageBuilder::new("floater_and_marker")
   grid (`Stage::grid`), each viewer's grid session (`Stage::agent`) and
   markers (`Stage::mark`, `Stage::wait_marker`).
 - **Grids**: `SL_E2E_GRID=fake|opensim|aditi` (unset: a fresh fake grid per
-  backend). On a live grid the viewers log in as the accounts of its
-  credentials file (`SL_E2E_CREDENTIALS`, default the workspace's
-  `credentials.toml` / `credentials.aditi.toml`), taken in the order
-  `SL_E2E_AVATARS` gives (default `primary`, `secondary`, `tertiary`, then
-  the rest), at `SL_E2E_START` (default: OpenSim's `Default Region` centre,
-  aditi's `last`). There is no grid-control handle there, so a test states
-  what it needs (`StageBuilder::needs(Need::GridControl)`,
-  `Need::Content(..)`; naming regions or configuring the grid implies it)
-  and is skipped with its reason where the grid cannot provide it, or where
-  the file has fewer accounts than the stage has viewers. aditi logins wait
-  out the per-avatar login cooldown `sl-conformance` shares
-  (`sl_repl::LoginCooldown`), and an in-process viewer answers aditi's second
-  factor through the avatar's `mfa_command`. Run a live grid under
-  `cargo nextest run --profile live`: the default profile kills a test after
-  12 minutes, and a killed test strands its avatars' sessions on the grid.
-  `--profile live-opensim` / `live-aditi` run the tests side by side. Each
-  test claims its avatars from rationd's account pool of the grid
-  (`account:opensim`, `account:aditi`), and the viewers log in as the
-  avatars named in `RATION_UNITS`, whatever `SL_E2E_AVATARS` says. If rationd
-  assigned fewer avatars than the stage has viewers, the stage fails rather
-  than skips.
+  backend). On a live grid the viewers log in as the accounts of its credentials
+  file (`SL_E2E_CREDENTIALS`, default the workspace's `credentials.toml` /
+  `credentials.aditi.toml`), taken in the order `SL_E2E_AVATARS` gives (default
+  `primary`, `secondary`, `tertiary`, then the rest), at `SL_E2E_START`
+  (default: on OpenSim a spot of the stage's first avatar, `primary`'s the
+  `Default Region` centre, so that stages on different avatars start apart;
+  aditi's `last`). There is no grid-control handle there, so a test states what
+  it needs (`StageBuilder::needs(Need::GridControl)`, `Need::Content(..)`;
+  naming regions or configuring the grid implies it) and is skipped with its
+  reason where the grid cannot provide it, or where the file has fewer accounts
+  than the stage has viewers. aditi logins wait out the per-avatar login
+  cooldown `sl-conformance` shares (`sl_repl::LoginCooldown`), and an in-process
+  viewer answers aditi's second factor through the avatar's `mfa_command`. Run a
+  live grid under `cargo nextest run --profile live`: the default profile kills
+  a test after 12 minutes, and a killed test strands its avatars' sessions on
+  the grid. `--profile live-opensim` / `live-aditi` run the tests side by side.
+  Each test claims its avatars from rationd's account pools of the grid
+  (`account:opensim`, `account:aditi` for ordinary avatars, and
+  `account:<grid>-<type>` for a type a test must ask for, such as OpenSim's
+  estate owner), and the viewers log in as the avatars named in `RATION_UNITS`,
+  every pool's together, whatever `SL_E2E_AVATARS` says. If rationd assigned
+  fewer avatars than the stage has viewers, the stage fails rather than skips.
 - **Teardown always runs**, also after a failed or panicking body: every
   viewer is asked to log out, and the run fails if one would not or if the
   fake grid still holds a session afterwards.

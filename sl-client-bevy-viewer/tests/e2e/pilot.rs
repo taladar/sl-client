@@ -152,6 +152,19 @@ mod test {
                     .abs()
                     < size.get(axis).copied().unwrap_or(0.0) / 2.0
             });
+            // The prim is still selected, and the world has the keyboard:
+            // delete it, so that a live grid is left as it was found.
+            let full_id = node.full_id;
+            alpha.press("Delete").await?;
+            let _gone = alpha
+                .expect_world(
+                    &alpha
+                        .world()
+                        .locator(sl_automation_proto::WorldLocator::full_id(full_id)),
+                )
+                .timeout(WAIT)
+                .to_be_detached()
+                .await?;
             assert!(
                 !inside,
                 "the camera ended inside the prim it selected: eye {eye:?}, box {centre:?} ± \

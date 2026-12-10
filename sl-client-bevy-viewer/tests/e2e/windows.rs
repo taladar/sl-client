@@ -2228,9 +2228,9 @@ mod test {
                 .test_id("my-environments-new-sky:button")
                 .click()
                 .await?;
-            let row = environments
-                .get(Locator::role(Role::ListItem).name_containing("New Sky"))
-                .timeout(WAIT);
+            // A live account may still hold a new sky of a run that failed
+            // before it deleted its own: any of them will do.
+            let row = new_skies(&environments).nth(0).timeout(WAIT);
             let _menu = row.right_click().await?;
             let _edit = alpha
                 .ui()
@@ -2260,9 +2260,46 @@ mod test {
             let _again = close.click().await?;
             let _yes = alpha.ui().test_id("toast-button:OK").click().await?;
             let _closed = alpha.expect(&editor).to_be_hidden().await?;
-            Ok(())
+            delete_new_skies(alpha, &environments).await
         })?;
         Ok(())
+    }
+
+    /// The rows of My Environments' new skies.
+    fn new_skies(environments: &UiLocator) -> UiLocator {
+        environments.get(Locator::role(Role::ListItem).name_containing("New Sky"))
+    }
+
+    /// Delete every new sky My Environments lists, one at a time: a live
+    /// grid keeps each in the account's inventory, so a run that left its
+    /// own makes the next one's ambiguous.
+    async fn delete_new_skies(alpha: &Viewer, environments: &UiLocator) -> Result<(), BodyError> {
+        let rows = new_skies(environments);
+        loop {
+            let listed = rows.count().await?;
+            if listed == 0 {
+                return Ok(());
+            }
+            let _picked = rows.nth(0).click().await?;
+            let _deleted = environments
+                .test_id("my-environments-delete:button")
+                .click()
+                .await?;
+            let _asked = alpha
+                .expect_notification()
+                .timeout(WAIT)
+                .to_show("DeleteItems")
+                .await?;
+            let _yes = alpha.ui().test_id("toast-button:Yes").click().await?;
+            tokio::time::timeout(WAIT, async {
+                while rows.count().await? >= listed {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                Ok::<_, BodyError>(())
+            })
+            .await
+            .map_err(|_elapsed| "a deleted new sky stayed in My Environments")??;
+        }
     }
 
     // ---- Inventory icons --------------------------------------------------

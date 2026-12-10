@@ -8,6 +8,26 @@ use crate::error::StageError;
 /// The environment variable that picks the grid a stage runs on.
 pub const GRID_VARIABLE: &str = "SL_E2E_GRID";
 
+/// The centre of the local OpenSim grid's `Default Region`: `primary`'s
+/// start, where every live viewer started before stages had spots of their
+/// own.
+const OPENSIM_CENTRE: &str = "uri:Default Region&128&128&30";
+
+/// The local OpenSim grid's start spots ([`Grid::default_start`]), one for
+/// each avatar of its credentials file, in their default order (`primary`,
+/// `secondary`, then `estate-owner`, `grid-god` and `resident` by name).
+/// Ground is 21 m in the flat west of `Default Region` and 25 m on the
+/// plateau of `Northeast Region`, where an avatar can walk freely, and no
+/// prim stands within 20 m of any but the centre. The other regions are a
+/// small island with water around it.
+const OPENSIM_STARTS: [&str; 5] = [
+    OPENSIM_CENTRE,
+    "uri:Default Region&40&216&23",
+    "uri:Default Region&40&40&23",
+    "uri:Northeast Region&70&180&26",
+    "uri:Default Region&128&232&23",
+];
+
 /// The grid a stage runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grid {
@@ -82,14 +102,27 @@ impl Grid {
         }
     }
 
-    /// Where a live grid's viewers start when `SL_E2E_START` names nowhere:
-    /// on OpenSim the centre of the local grid's `Default Region`, where
-    /// `sl-conformance` also starts, so every viewer is within chat range of
-    /// the others; on aditi wherever each avatar last logged out.
+    /// Where a live stage's viewers start when `SL_E2E_START` names nowhere,
+    /// all of them at one spot, picked by `place`: the place of the stage's
+    /// first avatar in its credentials file's default order (`primary` 0).
+    ///
+    /// On OpenSim each place has a spot of its own on flat, dry and empty
+    /// ground of the local grid, at least 89 m from the next, beyond shout
+    /// range, so that tests running side by side (each on avatars of its
+    /// own, so with a first avatar of its own) neither hear nor push each
+    /// other, nor aim at each other's prims. `primary`'s is the centre of
+    /// `Default Region`, where `sl-conformance` starts and the tests that
+    /// claim every avatar, to have the region to themselves, always started.
+    /// On aditi every avatar starts wherever it last logged out.
     #[must_use]
-    pub const fn default_start(self) -> &'static str {
+    pub fn default_start(self, place: usize) -> &'static str {
         match self {
-            Self::OpenSim => "uri:Default Region&128&128&30",
+            Self::OpenSim => OPENSIM_STARTS
+                .iter()
+                .cycle()
+                .nth(place)
+                .copied()
+                .unwrap_or(OPENSIM_CENTRE),
             Self::Fake | Self::Aditi => "last",
         }
     }

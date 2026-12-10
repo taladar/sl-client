@@ -974,6 +974,17 @@ mod test {
     /// The radar's floater id.
     const RADAR: &str = "radar";
 
+    /// The radar row cell of an avatar's status glyphs: `T` while it types.
+    /// The row as a whole will not do, since its name cell may hold a `T` of
+    /// its own.
+    const STATUS_CELL: &str = "radar:table-cell:2";
+
+    /// The text of `row`'s status cell (with the ellipsis node a clipped
+    /// text keeps beside it, which holds no `T`).
+    fn status_text(row: &UiLocator) -> UiLocator {
+        row.test_id(STATUS_CELL).get(Locator::role(Role::Text))
+    }
+
     /// The radar row of the resident `name`.
     fn radar_row(viewer: &Viewer, name: &str) -> UiLocator {
         viewer
@@ -1075,7 +1086,7 @@ mod test {
                     .await
                     .map_err(|error| format!("the NPC's typing: {error}"))?;
                 let _typing = alpha
-                    .expect(&row)
+                    .expect(&status_text(&row))
                     .timeout(WAIT)
                     .to_contain_text("T")
                     .await?;
@@ -2399,86 +2410,125 @@ mod test {
             let beta_user = user_name(stage.account_name("Beta")?).to_owned();
             unblock_listed(alpha, &beta_user).await?;
             unblock_listed(alpha, BLOCK_SENTINEL).await?;
-
-            let window = blocked_tab(alpha).await?;
-            let _asked = window
-                .button_key("blocked-action-block-object")
-                .click()
-                .await?;
-            let _named = alpha
-                .ui()
-                .test_id("block-by-name-field:field")
-                .fill(BLOCK_SENTINEL)
-                .await?;
-            let _ok = alpha
-                .ui()
-                .test_id("block-by-name-button:ok")
-                .click()
-                .await?;
-            let _listed = alpha
-                .expect(&blocked_row(&window, BLOCK_SENTINEL))
-                .timeout(LIVE_WAIT)
-                .to_be_visible()
-                .await?;
-
-            open_radar(alpha).await?;
-            let _seen = alpha
-                .expect(&radar_row(alpha, &beta_name))
-                .timeout(LIVE_WAIT)
-                .to_be_visible()
-                .await?;
-            radar_menu(alpha, &beta_name, "menu-radar-block").await?;
-            close_radar(alpha).await?;
-            let window = blocked_tab(alpha).await?;
-            let _blocked = alpha
-                .expect(&blocked_row(&window, &beta_user))
-                .timeout(LIVE_WAIT)
-                .to_be_visible()
-                .await?;
-
-            // The grid's list, read back at login.
-            let alpha = stage.relog("Alpha").await?;
-            let window = blocked_tab(&alpha).await?;
-            for name in [beta_user.as_str(), BLOCK_SENTINEL] {
-                let _kept = alpha
-                    .expect(&blocked_row(&window, name))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-            }
-
-            open_radar(&alpha).await?;
-            let _seen = alpha
-                .expect(&radar_row(&alpha, &beta_name))
-                .timeout(LIVE_WAIT)
-                .to_be_visible()
-                .await?;
-            radar_menu(&alpha, &beta_name, "menu-radar-unblock").await?;
-            close_radar(&alpha).await?;
-            let window = blocked_tab(&alpha).await?;
-            let _unblocked = alpha
-                .expect(&blocked_row(&window, &beta_user))
-                .timeout(LIVE_WAIT)
-                .to_be_detached()
-                .await?;
-
-            // The grid let go of Beta: once the sentinel says the list
-            // was read, Beta is not on it.
-            let alpha = stage.relog("Alpha").await?;
-            let window = blocked_tab(&alpha).await?;
-            let _read = alpha
-                .expect(&blocked_row(&window, BLOCK_SENTINEL))
-                .timeout(LIVE_WAIT)
-                .to_be_visible()
-                .await?;
-            assert_eq!(
-                blocked_row(&window, &beta_user).count().await?,
-                0,
-                "the grid still lists Beta after the radar's Unblock"
-            );
-            unblock_listed(&alpha, BLOCK_SENTINEL).await?;
+            undoing_on_failure(
+                block_and_unblock(stage, alpha, &beta_name, &beta_user),
+                async || {
+                    let alpha = stage.viewer("Alpha")?;
+                    unblock_listed(&alpha, &beta_user).await?;
+                    unblock_listed(&alpha, BLOCK_SENTINEL).await
+                },
+            )
+            .await?;
             Ok(())
         })?;
+        Ok(())
+    }
+
+    /// Run `body`, and when it fails run `undo` as well, so that a failed run
+    /// leaves the grid as it found it: block lists and friendships stay on
+    /// the grid, and another test pairing the same avatars later would
+    /// inherit them. The failure is `body`'s, with `undo`'s added when that
+    /// fails too.
+    async fn undoing_on_failure<T>(
+        body: impl Future<Output = Result<T, BodyError>>,
+        undo: impl AsyncFnOnce() -> Result<(), BodyError>,
+    ) -> Result<T, BodyError> {
+        match body.await {
+            Ok(done) => Ok(done),
+            Err(failure) => match undo().await {
+                Ok(()) => Err(failure),
+                Err(undo_failure) => {
+                    Err(format!("{failure} (and undoing it failed: {undo_failure})").into())
+                }
+            },
+        }
+    }
+
+    /// The block test's grid changes, from a clean list: Alpha blocks
+    /// `beta_name` (account `beta_user`) and the sentinel, relogs, unblocks
+    /// Beta from the radar, relogs again and unblocks the sentinel.
+    async fn block_and_unblock(
+        stage: &Stage,
+        alpha: &Viewer,
+        beta_name: &str,
+        beta_user: &str,
+    ) -> Result<(), BodyError> {
+        let window = blocked_tab(alpha).await?;
+        let _asked = window
+            .button_key("blocked-action-block-object")
+            .click()
+            .await?;
+        let _named = alpha
+            .ui()
+            .test_id("block-by-name-field:field")
+            .fill(BLOCK_SENTINEL)
+            .await?;
+        let _ok = alpha
+            .ui()
+            .test_id("block-by-name-button:ok")
+            .click()
+            .await?;
+        let _listed = alpha
+            .expect(&blocked_row(&window, BLOCK_SENTINEL))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+
+        open_radar(alpha).await?;
+        let _seen = alpha
+            .expect(&radar_row(alpha, beta_name))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        radar_menu(alpha, beta_name, "menu-radar-block").await?;
+        close_radar(alpha).await?;
+        let window = blocked_tab(alpha).await?;
+        let _blocked = alpha
+            .expect(&blocked_row(&window, beta_user))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+
+        // The grid's list, read back at login.
+        let alpha = stage.relog("Alpha").await?;
+        let window = blocked_tab(&alpha).await?;
+        for name in [beta_user, BLOCK_SENTINEL] {
+            let _kept = alpha
+                .expect(&blocked_row(&window, name))
+                .timeout(LIVE_WAIT)
+                .to_be_visible()
+                .await?;
+        }
+
+        open_radar(&alpha).await?;
+        let _seen = alpha
+            .expect(&radar_row(&alpha, beta_name))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        radar_menu(&alpha, beta_name, "menu-radar-unblock").await?;
+        close_radar(&alpha).await?;
+        let window = blocked_tab(&alpha).await?;
+        let _unblocked = alpha
+            .expect(&blocked_row(&window, beta_user))
+            .timeout(LIVE_WAIT)
+            .to_be_detached()
+            .await?;
+
+        // The grid let go of Beta: once the sentinel says the list
+        // was read, Beta is not on it.
+        let alpha = stage.relog("Alpha").await?;
+        let window = blocked_tab(&alpha).await?;
+        let _read = alpha
+            .expect(&blocked_row(&window, BLOCK_SENTINEL))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        // An error rather than an assertion, so the undo runs.
+        if blocked_row(&window, beta_user).count().await? != 0 {
+            return Err("the grid still lists Beta after the radar's Unblock".into());
+        }
+        unblock_listed(&alpha, BLOCK_SENTINEL).await?;
         Ok(())
     }
 
@@ -2505,27 +2555,45 @@ mod test {
         Ok(())
     }
 
-    /// Accept every offer card `viewer` shows, one at a time, all within
-    /// [`LIVE_WAIT`]: offers that keep coming do not hold it for good.
-    async fn accept_every_offer(viewer: &Viewer) -> Result<(), BodyError> {
-        tokio::time::timeout(LIVE_WAIT, accept_offers_until_none(viewer))
+    /// Accept every offer card `viewer` shows that names `from` (the
+    /// sender's account name, as the card has it), one at a
+    /// time, all within [`LIVE_WAIT`]: offers that keep coming do not hold it
+    /// for good. A card naming anyone else is left alone: the avatar may have
+    /// been another test's before, and that test's offer is none of this
+    /// one's business.
+    async fn accept_every_offer(viewer: &Viewer, from: &str) -> Result<(), BodyError> {
+        tokio::time::timeout(LIVE_WAIT, accept_offers_until_none(viewer, from))
             .await
-            .map_err(|_elapsed| "offer cards were still showing two minutes into accepting them")?
+            .map_err(|_elapsed| {
+                format!(
+                    "offer cards from {from} were still showing two minutes into accepting them"
+                )
+            })?
     }
 
-    /// Accept every offer card `viewer` shows until it shows none.
-    async fn accept_offers_until_none(viewer: &Viewer) -> Result<(), BodyError> {
+    /// Accept every offer card `viewer` shows that names `from` until it
+    /// shows none.
+    async fn accept_offers_until_none(viewer: &Viewer, from: &str) -> Result<(), BodyError> {
         let cards = viewer.ui().test_id("offer-invite-card");
         loop {
             let shown = cards.count().await?;
-            if shown == 0 {
-                return Ok(());
+            let mut theirs = None;
+            for index in 0..u32::try_from(shown).unwrap_or(u32::MAX) {
+                let card = cards.nth(index);
+                if card
+                    .get(Locator::role(Role::Text).name_containing(from))
+                    .count()
+                    .await?
+                    > 0
+                {
+                    theirs = Some(card);
+                    break;
+                }
             }
-            let _accepted = cards
-                .nth(0)
-                .test_id("offer-invite-action:Accept")
-                .click()
-                .await?;
+            let Some(card) = theirs else {
+                return Ok(());
+            };
+            let _accepted = card.test_id("offer-invite-action:Accept").click().await?;
             while cards.count().await? >= shown {}
         }
     }
@@ -3042,111 +3110,128 @@ mod test {
                     .timeout(LIVE_WAIT)
                     .to_be_detached()
                     .await?;
-
-                open_radar(alpha).await?;
-                let _seen = alpha
-                    .expect(&radar_row(alpha, &beta_name))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-                radar_menu(alpha, &beta_name, "menu-radar-add-friend").await?;
-                let _message = alpha
-                    .ui()
-                    .test_id("toast-input:field")
-                    .fill(OFFER_MESSAGE)
-                    .await?;
-                let _offered = alpha.ui().test_id("toast-button:Offer").click().await?;
-                // The radar sits over the Conversations window.
-                let _radar_closed = alpha
-                    .ui()
-                    .window(RADAR)
-                    .test_id("floater-button:close")
-                    .click()
-                    .await?;
-                // An offer a failed run left behind arrives too, stored
-                // offline: every card is Alpha's, so each is accepted.
-                let _told = beta
-                    .expect(
-                        &beta
-                            .ui()
-                            .locator(Locator::role(Role::Text).name_containing(OFFER_MESSAGE))
-                            .nth(0),
-                    )
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-                accept_every_offer(beta).await?;
-
-                let alpha_friends = people_tab(alpha, "people-friends-tab").await?;
-                let _listed = alpha
-                    .expect(&friend_row(&alpha_friends, &beta_name))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-                let beta_friends = people_tab(beta, "people-friends-tab").await?;
-                let _listed_back = beta
-                    .expect(&friend_row(&beta_friends, &alpha_name))
-                    .timeout(LIVE_WAIT)
-                    .to_be_visible()
-                    .await?;
-
-                let grant = |window: &UiLocator, name: &str, key: &str| {
-                    friend_row(window, name).get(Locator::role(Role::Checkbox).name_key(key))
-                };
-                let _asked = grant(&alpha_friends, &beta_name, "people-right-granted-edit")
-                    .click()
-                    .await?;
-                let _granted = confirm_button(alpha, "people-grant-confirm-yes")
-                    .click()
-                    .await?;
-                let may_edit = grant(&beta_friends, &alpha_name, "people-right-received-edit");
-                let _may_edit = beta
-                    .expect(&may_edit)
-                    .timeout(LIVE_WAIT)
-                    .to_be_checked()
-                    .await?;
-
-                contest_one_prim(stage, alpha, beta).await?;
-
-                let alpha_friends = people_tab(alpha, "people-friends-tab").await?;
-                let beta_friends = people_tab(beta, "people-friends-tab").await?;
-                // A new friendship starts with "see online" alone on OpenSim
-                // and with the map too on the fake grid: whichever Beta's box
-                // says, Beta's click turns it round and Alpha's mirror follows.
-                let beta_map = grant(&beta_friends, &alpha_name, "people-right-granted-map");
-                let mapped = beta_map.is_checked().await?;
-                let _toggled = beta_map.click().await?;
-                let alpha_map = alpha.expect(&grant(
-                    &alpha_friends,
-                    &beta_name,
-                    "people-right-received-map",
-                ));
-                let _followed = if mapped {
-                    alpha_map.timeout(LIVE_WAIT).to_be_unchecked().await?
-                } else {
-                    alpha_map.timeout(LIVE_WAIT).to_be_checked().await?
-                };
-                let _revoked = grant(&alpha_friends, &beta_name, "people-right-granted-edit")
-                    .click()
-                    .await?;
-                let _edit_gone = beta
-                    .expect(&grant(
-                        &beta_friends,
-                        &alpha_name,
-                        "people-right-received-edit",
-                    ))
-                    .timeout(LIVE_WAIT)
-                    .to_be_unchecked()
-                    .await?;
-
-                unfriend(alpha, &beta_name).await?;
-                let _parted = beta
-                    .expect(&friend_row(&beta_friends, &alpha_name))
-                    .timeout(LIVE_WAIT)
-                    .to_be_detached()
-                    .await?;
-                Ok(())
+                undoing_on_failure(
+                    befriend_trade_rights_and_part(stage, alpha, beta, &beta_name, &alpha_name),
+                    async || unfriend(&stage.viewer("Alpha")?, &beta_name).await,
+                )
+                .await
             })?;
+        Ok(())
+    }
+
+    /// The friendship test's grid changes, from no friendship: Alpha offers,
+    /// Beta accepts, the two trade rights and contest a prim, and Alpha ends
+    /// the friendship.
+    async fn befriend_trade_rights_and_part(
+        stage: &Stage,
+        alpha: &Viewer,
+        beta: &Viewer,
+        beta_name: &str,
+        alpha_name: &str,
+    ) -> Result<(), BodyError> {
+        open_radar(alpha).await?;
+        let _seen = alpha
+            .expect(&radar_row(alpha, beta_name))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        radar_menu(alpha, beta_name, "menu-radar-add-friend").await?;
+        let _message = alpha
+            .ui()
+            .test_id("toast-input:field")
+            .fill(OFFER_MESSAGE)
+            .await?;
+        let _offered = alpha.ui().test_id("toast-button:Offer").click().await?;
+        // The radar sits over the Conversations window.
+        let _radar_closed = alpha
+            .ui()
+            .window(RADAR)
+            .test_id("floater-button:close")
+            .click()
+            .await?;
+        // An offer a failed run left behind arrives too, stored
+        // offline: every card of Alpha's is accepted.
+        let _told = beta
+            .expect(
+                &beta
+                    .ui()
+                    .locator(Locator::role(Role::Text).name_containing(OFFER_MESSAGE))
+                    .nth(0),
+            )
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        // A card names its sender as the grid does: by account name.
+        accept_every_offer(beta, &stage.login_details("Alpha")?.name).await?;
+
+        let alpha_friends = people_tab(alpha, "people-friends-tab").await?;
+        let _listed = alpha
+            .expect(&friend_row(&alpha_friends, beta_name))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        let beta_friends = people_tab(beta, "people-friends-tab").await?;
+        let _listed_back = beta
+            .expect(&friend_row(&beta_friends, alpha_name))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+
+        let grant = |window: &UiLocator, name: &str, key: &str| {
+            friend_row(window, name).get(Locator::role(Role::Checkbox).name_key(key))
+        };
+        let _asked = grant(&alpha_friends, beta_name, "people-right-granted-edit")
+            .click()
+            .await?;
+        let _granted = confirm_button(alpha, "people-grant-confirm-yes")
+            .click()
+            .await?;
+        let may_edit = grant(&beta_friends, alpha_name, "people-right-received-edit");
+        let _may_edit = beta
+            .expect(&may_edit)
+            .timeout(LIVE_WAIT)
+            .to_be_checked()
+            .await?;
+
+        contest_one_prim(stage, alpha, beta).await?;
+
+        let alpha_friends = people_tab(alpha, "people-friends-tab").await?;
+        let beta_friends = people_tab(beta, "people-friends-tab").await?;
+        // A new friendship starts with "see online" alone on OpenSim
+        // and with the map too on the fake grid: whichever Beta's box
+        // says, Beta's click turns it round and Alpha's mirror follows.
+        let beta_map = grant(&beta_friends, alpha_name, "people-right-granted-map");
+        let mapped = beta_map.is_checked().await?;
+        let _toggled = beta_map.click().await?;
+        let alpha_map = alpha.expect(&grant(
+            &alpha_friends,
+            beta_name,
+            "people-right-received-map",
+        ));
+        let _followed = if mapped {
+            alpha_map.timeout(LIVE_WAIT).to_be_unchecked().await?
+        } else {
+            alpha_map.timeout(LIVE_WAIT).to_be_checked().await?
+        };
+        let _revoked = grant(&alpha_friends, beta_name, "people-right-granted-edit")
+            .click()
+            .await?;
+        let _edit_gone = beta
+            .expect(&grant(
+                &beta_friends,
+                alpha_name,
+                "people-right-received-edit",
+            ))
+            .timeout(LIVE_WAIT)
+            .to_be_unchecked()
+            .await?;
+
+        unfriend(alpha, beta_name).await?;
+        let _parted = beta
+            .expect(&friend_row(&beta_friends, alpha_name))
+            .timeout(LIVE_WAIT)
+            .to_be_detached()
+            .await?;
         Ok(())
     }
 
@@ -3325,7 +3410,7 @@ mod test {
             let bar = alpha.ui().test_id("nearby-chat-bar").role(Role::Textbox);
             let _typed = bar.fill("a thought in progress").await?;
             let _typing = beta
-                .expect(&row)
+                .expect(&status_text(&row))
                 .timeout(LIVE_WAIT)
                 .to_contain_text("T")
                 .await?;
