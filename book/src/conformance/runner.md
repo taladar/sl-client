@@ -334,6 +334,26 @@ reads and writes the same ones — it waits the window out rather than refusing 
 and so does every worktree of the workspace, so no harness can log an avatar in
 right after another one did.
 
+### Under a rationd grant
+
+rationd, the machine's resource broker, hands aditi's avatars out of its
+`account:aditi` pool (units named by the credentials file's keys) and admits
+at most one grant per avatar in any two minutes, taking each grant as one
+login. So a run under a grant (`ration run --lock account:aditi:2 --
+sl-conformance run …`, or an end-to-end test under the `live-aditi` nextest
+profile) does not wait out the stamps for its first login of an avatar the
+grant holds: rationd spaced it already, and the stamps would delay it twice.
+The guard reads the grant from `RATION_CONTEXT` and `RATION_UNITS`
+(`sl_repl::RationGrant`).
+
+The stamps still apply to what rationd did not space: a further login of the
+same avatar under the same grant (a relogin within a case, the second backend
+of an end-to-end test), a grant's first login when the avatar last logged in
+without a grant or as such a further login, an avatar the grant does not hold,
+and every login without rationd. Each stamp has a `<avatar>.grant` file beside
+it naming the stamp, the grant and whether it was the grant's first login; a
+stamp written by an older build leaves that file stale, and the window applies.
+
 ## Case isolation: panics, hangs, and grid state
 
 The case body runs isolated (`src/isolate.rs`), because everything after it —

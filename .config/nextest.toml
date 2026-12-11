@@ -83,7 +83,10 @@ slow-timeout = { period = "300s" }
 # credentials files' keys as units) and its viewers log in as the avatars
 # rationd assigned it, read from `RATION_UNITS` (sl-e2e's `live` module).
 # Tests then run side by side as far as the pool has avatars, rather than
-# one at a time; aditi's login cooldown still applies per avatar. A stage
+# one at a time. On aditi, rationd admits one grant per avatar in any two
+# minutes, so a test's first login of each avatar does not wait out the
+# local login cooldown; its second backend's login of the same avatar does.
+# A stage
 # with more viewers than its claim fails and names the claim it needs: list
 # it below. A stage skipped on live grids (one that needs grid control or a
 # grid it configures itself) holds its avatars only for the moment it takes

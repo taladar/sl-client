@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use sl_automation_proto::{Probe, ViewerIdentity};
-use sl_repl::{Credentials, LoginCooldown};
+use sl_repl::{ADITI_ACCOUNT_POOL, Credentials, LoginCooldown, RationGrant};
 use sl_viewer_driver::{Viewer, ViewerOptions};
 use sl_viewer_launch::{LOGOUT_GRACE, Launch, RunningViewer, ViewerDir, is_executable, stop_all};
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -392,10 +392,19 @@ async fn take_aditi_turn(args: &LaunchArgs, credentials: &Credentials) -> Result
             reason: format!("{}: {error}", args.credentials.display()),
         })?;
     let name = format!("{} {}", avatar.first(), avatar.last());
-    let cooldown = LoginCooldown::shared().map_err(|error| CtlError::Launch {
-        viewer: "launch".to_owned(),
-        reason: error.to_string(),
+    // Under a rationd grant holding the avatar, rationd spaced this login.
+    let grant = RationGrant::from_env_for(ADITI_ACCOUNT_POOL, credentials).map_err(|error| {
+        CtlError::Launch {
+            viewer: "launch".to_owned(),
+            reason: error.to_string(),
+        }
     })?;
+    let cooldown = LoginCooldown::shared()
+        .map_err(|error| CtlError::Launch {
+            viewer: "launch".to_owned(),
+            reason: error.to_string(),
+        })?
+        .with_grant(grant);
     let wait = cooldown.wait_time(&name);
     if !wait.is_zero() {
         tracing::warn!(

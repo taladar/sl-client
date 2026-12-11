@@ -27,7 +27,9 @@
 //! credentials file ([`live`]), there is no grid-control handle, and a test
 //! that needs one — or anything else the grid cannot give ([`Need`]) — is
 //! skipped with its reason. aditi logins wait out the login cooldown
-//! `sl-conformance` shares (`sl_repl::LoginCooldown`). Nothing assumes one
+//! `sl-conformance` shares (`sl_repl::LoginCooldown`), except a test's
+//! first login of an avatar its rationd grant holds, which rationd spaced
+//! already. Nothing assumes one
 //! viewer: every handle is addressed by label, and every viewer has its own
 //! directory, account and log.
 //!

@@ -38,7 +38,9 @@ StageBuilder::new("floater_and_marker")
   naming regions or configuring the grid implies it) and is skipped with its
   reason where the grid cannot provide it, or where the file has fewer accounts
   than the stage has viewers. aditi logins wait out the per-avatar login
-  cooldown `sl-conformance` shares (`sl_repl::LoginCooldown`), and an in-process
+  cooldown `sl-conformance` shares (`sl_repl::LoginCooldown`), except a
+  test's first login of an avatar its rationd grant holds, which rationd
+  spaced already; an in-process
   viewer answers aditi's second factor through the avatar's `mfa_command`. Run a
   live grid under `cargo nextest run --profile live`: the default profile kills
   a test after 12 minutes, and a killed test strands its avatars' sessions on

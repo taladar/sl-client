@@ -18,7 +18,7 @@ use sl_conformance::grid::Grid;
 use sl_conformance::record::{Outcome, Record, Run};
 use sl_conformance::registry::{GridTest, find, registry};
 use sl_conformance::{gitinfo, isolate, record};
-use sl_repl::{Avatar, Credentials, LoginCooldown};
+use sl_repl::{ADITI_ACCOUNT_POOL, Avatar, Credentials, LoginCooldown, RationGrant};
 use tracing_subscriber::Layer as _;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
@@ -351,8 +351,15 @@ async fn run(args: RunArgs) -> Result<(), Error> {
     let version = clap::crate_version!();
 
     // Per-avatar aditi cooldown (no guard on the local OpenSim grid), shared
-    // with every other unattended harness.
-    let cooldown = LoginCooldown::shared().map_err(|error| Error::Test(error.to_string()))?;
+    // with every other unattended harness. Under a rationd grant of aditi's
+    // avatars (`ration run --lock account:aditi:N -- sl-conformance …`), its
+    // first login of each avatar it holds was spaced by rationd and goes at
+    // once; a relogin of the run still waits.
+    let grant = RationGrant::from_env_for(ADITI_ACCOUNT_POOL, &credentials)
+        .map_err(|error| Error::Test(error.to_string()))?;
+    let cooldown = LoginCooldown::shared()
+        .map_err(|error| Error::Test(error.to_string()))?
+        .with_grant(grant);
     if args.grid.needs_cooldown() {
         context::enforce_cooldown(&cooldown, &avatar_label(primary), args.force)
             .map_err(|error| Error::Test(error.to_string()))?;

@@ -50,7 +50,9 @@ pub use args::Args;
 pub use auth::{AuthError, Avatar, Credentials, Secret, acquire_mfa_token};
 pub use chat_log_args::ChatLogArgs;
 pub use context::{NoContext, ReplContext, SessionContext};
-pub use cooldown::{ADITI_LOGIN_COOLDOWN, CooldownError, LoginCooldown};
+pub use cooldown::{
+    ADITI_ACCOUNT_POOL, ADITI_LOGIN_COOLDOWN, CooldownError, LoginCooldown, RationGrant,
+};
 pub use error::ReplError;
 pub use format::{format_command, format_diagnostic, format_event, hexdump};
 pub use login_grids::{

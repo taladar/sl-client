@@ -23,6 +23,8 @@ directories = { version = "6.0.0" }
 # — which for the credentials file is the whole diagnostic.
 fs-err = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
+# Reads rationd's grant (`RATION_UNITS`) for the login cooldown.
+serde_json = { workspace = true }
 # `script check` and the rendering of a compile error read the source.
 sl-llsd = { workspace = true }
 sl-lsl = { workspace = true }

@@ -9650,6 +9650,7 @@ dependencies = [
  "fs-err",
  "pretty_assertions",
  "serde",
+ "serde_json",
  "sl-llsd",
  "sl-lsl",
  "sl-proto",

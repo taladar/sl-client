@@ -20,7 +20,7 @@ use sl_client_bevy_viewer::assembly::{
 use sl_fake_grid::fixtures::scenarios;
 use sl_fake_grid::{AccountConfig, FakeAgent, FakeGrid, FakeGridBuilder, RegionConfig};
 use sl_proto::{AgentKey, RegionCoordinates};
-use sl_repl::LoginCooldown;
+use sl_repl::{ADITI_ACCOUNT_POOL, LoginCooldown, RationGrant};
 use sl_secret_store::{MemoryStore, SecretStore};
 use sl_viewer_automation::{BuildError, InProcessHost, ViewerHandle};
 use sl_viewer_driver::{Viewer, ViewerOptions};
@@ -1442,7 +1442,17 @@ impl Stage {
         if !self.on.needs_cooldown() {
             return Ok(());
         }
-        let cooldown = LoginCooldown::shared()?;
+        // Under the test's rationd grant (the `live-aditi` profile), its
+        // first login of each avatar it holds was spaced by rationd; a
+        // second backend's login, or a relog, of the same test still waits.
+        let grant = RationGrant::from_env(ADITI_ACCOUNT_POOL, |key| {
+            self.live
+                .iter()
+                .flat_map(|live| &live.accounts)
+                .find(|candidate| candidate.key == key)
+                .map(LiveAccount::name)
+        })?;
+        let cooldown = LoginCooldown::shared()?.with_grant(grant);
         let name = account.name();
         let wait = cooldown.wait_time(&name);
         if !wait.is_zero() {
