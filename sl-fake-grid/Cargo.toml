@@ -26,10 +26,10 @@ bevy_ecs = { version = "0.20.1", default-features = false, features = ["std"] }
 bytes = { workspace = true }
 clap = { workspace = true, features = ["cargo", "derive", "env"] }
 fs-err = { workspace = true }
-http = "1.5.0"
+http = "1.6.0"
 http-body-util = "0.1.5"
-hyper = { version = "1.13.0", features = ["http1", "server"] }
-hyper-util = { version = "0.1.21", features = ["tokio"] }
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 md5 = { workspace = true }
 # Second Life's Luau target is compiled by the reference Luau compiler, whose
 # own error text is what the grid answers (`script_compile::luau_errors`).

@@ -136,10 +136,10 @@ regex = { version = "1.13.2" }
 reqwest = { version = "0.13.5", default-features = false }
 roxmltree = { version = "0.21.2" }
 rustyline = { version = "19.0.0" }
-serde = { version = "1.0.229" }
-serde_json = { version = "1.0.154" }
+serde = { version = "1.0.230" }
+serde_json = { version = "1.0.157" }
 sha1 = { version = "0.11.0" }
-sha2 = { version = "0.11.2" }
+sha2 = { version = "0.11.3" }
 sl-account-dirs = { path = "sl-account-dirs", version = "0.1.0" }
 sl-anim = { path = "sl-anim", version = "0.1.0" }
 sl-asset = { path = "sl-asset", version = "0.1.0" }
@@ -164,7 +164,7 @@ sl-repl-cli = { path = "sl-repl-cli", version = "0.1.0" }
 sl-secret-store = { path = "sl-secret-store", version = "0.1.0" }
 sl-settings = { path = "sl-settings", version = "0.1.0" }
 sl-test-assets = { path = "sl-test-assets", version = "0.1.0" }
-sl-types = { version = "0.13.1" }
+sl-types = { version = "0.13.2" }
 sl-viewer-asset-editors = { path = "sl-viewer-asset-editors", version = "0.1.0" }
 sl-viewer-audio = { path = "sl-viewer-audio", version = "0.1.0" }
 sl-viewer-automation = { path = "sl-viewer-automation", version = "0.1.0" }

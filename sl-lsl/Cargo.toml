@@ -22,7 +22,7 @@ exclude = { workspace = true }
 serde = ["dep:serde"]
 
 [dependencies]
-logos = { version = "0.16.1" }
+logos = { version = "0.16.2" }
 serde = { workspace = true, features = ["derive"], optional = true }
 sl-highlight = { workspace = true }
 

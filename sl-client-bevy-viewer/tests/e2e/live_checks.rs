@@ -293,8 +293,10 @@ mod test {
     /// The Help menu's path to the About window.
     const HELP_ABOUT: [&str; 2] = ["menu-bar-help", "menu-bar-about"];
 
-    /// The license row the About test opens: a crate everything links.
-    const LICENSE_ROW: &str = "Apache-2.0: ring";
+    /// The license row the About test opens: winit's own section, which every
+    /// viewer build links (`ring`, the row it opened before, left the graph
+    /// when ureq 3.6 stopped building it).
+    const LICENSE_ROW: &str = "Apache-2.0: dpi";
 
     /// The region east of the About test's home.
     const NEIGHBOUR: &str = "Neighbour";
@@ -344,7 +346,7 @@ mod test {
                     .await?;
                 let _text = alpha
                     .expect(&about.test_id("about:licenses:text"))
-                    .to_contain_text("Used by: ring")
+                    .to_contain_text("Used by: dpi")
                     .await?;
 
                 let _info = tab("about-tab-info").click().await?;

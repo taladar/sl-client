@@ -65,9 +65,9 @@ history.
 refuses to connect on any mismatch — this is effectively an *exact*
 Tracy-release match, not merely "same major version", because the protocol bumps
 between minor releases. The viewer pins `tracing-tracy = 0.12` to match Bevy
-0.20's `bevy_log`; that resolves to `tracy-client 0.19.0` →
-`tracy-client-sys 0.30.1`, which vendors **Tracy 0.14.1** (protocol 82). Install
-the **Tracy 0.14.x GUI** (0.14.1 to be safe). If it reports a protocol mismatch,
+0.20's `bevy_log`; that resolves to `tracy-client 0.19.1` →
+`tracy-client-sys 0.31.0`, which vendors **Tracy 0.15.0** (protocol 83). Install
+the **Tracy 0.15.0 GUI**. If it reports a protocol mismatch,
 confirm the resolved versions and the vendored Tracy release:
 
 ```console
