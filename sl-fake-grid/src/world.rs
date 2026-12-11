@@ -196,6 +196,11 @@ pub struct SceneFixtures {
     /// What the region says of a write into a prim's contents, where the live
     /// grids disagree. Second Life's unless the grid's flavour says otherwise.
     pub(crate) contents: crate::imitates::ContentsPolicy,
+    /// How the region keeps media on a prim and answers the capabilities
+    /// that read and write it, where the live grids disagree
+    /// ([`crate::object_media`]). Second Life's unless the grid's flavour says
+    /// otherwise.
+    pub(crate) media: crate::imitates::MediaPolicy,
     /// Which `changed` a viewer's change raises in a prim's scripts, where
     /// the live grids disagree. Second Life's unless the grid's flavour says
     /// otherwise.
@@ -472,6 +477,11 @@ pub enum RegionChange {
     /// else about it changed: every other viewer needs its terse update, as
     /// both live grids tell of a prim a held mouse button drags.
     Moved(Box<Object>),
+    /// An object already in the region was retextured, and nothing else about
+    /// it changed: every other viewer needs a terse update carrying its new
+    /// texture entry, as both live grids tell of an `ObjectImage`
+    /// (`object-media`, 2026-10-12).
+    Retextured(Box<Object>),
     /// An object left the region; every other viewer needs its `KillObject`.
     Killed(RegionLocalObjectId),
     /// What one heartbeat tick changed in the region's prims, coalesced to
@@ -1004,6 +1014,7 @@ impl SceneFixtures {
             changes: crate::imitates::ChangePolicy::default(),
             crossing: crate::object_crossing::ObjectCrossing::default(),
             contents: crate::imitates::ContentsPolicy::default(),
+            media: crate::imitates::MediaPolicy::default(),
             relays: crate::relays::RelayPolicy::default(),
             presence: crate::imitates::PresencePolicy::default(),
             attachments: crate::attachments::AttachmentPolicy::default(),

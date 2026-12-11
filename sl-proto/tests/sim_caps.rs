@@ -56,8 +56,9 @@ mod test {
         InventoryFolder, InventoryFolderKey, InventoryItem, InventoryKey, InventoryOwner,
         LAND_RESOURCE_DETAIL_TAG, LAND_RESOURCE_SUMMARY_TAG, LLSD_XML_CONTENT_TYPE, LegacyMaterial,
         LoginParams, LslKeyword, LslSyntax, MaterialOverrideUpdate, MediaEntry, ObjectCost,
-        ObjectKey, ObjectMediaState, ObjectPhysicsData, OwnerKey, ParcelKey, ParcelScriptResources,
-        Permissions5, PhysicsShapeType, REQUESTED_CAPABILITIES, RegionCoordinates, RegionHandle,
+        ObjectKey, ObjectMediaAnswer, ObjectMediaCall, ObjectMediaFault, ObjectMediaResponse,
+        ObjectPhysicsData, OwnerKey, ParcelKey, ParcelScriptResources, Permissions5,
+        PhysicsShapeType, REQUESTED_CAPABILITIES, RegionCoordinates, RegionHandle,
         RegionLocalParcelId, RemoteParcelRequest, ResourceAmount, ResourceSummary,
         ScriptedObjectInfo, ScriptedObjectResources, SelectedCostKind, SelectedResourceCost,
         ServerEvent, ServerHistoryMessage, Session, SimCaps, SimChatSessionKind, SimParcel,
@@ -81,15 +82,16 @@ mod test {
     use sl_wire::PROPERTY_PRIVATE;
     use sl_wire::{
         CircuitCode, FetchItemRef, Llsd, LoginRequest, LoginResponse, LoginSuccess,
-        NewFileAgentInventoryRequest, ais_category_children_fetch_url, ais_category_url,
-        ais_create_category_url, ais_item_url, build_agent_preferences_request,
-        build_ais_create_category_body, build_ais_create_link_body, build_ais_move_body,
-        build_ais_rename_category_body, build_ais_update_item_body,
-        build_create_inventory_category_request, build_fetch_inventory_items_request,
-        build_fetch_inventory_request, build_modify_material_params_request,
-        build_new_file_agent_inventory_request, build_object_media_get_request,
-        build_object_media_navigate_request, build_object_media_update_request,
-        build_render_materials_put_request, build_render_materials_request, build_send_user_report,
+        NewFileAgentInventoryRequest, ObjectMediaNavigateRequest, ObjectMediaRequest,
+        ais_category_children_fetch_url, ais_category_url, ais_create_category_url, ais_item_url,
+        build_agent_preferences_request, build_ais_create_category_body,
+        build_ais_create_link_body, build_ais_move_body, build_ais_rename_category_body,
+        build_ais_update_item_body, build_create_inventory_category_request,
+        build_fetch_inventory_items_request, build_fetch_inventory_request,
+        build_modify_material_params_request, build_new_file_agent_inventory_request,
+        build_object_media_get_request, build_object_media_navigate_request,
+        build_object_media_update_request, build_render_materials_put_request,
+        build_render_materials_request, build_send_user_report,
         build_update_avatar_appearance_request, build_update_item_asset_request,
         build_update_script_agent_request, build_update_script_task_request,
         build_update_task_item_asset_request, build_upload_baked_texture_request,
@@ -2570,9 +2572,22 @@ mod test {
         Ok(())
     }
 
-    /// `ObjectMedia`: a GET round-trips the stored per-face media through the
-    /// client fold; an UPDATE records new media and surfaces
-    /// `ServerEvent::ObjectMediaSet`.
+    /// The media call `request` on `caps` hands the driver, failing on any
+    /// other dispatch.
+    fn media_call(
+        caps: &mut SimCaps,
+        sim: &mut SimSession,
+        request: &CapsRequest<'_>,
+    ) -> Result<ObjectMediaCall, TestError> {
+        match caps.dispatch(sim, request) {
+            CapsDispatch::ObjectMedia(call) => Ok(call),
+            other => Err(format!("expected a media call, got {other:?}").into()),
+        }
+    }
+
+    /// `ObjectMedia`: a `GET` and an `UPDATE` reach the driver as the client
+    /// built them, and the records the driver answers a `GET` with fold back
+    /// into the client's own event.
     #[test]
     fn object_media_get_and_update() -> Result<(), TestError> {
         let now = Instant::now();
@@ -2585,22 +2600,31 @@ mod test {
             home_url: Some("http://example.com/".parse()?),
             ..MediaEntry::default()
         };
-        sim.set_object_media(
-            object,
-            ObjectMediaState {
-                version: "x-mv:0000000001/init".to_owned(),
-                faces: vec![Some(entry.clone()), None],
-            },
-        );
 
         let path = granted_cap_path(&caps, CAP_OBJECT_MEDIA)?;
-        let (status, reply) = respond(
+        let call = media_call(
             &mut caps,
             &mut sim,
             &post(&path, &build_object_media_get_request(object)),
         )?;
-        assert_eq!(status, 200);
-        client.handle_caps_event(CAP_OBJECT_MEDIA, &parse_llsd_xml(&reply)?, now)?;
+        assert_eq!(
+            call,
+            ObjectMediaCall::Media(Ok(ObjectMediaRequest::Get { object_id: object }))
+        );
+        let records = ObjectMediaResponse {
+            object_id: object,
+            version: "x-mv:0000000001/00000000-0000-0000-0000-000000000000".to_owned(),
+            faces: vec![Some(entry.clone()), None],
+        };
+        let answer = SimCaps::object_media_response(&ObjectMediaAnswer::Body(parse_llsd_xml(
+            &records.to_llsd(),
+        )?));
+        assert_eq!(answer.status, 200);
+        client.handle_caps_event(
+            CAP_OBJECT_MEDIA,
+            &parse_llsd_xml(&String::from_utf8(answer.body)?)?,
+            now,
+        )?;
         let media = drain_client(&mut client)
             .into_iter()
             .find_map(|event| match event {
@@ -2612,8 +2636,7 @@ mod test {
             .ok_or("expected an ObjectMedia event")?;
         assert_eq!(media, vec![Some(entry.clone()), None]);
 
-        // An UPDATE verb records the new media and advances the version.
-        let (status, _) = respond(
+        let call = media_call(
             &mut caps,
             &mut sim,
             &post(
@@ -2621,25 +2644,24 @@ mod test {
                 &build_object_media_update_request(object, &[Some(entry.clone())]),
             ),
         )?;
-        assert_eq!(status, 200);
-        match sim.poll_event() {
-            Some(ServerEvent::ObjectMediaSet { object_id, faces }) => {
-                assert_eq!(object_id, object);
-                assert_eq!(faces, vec![Some(entry)]);
-            }
-            other => return Err(format!("expected ObjectMediaSet, got {other:?}").into()),
-        }
+        assert_eq!(
+            call,
+            ObjectMediaCall::Media(Ok(ObjectMediaRequest::Update {
+                object_id: object,
+                faces: vec![Some(entry)],
+            }))
+        );
         Ok(())
     }
 
-    /// `ObjectMediaNavigate`: the POST surfaces `ServerEvent::ObjectMediaNavigated`.
+    /// `ObjectMediaNavigate`: the face and the address reach the driver.
     #[test]
-    fn object_media_navigate_round_trips() -> Result<(), TestError> {
+    fn object_media_navigate_reaches_the_driver() -> Result<(), TestError> {
         let mut caps = new_caps()?;
         let mut sim = new_sim();
         let object = ObjectKey::from(uuid::Uuid::from_u128(0xed2a));
         let path = granted_cap_path(&caps, CAP_OBJECT_MEDIA_NAVIGATE)?;
-        let (status, _) = respond(
+        let call = media_call(
             &mut caps,
             &mut sim,
             &post(
@@ -2647,19 +2669,82 @@ mod test {
                 &build_object_media_navigate_request(object, 3, "http://example.net/"),
             ),
         )?;
-        assert_eq!(status, 200);
-        match sim.poll_event() {
-            Some(ServerEvent::ObjectMediaNavigated {
-                object_id,
-                face,
-                url,
-            }) => {
-                assert_eq!(object_id, object);
-                assert_eq!(face, 3);
-                assert_eq!(url, "http://example.net/");
-            }
-            other => return Err(format!("expected ObjectMediaNavigated, got {other:?}").into()),
+        assert_eq!(
+            call,
+            ObjectMediaCall::Navigate(Ok(ObjectMediaNavigateRequest {
+                object_id: object,
+                face: 3,
+                url: "http://example.net/".to_owned(),
+            }))
+        );
+        Ok(())
+    }
+
+    /// A call that is no request reaches the driver with the reason, in the
+    /// order Second Life reports them: the method, an empty body or no
+    /// `verb`, no `object_id`, then a `verb` it does not know.
+    #[test]
+    fn object_media_faults_are_told_apart() -> Result<(), TestError> {
+        let mut caps = new_caps()?;
+        let mut sim = new_sim();
+        let media = granted_cap_path(&caps, CAP_OBJECT_MEDIA)?;
+        let navigate = granted_cap_path(&caps, CAP_OBJECT_MEDIA_NAVIGATE)?;
+        let object = uuid::Uuid::from_u128(0xed3a);
+        let cases = [
+            (get(&media, None), ObjectMediaFault::NotPost),
+            (post(&media, ""), ObjectMediaFault::NoVerb),
+            (post(&media, "not xml <"), ObjectMediaFault::Unreadable),
+            (
+                post(&media, "<llsd><map /></llsd>"),
+                ObjectMediaFault::NoVerb,
+            ),
+            (
+                post(
+                    &media,
+                    "<llsd><map><key>verb</key><string>GET</string></map></llsd>",
+                ),
+                ObjectMediaFault::NoObject,
+            ),
+        ];
+        for (request, fault) in cases {
+            assert_eq!(
+                media_call(&mut caps, &mut sim, &request)?,
+                ObjectMediaCall::Media(Err(fault)),
+                "{:?}",
+                std::str::from_utf8(request.body)
+            );
         }
+        let purge = format!(
+            "<llsd><map><key>verb</key><string>PURGE</string><key>object_id</key><uuid>{object}</uuid></map></llsd>"
+        );
+        assert_eq!(
+            media_call(&mut caps, &mut sim, &post(&media, &purge))?,
+            ObjectMediaCall::Media(Err(ObjectMediaFault::UnknownVerb))
+        );
+        assert_eq!(
+            media_call(&mut caps, &mut sim, &get(&navigate, None))?,
+            ObjectMediaCall::Navigate(Err(ObjectMediaFault::NotPost))
+        );
+        assert_eq!(
+            media_call(&mut caps, &mut sim, &post(&navigate, "not xml <"))?,
+            ObjectMediaCall::Navigate(Err(ObjectMediaFault::Unreadable))
+        );
+        Ok(())
+    }
+
+    /// Each answer to a media call is the status and body it names.
+    #[test]
+    fn object_media_answers_are_what_they_name() -> Result<(), TestError> {
+        let undefined = SimCaps::object_media_response(&ObjectMediaAnswer::Body(Llsd::Undef));
+        assert_eq!(undefined.status, 200);
+        assert_eq!(
+            parse_llsd_xml(&String::from_utf8(undefined.body)?)?,
+            Llsd::Undef
+        );
+        let empty = SimCaps::object_media_response(&ObjectMediaAnswer::NoBody);
+        assert_eq!((empty.status, empty.body.is_empty()), (200, true));
+        let refused = SimCaps::object_media_response(&ObjectMediaAnswer::Status(404));
+        assert_eq!((refused.status, refused.body.is_empty()), (404, true));
         Ok(())
     }
 
@@ -2676,8 +2761,6 @@ mod test {
             CAP_UPDATE_AVATAR_APPEARANCE,
             CAP_COPY_INVENTORY_FROM_NOTECARD,
             CAP_MODIFY_MATERIAL_PARAMS,
-            CAP_OBJECT_MEDIA,
-            CAP_OBJECT_MEDIA_NAVIGATE,
         ] {
             let path = granted_cap_path(&caps, name)?;
             let (status, _) = respond(&mut caps, &mut sim, &get(&path, None))?;
@@ -2689,18 +2772,11 @@ mod test {
             CAP_UPDATE_AVATAR_APPEARANCE,
             CAP_COPY_INVENTORY_FROM_NOTECARD,
             CAP_MODIFY_MATERIAL_PARAMS,
-            CAP_OBJECT_MEDIA,
-            CAP_OBJECT_MEDIA_NAVIGATE,
         ] {
             let path = granted_cap_path(&caps, name)?;
             let (status, _) = respond(&mut caps, &mut sim, &post(&path, "not xml <"))?;
             assert_eq!(status, 400, "garbage body on {name}");
         }
-
-        // A method-less ObjectMedia body is unroutable → 400.
-        let path = granted_cap_path(&caps, CAP_OBJECT_MEDIA)?;
-        let (status, _) = respond(&mut caps, &mut sim, &post(&path, "<llsd><map /></llsd>"))?;
-        assert_eq!(status, 400);
         Ok(())
     }
 

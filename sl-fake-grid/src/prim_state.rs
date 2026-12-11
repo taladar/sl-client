@@ -149,6 +149,16 @@ pub fn path_profile_faces(object: &Object) -> usize {
         .max(1)
 }
 
+/// How many faces `object` has, its sculpt or mesh counted: what
+/// `llGetNumberOfSides` answers (`prim/faces`), and how many records an
+/// `ObjectMedia` `UPDATE` of it must name.
+#[must_use]
+pub(crate) fn sides(object: &Object) -> usize {
+    usize::try_from(sl_lsl_runtime::library::faces_of(&shape_of(object)))
+        .unwrap_or(1)
+        .max(1)
+}
+
 /// The texture of each face of `object`'s path and profile
 /// ([`path_profile_faces`]), as its texture entry states them: the list
 /// Second Life's record of the object carries.
@@ -641,9 +651,7 @@ pub(crate) fn read(
         object.motion.position.clone()
     };
     let shape = shape_of(&object);
-    let count = usize::try_from(sl_lsl_runtime::library::faces_of(&shape))
-        .unwrap_or(1)
-        .max(1);
+    let count = sides(&object);
     let entry = sl_proto::decode_texture_entry(&object.texture_entry, count);
     let mut faces: Vec<Face> = entry.faces.iter().map(face_of).collect();
     faces.resize(count, faces.first().cloned().unwrap_or_default());
@@ -679,7 +687,18 @@ pub(crate) fn read(
         texture_anim: texture_anim_of(&object),
         ..Prim::new_box(&object.full_id.uuid().to_string(), NULL)
     };
-    prim.media = vec![None; count];
+    // A face's media is the region's, which a viewer's `ObjectMedia` writes
+    // as well as a script ([`crate::object_media`]).
+    let media = world.objects.media(local_id);
+    prim.media = (0..count)
+        .map(|index| {
+            media
+                .and_then(|media| media.faces.get(index))
+                .and_then(Option::as_ref)
+                .map(crate::object_media::to_script)
+        })
+        .collect();
+    prim.has_media_list = media.is_some();
     prim.sound.playing = playing_of(&object);
     prim.sound.radius = object.sound_radius;
     if let Some(scripted) = world.objects.scripted(local_id) {
@@ -728,10 +747,6 @@ fn keep_written(prim: &mut Prim, object: &Object, scripted: &Scripted) {
     if object.extra.reflection_probe == written.extra.reflection_probe {
         prim.reflection_probe.clone_from(&kept.reflection_probe);
     }
-    if kept.media.len() == prim.media.len() {
-        prim.media.clone_from(&kept.media);
-    }
-    prim.has_media_list = kept.has_media_list;
     prim.physics_shape = kept.physics_shape;
     prim.physics_material = kept.physics_material;
     prim.allow_unsit = kept.allow_unsit;
@@ -876,6 +891,7 @@ pub(crate) fn write(
         .map(|(index, face)| wire_face(face, entry.faces.get(index)))
         .collect();
     object.texture_entry = sl_proto::encode_texture_entry(&sl_proto::TextureEntry { faces });
+    crate::object_media::write_scripted(world, local_id, &mut object, &prim.media);
     object.text.clone_from(&prim.text.text);
     object.text_color = wire_text_color(&prim.text, opensim_flavour);
     object.extra.light = wire_light(&prim.light, before.extra.light.as_ref());

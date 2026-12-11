@@ -31,8 +31,8 @@ use sl_types::key::{
 };
 use sl_wire::{
     AisUpdate, AssetUploadResponse, DisplayName, ExperiencePermission, InterestListReply,
-    LandResourcesUrls, Llsd, ObjectMediaRequest, ObjectMediaResponse, Permissions,
-    UploadGrantedPermissions, build_agent_preferences_response, build_asset_upload_response,
+    LandResourcesUrls, Llsd, ObjectMediaRequest, Permissions, UploadGrantedPermissions,
+    build_agent_preferences_response, build_asset_upload_response,
     build_attachment_resources_response, build_avatar_picker_search_response,
     build_create_inventory_category_response, build_display_names_response,
     build_experience_ids_response, build_experience_infos_response,
@@ -878,6 +878,53 @@ pub enum CapsDispatch {
     /// spans avatars no one simulator session knows. The driver acts on it
     /// and answers with [`SimCaps::chat_session_response`].
     ChatSession(ChatSessionAsk),
+    /// A call on media on a prim, over `ObjectMedia` or
+    /// `ObjectMediaNavigate`. The media is the region's — kept per prim,
+    /// versioned in the prim's `MediaURL` and told to every viewer in the
+    /// region — and so is the way each grid refuses a call, so the driver
+    /// acts on it and answers with [`SimCaps::object_media_response`].
+    ObjectMedia(ObjectMediaCall),
+}
+
+/// A call on media on a prim ([`CapsDispatch::ObjectMedia`]): what it asked,
+/// or why it could not be read as a request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ObjectMediaCall {
+    /// A call on `ObjectMedia`: a `GET` of the prim's records or an `UPDATE`
+    /// of them.
+    Media(Result<sl_wire::ObjectMediaRequest, ObjectMediaFault>),
+    /// A call on `ObjectMediaNavigate`: one face moved to another address.
+    Navigate(Result<sl_wire::ObjectMediaNavigateRequest, ObjectMediaFault>),
+}
+
+/// Why an [`ObjectMediaCall`] could not be read as a request. The two grids
+/// answer each differently (`object-media`, 2026-10-12): Second Life a `200`
+/// with an `error` map, or a status of its own; OpenSim a `400`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectMediaFault {
+    /// An HTTP method other than `POST`.
+    NotPost,
+    /// A body that is not empty and is no LLSD, or a navigation whose fields
+    /// do not read.
+    Unreadable,
+    /// No `verb`, an empty body among them.
+    NoVerb,
+    /// A `verb` that is neither `GET` nor `UPDATE`.
+    UnknownVerb,
+    /// No `object_id`.
+    NoObject,
+}
+
+/// The answer to a [`CapsDispatch::ObjectMedia`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum ObjectMediaAnswer {
+    /// `200` with this LLSD body: the records of a `GET`, the `undef` Second
+    /// Life accepts a change with, or the `error` map it refuses one with.
+    Body(Llsd),
+    /// `200` and no body: OpenSim's answer to an `UPDATE` it took.
+    NoBody,
+    /// This status and no body.
+    Status(u16),
 }
 
 /// A `ChatSessionRequest` method the driver answers
@@ -1601,12 +1648,12 @@ impl SimCaps {
                     Some(CapHandler::ModifyMaterialParams) => {
                         CapsDispatch::Response(Self::dispatch_modify_material_params(sim, request))
                     }
-                    Some(CapHandler::ObjectMedia) => {
-                        CapsDispatch::Response(Self::dispatch_object_media(sim, request))
-                    }
-                    Some(CapHandler::ObjectMediaNavigate) => {
-                        CapsDispatch::Response(Self::dispatch_object_media_navigate(sim, request))
-                    }
+                    Some(CapHandler::ObjectMedia) => CapsDispatch::ObjectMedia(
+                        ObjectMediaCall::Media(Self::read_object_media(request)),
+                    ),
+                    Some(CapHandler::ObjectMediaNavigate) => CapsDispatch::ObjectMedia(
+                        ObjectMediaCall::Navigate(Self::read_object_media_navigate(request)),
+                    ),
                     Some(CapHandler::FetchDescendents) => {
                         CapsDispatch::Response(Self::dispatch_fetch_descendents(sim, request, name))
                     }
@@ -3444,66 +3491,54 @@ impl SimCaps {
         CapsResponse::llsd_xml(build_modify_material_params_response(true, ""))
     }
 
-    /// Serves one `ObjectMedia` POST, routed on the body's `verb`. A `GET`
-    /// answers the object's stored per-face media (an unknown object gets an
-    /// empty media list, tolerant like the other read caps); an `UPDATE`
-    /// records the new media (advancing the media version), surfaces it as
-    /// [`ServerEvent::ObjectMediaSet`](crate::ServerEvent::ObjectMediaSet), and
-    /// acks with an undefined body. Wrong method → `405`; a non-LLSD or
-    /// unroutable body → `400`.
-    fn dispatch_object_media(sim: &mut SimSession, request: &CapsRequest<'_>) -> CapsResponse {
+    /// Reads one call on `ObjectMedia`: its request, routed on the body's
+    /// `verb`, or why it is none. The fault is checked in the order Second
+    /// Life reports it (`object-media`, 2026-10-12): an empty body has no
+    /// `verb`, a `GET` naming no prim has no `object_id`, and a `verb` it
+    /// does not know is reported over a prim it does.
+    fn read_object_media(
+        request: &CapsRequest<'_>,
+    ) -> Result<ObjectMediaRequest, ObjectMediaFault> {
         if request.method != "POST" {
-            return CapsResponse::method_not_allowed();
+            return Err(ObjectMediaFault::NotPost);
         }
-        let Some(body) = parse_llsd_body(request.body) else {
-            return CapsResponse::bad_request();
-        };
-        let Ok(media_request) = parse_object_media_request(&body) else {
-            return CapsResponse::bad_request();
-        };
-        match media_request {
-            ObjectMediaRequest::Get { object_id } => {
-                let response = sim.object_media(object_id).map_or_else(
-                    || ObjectMediaResponse {
-                        object_id,
-                        version: String::new(),
-                        faces: Vec::new(),
-                    },
-                    |state| ObjectMediaResponse {
-                        object_id,
-                        version: state.version.clone(),
-                        faces: state.faces.clone(),
-                    },
-                );
-                CapsResponse::llsd_xml(response.to_llsd())
-            }
-            ObjectMediaRequest::Update { object_id, faces } => {
-                sim.set_object_media_update(object_id, faces);
-                CapsResponse::llsd_xml(UNDEF_LLSD_BODY.to_owned())
-            }
+        if request.body.trim_ascii().is_empty() {
+            return Err(ObjectMediaFault::NoVerb);
         }
+        let body = parse_llsd_body(request.body).ok_or(ObjectMediaFault::Unreadable)?;
+        let verb = body
+            .get("verb")
+            .and_then(Llsd::as_str)
+            .ok_or(ObjectMediaFault::NoVerb)?;
+        if body.get("object_id").is_none() {
+            return Err(ObjectMediaFault::NoObject);
+        }
+        if !matches!(verb, "GET" | "UPDATE") {
+            return Err(ObjectMediaFault::UnknownVerb);
+        }
+        parse_object_media_request(&body).map_err(|_error| ObjectMediaFault::Unreadable)
     }
 
-    /// Serves one `ObjectMediaNavigate` POST: advances the object's media
-    /// version and surfaces the navigation as
-    /// [`ServerEvent::ObjectMediaNavigated`](crate::ServerEvent::ObjectMediaNavigated),
-    /// acking with an undefined body (the cap carries no media reply). Wrong
-    /// method → `405`; a non-LLSD or unroutable body → `400`.
-    fn dispatch_object_media_navigate(
-        sim: &mut SimSession,
+    /// Reads one call on `ObjectMediaNavigate`: the face and the address it
+    /// is moved to, or why it is none.
+    fn read_object_media_navigate(
         request: &CapsRequest<'_>,
-    ) -> CapsResponse {
+    ) -> Result<sl_wire::ObjectMediaNavigateRequest, ObjectMediaFault> {
         if request.method != "POST" {
-            return CapsResponse::method_not_allowed();
+            return Err(ObjectMediaFault::NotPost);
         }
-        let Some(body) = parse_llsd_body(request.body) else {
-            return CapsResponse::bad_request();
-        };
-        let Ok(navigate) = parse_object_media_navigate_request(&body) else {
-            return CapsResponse::bad_request();
-        };
-        sim.navigate_object_media(navigate.object_id, navigate.face, navigate.url);
-        CapsResponse::llsd_xml(UNDEF_LLSD_BODY.to_owned())
+        let body = parse_llsd_body(request.body).ok_or(ObjectMediaFault::Unreadable)?;
+        parse_object_media_navigate_request(&body).map_err(|_error| ObjectMediaFault::Unreadable)
+    }
+
+    /// The answer to a [`CapsDispatch::ObjectMedia`].
+    #[must_use]
+    pub fn object_media_response(answer: &ObjectMediaAnswer) -> CapsResponse {
+        match answer {
+            ObjectMediaAnswer::Body(body) => CapsResponse::llsd_xml(body.to_llsd_xml()),
+            ObjectMediaAnswer::NoBody => CapsResponse::empty(200),
+            ObjectMediaAnswer::Status(status) => CapsResponse::empty(*status),
+        }
     }
 
     /// Serves one `FetchInventoryDescendents2` / `FetchLibDescendents2` POST:

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 285 |
+| ready | 284 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1706 |
+| done | 1707 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2220** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (285)
+## ready (284)
 
 ### viewer
 
@@ -988,8 +988,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-mesh-upload-cost`](ready/server-fake-grid-mesh-upload-cost.md)
   — Fake grid — mesh upload costing and refusals (blocked by
   `gridspec-asset-upload` (done))
-- [`server-fake-grid-object-media-region`](ready/server-fake-grid-object-media-region.md)
-  — Fake grid — region-wide object media with version bumps and propagation
 - [`server-fake-grid-object-update-forms`](ready/server-fake-grid-object-update-forms.md)
   — Fake grid — send compressed, terse and cached object updates as each grid
   does (blocked by `gridspec-object-update-stream` (done))
@@ -1150,7 +1148,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1706)
+## done (1707)
 
 ### protocol
 
@@ -4591,6 +4589,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-mute-list`](done/server-fake-grid-mute-list.md) — Fake grid
   — mute list storage, the Xfer file and each grid's empty-list reply (blocked
   by `gridspec-mute-list` (done))
+- [`server-fake-grid-object-media-region`](done/server-fake-grid-object-media-region.md)
+  — Fake grid — region-wide object media with version bumps and propagation
 - [`server-fake-grid-object-record-texture-ids`](done/server-fake-grid-object-record-texture-ids.md)
   — Fake grid — list face textures in a Second Life object record
 - [`server-fake-grid-object-return`](done/server-fake-grid-object-return.md) —

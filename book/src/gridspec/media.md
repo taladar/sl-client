@@ -162,13 +162,34 @@ reference viewer asks again on any change of a media flag
 
 ### The fake grid
 
-Neither flavour does any of this yet: the fake grid keeps `ObjectMedia` state
-for each session by itself, mints a version that names the prim, never puts
-it in the object stream, tells nobody and refuses nobody. `object-media`
-therefore runs on the live grids only, and the measured behaviour above —
-with the 187 answers the case holds a run to — is what
-`server-fake-grid-object-media-region` is to build, a row in
-`sl-fake-grid/src/imitates.rs` for each cell where the two columns differ.
+Both flavours do all of this (`sl-fake-grid/src/object_media.rs`), and
+`object-media` runs on `FakeSl` and `FakeOpensim` on every test run, held to
+the same 187 answers as the live grids. The media is **the region's**, one
+record a face kept with the prim, and each cell where the two columns differ
+is a field of `MediaPolicy` in `sl-fake-grid/src/imitates.rs`: how a refusal
+is answered, the empty version, whether an empty whitelist is stated, which
+flags an `UPDATE` sets, whether a `GET` forgets a list with no face flagged,
+the short and the stranger's `UPDATE`, the empty and the schemeless
+navigation, the owner's navigation, the empty enabled whitelist, and what a
+cleared and a re-set flag do to a face's record.
+
+A call taken moves the version in the prim's `MediaURL` and sends the prim
+in full to every session in the region; an `ObjectImage` that changes the
+faces goes to everybody as a terse update carrying the texture entry, one
+that changes nothing to nobody, and its `MediaURL` is not heard. A script's
+`llSetPrimMediaParams` or `llClearPrimMedia` writes the same records, sets
+the face's flag as OpenSim's `SetMediaEntry` does and moves the version
+naming nobody (`x-mv:…/00000000-…`); a viewer's set or navigation raises
+`CHANGED_MEDIA` in the prim's scripts. A fixture's media
+(`RegionFixture::media`) is seeded with the faces' flags and a version.
+
+What the case does not measure is answered by the nearest rule it does: the
+group bit of the two permissions is not consulted, a stranger's first
+`UPDATE` of a prim with no media is refused or announced as any other, and a
+navigation raises `CHANGED_MEDIA` on Second Life as it does on OpenSim. The
+end-to-end test `prim_media` (`sl-client-bevy-viewer/tests/e2e/`) holds the
+viewer to it on each flavour: another avatar's navigation reaches it, and it
+fetches the media again.
 
 ### The viewer
 

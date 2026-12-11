@@ -2642,6 +2642,7 @@ impl FakeGridBuilder {
                 fixtures.edit = self.imitates.edit_policy();
                 fixtures.linking = self.imitates.link_policy();
                 fixtures.contents = self.imitates.contents_policy();
+                fixtures.media = self.imitates.media_policy();
                 fixtures.changes = self.imitates.change_policy();
                 fixtures.crossing.policy = self.imitates.object_crossing_policy();
                 fixtures.relays = self.imitates.relay_policy();
@@ -3654,6 +3655,19 @@ impl FakeAgent {
     /// `set_*` / `enqueue_*` on it.
     pub async fn with_sim<R>(&self, f: impl FnOnce(&mut SimSession) -> R) -> R {
         self.shared.with_sim(f).await
+    }
+
+    /// Makes `call` on a prim's media as this session, through what its
+    /// `ObjectMedia` and `ObjectMediaNavigate` capabilities run: the region's
+    /// media changed as the grid would, a call taken sent to every viewer in
+    /// the region with the prim's new media version, and the answer the
+    /// capability would give. What a test drives when another avatar is to
+    /// change a prim's media without a viewer of its own doing it.
+    pub async fn object_media(
+        &self,
+        call: &sl_proto::ObjectMediaCall,
+    ) -> sl_proto::ObjectMediaAnswer {
+        crate::caps_endpoint::object_media_call(&self.shared, call).await
     }
 
     /// The agent's outfit as the grid last baked it — the bakes its

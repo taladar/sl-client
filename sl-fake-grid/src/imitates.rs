@@ -1668,6 +1668,56 @@ impl ImitatedGrid {
         }
     }
 
+    /// How this grid keeps media on a prim and answers `ObjectMedia` and
+    /// `ObjectMediaNavigate` — measured by the `object-media` conformance case
+    /// on aditi and the local OpenSim (2026-10-12, `book/src/gridspec/media.md`
+    /// § Media on a prim).
+    ///
+    /// They agree on the outline: the media is the region's, one record a
+    /// face; every request taken moves the version in the prim's `MediaURL`
+    /// up by one, naming whoever sent it, changed or not, and sends the prim
+    /// in full to everybody; a refused one moves nothing and tells nobody; an
+    /// `UPDATE` is for whoever may edit the prim, whatever `perms_control`
+    /// says; a navigation of a face that has no media, of a prim that has
+    /// none and of a prim the region has not got is refused; an `ObjectImage`
+    /// stating another version is not heard; and a `GET` states no media for
+    /// a face whose media flag is clear.
+    #[must_use]
+    pub const fn media_policy(self) -> MediaPolicy {
+        match self {
+            Self::SecondLife => MediaPolicy {
+                answers: MediaAnswers::ErrorMaps,
+                unset_version: UnsetVersion::Empty,
+                whitelist_always_stated: false,
+                update_flags: UpdateFlags::FollowRecords,
+                get_forgets_unflagged: false,
+                short_update: ShortUpdate::Refused,
+                stranger_update: StrangerUpdate::Refused,
+                empty_navigation: EmptyNavigation::Refused,
+                schemeless_navigation: SchemelessNavigation::Https,
+                owner_always_interacts: true,
+                empty_whitelist_passes: true,
+                cleared_flag_drops_record: true,
+                set_flag_lends_record: true,
+            },
+            Self::OpenSim => MediaPolicy {
+                answers: MediaAnswers::BadRequests,
+                unset_version: UnsetVersion::ZeroSerial,
+                whitelist_always_stated: true,
+                update_flags: UpdateFlags::FirstSetOnly,
+                get_forgets_unflagged: true,
+                short_update: ShortUpdate::FirstFaceKept,
+                stranger_update: StrangerUpdate::Announced,
+                empty_navigation: EmptyNavigation::Kept,
+                schemeless_navigation: SchemelessNavigation::AsSent,
+                owner_always_interacts: false,
+                empty_whitelist_passes: false,
+                cleared_flag_drops_record: false,
+                set_flag_lends_record: false,
+            },
+        }
+    }
+
     /// What this grid says of a write into a prim's contents — measured by
     /// the `task-inventory` conformance case on aditi and the local OpenSim
     /// (2026-10-12, `book/src/gridspec/building.md` § Contents).
@@ -4189,6 +4239,141 @@ pub struct ContentsPolicy {
     pub new_script_body: &'static str,
 }
 
+/// How a region keeps media on a prim and answers the two capabilities that
+/// read and write it, where the live grids disagree
+/// ([`ImitatedGrid::media_policy`]; the region's side is the crate's
+/// `object_media` module).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one field per measured row of `book/src/gridspec/media.md`, each read on its \
+              own by the rule it decides"
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MediaPolicy {
+    /// How a request the region understood and will not serve is answered,
+    /// and how one it took is.
+    pub answers: MediaAnswers,
+    /// The version a `GET` states for a prim that has never had media.
+    pub unset_version: UnsetVersion,
+    /// Whether a record states its `whitelist` when the list is empty. Second
+    /// Life leaves the key out; OpenSim states an empty array.
+    pub whitelist_always_stated: bool,
+    /// Which faces' media flag an `UPDATE` sets and clears.
+    pub update_flags: UpdateFlags,
+    /// Whether a `GET` that finds no face of the prim flagged forgets the
+    /// prim's records: OpenSim's `HandleObjectMediaRequest` drops the list
+    /// ("remove the damm thing"), so a later flag finds no media.
+    pub get_forgets_unflagged: bool,
+    /// What an `UPDATE` naming fewer records than the prim has faces does.
+    pub short_update: ShortUpdate,
+    /// What an `UPDATE` by an avatar who may not edit the prim does.
+    pub stranger_update: StrangerUpdate,
+    /// What a navigation to an empty address does.
+    pub empty_navigation: EmptyNavigation,
+    /// What a navigation to text with no scheme keeps.
+    pub schemeless_navigation: SchemelessNavigation,
+    /// Whether the prim's owner may navigate a face whose `perms_interact`
+    /// leaves the owner out. Second Life does not hold the owner to it;
+    /// OpenSim does.
+    pub owner_always_interacts: bool,
+    /// Whether an enabled whitelist with no entry passes every address
+    /// (Second Life) or none (OpenSim's `CheckUrlAgainstWhitelist`).
+    pub empty_whitelist_passes: bool,
+    /// Whether an `ObjectImage` that clears a face's media flag takes the
+    /// face's record with it. On Second Life the face is then given an empty
+    /// record if the flag comes back; OpenSim keeps the record until a `GET`
+    /// finds no face flagged ([`get_forgets_unflagged`](Self::get_forgets_unflagged)).
+    pub cleared_flag_drops_record: bool,
+    /// Whether a face flagged with no record is stated as having media, the
+    /// record's defaults with no addresses (Second Life), or as having none
+    /// (OpenSim).
+    pub set_flag_lends_record: bool,
+}
+
+/// How a region answers a request on media ([`MediaPolicy::answers`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaAnswers {
+    /// Second Life: a request it understood and will not serve is a `200`
+    /// with an `error` map of `code` and `message`; a prim, a face or a record
+    /// that is not there is a `404`; an HTTP `GET` is a `503` on `ObjectMedia`
+    /// and a `405` on `ObjectMediaNavigate`; a change it took is a `200` with
+    /// an `undef` body.
+    ErrorMaps,
+    /// OpenSim: every refusal is a `400` with no body; an `UPDATE` it took is
+    /// a `200` with no body, a navigation a `200` with an `undef` one.
+    BadRequests,
+}
+
+/// The version a `GET` states for a prim that has never had media
+/// ([`MediaPolicy::unset_version`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnsetVersion {
+    /// An empty string: Second Life.
+    Empty,
+    /// `x-mv:0000000000/` and the nil id: OpenSim.
+    ZeroSerial,
+}
+
+/// Which faces' media flag an `UPDATE` sets and clears
+/// ([`MediaPolicy::update_flags`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateFlags {
+    /// Set on every face that now has media and cleared on every face that
+    /// has none: Second Life.
+    FollowRecords,
+    /// Set on the faces given media when the prim had no records, and
+    /// otherwise left as they were: OpenSim, whose handler sets the flags of
+    /// a prim that already has records on a texture entry it then overwrites
+    /// with the one it read before (`MoapModule.HandleObjectMediaUpdate`).
+    FirstSetOnly,
+}
+
+/// What an `UPDATE` naming fewer records than the prim has faces does
+/// ([`MediaPolicy::short_update`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShortUpdate {
+    /// Refused, and nothing changes: Second Life.
+    Refused,
+    /// Refused, but the faces named before the handler failed are written —
+    /// at the old version and with nobody told: OpenSim, whose handler writes
+    /// face by face over a prim that has records and fails on the first face
+    /// the request has no record for. A prim with no records takes the short
+    /// list whole, as its first.
+    FirstFaceKept,
+}
+
+/// What an `UPDATE` by an avatar who may not edit the prim does
+/// ([`MediaPolicy::stranger_update`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrangerUpdate {
+    /// Refused: nothing changes and nobody is told. Second Life.
+    Refused,
+    /// Answered as taken: no record changes, but the version goes up by one
+    /// naming that avatar and the prim goes to everybody. OpenSim.
+    Announced,
+}
+
+/// What a navigation to an empty address does
+/// ([`MediaPolicy::empty_navigation`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmptyNavigation {
+    /// A `404`, and nothing changes: Second Life.
+    Refused,
+    /// The face's current address becomes empty: OpenSim.
+    Kept,
+}
+
+/// What a navigation to text with no scheme keeps
+/// ([`MediaPolicy::schemeless_navigation`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemelessNavigation {
+    /// The text with `https://` in front (`not a url` becomes
+    /// `https://not a url`): Second Life.
+    Https,
+    /// The text as sent: OpenSim.
+    AsSent,
+}
+
 /// Which writes into a prim's contents send the prim again in full
 /// ([`ContentsPolicy::resends`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4280,6 +4465,13 @@ impl Default for ContentsPolicy {
     /// Second Life's, as the grid's own default flavour is.
     fn default() -> Self {
         ImitatedGrid::SecondLife.contents_policy()
+    }
+}
+
+impl Default for MediaPolicy {
+    /// Second Life's, as the grid's own default flavour is.
+    fn default() -> Self {
+        ImitatedGrid::SecondLife.media_policy()
     }
 }
 

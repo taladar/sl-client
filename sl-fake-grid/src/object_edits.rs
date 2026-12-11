@@ -240,42 +240,38 @@ pub(crate) fn answer_object_edit(
             }
             return Some(changes);
         }
+        // A retexture. The `MediaURL` it carries is not heard: the prim's is
+        // the region's media version, which neither grid lets a viewer state
+        // (`object-media`, 2026-10-12; OpenSim's handler passes the texture
+        // entry alone). A texture entry stating the faces as they are tells
+        // nobody; one that changes them goes to everybody in a terse update
+        // carrying it, and a media flag it clears or sets changes the face's
+        // media as the grid's does ([`crate::object_media::reflagged`]).
         ServerEvent::ObjectImageSet {
             local_id,
-            media_url,
             texture_entry,
+            ..
         } => {
-            // The legacy media URL rides along on the retexture and reaches the
-            // grid as a string; a viewer that sends one that will not parse has
-            // set no media, and saying so is better than storing a URL nothing
-            // can fetch.
-            let media = media_url.as_ref().and_then(|url| match url.parse() {
-                Ok(parsed) => Some(parsed),
-                Err(error) => {
-                    tracing::debug!(
-                        "an ObjectImage carried the unparsable media URL {url}: {error}"
-                    );
-                    None
-                }
-            });
-            let before = world.object_by_local_id(*local_id);
-            let changes = update_object(world, *local_id, sim, now, |object| {
-                object.media_url = media;
-                object.texture_entry = sl_proto::encode_texture_entry(texture_entry);
-            });
-            if let Some(before) = before {
-                crate::changes::retextured(world, *local_id, &before);
+            let Some(before) = world.object_by_local_id(*local_id) else {
+                tracing::debug!(
+                    "an ObjectImage named {local_id:?}, which this region does not have"
+                );
+                return Some(Vec::new());
+            };
+            let encoded = sl_proto::encode_texture_entry(texture_entry);
+            let sides = crate::prim_state::sides(&before);
+            if crate::object_media::same_faces(&before.texture_entry, &encoded, sides) {
+                return Some(Vec::new());
             }
-            return Some(changes);
-        }
-        // Face media set or cleared over `ObjectMedia`: the media itself is
-        // the session's (`server-fake-grid-object-media-region`), what the
-        // prim's scripts hear the region's.
-        ServerEvent::ObjectMediaSet { object_id, .. } => {
-            if let Some(local_id) = world.local_id_of(*object_id) {
-                crate::changes::media_set(world, local_id);
-            }
-            return Some(Vec::new());
+            let Some(changed) = edit_object(world, *local_id, |object| {
+                object.texture_entry = encoded;
+            }) else {
+                return Some(Vec::new());
+            };
+            crate::object_media::reflagged(world, *local_id, &before);
+            crate::changes::retextured(world, *local_id, &before);
+            push_textured_terse(sim, &changed, now);
+            return Some(vec![RegionChange::Retextured(Box::new(changed))]);
         }
         ServerEvent::ObjectExtraParamsSet { local_id, params } => {
             return Some(update_object(world, *local_id, sim, now, |object| {
@@ -1181,6 +1177,24 @@ pub(crate) fn push_terse(sim: &mut SimSession, object: &Object, now: Instant) {
     };
     if let Err(error) = sim.send_terse_update(&[update], crate::world::REAL_TIME_DILATION, now) {
         tracing::warn!("sending a terse update of an edited object failed: {error}");
+    }
+}
+
+/// Sends the client a terse update of one object carrying its texture entry,
+/// as both grids tell of a retexture, logging a send failure rather than
+/// failing the edit.
+pub(crate) fn push_textured_terse(sim: &mut SimSession, object: &Object, now: Instant) {
+    let update = sl_proto::TerseUpdate {
+        local_id: object.local_id,
+        state: object.state,
+        motion: object.motion.clone(),
+    };
+    if let Err(error) = sim.send_textured_terse_update(
+        &[(update, object.texture_entry.clone())],
+        crate::world::REAL_TIME_DILATION,
+        now,
+    ) {
+        tracing::warn!("sending a terse update of a retextured object failed: {error}");
     }
 }
 

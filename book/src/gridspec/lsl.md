@@ -2345,7 +2345,7 @@ root) and B (its child) each printed every `changed` event they got.
 | `llParticleSystem` with a value of the wrong type | `PSYS error: Rule 1 error, PSYS_PART_MAX_AGE needs float data.` | nothing | each flavour as its grid |
 | … with a rule missing its value | nothing; the script carries on | **throws** (`IndexOutOfRangeException`): YEngine stops the script, XEngine ends the event | each flavour as its grid |
 | … with an unknown rule, a missing texture, values past their ranges; `llLinkParticleSystem` of link 3; texture animations of zero frames, a negative rate, face 9, without `ANIM_ON` | nothing | the same | each flavour as its grid |
-| `llSetPrimMediaParams` of face 9 | 1003 (`STATUS_NOT_FOUND`), `PRIM_MEDIA error: face 9 on object … not found` | 1003, silently | each flavour as its grid; the media is the script's alone, sent to no viewer yet (`server-fake-grid-object-media-region`) |
+| `llSetPrimMediaParams` of face 9 | 1003 (`STATUS_NOT_FOUND`), `PRIM_MEDIA error: face 9 on object … not found` | 1003, silently | each flavour as its grid; the media a script sets is the region's, which viewers read ([media on a prim](media.md#the-fake-grid)) |
 | a URL past 1024 characters, a width past 2048 | 1002 (`STATUS_BOUNDS_ERROR`), `Bounds error near parameter #0, param=3.  No values have been set.` | **0**: kept as given | each flavour as its grid |
 | an unknown media rule | 1000 (`STATUS_MALFORMED_PARAMS`), `Malformed parameters …` | 1000, silently | each flavour as its grid |
 | `llGetPrimMediaParams` of an unknown rule | nothing | `1000` | each flavour as its grid |

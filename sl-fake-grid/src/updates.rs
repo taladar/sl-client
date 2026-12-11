@@ -126,7 +126,11 @@ pub(crate) fn finish(world: &mut SceneFixtures, changes: Vec<RegionChange>) -> V
     let mut others = Vec::with_capacity(changes.len());
     for change in changes {
         match change {
-            RegionChange::Rezzed(object) | RegionChange::Updated(object) => {
+            // A burst's terse updates carry no texture entry, so a retexture
+            // announced in a tick goes out in full, which says it too.
+            RegionChange::Rezzed(object)
+            | RegionChange::Updated(object)
+            | RegionChange::Retextured(object) => {
                 announce(&mut announced, *object, Form::Full);
             }
             RegionChange::Moved(object) => announce(&mut announced, *object, Form::Terse),

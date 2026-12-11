@@ -24,6 +24,45 @@ pub(crate) struct CapsHeaders<'a> {
     pub(crate) destination: Option<&'a str>,
 }
 
+/// Answers one call on a prim's media from the session `shared`, as its
+/// `ObjectMedia` or `ObjectMediaNavigate` capability does: the region's
+/// media changed as the grid would ([`crate::object_media::answer`]), and a
+/// call taken sends the prim in full to this viewer and every other in the
+/// region and raises `CHANGED_MEDIA` in its scripts.
+pub(crate) async fn object_media_call(
+    shared: &SharedSim,
+    call: &sl_proto::ObjectMediaCall,
+) -> sl_proto::ObjectMediaAnswer {
+    let mut guard = shared.state.lock().await;
+    let now = shared.now();
+    let answer = {
+        let state = &mut *guard;
+        let world = Arc::clone(&state.world);
+        let mut world = world.lock();
+        let rights = crate::object_edits::GroupRights {
+            agent: state.avatar.agent_id,
+            groups: &state.groups,
+            policy: &state.groups_policy,
+            estate_manager: state.policy.estate_manager,
+        };
+        let outcome = crate::object_media::answer(&mut world, &rights, call);
+        if let Some(object) = outcome.told {
+            crate::changes::media_set(&mut world, object.local_id);
+            drop(world);
+            crate::object_edits::push_object(&mut state.sim, &object, now);
+            drop(state.changes.send(crate::world::RegionUpdate {
+                source: state.seq,
+                change: crate::world::RegionChange::Updated(Box::new(object)),
+            }));
+        }
+        outcome.answer
+    };
+    let outcome = shared.flush_locked(&mut guard);
+    drop(guard);
+    shared.finish_flush(outcome).await;
+    answer
+}
+
 /// Dispatches one CAPS request against a session, holding an empty
 /// `EventQueueGet` poll for up to `eq_hold` before answering the 502 the
 /// client reads as "nothing yet, re-poll". The hold also ends the moment the
@@ -319,6 +358,13 @@ pub(crate) async fn dispatch_caps(
                 drop(guard);
                 shared.finish_flush(outcome).await;
                 return SimCaps::region_info_write_response(true);
+            }
+            // Media on a prim is the region's: a call taken sends the prim in
+            // full to this viewer and to every other, and its scripts hear
+            // `CHANGED_MEDIA` ([`crate::object_media`]).
+            CapsDispatch::ObjectMedia(call) => {
+                let answer = object_media_call(shared, &call).await;
+                return SimCaps::object_media_response(&answer);
             }
             // The restart schedule is the region's; a manager may write it.
             CapsDispatch::RegionSchedule { change } => {

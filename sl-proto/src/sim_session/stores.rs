@@ -24,10 +24,10 @@
 
 use super::{
     AgentPreferences, AttachmentResourcesReport, DisplayName, EnvironmentSettings,
-    EnvironmentUpdate, KeptMessage, LegacyMaterial, Llsd, MediaEntry, ObjectCost, ObjectMediaState,
-    ObjectPermMasks, ObjectPhysicsData, ParcelScriptResources, RenderMaterialEntry,
-    ResourceSummary, SelectedResourceCost, SimExperiences, SimInventoryTree, SimParcel, SimVoice,
-    SimulatorFeatures, Wearable, behaviour::ParcelEnvironments,
+    EnvironmentUpdate, KeptMessage, LegacyMaterial, Llsd, ObjectCost, ObjectPermMasks,
+    ObjectPhysicsData, ParcelScriptResources, RenderMaterialEntry, ResourceSummary,
+    SelectedResourceCost, SimExperiences, SimInventoryTree, SimParcel, SimVoice, SimulatorFeatures,
+    Wearable, behaviour::ParcelEnvironments,
 };
 use sl_types::key::{AgentKey, ObjectKey, ParcelKey};
 use std::collections::BTreeMap;
@@ -82,9 +82,6 @@ pub(super) struct ServingStores {
     /// material id
     /// ([`SimSession::set_region_material`](super::SimSession::set_region_material)).
     pub(super) region_materials: BTreeMap<Uuid, LegacyMaterial>,
-    /// The per-object media the `ObjectMedia` GET serves, keyed by object
-    /// ([`SimSession::set_object_media`](super::SimSession::set_object_media)).
-    pub(super) object_media: BTreeMap<ObjectKey, ObjectMediaState>,
     /// The agent's inventory tree the inventory capabilities
     /// (`FetchInventoryDescendents2`, `FetchInventory2`, `InventoryAPIv3`,
     /// `CreateInventoryCategory`) serve from
@@ -181,7 +178,6 @@ impl Default for ServingStores {
             money_balance: None,
             baked_outfit: None,
             region_materials: BTreeMap::new(),
-            object_media: BTreeMap::new(),
             agent_inventory: SimInventoryTree::default(),
             agent_wearables: (0, Vec::new()),
             library_inventory: SimInventoryTree::default(),
@@ -281,30 +277,6 @@ impl ServingStores {
         ids.iter()
             .filter_map(|id| self.region_materials.get_key_value(id).map(entry))
             .collect()
-    }
-
-    /// Stores an object's new per-face media under `version`.
-    pub(super) fn update_object_media(
-        &mut self,
-        object_id: ObjectKey,
-        version: String,
-        faces: Vec<Option<MediaEntry>>,
-    ) {
-        let _previous = self
-            .object_media
-            .insert(object_id, ObjectMediaState { version, faces });
-    }
-
-    /// Advances an object's media version to `version` after a navigation,
-    /// creating an empty media record for an object the store does not know.
-    pub(super) fn advance_object_media(&mut self, object_id: ObjectKey, version: String) {
-        self.object_media
-            .entry(object_id)
-            .or_insert_with(|| ObjectMediaState {
-                version: String::new(),
-                faces: Vec::new(),
-            })
-            .version = version;
     }
 
     /// What the simulator holds this agent to be wearing, and the serial that

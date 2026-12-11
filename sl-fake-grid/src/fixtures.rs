@@ -31,11 +31,9 @@ pub mod scripts_scene;
 
 use std::sync::Arc;
 
-use sl_proto::{
-    EnvironmentSettings, InMemoryAssetSource, ObjectMediaState, RegionLocalParcelId, SimSession,
-};
+use sl_proto::{EnvironmentSettings, InMemoryAssetSource, RegionLocalParcelId, SimSession};
 use sl_types::key::ObjectKey;
-use sl_wire::LegacyMaterial;
+use sl_wire::{LegacyMaterial, MediaEntry};
 
 use crate::runtime::RegionConfig;
 use crate::scenario::{HeldObject, Scenario};
@@ -75,9 +73,12 @@ pub struct RegionFixture {
     /// The legacy (`LLMaterial`) materials the object faces name, by material
     /// id — what the `RenderMaterials` capability answers with.
     pub materials: Vec<(uuid::Uuid, LegacyMaterial)>,
-    /// The per-face media (MOAP) of the objects that have any — what the
-    /// `ObjectMedia` capability answers with.
-    pub media: Vec<(ObjectKey, ObjectMediaState)>,
+    /// The per-face media (MOAP) of the objects that have any, a record a
+    /// face — what the `ObjectMedia` capability answers with, under the
+    /// version in the object's `MediaURL` (one is given to an object that
+    /// states none). The region's state from then on: a viewer's `UPDATE`
+    /// and navigation change it for everybody.
+    pub media: Vec<(ObjectKey, Vec<Option<MediaEntry>>)>,
     /// The region's environment (day cycle, day length, sky altitudes), or
     /// `None` for the session's stock four-hour day.
     pub environment: Option<EnvironmentSettings>,
@@ -143,7 +144,9 @@ impl RegionFixture {
     #[must_use]
     pub fn into_scenario(self) -> Scenario {
         let materials = self.materials;
-        let media = self.media;
+        // Media on a prim is the region's, held with the prim itself.
+        let mut world = self.world;
+        crate::object_media::seed(&mut world, &self.media);
         let environment = self.environment;
         let parcel_environments = self.parcel_environments;
         // Start from the stock asset store, not an empty one. It carries the
@@ -161,13 +164,12 @@ impl RegionFixture {
         for (key, bytes) in self.assets.iter() {
             let _previous = assets.insert(key, bytes.to_vec());
         }
-        for npc in &self.world.npcs {
+        for npc in &world.npcs {
             for (key, bytes) in npc.bake_assets() {
                 let _previous = assets.insert(key, bytes);
             }
         }
-        let npc_identities = self
-            .world
+        let npc_identities = world
             .npcs
             .iter()
             .map(|npc| npc.identity.display_name_record())
@@ -197,9 +199,6 @@ impl RegionFixture {
                 for (id, material) in &materials {
                     sim.set_region_material(*id, material.clone());
                 }
-                for (object, state) in &media {
-                    sim.set_object_media(*object, state.clone());
-                }
                 if let Some(environment) = environment.clone() {
                     sim.set_environment(stamped_for(environment, sim.region_id()));
                 }
@@ -213,7 +212,7 @@ impl RegionFixture {
             // agent's own experience lists are the stock ones here too.
             setup_for_agent: Some(Arc::new(crate::scenario::default_agent_setup)),
             assets,
-            world: self.world,
+            world,
             timeline: self.timeline,
             held_objects: self.held_objects,
             ..Scenario::empty()
@@ -275,13 +274,7 @@ mod test {
         let fixture = RegionFixture {
             assets: InMemoryAssetSource::new().with_asset(asset, vec![1, 2, 3]),
             materials: vec![(material_id, catalogue::legacy_material())],
-            media: vec![(
-                object,
-                ObjectMediaState {
-                    version: "x-mv:0000000001/00000000-0000-0000-0000-000000000000".to_owned(),
-                    faces: vec![None],
-                },
-            )],
+            media: vec![(object, vec![None])],
             terrain: TerrainFixture::flat(33.0),
             ..RegionFixture::new()
         };

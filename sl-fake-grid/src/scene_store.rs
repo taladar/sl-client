@@ -110,6 +110,12 @@ pub struct SeatSettings(pub Seat);
 #[derive(Debug, Clone, Component)]
 pub(crate) struct ScriptedPrim(pub(crate) crate::prim_state::Scripted);
 
+/// The media a prim's faces show ([`crate::object_media`]). A prim nobody
+/// set media on has none, which is what OpenSim calls a prim with no media
+/// list.
+#[derive(Debug, Clone, Component)]
+pub(crate) struct Media(pub(crate) crate::object_media::PrimMedia);
+
 /// One avatar sitting on a prim: where on it, and in which turn it sat.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sitter {
@@ -356,6 +362,9 @@ impl Clone for ObjectStore {
             }
             if let Some(scripted) = self.world.get::<ScriptedPrim>(*entity) {
                 let _held = spawned.insert(scripted.clone());
+            }
+            if let Some(media) = self.world.get::<Media>(*entity) {
+                let _held = spawned.insert(media.clone());
             }
             // Who sits where, and who wears what, are the region's agents',
             // and a copy is a region nobody is in yet.
@@ -830,6 +839,40 @@ impl ObjectStore {
         };
         if let Ok(mut prim) = self.world.get_entity_mut(entity) {
             let _held = prim.insert(ScriptedPrim(scripted));
+        }
+    }
+
+    /// The media of the prim with the given region-local id, where it has any
+    /// list of it.
+    #[must_use]
+    pub(crate) fn media(
+        &self,
+        local_id: RegionLocalObjectId,
+    ) -> Option<&crate::object_media::PrimMedia> {
+        self.world
+            .get::<Media>(self.entity(local_id)?)
+            .map(|media| &media.0)
+    }
+
+    /// Keeps `media` as the media of the prim with the given region-local
+    /// id, or forgets its list for [`None`].
+    pub(crate) fn set_media(
+        &mut self,
+        local_id: RegionLocalObjectId,
+        media: Option<crate::object_media::PrimMedia>,
+    ) {
+        let Some(entity) = self.entity(local_id) else {
+            return;
+        };
+        if let Ok(mut prim) = self.world.get_entity_mut(entity) {
+            match media {
+                Some(media) => {
+                    let _held = prim.insert(Media(media));
+                }
+                None => {
+                    let _gone = prim.remove::<Media>();
+                }
+            }
         }
     }
 

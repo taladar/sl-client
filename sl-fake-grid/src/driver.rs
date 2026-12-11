@@ -1434,7 +1434,8 @@ pub(crate) async fn run_region_watcher(
                                 // ([`streams`]).
                                 if let RegionChange::Rezzed(object)
                                 | RegionChange::Updated(object)
-                                | RegionChange::Moved(object) = &change
+                                | RegionChange::Moved(object)
+                                | RegionChange::Retextured(object) = &change
                                 {
                                     let world = state.world.lock();
                                     if !streams(&world, &state.hidden, object, state.avatar.agent_id) {
@@ -1596,6 +1597,20 @@ pub(crate) async fn run_region_watcher(
                                         crate::world::REAL_TIME_DILATION,
                                         now,
                                     ),
+                                    RegionChange::Retextured(object) => {
+                                        state.sim.send_textured_terse_update(
+                                            &[(
+                                                sl_proto::TerseUpdate {
+                                                    local_id: object.local_id,
+                                                    state: object.state,
+                                                    motion: object.motion.clone(),
+                                                },
+                                                object.texture_entry.clone(),
+                                            )],
+                                            crate::world::REAL_TIME_DILATION,
+                                            now,
+                                        )
+                                    }
                                     RegionChange::Killed(local_id) => {
                                         state.sim.send_kill_object(&[*local_id], now)
                                     }

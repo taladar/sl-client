@@ -338,6 +338,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "object-edit-stranger",
     "object-link-delink",
     "object-link-stranger",
+    "object-media",
     "object-properties",
     "object-select-scene",
     "object-touch-grab",

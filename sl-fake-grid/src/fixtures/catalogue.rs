@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use sl_proto::{
     AnimationKey, AssetKey, EnvironmentSettings, FlexibleData, InMemoryAssetSource, LightData,
-    LightImage, MediaEntry, ObjectMediaState, ParticleSystem, ReflectionProbe, RegionLocalObjectId,
+    LightImage, MediaEntry, ParticleSystem, ReflectionProbe, RegionLocalObjectId,
     RegionLocalParcelId, TextureAnimation, particle_pattern, texture_anim_mode,
 };
 use sl_types::key::{
@@ -1083,10 +1083,10 @@ fn media_object() -> ObjectKey {
         .map_or_else(|| ObjectKey::from(uuid::Uuid::nil()), |entry| entry.full_id)
 }
 
-/// The catalogue's `ObjectMedia` record: media on face 0 only, pointing at a
+/// The catalogue's `ObjectMedia` records: media on face 0 only, pointing at a
 /// URL nothing has to actually serve (the viewer shows its placeholder until
 /// the page loads, which is what a fixture asserts).
-fn media_state() -> ObjectMediaState {
+fn media_state() -> Vec<Option<MediaEntry>> {
     let mut faces = vec![None; super::DEFAULT_FACE_COUNT];
     if let Some(slot) = faces.first_mut() {
         *slot = Some(MediaEntry {
@@ -1099,10 +1099,7 @@ fn media_state() -> ObjectMediaState {
             ..MediaEntry::default()
         });
     }
-    ObjectMediaState {
-        version: format!("x-mv:0000000001/{}", uuid::Uuid::from_u128(CATALOGUE_OWNER)),
-        faces,
-    }
+    faces
 }
 
 /// The catalogue's legacy material: a normal map at one repeat, medium
@@ -1758,17 +1755,13 @@ mod test {
     #[test]
     fn the_media_record_belongs_to_the_media_prim() {
         let fixture = catalogue();
-        let (object, state) = fixture.media.first().cloned().unwrap_or_else(|| {
-            (
-                ObjectKey::from(uuid::Uuid::nil()),
-                ObjectMediaState {
-                    version: String::new(),
-                    faces: Vec::new(),
-                },
-            )
-        });
+        let (object, faces) = fixture
+            .media
+            .first()
+            .cloned()
+            .unwrap_or_else(|| (ObjectKey::from(uuid::Uuid::nil()), Vec::new()));
         assert_eq!(Some(object), entry("media-face-box").map(|e| e.full_id));
-        assert!(state.faces.first().is_some_and(Option::is_some));
-        assert!(state.faces.iter().skip(1).all(Option::is_none));
+        assert!(faces.first().is_some_and(Option::is_some));
+        assert!(faces.iter().skip(1).all(Option::is_none));
     }
 }

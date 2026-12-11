@@ -308,9 +308,8 @@ use sl_wire::{
     RemoteParcelRequest, ResourceSummary, SelectedResourceCost, SimulatorFeatures,
 };
 use sl_wire::{
-    FaceMaterialPut, LegacyMaterial, MaterialOverrideUpdate, MediaEntry,
-    NewFileAgentInventoryRequest, RenderMaterialEntry, UpdateScriptAgentRequest,
-    UpdateScriptTaskRequest,
+    FaceMaterialPut, LegacyMaterial, MaterialOverrideUpdate, NewFileAgentInventoryRequest,
+    RenderMaterialEntry, UpdateScriptAgentRequest, UpdateScriptTaskRequest,
 };
 use sl_wire::{IceCandidate, ParcelVoiceInfo, VoiceAccountInfo, VoiceProvisionRequest};
 use sl_wire::{
@@ -1996,26 +1995,6 @@ pub enum ServerEvent {
     MaterialParamsModified {
         /// One entry per affected face.
         updates: Vec<MaterialOverrideUpdate>,
-    },
-    /// The client set the per-face media on an object (`ObjectMedia` UPDATE
-    /// verb). The simulator has recorded it and advanced the media version.
-    ObjectMediaSet {
-        /// The object whose media was set.
-        object_id: ObjectKey,
-        /// The new per-face media (one slot per prim face; `None` for a face
-        /// without media).
-        faces: Vec<Option<MediaEntry>>,
-    },
-    /// The client navigated the media on one object face
-    /// (`ObjectMediaNavigate`). The simulator has advanced the object's media
-    /// version rather than replying with media data.
-    ObjectMediaNavigated {
-        /// The object whose media face was navigated.
-        object_id: ObjectKey,
-        /// The prim face navigated.
-        face: u8,
-        /// The URL the face was navigated to.
-        url: String,
     },
     /// The client published environment settings (`ExtEnvironment` PUT). The
     /// update is already applied to the serving store
@@ -3820,18 +3799,6 @@ impl CapsUploadMetadata {
     }
 }
 
-/// The per-object media state the `ObjectMedia` GET serves — the media version
-/// string and the per-face media entries.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ObjectMediaState {
-    /// The media version string (`x-mv:<serial>/<uuid>`), advanced on every
-    /// media change.
-    pub version: String,
-    /// Per-face media, one slot per prim face in order; `None` for a face
-    /// without media.
-    pub faces: Vec<Option<MediaEntry>>,
-}
-
 /// Whether the client has cancelled the teleport it last asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TeleportCancelState {
@@ -4503,54 +4470,6 @@ impl SimSession {
     /// omitted.
     pub(crate) fn region_materials(&self, ids: &[Uuid]) -> Vec<RenderMaterialEntry> {
         self.stores.region_materials(ids)
-    }
-
-    /// Registers (or replaces) an object's per-face media in the store the
-    /// `ObjectMedia` GET serves from — the driver API for media-on-a-prim.
-    pub fn set_object_media(&mut self, object_id: ObjectKey, state: ObjectMediaState) {
-        self.stores.object_media.insert(object_id, state);
-    }
-
-    /// The stored media for `object_id`, if the `ObjectMedia` store knows it
-    /// ([`SimSession::set_object_media`]).
-    pub(crate) fn object_media(&self, object_id: ObjectKey) -> Option<&ObjectMediaState> {
-        self.stores.object_media.get(&object_id)
-    }
-
-    /// Records an `ObjectMedia` UPDATE: stores the new per-face media under a
-    /// freshly minted media version and routes it to the driver as
-    /// [`ServerEvent::ObjectMediaSet`]. Returns the new version string (for the
-    /// handler's ack, though the reference just acks with an undefined body).
-    pub(crate) fn set_object_media_update(
-        &mut self,
-        object_id: ObjectKey,
-        faces: Vec<Option<MediaEntry>>,
-    ) {
-        let version = self.mint_media_version(object_id);
-        self.stores
-            .update_object_media(object_id, version, faces.clone());
-        self.events
-            .push_back(ServerEvent::ObjectMediaSet { object_id, faces });
-    }
-
-    /// Records an `ObjectMediaNavigate`: advances the object's media version
-    /// (creating an empty media record if the object is unknown) and routes the
-    /// navigation to the driver as [`ServerEvent::ObjectMediaNavigated`].
-    pub(crate) fn navigate_object_media(&mut self, object_id: ObjectKey, face: u8, url: String) {
-        let version = self.mint_media_version(object_id);
-        self.stores.advance_object_media(object_id, version);
-        self.events.push_back(ServerEvent::ObjectMediaNavigated {
-            object_id,
-            face,
-            url,
-        });
-    }
-
-    /// Mints the next media version string (`x-mv:<serial>/<object-uuid>`) — the
-    /// `MediaURL`-style token the simulator advances on every media change.
-    fn mint_media_version(&mut self, object_id: ObjectKey) -> String {
-        let serial = self.next_serial();
-        format!("x-mv:{serial:010}/{}", object_id.uuid())
     }
 
     /// Replaces the feature document the `SimulatorFeatures` capability
@@ -9498,16 +9417,59 @@ impl SimSession {
         time_dilation: u16,
         now: Instant,
     ) -> Result<(), Error> {
+        let updates: Vec<(&TerseUpdate, &[u8])> =
+            updates.iter().map(|update| (update, &[][..])).collect();
+        self.send_terse_blocks(&updates, time_dilation, now)
+    }
+
+    /// Sends an `ImprovedTerseObjectUpdate` carrying each object's new
+    /// texture entry beside its motion: how both live grids tell of an
+    /// `ObjectImage` that changed a prim's faces (`object-media`,
+    /// 2026-10-12). The client takes the texture entry as the object's own,
+    /// as it takes a full update's. Otherwise as
+    /// [`send_terse_update`](Self::send_terse_update).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NoCircuit`] if the circuit is not open, or a wire error if
+    /// the message fails to encode.
+    pub fn send_textured_terse_update(
+        &mut self,
+        updates: &[(TerseUpdate, Vec<u8>)],
+        time_dilation: u16,
+        now: Instant,
+    ) -> Result<(), Error> {
+        let updates: Vec<(&TerseUpdate, &[u8])> = updates
+            .iter()
+            .map(|(update, texture_entry)| (update, texture_entry.as_slice()))
+            .collect();
+        self.send_terse_blocks(&updates, time_dilation, now)
+    }
+
+    /// Sends one `ImprovedTerseObjectUpdate` block per update, each with the
+    /// texture entry beside it (an empty one carries none).
+    fn send_terse_blocks(
+        &mut self,
+        updates: &[(&TerseUpdate, &[u8])],
+        time_dilation: u16,
+        now: Instant,
+    ) -> Result<(), Error> {
         if self.client_addr.is_none() {
             return Err(Error::NoCircuit);
         }
         let region_handle = self.region_handle.0;
         let blocks = updates
             .iter()
-            .map(|update| ImprovedTerseObjectUpdateObjectDataBlock {
-                data: crate::object_update::encode_terse_object_data(update),
-                texture_entry: Vec::new(),
-            })
+            .map(
+                |(update, texture_entry)| ImprovedTerseObjectUpdateObjectDataBlock {
+                    data: crate::object_update::encode_terse_object_data(update),
+                    texture_entry: if texture_entry.is_empty() {
+                        Vec::new()
+                    } else {
+                        crate::object_update::encode_terse_texture_entry(texture_entry)
+                    },
+                },
+            )
             .collect();
         for message in fill_messages(blocks, MAX_VARIABLE_BLOCKS, |object_data| {
             AnyMessage::ImprovedTerseObjectUpdate(ImprovedTerseObjectUpdate {

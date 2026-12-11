@@ -19,6 +19,7 @@ mod objects;
 mod parcel_media;
 mod pilot;
 mod preferences;
+mod prim_media;
 mod relog;
 mod rlv;
 mod running_scripts;

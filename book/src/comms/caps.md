@@ -461,14 +461,17 @@ sets legacy materials on faces, surfacing `ServerEvent::RenderMaterialsSet`.
 message: "" }`. `UpdateMaterialAgentInventory` is just another two-stage
 uploader cap.
 
-**MOAP.** `ObjectMedia` routes on the body's `verb`: a `GET` answers the
-object's stored per-face media as an `ObjectMediaResponse` (an unknown object
-gets an empty, tolerant media list); an `UPDATE` records the new media under a
-freshly advanced version and surfaces `ServerEvent::ObjectMediaSet`.
-`ObjectMediaNavigate` advances the object's media version and surfaces
-`ServerEvent::ObjectMediaNavigated`. `ObjectAnimation` stays unserved: it is
-never POSTed — listing it in the seed only opts a viewer into the UDP
-`ObjectAnimation` stream.
+**MOAP.** The media on a prim is the region's, not the session's, so
+`ObjectMedia` and `ObjectMediaNavigate` are driver-owned: `SimCaps` reads the
+call — a `GET` or `UPDATE` by the body's `verb`, or a navigation — into
+`CapsDispatch::ObjectMedia(ObjectMediaCall)`, telling apart what it cannot
+read (`ObjectMediaFault`: not a `POST`, an unreadable body, no or an unknown
+verb, no `object_id`), and `SimCaps::object_media_response` writes whatever
+`ObjectMediaAnswer` the driver gives back: an LLSD body, an empty `200`, or a
+bare status. What the grid keeps and answers is
+[media on a prim](../gridspec/media.md#media-on-a-prim). `ObjectAnimation`
+stays unserved: it is never POSTed — listing it in the seed only opts a
+viewer into the UDP `ObjectAnimation` stream.
 
 The inverses added for this cluster follow the pairing convention:
 `parse_new_file_agent_inventory_request`, `parse_update_item_asset_request`,
