@@ -1718,6 +1718,45 @@ impl ImitatedGrid {
         }
     }
 
+    /// How this grid keeps the materials on a prim's faces — measured by the
+    /// `materials` conformance case on aditi and the local OpenSim
+    /// (2026-10-12, `book/src/gridspec/materials.md`).
+    ///
+    /// They agree that a material id is the region's to give and is written
+    /// into the face's texture entry, that a set that changes nothing and
+    /// another avatar's set tell nobody, and that an `ObjectImage` neither
+    /// sets nor clears a material. They answer a `PUT` and a body they cannot
+    /// read differently, list the region's materials or do not, keep the
+    /// viewer's default material or do not, hash a material differently, and
+    /// only Second Life keeps PBR overrides.
+    #[must_use]
+    pub const fn material_policy(self) -> MaterialPolicy {
+        match self {
+            Self::SecondLife => MaterialPolicy {
+                put_lists_taken: true,
+                get_lists_all: true,
+                keeps_blank: true,
+                missing_face_told: false,
+                empty_put_refused: true,
+                unreadable_refused: true,
+                replacement_terse: true,
+                ids: MaterialIds::Own,
+                overrides: true,
+            },
+            Self::OpenSim => MaterialPolicy {
+                put_lists_taken: false,
+                get_lists_all: false,
+                keeps_blank: false,
+                missing_face_told: true,
+                empty_put_refused: false,
+                unreadable_refused: false,
+                replacement_terse: false,
+                ids: MaterialIds::OpenSimGenId,
+                overrides: false,
+            },
+        }
+    }
+
     /// What this grid says of a write into a prim's contents — measured by
     /// the `task-inventory` conformance case on aditi and the local OpenSim
     /// (2026-10-12, `book/src/gridspec/building.md` § Contents).
@@ -4472,6 +4511,66 @@ impl Default for MediaPolicy {
     /// Second Life's, as the grid's own default flavour is.
     fn default() -> Self {
         ImitatedGrid::SecondLife.media_policy()
+    }
+}
+
+/// How a region keeps the materials on a prim's faces and answers
+/// `RenderMaterials` and `ModifyMaterialParams`, where the live grids
+/// disagree ([`ImitatedGrid::material_policy`]; the region's side is the
+/// crate's `object_materials` module).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one field per measured row of `book/src/gridspec/materials.md`, each read on its \
+              own by the rule it decides"
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaterialPolicy {
+    /// Whether a `PUT` is answered with an entry for each face it took
+    /// (Second Life) or always with an empty array (OpenSim).
+    pub put_lists_taken: bool,
+    /// Whether a `GET` lists every material of the region (Second Life) or
+    /// always answers an empty array (OpenSim's stub).
+    pub get_lists_all: bool,
+    /// Whether a material that says nothing — alpha blending with neither
+    /// map, the viewer's default — is kept with an id (Second Life) or is no
+    /// material (OpenSim's `RenderMaterialsPutCap`).
+    pub keeps_blank: bool,
+    /// Whether a `PUT` naming a face the prim has not got sends the prim in
+    /// full all the same (OpenSim) or tells nobody (Second Life).
+    pub missing_face_told: bool,
+    /// Whether a `PUT` of no face at all is a `400` (Second Life) or an
+    /// empty array (OpenSim).
+    pub empty_put_refused: bool,
+    /// Whether a body that does not read is a `400` (Second Life) or a `200`
+    /// with no body (OpenSim).
+    pub unreadable_refused: bool,
+    /// Whether another material on a face that has one is told in a terse
+    /// update carrying the texture entry (Second Life) or in full (OpenSim).
+    pub replacement_terse: bool,
+    /// How a material's id is made.
+    pub ids: MaterialIds,
+    /// Whether the region keeps PBR overrides and tells of them in a
+    /// `GenericStreamingMessage`: Second Life alone, OpenSim granting no
+    /// `ModifyMaterialParams`.
+    pub overrides: bool,
+}
+
+/// How a region makes a legacy material's id from the material
+/// ([`MaterialPolicy::ids`]). Both grids hash it, so the same material is the
+/// same id, but not alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaterialIds {
+    /// The fake grid's own hash: Second Life's is not known, and an id means
+    /// nothing off the grid that made it.
+    Own,
+    /// OpenSim's `FaceMaterial.genID`: MD5 over the material's LLSD-XML.
+    OpenSimGenId,
+}
+
+impl Default for MaterialPolicy {
+    /// Second Life's, as the grid's own default flavour is.
+    fn default() -> Self {
+        ImitatedGrid::SecondLife.material_policy()
     }
 }
 

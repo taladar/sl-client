@@ -24,10 +24,9 @@
 
 use super::{
     AgentPreferences, AttachmentResourcesReport, DisplayName, EnvironmentSettings,
-    EnvironmentUpdate, KeptMessage, LegacyMaterial, Llsd, ObjectCost, ObjectPermMasks,
-    ObjectPhysicsData, ParcelScriptResources, RenderMaterialEntry, ResourceSummary,
-    SelectedResourceCost, SimExperiences, SimInventoryTree, SimParcel, SimVoice, SimulatorFeatures,
-    Wearable, behaviour::ParcelEnvironments,
+    EnvironmentUpdate, KeptMessage, Llsd, ObjectCost, ObjectPermMasks, ObjectPhysicsData,
+    ParcelScriptResources, ResourceSummary, SelectedResourceCost, SimExperiences, SimInventoryTree,
+    SimParcel, SimVoice, SimulatorFeatures, Wearable, behaviour::ParcelEnvironments,
 };
 use sl_types::key::{AgentKey, ObjectKey, ParcelKey};
 use std::collections::BTreeMap;
@@ -78,10 +77,6 @@ pub(super) struct ServingStores {
     /// The agent's outfit as the grid last baked it; see
     /// [`SimSession::set_baked_outfit`](super::SimSession::set_baked_outfit).
     pub(super) baked_outfit: Option<crate::BakedOutfit>,
-    /// The GLTF/legacy materials the `RenderMaterials` query serves, keyed by
-    /// material id
-    /// ([`SimSession::set_region_material`](super::SimSession::set_region_material)).
-    pub(super) region_materials: BTreeMap<Uuid, LegacyMaterial>,
     /// The agent's inventory tree the inventory capabilities
     /// (`FetchInventoryDescendents2`, `FetchInventory2`, `InventoryAPIv3`,
     /// `CreateInventoryCategory`) serve from
@@ -177,7 +172,6 @@ impl Default for ServingStores {
             offline_messages: Vec::new(),
             money_balance: None,
             baked_outfit: None,
-            region_materials: BTreeMap::new(),
             agent_inventory: SimInventoryTree::default(),
             agent_wearables: (0, Vec::new()),
             library_inventory: SimInventoryTree::default(),
@@ -260,23 +254,6 @@ impl ServingStores {
         if let Some(balance) = self.money_balance {
             self.money_balance = Some(balance.saturating_sub(i64::from(amount)));
         }
-    }
-
-    /// The materials the `RenderMaterials` query asks for: the subset of the
-    /// store whose ids are in `ids`, or — when `ids` is empty (the "fetch all
-    /// region materials" form) — every stored material. Unknown ids are
-    /// omitted.
-    pub(super) fn region_materials(&self, ids: &[Uuid]) -> Vec<RenderMaterialEntry> {
-        let entry = |(id, material): (&Uuid, &LegacyMaterial)| RenderMaterialEntry {
-            material_id: *id,
-            material: material.clone(),
-        };
-        if ids.is_empty() {
-            return self.region_materials.iter().map(entry).collect();
-        }
-        ids.iter()
-            .filter_map(|id| self.region_materials.get_key_value(id).map(entry))
-            .collect()
     }
 
     /// What the simulator holds this agent to be wearing, and the serial that

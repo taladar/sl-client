@@ -191,14 +191,14 @@ pub use login_llsd::{
 pub use lsl_syntax::{build_lsl_syntax_document, parse_lsl_syntax, second_life_unserved_syntax};
 pub use map_tile::{MAP_TILE_CONTENT_TYPE, MAP_TILE_MAX_ZOOM, MAP_TILE_MIN_ZOOM, MapTileRef};
 pub use material::{
-    FaceMaterialPut, GLTF_MATERIAL_OVERRIDE_METHOD, GltfMaterialOverride, LegacyMaterial,
-    MaterialOverrideUpdate, RenderMaterialEntry, build_gltf_material_override,
+    FaceMaterialPut, FaceMaterialTaken, GLTF_MATERIAL_OVERRIDE_METHOD, GltfMaterialOverride,
+    LegacyMaterial, MaterialOverrideUpdate, RenderMaterialEntry, build_gltf_material_override,
     build_modify_material_params_request, build_modify_material_params_response,
-    build_render_materials_put_request, build_render_materials_request,
-    build_render_materials_response, parse_gltf_material_override,
+    build_render_materials_put_request, build_render_materials_put_response,
+    build_render_materials_request, build_render_materials_response, parse_gltf_material_override,
     parse_modify_material_params_request, parse_render_materials_envelope,
-    parse_render_materials_put_request, parse_render_materials_request,
-    parse_render_materials_response,
+    parse_render_materials_put_request, parse_render_materials_put_response,
+    parse_render_materials_request, parse_render_materials_response,
 };
 pub use message::{Message, MessageId, MessageStatus};
 pub use messages::{AnyMessage, message_name, message_status};

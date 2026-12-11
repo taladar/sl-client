@@ -1611,6 +1611,29 @@ pub(crate) async fn run_region_watcher(
                                             now,
                                         )
                                     }
+                                    RegionChange::MaterialOverrides { local_id, data } => {
+                                        let world = state.world.lock();
+                                        let shown = world.object_by_local_id(*local_id).is_some_and(
+                                            |object| {
+                                                streams(
+                                                    &world,
+                                                    &state.hidden,
+                                                    &object,
+                                                    state.avatar.agent_id,
+                                                )
+                                            },
+                                        );
+                                        drop(world);
+                                        if !shown {
+                                            return;
+                                        }
+                                        crate::object_materials::send_overrides_message(
+                                            &mut state.sim,
+                                            data.clone(),
+                                            now,
+                                        );
+                                        Ok(())
+                                    }
                                     RegionChange::Killed(local_id) => {
                                         state.sim.send_kill_object(&[*local_id], now)
                                     }

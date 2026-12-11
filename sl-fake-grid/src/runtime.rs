@@ -2643,6 +2643,7 @@ impl FakeGridBuilder {
                 fixtures.linking = self.imitates.link_policy();
                 fixtures.contents = self.imitates.contents_policy();
                 fixtures.media = self.imitates.media_policy();
+                fixtures.material = self.imitates.material_policy();
                 fixtures.changes = self.imitates.change_policy();
                 fixtures.crossing.policy = self.imitates.object_crossing_policy();
                 fixtures.relays = self.imitates.relay_policy();

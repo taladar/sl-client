@@ -107,6 +107,168 @@ pub fn encode_override_gltf_json(over: &MaterialOverride) -> String {
     serde_json::to_string(&JsonValue::Object(document)).unwrap_or_default()
 }
 
+/// Encode `over` as the notation-LLSD override document a region sends for one
+/// face in a GLTF material-override `GenericStreamingMessage` (`od[i]`) — the
+/// inverse of [`parse_material_override`](crate::parse_material_override), and
+/// what the reference's `LLGLTFMaterial::getOverrideLLSD` writes.
+///
+/// Only the fields the override carries are written, under the shaved keys
+/// in the order Second Life's map keeps them (`ac`, `am`, `bc`, `ds`, `ec`,
+/// `mf`, `rf`, `tex`, `ti`): `{'bc':[r1,r0,r0,r1],'rf':r0.5}` for a base colour
+/// and a roughness. A texture slot or a transform the override leaves is an
+/// undefined entry (`!`) where a later slot is written. Reals are written as
+/// the reference's stream writes them, to six significant digits; the
+/// double-sided flag as `1` or `0`.
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "the public API reads best as encode_material_override, beside its sibling \
+              encoders; the `encode` module groups the crate's serialisers"
+)]
+#[must_use]
+pub fn encode_material_override(over: &MaterialOverride) -> Vec<u8> {
+    let mut fields: Vec<(&str, String)> = Vec::new();
+    if let Some(cutoff) = over.alpha_cutoff {
+        fields.push(("ac", notation_real(cutoff)));
+    }
+    if let Some(mode) = over.alpha_mode {
+        fields.push(("am", format!("i{}", alpha_mode_number(mode))));
+    }
+    if let Some(color) = over.base_color {
+        fields.push(("bc", notation_reals(&color)));
+    }
+    if let Some(double_sided) = over.double_sided {
+        fields.push(("ds", if double_sided { "1" } else { "0" }.to_owned()));
+    }
+    if let Some(color) = over.emissive_factor {
+        fields.push(("ec", notation_reals(&color)));
+    }
+    if let Some(factor) = over.metallic_factor {
+        fields.push(("mf", notation_real(factor)));
+    }
+    if let Some(factor) = over.roughness_factor {
+        fields.push(("rf", notation_real(factor)));
+    }
+    let textures: Vec<Option<String>> = over
+        .textures
+        .iter()
+        .map(|slot| {
+            slot.map(|texture| match texture {
+                TextureOverride::Set(key) => format!("u{}", key.uuid()),
+                TextureOverride::Clear => format!("u{NULL_TEXTURE_UUID}"),
+            })
+        })
+        .collect();
+    if let Some(array) = notation_sparse_array(&textures) {
+        fields.push(("tex", array));
+    }
+    let transforms: Vec<Option<String>> = over.transforms.iter().map(notation_transform).collect();
+    if let Some(array) = notation_sparse_array(&transforms) {
+        fields.push(("ti", array));
+    }
+    let body: Vec<String> = fields
+        .iter()
+        .map(|(key, value)| format!("'{key}':{value}"))
+        .collect();
+    format!("{{{}}}", body.join(",")).into_bytes()
+}
+
+/// One texture transform override as a notation map of the components it
+/// carries (`o`, `r`, `s`, in the reference's key order), or `None` when it
+/// carries none.
+fn notation_transform(over: &TextureTransformOverride) -> Option<String> {
+    let mut parts = Vec::new();
+    if let Some(offset) = over.offset {
+        parts.push(format!("'o':{}", notation_reals(&offset)));
+    }
+    if let Some(rotation) = over.rotation {
+        parts.push(format!("'r':{}", notation_real(rotation)));
+    }
+    if let Some(scale) = over.scale {
+        parts.push(format!("'s':{}", notation_reals(&scale)));
+    }
+    (!parts.is_empty()).then(|| format!("{{{}}}", parts.join(",")))
+}
+
+/// A notation array of `entries` up to the last one written, a slot not
+/// written before it an undefined `!` — the array the reference's
+/// `data[key][i] = …` grows — or `None` when no entry is written.
+fn notation_sparse_array(entries: &[Option<String>]) -> Option<String> {
+    let last = entries.iter().rposition(Option::is_some)?;
+    let written: Vec<&str> = entries
+        .iter()
+        .take(last.saturating_add(1))
+        .map(|entry| entry.as_deref().unwrap_or("!"))
+        .collect();
+    Some(format!("[{}]", written.join(",")))
+}
+
+/// A notation array of reals.
+fn notation_reals(values: &[f32]) -> String {
+    let written: Vec<String> = values.iter().copied().map(notation_real).collect();
+    format!("[{}]", written.join(","))
+}
+
+/// A notation real, written as the reference's stream writes a double: six
+/// significant digits, trailing zeros dropped, in exponent form outside
+/// `1e-5..1e6` (C's `%g`).
+fn notation_real(value: f32) -> String {
+    format!("r{}", general_six(f64::from(value)))
+}
+
+/// `value` as C's `%g` writes it at its default precision of six.
+fn general_six(value: f64) -> String {
+    if value == 0.0 {
+        return if value.is_sign_negative() { "-0" } else { "0" }.to_owned();
+    }
+    if !value.is_finite() {
+        return if value.is_nan() {
+            "nan".to_owned()
+        } else if value.is_sign_negative() {
+            "-inf".to_owned()
+        } else {
+            "inf".to_owned()
+        };
+    }
+    // The exponent `%e` would write at five decimals decides the form.
+    let scientific = format!("{value:.5e}");
+    let exponent: i32 = scientific
+        .rsplit_once('e')
+        .and_then(|(_mantissa, exponent)| exponent.parse().ok())
+        .unwrap_or(0);
+    if (-4..6).contains(&exponent) {
+        let decimals = usize::try_from(5_i32.saturating_sub(exponent)).unwrap_or(0);
+        trim_fraction(&format!("{value:.decimals$}"))
+    } else {
+        let (mantissa, _exponent) = scientific
+            .rsplit_once('e')
+            .unwrap_or((scientific.as_str(), "0"));
+        let sign = if exponent < 0 { '-' } else { '+' };
+        format!(
+            "{}e{sign}{:02}",
+            trim_fraction(mantissa),
+            exponent.unsigned_abs()
+        )
+    }
+}
+
+/// `text` with the trailing zeros of its fraction dropped, and the point too
+/// where nothing is left after it.
+fn trim_fraction(text: &str) -> String {
+    if !text.contains('.') {
+        return text.to_owned();
+    }
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// The reference's number for an alpha mode (`LLGLTFMaterial::AlphaMode`).
+const fn alpha_mode_number(mode: GltfAlphaMode) -> i32 {
+    match mode {
+        GltfAlphaMode::Opaque => 0,
+        GltfAlphaMode::Blend => 1,
+        GltfAlphaMode::Mask => 2,
+    }
+}
+
 /// Encode a full [`GltfMaterial`] as an `AT_MATERIAL` asset's bytes: the LLSD-XML
 /// envelope `{ version, type: "GLTF 2.0", data: <full glTF-JSON> }` the reference
 /// stores (and both grids' `LLSDSerialize` auto-detects). Used to save a
@@ -262,8 +424,139 @@ mod tests {
     use pretty_assertions::assert_eq;
     use serde_json::json;
 
-    use super::encode_override_gltf_json;
-    use crate::overrides::{MaterialOverride, TextureTransformOverride};
+    use super::{encode_material_override, encode_override_gltf_json, general_six};
+    use crate::decode::parse_override_gltf_json;
+    use crate::overrides::{
+        MaterialOverride, TextureOverride, TextureTransformOverride, parse_material_override,
+    };
+    use crate::types::GltfAlphaMode;
+    use sl_types::key::TextureKey;
+    use uuid::Uuid;
+
+    /// An override of the base colour and the roughness.
+    fn tint() -> MaterialOverride {
+        MaterialOverride {
+            base_color: Some([1.0, 0.0, 0.0, 1.0]),
+            roughness_factor: Some(0.5),
+            ..MaterialOverride::default()
+        }
+    }
+
+    /// An override of every kind of field, the one the `materials` census
+    /// sends.
+    fn rich() -> MaterialOverride {
+        let mut over = MaterialOverride {
+            base_color: Some([0.5, 0.25, 1.0, 0.75]),
+            emissive_factor: Some([0.5, 0.25, 0.0]),
+            metallic_factor: Some(0.75),
+            roughness_factor: Some(0.25),
+            alpha_mode: Some(GltfAlphaMode::Mask),
+            alpha_cutoff: Some(0.25),
+            double_sided: Some(true),
+            ..MaterialOverride::default()
+        };
+        if let Some(slot) = over.textures.first_mut() {
+            *slot = Some(TextureOverride::Set(TextureKey::from(Uuid::from_u128(
+                0x8955_6747_24cb_43ed_920b_47ca_ed15_465f,
+            ))));
+        }
+        if let Some(slot) = over.transforms.first_mut() {
+            *slot = TextureTransformOverride {
+                offset: Some([0.25, 0.5]),
+                scale: Some([2.0, 3.0]),
+                rotation: Some(0.5),
+            };
+        }
+        over
+    }
+
+    /// The documents are the ones aditi sent for the same overrides
+    /// (`book/src/gridspec/materials.md`, `materials`, 2026-10-12).
+    #[test]
+    fn overrides_encode_as_second_life_sends_them() -> Result<(), String> {
+        assert_eq!(
+            String::from_utf8(encode_material_override(&tint())).map_err(|e| e.to_string())?,
+            "{'bc':[r1,r0,r0,r1],'rf':r0.5}"
+        );
+        assert_eq!(
+            String::from_utf8(encode_material_override(&rich())).map_err(|e| e.to_string())?,
+            "{'ac':r0.25,'am':i2,'bc':[r0.5,r0.25,r1,r0.75],'ds':1,'ec':[r0.5,r0.25,r0],\
+             'mf':r0.75,'rf':r0.25,'tex':[u89556747-24cb-43ed-920b-47caed15465f],\
+             'ti':[{'o':[r0.25,r0.5],'r':r0.5,'s':[r2,r3]}]}"
+        );
+        assert_eq!(
+            encode_material_override(&MaterialOverride::default()),
+            b"{}".to_vec()
+        );
+        Ok(())
+    }
+
+    /// What the encoder writes, the viewer's decoder reads back as it was.
+    #[test]
+    fn encoded_overrides_decode_as_they_were() -> Result<(), String> {
+        let mut sparse = MaterialOverride::default();
+        if let Some(slot) = sparse.textures.get_mut(2) {
+            *slot = Some(TextureOverride::Clear);
+        }
+        if let Some(slot) = sparse.transforms.get_mut(3) {
+            slot.rotation = Some(1.5);
+        }
+        for over in [tint(), rich(), sparse] {
+            let decoded = parse_material_override(&encode_material_override(&over))
+                .map_err(|error| error.to_string())?;
+            assert_eq!(decoded, over);
+        }
+        Ok(())
+    }
+
+    /// A viewer's GLTF document reads back as the override it was written
+    /// from, and a bare material as an override of nothing.
+    #[test]
+    fn gltf_json_reads_back_as_the_override() -> Result<(), String> {
+        for over in [tint(), rich(), MaterialOverride::default()] {
+            let read = parse_override_gltf_json(&encode_override_gltf_json(&over))
+                .map_err(|error| error.to_string())?;
+            assert_eq!(read, over);
+        }
+        // A field stated at its default is no override of it.
+        let stated = r#"{"materials":[{"pbrMetallicRoughness":{"metallicFactor":1.0,
+            "roughnessFactor":0.25},"alphaMode":"OPAQUE","alphaCutoff":0.5}]}"#;
+        assert_eq!(
+            parse_override_gltf_json(stated).map_err(|error| error.to_string())?,
+            MaterialOverride {
+                roughness_factor: Some(0.25),
+                ..MaterialOverride::default()
+            }
+        );
+        assert!(matches!(
+            parse_override_gltf_json("not gltf"),
+            Err(crate::MaterialError::Json(_))
+        ));
+        assert_eq!(
+            parse_override_gltf_json("{}").map_err(|error| error.to_string())?,
+            MaterialOverride::default()
+        );
+        Ok(())
+    }
+
+    /// Reals are written as C's `%g` writes them.
+    #[test]
+    fn reals_are_written_six_significant_digits() {
+        for (value, written) in [
+            (0.0, "0"),
+            (1.0, "1"),
+            (0.25, "0.25"),
+            (2.0, "2"),
+            (0.1_f32.into(), "0.1"),
+            (1.0 / 3.0, "0.333333"),
+            (123_456.7, "123457"),
+            (1_234_567.0, "1.23457e+06"),
+            (0.000_012_5, "1.25e-05"),
+            (-0.5, "-0.5"),
+        ] {
+            assert_eq!(general_six(value), written, "{value}");
+        }
+    }
 
     /// A base-colour transform override encodes a `KHR_texture_transform` on the
     /// base-colour texture info, and parses back as valid JSON.

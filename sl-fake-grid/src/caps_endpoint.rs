@@ -63,6 +63,87 @@ pub(crate) async fn object_media_call(
     answer
 }
 
+/// Runs `answer` against the region of the session `shared` with its agent's
+/// rights, and tells what it changed: the editor's own viewer at once and
+/// every other through the region's change stream
+/// ([`crate::object_materials`]).
+async fn materials_call<A>(
+    shared: &SharedSim,
+    answer: impl FnOnce(
+        &mut crate::world::SceneFixtures,
+        &crate::object_edits::GroupRights<'_>,
+    ) -> crate::object_materials::Outcome<A>,
+) -> A {
+    let mut guard = shared.state.lock().await;
+    let now = shared.now();
+    let answer = {
+        let state = &mut *guard;
+        let world = Arc::clone(&state.world);
+        let mut world = world.lock();
+        let rights = crate::object_edits::GroupRights {
+            agent: state.avatar.agent_id,
+            groups: &state.groups,
+            policy: &state.groups_policy,
+            estate_manager: state.policy.estate_manager,
+        };
+        let outcome = answer(&mut world, &rights);
+        drop(world);
+        for told in outcome.told {
+            let change = match told {
+                crate::object_materials::Told::Full(object) => {
+                    crate::object_edits::push_object(&mut state.sim, &object, now);
+                    crate::world::RegionChange::Updated(Box::new(object))
+                }
+                crate::object_materials::Told::Terse(object) => {
+                    crate::object_edits::push_textured_terse(&mut state.sim, &object, now);
+                    crate::world::RegionChange::Retextured(Box::new(object))
+                }
+                crate::object_materials::Told::Overrides { local_id, data } => {
+                    crate::object_materials::send_overrides_message(
+                        &mut state.sim,
+                        data.clone(),
+                        now,
+                    );
+                    crate::world::RegionChange::MaterialOverrides { local_id, data }
+                }
+            };
+            drop(state.changes.send(crate::world::RegionUpdate {
+                source: state.seq,
+                change,
+            }));
+        }
+        outcome.answer
+    };
+    let outcome = shared.flush_locked(&mut guard);
+    drop(guard);
+    shared.finish_flush(outcome).await;
+    answer
+}
+
+/// Answers one call on legacy materials from the session `shared`, as its
+/// `RenderMaterials` capability does ([`crate::object_materials`]).
+pub(crate) async fn render_materials_call(
+    shared: &SharedSim,
+    call: &sl_proto::RenderMaterialsCall,
+) -> sl_proto::RenderMaterialsAnswer {
+    materials_call(shared, |world, rights| {
+        crate::object_materials::answer_render_materials(world, rights, call)
+    })
+    .await
+}
+
+/// Answers one call on PBR materials from the session `shared`, as its
+/// `ModifyMaterialParams` capability does ([`crate::object_materials`]).
+pub(crate) async fn material_params_call(
+    shared: &SharedSim,
+    call: &Result<Vec<sl_wire::MaterialOverrideUpdate>, sl_proto::MaterialParamsFault>,
+) -> sl_proto::MaterialParamsAnswer {
+    materials_call(shared, |world, rights| {
+        crate::object_materials::answer_material_params(world, rights, call)
+    })
+    .await
+}
+
 /// Dispatches one CAPS request against a session, holding an empty
 /// `EventQueueGet` poll for up to `eq_hold` before answering the 502 the
 /// client reads as "nothing yet, re-poll". The hold also ends the moment the
@@ -365,6 +446,17 @@ pub(crate) async fn dispatch_caps(
             CapsDispatch::ObjectMedia(call) => {
                 let answer = object_media_call(shared, &call).await;
                 return SimCaps::object_media_response(&answer);
+            }
+            // Materials on a prim are the region's: a set taken sends the
+            // prim, or its overrides, to this viewer and to every other
+            // ([`crate::object_materials`]).
+            CapsDispatch::RenderMaterials(call) => {
+                let answer = render_materials_call(shared, &call).await;
+                return SimCaps::render_materials_response(&answer);
+            }
+            CapsDispatch::ModifyMaterialParams(call) => {
+                let answer = material_params_call(shared, &call).await;
+                return SimCaps::modify_material_params_response(&answer);
             }
             // The restart schedule is the region's; a manager may write it.
             CapsDispatch::RegionSchedule { change } => {

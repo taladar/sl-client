@@ -3170,7 +3170,11 @@ impl Host for RegionHost<'_> {
                 .map_or(0, |scripted| scripted.prim.physics_shape);
             (object.full_id, object.scale.clone(), shape)
         });
-        let _written = crate::prim_state::write(self.world, local_id, state, opensim, ground, edge);
+        let written = crate::prim_state::write(self.world, local_id, state, opensim, ground, edge);
+        if written.overrides {
+            let data = crate::object_materials::overrides_message(self.world, local_id);
+            self.tell(vec![RegionChange::MaterialOverrides { local_id, data }]);
+        }
         if let Some((prim, scale, shape)) = before {
             if scale != state.scale {
                 self.world.physics.rescaled(prim, &state.scale);

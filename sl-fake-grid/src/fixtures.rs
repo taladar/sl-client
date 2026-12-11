@@ -129,8 +129,8 @@ impl RegionFixture {
 
     /// The fixture as a [`Scenario`]: the world as it is, the assets plus
     /// every NPC's bakes (which the builder then folds into the grid-wide
-    /// store), and a setup hook that installs the region materials,
-    /// the object media and the environment on every fresh session.
+    /// store), the region's materials and object media kept with its world,
+    /// and a setup hook that installs the environment on every fresh session.
     ///
     /// An NPC's baked textures are registered here rather than by the caller
     /// because the appearance already names their ids — the fixture describes
@@ -143,9 +143,10 @@ impl RegionFixture {
     /// [`into_region`](Self::into_region) sets both.
     #[must_use]
     pub fn into_scenario(self) -> Scenario {
-        let materials = self.materials;
-        // Media on a prim is the region's, held with the prim itself.
+        // Materials and media on a prim are the region's, held with the prim
+        // itself.
         let mut world = self.world;
+        world.materials.extend(self.materials);
         crate::object_media::seed(&mut world, &self.media);
         let environment = self.environment;
         let parcel_environments = self.parcel_environments;
@@ -196,9 +197,6 @@ impl RegionFixture {
                     sim.set_display_name(npc.clone());
                 }
 
-                for (id, material) in &materials {
-                    sim.set_region_material(*id, material.clone());
-                }
                 if let Some(environment) = environment.clone() {
                     sim.set_environment(stamped_for(environment, sim.region_id()));
                 }
@@ -259,8 +257,8 @@ mod test {
     use super::*;
 
     /// The pieces a fixture carries reach the surfaces that serve them: the
-    /// materials and media stores through the setup hook, the world and assets
-    /// straight onto the scenario, and the ground onto the region.
+    /// materials into the region's world, the world and assets straight onto
+    /// the scenario, and the ground onto the region.
     #[expect(
         clippy::float_cmp,
         reason = "the flat ground returns the exactly-representable height it \
@@ -283,8 +281,15 @@ mod test {
         assert!(
             region
                 .scenario
+                .as_ref()
                 .is_some_and(|scenario| scenario.assets.contains(asset)),
             "the fixture's assets are not on the scenario"
+        );
+        assert!(
+            region
+                .scenario
+                .is_some_and(|scenario| scenario.world.materials.contains_key(&material_id)),
+            "the fixture's materials are not the region's"
         );
     }
 

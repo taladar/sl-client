@@ -11,6 +11,7 @@ use sl_types::key::TextureKey;
 use uuid::Uuid;
 
 use crate::error::MaterialError;
+use crate::overrides::{MaterialOverride, TextureOverride, TextureTransformOverride};
 use crate::types::{GltfAlphaMode, GltfMaterial, GltfTexture, GltfTextureTransform};
 
 /// The glTF material-asset envelope `type` this decoder accepts
@@ -73,6 +74,116 @@ pub fn parse_gltf_material_document(json: &str) -> Result<GltfMaterial, Material
         .first()
         .ok_or(MaterialError::NoMaterial)?;
     Ok(build_material(material, &document))
+}
+
+/// The texture id an override's slot carries to clear the slot
+/// (`LLGLTFMaterial::GLTF_OVERRIDE_NULL_UUID`).
+const OVERRIDE_NULL_UUID: Uuid = Uuid::from_u128(u128::MAX);
+
+/// Read the GLTF-JSON document a `ModifyMaterialParams` update carries as its
+/// `gltf_json` into the override a region keeps for the face: every field of
+/// the document's first material that differs from the GLTF default, as the
+/// reference's `LLGLTFMaterial::getOverrideLLSD` writes an override against a
+/// blank material.
+///
+/// A slot's texture is overridden where its image names a texture (the
+/// all-`f` id clears the slot; the nil id leaves it), and its transform where
+/// a `KHR_texture_transform` component differs from the identity, whether or
+/// not the slot names a texture. Colour factors are clamped into `0..=1` as
+/// the reference clamps them on the way in. A document with no material is an
+/// override of nothing, as a bare material is.
+///
+/// # Errors
+///
+/// Returns [`MaterialError::Json`] if the document is not JSON, or not shaped
+/// as a glTF document where it is read.
+#[expect(
+    clippy::float_cmp,
+    reason = "an override field is one that differs from the default at all, compared exactly as \
+              the reference's getOverrideLLSD compares it"
+)]
+pub fn parse_override_gltf_json(json: &str) -> Result<MaterialOverride, MaterialError> {
+    let document: GltfDocument = serde_json::from_str(json)?;
+    let Some(material) = document.materials.first() else {
+        return Ok(MaterialOverride::default());
+    };
+    let pbr = &material.pbr_metallic_roughness;
+    let defaults = GltfMaterial::default();
+    let slots = [
+        pbr.base_color_texture.as_ref(),
+        material.normal_texture.as_ref(),
+        pbr.metallic_roughness_texture.as_ref(),
+        material.emissive_texture.as_ref(),
+    ];
+    let mut over = MaterialOverride::default();
+    for ((info, texture), transform) in slots
+        .iter()
+        .zip(over.textures.iter_mut())
+        .zip(over.transforms.iter_mut())
+    {
+        let Some(info) = info else {
+            continue;
+        };
+        *texture = override_texture(info, &document);
+        *transform = override_transform(info);
+    }
+    let differs = |value: f32, default: f32| (value != default).then_some(value);
+    over.base_color = pbr
+        .base_color_factor
+        .map(clamp_unit)
+        .filter(|color| *color != defaults.base_color);
+    over.emissive_factor = material
+        .emissive_factor
+        .map(clamp_unit)
+        .filter(|color| *color != defaults.emissive_factor);
+    over.metallic_factor = pbr
+        .metallic_factor
+        .map(|factor| factor.clamp(0.0, 1.0))
+        .and_then(|factor| differs(factor, defaults.metallic_factor));
+    over.roughness_factor = pbr
+        .roughness_factor
+        .map(|factor| factor.clamp(0.0, 1.0))
+        .and_then(|factor| differs(factor, defaults.roughness_factor));
+    over.alpha_mode = Some(parse_alpha_mode(material.alpha_mode.as_deref()))
+        .filter(|mode| *mode != defaults.alpha_mode);
+    over.alpha_cutoff = material
+        .alpha_cutoff
+        .map(|cutoff| cutoff.clamp(0.0, 1.0))
+        .and_then(|cutoff| differs(cutoff, defaults.alpha_cutoff));
+    over.double_sided = material.double_sided.then_some(true);
+    Ok(over)
+}
+
+/// What an override's texture slot does: the image `info` names, read as an
+/// override — the all-`f` id clears the slot, the nil id (or none) leaves it.
+fn override_texture(info: &TextureInfoJson, document: &GltfDocument) -> Option<TextureOverride> {
+    let texture = document.textures.get(info.index)?;
+    let image = document.images.get(texture.source?)?;
+    let uuid = Uuid::parse_str(image.uri.as_deref()?).ok()?;
+    if uuid == OVERRIDE_NULL_UUID {
+        Some(TextureOverride::Clear)
+    } else if uuid.is_nil() {
+        None
+    } else {
+        Some(TextureOverride::Set(TextureKey::from(uuid)))
+    }
+}
+
+/// The components of `info`'s `KHR_texture_transform` that differ from the
+/// identity.
+#[expect(
+    clippy::float_cmp,
+    reason = "a transform component is overridden where it differs from the identity at all, \
+              compared exactly as the reference compares it"
+)]
+fn override_transform(info: &TextureInfoJson) -> TextureTransformOverride {
+    let identity = GltfTextureTransform::default();
+    let read = texture_transform(info);
+    TextureTransformOverride {
+        offset: Some(read.offset).filter(|offset| *offset != identity.offset),
+        scale: Some(read.scale).filter(|scale| *scale != identity.scale),
+        rotation: Some(read.rotation).filter(|rotation| *rotation != identity.rotation),
+    }
 }
 
 /// Unwrap the LLSD envelope of a material asset, detecting the serialization

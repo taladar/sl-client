@@ -36,12 +36,13 @@ pub use gltf::{
     parse_modify_material_params_request,
 };
 pub use legacy::{
-    build_render_materials_put_request, build_render_materials_request,
-    build_render_materials_response, parse_render_materials_envelope,
-    parse_render_materials_put_request, parse_render_materials_request,
+    build_render_materials_put_request, build_render_materials_put_response,
+    build_render_materials_request, build_render_materials_response,
+    parse_render_materials_envelope, parse_render_materials_put_request,
+    parse_render_materials_put_response, parse_render_materials_request,
     parse_render_materials_response,
 };
 pub use types::{
-    FaceMaterialPut, GLTF_MATERIAL_OVERRIDE_METHOD, GltfMaterialOverride, LegacyMaterial,
-    MaterialOverrideUpdate, RenderMaterialEntry,
+    FaceMaterialPut, FaceMaterialTaken, GLTF_MATERIAL_OVERRIDE_METHOD, GltfMaterialOverride,
+    LegacyMaterial, MaterialOverrideUpdate, RenderMaterialEntry,
 };

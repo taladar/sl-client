@@ -43,10 +43,10 @@ use sl_wire::{
     build_land_resource_summary_response, build_land_resources_response, build_lsl_syntax_document,
     build_modify_material_params_response, build_parcel_voice_info_response,
     build_provision_voice_account_response, build_region_experiences_response,
-    build_remote_parcel_response, build_render_materials_response,
-    build_resource_cost_selected_response, build_seed_response, build_simulator_features_response,
-    find_experience_query, is_ais_current_outfit_links_url, is_ais_orphans_url,
-    parse_agent_preferences, parse_ais_category_children_fetch_url,
+    build_remote_parcel_response, build_render_materials_put_response,
+    build_render_materials_response, build_resource_cost_selected_response, build_seed_response,
+    build_simulator_features_response, find_experience_query, is_ais_current_outfit_links_url,
+    is_ais_orphans_url, parse_agent_preferences, parse_ais_category_children_fetch_url,
     parse_ais_category_children_subset, parse_ais_category_children_url,
     parse_ais_category_links_url, parse_ais_category_url, parse_ais_create_category_body,
     parse_ais_create_category_url, parse_ais_create_link_body, parse_ais_item_url,
@@ -61,13 +61,13 @@ use sl_wire::{
     parse_modify_material_params_request, parse_new_file_agent_inventory_request,
     parse_object_media_navigate_request, parse_object_media_request,
     parse_provision_voice_account_request, parse_region_experiences_request,
-    parse_remote_parcel_request, parse_render_materials_put_request,
-    parse_render_materials_request, parse_resource_cost_selected_request, parse_seed_request,
-    parse_send_user_report, parse_set_experience_permission_request,
-    parse_update_avatar_appearance_request, parse_update_experience_request,
-    parse_update_item_asset_request, parse_update_script_agent_request,
-    parse_update_script_task_request, parse_update_task_item_asset_request,
-    parse_voice_signaling_request,
+    parse_remote_parcel_request, parse_render_materials_envelope,
+    parse_render_materials_put_request, parse_render_materials_request,
+    parse_resource_cost_selected_request, parse_seed_request, parse_send_user_report,
+    parse_set_experience_permission_request, parse_update_avatar_appearance_request,
+    parse_update_experience_request, parse_update_item_asset_request,
+    parse_update_script_agent_request, parse_update_script_task_request,
+    parse_update_task_item_asset_request, parse_voice_signaling_request,
 };
 use url::Url;
 use uuid::Uuid;
@@ -884,6 +884,77 @@ pub enum CapsDispatch {
     /// region — and so is the way each grid refuses a call, so the driver
     /// acts on it and answers with [`SimCaps::object_media_response`].
     ObjectMedia(ObjectMediaCall),
+    /// A call on legacy materials, over `RenderMaterials`. The materials are
+    /// the region's — kept by id, named in each face's texture entry and told
+    /// to every viewer in the region — and so is how each grid answers, so
+    /// the driver acts on it and answers with
+    /// [`SimCaps::render_materials_response`].
+    RenderMaterials(RenderMaterialsCall),
+    /// A call on PBR materials, over `ModifyMaterialParams`: the asset each
+    /// face names and the override kept for it are the region's, so the
+    /// driver acts on it and answers with
+    /// [`SimCaps::modify_material_params_response`].
+    ModifyMaterialParams(Result<Vec<sl_wire::MaterialOverrideUpdate>, MaterialParamsFault>),
+}
+
+/// A call on `RenderMaterials` ([`CapsDispatch::RenderMaterials`]), by its
+/// HTTP method.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RenderMaterialsCall {
+    /// A `GET`: every material of the region.
+    ListAll,
+    /// A `POST` of material ids: the materials under them. `Err` for a body
+    /// that is no zipped list of ids, an empty one among them.
+    Read(Result<Vec<uuid::Uuid>, RenderMaterialsUnreadable>),
+    /// A `PUT` of materials on faces. `Err` for a body that is no zipped
+    /// `FullMaterialsPerFace` list, an empty one among them.
+    Set(Result<Vec<sl_wire::FaceMaterialPut>, RenderMaterialsUnreadable>),
+}
+
+/// A `RenderMaterials` body that does not read: empty, no LLSD, or no
+/// `Zipped` map of the shape the method asks for. Second Life answers it
+/// `400`, OpenSim `200` with no body (`materials`, 2026-10-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderMaterialsUnreadable;
+
+/// The answer to a [`CapsDispatch::RenderMaterials`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum RenderMaterialsAnswer {
+    /// `200` with these materials, zipped: a read, or a list of every
+    /// material — and OpenSim's empty answer to any `PUT`.
+    Materials(Vec<sl_wire::RenderMaterialEntry>),
+    /// `200` with the faces a `PUT` took, zipped, as Second Life answers it.
+    Taken(Vec<sl_wire::FaceMaterialTaken>),
+    /// This status and no body.
+    Status(u16),
+}
+
+/// Why a `ModifyMaterialParams` call could not be read as a list of updates
+/// (`materials`, 2026-10-12, Second Life).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaterialParamsFault {
+    /// An HTTP method other than `POST`: `405`, no body.
+    NotPost,
+    /// A body that is no array of updates each naming its `object_id` (an
+    /// empty body, or a map): `400`, "missing or invalid required parameter
+    /// object_id".
+    NoObjectId,
+}
+
+/// The answer to a [`CapsDispatch::ModifyMaterialParams`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MaterialParamsAnswer {
+    /// This status and no body.
+    Status(u16),
+    /// This status with the `{ success, message }` map.
+    Result {
+        /// The HTTP status.
+        status: u16,
+        /// Whether the update was taken.
+        success: bool,
+        /// Why not, or empty.
+        message: String,
+    },
 }
 
 /// A call on media on a prim ([`CapsDispatch::ObjectMedia`]): what it asked,
@@ -1642,12 +1713,19 @@ impl SimCaps {
                     Some(CapHandler::CopyInventoryFromNotecard) => {
                         Self::dispatch_copy_inventory_from_notecard(request)
                     }
-                    Some(CapHandler::RenderMaterials) => {
-                        CapsDispatch::Response(Self::dispatch_render_materials(sim, request))
-                    }
-                    Some(CapHandler::ModifyMaterialParams) => {
-                        CapsDispatch::Response(Self::dispatch_modify_material_params(sim, request))
-                    }
+                    Some(CapHandler::RenderMaterials) => match request.method {
+                        "GET" => CapsDispatch::RenderMaterials(RenderMaterialsCall::ListAll),
+                        "POST" => CapsDispatch::RenderMaterials(RenderMaterialsCall::Read(
+                            Self::read_render_materials_ids(request),
+                        )),
+                        "PUT" => CapsDispatch::RenderMaterials(RenderMaterialsCall::Set(
+                            Self::read_render_materials_put(request),
+                        )),
+                        _ => CapsDispatch::Response(CapsResponse::method_not_allowed()),
+                    },
+                    Some(CapHandler::ModifyMaterialParams) => CapsDispatch::ModifyMaterialParams(
+                        Self::read_modify_material_params(request),
+                    ),
                     Some(CapHandler::ObjectMedia) => CapsDispatch::ObjectMedia(
                         ObjectMediaCall::Media(Self::read_object_media(request)),
                     ),
@@ -3434,61 +3512,80 @@ impl SimCaps {
         }
     }
 
-    /// Serves the legacy `RenderMaterials` surface, routed on HTTP method:
-    /// `POST` (or `GET`) queries the session's material store — `POST` for the
-    /// zipped id list, `GET` for every region material — and answers the
-    /// matching materials; `PUT` sets legacy materials on object faces,
-    /// surfacing them as
-    /// [`ServerEvent::RenderMaterialsSet`](crate::ServerEvent::RenderMaterialsSet)
-    /// and acking with an undefined body. Any other method → `405`.
-    fn dispatch_render_materials(sim: &mut SimSession, request: &CapsRequest<'_>) -> CapsResponse {
-        match request.method {
-            "POST" => {
-                let Ok(text) = std::str::from_utf8(request.body) else {
-                    return CapsResponse::bad_request();
-                };
-                let Ok(ids) = parse_render_materials_request(text) else {
-                    return CapsResponse::bad_request();
-                };
-                CapsResponse::llsd_xml(build_render_materials_response(&sim.region_materials(&ids)))
+    /// Reads the material ids a `RenderMaterials` `POST` asks for. A body
+    /// with no `Zipped` map does not read: the empty list is a zipped empty
+    /// array, which both grids answer with no materials.
+    fn read_render_materials_ids(
+        request: &CapsRequest<'_>,
+    ) -> Result<Vec<uuid::Uuid>, RenderMaterialsUnreadable> {
+        let text = std::str::from_utf8(request.body).map_err(|_error| RenderMaterialsUnreadable)?;
+        match parse_render_materials_envelope(text) {
+            Ok(Some(_zipped)) => {
+                parse_render_materials_request(text).map_err(|_error| RenderMaterialsUnreadable)
             }
-            "GET" => {
-                CapsResponse::llsd_xml(build_render_materials_response(&sim.region_materials(&[])))
-            }
-            "PUT" => {
-                let Ok(text) = std::str::from_utf8(request.body) else {
-                    return CapsResponse::bad_request();
-                };
-                let Ok(updates) = parse_render_materials_put_request(text) else {
-                    return CapsResponse::bad_request();
-                };
-                sim.push_content_event(ServerEvent::RenderMaterialsSet { updates });
-                CapsResponse::llsd_xml(UNDEF_LLSD_BODY.to_owned())
-            }
-            _ => CapsResponse::method_not_allowed(),
+            Ok(None) | Err(_) => Err(RenderMaterialsUnreadable),
         }
     }
 
-    /// Serves one `ModifyMaterialParams` POST: parses the per-face GLTF material
-    /// assignments, surfaces them as
-    /// [`ServerEvent::MaterialParamsModified`](crate::ServerEvent::MaterialParamsModified),
-    /// and answers the `{ success: true, message: "" }` status. Wrong method →
-    /// `405`, a non-LLSD body → `400`.
-    fn dispatch_modify_material_params(
-        sim: &mut SimSession,
+    /// Reads the faces a `RenderMaterials` `PUT` sets.
+    fn read_render_materials_put(
         request: &CapsRequest<'_>,
-    ) -> CapsResponse {
-        if request.method != "POST" {
-            return CapsResponse::method_not_allowed();
+    ) -> Result<Vec<sl_wire::FaceMaterialPut>, RenderMaterialsUnreadable> {
+        let text = std::str::from_utf8(request.body).map_err(|_error| RenderMaterialsUnreadable)?;
+        parse_render_materials_put_request(text).map_err(|_error| RenderMaterialsUnreadable)
+    }
+
+    /// The answer to a [`CapsDispatch::RenderMaterials`].
+    #[must_use]
+    pub fn render_materials_response(answer: &RenderMaterialsAnswer) -> CapsResponse {
+        match answer {
+            RenderMaterialsAnswer::Materials(entries) => {
+                CapsResponse::llsd_xml(build_render_materials_response(entries))
+            }
+            RenderMaterialsAnswer::Taken(taken) => {
+                CapsResponse::llsd_xml(build_render_materials_put_response(taken))
+            }
+            RenderMaterialsAnswer::Status(status) => CapsResponse::empty(*status),
         }
-        let Ok(text) = std::str::from_utf8(request.body) else {
-            return CapsResponse::bad_request();
-        };
-        let Ok(updates) = parse_modify_material_params_request(text) else {
-            return CapsResponse::bad_request();
-        };
-        sim.push_content_event(ServerEvent::MaterialParamsModified { updates });
-        CapsResponse::llsd_xml(build_modify_material_params_response(true, ""))
+    }
+
+    /// Reads the updates a `ModifyMaterialParams` call asks for: a `POST` of
+    /// an array whose every entry names its `object_id` (the empty array
+    /// among them).
+    fn read_modify_material_params(
+        request: &CapsRequest<'_>,
+    ) -> Result<Vec<sl_wire::MaterialOverrideUpdate>, MaterialParamsFault> {
+        if request.method != "POST" {
+            return Err(MaterialParamsFault::NotPost);
+        }
+        let text =
+            std::str::from_utf8(request.body).map_err(|_error| MaterialParamsFault::NoObjectId)?;
+        let root = parse_llsd_xml(text).map_err(|_error| MaterialParamsFault::NoObjectId)?;
+        let every_names_one = root.as_array().is_some_and(|updates| {
+            updates
+                .iter()
+                .all(|update| update.get("object_id").and_then(Llsd::as_uuid).is_some())
+        });
+        if !every_names_one {
+            return Err(MaterialParamsFault::NoObjectId);
+        }
+        parse_modify_material_params_request(text).map_err(|_error| MaterialParamsFault::NoObjectId)
+    }
+
+    /// The answer to a [`CapsDispatch::ModifyMaterialParams`].
+    #[must_use]
+    pub fn modify_material_params_response(answer: &MaterialParamsAnswer) -> CapsResponse {
+        match answer {
+            MaterialParamsAnswer::Status(status) => CapsResponse::empty(*status),
+            MaterialParamsAnswer::Result {
+                status,
+                success,
+                message,
+            } => CapsResponse::llsd_xml_status(
+                *status,
+                build_modify_material_params_response(*success, message),
+            ),
+        }
     }
 
     /// Reads one call on `ObjectMedia`: its request, routed on the body's

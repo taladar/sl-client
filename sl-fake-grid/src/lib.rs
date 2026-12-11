@@ -49,6 +49,7 @@ pub mod neighbours;
 mod notecards;
 mod object_crossing;
 mod object_edits;
+mod object_materials;
 mod object_media;
 mod object_rights;
 pub mod parcel_access;

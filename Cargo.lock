@@ -9373,6 +9373,7 @@ dependencies = [
  "sl-client-tokio",
  "sl-lsl",
  "sl-lsl-runtime",
+ "sl-material",
  "sl-mesh",
  "sl-notecard",
  "sl-object-asset",

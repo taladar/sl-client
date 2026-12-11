@@ -258,8 +258,13 @@ pub(crate) fn answer_object_edit(
                 );
                 return Some(Vec::new());
             };
-            let encoded = sl_proto::encode_texture_entry(texture_entry);
+            // A material id is the region's to give: the faces keep theirs
+            // whatever the texture entry states (`materials`, 2026-10-12).
             let sides = crate::prim_state::sides(&before);
+            let encoded = sl_proto::encode_texture_entry(&crate::object_materials::with_materials(
+                texture_entry,
+                &crate::object_materials::face_materials(&before, sides),
+            ));
             if crate::object_media::same_faces(&before.texture_entry, &encoded, sides) {
                 return Some(Vec::new());
             }

@@ -452,14 +452,21 @@ body (the copied item is delivered over the normal inventory-update stream).
 Outfit Folder in the serving inventory tree and answers `{ version }`, or `404`
 for an account with no Current Outfit Folder.
 
-**Materials.** `RenderMaterials` routes on HTTP method: a `POST` (the zipped
-id list) or `GET` (all) queries the session's driver-populated
-`region_materials` store and answers the matching legacy materials; a `PUT`
-sets legacy materials on faces, surfacing `ServerEvent::RenderMaterialsSet`.
-`ModifyMaterialParams` parses the per-face GLTF assignments, surfaces
-`ServerEvent::MaterialParamsModified`, and answers `{ success: true,
-message: "" }`. `UpdateMaterialAgentInventory` is just another two-stage
-uploader cap.
+**Materials.** The materials on a prim's faces are the region's, so both
+material capabilities are driver-owned, as MOAP is. `SimCaps` reads a
+`RenderMaterials` call by its method into
+`CapsDispatch::RenderMaterials(RenderMaterialsCall)`: a `GET` for every
+material, a `POST` of zipped ids, a `PUT` of zipped `FullMaterialsPerFace`,
+each body that does not read told apart as `RenderMaterialsUnreadable`; any
+other method is a `405`. A `ModifyMaterialParams` call becomes
+`CapsDispatch::ModifyMaterialParams`, its updates or a `MaterialParamsFault`
+(not a `POST`; a body that is no array of updates each naming its
+`object_id`). `SimCaps::render_materials_response` writes the driver's
+`RenderMaterialsAnswer` (materials, the faces a `PUT` took, or a bare
+status) and `SimCaps::modify_material_params_response` its
+`MaterialParamsAnswer` (a status, with the `{ success, message }` map or
+none). What the grid keeps and answers is [Materials](../gridspec/materials.md).
+`UpdateMaterialAgentInventory` is just another two-stage uploader cap.
 
 **MOAP.** The media on a prim is the region's, not the session's, so
 `ObjectMedia` and `ObjectMediaNavigate` are driver-owned: `SimCaps` reads the
@@ -480,7 +487,8 @@ The inverses added for this cluster follow the pairing convention:
 `parse_update_avatar_appearance_request`, the MOAP `parse_object_media_request`
 / `parse_object_media_navigate_request` / `ObjectMediaResponse::to_llsd`, and
 the materials `parse_render_materials_request` /
-`parse_render_materials_put_request` / `build_modify_material_params_response` —
+`parse_render_materials_put_request` / `build_render_materials_put_response` /
+`build_modify_material_params_response` —
 beside their client-direction partners in `sl-wire`, plus
 `parse_copy_inventory_from_notecard` next to its builder in `sl-proto`. The
 shared `build_asset_upload_response`, `server_appearance_update_to_llsd`,

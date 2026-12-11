@@ -35,9 +35,10 @@
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/materials.md`; every run is held to it.
 //!
-//! `2av`, live grids only: the fake grid acknowledges a material edit and
-//! drops it (`server-fake-grid-material-edits`). The cube is derezzed to the
-//! Trash, also when a leg fails.
+//! `2av`, on the live grids and on both fake flavours, which keep materials as
+//! each live grid does. The fake Second Life flavour is not held to Second
+//! Life's material ids, whose hash is not known: it makes its own. The cube is
+//! derezzed to the Trash, also when a leg fails.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -2204,7 +2205,7 @@ impl GridTest for Materials {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
@@ -2235,9 +2236,24 @@ impl GridTest for Materials {
             let cleanup = clean_up(ctx.primary(), &residue, folders.trash).await;
             outcome
                 .and(cleanup)
-                .and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
+                .and_then(|()| hold_to_measured(grid, &metrics, &held_on(grid), SOURCE))
         })
     }
+}
+
+/// The metrics that state a Second Life material id, which only Second Life
+/// itself can be held to: its hash is not known, so the fake grid's Second
+/// Life flavour makes ids of its own (`book/src/gridspec/materials.md`).
+const SECOND_LIFE_IDS: [&str; 2] = ["legacy_material_id", "legacy_default_material_id"];
+
+/// What a run on `grid` is held to: all of [`MEASURED`], but for the
+/// Second Life material ids on the fake grid's Second Life flavour.
+fn held_on(grid: Grid) -> Vec<(&'static str, Measured<Answer>)> {
+    MEASURED
+        .iter()
+        .filter(|(key, _measured)| grid != Grid::FakeSl || !SECOND_LIFE_IDS.contains(key))
+        .copied()
+        .collect()
 }
 
 /// Records every PBR metric the census holds a grid to as unanswerable: the

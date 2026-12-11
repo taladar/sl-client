@@ -36,6 +36,8 @@ use sl_types::lsl::Vector;
 use crate::relays::ScriptSounds;
 use crate::world::SceneFixtures;
 
+mod materials;
+
 /// The last prim a script wrote, and the record it was written as.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Scripted {
@@ -660,6 +662,22 @@ pub(crate) fn read(
             face.render_material = material.material_id.to_string();
         }
     }
+    // A face's materials are the region's, which a viewer's edit writes as
+    // well as a script ([`crate::object_materials`]).
+    for (face, wire) in faces.iter_mut().zip(&entry.faces) {
+        if let Some(material) = wire.material_id.and_then(|id| world.materials.get(&id)) {
+            materials::apply_material(face, material);
+        }
+    }
+    let overrides = world.objects.overrides(local_id);
+    for (index, face) in faces.iter_mut().enumerate() {
+        let over = u8::try_from(index)
+            .ok()
+            .and_then(|index| overrides.and_then(|overrides| overrides.get(&index)));
+        if let Some(over) = over {
+            face.gltf = materials::gltf_of(over);
+        }
+    }
     let mut prim = Prim {
         key: object.full_id.uuid().to_string(),
         creator: properties.creator_id.uuid().to_string(),
@@ -702,25 +720,52 @@ pub(crate) fn read(
     prim.sound.playing = playing_of(&object);
     prim.sound.radius = object.sound_radius;
     if let Some(scripted) = world.objects.scripted(local_id) {
-        keep_written(&mut prim, &object, scripted);
+        keep_written(&mut prim, &object, scripted, overrides);
     }
     Some(prim)
 }
 
 /// Takes from what a script last wrote whatever the record still holds as
-/// it was written, and what the record holds nothing of.
-fn keep_written(prim: &mut Prim, object: &Object, scripted: &Scripted) {
+/// it was written, and what the record holds nothing of. A face's materials
+/// are the script's while the face still names the material the script's
+/// write gave it, and its override while the region keeps the one the
+/// script's write left, `overrides` being the region's.
+fn keep_written(
+    prim: &mut Prim,
+    object: &Object,
+    scripted: &Scripted,
+    overrides: Option<&crate::object_materials::FaceOverrides>,
+) {
     let (kept, written) = (&scripted.prim, &scripted.written);
+    let region_gltf: Vec<_> = prim.faces.iter().map(|face| face.gltf.clone()).collect();
     if object.texture_entry == written.texture_entry && kept.faces.len() == prim.faces.len() {
         prim.faces.clone_from(&kept.faces);
     } else {
-        // What the wire does not carry of a face is the script's still.
-        for (face, kept) in prim.faces.iter_mut().zip(&kept.faces) {
-            face.normal.clone_from(&kept.normal);
-            face.specular.clone_from(&kept.specular);
-            face.alpha_mode = kept.alpha_mode;
-            face.mask_cutoff = kept.mask_cutoff;
+        // The material the region keeps for a face is the script's, with
+        // what the wire's bytes round, while the face still names it.
+        let count = prim.faces.len();
+        let now = crate::object_materials::face_materials(object, count);
+        let then = crate::object_materials::face_materials(written, count);
+        for (((face, kept), now), then) in prim.faces.iter_mut().zip(&kept.faces).zip(now).zip(then)
+        {
+            if now == then {
+                face.normal.clone_from(&kept.normal);
+                face.specular.clone_from(&kept.specular);
+                face.alpha_mode = kept.alpha_mode;
+                face.mask_cutoff = kept.mask_cutoff;
+            }
             face.gltf.clone_from(&kept.gltf);
+        }
+    }
+    // An override a viewer set since is the region's, not the script's.
+    for (index, (face, region)) in prim.faces.iter_mut().zip(region_gltf).enumerate() {
+        let held = u8::try_from(index)
+            .ok()
+            .and_then(|index| overrides.and_then(|overrides| overrides.get(&index)))
+            .copied()
+            .unwrap_or_default();
+        if materials::override_of(&face.gltf) != held {
+            face.gltf = region;
         }
     }
     if object.text == written.text && object.text_color == written.text_color {
@@ -843,6 +888,9 @@ pub(crate) struct Written {
     /// The name or description changed: viewers holding the record's
     /// properties are told.
     pub(crate) renamed: bool,
+    /// The faces' PBR overrides changed: everybody in the region is sent
+    /// the message naming them ([`crate::object_materials`]).
+    pub(crate) overrides: bool,
 }
 
 /// Writes `prim` back as the prim `local_id` of `world`, `ground` the
@@ -890,8 +938,33 @@ pub(crate) fn write(
         .enumerate()
         .map(|(index, face)| wire_face(face, entry.faces.get(index)))
         .collect();
+    let mut faces = faces;
+    // A face's legacy material is the region's: a script's that differs from
+    // the one the face names is kept under its own id, as a viewer's `PUT`
+    // is ([`crate::object_materials`]).
+    for (face, written) in faces.iter_mut().zip(&prim.faces) {
+        let wanted = materials::material_of(written);
+        let held = face
+            .material_id
+            .and_then(|id| world.materials.get(&id))
+            .cloned();
+        if wanted != held {
+            face.material_id = crate::object_materials::keep(world, wanted.as_ref());
+        }
+    }
     object.texture_entry = sl_proto::encode_texture_entry(&sl_proto::TextureEntry { faces });
     crate::object_media::write_scripted(world, local_id, &mut object, &prim.media);
+    let overrides: crate::object_materials::FaceOverrides = prim
+        .faces
+        .iter()
+        .enumerate()
+        .filter_map(|(index, face)| {
+            let over = materials::override_of(&face.gltf);
+            Some((u8::try_from(index).ok()?, over)).filter(|(_index, over)| !over.is_empty())
+        })
+        .collect();
+    written.overrides =
+        crate::object_materials::write_scripted_overrides(world, local_id, overrides);
     object.text.clone_from(&prim.text.text);
     object.text_color = wire_text_color(&prim.text, opensim_flavour);
     object.extra.light = wire_light(&prim.light, before.extra.light.as_ref());

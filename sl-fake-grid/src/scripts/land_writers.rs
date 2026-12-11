@@ -50,7 +50,7 @@ impl RegionHost<'_> {
 
     /// Tells the region's sessions of `changes` after the tick, in order with
     /// the tick's other effects.
-    fn tell(&mut self, changes: Vec<RegionChange>) {
+    pub(super) fn tell(&mut self, changes: Vec<RegionChange>) {
         if !changes.is_empty() {
             self.effects.push(Effect::Tell(changes));
         }

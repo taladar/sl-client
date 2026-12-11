@@ -307,11 +307,8 @@ use sl_wire::{
     AttachmentResourcesReport, LslSyntax, ObjectCost, ObjectPhysicsData, ParcelScriptResources,
     RemoteParcelRequest, ResourceSummary, SelectedResourceCost, SimulatorFeatures,
 };
-use sl_wire::{
-    FaceMaterialPut, LegacyMaterial, MaterialOverrideUpdate, NewFileAgentInventoryRequest,
-    RenderMaterialEntry, UpdateScriptAgentRequest, UpdateScriptTaskRequest,
-};
 use sl_wire::{IceCandidate, ParcelVoiceInfo, VoiceAccountInfo, VoiceProvisionRequest};
+use sl_wire::{NewFileAgentInventoryRequest, UpdateScriptAgentRequest, UpdateScriptTaskRequest};
 use sl_wire::{
     TRANSFER_CHANNEL_ASSET, TRANSFER_SOURCE_ASSET, TRANSFER_SOURCE_SIM_ESTATE,
     TRANSFER_SOURCE_SIM_INV_ITEM, TransferSourceParamsAsset, TransferSourceParamsEstate,
@@ -1982,19 +1979,6 @@ pub enum ServerEvent {
     CurrentOutfitVersionIncremented {
         /// The folder's new version.
         version: i32,
-    },
-    /// The client set legacy (normal/specular) materials on object faces via
-    /// the `RenderMaterials` PUT. A world mutation — the driver applies it and
-    /// echoes the assigned material ids on the faces' texture entries.
-    RenderMaterialsSet {
-        /// One entry per affected face (a cleared face has `material: None`).
-        updates: Vec<FaceMaterialPut>,
-    },
-    /// The client set GLTF (PBR) material params on object faces
-    /// (`ModifyMaterialParams`). A world mutation for the driver to apply.
-    MaterialParamsModified {
-        /// One entry per affected face.
-        updates: Vec<MaterialOverrideUpdate>,
     },
     /// The client published environment settings (`ExtEnvironment` PUT). The
     /// update is already applied to the serving store
@@ -4455,21 +4439,6 @@ impl SimSession {
     #[must_use]
     pub const fn inventory_dialect(&self) -> crate::InventoryDialect {
         self.grid.inventory_dialect
-    }
-
-    /// Registers (or replaces) a material in the store the `RenderMaterials`
-    /// query serves from, keyed by material id — the driver API for the
-    /// materials service.
-    pub fn set_region_material(&mut self, material_id: Uuid, material: LegacyMaterial) {
-        self.stores.region_materials.insert(material_id, material);
-    }
-
-    /// The materials the `RenderMaterials` query asks for: the subset of the
-    /// store whose ids are in `ids`, or — when `ids` is empty (the "fetch all
-    /// region materials" form) — every stored material. Unknown ids are
-    /// omitted.
-    pub(crate) fn region_materials(&self, ids: &[Uuid]) -> Vec<RenderMaterialEntry> {
-        self.stores.region_materials(ids)
     }
 
     /// Replaces the feature document the `SimulatorFeatures` capability

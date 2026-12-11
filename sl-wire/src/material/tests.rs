@@ -6,14 +6,60 @@ use base64::Engine as _;
 use pretty_assertions::assert_eq;
 
 use super::{
-    FaceMaterialPut, GltfMaterialOverride, LegacyMaterial, MaterialOverrideUpdate,
-    RenderMaterialEntry, build_gltf_material_override, build_modify_material_params_request,
-    build_modify_material_params_response, build_render_materials_put_request,
+    FaceMaterialPut, FaceMaterialTaken, GltfMaterialOverride, LegacyMaterial,
+    MaterialOverrideUpdate, RenderMaterialEntry, build_gltf_material_override,
+    build_modify_material_params_request, build_modify_material_params_response,
+    build_render_materials_put_request, build_render_materials_put_response,
     build_render_materials_request, build_render_materials_response, parse_gltf_material_override,
     parse_modify_material_params_request, parse_render_materials_envelope,
-    parse_render_materials_put_request, parse_render_materials_request,
-    parse_render_materials_response,
+    parse_render_materials_put_request, parse_render_materials_put_response,
+    parse_render_materials_request, parse_render_materials_response,
 };
+
+/// The answer to a PUT lists each face taken with the material id it now
+/// states, keyed as Second Life keys it, and reads back as it was written; no
+/// face taken is the empty array.
+#[test]
+fn render_materials_put_answer_round_trips() -> Result<(), String> {
+    let taken = vec![
+        FaceMaterialTaken {
+            local_id: 0xfedc_ba98,
+            face: 3,
+            material_id: Uuid::from_u128(0xdaa9_877a),
+        },
+        FaceMaterialTaken {
+            local_id: 0xfedc_ba98,
+            face: 4,
+            material_id: Uuid::nil(),
+        },
+    ];
+    let body = build_render_materials_put_response(&taken);
+    let unzipped = parse_render_materials_envelope(&body)
+        .map_err(|error| error.to_string())?
+        .ok_or("no envelope")?;
+    let first = unzipped
+        .as_array()
+        .and_then(|items| items.first())
+        .ok_or("no entry")?;
+    let mut keys: Vec<&str> = first
+        .as_map()
+        .ok_or("not a map")?
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["Face", "ID", "MaterialID"]);
+    assert_eq!(
+        parse_render_materials_put_response(&body).map_err(|error| error.to_string())?,
+        taken
+    );
+    assert_eq!(
+        parse_render_materials_put_response(&build_render_materials_put_response(&[]))
+            .map_err(|error| error.to_string())?,
+        []
+    );
+    Ok(())
+}
 use crate::WireError;
 use crate::llsd::parse_llsd_binary;
 use sl_llsd::LlsdError;

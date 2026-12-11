@@ -1,6 +1,6 @@
 //! Legacy `RenderMaterials` capability: zipped binary-LLSD material codec.
 
-use super::{FaceMaterialPut, LegacyMaterial, RenderMaterialEntry};
+use super::{FaceMaterialPut, FaceMaterialTaken, LegacyMaterial, RenderMaterialEntry};
 use crate::WireError;
 use crate::llsd::{Llsd, parse_llsd_binary, parse_llsd_xml};
 use base64::Engine as _;
@@ -351,6 +351,76 @@ const fn narrow_to_f32(value: f64) -> f32 {
 pub fn build_render_materials_response(entries: &[RenderMaterialEntry]) -> String {
     let array = Llsd::Array(entries.iter().map(render_material_entry_to_llsd).collect());
     zipped_body(&array)
+}
+
+/// Builds the answer Second Life gives a `RenderMaterials` **PUT**: the
+/// `{ "Zipped": <binary> }` envelope over a binary-LLSD array of one
+/// `{ "ID": <local id>, "Face", "MaterialID": <binary> }` map for each face the
+/// PUT took (`materials`, 2026-10-12). An empty `taken` is the empty array,
+/// which is also how OpenSim answers every PUT.
+#[must_use]
+pub fn build_render_materials_put_response(taken: &[FaceMaterialTaken]) -> String {
+    let array = Llsd::Array(
+        taken
+            .iter()
+            .map(|face| {
+                Llsd::Map(HashMap::from([
+                    (
+                        "ID".to_owned(),
+                        Llsd::Integer(local_id_as_i32(face.local_id)),
+                    ),
+                    ("Face".to_owned(), Llsd::Integer(i32::from(face.face))),
+                    (
+                        "MaterialID".to_owned(),
+                        Llsd::Binary(face.material_id.as_bytes().to_vec()),
+                    ),
+                ]))
+            })
+            .collect(),
+    );
+    zipped_body(&array)
+}
+
+/// Parses the answer to a `RenderMaterials` **PUT** — the inverse of
+/// [`build_render_materials_put_response`]: the faces the region says it took.
+///
+/// # Errors
+///
+/// Returns a [`WireError`] if the `{ "Zipped": … }` envelope is malformed or
+/// absent, if it does not hold an array, or if an entry lacks its `ID`, `Face`
+/// or `MaterialID`.
+pub fn parse_render_materials_put_response(xml: &str) -> Result<Vec<FaceMaterialTaken>, WireError> {
+    let value = parse_zipped_body(xml, "RenderMaterials PUT answer")?.ok_or_else(|| {
+        LlsdError::MissingField {
+            field: "Zipped".into(),
+        }
+    })?;
+    let Llsd::Array(items) = value else {
+        return Err(LlsdError::MalformedField {
+            field: "RenderMaterials PUT answer".into(),
+            value: value.kind().to_owned(),
+        }
+        .into());
+    };
+    items
+        .iter()
+        .map(|item| {
+            let raw_face = item.require_i32("Face", "Face")?;
+            let face = u8::try_from(raw_face).map_err(|_error| WireError::ValueOutOfRange {
+                field: "Face".into(),
+                value: i64::from(raw_face),
+            })?;
+            Ok(FaceMaterialTaken {
+                local_id: local_id_from_i32(item.require_i32("ID", "ID")?),
+                face,
+                material_id: material_id(item.get("MaterialID").ok_or_else(|| {
+                    LlsdError::MissingField {
+                        field: "MaterialID".into(),
+                    }
+                })?)?,
+            })
+        })
+        .collect()
 }
 
 /// Encodes one `{ "ID", "Material" }` entry of a `RenderMaterials` response.

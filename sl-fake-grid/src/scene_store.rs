@@ -116,6 +116,11 @@ pub(crate) struct ScriptedPrim(pub(crate) crate::prim_state::Scripted);
 #[derive(Debug, Clone, Component)]
 pub(crate) struct Media(pub(crate) crate::object_media::PrimMedia);
 
+/// The PBR material overrides a prim's faces carry
+/// ([`crate::object_materials`]), by face. A prim with none has no component.
+#[derive(Debug, Clone, Component)]
+pub(crate) struct Overrides(pub(crate) crate::object_materials::FaceOverrides);
+
 /// One avatar sitting on a prim: where on it, and in which turn it sat.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sitter {
@@ -365,6 +370,9 @@ impl Clone for ObjectStore {
             }
             if let Some(media) = self.world.get::<Media>(*entity) {
                 let _held = spawned.insert(media.clone());
+            }
+            if let Some(overrides) = self.world.get::<Overrides>(*entity) {
+                let _held = spawned.insert(overrides.clone());
             }
             // Who sits where, and who wears what, are the region's agents',
             // and a copy is a region nobody is in yet.
@@ -872,6 +880,37 @@ impl ObjectStore {
                 None => {
                     let _gone = prim.remove::<Media>();
                 }
+            }
+        }
+    }
+
+    /// The PBR material overrides of the prim with the given region-local id,
+    /// where any face has one.
+    #[must_use]
+    pub(crate) fn overrides(
+        &self,
+        local_id: RegionLocalObjectId,
+    ) -> Option<&crate::object_materials::FaceOverrides> {
+        self.world
+            .get::<Overrides>(self.entity(local_id)?)
+            .map(|overrides| &overrides.0)
+    }
+
+    /// Keeps `overrides` as the overrides of the prim with the given
+    /// region-local id, forgetting them where no face has one.
+    pub(crate) fn set_overrides(
+        &mut self,
+        local_id: RegionLocalObjectId,
+        overrides: crate::object_materials::FaceOverrides,
+    ) {
+        let Some(entity) = self.entity(local_id) else {
+            return;
+        };
+        if let Ok(mut prim) = self.world.get_entity_mut(entity) {
+            if overrides.is_empty() {
+                let _gone = prim.remove::<Overrides>();
+            } else {
+                let _held = prim.insert(Overrides(overrides));
             }
         }
     }

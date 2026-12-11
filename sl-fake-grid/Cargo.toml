@@ -44,6 +44,9 @@ sl-client-tokio = { workspace = true }
 # Linden's parser stood for an error.
 sl-lsl = { workspace = true }
 sl-lsl-runtime = { workspace = true }
+# A PBR override's GLTF JSON read into the fields a region keeps, and written
+# back as the notation it sends.
+sl-material = { workspace = true }
 # Reading the item a copy out of a notecard is made of.
 sl-notecard = { path = "../sl-notecard", version = "0.1.0" }
 sl-object-asset = { workspace = true }

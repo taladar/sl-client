@@ -201,6 +201,15 @@ pub struct SceneFixtures {
     /// ([`crate::object_media`]). Second Life's unless the grid's flavour says
     /// otherwise.
     pub(crate) media: crate::imitates::MediaPolicy,
+    /// How the region keeps the materials on its prims' faces and answers
+    /// the capabilities that read and write them, where the live grids
+    /// disagree ([`crate::object_materials`]). Second Life's unless the
+    /// grid's flavour says otherwise.
+    pub(crate) material: crate::imitates::MaterialPolicy,
+    /// The region's legacy materials, by the id a face's texture entry names
+    /// them by: every material a `RenderMaterials` `PUT`, a script or a
+    /// fixture gave a face ([`crate::object_materials`]).
+    pub(crate) materials: BTreeMap<uuid::Uuid, sl_wire::LegacyMaterial>,
     /// Which `changed` a viewer's change raises in a prim's scripts, where
     /// the live grids disagree. Second Life's unless the grid's flavour says
     /// otherwise.
@@ -482,6 +491,16 @@ pub enum RegionChange {
     /// texture entry, as both live grids tell of an `ObjectImage`
     /// (`object-media`, 2026-10-12).
     Retextured(Box<Object>),
+    /// The PBR material overrides of an object changed: every other viewer
+    /// that has the object needs the `GenericStreamingMessage` naming every
+    /// face of it that has one, as Second Life sends after every change
+    /// (`materials`, 2026-10-12; the crate's `object_materials` module).
+    MaterialOverrides {
+        /// The object.
+        local_id: RegionLocalObjectId,
+        /// The message's body.
+        data: Vec<u8>,
+    },
     /// An object left the region; every other viewer needs its `KillObject`.
     Killed(RegionLocalObjectId),
     /// What one heartbeat tick changed in the region's prims, coalesced to
@@ -1015,6 +1034,8 @@ impl SceneFixtures {
             crossing: crate::object_crossing::ObjectCrossing::default(),
             contents: crate::imitates::ContentsPolicy::default(),
             media: crate::imitates::MediaPolicy::default(),
+            material: crate::imitates::MaterialPolicy::default(),
+            materials: BTreeMap::new(),
             relays: crate::relays::RelayPolicy::default(),
             presence: crate::imitates::PresencePolicy::default(),
             attachments: crate::attachments::AttachmentPolicy::default(),
@@ -2502,10 +2523,13 @@ pub(crate) fn push_arrival_world(
         .filter(|object| !worn_by_another(world, object, identity.agent_id))
         .collect();
     if !shown.is_empty()
-        && let Err(error) = send_objects(sim, shown, now)
+        && let Err(error) = send_objects(sim, shown.iter().copied(), now)
     {
         tracing::warn!("rezzing the fixture objects failed: {error}");
     }
+    // Second Life follows a prim with PBR overrides with the message naming
+    // them ([`crate::object_materials`]).
+    crate::object_materials::send_overrides(world, sim, shown, now);
     push_npcs(&world.npcs, bakes, sim, now);
     let hidden = push_residents(world, (identity.agent_id, Some(&arrival)), sim, now);
     refresh_coarse_others(world, identity.agent_id, sim);
@@ -3768,6 +3792,7 @@ pub(crate) fn answer_world_request(
             {
                 tracing::warn!("answering an object refetch failed: {error}");
             }
+            crate::object_materials::send_overrides(world, sim, &matching, now);
         }
         _other => {}
     }

@@ -91,6 +91,21 @@ pub struct FaceMaterialPut {
     pub material: Option<LegacyMaterial>,
 }
 
+/// One face a `RenderMaterials` **PUT** took, as Second Life answers it: the
+/// object's region-local id, the face, and the material id the face's texture
+/// entry now states (nil for a face cleared). OpenSim answers every PUT with an
+/// empty list instead (`book/src/gridspec/materials.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct FaceMaterialTaken {
+    /// The region-local id of the object.
+    pub local_id: u32,
+    /// The face.
+    pub face: u8,
+    /// The material id the face now has, nil for none.
+    pub material_id: Uuid,
+}
+
 /// A single per-face material assignment for a `ModifyMaterialParams` request:
 /// applies a GLTF override (`gltf_json`, opaque), a stored material `asset_id`,
 /// or both to one face of an object. `side` is the face index, or `-1` for all

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 284 |
+| ready | 283 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1707 |
+| done | 1708 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2220** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (284)
+## ready (283)
 
 ### viewer
 
@@ -983,8 +983,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-inventory-persists-across-logins`](ready/server-fake-grid-inventory-persists-across-logins.md)
   — Fake grid — keep an account's inventory, versions included, from one login
   to the next (blocked by `gridspec-inventory-fetch` (done))
-- [`server-fake-grid-material-edits`](ready/server-fake-grid-material-edits.md)
-  — Fake grid — apply legacy and PBR material edits and push overrides
 - [`server-fake-grid-mesh-upload-cost`](ready/server-fake-grid-mesh-upload-cost.md)
   — Fake grid — mesh upload costing and refusals (blocked by
   `gridspec-asset-upload` (done))
@@ -1148,7 +1146,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1707)
+## done (1708)
 
 ### protocol
 
@@ -4583,6 +4581,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   send
 - [`server-fake-grid-lsl-syntax`](done/server-fake-grid-lsl-syntax.md) — Fake
   grid — serve each flavour's LSL syntax document and advertise its id
+- [`server-fake-grid-material-edits`](done/server-fake-grid-material-edits.md) —
+  Fake grid — apply legacy and PBR material edits and push overrides
 - [`server-fake-grid-money-ledger`](done/server-fake-grid-money-ledger.md) —
   Fake grid — a money ledger: balances, transfers, buying and paying (blocked by
   `gridspec-money` (done), `gridspec-land-transactions` (done))

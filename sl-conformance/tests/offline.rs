@@ -135,6 +135,7 @@ mod test {
         object_link_delink => "object-link-delink" [fake_sl, fake_opensim],
         object_link_stranger => "object-link-stranger" [fake_sl, fake_opensim],
         object_media => "object-media" [fake_sl, fake_opensim],
+        materials => "materials" [fake_sl, fake_opensim],
         object_properties => "object-properties" [fake_sl, fake_opensim],
         object_select_scene => "object-select-scene" [fake_sl, fake_opensim],
         object_touch_grab => "object-touch-grab" [fake_sl, fake_opensim],

@@ -160,12 +160,37 @@ material that may come.
 
 ## What the fake grid does
 
-Not what either grid does: it answers a PUT and a `ModifyMaterialParams`
-POST with success and applies neither to the object, on both flavours, and
-the OpenSim flavour withholds `ModifyMaterialParams` as OpenSim does
-(`sl-fake-grid/src/imitates.rs`). The model above is
-`server-fake-grid-material-edits`'s to build; until it lands the case lists
-the live grids only.
+What each grid does, by flavour (`sl_fake_grid::object_materials`, the
+cells where the grids differ in `MaterialPolicy`). `SimCaps` reads a call
+into `CapsDispatch::RenderMaterials` or `CapsDispatch::ModifyMaterialParams`
+and the driver answers it against the region:
+
+- A legacy material is kept by the region under its id, and the id is
+  written into the face's texture entry of the region's object. The prim
+  goes to every viewer in the region, the editor's included: in full, or on
+  the Second Life flavour in a terse update carrying the texture entry where
+  every face it changed had a material. An `ObjectImage` keeps the region's
+  material ids, whatever its texture entry states.
+- The OpenSim flavour's id is OpenSim's `FaceMaterial.genID`, ported and
+  held to ids Mono made with OpenSim's own code. The Second Life flavour's
+  is the fake grid's own MD5 over the material, so the same material gets
+  the same id, but not Second Life's. For that reason the census does not
+  hold the Second Life flavour to the two Second Life ids. Runs on aditi are
+  still held to them.
+- Only the Second Life flavour keeps PBR: the asset in the extra
+  parameters, the override per face in the scene store. After each change,
+  and after the prim is sent in full on arrival or on
+  `RequestMultipleObjects`, one `GenericStreamingMessage` names every face
+  with an override. The override is read from the update's GLTF JSON by
+  `sl_material::parse_override_gltf_json` and written as notation by
+  `sl_material::encode_material_override`, which produces the documents
+  measured above. JSON that does not parse is refused in nlohmann's words.
+- A script's `PRIM_NORMAL`, `PRIM_SPECULAR`, `PRIM_ALPHA_MODE` and
+  `PRIM_GLTF_*` write into the same state, so a script reads back what a
+  viewer set and the reverse. A script's override is told as a viewer's is.
+
+The `materials` case runs against both flavours offline and passes every
+row.
 
 ## What the viewer does
 

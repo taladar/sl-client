@@ -79,6 +79,11 @@ mod test {
         CAP_UPDATE_SCRIPT_TASK, InterestListMode, InterestListReply, ScriptUploadAnswer,
         UploadedScriptItem, build_interest_list_request, parse_interest_list_reply,
     };
+    use sl_proto::{
+        FaceMaterialTaken, MaterialParamsAnswer, MaterialParamsFault, RenderMaterialEntry,
+        RenderMaterialsAnswer, RenderMaterialsCall, RenderMaterialsUnreadable,
+        parse_render_materials_put_response,
+    };
     use sl_wire::PROPERTY_PRIVATE;
     use sl_wire::{
         CircuitCode, FetchItemRef, Llsd, LoginRequest, LoginResponse, LoginSuccess,
@@ -2484,31 +2489,64 @@ mod test {
         Ok(())
     }
 
-    /// `RenderMaterials`: a POST query round-trips a stored material through the
-    /// client's response parser; a PUT surfaces the face assignments as
-    /// `ServerEvent::RenderMaterialsSet`.
+    /// The `RenderMaterials` call `request` on `caps` hands the driver,
+    /// failing on any other dispatch.
+    fn materials_call(
+        caps: &mut SimCaps,
+        sim: &mut SimSession,
+        request: &CapsRequest<'_>,
+    ) -> Result<RenderMaterialsCall, TestError> {
+        match caps.dispatch(sim, request) {
+            CapsDispatch::RenderMaterials(call) => Ok(call),
+            other => Err(format!("expected a materials call, got {other:?}").into()),
+        }
+    }
+
+    /// `RenderMaterials`: a `GET`, a `POST` of ids and a `PUT` of faces reach
+    /// the driver as the client built them, an unreadable body as such, and
+    /// the materials the driver answers with fold back through the client's
+    /// parser.
     #[test]
-    fn render_materials_query_and_put() -> Result<(), TestError> {
+    fn render_materials_calls_reach_the_driver() -> Result<(), TestError> {
         let mut caps = new_caps()?;
         let mut sim = new_sim();
         let material_id = uuid::Uuid::from_u128(0x0a1a_0001);
         let material = sample_material();
-        sim.set_region_material(material_id, material.clone());
-
         let path = granted_cap_path(&caps, CAP_RENDER_MATERIALS)?;
-        let (status, reply) = respond(
+
+        let call = materials_call(
             &mut caps,
             &mut sim,
             &post(&path, &build_render_materials_request(&[material_id])),
         )?;
-        assert_eq!(status, 200);
-        let entries = parse_render_materials_response(&reply)?;
-        assert_eq!(entries.len(), 1);
+        assert_eq!(call, RenderMaterialsCall::Read(Ok(vec![material_id])));
+        let answer = SimCaps::render_materials_response(&RenderMaterialsAnswer::Materials(vec![
+            RenderMaterialEntry {
+                material_id,
+                material: material.clone(),
+            },
+        ]));
+        assert_eq!(answer.status, 200);
+        let entries = parse_render_materials_response(&String::from_utf8(answer.body)?)?;
         let entry = entries.first().ok_or("no material entry")?;
-        assert_eq!(entry.material_id, material_id);
-        assert_eq!(entry.material, material);
+        assert_eq!(
+            (entry.material_id, &entry.material),
+            (material_id, &material)
+        );
 
-        // A PUT sets legacy materials on faces → RenderMaterialsSet.
+        let get = CapsRequest {
+            method: "GET",
+            ..post(&path, "")
+        };
+        assert_eq!(
+            materials_call(&mut caps, &mut sim, &get)?,
+            RenderMaterialsCall::ListAll
+        );
+        assert_eq!(
+            materials_call(&mut caps, &mut sim, &post(&path, ""))?,
+            RenderMaterialsCall::Read(Err(RenderMaterialsUnreadable))
+        );
+
         let updates = vec![FaceMaterialPut {
             local_id: 0x00ab_cdef,
             face: 2,
@@ -2517,29 +2555,33 @@ mod test {
         let put_body = build_render_materials_put_request(&updates);
         let put = CapsRequest {
             method: "PUT",
-            path: &path,
-            query: None,
-            range: None,
-            if_modified_since: None,
-            destination: None,
-            body: put_body.as_bytes(),
+            ..post(&path, &put_body)
         };
-        let (status, _) = respond(&mut caps, &mut sim, &put)?;
-        assert_eq!(status, 200);
-        match sim.poll_event() {
-            Some(ServerEvent::RenderMaterialsSet { updates: set }) => {
-                assert_eq!(set, updates);
-            }
-            other => return Err(format!("expected RenderMaterialsSet, got {other:?}").into()),
-        }
+        assert_eq!(
+            materials_call(&mut caps, &mut sim, &put)?,
+            RenderMaterialsCall::Set(Ok(updates))
+        );
+        let taken = vec![FaceMaterialTaken {
+            local_id: 0x00ab_cdef,
+            face: 2,
+            material_id,
+        }];
+        let answer =
+            SimCaps::render_materials_response(&RenderMaterialsAnswer::Taken(taken.clone()));
+        assert_eq!(
+            parse_render_materials_put_response(&String::from_utf8(answer.body)?)?,
+            taken
+        );
+        let refused = SimCaps::render_materials_response(&RenderMaterialsAnswer::Status(400));
+        assert_eq!((refused.status, refused.body.len()), (400, 0));
         Ok(())
     }
 
-    /// `ModifyMaterialParams`: the POST folds into
-    /// `Event::MaterialParamsResult { success: true }` and surfaces
-    /// `ServerEvent::MaterialParamsModified`.
+    /// `ModifyMaterialParams`: the updates reach the driver, a body naming no
+    /// object and a method other than `POST` as faults, and the driver's
+    /// answer folds into `Event::MaterialParamsResult`.
     #[test]
-    fn modify_material_params_round_trips() -> Result<(), TestError> {
+    fn modify_material_params_reach_the_driver() -> Result<(), TestError> {
         let now = Instant::now();
         let mut caps = new_caps()?;
         let mut sim = new_sim();
@@ -2551,24 +2593,54 @@ mod test {
             asset_id: None,
         }];
         let path = granted_cap_path(&caps, CAP_MODIFY_MATERIAL_PARAMS)?;
-        let (status, reply) = respond(
-            &mut caps,
+        let dispatch = caps.dispatch(
             &mut sim,
             &post(&path, &build_modify_material_params_request(&updates)),
+        );
+        assert_eq!(dispatch, CapsDispatch::ModifyMaterialParams(Ok(updates)));
+        for body in [
+            "",
+            "not xml <",
+            "<llsd><map /></llsd>",
+            "<llsd><array><map /></array></llsd>",
+        ] {
+            assert_eq!(
+                caps.dispatch(&mut sim, &post(&path, body)),
+                CapsDispatch::ModifyMaterialParams(Err(MaterialParamsFault::NoObjectId)),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            caps.dispatch(&mut sim, &post(&path, "<llsd><array /></llsd>")),
+            CapsDispatch::ModifyMaterialParams(Ok(Vec::new()))
+        );
+        let get = CapsRequest {
+            method: "GET",
+            ..post(&path, "")
+        };
+        assert_eq!(
+            caps.dispatch(&mut sim, &get),
+            CapsDispatch::ModifyMaterialParams(Err(MaterialParamsFault::NotPost))
+        );
+
+        let answer = SimCaps::modify_material_params_response(&MaterialParamsAnswer::Result {
+            status: 200,
+            success: true,
+            message: String::new(),
+        });
+        assert_eq!(answer.status, 200);
+        client.handle_caps_event(
+            CAP_MODIFY_MATERIAL_PARAMS,
+            &parse_llsd_xml(&String::from_utf8(answer.body)?)?,
+            now,
         )?;
-        assert_eq!(status, 200);
-        client.handle_caps_event(CAP_MODIFY_MATERIAL_PARAMS, &parse_llsd_xml(&reply)?, now)?;
         assert!(
             drain_client(&mut client)
                 .iter()
                 .any(|event| matches!(event, Event::MaterialParamsResult { success: true, .. }))
         );
-        match sim.poll_event() {
-            Some(ServerEvent::MaterialParamsModified { updates: modified }) => {
-                assert_eq!(modified, updates);
-            }
-            other => return Err(format!("expected MaterialParamsModified, got {other:?}").into()),
-        }
+        let refused = SimCaps::modify_material_params_response(&MaterialParamsAnswer::Status(405));
+        assert_eq!((refused.status, refused.body.len()), (405, 0));
         Ok(())
     }
 
@@ -2755,12 +2827,12 @@ mod test {
         let mut caps = new_caps()?;
         let mut sim = new_sim();
 
-        // POST-only content caps reject a GET.
+        // POST-only content caps reject a GET. `ModifyMaterialParams` hands
+        // its faults to the driver (`modify_material_params_reach_the_driver`).
         for name in [
             CAP_NEW_FILE_AGENT_INVENTORY,
             CAP_UPDATE_AVATAR_APPEARANCE,
             CAP_COPY_INVENTORY_FROM_NOTECARD,
-            CAP_MODIFY_MATERIAL_PARAMS,
         ] {
             let path = granted_cap_path(&caps, name)?;
             let (status, _) = respond(&mut caps, &mut sim, &get(&path, None))?;
@@ -2771,7 +2843,6 @@ mod test {
         for name in [
             CAP_UPDATE_AVATAR_APPEARANCE,
             CAP_COPY_INVENTORY_FROM_NOTECARD,
-            CAP_MODIFY_MATERIAL_PARAMS,
         ] {
             let path = granted_cap_path(&caps, name)?;
             let (status, _) = respond(&mut caps, &mut sim, &post(&path, "not xml <"))?;

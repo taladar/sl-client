@@ -2,7 +2,7 @@
 id: server-fake-grid-material-edits
 title: Fake grid — apply legacy and PBR material edits and push overrides
 topic: server
-status: ready
+status: done
 origin: gridspec survey (2026-10-03)
 refs: [gridspec-survey, gridspec-materials]
 ---
@@ -62,3 +62,19 @@ writes are kept in the prim's `ScriptedPrim` store (`sl_fake_grid::prim_state`)
 and read back from it, but reach no viewer. Once the region holds materials,
 have `prim_state::write` put them there too, so a script's material and a
 viewer's edit are the same state.
+
+## Done (2026-12-11)
+
+All of the above, as `book/src/gridspec/materials.md` § What the fake grid does
+states: `sl_fake_grid::object_materials` answers both capabilities against the
+region (`CapsDispatch::RenderMaterials` and `::ModifyMaterialParams`, the
+session's material store and its two events gone), `MaterialPolicy` holds the
+cells where the grids differ, `sl-material` gained the GLTF-JSON reader and the
+notation writer, and scripts write the same state. The `materials` case passes
+on `FakeSl` and `FakeOpensim` offline.
+
+Second Life's material hash is not known, so the Second Life flavour makes
+its own ids, as planned, and the census holds a `FakeSl` run to every row but
+`legacy_material_id` and `legacy_default_material_id`. aditi runs are still
+held to them. The OpenSim flavour's `genID` port is held to its measured id
+and to ids Mono made with OpenSim's own code.
