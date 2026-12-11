@@ -2,13 +2,42 @@
 id: server-fake-grid-inventory-persists-across-logins
 title: Fake grid — keep an account's inventory, versions included, from one login to the next
 topic: server
-status: ready
+status: done
 origin: gridspec-inventory-fetch (2026-10-21)
 refs: [gridspec-inventory-fetch, server-fake-grid-inventory-udp-mutations]
 blocked_by: [gridspec-inventory-fetch]
 ---
 
 Context: [context/server.md](../context/server.md).
+
+## Done (2026-12-11)
+
+Most of it had already landed with the two-viewer work of 2026-11-07
+(`c65265d0`): `sl_fake_grid::inventory::Inventories` keeps each account's
+tree, versions included, on a logout and on the kick a second login gives, a
+login restores it, and a teleport or crossing hands it over (`hand_over`).
+The two exemptions were never revisited. Dropped now, both censuses pass on
+`FakeSl` and `FakeOpensim` with the `relogin_` and `relogged_` rows held.
+
+What was still missing:
+
+- **A client going silent** on the agent's own circuit (closed for
+  inactivity, `ServerEvent::Disconnected`) kept nothing, so the next login
+  fell back to the last logout's tree. The driver now keeps the tree then too,
+  while the session still hosts the root agent. A child circuit, or a region
+  the agent has since left, holds a copy the root has moved on from. The unit
+  test `a_silent_root_circuit_keeps_the_inventory_for_the_next_login`
+  (`runtime.rs`) holds it, and fails without the change.
+- **`OutfitVersions` is gone**, as the task asked: the Current Outfit
+  Folder's version is that folder's own, the `IncrementCOFVersion`
+  capability already moves it in the session's tree, and the kept tree
+  carries it. `appearance-baking` (`relogin_cof`) and `outfits`
+  (`relogin_cof_version_step`) pass on both fake flavours without it.
+
+Not done: moving the active gestures (`crate::notecards::ActiveGestures`)
+into the items' own state, as OpenSim's flag does. The task offered it as a
+possibility once the tree persists ("could"), not as a requirement. The
+census passes with the separate store.
 
 ## What
 

@@ -461,13 +461,6 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ),
 ];
 
-/// The metrics a fake flavour is not held to yet, by prefix, and why.
-const FAKE_EXEMPT: &[(&str, &str)] = &[(
-    "relogged_",
-    "the fake grid seeds each login's inventory afresh, so the run's gestures are gone after \
-     the relogin (server-fake-grid-inventory-persists-across-logins)",
-)];
-
 /// The census of notecards and gestures.
 #[derive(Debug)]
 pub struct NotecardsGestures;
@@ -492,17 +485,7 @@ impl GridTest for NotecardsGestures {
             let mut metrics = Metrics::new();
             let outcome = census(ctx.primary(), &mut metrics).await;
             ctx.metrics().merge(metrics.clone());
-            let held: Vec<(&str, Measured<Answer>)> = MEASURED
-                .iter()
-                .filter(|(key, _measured)| {
-                    !grid.is_fake()
-                        || !FAKE_EXEMPT
-                            .iter()
-                            .any(|(prefix, _why)| key.starts_with(prefix))
-                })
-                .copied()
-                .collect();
-            outcome.and_then(|()| hold_to_measured(grid, &metrics, &held, SOURCE))
+            outcome.and_then(|()| hold_to_measured(grid, &metrics, MEASURED, SOURCE))
         })
     }
 }

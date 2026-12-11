@@ -745,12 +745,6 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
 /// the one deliberate deviation (`sl_fake_grid::LegacyUdpInventory`).
 const FAKE_EXEMPT: &[(&str, Option<sl_fake_grid::ImitatedGrid>, &str)] = &[
     (
-        "relogin_",
-        None,
-        "the fake grid seeds each login's inventory afresh, so versions fall back \
-         (server-fake-grid-inventory-persists-across-logins)",
-    ),
-    (
         "udp_descendents",
         Some(sl_fake_grid::ImitatedGrid::SecondLife),
         "the Second Life flavour refuses the deprecated fetch out loud (LegacyUdpInventory)",

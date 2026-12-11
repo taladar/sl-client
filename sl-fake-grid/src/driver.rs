@@ -110,9 +110,6 @@ pub(crate) struct SimState {
     /// What the agent published with `AgentSetAppearance`, where the grid
     /// keeps it ([`crate::bakes::PublishedBakes`]).
     pub(crate) published_bakes: crate::bakes::PublishedBakes,
-    /// Every account's Current Outfit Folder version, which an
-    /// `IncrementCOFVersion` moves ([`crate::bakes::OutfitVersions`]).
-    pub(crate) outfit_versions: crate::bakes::OutfitVersions,
     /// What every account wears as its last session left it
     /// ([`crate::attachments::WornOutfits`]).
     pub(crate) worn_outfits: crate::attachments::WornOutfits,
@@ -440,8 +437,14 @@ impl SharedSim {
                 state.camera_at = Some(update.camera.center.clone());
             }
             let _moved = state.motion.hear(&event);
-            // A logout leaves the inventory where the next login finds it.
-            if matches!(event, ServerEvent::LoggedOut) {
+            // A logout leaves the inventory where the next login finds it, and
+            // so does a client that went silent on the agent's own circuit:
+            // both grids keep what the session wrote however it ended. A child
+            // circuit, or a region the agent has since left, holds a copy that
+            // the agent's root session has moved on from.
+            let silenced_root =
+                matches!(event, ServerEvent::Disconnected) && state.sim.is_root_agent();
+            if matches!(event, ServerEvent::LoggedOut) || silenced_root {
                 state.inventories.keep(state.avatar.agent_id, &state.sim);
             }
             // The greeting goes out as soon as the circuit is open, as a real
@@ -664,7 +667,7 @@ impl SharedSim {
             // OpenSim shows a publish to every other viewer as it was sent.
             if let Some(published) = crate::bakes::answer(
                 &mut state.published_bakes,
-                (&state.outfit_versions, state.avatar.agent_id),
+                state.avatar.agent_id,
                 state.bakes,
                 &mut state.sim,
                 &event,

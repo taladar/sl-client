@@ -487,10 +487,6 @@ pub(crate) struct GridCore {
     /// ([`crate::agent_requests::Homes`]): shared with every session, which
     /// stores a Set-Home into it.
     pub(crate) homes: crate::agent_requests::Homes,
-    /// Each account's Current Outfit Folder version
-    /// ([`crate::bakes::OutfitVersions`]): shared with every session, which
-    /// stores an `IncrementCOFVersion` into it, and read at each login.
-    pub(crate) outfit_versions: crate::bakes::OutfitVersions,
     /// Which regions each login session has arrived in
     /// ([`crate::arrival_preferences`]), shared with every session.
     pub(crate) arrivals: crate::arrival_preferences::ArrivalRecord,
@@ -987,8 +983,10 @@ impl GridCore {
             // do; a teleport or a crossing carries it instead.
             state.rewear_on_arrival = true;
             state.arrived_by = Some(crate::object_crossing::AgentArrival::Login);
-            // What it made, the outfit folder as it wrote it, and the outfit
-            // as it last stated it.
+            // What it made, the outfit folder as it wrote it, every folder's
+            // version as the last session left it (the Current Outfit
+            // Folder's, which `IncrementCOFVersion` moves, included), and the
+            // outfit as it last stated it.
             if let Some(kept) = inventory {
                 kept.restore(&mut state.sim);
             }
@@ -996,13 +994,6 @@ impl GridCore {
             // names anyone with an account — a friend in the buddy list, say.
             for known in &self.accounts {
                 register_account_display_name(&mut state.sim, known);
-            }
-            // The outfit folder as the last session left it.
-            if let Some(version) = self.outfit_versions.get(account.agent_id) {
-                let _seeded = state
-                    .sim
-                    .agent_inventory_mut()
-                    .set_current_outfit_version(version);
             }
             // What was given while the avatar was away, filed when it was
             // given as far as the giver could tell.
@@ -1371,7 +1362,6 @@ impl GridCore {
             arrivals: self.arrivals.clone(),
             own_appearance_owed: false,
             published_bakes: crate::bakes::PublishedBakes::default(),
-            outfit_versions: self.outfit_versions.clone(),
             worn_outfits: self.worn_outfits.clone(),
             inventories: self.inventories.clone(),
             active_gestures: self.active_gestures.clone(),
@@ -2796,7 +2786,6 @@ impl FakeGridBuilder {
             gift_policy: self.imitates.gift_policy(),
             groups: parking_lot::Mutex::new(groups),
             homes: crate::agent_requests::Homes::default(),
-            outfit_versions: crate::bakes::OutfitVersions::default(),
             arrivals: crate::arrival_preferences::ArrivalRecord::default(),
             worn_outfits: crate::attachments::WornOutfits::default(),
             inventories: crate::inventory::Inventories::default(),
@@ -3990,6 +3979,71 @@ mod test {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         Err("the closed session was never pruned from the table".into())
+    }
+
+    /// A client that goes silent on the agent's own circuit, without a
+    /// logout, leaves its inventory where the next login finds it: the
+    /// folders it made and every folder's version, the Current Outfit
+    /// Folder's included — as both live grids keep it
+    /// (`inventory-fetch`'s `relogin_` rows, `appearance-baking`'s
+    /// `relogin_cof`).
+    #[tokio::test]
+    async fn a_silent_root_circuit_keeps_the_inventory_for_the_next_login() -> Result<(), TestError>
+    {
+        let grid = FakeGridBuilder::new()
+            .account(AccountConfig::new("Test", "User", "password"))
+            .region(RegionConfig::default())
+            .start()
+            .await?;
+        let core = Arc::clone(&grid.core);
+        let account = core.accounts.first().ok_or("no account")?.clone();
+        let (prepared, _success) = core.prepare_session(&account, 0, None).await?;
+        core.activate_session(&prepared).await;
+        let ids = prepared.shared.state.lock().await.ids;
+        root_the_agent(&prepared.shared, account.agent_id, ids).await?;
+
+        let made = sl_types::key::InventoryFolderKey::from(Uuid::from_u128(0x5eed));
+        let cof_version = 41;
+        let silent_at = prepared
+            .shared
+            .now()
+            .checked_add(Duration::from_secs(3600))
+            .ok_or("an hour from now does not fit an Instant")?;
+        let seeded = prepared
+            .shared
+            .with_sim(|sim| {
+                let inventory = sim.agent_inventory_mut();
+                let root = inventory
+                    .folders()
+                    .find(|folder| folder.parent_id.is_none())
+                    .map(|folder| folder.folder_id);
+                inventory.insert_folder(sl_proto::InventoryFolder {
+                    folder_id: made,
+                    parent_id: root,
+                    name: "Made this session".to_owned(),
+                    folder_type: -1,
+                    version: 3,
+                });
+                let seeded = inventory.set_current_outfit_version(cof_version);
+                // Long past either flavour's inactivity timeout.
+                sim.handle_timeout(silent_at);
+                seeded
+            })
+            .await;
+        assert!(seeded, "the account has a Current Outfit Folder");
+        assert!(prepared.shared.is_closed(), "the silent circuit was closed");
+
+        let (next, _success) = core.prepare_session(&account, 0, None).await?;
+        let inventory = next.shared.state.lock().await.sim.agent_inventory().clone();
+        assert_eq!(
+            inventory
+                .folder(made)
+                .map(|folder| (folder.name.as_str(), folder.version)),
+            Some(("Made this session", 3)),
+            "the folder the silent session made, at its version"
+        );
+        assert_eq!(inventory.current_outfit_version(), Some(cof_version));
+        Ok(())
     }
 
     #[test]

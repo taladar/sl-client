@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 283 |
+| ready | 282 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1708 |
+| done | 1709 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2220** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (283)
+## ready (282)
 
 ### viewer
 
@@ -980,9 +980,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
   grid — god tools as OpenSim answers them (blocked by `gridspec-god-tools`
   (done))
-- [`server-fake-grid-inventory-persists-across-logins`](ready/server-fake-grid-inventory-persists-across-logins.md)
-  — Fake grid — keep an account's inventory, versions included, from one login
-  to the next (blocked by `gridspec-inventory-fetch` (done))
 - [`server-fake-grid-mesh-upload-cost`](ready/server-fake-grid-mesh-upload-cost.md)
   — Fake grid — mesh upload costing and refusals (blocked by
   `gridspec-asset-upload` (done))
@@ -1146,7 +1143,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1708)
+## done (1709)
 
 ### protocol
 
@@ -4571,6 +4568,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-inventory-offers`](done/server-fake-grid-inventory-offers.md)
   — Fake grid — inventory offers, filing and object gives (blocked by
   `gridspec-inventory-offers` (done), `server-fake-grid-im-relay` (done))
+- [`server-fake-grid-inventory-persists-across-logins`](done/server-fake-grid-inventory-persists-across-logins.md)
+  — Fake grid — keep an account's inventory, versions included, from one login
+  to the next (blocked by `gridspec-inventory-fetch` (done))
 - [`server-fake-grid-inventory-udp-mutations`](done/server-fake-grid-inventory-udp-mutations.md)
   — Fake grid — the UDP inventory mutations, Trash gating and pushes (blocked by
   `gridspec-inventory-mutations` (done))

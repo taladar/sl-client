@@ -69,8 +69,7 @@
 //! viewer reads that bit as an OpenSim extension (`// OS sets bit 63 when BOM
 //! supported`) and decides Bakes on Mesh support another way on Second Life.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use sl_proto::{
@@ -265,29 +264,13 @@ impl PublishedBakes {
     }
 }
 
-/// Each account's Current Outfit Folder version as its last session left it:
-/// grid-wide, since the version is the folder's and the folder outlives the
-/// session — a login names the version the previous one bumped it to
-/// (`appearance-baking`'s `relogin_cof`).
-#[derive(Debug, Clone, Default)]
-pub(crate) struct OutfitVersions(Arc<parking_lot::Mutex<HashMap<AgentKey, i32>>>);
-
-impl OutfitVersions {
-    /// The version `agent`'s folder was left at, if a session of it ever
-    /// changed it.
-    pub(crate) fn get(&self, agent: AgentKey) -> Option<i32> {
-        self.0.lock().get(&agent).copied()
-    }
-
-    /// Records `version` as `agent`'s.
-    fn set(&self, agent: AgentKey, version: i32) {
-        let _previous = self.0.lock().insert(agent, version);
-    }
-}
-
 /// Answers a viewer's `AgentCachedTexture` and `AgentSetAppearance` as the
-/// grid `policy` names would, and keeps the outfit version an
-/// `IncrementCOFVersion` of `agent`'s moved to.
+/// grid `policy` names would, for `agent`'s session.
+///
+/// The outfit version an `IncrementCOFVersion` moves needs nothing here: it
+/// is the Current Outfit Folder's own, in the session's inventory tree, which
+/// the grid keeps for the next login with the rest of the tree
+/// ([`crate::inventory::Inventories`]; `appearance-baking`'s `relogin_cof`).
 ///
 /// What the region's other viewers are to be sent of a publish is returned:
 /// OpenSim sends every viewer but the publisher the published bakes and
@@ -296,18 +279,13 @@ impl OutfitVersions {
 /// `book/src/gridspec/appearance.md` § Baking). [`None`] for anything else.
 pub(crate) fn answer(
     published: &mut PublishedBakes,
-    versions: (&OutfitVersions, AgentKey),
+    agent: AgentKey,
     policy: BakePolicy,
     sim: &mut SimSession,
     event: &ServerEvent,
     now: Instant,
 ) -> Option<AvatarAppearance> {
     match event {
-        ServerEvent::CurrentOutfitVersionIncremented { version } => {
-            let (versions, agent) = versions;
-            versions.set(agent, *version);
-            None
-        }
         ServerEvent::CachedTexturesRequested { serial, slots } => {
             if policy.answers_cache_queries()
                 && let Err(error) =
@@ -327,7 +305,6 @@ pub(crate) fn answer(
                 return None;
             }
             published.keep(texture_entry, wearable_cache);
-            let (_versions, agent) = versions;
             Some(policy.applied(AvatarAppearance {
                 avatar_id: agent,
                 is_trial: false,

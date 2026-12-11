@@ -128,7 +128,7 @@ AIS3 too, which agreed every time).
 | an AIS3 `DELETE /category/<id>` of a folder **outside** the Trash | removed where it stands; its parent +1 | no AIS3 | Second Life flavour: removed |
 | an AIS3 `PATCH /item/<id>` of `parent_id` | refused: `400`, "Cannot change parent_id.  Use MOVE method. *item* *parent*" (`items.py`, `Item.mergeUntrusted`, line 732) | no AIS3 | Second Life flavour: the same |
 | a UDP `MoveInventoryItem` | moved | moved | moved |
-| the next login's skeleton | states the versions the last session read, root and Trash | the same | **falls back**: each login is seeded afresh |
+| the next login's skeleton | states the versions the last session read, root and Trash | the same | the same |
 
 **AIS3 cannot move anything on Second Life**, folder or item. The reference
 viewer never asks it to: its `AISAPI` has no move, and every move it makes —
@@ -140,8 +140,13 @@ the grid; since this census both runtimes send the UDP messages on every
 grid, the `Ais3MoveFolder` / `Ais3MoveItem` commands are gone, and
 `ais3-folder-lifecycle` passes on aditi for the first time.
 
-The fake grid keeping a session's inventory for the next login is
-`server-fake-grid-inventory-persists-across-logins`.
+The fake grid keeps each account's inventory tree, every folder's version
+with it, from one login to the next (`sl_fake_grid::inventory::Inventories`):
+a logout, the kick a second login gives, and a client going silent on the
+agent's own circuit all leave it where the next login starts from, and a
+teleport or a crossing carries it to the region arrived in. The Current
+Outfit Folder's version, which `IncrementCOFVersion` moves, is that folder's
+own and is kept with the rest.
 
 ### The cache across a login
 
@@ -382,9 +387,8 @@ and the UDP `TransferRequest` of an inventory item (the reference's road for
 a notecard, `LLAssetStorage::getInvItemAsset`). A copy out of a notecard is
 POSTed raw. The census holds both grids and both fake flavours to these
 answers as `Measured` constants
-(`sl-conformance/src/cases/notecards_gestures.rs`), except the rows read
-after the relogin on the fake grid, which keeps no inventory from one login
-to the next (`server-fake-grid-inventory-persists-across-logins`).
+(`sl-conformance/src/cases/notecards_gestures.rs`), the rows read after the
+relogin included.
 
 ### A notecard's body
 
