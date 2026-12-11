@@ -15,6 +15,10 @@
 //!   of that region;
 //! - the agent's own avatar.
 //!
+//! It then selects the mesh prim of its region with the lowest local id, if
+//! there is one, and reads the record's texture list against the faces of the
+//! prim's path and profile and against those of the mesh, which it fetches.
+//!
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/objects.md` § Properties.
 //!
@@ -22,11 +26,13 @@
 //! changed.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AgentKey, CircuitId, Command, Event, Object, ObjectKey, ObjectProperties, OwnerKey,
-    RegionLocalObjectId, ScopedObjectId, pcode,
+    AgentKey, CircuitId, Command, Event, MeshCacheLimits, MeshKey, MeshLod, MeshStore, Object,
+    ObjectKey, ObjectProperties, OwnerKey, RegionLocalObjectId, ReqwestMeshFetcher, ScopedObjectId,
+    SculptOrMeshKey, TextureKey, decode_texture_entry, pcode,
 };
 
 use crate::context::{Session, TestContext, TestFailure};
@@ -88,6 +94,20 @@ const AVATAR_RECORDS: Measured<usize> = Measured {
     opensim: 0,
     source: SOURCE,
 };
+
+/// What a mesh prim's record lists as its textures (`object-select-scene`,
+/// 2026-12-11): on Second Life the faces its path and profile would give it —
+/// three for a mesh on a cylinder's, against the mesh's own four — and on
+/// OpenSim nothing.
+const MESH_TEXTURE_IDS: Measured<&'static str> = Measured {
+    second_life: "the faces of its path and profile",
+    opensim: "none",
+    source: TEXTURE_SOURCE,
+};
+
+/// Where the texture-list measurement is written down.
+const TEXTURE_SOURCE: &str =
+    "book/src/gridspec/objects.md § Properties (object-select-scene, 2026-12-11)";
 
 /// Selects a sample of the objects a region streamed at arrival — roots,
 /// children, a neighbour's, an avatar — and counts the records that answer.
@@ -194,6 +214,39 @@ impl GridTest for ObjectSelectScene {
                     &own_avatar.1.records.len(),
                 )?;
             }
+
+            // A mesh: its record's texture list against the faces of the mesh.
+            let session = ctx.primary();
+            let mesh_list = match mesh_sample(&scene, root_circuit) {
+                Some((object, mesh_id)) => {
+                    let answer =
+                        select(session, &[(object.scoped_id(), object.full_id)], quiet).await?;
+                    match answer
+                        .records
+                        .iter()
+                        .rev()
+                        .find(|record| record.object_id == object.full_id)
+                    {
+                        Some(record) => {
+                            let faces = mesh_faces(session, mesh_id).await?;
+                            Some(mesh_texture_list(&record.texture_ids, object, faces))
+                        }
+                        None => Some("no record".to_owned()),
+                    }
+                }
+                None => None,
+            };
+            ctx.metrics().set(
+                "mesh_texture_ids",
+                mesh_list.clone().unwrap_or_else(|| NO_MESH.to_owned()),
+            );
+            if let Some(list) = mesh_list {
+                MESH_TEXTURE_IDS.check(
+                    "what a mesh prim's record lists as its textures",
+                    grid,
+                    &list.as_str(),
+                )?;
+            }
             Ok(())
         })
     }
@@ -232,6 +285,65 @@ fn samples(
                 .filter(|object| object.full_id.uuid() == agent.uuid()),
         ),
     ]
+}
+
+/// The mesh prim of the agent's own region with the lowest local id, and the
+/// mesh it is.
+fn mesh_sample(scene: &[Object], root_circuit: CircuitId) -> Option<(&Object, MeshKey)> {
+    scene
+        .iter()
+        .filter(|object| object.pcode == pcode::PRIMITIVE && object.circuit == root_circuit)
+        .filter_map(|object| match object.extra.sculpt.as_ref()?.texture {
+            SculptOrMeshKey::Mesh(mesh) => Some((object, mesh)),
+            SculptOrMeshKey::Sculpt(_texture) => None,
+        })
+        .min_by_key(|(object, _mesh)| object.local_id)
+}
+
+/// What the mesh metric records when the region streamed no mesh prim.
+const NO_MESH: &str = "no mesh in view";
+
+/// How many faces `mesh` has: the submeshes of its finest level of detail.
+async fn mesh_faces(session: &Session, mesh: MeshKey) -> Result<usize, TestFailure> {
+    let cap = session
+        .cap("GetMesh2")
+        .or_else(|| session.cap("GetMesh"))
+        .ok_or_else(|| TestFailure::Assertion("no GetMesh2/GetMesh capability".to_owned()))?;
+    let fetcher = Arc::new(ReqwestMeshFetcher::with_default_client());
+    fetcher.set_cap_url(Some(cap));
+    let store = MeshStore::new(fetcher, None, MeshCacheLimits::default())
+        .map_err(|error| TestFailure::Assertion(format!("open mesh store: {error}")))?;
+    let entry = store
+        .get(mesh, MeshLod::High)
+        .await
+        .map_err(|error| TestFailure::Assertion(format!("fetch mesh {mesh}: {error}")))?;
+    let decoded = entry
+        .mesh()
+        .ok_or_else(|| TestFailure::Assertion(format!("mesh {mesh} decoded to no geometry")))?;
+    Ok(decoded.submeshes.len())
+}
+
+/// How a mesh prim's texture list reads: `none`, the textures of the faces
+/// its path and profile would give it, the textures of the mesh's own
+/// `faces` faces, or what it holds instead.
+fn mesh_texture_list(list: &[TextureKey], object: &Object, faces: usize) -> String {
+    let of_mesh: Vec<TextureKey> = decode_texture_entry(&object.texture_entry, faces)
+        .faces
+        .iter()
+        .map(|face| face.texture_id)
+        .collect();
+    if list.is_empty() {
+        "none".to_owned()
+    } else if list == sl_fake_grid::path_profile_textures(object).as_slice() {
+        "the faces of its path and profile".to_owned()
+    } else if list == of_mesh.as_slice() {
+        "the faces of its mesh".to_owned()
+    } else {
+        format!(
+            "{} ids, the textures of neither its path and profile nor its {faces} mesh faces",
+            list.len()
+        )
+    }
 }
 
 /// A count as a metric value.

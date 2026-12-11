@@ -136,6 +136,31 @@ fn shape_of(object: &Object) -> Shape {
     }
 }
 
+/// How many faces `object`'s path and profile give it, its sculpt or mesh
+/// set aside: what `llGetNumberOfSides` answers for the same prim unsculpted
+/// (`prim/faces`), and how many textures Second Life's record of it lists
+/// (`object-properties`, `object-select-scene`, 2026-12-11).
+#[must_use]
+pub fn path_profile_faces(object: &Object) -> usize {
+    let mut shape = shape_of(object);
+    shape.sculpt = None;
+    usize::try_from(sl_lsl_runtime::library::faces_of(&shape))
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// The texture of each face of `object`'s path and profile
+/// ([`path_profile_faces`]), as its texture entry states them: the list
+/// Second Life's record of the object carries.
+#[must_use]
+pub fn path_profile_textures(object: &Object) -> Vec<TextureKey> {
+    sl_proto::decode_texture_entry(&object.texture_entry, path_profile_faces(object))
+        .faces
+        .iter()
+        .map(|face| face.texture_id)
+        .collect()
+}
+
 /// The record's volume parameters for `shape`, packed as LL packs them.
 fn wire_shape(shape: &Shape) -> PrimShapeParams {
     let [scale_x, scale_y] = shape.scale;
@@ -979,6 +1004,52 @@ mod test {
         let mut object = record.clone();
         write_sound(&mut object, record, prim, told);
         object
+    }
+
+    /// Second Life's record lists the texture of each face of the prim's path
+    /// and profile, never deduplicated: six for a box, one of them painted,
+    /// three for a cylinder, and still three once it is sculpted or made a
+    /// mesh (`object-properties`, `object-select-scene`, 2026-12-11).
+    #[test]
+    fn a_record_lists_the_textures_of_the_path_and_profile_faces() {
+        let plywood = sl_proto::TextureKey::from(sl_proto::DEFAULT_PRIM_TEXTURE);
+        let painted = sl_proto::TextureKey::from(uuid::Uuid::from_u128(0x77));
+        let mut entry = sl_proto::TextureEntry {
+            faces: vec![sl_proto::TextureFace::new(plywood); 6],
+        };
+        if let Some(face) = entry.faces.get_mut(1) {
+            face.texture_id = painted;
+        }
+        let mut object = record();
+        object.texture_entry = sl_proto::encode_texture_entry(&entry);
+        assert_eq!(super::path_profile_faces(&object), 6);
+        assert_eq!(
+            super::path_profile_textures(&object),
+            vec![plywood, painted, plywood, plywood, plywood, plywood]
+        );
+
+        // A cylinder: a circle swept along a line.
+        object.shape.profile_curve = 0x00;
+        assert_eq!(
+            super::path_profile_textures(&object),
+            vec![plywood, painted, plywood]
+        );
+        for texture in [
+            sl_proto::SculptOrMeshKey::Sculpt(plywood),
+            sl_proto::SculptOrMeshKey::Mesh(sl_types::key::MeshKey::from(uuid::Uuid::from_u128(
+                0x88,
+            ))),
+        ] {
+            let sculpt_type = match texture {
+                sl_proto::SculptOrMeshKey::Sculpt(_texture) => 1,
+                sl_proto::SculptOrMeshKey::Mesh(_mesh) => 5,
+            };
+            object.extra.sculpt = Some(sl_proto::SculptData {
+                texture,
+                sculpt_type,
+            });
+            assert_eq!(super::path_profile_faces(&object), 3, "{texture:?}");
+        }
     }
 
     /// A stop stays on the prim with the queueing switch on Second Life;

@@ -33,6 +33,10 @@
 //! 5. **A linkset.** A second cube linked under the first: what a select of
 //!    the root alone answers, and what a select and a family request of the
 //!    child do.
+//! 6. **The texture list.** One face of the root retextured, the record of
+//!    the root read against its faces and the linkset's; then the child made
+//!    a cylinder, and then sculpted, and its record read against the faces of
+//!    its path and profile.
 //!
 //! What each live grid answered is stated as a [`Measured`] beside the leg
 //! that observes it and written up in `book/src/gridspec/objects.md`
@@ -47,10 +51,12 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sl_client_tokio::{
-    AgentKey, AssetType, Command, DeRezDestination, Event, FolderType, InventoryFolder,
-    InventoryFolderKey, LindenAmount, Object, ObjectKey, ObjectProperties as Properties,
-    ObjectPropertiesFamily, ObjectUpdateForm, OwnerKey, PermissionField, Permissions, PrimShape,
-    RegionLocalObjectId, SaleType, ScopedObjectId, TaskInventoryKey, TransactionId, Uuid, Vector,
+    AgentKey, AssetType, Command, DEFAULT_PRIM_TEXTURE, DeRezDestination, Event, FolderType,
+    InventoryFolder, InventoryFolderKey, LindenAmount, Object, ObjectKey,
+    ObjectProperties as Properties, ObjectPropertiesFamily, ObjectUpdateForm, OwnerKey,
+    PermissionField, Permissions, PrimShape, PrimShapeParams, RegionLocalObjectId, SaleType,
+    ScopedObjectId, SculptData, SculptOrMeshKey, TaskInventoryKey, TextureKey, TransactionId, Uuid,
+    Vector, decode_texture_entry,
 };
 
 use crate::context::{Session, TestContext, TestFailure};
@@ -116,6 +122,28 @@ const FIRST_OBJECT_EPOCH: u64 = 1_009_843_200;
 
 /// A local id no region hands out in a session's lifetime.
 const UNKNOWN_LOCAL_ID: u32 = 0x7FFF_FFF0;
+
+/// How many faces a box has.
+const CUBE_FACES: usize = 6;
+
+/// How many faces a cylinder has.
+const CYLINDER_FACES: usize = 3;
+
+/// How many faces a sculpted prim has.
+const SCULPT_FACES: usize = 1;
+
+/// The face of the root the texture leg paints with [`OTHER_TEXTURE`].
+const RETEXTURED_FACE: usize = 1;
+
+/// A texture no new prim wears: the library's blank texture
+/// (`IMG_BLANK`), never the plywood.
+const OTHER_TEXTURE: Uuid = Uuid::from_u128(0x5748_decc_f629_461c_9a36_a35a_221f_e21f);
+
+/// `LL_SCULPT_TYPE_SPHERE`.
+const SCULPT_TYPE_SPHERE: u8 = 1;
+
+/// What a texture-list metric records when the select brought no record.
+const NO_RECORD: &str = "no record";
 
 /// Where the measurements below are written down.
 const SOURCE: &str = "book/src/gridspec/objects.md § Properties (object-properties, 2026-10-09)";
@@ -295,6 +323,29 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         each(Answer::Flag(false), Answer::Flag(true)),
     ),
     ("child_family_answers", both(Answer::Text("the root"))),
+    // The texture list (`object-properties`, 2026-12-11): one id a face of
+    // the prim's path and profile on Second Life, nothing on OpenSim.
+    ("texture_ids", each(Answer::Count(6), Answer::Count(0))),
+    (
+        "new_cube_texture_ids",
+        each(Answer::Text("one a face"), Answer::Text("none")),
+    ),
+    (
+        "linked_root_texture_ids",
+        each(Answer::Text("the root's faces"), Answer::Text("none")),
+    ),
+    (
+        "cylinder_child_texture_ids",
+        each(Answer::Text("one a face"), Answer::Text("none")),
+    ),
+    ("sculpt_took", both(Answer::Flag(true))),
+    (
+        "sculpt_child_texture_ids",
+        each(
+            Answer::Text("the faces of its path and profile"),
+            Answer::Text("none"),
+        ),
+    ),
 ];
 
 /// Holds what the census recorded to [`MEASURED`], naming every metric that
@@ -668,6 +719,10 @@ async fn census(
         metrics.set_timing(&secs_metric("properties_rtt"), after.as_secs_f64());
     }
     record_properties(metrics, &baseline, owner)?;
+    metrics.set(
+        "new_cube_texture_ids",
+        texture_list(&baseline.texture_ids, &face_textures(&cube, CUBE_FACES)),
+    );
 
     // Selected again while it is selected.
     primary
@@ -1061,7 +1116,210 @@ async fn census(
     });
     metrics.set("child_family_answers", child_family_answer);
 
+    // --- 6. The texture ids. ---
+    // One face of the root retextured, so a list of the root's faces can be
+    // told from a list of the default texture, and from one of the whole
+    // linkset's.
+    let mut retextured = decode_texture_entry(&cube.texture_entry, CUBE_FACES);
+    if let Some(face) = retextured.faces.get_mut(RETEXTURED_FACE) {
+        face.texture_id = TextureKey::from(OTHER_TEXTURE);
+    }
+    let root_faces: Vec<TextureKey> = retextured
+        .faces
+        .iter()
+        .map(|face| face.texture_id)
+        .collect();
+    primary
+        .send(Command::SetObjectImage {
+            local_id: scoped,
+            media_url: None,
+            texture_entry: retextured,
+        })
+        .await?;
+    listen(primary, quiet).await?;
+    let child_faces = face_textures(&child, CUBE_FACES);
+    let of_root = select_record(primary, scoped, object_id, quiet, drain).await?;
+    metrics.set(
+        "linked_root_texture_ids",
+        of_root.map_or_else(
+            || NO_RECORD.to_owned(),
+            |record| linked_root_list(&record.texture_ids, &root_faces, &child_faces),
+        ),
+    );
+
+    // The child made a cylinder: three faces.
+    primary
+        .send(Command::SetObjectShape {
+            local_id: child_scoped,
+            shape: cylinder_shape(),
+        })
+        .await?;
+    listen(primary, quiet).await?;
+    let of_cylinder = select_record(primary, child_scoped, child_id, quiet, drain).await?;
+    metrics.set(
+        "cylinder_child_texture_ids",
+        of_cylinder.map_or_else(
+            || NO_RECORD.to_owned(),
+            |record| texture_list(&record.texture_ids, prefix(&child_faces, CYLINDER_FACES)),
+        ),
+    );
+
+    // The cylinder sculpted: one face, whatever its path and profile.
+    let mut params = child.extra.clone();
+    params.sculpt = Some(SculptData {
+        texture: SculptOrMeshKey::Sculpt(TextureKey::from(DEFAULT_PRIM_TEXTURE)),
+        sculpt_type: SCULPT_TYPE_SPHERE,
+    });
+    primary
+        .send(Command::SetObjectExtraParams {
+            local_id: child_scoped,
+            params,
+        })
+        .await?;
+    // Whether the grid took the sculpt: the child sent again, sculpted.
+    let sculpted = match primary
+        .wait_for(quiet, |event| match event {
+            Event::ObjectUpdated(object)
+                if object.scoped_id() == child_scoped && object.extra.sculpt.is_some() =>
+            {
+                Some(())
+            }
+            _ => None,
+        })
+        .await
+    {
+        Ok(()) => true,
+        Err(TestFailure::Timeout(_)) => false,
+        Err(other) => return Err(other),
+    };
+    metrics.set("sculpt_took", sculpted);
+    listen(primary, quiet).await?;
+    let of_sculpt = select_record(primary, child_scoped, child_id, quiet, drain).await?;
+    metrics.set(
+        "sculpt_child_texture_ids",
+        of_sculpt.map_or_else(
+            || NO_RECORD.to_owned(),
+            |record| {
+                sculpt_list(
+                    &record.texture_ids,
+                    prefix(&child_faces, CYLINDER_FACES),
+                    prefix(&child_faces, SCULPT_FACES),
+                )
+            },
+        ),
+    );
+
     hold_to_measured(grid, metrics)
+}
+
+/// Selects `local_id` alone, keeps the last record about `object` the window
+/// brings, and deselects it again.
+async fn select_record(
+    session: &mut Session,
+    local_id: ScopedObjectId,
+    object: ObjectKey,
+    quiet: Duration,
+    drain: Duration,
+) -> Result<Option<Properties>, TestFailure> {
+    session
+        .send(Command::RequestObjectProperties {
+            local_ids: vec![local_id],
+        })
+        .await?;
+    let heard = listen(session, quiet).await?;
+    session
+        .send(Command::DeselectObjects {
+            local_ids: vec![local_id],
+        })
+        .await?;
+    listen(session, drain).await?;
+    Ok(heard.last_about(object).cloned())
+}
+
+/// The texture of each of the first `faces` faces of `object`, as its texture
+/// entry states them.
+fn face_textures(object: &Object, faces: usize) -> Vec<TextureKey> {
+    decode_texture_entry(&object.texture_entry, faces)
+        .faces
+        .iter()
+        .map(|face| face.texture_id)
+        .collect()
+}
+
+/// The first `count` of `faces`, or all of them where there are fewer.
+fn prefix(faces: &[TextureKey], count: usize) -> &[TextureKey] {
+    faces.get(..count).unwrap_or(faces)
+}
+
+/// How a record's texture list reads against the textures of the prim's
+/// faces: `none`, `one a face`, or what it holds instead.
+fn texture_list(list: &[TextureKey], faces: &[TextureKey]) -> String {
+    if list.is_empty() {
+        "none".to_owned()
+    } else if list == faces {
+        "one a face".to_owned()
+    } else {
+        format!(
+            "{} ids, not the textures of its {} faces",
+            list.len(),
+            faces.len()
+        )
+    }
+}
+
+/// How a linkset root's texture list reads: its own faces, or every face of
+/// the linkset, the root's first.
+fn linked_root_list(list: &[TextureKey], root: &[TextureKey], child: &[TextureKey]) -> String {
+    let linkset: Vec<TextureKey> = root.iter().chain(child).copied().collect();
+    if !list.is_empty() && list == linkset.as_slice() {
+        "the linkset's faces".to_owned()
+    } else if !list.is_empty() && list == root {
+        "the root's faces".to_owned()
+    } else {
+        texture_list(list, root)
+    }
+}
+
+/// How a sculpted prim's texture list reads: the faces of its path and
+/// profile, its one sculpted face, or what it holds instead.
+fn sculpt_list(
+    list: &[TextureKey],
+    path_profile: &[TextureKey],
+    sculpted: &[TextureKey],
+) -> String {
+    if !list.is_empty() && list == path_profile {
+        "the faces of its path and profile".to_owned()
+    } else if !list.is_empty() && list == sculpted {
+        "its one sculpted face".to_owned()
+    } else {
+        texture_list(list, path_profile)
+    }
+}
+
+/// The path and profile of a cylinder: a circle swept along a line.
+const fn cylinder_shape() -> PrimShapeParams {
+    PrimShapeParams {
+        // LL_PCODE_PATH_LINE / LL_PCODE_PROFILE_CIRCLE.
+        path_curve: 0x10,
+        profile_curve: 0x00,
+        path_begin: 0,
+        path_end: 0,
+        // 200 - 1.0 / 0.01 = 100 (full top size on both axes).
+        path_scale_x: 100,
+        path_scale_y: 100,
+        path_shear_x: 0,
+        path_shear_y: 0,
+        path_twist: 0,
+        path_twist_begin: 0,
+        path_radius_offset: 0,
+        path_taper_x: 0,
+        path_taper_y: 0,
+        path_revolutions: 0,
+        path_skew: 0,
+        profile_begin: 0,
+        profile_end: 0,
+        profile_hollow: 0,
+    }
 }
 
 /// Derezzes every root still standing to the Trash and waits for each to go.

@@ -208,9 +208,31 @@ multiplier 1.
 | sale type and price | not for sale, at a price of 10 | not for sale, at 0 | not for sale, at 0 (**not held**: a price is not read off a record that is not for sale) |
 | category, contents serial, the three aggregate-permission bytes | 0 | 0 | 0 |
 | item, folder and source task | nil | nil | nil |
-| texture ids | one for each face, the same id six times for a cube | none ("still not sending, not clear the impact on viewers") | none (**not held**) |
+| texture ids | one for each face, the same id six times for a cube | none ("still not sending, not clear the impact on viewers") | each flavour as its grid |
 
 Our own type said the creation date was in seconds. Nothing of ours read it.
+
+### The texture list
+
+Measured on 2026-12-11 by `object-properties`, which paints one face of its
+linked root with another texture, then makes the child a cylinder and then
+sculpts it, and by `object-select-scene`, which selects the region's mesh prim
+with the lowest local id and fetches its mesh.
+
+| prim | Second Life | OpenSim | fake grid |
+| --- | --- | --- | --- |
+| a new cube | the texture of each of its six faces, in face order, the same id six times | none | each flavour as its grid |
+| a linkset's root, one face painted | the textures of its own six faces, the painted one among them, and none of the child's | none | each flavour as its grid |
+| a child made a cylinder | the textures of its three faces | none | each flavour as its grid |
+| that cylinder sculpted | still the three: the faces of its path and profile, not the sculpt's one | none | each flavour as its grid |
+| a mesh on a cylinder's path and profile (a stranger's, aditi) | three ids, the faces of its path and profile, where its mesh has four | none | each flavour as its grid |
+
+So Second Life counts the list from the prim's path and profile alone, as
+`llGetNumberOfSides` counts an unsculpted prim, and reads each face's texture
+off the texture entry. A sculpt or a mesh lists the faces of the shape it
+sits on, which is not the number of faces it draws. The fake grid counts the
+faces with the same formula as its `llGetNumberOfSides`
+(`sl_fake_grid::path_profile_faces`), with the sculpt set aside.
 
 ### The family record
 
@@ -279,11 +301,9 @@ does not answer leaves the name blank and shut; and on each live grid
 read against the grid's own answers.
 
 Not imitated by the fake grid: how many records go to a message
-(`server-fake-grid-object-record-batching`, deferred until a test needs it), the
-texture ids of Second Life's record
-(`server-fake-grid-object-record-texture-ids`), and its price of 10 on a prim
-that is not for sale. Not measured: a category edit's answer (no viewer sends
-one); what a group or an owner change is answered with; who is told when a
-script or a notecard *in* a prim is saved over, which is
-`test-asset-save-mutation-survey`'s; a select across a region border of an
-object the agent may edit.
+(`server-fake-grid-object-record-batching`, deferred until a test needs it) and
+Second Life's price of 10 on a prim that is not for sale. Not measured: a
+category edit's answer (no viewer sends one); what a group or an owner change is
+answered with; who is told when a script or a notecard *in* a prim is saved
+over, which is `test-asset-save-mutation-survey`'s; a select across a region
+border of an object the agent may edit.

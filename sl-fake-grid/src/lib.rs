@@ -117,9 +117,9 @@ pub use imitates::{
     LandmarkBody, LastOwner, LinkPolicy, LoginFields, LoginRefusals, LogoutReply, MapLayerAnswer,
     MapPolicy, MaskRules, NameMatch, Newcomers, NoBuildAlert, OPENSIM_ALL_PERMISSIONS,
     OPENSIM_FOLDED_BITS, OPENSIM_MAX_AGENT_GROUPS, ObjectDelete, OutOfWorld, ParcelPolicy,
-    Placement, PlainSeat, PrimResent, Promoted, PropertiesPolicy, RayAtNothing, RegionCapacity,
-    RemovedItem, RestartNoticeForm, RestartRecall, RestoreToWorld, ReturnNotice, ReturnNotices,
-    RezPolicy, RootRecord, SECOND_LIFE_PLAIN_REACH_M, SELECTED_PARCEL_SEQUENCE_ID,
+    Placement, PlainSeat, PrimResent, Promoted, PropertiesPolicy, RayAtNothing, RecordTextures,
+    RegionCapacity, RemovedItem, RestartNoticeForm, RestartRecall, RestoreToWorld, ReturnNotice,
+    ReturnNotices, RezPolicy, RootRecord, SECOND_LIFE_PLAIN_REACH_M, SELECTED_PARCEL_SEQUENCE_ID,
     SIT_TARGET_RAISE_M, SaveTold, ScriptStart, SecondLogin, SentOrder, SitPolicy, SitRefusal,
     StockDay, StoppedScript, StoredText, Sweeps, TakenItemMasks, TelehubItems, TerrainPolicy,
     TrashFolder, WindStart,
@@ -136,6 +136,7 @@ pub use messages::{AwayAutoResponse, ImPolicy, Lures, Statement};
 pub use movement::{MovementPolicy, Posture, UpdateCadence};
 pub use mutes::{MuteKeying, MutesPolicy};
 pub use neighbours::NeighbourPolicy;
+pub use prim_state::{path_profile_faces, path_profile_textures};
 pub use profiles::{
     ClassifiedRecord, ListingPrice, MemberSince, PickPlace, ProfileSeed, ProfilesPolicy,
 };

@@ -1345,6 +1345,12 @@ impl SceneFixtures {
             fresh
         });
         properties.ownership_cost = LindenAmount(self.properties.ownership_cost);
+        properties.texture_ids = match self.properties.textures {
+            crate::imitates::RecordTextures::PathAndProfileFaces => {
+                crate::prim_state::path_profile_textures(&object)
+            }
+            crate::imitates::RecordTextures::Nothing => Vec::new(),
+        };
         properties.inventory_serial = self
             .objects
             .contents(local_id)

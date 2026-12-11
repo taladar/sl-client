@@ -99,6 +99,7 @@
 //! | the item a stranger's take of a copy files | base and owner the next-owner mask | the same, folded (`FixAndFoldPermissions`) |
 //! | a child prim's sale state in its record ([`PropertiesPolicy::child_sale`]) | its own | the root's |
 //! | a new prim's record ([`PropertiesPolicy::new_prim_owner_mask`], [`PropertiesPolicy::new_prim_last_owner`], [`PropertiesPolicy::ownership_cost`]) | base and owner masks `0x7fffffff`, no last owner, an ownership cost of 10 | masks `0x0009e000`, the rezzer as last owner, a cost of 0 |
+//! | a record's texture list ([`PropertiesPolicy::textures`]) | the texture of each face of the prim's path and profile, a sculpt's and a mesh's too | none |
 //! | whether a write into a prim's contents sends the prim again ([`ContentsPolicy::resends`]) | after every write but a move, to every viewer | when a script lands and when something is removed |
 //! | what a script starting does to the contents serial ([`ContentsPolicy::script_start`]) | a step of its own, told to the sessions holding the prim selected in a `ReplyTaskInventory` nobody asked for | nothing |
 //! | a script made with the running flag off ([`ContentsPolicy::stopped_script`]) | left stopped | run anyway |
@@ -945,6 +946,7 @@ impl ImitatedGrid {
                 new_prim_owner_mask: sl_wire::Permissions::ALL,
                 new_prim_last_owner: LastOwner::Nobody,
                 ownership_cost: 10,
+                textures: RecordTextures::PathAndProfileFaces,
             },
             Self::OpenSim => PropertiesPolicy {
                 rename_answered: false,
@@ -955,6 +957,7 @@ impl ImitatedGrid {
                 new_prim_owner_mask: OPENSIM_ALL_PERMISSIONS,
                 new_prim_last_owner: LastOwner::Rezzer,
                 ownership_cost: 0,
+                textures: RecordTextures::Nothing,
             },
         }
     }
@@ -3881,6 +3884,23 @@ pub struct PropertiesPolicy {
     pub new_prim_last_owner: LastOwner,
     /// The `OwnershipCost` of a record and of a family record, in L$.
     pub ownership_cost: u64,
+    /// What a record lists as the prim's textures.
+    pub textures: RecordTextures,
+}
+
+/// What an object's record lists as its textures
+/// ([`PropertiesPolicy::textures`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordTextures {
+    /// The texture of each face of the prim's path and profile, one id a face
+    /// and never deduplicated: Second Life. A child prim's as a root's (whose
+    /// list is its own faces, not the linkset's), and a sculpt or a mesh lists
+    /// the faces its path and profile would have, not its own
+    /// (`object-properties`, `object-select-scene`, 2026-12-11).
+    PathAndProfileFaces,
+    /// Nothing: OpenSim (`CreateObjectPropertiesBlock`: "still not sending,
+    /// not clear the impact on viewers").
+    Nothing,
 }
 
 impl Default for PropertiesPolicy {

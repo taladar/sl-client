@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 286 |
+| ready | 285 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1705 |
+| done | 1706 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2220** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (286)
+## ready (285)
 
 ### viewer
 
@@ -990,8 +990,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `gridspec-asset-upload` (done))
 - [`server-fake-grid-object-media-region`](ready/server-fake-grid-object-media-region.md)
   — Fake grid — region-wide object media with version bumps and propagation
-- [`server-fake-grid-object-record-texture-ids`](ready/server-fake-grid-object-record-texture-ids.md)
-  — Fake grid — list face textures in a Second Life object record
 - [`server-fake-grid-object-update-forms`](ready/server-fake-grid-object-update-forms.md)
   — Fake grid — send compressed, terse and cached object updates as each grid
   does (blocked by `gridspec-object-update-stream` (done))
@@ -1152,7 +1150,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1705)
+## done (1706)
 
 ### protocol
 
@@ -4593,6 +4591,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-mute-list`](done/server-fake-grid-mute-list.md) — Fake grid
   — mute list storage, the Xfer file and each grid's empty-list reply (blocked
   by `gridspec-mute-list` (done))
+- [`server-fake-grid-object-record-texture-ids`](done/server-fake-grid-object-record-texture-ids.md)
+  — Fake grid — list face textures in a Second Life object record
 - [`server-fake-grid-object-return`](done/server-fake-grid-object-return.md) —
   Fake grid — return somebody else's object, auto-return, and end a temporary
   prim
