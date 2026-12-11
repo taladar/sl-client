@@ -119,12 +119,12 @@ in the point form the reference's bulldozer sends (a zero-area rectangle and
 
 | behaviour | Second Life (a resident) | OpenSim (the owner) | fake grid |
 | --- | --- | --- | --- |
-| who is told (**held**) | nobody: no patch, no alert, for any brush | both avatars, the one patch the stroke moved, within 0.3 s | nothing (`server-fake-grid-terraform`) |
-| raise / lower (**held**) | nothing moves | the centre ±1.0 m: a cosine sphere, the strength added at the peak; nothing moves past 3.5 m | — |
-| flatten (**held**) | — | the centre to the reference height (1 m above the ground here): a strength of 1 levels it outright; moves reach 5 m (`√2` × the radius) | — |
-| smooth, roughen | — | one patch to both; the centre −0.5 and +0.5 m after the strokes before | — |
-| revert | — | toward the baked heightmap, but only within `√radius` of the centre — OpenSim's `RevertSphere` divides by the radius, not its square — so a 4 m revert left 1.16 m of the strokes before it standing | — |
-| the area form (**held**) | nothing | the whole rectangle +1.0 m, its corner as much as its centre | — |
+| who is told (**held**) | nobody: no patch, no alert, for any brush | both avatars, the one patch the stroke moved, within 0.3 s | as OpenSim: every avatar, the editor included, the patches the stroke moved, at once; a refused stroke nothing |
+| raise / lower (**held**) | nothing moves | the centre ±1.0 m: a cosine sphere, the strength added at the peak; nothing moves past 3.5 m | OpenSim's `RaiseSphere` and `LowerSphere` |
+| flatten (**held**) | — | the centre to the reference height (1 m above the ground here): a strength of 1 levels it outright; moves reach 5 m (`√2` × the radius) | OpenSim's `FlattenSphere` |
+| smooth, roughen | — | one patch to both; the centre −0.5 and +0.5 m after the strokes before | OpenSim's `SmoothSphere` and `NoiseSphere`, its Perlin field ported and held to values Mono printed |
+| revert | — | toward the baked heightmap, but only within `√radius` of the centre — OpenSim's `RevertSphere` divides by the radius, not its square — so a 4 m revert left 1.16 m of the strokes before it standing | OpenSim's `RevertSphere`, toward the baked heightmap |
+| the area form (**held**) | nothing | the whole rectangle +1.0 m, its corner as much as its centre | OpenSim's `FloodBrushes`, over the named parcel's land |
 | undo (`UndoLand`, **held**) | nothing (no rights) | nothing: OpenSim's handler is empty | nothing |
 
 Neither grid answers a stroke it refuses — a resident's on Second Life, B's on
@@ -133,13 +133,24 @@ up front where it can (`RegionNoTerraforming` when the region blocks
 terraforming, `ParcelNoTerraforming` when the parcel under the cursor is not
 the agent's).
 
+The fake grid (`sl_fake_grid::terraform`) strokes as OpenSim does on both
+flavours, Second Life's brushes being unmeasured: who may move a cell is
+OpenSim's `CanTerraformLand` (an estate manager or a god anywhere, anybody
+else on land that allows terraforming, that it owns, or that its group owns
+where it holds "Bypass Edit Land Restriction"), the brushes are OpenSim's
+ported line for line, and undo does nothing. One departure: OpenSim's limit
+pass scans 16-cell blocks from the stroke's corner, with two of its corners
+passed in the wrong order, so it limits a stroke inside one patch and can miss
+cells of one across a patch line; the fake grid holds every patch the stroke
+moved.
+
 ### The limits
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
 | the region's limits | ±40 m in Mauve | ±100 m (OpenSim's default) | ±4 m |
-| a 5 m raise with the limits at 2 m, by the region owner (**held**) | not measured (no rights) | +5.0 m: the owner is a god (`region_owner_is_god` is on by default) and a god's edits are not limited | — |
-| the same by an estate manager, raise and lower (**held**) | not measured | +2.0 m and −2.0 m: held to the limit, counted from the baked heightmap | — |
+| a 5 m raise with the limits at 2 m, by the region owner (**held**) | not measured (no rights) | +5.0 m: the owner is a god (`region_owner_is_god` is on by default) and a god's edits are not limited | `FakeOpensim` the same (the region's owner a god, `god_powers`); `FakeSl` held, no account being a god there |
+| the same by an estate manager, raise and lower (**held**) | not measured | +2.0 m and −2.0 m: held to the limit, counted from the baked heightmap | the same, every patch the stroke moved held |
 | what a terrain-tab save tells everybody (**held**) | not measured | five `RegionInfo`s and four handshakes: one `RegionInfo` for `setregionterrain`, then a `RegionInfo` and a handshake for each corner of `textureheights`; nothing for `texturecommit` | `FakeOpensim` the same; `FakeSl` a handshake on the commit |
 | one corner's start height raised (**held**) | not measured | the handshake carries it (10 → 11) | the same |
 
@@ -147,12 +158,12 @@ the agent's).
 
 | behaviour | Second Life (a resident) | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| a bake (**held**) | not measured | nothing told; a revert after it leaves a raise standing | nothing told |
+| a bake (**held**) | not measured | nothing told; a revert after it leaves a raise standing | the same |
 | a resident's bake, texture write, RAW download or upload (**held**) | nothing, any of them | nothing | nothing |
 | the owner's RAW download (**held**) | nothing (a resident) | an alert "Terrain file written, starting download...", then 851,968 bytes over `Xfer` in 25 s | the file, the alert on `FakeOpensim` |
 | the owner's RAW upload (**held**) | not measured | "Terrain Upload Complete. Loading...." *before* the last packet is confirmed, 13 s; then "Your terrain was loaded as a .raw file. It may take a few moments to appear." | the same alerts in the same order on `FakeOpensim` |
 | an upload that changes nothing (**held**) | not measured | no patch re-sent | none |
-| a RAW load re-bakes | — | yes: the loaded ground is the new baked heightmap | — |
+| a RAW load re-bakes | — | yes: the loaded ground is the new baked heightmap | the same; the patches it moved go to every avatar, and the next download reads it back |
 
 ### The PBR terrain overrides (`ModifyRegion`)
 

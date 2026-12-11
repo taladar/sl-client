@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 130 |
-| ready | 282 |
+| ready | 281 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1709 |
+| done | 1710 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2220** |
@@ -315,7 +315,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (282)
+## ready (281)
 
 ### viewer
 
@@ -986,9 +986,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-object-update-forms`](ready/server-fake-grid-object-update-forms.md)
   — Fake grid — send compressed, terse and cached object updates as each grid
   does (blocked by `gridspec-object-update-stream` (done))
-- [`server-fake-grid-terraform`](ready/server-fake-grid-terraform.md) — Fake
-  grid — terraforming, undo and bake (blocked by `gridspec-terrain-editing`
-  (done))
 
 ### gridspec
 
@@ -1143,7 +1140,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1709)
+## done (1710)
 
 ### protocol
 
@@ -4640,6 +4637,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `server-world-collision-and-physics` (done))
 - [`server-fake-grid-telehubs`](done/server-fake-grid-telehubs.md) — Fake grid —
   a region's telehub, and anyone setting home on its parcel
+- [`server-fake-grid-terraform`](done/server-fake-grid-terraform.md) — Fake grid
+  — terraforming, undo and bake (blocked by `gridspec-terrain-editing` (done))
 - [`server-fake-grid-top-objects-report`](done/server-fake-grid-top-objects-report.md)
   — Fake grid — a top-objects report with rows in it, and a return that finds
   them

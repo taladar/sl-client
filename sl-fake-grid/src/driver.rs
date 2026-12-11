@@ -719,19 +719,36 @@ impl SharedSim {
                     }
                 });
             }
-            answer_from_fixtures(
+            // A RAW upload's ground goes to the uploader at once and to the
+            // region's other sessions as a change.
+            if let Some(patches) = answer_from_fixtures(
                 &mut state.udp_assets,
                 &state.assets,
                 &state.world,
                 &mut state.sim,
                 TerrainTerms {
                     region_id: state.identity.region_id,
+                    region_handle: state.identity.region_handle,
+                    fixture: &state.terrain,
                     manages_estate: state.policy.estate_manager,
                     transfer_alerts: state.estate_policy.terrain_transfer_alerts,
                 },
                 &event,
                 now,
-            );
+            ) {
+                let withholds = state.world.lock().withholds_ground;
+                send_own_ground(
+                    &mut state.sim,
+                    &state.terrain_policy,
+                    withholds,
+                    &patches,
+                    now,
+                );
+                drop(state.changes.send(RegionUpdate {
+                    source: state.seq,
+                    change: RegionChange::TerrainPatched(patches),
+                }));
+            }
             // Before the world block, not inside it: this takes the region lock
             // itself for a task-inventory write, and the crate's one lock rule
             // is session → region, never region → region.
@@ -809,6 +826,30 @@ impl SharedSim {
                     &event,
                     now,
                 );
+                // A brush stroke, an undo or a bake: the patches a stroke
+                // moved go to the editor at once and to everybody else as a
+                // change, as OpenSim sends them to every avatar.
+                if let Some(patches) = crate::terraform::answer(
+                    &mut world,
+                    &state.terrain,
+                    &state.identity,
+                    &crate::terraform::Terraformer {
+                        agent: state.avatar.agent_id,
+                        estate_manager: state.policy.estate_manager,
+                        god: state.god_mode.rights >= crate::god_powers::GOD_LEVEL_FLOOR,
+                        groups: &state.groups,
+                    },
+                    &event,
+                ) {
+                    send_own_ground(
+                        &mut state.sim,
+                        &state.terrain_policy,
+                        world.withholds_ground,
+                        &patches,
+                        now,
+                    );
+                    changes.push(RegionChange::TerrainPatched(patches));
+                }
                 // A display-name change is the agent's own session's to
                 // store and say; the rest of the region learns it here.
                 if let ServerEvent::DisplayNameChanged(update) = &event {
@@ -1005,6 +1046,27 @@ impl SharedSim {
     /// Whether the session machine has closed.
     pub(crate) fn is_closed(&self) -> bool {
         *self.closed_tx.borrow()
+    }
+}
+
+/// Sends `patches` of the ground to the session's own viewer, as
+/// [`RegionChange::TerrainPatched`] sends them to the region's other
+/// sessions: nearest the agent first, and nothing in a region that withholds
+/// its ground.
+fn send_own_ground(
+    sim: &mut SimSession,
+    policy: &crate::imitates::TerrainPolicy,
+    withholds: bool,
+    patches: &[sl_proto::TerrainPatch],
+    now: Instant,
+) {
+    if withholds {
+        return;
+    }
+    let at = sim.arrival_position().position;
+    let stream = policy.land_stream(at.x(), at.y());
+    if let Err(error) = sim.send_terrain(patches, &stream, now) {
+        tracing::warn!("sending the moved ground failed: {error}");
     }
 }
 

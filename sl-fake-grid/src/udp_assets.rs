@@ -46,10 +46,12 @@ pub struct UdpAssetFixtures {
     /// `TransferRequest`. `None` is refused with
     /// [`TransferStatus::UnknownSource`] (an estate without a covenant).
     pub estate_covenant: Option<Vec<u8>>,
-    /// The region's terrain RAW heightmap, offered over `InitiateDownload`
-    /// on an estate terrain download request. A completed terrain upload
-    /// replaces it, so a following download round-trips the uploaded bytes.
-    /// `None` leaves a download request unanswered.
+    /// A terrain RAW heightmap to offer over `InitiateDownload` on an estate
+    /// terrain download request in place of the region's ground. `None`
+    /// offers the ground as it stands. An upload of a heightmap of the
+    /// region's size is loaded as the ground and clears this, so a following
+    /// download reads the loaded ground back; any other upload is kept here
+    /// as the file to serve.
     pub terrain_raw: Option<Vec<u8>>,
 }
 
@@ -188,9 +190,13 @@ pub fn flat_terrain_raw(height_m: u8) -> Vec<u8> {
 /// it: the parts of [`answer_from_fixtures`]'s answer that are the session's
 /// and the flavour's rather than the fixtures'.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct TerrainTerms {
+pub(crate) struct TerrainTerms<'a> {
     /// The region the session is in.
     pub(crate) region_id: Uuid,
+    /// Its handle, which the patches a RAW upload moved are stamped with.
+    pub(crate) region_handle: sl_wire::RegionHandle,
+    /// The ground its fixture gave it, under the edits its world keeps.
+    pub(crate) fixture: &'a crate::terrain::TerrainFixture,
     /// Whether the session's agent manages the region's estate: the RAW
     /// transfers and the bake are a manager's alone.
     pub(crate) manages_estate: bool,
@@ -207,19 +213,21 @@ fn alert(sim: &mut SimSession, message: &str, now: Instant) {
 }
 
 /// Answers one drained [`ServerEvent`] from the fixtures, under the session
-/// lock: answers `Transfer` requests (or refuses them), offers and captures
-/// the terrain RAW file, and re-arms a served named `Xfer` file. Send
-/// failures are logged, never fatal — the client's own timeouts report an
-/// unanswered request.
+/// lock: answers `Transfer` requests (or refuses them), offers the terrain
+/// RAW file and loads an uploaded one as the region's ground, and re-arms a
+/// served named `Xfer` file: the land patches an upload moved, which every
+/// avatar in the region is to be sent, the uploader's own viewer included.
+/// Send failures are logged, never fatal — the client's own timeouts report
+/// an unanswered request.
 pub(crate) fn answer_from_fixtures(
     fixtures: &mut UdpAssetFixtures,
     assets: &crate::assets::GridAssets,
     world: &crate::world::RegionWorld,
     sim: &mut SimSession,
-    terms: TerrainTerms,
+    terms: TerrainTerms<'_>,
     event: &ServerEvent,
     now: Instant,
-) {
+) -> Option<Vec<sl_proto::TerrainPatch>> {
     let region_id = terms.region_id;
     match event {
         ServerEvent::TransferRequested {
@@ -255,27 +263,26 @@ pub(crate) fn answer_from_fixtures(
         // (`terrain-editing`, 2026-10-18).
         ServerEvent::TerrainDownloadRequested { .. }
         | ServerEvent::TerrainUploadRequested { .. }
-        | ServerEvent::TerrainBakeRequested
             if !terms.manages_estate =>
         {
             tracing::debug!("a resident's terrain request ignored, as both grids ignore it");
         }
         ServerEvent::TerrainDownloadRequested { viewer_filename } => {
-            match &fixtures.terrain_raw {
-                Some(data) => {
-                    // The shape OpenSim's estate module mints: a per-region
-                    // unique name the viewer never sees.
-                    let sim_filename = format!("{region_id}-{viewer_filename}");
-                    if terms.transfer_alerts {
-                        alert(sim, "Terrain file written, starting download...", now);
-                    }
-                    if let Err(error) =
-                        sim.send_initiate_download(sim_filename, viewer_filename, data.clone(), now)
-                    {
-                        tracing::warn!("offering the terrain RAW download failed: {error}");
-                    }
-                }
-                None => tracing::warn!("terrain RAW download requested but no heightmap fixture"),
+            // The scenario's file where it names one, else the region's ground
+            // as it stands now.
+            let data = fixtures
+                .terrain_raw
+                .clone()
+                .unwrap_or_else(|| world.lock().edits.ground(terms.fixture).to_raw());
+            // The shape OpenSim's estate module mints: a per-region unique
+            // name the viewer never sees.
+            let sim_filename = format!("{region_id}-{viewer_filename}");
+            if terms.transfer_alerts {
+                alert(sim, "Terrain file written, starting download...", now);
+            }
+            if let Err(error) = sim.send_initiate_download(sim_filename, viewer_filename, data, now)
+            {
+                tracing::warn!("offering the terrain RAW download failed: {error}");
             }
         }
         ServerEvent::TerrainUploadRequested { viewer_filename } => {
@@ -294,10 +301,24 @@ pub(crate) fn answer_from_fixtures(
         }
         ServerEvent::XferReceived { data, filename, .. } => {
             tracing::info!(
-                "terrain RAW upload {filename} received ({} bytes); replacing the heightmap",
+                "terrain RAW upload {filename} received ({} bytes); loading it as the ground",
                 data.len()
             );
-            fixtures.terrain_raw = Some(data.clone());
+            // A heightmap of the region's size becomes its ground, baked, and
+            // a later download reads it back from there; anything else is
+            // kept as the file to serve, as it came.
+            let mut world = world.lock();
+            let moved = if world.edits.load_raw(terms.fixture, data) {
+                fixtures.terrain_raw = None;
+                world
+                    .edits
+                    .take_moved_patches(terms.fixture, terms.region_handle)
+            } else {
+                tracing::debug!("an upload that is no heightmap of the region kept as a file");
+                fixtures.terrain_raw = Some(data.clone());
+                None
+            };
+            drop(world);
             if terms.transfer_alerts {
                 alert(
                     sim,
@@ -305,9 +326,7 @@ pub(crate) fn answer_from_fixtures(
                     now,
                 );
             }
-        }
-        ServerEvent::TerrainBakeRequested => {
-            tracing::debug!("terrain bake requested; the fake grid keeps no revert baseline");
+            return moved;
         }
         ServerEvent::XferRequested {
             filename,
@@ -320,6 +339,7 @@ pub(crate) fn answer_from_fixtures(
         }
         _other => {}
     }
+    None
 }
 
 #[cfg(test)]

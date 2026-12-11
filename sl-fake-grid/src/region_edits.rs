@@ -1,6 +1,8 @@
 //! What a region's scripts changed of it beyond its prims and parcels
-//! (`server-lsl-lib-ossl-land-writers`): the ground once a script moved it,
-//! the patches its avatars are still to be told of, the wind models'
+//! (`server-lsl-lib-ossl-land-writers`): the ground once a script, a
+//! terraform brush (`crate::terraform`) or a RAW upload moved it, the baked
+//! heightmap a revert returns to, the patches its avatars are still to be
+//! told of, the wind models'
 //! parameters, the environments set since the region started, and a restart
 //! being counted down.
 //!
@@ -17,6 +19,7 @@ use sl_proto::{AgentKey, EnvironmentSettings};
 
 use crate::estate::Notice;
 use crate::terrain::{Heightmap, LiveGround, PATCH_CELLS, TerrainFixture};
+use crate::udp_assets::{TERRAIN_RAW_CHANNELS, TERRAIN_RAW_SIDE};
 
 /// The region's changes a script made, beside its prims and parcels.
 #[derive(Debug, Clone, Default)]
@@ -24,6 +27,10 @@ pub(crate) struct RegionEdits {
     /// The ground since a script first moved it; the fixture's until then.
     /// Shared so a session's stream reads it without copying the region.
     pub(crate) ground: Option<Arc<Heightmap>>,
+    /// The baked heightmap: what a revert returns the ground to and the
+    /// terraform limits count from (`crate::terraform`). The fixture's
+    /// ground until the first bake or RAW load.
+    pub(crate) baked: Option<Arc<Heightmap>>,
     /// The patches moved since the region last told its avatars, by patch
     /// column and row.
     pub(crate) moved: BTreeSet<(u32, u32)>,
@@ -181,6 +188,16 @@ impl RegionEdits {
         fixture: &TerrainFixture,
         handle: sl_wire::RegionHandle,
     ) -> Option<crate::world::RegionChange> {
+        self.take_moved_patches(fixture, handle)
+            .map(crate::world::RegionChange::TerrainPatched)
+    }
+
+    /// [`take_moved`](Self::take_moved)'s patches themselves.
+    pub(crate) fn take_moved_patches(
+        &mut self,
+        fixture: &TerrainFixture,
+        handle: sl_wire::RegionHandle,
+    ) -> Option<Vec<sl_proto::TerrainPatch>> {
         if !self.flush && self.moved.is_empty() {
             return None;
         }
@@ -195,7 +212,54 @@ impl RegionEdits {
         };
         self.flush = false;
         self.moved.clear();
-        Some(crate::world::RegionChange::TerrainPatched(patches))
+        Some(patches)
+    }
+
+    /// The ground to edit and the baked heightmap beside it, each the
+    /// fixture's heights taken over the first time.
+    pub(crate) fn heights_and_baked(
+        &mut self,
+        fixture: &TerrainFixture,
+    ) -> (&mut Heightmap, &Heightmap) {
+        let ground = Arc::make_mut(
+            self.ground
+                .get_or_insert_with(|| Arc::new(Heightmap::of(fixture))),
+        );
+        let baked = self
+            .baked
+            .get_or_insert_with(|| Arc::new(Heightmap::of(fixture)));
+        (ground, baked)
+    }
+
+    /// Bakes the ground as it stands: a revert returns to it from now on,
+    /// and the terraform limits count from it.
+    pub(crate) fn bake(&mut self) {
+        self.baked.clone_from(&self.ground);
+    }
+
+    /// Loads the RAW heightmap `raw` as the region's ground and bakes it, as
+    /// OpenSim's terrain module merges an upload into its channel, noting
+    /// every patch a height of which changed as moved: a download of ground
+    /// the file can hold exactly, put straight back, moves nothing. Whether
+    /// `raw` was a heightmap of the region's size, and so loaded.
+    pub(crate) fn load_raw(&mut self, fixture: &TerrainFixture, raw: &[u8]) -> bool {
+        let (samples, rest) = raw.as_chunks::<TERRAIN_RAW_CHANNELS>();
+        if !rest.is_empty() || samples.len() != TERRAIN_RAW_SIDE.saturating_mul(TERRAIN_RAW_SIDE) {
+            return false;
+        }
+        for (index, sample) in samples.iter().enumerate() {
+            let [height_byte, multiplier, ..] = *sample;
+            let height = f32::from(height_byte) * f32::from(multiplier) / 128.0;
+            let (Ok(x), Ok(y)) = (
+                u32::try_from(index % TERRAIN_RAW_SIDE),
+                u32::try_from(index / TERRAIN_RAW_SIDE),
+            ) else {
+                continue;
+            };
+            self.set_height(fixture, x, y, height);
+        }
+        self.bake();
+        true
     }
 
     /// Sets the ground at the whole-metre point `(x, y)` to `height`, the

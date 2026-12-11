@@ -1317,18 +1317,9 @@ impl GridCore {
         let seed_url = caps.seed_url();
 
         // A scenario that names no RAW heightmap serves the region's own
-        // ground, so the estate download matches what the viewer stands on.
-        let mut udp_assets = region.scenario.udp_assets.clone();
-        if udp_assets.terrain_raw.is_none() {
-            udp_assets.terrain_raw = Some(
-                region
-                    .world
-                    .lock()
-                    .edits
-                    .ground(&region.config.terrain)
-                    .to_raw(),
-            );
-        }
+        // ground as it stands at the download, so the estate download matches
+        // what the viewer stands on (`udp_assets::answer_from_fixtures`).
+        let udp_assets = region.scenario.udp_assets.clone();
 
         let state = SimState {
             sim,

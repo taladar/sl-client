@@ -76,6 +76,7 @@ mod task_contents;
 pub mod telehubs;
 mod teleport;
 mod temporary;
+mod terraform;
 pub mod terrain;
 pub mod time;
 pub mod timeline;

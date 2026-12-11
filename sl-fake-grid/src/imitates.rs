@@ -119,6 +119,7 @@
 //! | a change of the region's settings ([`RegionInfoPolicy`]) | the Region tab answered with a `RegionInfo` to everybody, the Debug tab told by `SimStats` alone (OpenSim's, unmeasured here) | the same, measured |
 //! | the region settings write and the restart schedule (`DispatchRegionInfo`, `RegionSchedule`) | granted; a resident refused `403`, an empty schedule `undef` | not granted |
 //! | the RAW heightmap transfers ([`EstatePolicy::terrain_transfer_alerts`]) | an estate manager's only, a resident's ignored without a word; no alert (unmeasured) | the same, each step narrated in an alert |
+//! | a terraform stroke's limits (`crate::terraform`, through [`god_powers`](ImitatedGrid::god_powers)) | the region's limits hold every account, none being a god; the brushes OpenSim's (Second Life's unmeasured) | the region's owner a god and unlimited, everybody else held to the limits from the baked heightmap |
 //! | a freeze or an eject by somebody without the land's powers ([`EstatePolicy::land_admin_refusals`]) | an alert keyed `AvatarFreezeFailure` / `AvatarEjectFailed` | nothing |
 //! | a restart of `-1` seconds while one is counted down ([`EstatePolicy::restart_recall`]) | the countdown called off, nobody told (the reference viewer's meaning; unmeasured) | the restart put off by an hour, three times at most |
 //! | when new terrain heights are told ([`EstatePolicy::terrain_heights_told_per_corner`]) | a handshake on the commit (unmeasured) | a `RegionInfo` and a handshake per corner, nothing on the commit |

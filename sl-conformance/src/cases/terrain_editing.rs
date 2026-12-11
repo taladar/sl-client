@@ -458,19 +458,9 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
 /// rights. Its first account is an estate manager, as on OpenSim, where on
 /// aditi neither test avatar is (`gridspec-aditi-test-land`): so the census
 /// treats it as the resident aditi's A is, but the grid lets it transfer the
-/// RAW heightmap, which aditi does not.
+/// RAW heightmap and terraform anywhere, which aditi does not.
 const NOT_IMITATED_AS_SECOND_LIFE: &[&str] = &[
     "a_holds_rights",
-    "raw_download_a",
-    "raw_upload_a",
-    "raw_upload_after_told_a",
-    "raw_upload_after_told_b",
-    "raw_upload_b",
-];
-
-/// What an OpenSim-flavoured fake grid is not held to yet: terraforming,
-/// which it does not do (`server-fake-grid-terraform`).
-const NOT_IMITATED_AS_OPENSIM: &[&str] = &[
     "raise_told_a",
     "raise_told_b",
     "raise_change",
@@ -486,10 +476,15 @@ const NOT_IMITATED_AS_OPENSIM: &[&str] = &[
     "area_raise_change",
     "area_raise_corner",
     "undo_raise_change",
-    "limit_raise_change",
-    "limit_manager_raise_change",
-    "limit_manager_lower_change",
+    "raw_download_a",
+    "raw_upload_a",
+    "raw_upload_after_told_a",
+    "raw_upload_after_told_b",
+    "raw_upload_b",
 ];
+
+/// What an OpenSim-flavoured fake grid is not held to: nothing.
+const NOT_IMITATED_AS_OPENSIM: &[&str] = &[];
 
 /// The ground census.
 #[derive(Debug)]

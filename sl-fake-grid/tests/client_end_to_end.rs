@@ -1927,8 +1927,9 @@ mod test {
 
     /// The RAW heightmap transfers are an estate manager's: a resident's
     /// download is ignored without a word, as both grids ignore it
-    /// (`terrain-editing`, 2026-10-18); a manager's download, upload and
-    /// download again round-trip the bytes.
+    /// (`terrain-editing`, 2026-10-18); a manager's upload becomes the
+    /// region's ground, sent to every viewer and read back by the next
+    /// download.
     #[tokio::test]
     async fn terrain_raw_download_and_upload_round_trip() -> Result<(), TestError> {
         let grid = two_avatar_grid().await?;
@@ -2004,7 +2005,19 @@ mod test {
             }
         }
 
-        // A following download returns the uploaded bytes.
+        // The upload is the region's ground now: both viewers are sent it
+        // (the arrival's ground at the stock height is not it).
+        for viewer in [&mut running, &mut resident] {
+            let _sent = wait_on(&mut viewer.events, |event| match event {
+                Event::TerrainPatch(patch) if patch.layer.is_land() => patch
+                    .value(8, 8)
+                    .filter(|height| (height - 42.0).abs() < 0.1),
+                _ => None,
+            })
+            .await?;
+        }
+
+        // A following download reads the loaded ground back.
         running
             .commands
             .send(Command::RequestRegionTerrainDownload {
@@ -2019,7 +2032,7 @@ mod test {
             _ => None,
         })
         .await?;
-        assert_eq!(data, uploaded);
+        assert_eq!(data, sl_fake_grid::TerrainFixture::flat(42.0).to_raw());
         Ok(())
     }
 
