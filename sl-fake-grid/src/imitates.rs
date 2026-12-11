@@ -109,7 +109,7 @@
 //! | the script a new script starts as ([`ContentsPolicy::new_script_body`]) | `Hello, Avatar!`, and `Touched.` on a touch | `Script running` |
 //! | where the asset capabilities are ([`asset_host`](ImitatedGrid::asset_host)) | a host of their own, all four its bare root | the simulator's, a token each |
 //! | how an asset capability reads a `Range` and answers what it cannot serve ([`asset_http_policy`](ImitatedGrid::asset_http_policy)) | a suffix is the last bytes, several ranges a multipart body, `bytes=0-0` one byte; an entity tag and a date stated, the date honoured with `304`; a `POST` refused | a suffix is the first eleven bytes, several ranges and `bytes=0-0` the whole asset, a backwards range one byte; nothing stated for a cache; a `POST` answered as a `GET`; a request that names no asset `400` |
-//! | what `NewFileAgentInventory` takes, charges and refuses ([`new_file_policy`](ImitatedGrid::new_file_policy)) | a texture or snapshot, a sound, an animation, a body part, clothing and a mesh, each at a price; the other classes refused by name; the stated cost held to the bytes; the bytes validated; a balance stated, and an upload it does not cover refused; an uploader that serves once | every class, free and unvalidated; a class with no name of its own filed as a texture; an object that is no model answered as stored, stored nowhere, and the uploader stuck from then on |
+//! | what `NewFileAgentInventory` takes, charges and refuses ([`new_file_policy`](ImitatedGrid::new_file_policy)) | a texture or snapshot, a sound, an animation, a body part, clothing and a mesh, each at a price; the other classes refused by name; the stated cost held to the bytes; the bytes validated; a balance stated, and an upload it does not cover refused; an uploader that serves once; a model priced at the texture price, 1 an instance, the texture price a texture and its physics mesh's fee, its costs fitted to aditi's, and refused for a missing block (`MAV_BLOCK_MISSING`), a header that does not parse and a textured face that does not say where | every class, free and unvalidated; a class with no name of its own filed as a texture; an object that is no model answered as stored, stored nowhere, and the uploader stuck from then on; a model's costs as OpenSim's `ModelCost` reckons them, and its refusals in its words |
 //! | what an account holds ([`upload_funds`](ImitatedGrid::upload_funds)) | L$ 10 000 to start, kept by the grid's ledger: moved by uploads, fees, gifts, payments and purchases | none kept: every transfer dropped |
 //! | a payment and a purchase ([`money_policy`](ImitatedGrid::money_policy)) | taken at any price, refused by alert; `NowOwnObject` for an original; `CHANGED_OWNER` once; one item of the contents refused | any price but L$ 0 refused by message box, at L$ 0 by agent alert; `CHANGED_OWNER` three times; one item of the contents not answered |
 //! | a thumbnail and a postcard over HTTP (`InventoryThumbnailUpload`, `SendPostcard`, in [`withheld_capabilities`](ImitatedGrid::withheld_capabilities)) | granted | not granted |
@@ -2467,10 +2467,12 @@ impl ImitatedGrid {
     /// and the local OpenSim (2026-10-13, `book/src/gridspec/assets.md`
     /// § Uploads); [`sl_proto::NewFilePolicy`] has the detail.
     ///
-    /// Two things are not imitated on either flavour. A mesh's first answer
-    /// carries no cost data (`server-fake-grid-mesh-upload-cost` is that
-    /// work). And the Second-Life flavour's words for an animation it cannot
-    /// read are this crate's own: aditi's are its verifier's Python errors.
+    /// A model's first answer is costed as each grid costs it (2026-12-11,
+    /// § A mesh): OpenSim's `ModelCost` ported, Second Life's fitted to what
+    /// aditi answered for the census's models. The Second-Life flavour's
+    /// words for an animation it cannot read, and for a model header it
+    /// cannot read past its first token, are this crate's own: aditi's are
+    /// its verifier's Python errors.
     #[must_use]
     pub fn new_file_policy(self) -> sl_proto::NewFilePolicy {
         match self {

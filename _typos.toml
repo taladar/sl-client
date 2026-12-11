@@ -60,6 +60,10 @@ extend-ignore-re = [
   # misspelling included: the engine imitates the words a script's error line
   # carries, so they are cited exactly, not corrected.
   "All unsafe OSSL funtions disabled",
+  # OpenSim's own refusal of a model with an oversized part
+  # (`ModelCost.MeshModelCost`), which the OpenSim-flavoured fake grid sends
+  # verbatim (sl-proto/src/sim_model_cost.rs); theirs to spell.
+  "Please ajust scale",
   # A percent-encoded string (an `llUnescapeURL` argument in a probe, built
   # so the source stays ASCII: `caf%C3%A9` is `café`) is one word to a
   # reader; the tokenizer would cut a fragment such as `caf` out of it.

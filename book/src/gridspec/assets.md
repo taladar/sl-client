@@ -255,6 +255,27 @@ posted is what is stored.
 | no meshes, no instances | refused: *The model contains no meshes.* / *no instances.* | refused: *missing model information.* |
 | an agent that cannot pay | refused at the first request, `upload_price` 11 | the cost data: every upload is covered |
 | the upload | **not measured**: refused, `Upload_MeshUploadStatus` — see the flag below | taken: an object in inventory (asset class 6), free |
+| a textured face that names its `image` but not where (`offsets`, `offsett`, `imagerot`) | refused: *Invalid parameters.*, naming the face, the instance and the missing keys | costed as any other |
+
+### What a model costs
+
+Measured 2026-12-11 with models made to tell the terms apart: levels of
+detail that differ (a rippled sheet of 32² quads, 16², 8², and the cube at the
+lowest), drawn at one metre and at ten; two instances of one mesh; two
+meshes; a texture; a hull of 32 points; physics meshes — the cube's, flat
+sheets of 2² to 16² quads at one to four metres, and a rippled sheet. Every
+one is only priced, never uploaded.
+
+| question | Second Life | OpenSim |
+| --- | --- | --- |
+| the price | the texture price (10) for the model, 1 an instance, 10 a texture, and a fee for a costly physics mesh: 0 up to a cost of 3.6, 2 from 7.2 to 87, 10 at 232 | 0: no money module |
+| `model_streaming_cost` | the reference viewer's radius-weighted triangle estimate (`LLMeshCostData::getRadiusWeightedTris`) at half the instance's scale's length, against a budget of **300 000** triangles (the viewer's is 250 000) and the region's circle as π × 181² exactly — 0.050 for the cube, 0.175 for the sheet at one metre, 8.931 at ten | OpenSim's own `streamingCost`: 0.064, 0.144, 7.233 |
+| `streaming_cost` | the same estimate unscaled, at a radius of half a metre whatever the scale: 1.000, 1.831 | not stated |
+| the hull | 0.04 a point and one more (0.36 for eight points, 1.32 for 32); every point but four "discounted" | the same sum |
+| `physics_cost` | the hull's, the physics mesh aside (the instances are of the convex shape type) | the hull's |
+| a physics mesh | `mesh_triangles`, and a cost of 0.04 over each triangle's longest edge at the instance's scale, at least 0.5, **for a flat one**; a rippled sheet of 128 triangles costs 87.371, three times what that gives — how is not known | not looked at |
+| two instances, two meshes | every sum and `streaming_params` counted per instance | every sum per instance |
+| `simulation_cost`, `resource_cost` | 0.5 an instance; the largest of the streaming, physics and simulation costs | the same |
 
 ### `MeshUploadFlag`
 
@@ -303,14 +324,16 @@ one only when the fixtures name an address (`postcard_to`).
 | a balance | stated in the first answer and charged, L$ 10 000 a session; an upload it does not cover refused. **Not a ledger**: nothing else reads it, no balance request is answered and no balance is pushed after a charge | none |
 | an uploader | serves once; spent by a `GET` | serves once; a second post `200`, no body |
 | an object that is no model | refused (`500`) | answered `complete`, nothing stored, the uploader busy from then on |
-| a mesh's first answer | the price alone: **no cost data**, and the meshes are not read | `upload_price` 0, no cost data |
+| a mesh's first answer | priced and costed as above, the meshes' headers, hulls and physics meshes read; refused for a block the header lacks, a header that does not parse (**the words past its first token are its own**) and a face that does not say where; **no fee for a physics mesh, and a physics mesh that is not flat costed as a flat one** | costed by OpenSim's `ModelCost`, ported, its refusals in its words |
 | `MeshUploadFlag` | the name record and `valid` | `valid` |
 | `InventoryThumbnailUpload`, `SendPostcard` | granted, as measured; the thumbnail is stored but **not set on the item** — the inventory has no place for one yet; a postcard is handed to the driver, not mailed, and answered `complete` | not granted |
 
 The rows in bold are what a fake run is not held to: what an upload was
-charged, somebody who cannot pay, a mesh's cost data and bytes, and a
-thumbnail read back, on both flavours; the balance pushed after a charge and
-the two animation refusals' words on `FakeSl`.
+charged, whether somebody short of L$ can pay, and a thumbnail read
+back, on both flavours; the balance pushed after a charge, the two animation
+refusals' words and the physics meshes whose fee or shape is not imitated
+(the flat sheets of 8² and 16² quads, the rippled one) on `FakeSl`. A model's
+upload on `FakeSl` is charged what its first answer quoted.
 
 ### The client and uploads
 

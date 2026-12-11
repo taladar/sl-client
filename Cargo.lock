@@ -9625,6 +9625,7 @@ name = "sl-proto"
 version = "0.1.0"
 dependencies = [
  "md5",
+ "miniz_oxide 0.9.1",
  "pretty_assertions",
  "serde",
  "serde_json",

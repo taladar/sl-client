@@ -3247,6 +3247,7 @@ impl SimCaps {
                     request,
                     expected,
                     upload_price,
+                    cost_data,
                 } => {
                     let ticket =
                         sim.park_caps_upload(cap, CapsUploadMetadata::NewFileInventory(request));
@@ -3255,6 +3256,7 @@ impl SimCaps {
                         policy,
                         self.upload_uploader_url(cap, ticket).as_str(),
                         upload_price,
+                        cost_data,
                         sim.money_balance(),
                     )
                 }
@@ -3275,7 +3277,7 @@ impl SimCaps {
             return CapsResponse::html(404, sim_new_file::OPENSIM_NOT_FOUND);
         }
         let parked = sim.take_caps_upload(cap, ticket);
-        let (expected, _quoted) = sim
+        let (expected, quoted) = sim
             .take_upload_expectation(ticket)
             .unwrap_or((sim_new_file::Expected::Unstated, 0));
         let Some(CapsUploadMetadata::NewFileInventory(new_file)) = parked else {
@@ -3295,6 +3297,7 @@ impl SimCaps {
                     prices,
                     &new_file,
                     expected,
+                    quoted,
                     request.body,
                     sim.money_balance(),
                 ) {

@@ -401,6 +401,182 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         ),
     ),
     (
+        "step1_mesh_detailed",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=0.000,mesh_triangles=0},model_streaming_cost=0.175,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.831,streaming_params={high_lod=14417,low_lod=1143,lowest_lod=280,medium_lod=3779},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=11,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.144,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_detailed_scaled",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=0.000,mesh_triangles=0},model_streaming_cost=8.931,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=8.931,simulation_cost=0.500,streaming_cost=1.831,streaming_params={high_lod=14417,low_lod=1143,lowest_lod=280,medium_lod=3779},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=11,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=7.233,physics_cost=0.360,resource_cost=7.233,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_hull_32",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=1.320,hull_discounted_vertices=28,mesh=0.000,mesh_triangles=0},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=1.320,resource_cost=1.320,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=11,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=1.320,resource_cost=1.320,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_flat_16_at_1",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=231.698,mesh_triangles=512},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=10,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=21,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_flat_2_at_1",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=0.500,mesh_triangles=8},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=11,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_flat_4_at_1",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=3.620,mesh_triangles=32},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=11,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_flat_8_at_1",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=28.963,mesh_triangles=128},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=2,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=13,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_flat_8_at_2",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=14.481,mesh_triangles=128},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=2,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=13,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_flat_8_at_4",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=7.241,mesh_triangles=128},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=2,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=13,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_mesh",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=0.500,mesh_triangles=12},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=11,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_mesh_detailed",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=87.371,mesh_triangles=128},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=2,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=13,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_physics_mesh_scaled",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=0.500,mesh_triangles=12},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=11,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_texture_unplaced",
+        each(
+            Answer::Text(
+                "200: {error={BadValueTypes=[],FaceIndex=0,InstanceIndex=0,MissingParameters=[\"offsett\",\"imagerot\",\"offsets\"],error=\"INVALID_MESH_CONTENTS\",identifier=\"Upload_InvalidAsset\",message=\"Invalid parameters.\"},message=\"Invalid parameters.\",state=\"failure\"}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_textured",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.360,hull_discounted_vertices=4,mesh=0.000,mesh_triangles=0},model_streaming_cost=0.050,num_instances=1,num_meshes=1,num_rigged=0,num_textures=1,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,streaming_cost=1.000,streaming_params={high_lod=280,low_lod=280,lowest_lod=280,medium_lod=280},upload_price_breakdown={mesh_instance=1,mesh_physics=0,mesh_streaming=0,model=10,texture=10}},state=\"upload\",upload_price=21,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.064,physics_cost=0.360,resource_cost=0.500,simulation_cost=0.500,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_two_instances",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.720,hull_discounted_vertices=8,mesh=0.000,mesh_triangles=0},model_streaming_cost=0.100,num_instances=2,num_meshes=1,num_rigged=0,num_textures=0,physics_cost=0.720,resource_cost=1.000,simulation_cost=1.000,streaming_cost=2.000,streaming_params={high_lod=560,low_lod=560,lowest_lod=560,medium_lod=560},upload_price_breakdown={mesh_instance=2,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=12,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.128,physics_cost=0.720,resource_cost=1.000,simulation_cost=1.000,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
+        "step1_mesh_two_meshes",
+        each(
+            Answer::Text(
+                "200: {balance=an amount,data={coalesce=false,model_physics_cost={decomposition=0.000,decomposition_discounted_vertices=0,decomposition_hulls=0,hull=0.720,hull_discounted_vertices=8,mesh=0.000,mesh_triangles=0},model_streaming_cost=0.225,num_instances=2,num_meshes=2,num_rigged=0,num_textures=0,physics_cost=0.720,resource_cost=1.000,simulation_cost=1.000,streaming_cost=2.831,streaming_params={high_lod=14697,low_lod=1423,lowest_lod=560,medium_lod=4059},upload_price_breakdown={mesh_instance=2,mesh_physics=0,mesh_streaming=0,model=10,texture=0}},state=\"upload\",upload_price=12,uploader=<url>}",
+            ),
+            Answer::Text(
+                "200: {data={model_streaming_cost=0.208,physics_cost=0.720,resource_cost=1.000,simulation_cost=1.000,upload_price_breakdown={mesh_instance=0,mesh_physics=0,mesh_streaming=0,model=0,texture=0}},state=\"upload\",upload_price=0,uploader=<url>}",
+            ),
+        ),
+    ),
+    (
         "step1_mesh_no_instances",
         each(
             Answer::Text(
@@ -1538,25 +1714,23 @@ const fn each(second_life: Answer, opensim: Answer) -> Measured<Answer> {
 ///   OpenSim's `EconomyData` states an upload price of L$ 7, its own
 ///   configuration, where the fake OpenSim states the stock money module's
 ///   free uploads (`economy-data` holds each flavour to its price list);
-/// - a **mesh**'s cost data and what is made of its bytes
-///   (`server-fake-grid-mesh-upload-cost`), the refusal of a pauper's mesh
-///   included;
 /// - a thumbnail **read back** from the item: the fake grid's inventory has
 ///   no place for one yet.
-const NOT_IMITATED: &[&str] = &[
-    "pauper_can_pay",
-    "step1_pauper_mesh",
-    "step1_mesh",
-    "step1_mesh_no_physics",
-    "step1_mesh_noise",
-    "thumbnail_item_read_back",
-];
+const NOT_IMITATED: &[&str] = &["pauper_can_pay", "thumbnail_item_read_back"];
 
 /// What a Second-Life-flavoured fake grid is not held to besides: its
 /// verifier's words for an animation it cannot read, which are a Python
-/// interpreter's.
-const NOT_IMITATED_AS_SECOND_LIFE: &[&str] =
-    &["upload_animation_cut_short", "upload_animation_nothing"];
+/// interpreter's; and what a physics mesh costs where that is not known —
+/// one that is not flat, and the fee a costly one adds to the price.
+const NOT_IMITATED_AS_SECOND_LIFE: &[&str] = &[
+    "upload_animation_cut_short",
+    "upload_animation_nothing",
+    "step1_mesh_physics_flat_16_at_1",
+    "step1_mesh_physics_flat_8_at_1",
+    "step1_mesh_physics_flat_8_at_2",
+    "step1_mesh_physics_flat_8_at_4",
+    "step1_mesh_physics_mesh_detailed",
+];
 
 /// A census of the upload capabilities as HTTP.
 #[derive(Debug)]
@@ -2294,7 +2468,91 @@ fn cube(physics: bool) -> Result<Vec<u8>, TestFailure> {
     let mut model = sl_mesh::MeshModel::default()
         .with_every_lod(vec![sl_test_assets::mesh::unit_cube_submesh()]);
     if physics {
-        let mut corners = Vec::new();
+        model = model.with_physics_convex(cube_hull(8));
+    }
+    sl_mesh::encode_mesh(&model)
+        .map_err(|error| TestFailure::Assertion(format!("mesh encode failed: {error}")))
+}
+
+/// A rippled sheet of `side`² quads (two triangles each) across the unit
+/// box. The ripple is a hash of the grid position, so its block does not
+/// compress to nothing.
+fn sheet(side: u32) -> sl_mesh::Submesh {
+    sheet_rippled(side, true)
+}
+
+/// A sheet of `side`² quads across the unit box, flat or rippled (see
+/// [`sheet`]): a flat one's triangles are all of one size.
+fn sheet_rippled(side: u32, rippled: bool) -> sl_mesh::Submesh {
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+    let step = 1.0 / f32::from(u16::try_from(side).unwrap_or(1));
+    for row in 0..=side {
+        for column in 0..=side {
+            let hash = row
+                .wrapping_mul(7919)
+                .wrapping_add(column.wrapping_mul(104_729))
+                % 997;
+            let ripple = f32::from(u16::try_from(hash).unwrap_or(0)) / 997.0 - 0.5;
+            let u = f32::from(u16::try_from(column).unwrap_or(0)) * step;
+            let v = f32::from(u16::try_from(row).unwrap_or(0)) * step;
+            let height = if rippled { ripple * 0.5 } else { 0.0 };
+            positions.push([u - 0.5, v - 0.5, height]);
+            normals.push([0.0, 0.0, 1.0]);
+            uvs.push([u, v]);
+        }
+    }
+    let width = side.saturating_add(1);
+    for row in 0..side {
+        for column in 0..side {
+            let corner = row.saturating_mul(width).saturating_add(column);
+            let above = corner.saturating_add(width);
+            indices.extend([
+                corner,
+                corner.saturating_add(1),
+                above.saturating_add(1),
+                corner,
+                above.saturating_add(1),
+                above,
+            ]);
+        }
+    }
+    sl_mesh::Submesh {
+        positions,
+        normals,
+        uvs,
+        indices,
+        weights: None,
+        normalized_scale: [1.0, 1.0, 1.0],
+        no_geometry: false,
+    }
+}
+
+/// A model whose levels of detail differ: a [`sheet`] of `quads`² quads at
+/// the high level, half as many a side at each coarser one, and the cube at
+/// the lowest — so a fee that weighs the levels by distance can be told from
+/// one that does not. Its physics shape is the cube's.
+fn detailed(quads: u32) -> Result<Vec<u8>, TestFailure> {
+    let model = sl_mesh::MeshModel::default()
+        .with_lod(sl_client_tokio::MeshLod::High, vec![sheet(quads)])
+        .with_lod(sl_client_tokio::MeshLod::Medium, vec![sheet(quads / 2)])
+        .with_lod(sl_client_tokio::MeshLod::Low, vec![sheet(quads / 4)])
+        .with_lod(
+            sl_client_tokio::MeshLod::Lowest,
+            vec![sl_test_assets::mesh::unit_cube_submesh()],
+        )
+        .with_physics_convex(cube_hull(8));
+    sl_mesh::encode_mesh(&model)
+        .map_err(|error| TestFailure::Assertion(format!("mesh encode failed: {error}")))
+}
+
+/// A bounding hull of `points` points: the cube's eight corners for eight,
+/// otherwise a prism of `points / 2` sides inside the unit box.
+fn cube_hull(points: usize) -> sl_mesh::PhysicsConvex {
+    let mut corners = Vec::new();
+    if points == 8 {
         for x in [-0.5_f32, 0.5] {
             for y in [-0.5_f32, 0.5] {
                 for z in [-0.5_f32, 0.5] {
@@ -2302,51 +2560,115 @@ fn cube(physics: bool) -> Result<Vec<u8>, TestFailure> {
                 }
             }
         }
-        model = model.with_physics_convex(sl_mesh::PhysicsConvex {
-            hulls: Vec::new(),
-            bounding_verts: corners,
-            min: [-0.5, -0.5, -0.5],
-            max: [0.5, 0.5, 0.5],
-        });
+    } else {
+        let sides = points / 2;
+        for side in 0..sides {
+            let angle = core::f32::consts::TAU * f32::from(u16::try_from(side).unwrap_or(0))
+                / f32::from(u16::try_from(sides).unwrap_or(1));
+            for z in [-0.5_f32, 0.5] {
+                corners.push([angle.cos() * 0.5, angle.sin() * 0.5, z]);
+            }
+        }
+    }
+    sl_mesh::PhysicsConvex {
+        hulls: Vec::new(),
+        bounding_verts: corners,
+        min: [-0.5, -0.5, -0.5],
+        max: [0.5, 0.5, 0.5],
+    }
+}
+
+/// The unit cube with a bounding hull of `points` points (see [`cube_hull`]),
+/// and `physics_mesh` as its physics mesh where there is one.
+fn cube_with(
+    points: usize,
+    physics_mesh: Option<sl_mesh::Submesh>,
+) -> Result<Vec<u8>, TestFailure> {
+    let mut model = sl_mesh::MeshModel::default()
+        .with_every_lod(vec![sl_test_assets::mesh::unit_cube_submesh()])
+        .with_physics_convex(cube_hull(points));
+    if let Some(physics_mesh) = physics_mesh {
+        model = model.with_physics_mesh(vec![physics_mesh]);
     }
     sl_mesh::encode_mesh(&model)
         .map_err(|error| TestFailure::Assertion(format!("mesh encode failed: {error}")))
+}
+
+/// A model the census prices: the leg's name, its meshes, its instances and
+/// its textures.
+type PricedModel<'name> = (&'name str, Vec<Vec<u8>>, Vec<Llsd>, Vec<Vec<u8>>);
+
+/// How an instance's face shows a texture.
+#[derive(Debug, Clone, Copy)]
+enum FaceImage {
+    /// It shows none.
+    None,
+    /// It shows texture `0` with its repeats and nothing else of where.
+    Unplaced,
+    /// It shows texture `0`, placed as the reference viewer writes it:
+    /// repeats, offsets and rotation.
+    Placed,
+}
+
+/// One instance of a model, as the reference viewer writes it: mesh `mesh`
+/// at `scale`, its one face showing the model's first texture as `image`
+/// says.
+fn model_instance(mesh: i32, scale: [f64; 3], image: FaceImage) -> Llsd {
+    let mut face = HashMap::from([
+        ("diffuse_color".to_owned(), reals([1.0, 1.0, 1.0, 1.0])),
+        ("fullbright".to_owned(), Llsd::Boolean(false)),
+    ]);
+    if !matches!(image, FaceImage::None) {
+        let _previous = face.insert("image".to_owned(), Llsd::Integer(0));
+        let _previous = face.insert("scales".to_owned(), Llsd::Real(1.0));
+        let _previous = face.insert("scalet".to_owned(), Llsd::Real(1.0));
+    }
+    if matches!(image, FaceImage::Placed) {
+        let _previous = face.insert("offsets".to_owned(), Llsd::Real(0.0));
+        let _previous = face.insert("offsett".to_owned(), Llsd::Real(0.0));
+        let _previous = face.insert("imagerot".to_owned(), Llsd::Real(0.0));
+    }
+    map([
+        ("position", reals([0.0, 0.0, 0.0])),
+        ("rotation", reals([0.0, 0.0, 0.0, 1.0])),
+        ("scale", reals(scale)),
+        ("material", Llsd::Integer(3)),
+        ("physics_shape_type", Llsd::Integer(2)),
+        ("mesh", Llsd::Integer(mesh)),
+        ("mesh_name", text("cube")),
+        ("face_list", Llsd::Array(vec![Llsd::Map(face)])),
+    ])
 }
 
 /// The resources of a model upload, as the reference viewer writes them: the
 /// `meshes`, no texture, and one instance of the first mesh where
 /// `instances` asks for one.
 fn model_resources(meshes: Vec<Vec<u8>>, instances: bool) -> Llsd {
-    let instance = map([
-        ("position", reals([0.0, 0.0, 0.0])),
-        ("rotation", reals([0.0, 0.0, 0.0, 1.0])),
-        ("scale", reals([1.0, 1.0, 1.0])),
-        ("material", Llsd::Integer(3)),
-        ("physics_shape_type", Llsd::Integer(2)),
-        ("mesh", Llsd::Integer(0)),
-        ("mesh_name", text("cube")),
-        (
-            "face_list",
-            Llsd::Array(vec![map([
-                ("diffuse_color", reals([1.0, 1.0, 1.0, 1.0])),
-                ("fullbright", Llsd::Boolean(false)),
-            ])]),
-        ),
-    ]);
+    let instances = if instances {
+        vec![model_instance(0, [1.0, 1.0, 1.0], FaceImage::None)]
+    } else {
+        Vec::new()
+    };
+    model_resources_with(meshes, instances, Vec::new())
+}
+
+/// The resources of a model upload: `meshes`, `instances` of them and
+/// `textures`.
+fn model_resources_with(
+    meshes: Vec<Vec<u8>>,
+    instances: Vec<Llsd>,
+    textures: Vec<Vec<u8>>,
+) -> Llsd {
     map([
         (
             "mesh_list",
             Llsd::Array(meshes.into_iter().map(Llsd::Binary).collect()),
         ),
-        ("texture_list", Llsd::Array(Vec::new())),
         (
-            "instance_list",
-            Llsd::Array(if instances {
-                vec![instance]
-            } else {
-                Vec::new()
-            }),
+            "texture_list",
+            Llsd::Array(textures.into_iter().map(Llsd::Binary).collect()),
         ),
+        ("instance_list", Llsd::Array(instances)),
         ("source_format", map([("high", Llsd::Integer(0))])),
         ("metric", text("MUT_Unspecified")),
     ])
@@ -2467,7 +2789,7 @@ async fn census(
         texture_legs(&mut census, session, &cap, destinations, prices, &small).await?;
     sound_legs(&mut census, session, &cap, destinations, prices).await?;
     animation_legs(&mut census, session, &cap, destinations, prices).await?;
-    mesh_legs(&mut census, session, &cap, destinations).await?;
+    mesh_legs(&mut census, session, &cap, destinations, &small).await?;
     flag_legs(&mut census, session).await?;
     thumbnail_legs(&mut census, session, destinations, thumbnail_item).await?;
     postcard_legs(&mut census, session, postcard_to.as_deref()).await?;
@@ -2980,6 +3302,7 @@ async fn mesh_legs(
     session: &mut Session,
     cap: &str,
     destinations: Destinations,
+    small: &[u8],
 ) -> Result<(), TestFailure> {
     let request = |census: &Census<'_>, key: &str, resources: Option<Llsd>| {
         model_request(
@@ -3015,6 +3338,100 @@ async fn mesh_legs(
         Some(model_resources(vec![cube(false)?], true)),
     );
     let _reply = census.step1(cap, "mesh_no_physics", &body).await?;
+
+    // What the price and the cost data are made of: levels of detail that
+    // differ, drawn small and large; two instances, two meshes; a texture,
+    // placed and not; a bigger hull; physics meshes of a few triangles and
+    // of many, drawn small and large. Each is only priced, never uploaded.
+    let unit = [1.0, 1.0, 1.0];
+    let plain = |mesh: i32| model_instance(mesh, unit, FaceImage::None);
+    let cube_mesh = sl_test_assets::mesh::unit_cube_submesh;
+    let legs: [PricedModel<'_>; 10] = [
+        (
+            "mesh_detailed",
+            vec![detailed(32)?],
+            vec![plain(0)],
+            Vec::new(),
+        ),
+        (
+            "mesh_detailed_scaled",
+            vec![detailed(32)?],
+            vec![model_instance(0, [10.0, 10.0, 10.0], FaceImage::None)],
+            Vec::new(),
+        ),
+        (
+            "mesh_two_instances",
+            vec![cube(true)?],
+            vec![plain(0), plain(0)],
+            Vec::new(),
+        ),
+        (
+            "mesh_two_meshes",
+            vec![cube(true)?, detailed(32)?],
+            vec![plain(0), plain(1)],
+            Vec::new(),
+        ),
+        (
+            "mesh_textured",
+            vec![cube(true)?],
+            vec![model_instance(0, unit, FaceImage::Placed)],
+            vec![small.to_vec()],
+        ),
+        (
+            "mesh_texture_unplaced",
+            vec![cube(true)?],
+            vec![model_instance(0, unit, FaceImage::Unplaced)],
+            vec![small.to_vec()],
+        ),
+        (
+            "mesh_hull_32",
+            vec![cube_with(32, None)?],
+            vec![plain(0)],
+            Vec::new(),
+        ),
+        (
+            "mesh_physics_mesh",
+            vec![cube_with(8, Some(cube_mesh()))?],
+            vec![plain(0)],
+            Vec::new(),
+        ),
+        (
+            "mesh_physics_mesh_detailed",
+            vec![cube_with(8, Some(sheet(8)))?],
+            vec![plain(0)],
+            Vec::new(),
+        ),
+        (
+            "mesh_physics_mesh_scaled",
+            vec![cube_with(8, Some(cube_mesh()))?],
+            vec![model_instance(0, [4.0, 4.0, 4.0], FaceImage::None)],
+            Vec::new(),
+        ),
+    ];
+    for (key, meshes, instances, textures) in legs {
+        let body = request(
+            census,
+            key,
+            Some(model_resources_with(meshes, instances, textures)),
+        );
+        let _reply = census.step1(cap, key, &body).await?;
+    }
+    // A physics mesh's cost against its triangles' count and size: flat
+    // sheets, whose triangles are all of one size, of a few quads a side and
+    // of many, drawn at one metre and larger.
+    for (side, scale) in [(2, 1.0), (4, 1.0), (8, 1.0), (16, 1.0), (8, 2.0), (8, 4.0)] {
+        let key = format!("mesh_physics_flat_{side}_at_{scale}");
+        let body = request(
+            census,
+            &key,
+            Some(model_resources_with(
+                vec![cube_with(8, Some(sheet_rippled(side, false)))?],
+                vec![model_instance(0, [scale; 3], FaceImage::None)],
+                Vec::new(),
+            )),
+        );
+        let _reply = census.step1(cap, &key, &body).await?;
+    }
 
     // The model, and its upload: the second request carries the resources
     // alone, as LLSD.

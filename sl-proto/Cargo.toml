@@ -17,6 +17,9 @@ exclude = { workspace = true }
 
 [dependencies]
 md5 = { workspace = true }
+# What a grid reads of a model's meshes at its fee request
+# (`sim_model_cost`): their zlib blocks. Already in the tree through sl-wire.
+miniz_oxide = { version = "0.9.1" }
 serde = { workspace = true, features = ["derive", "rc"] }
 sl-lsl = { workspace = true, features = ["serde"] }
 sl-marketplace = { path = "../sl-marketplace", version = "0.1.0" }

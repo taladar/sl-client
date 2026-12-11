@@ -31,6 +31,7 @@ use uuid::Uuid;
 
 use crate::MIN_2K_TEXTURE_AREA;
 use crate::sim_caps::CapsResponse;
+use crate::sim_model_cost::{self, Unquoted};
 
 /// Which grid's `NewFileAgentInventory` a surface serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -180,6 +181,9 @@ pub(crate) enum FirstStep {
         expected: Expected,
         /// The price the first answer states.
         upload_price: i32,
+        /// The costs of a model the first answer states as its `data`, where
+        /// the upload is one.
+        cost_data: Option<Llsd>,
     },
 }
 
@@ -326,6 +330,7 @@ fn plain_first_step(method: &str, body: &[u8]) -> FirstStep {
         request: lenient(&root),
         expected: Expected::Unstated,
         upload_price: 0,
+        cost_data: None,
     }
 }
 
@@ -341,21 +346,22 @@ fn open_sim_first_step(method: &str, body: &[u8]) -> FirstStep {
         return FirstStep::Refused(CapsResponse::status(500));
     };
     let request = lenient(&root);
-    if request.asset_type == "mesh" {
-        let has = |key: &str| {
-            root.get("asset_resources")
-                .and_then(|resources| resources.get(key))
-                .and_then(Llsd::as_array)
-                .is_some_and(|entries| !entries.is_empty())
-        };
-        if !(has("mesh_list") && has("instance_list")) {
-            return FirstStep::Refused(open_sim_refusal("missing model information."));
+    let cost_data = if request.asset_type == "mesh" {
+        match sim_model_cost::open_sim_quote(&root) {
+            Ok(data) => Some(data),
+            Err(Unquoted::Refused(words)) => {
+                return FirstStep::Refused(open_sim_refusal(&words));
+            }
+            Err(Unquoted::Crashed) => return FirstStep::Refused(CapsResponse::status(500)),
         }
-    }
+    } else {
+        None
+    };
     FirstStep::Taken {
         request,
         expected: Expected::Unstated,
         upload_price: 0,
+        cost_data,
     }
 }
 
@@ -423,6 +429,21 @@ fn second_life_first_step(
     {
         return FirstStep::Refused(refused);
     }
+    let quote = if request.asset_type == "mesh" {
+        match sim_model_cost::second_life_quote(&root, prices) {
+            Ok(quote) => Some(quote),
+            Err(refusal) => {
+                return FirstStep::Refused(second_life_refusal(
+                    200,
+                    "Upload_InvalidAsset",
+                    &refusal.message,
+                    refusal.fields,
+                ));
+            }
+        }
+    } else {
+        None
+    };
     if !filed_as.contains(&request.inventory_type.as_str()) {
         let listed: Vec<String> = filed_as.iter().map(|class| format!("'{class}'")).collect();
         let message = format!(
@@ -440,12 +461,13 @@ fn second_life_first_step(
             )],
         ));
     }
-    // The price the first answer states is the class's: a texture's size is
-    // not known until its bytes arrive.
-    let upload_price = match request.asset_type.as_str() {
-        "sound" => prices.sound,
-        "animatn" => prices.animation,
-        _ => prices.texture,
+    // The price the first answer states is the class's, a model's what it is
+    // costed at: a texture's size is not known until its bytes arrive.
+    let upload_price = match (&quote, request.asset_type.as_str()) {
+        (Some(quote), _) => quote.upload_price,
+        (None, "sound") => prices.sound,
+        (None, "animatn") => prices.animation,
+        (None, _) => prices.texture,
     };
     if let Some(balance) = balance
         && balance < i64::from(upload_price)
@@ -456,6 +478,7 @@ fn second_life_first_step(
         request,
         expected: expected_of(&root),
         upload_price,
+        cost_data: quote.map(|quote| quote.data),
     }
 }
 
@@ -520,12 +543,16 @@ pub(crate) fn uploader_answer(
     policy: NewFilePolicy,
     uploader: &str,
     upload_price: i32,
+    cost_data: Option<Llsd>,
     balance: Option<i64>,
 ) -> CapsResponse {
     let mut body: HashMap<String, Llsd> = HashMap::from([
         ("state".to_owned(), text("upload")),
         ("uploader".to_owned(), text(uploader)),
     ]);
+    if let Some(data) = cost_data {
+        let _previous = body.insert("data".to_owned(), data);
+    }
     match policy {
         NewFilePolicy::Plain => {}
         NewFilePolicy::OpenSim => {
@@ -545,11 +572,14 @@ pub(crate) fn uploader_answer(
 }
 
 /// What Second Life makes of the bytes of an upload: the price to charge, or
-/// the refusal to answer with.
+/// the refusal to answer with. `quoted` is what the first answer stated,
+/// which is a model's price: it is costed from the first request, not from
+/// the bytes.
 pub(crate) fn second_life_bytes(
     prices: UploadPrices,
     request: &NewFileAgentInventoryRequest,
     expected: Expected,
+    quoted: i32,
     data: &[u8],
     balance: Option<i64>,
 ) -> Result<i32, CapsResponse> {
@@ -598,6 +628,7 @@ pub(crate) fn second_life_bytes(
             }
             prices.animation
         }
+        "mesh" => quoted,
         _ => prices.texture,
     };
     if let Expected::Stated(stated) = expected {
@@ -892,7 +923,14 @@ mod tests {
             &parse_llsd_xml(&String::from_utf8_lossy(&request("sound", "sound", None)))
                 .unwrap_or(Llsd::Undef),
         );
-        let noise = second_life_bytes(prices, &sound, Expected::Stated(10), b"noise", Some(100));
+        let noise = second_life_bytes(
+            prices,
+            &sound,
+            Expected::Stated(10),
+            10,
+            b"noise",
+            Some(100),
+        );
         assert!(noise.is_err_and(|refused| {
             String::from_utf8_lossy(&refused.body).contains("Internal error from verifier.")
         }));
@@ -901,14 +939,21 @@ mod tests {
             ..sound
         };
         assert_eq!(
-            second_life_bytes(prices, &wearable, Expected::Unstated, b"", Some(100)).ok(),
+            second_life_bytes(prices, &wearable, Expected::Unstated, 10, b"", Some(100)).ok(),
             Some(10)
         );
-        let differs = second_life_bytes(prices, &wearable, Expected::Stated(0), b"", Some(100));
+        let differs = second_life_bytes(prices, &wearable, Expected::Stated(0), 10, b"", Some(100));
         assert!(differs.is_err_and(|refused| {
             String::from_utf8_lossy(&refused.body).contains("Upload_UploadPriceDiffers")
         }));
-        let poor = second_life_bytes(prices, &wearable, Expected::Stated(1000), b"", Some(100));
+        let poor = second_life_bytes(
+            prices,
+            &wearable,
+            Expected::Stated(1000),
+            10,
+            b"",
+            Some(100),
+        );
         assert!(poor.is_err_and(|refused| {
             String::from_utf8_lossy(&refused.body)
                 .contains("Upload_InsufficientLindenDollarBalance")

@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 130 |
-| ready | 281 |
+| ideas | 131 |
+| ready | 280 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1710 |
+| done | 1711 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2220** |
+| **total** | **2221** |
 
-## ideas (130)
+## ideas (131)
 
 ### protocol
 
@@ -265,6 +265,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-opensim-arrival-bakes`](ideas/server-fake-grid-opensim-arrival-bakes.md)
   — The OpenSim flavour names solid fixture bakes where OpenSim names the
   default placeholder
+- [`server-fake-grid-physics-mesh-cost`](ideas/server-fake-grid-physics-mesh-cost.md)
+  — Fake grid — what Second Life charges for a physics mesh that is not flat
 - [`server-fake-grid-telehub-routing`](ideas/server-fake-grid-telehub-routing.md)
   — Fake grid — route a scripted teleport by a telehub placed as Mauve's
 - [`server-fake-grid-teleport-edges`](ideas/server-fake-grid-teleport-edges.md)
@@ -315,7 +317,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (281)
+## ready (280)
 
 ### viewer
 
@@ -980,9 +982,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
   grid — god tools as OpenSim answers them (blocked by `gridspec-god-tools`
   (done))
-- [`server-fake-grid-mesh-upload-cost`](ready/server-fake-grid-mesh-upload-cost.md)
-  — Fake grid — mesh upload costing and refusals (blocked by
-  `gridspec-asset-upload` (done))
 - [`server-fake-grid-object-update-forms`](ready/server-fake-grid-object-update-forms.md)
   — Fake grid — send compressed, terse and cached object updates as each grid
   does (blocked by `gridspec-object-update-stream` (done))
@@ -1140,7 +1139,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1710)
+## done (1711)
 
 ### protocol
 
@@ -4580,6 +4579,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   grid — serve each flavour's LSL syntax document and advertise its id
 - [`server-fake-grid-material-edits`](done/server-fake-grid-material-edits.md) —
   Fake grid — apply legacy and PBR material edits and push overrides
+- [`server-fake-grid-mesh-upload-cost`](done/server-fake-grid-mesh-upload-cost.md)
+  — Fake grid — mesh upload costing and refusals (blocked by
+  `gridspec-asset-upload` (done))
 - [`server-fake-grid-money-ledger`](done/server-fake-grid-money-ledger.md) —
   Fake grid — a money ledger: balances, transfers, buying and paying (blocked by
   `gridspec-money` (done), `gridspec-land-transactions` (done))

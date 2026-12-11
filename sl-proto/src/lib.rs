@@ -29,6 +29,7 @@ mod sim_caps;
 mod sim_experiences;
 mod sim_groups;
 mod sim_inventory;
+mod sim_model_cost;
 mod sim_mutes;
 mod sim_new_file;
 mod sim_notecard;
