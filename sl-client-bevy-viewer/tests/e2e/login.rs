@@ -221,15 +221,12 @@ mod test {
                 // The newcomer must not outlive the stage: log it out again.
                 // Its events and diagnostics drain on unread, so the run
                 // loop never stalls on a full channel.
-                let running = sl_fake_grid::run_client(client);
+                let running = sl_client_tokio::LiveSession::spawn(client);
                 running
                     .commands
                     .send(sl_client_tokio::Command::Logout)
                     .await?;
-                drop(running.commands);
-                tokio::time::timeout(WAIT, running.run).await.map_err(
-                    |_elapsed| "the second session had not logged out within a minute",
-                )???;
+                running.end_within(WAIT).await?;
             }
             (SecondLogin::Refused, Err(sl_client_tokio::Error::LoginRejected { failure, .. }))
                 if failure.reason == "presence" => {}

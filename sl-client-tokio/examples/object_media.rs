@@ -12,11 +12,10 @@
 use std::time::Duration;
 
 use sl_client_tokio::{
-    Client, Command, DeRezDestination, DisconnectReason, Event, InventoryFolderKey, LoginParams,
-    LoginRequest, MediaEntry, PrimShape, ScopedObjectId, Throttle, TransactionId, Uuid, Vector,
-    pcode,
+    Client, Command, DeRezDestination, DisconnectReason, Event, InventoryFolderKey, LiveSession,
+    LoginParams, LoginRequest, MediaEntry, PrimShape, ScopedObjectId, Throttle, TransactionId,
+    Uuid, Vector, pcode,
 };
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -66,10 +65,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = Client::connect(LoginParams { login_uri, request }).await?;
     info!("login succeeded; running session");
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(256);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(16);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     // The local id + full id of our freshly-rezzed prim, once we recognise it.
     let mut target_local: Option<ScopedObjectId> = None;

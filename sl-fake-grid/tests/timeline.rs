@@ -13,13 +13,13 @@ mod test {
     use pretty_assertions::assert_eq;
     use sl_client_tokio::{
         Client, Command, EnvironmentPushAction, Event, ExperienceEnvironmentPush, ExperienceEvent,
-        ExperienceEventPermission, ExperienceKey, ExperiencePermission, Llsd, LoginParams,
-        LoginRequest, StartLocation,
+        ExperienceEventPermission, ExperienceKey, ExperiencePermission, LiveSession, Llsd,
+        LoginParams, LoginRequest, StartLocation,
     };
     use sl_fake_grid::scenario::STOCK_SCRIPTED_OBJECT_LOCAL_ID;
     use sl_fake_grid::{
-        AccountConfig, Action, At, FakeAgent, FakeGrid, FakeGridBuilder, RegionConfig,
-        RunningClient, Scenario, Timeline, run_client,
+        AccountConfig, Action, At, FakeAgent, FakeGrid, FakeGridBuilder, RegionConfig, Scenario,
+        Timeline,
     };
     use sl_types::lsl::Vector;
     use sl_types::map::RegionCoordinates;
@@ -122,12 +122,13 @@ mod test {
             );
         let (grid, client, _agent) = start(timeline, Vec::new()).await?;
 
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let mut moved = false;
         let mut marked = false;
@@ -214,12 +215,13 @@ mod test {
             );
         let (grid, client, _agent) = start(timeline, Vec::new()).await?;
 
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let mut seen = Vec::new();
         let deadline = whole_wait();
@@ -281,12 +283,13 @@ mod test {
             );
         let (grid, client, _agent) = start(timeline, Vec::new()).await?;
 
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let mut seen = Vec::new();
         let deadline = whole_wait();
@@ -336,12 +339,13 @@ mod test {
             .after(Duration::ZERO, Action::Marker("blocked".to_owned()));
         let (grid, client, _agent) = start(timeline, Vec::new()).await?;
 
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let deadline = whole_wait();
         loop {
@@ -416,12 +420,13 @@ mod test {
             .then(At::AfterArrival(LEAD_IN), Action::Marker("east".to_owned()));
         let (grid, client, _agent) = start(timeline, vec![east]).await?;
 
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let east_handle = grid.region_handle(EAST_REGION).ok_or("no eastern region")?;
         let mut arrived = false;
@@ -489,12 +494,13 @@ mod test {
         // Subscribed before the client runs, so it cannot slip past.
         let mut server_events = agent.events();
 
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let deadline = whole_wait();
         loop {

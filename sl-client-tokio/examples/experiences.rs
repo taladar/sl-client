@@ -17,7 +17,7 @@
 use std::time::Duration;
 
 use sl_client_tokio::{
-    Client, Command, DisconnectReason, Event, LoginParams, LoginRequest, Throttle,
+    Client, Command, DisconnectReason, Event, LiveSession, LoginParams, LoginRequest, Throttle,
 };
 use sl_proto::{ExperienceInfo, ExperienceKey};
 use tokio::sync::mpsc;
@@ -50,10 +50,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = Client::connect(LoginParams { login_uri, request }).await?;
     info!("login succeeded; running session");
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(512);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(32);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     while let Some(event) = event_rx.recv().await {
         match event {

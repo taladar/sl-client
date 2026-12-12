@@ -7,20 +7,20 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use sl_client_tokio::{
-    AgentKey, CircuitId, CircuitProbe, Client, ClientDirectories, Command, DeRezDestination,
-    Diagnostic, Event, ExperienceKey, GroupKey, InventoryCacheConfig, LoginAccount, LoginParams,
-    LoginRejectKind, LoginRequest, MeshKey, ObjectKey, RegionHandle, RegionHandshakeReplyFlags,
-    ScopedObjectId, StartLocation, TransactionId, Uuid,
+    AgentKey, CapabilityMap, CircuitId, CircuitProbe, Client, ClientDirectories, Command,
+    DeRezDestination, Diagnostic, EndError, Event, ExperienceKey, GroupKey, InventoryCacheConfig,
+    LiveSession, LoginAccount, LoginAnswers, LoginFailure, LoginParams, LoginRejectKind,
+    LoginRequest, MeshKey, MfaChallenge, NeighbourCapabilityMaps, ObjectKey, RegionHandle,
+    RegionHandshakeReplyFlags, ScopedObjectId, StartLocation, TransactionId, Uuid,
 };
 use sl_repl::{Avatar, CooldownError, LoginCooldown};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
+use tokio::sync::{mpsc, watch};
 
 use crate::fixtures::Fixtures;
 use crate::grid::Grid;
@@ -125,23 +125,19 @@ pub struct Session {
     /// waited for a region handshake first still sees an announcement that
     /// beat the handshake.
     neighbour_log: crate::crossing::NeighbourLog,
-    /// Inbound events from the run loop, after a forwarder has drained them off
-    /// the run loop's bounded channel into this unbounded one. A case typically
-    /// waits on one session at a time, leaving the others' event channels unread;
-    /// because each runtime's run loop blocks while pushing an event onto a full
-    /// channel, an unread bounded channel would stall that session's run loop
-    /// (its queued commands never transmit, its incoming packets never decode).
-    /// The forwarder keeps every session draining regardless of which one the
-    /// case is currently reading, so no avatar can stall another.
-    events: mpsc::UnboundedReceiver<Event>,
-    /// Outbound commands to the run loop.
-    commands: mpsc::Sender<Command>,
-    /// Protocol diagnostics collected from the run loop's diagnostic channel,
-    /// so a case can inspect anomalies (e.g. a missing `LogoutReply`) that are
-    /// kept separate from [`Event`] and would otherwise only be logged.
-    diagnostics: Arc<Mutex<Vec<Diagnostic>>>,
-    /// The spawned `Client::run` task.
-    run: JoinHandle<Result<(), sl_client_tokio::Error>>,
+    /// The live run loop, while the avatar is logged in: its events, drained
+    /// off the run loop as they come whether or not the case reads them (a
+    /// case typically waits on one session at a time, and an unread session
+    /// must not stall), its commands and the task itself. `None` after a
+    /// [`Session::disconnect`] or [`Session::vanish`], until a
+    /// [`Session::relogin`].
+    live: Option<LiveSession>,
+    /// Protocol diagnostics collected from the run loop, so a case can inspect
+    /// anomalies (e.g. a missing `LogoutReply`) that are kept separate from
+    /// [`Event`] and would otherwise only be logged: the live session's
+    /// receiver (moved out of [`live`](Self::live) at login) and every
+    /// diagnostic read off it so far.
+    diagnostics: Mutex<(mpsc::UnboundedReceiver<Diagnostic>, Vec<Diagnostic>)>,
     /// The grid this session belongs to, retained so the session can reconnect
     /// the same avatar mid-case (see [`Session::relogin`]).
     grid: Grid,
@@ -186,16 +182,13 @@ pub struct Session {
     /// with [`Session::relogin_with_handshake_flags`].
     handshake_flags: RegionHandshakeReplyFlags,
     /// Each neighbour region's capability map as its seed answered, keyed by
-    /// the neighbour's simulator address.
-    neighbour_caps: Arc<Mutex<NeighbourCapabilityMaps>>,
-    /// Whether the run loop is currently live. A [`Session::disconnect`] tears it
-    /// down (the avatar goes offline on the grid) without discarding the identity
-    /// needed to [`Session::relogin`].
-    connected: bool,
-    /// The region's capability map (name → URL), captured from the run loop's
-    /// caps reporter and refreshed on every region change. A case reads a cap
-    /// (e.g. `GetTexture`) from it to drive a `TextureStore`.
-    caps: Arc<Mutex<std::collections::HashMap<String, String>>>,
+    /// the neighbour's simulator address. Kept beside [`live`](Self::live),
+    /// so the last maps can still be read once the session has gone offline.
+    neighbour_caps: watch::Receiver<NeighbourCapabilityMaps>,
+    /// The region's capability map (name → URL), refreshed on every region
+    /// change. A case reads a cap (e.g. `GetTexture`) from it to drive a
+    /// `TextureStore`.
+    caps: watch::Receiver<CapabilityMap>,
     /// What this session's rez commands brought into the world and it still
     /// owns, kept by [`Session::send`] and the event forwarder rather than by
     /// the case body, so the runner can clear it away with
@@ -221,20 +214,13 @@ impl Session {
     /// `None` if the caps have not arrived yet or the region does not offer it.
     #[must_use]
     pub fn cap(&self, name: &str) -> Option<String> {
-        match self.caps.lock() {
-            Ok(caps) => caps.get(name).cloned(),
-            Err(poisoned) => poisoned.into_inner().get(name).cloned(),
-        }
+        self.caps.borrow().get(name).cloned()
     }
 
     /// The names of every capability the current region granted.
     #[must_use]
     pub fn capability_names(&self) -> std::collections::BTreeSet<String> {
-        let caps = self
-            .caps
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        caps.keys().cloned().collect()
+        self.caps.borrow().keys().cloned().collect()
     }
 
     /// The names of every capability each neighbour region granted, by the
@@ -243,11 +229,9 @@ impl Session {
     pub fn neighbour_capability_names(
         &self,
     ) -> Vec<(SocketAddr, std::collections::BTreeSet<String>)> {
-        let maps = self
-            .neighbour_caps
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        maps.iter()
+        self.neighbour_caps
+            .borrow()
+            .iter()
             .map(|(sim, map)| (*sim, map.keys().cloned().collect()))
             .collect()
     }
@@ -405,26 +389,36 @@ impl Session {
 
     /// A snapshot of the protocol diagnostics seen so far on this session.
     ///
-    /// Diagnostics are collected on a background task, so a case that has just
-    /// observed the event a diagnostic accompanies (e.g. [`Event::LoggedOut`]
-    /// after a logout that timed out) should allow a brief grace for the
-    /// diagnostic to be recorded before reading them.
+    /// Diagnostics are forwarded off the run loop on a background task, so a
+    /// case that has just observed the event a diagnostic accompanies (e.g.
+    /// [`Event::LoggedOut`] after a logout that timed out) should allow a brief
+    /// grace for the diagnostic to arrive before reading them.
     #[must_use]
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
-        self.diagnostics.lock().map_or_else(
-            |poisoned| poisoned.into_inner().clone(),
-            |guard| guard.clone(),
-        )
+        let mut guard = self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (receiver, seen) = &mut *guard;
+        while let Ok(diagnostic) = receiver.try_recv() {
+            seen.push(diagnostic);
+        }
+        let snapshot = seen.clone();
+        drop(guard);
+        snapshot
     }
 
     /// A cloned handle to this session's command channel, for the one job
     /// [`Session::send`] cannot do: getting a last command out from a `Drop`
-    /// guard, where there is no `await` and no borrow of the session left.
+    /// guard, where there is no `await` and no borrow of the session left. A
+    /// disconnected session's handle sends nothing.
     #[must_use]
     pub fn commander(&self) -> Commander {
-        Commander {
-            commands: self.commands.clone(),
-        }
+        let commands = self.live.as_ref().map_or_else(
+            || mpsc::channel::<Command>(1).0,
+            |live| live.commands.clone(),
+        );
+        Commander { commands }
     }
 
     /// Send a command to the run loop.
@@ -438,11 +432,13 @@ impl Session {
     ///
     /// Returns [`TestFailure::Disconnected`] if the run loop has stopped.
     pub async fn send(&self, command: Command) -> Result<(), TestFailure> {
+        let closed = || TestFailure::Disconnected("command channel closed".to_owned());
+        let live = self.live.as_ref().ok_or_else(closed)?;
         self.rezzes.note_command(&command, self.region_handle);
-        self.commands
+        live.commands
             .send(command)
             .await
-            .map_err(|_closed| TestFailure::Disconnected("command channel closed".to_owned()))
+            .map_err(|_closed| closed())
     }
 
     /// Await the first event for which `predicate` returns `Some`, up to
@@ -499,7 +495,10 @@ impl Session {
         // Split the disjoint field borrows so the drain loop can keep the cached
         // region identity current while it reads events.
         let agent = self.agent_id;
-        let events = &mut self.events;
+        let Some(live) = self.live.as_mut() else {
+            return Err(TestFailure::Disconnected("event channel closed".to_owned()));
+        };
+        let events = &mut live.events;
         let region_handle = &mut self.region_handle;
         let circuit_id = &mut self.circuit_id;
         let handshakes = &mut self.handshakes;
@@ -584,29 +583,18 @@ impl Session {
     /// Returns [`TestFailure::Client`] if the run loop errored,
     /// [`TestFailure::Join`] if the task panicked, or [`TestFailure::Timeout`]
     /// if it had to be aborted.
-    pub async fn logout(mut self) -> Result<(), TestFailure> {
-        // A full command channel is a run loop that has stopped reading it.
-        let _sent = tokio::time::timeout(LOGOUT_GRACE, self.commands.send(Command::Logout)).await;
-        let _logged_out = self
-            .wait_for(LOGOUT_GRACE, |event| {
-                matches!(event, Event::LoggedOut).then_some(())
+    pub async fn logout(self) -> Result<(), TestFailure> {
+        let Some(mut live) = self.live else {
+            return Ok(());
+        };
+        let _logged_out = live.log_out(LOGOUT_GRACE).await;
+        live.end_within(RUN_END_GRACE)
+            .await
+            .map_err(|error| match error {
+                EndError::Client(error) => TestFailure::Client(error),
+                EndError::Join(join) => TestFailure::Join(join.to_string()),
+                aborted @ EndError::Aborted(_) => TestFailure::Timeout(aborted.to_string()),
             })
-            .await;
-        drop(self.commands);
-        let mut run = self.run;
-        match tokio::time::timeout(RUN_END_GRACE, &mut run).await {
-            Ok(Ok(Ok(()))) => Ok(()),
-            Ok(Ok(Err(error))) => Err(TestFailure::Client(error)),
-            Ok(Err(join)) => Err(TestFailure::Join(join.to_string())),
-            Err(_elapsed) => {
-                run.abort();
-                Err(TestFailure::Timeout(format!(
-                    "the client's run loop had not ended {} s after its commands closed, and was \
-                     aborted",
-                    RUN_END_GRACE.as_secs()
-                )))
-            }
-        }
     }
 
     /// Derez into the agent's Trash whatever this session's rez commands
@@ -625,7 +613,7 @@ impl Session {
     /// everything went), or nothing at all for a session that is not
     /// connected.
     pub async fn clear_rezzed(&mut self) -> Vec<ObjectKey> {
-        if !self.connected {
+        if !self.is_connected() {
             return Vec::new();
         }
         let Leftovers { objects, trash } = self.rezzes.leftovers();
@@ -690,7 +678,7 @@ impl Session {
     /// Whether the run loop is currently live (i.e. the avatar is logged in).
     #[must_use]
     pub const fn is_connected(&self) -> bool {
-        self.connected
+        self.live.is_some()
     }
 
     /// Log this avatar out and tear the run loop down *without* discarding the
@@ -708,39 +696,17 @@ impl Session {
     /// is forced down regardless), but the signature is fallible for symmetry
     /// with [`Session::relogin`] and to allow stricter teardown later.
     pub async fn disconnect(&mut self) -> Result<(), TestFailure> {
-        if !self.connected {
-            return Ok(());
-        }
         // Request a clean logout, then force the run loop down by closing the
-        // command channel (mirrors `logout`), and join the task.
-        self.commands.send(Command::Logout).await.ok();
-        let _logged_out = self
-            .wait_for(LOGOUT_GRACE, |event| {
-                matches!(event, Event::LoggedOut).then_some(())
-            })
-            .await;
-        // Replace the live command sender with a dead one (its receiver is
-        // dropped immediately): this drops the only live sender, so the run
-        // loop sees its command channel close and shuts down, and any later
-        // `send` on this disconnected session fails cleanly.
-        let (dead_tx, dead_rx) = mpsc::channel::<Command>(1);
-        drop(dead_rx);
-        self.commands = dead_tx;
-        // Swap the real run task out for an already-finished placeholder so the
-        // struct stays valid, then await the real one.
-        let placeholder = tokio::spawn(async { Ok(()) });
-        let run = std::mem::replace(&mut self.run, placeholder);
-        match run.await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!("run loop error on disconnect: {error}"),
-            Err(join) => tracing::warn!("run task join error on disconnect: {join}"),
+        // command channel (mirrors `logout`), and join the task. Without the
+        // live session, any later `send` fails cleanly and `wait_for` returns
+        // at once rather than blocking until a timeout.
+        let Some(mut live) = self.live.take() else {
+            return Ok(());
+        };
+        let _logged_out = live.log_out(LOGOUT_GRACE).await;
+        if let Err(error) = live.end().await {
+            tracing::warn!("the run loop did not end cleanly on disconnect: {error}");
         }
-        // Replace the event receiver with a closed one (its sender is dropped),
-        // so `wait_for` on a disconnected session returns immediately rather
-        // than blocking until a timeout.
-        let (_event_tx, event_rx) = mpsc::unbounded_channel::<Event>();
-        self.events = event_rx;
-        self.connected = false;
         Ok(())
     }
 
@@ -755,24 +721,12 @@ impl Session {
     /// Never returns an error today; fallible for symmetry with
     /// [`Session::disconnect`].
     pub async fn vanish(&mut self) -> Result<(), TestFailure> {
-        if !self.connected {
+        let Some(live) = self.live.take() else {
             return Ok(());
+        };
+        if let Err(error) = live.vanish().await {
+            tracing::warn!("the run loop had already failed when it vanished: {error}");
         }
-        let placeholder = tokio::spawn(async { Ok(()) });
-        let run = std::mem::replace(&mut self.run, placeholder);
-        run.abort();
-        match run.await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!("run loop error on vanishing: {error}"),
-            Err(join) if join.is_cancelled() => {}
-            Err(join) => tracing::warn!("run task join error on vanishing: {join}"),
-        }
-        let (dead_tx, dead_rx) = mpsc::channel::<Command>(1);
-        drop(dead_rx);
-        self.commands = dead_tx;
-        let (_event_tx, event_rx) = mpsc::unbounded_channel::<Event>();
-        self.events = event_rx;
-        self.connected = false;
         Ok(())
     }
 
@@ -1172,57 +1126,67 @@ fn shared_cache_dir() -> PathBuf {
 /// Returns a [`TestFailure`] if the login URI is invalid, the start location
 /// cannot be parsed, MFA is required but unavailable, or the login fails.
 async fn connect_and_spawn(spec: LoginSpec<'_>, rezzes: RezLedger) -> Result<Session, TestFailure> {
-    let (login_uri, mut request) = login_request(&spec)?;
-    let grid = spec.grid;
-    let avatar = spec.avatar;
-    let mut already_logged_in_retries: u8 = 0;
-    let client = loop {
-        let params = LoginParams {
-            login_uri: login_uri.clone(),
-            request: request.clone(),
-        };
-        match Client::connect(params).await {
-            Ok(client) => break client,
-            Err(sl_client_tokio::Error::MfaChallenge(challenge)) => {
-                tracing::info!(
-                    "multi-factor authentication required: {}",
-                    challenge.message
-                );
-                let token = avatar
-                    .acquire_mfa()
-                    .map_err(|error| TestFailure::Auth(error.to_string()))?
-                    .ok_or(TestFailure::MfaRequired)?;
-                request = request.with_mfa(token.expose(), challenge.mfa_hash);
-            }
-            // A stale presence from a prior session that did not log out cleanly
-            // (the OpenSim no-`LogoutReply` quirk) rejects the next login as
-            // "already logged in" — but that rejected attempt evicts the ghost,
-            // so a retry succeeds. Only OpenSim and the fake grid imitating it,
-            // which refuses a relogin while the session it replaces is still
-            // in world, as OpenSim does: Second Life may flag rapid repeated
-            // login attempts as suspicious, so there we surface the rejection
-            // unchanged rather than retrying.
-            Err(sl_client_tokio::Error::LoginRejected {
-                kind: LoginRejectKind::AlreadyLoggedIn,
-                failure,
-            }) if matches!(grid, Grid::Opensim | Grid::FakeOpensim)
-                && already_logged_in_retries < ALREADY_LOGGED_IN_MAX_RETRIES =>
-            {
-                already_logged_in_retries = already_logged_in_retries.saturating_add(1);
-                tracing::warn!(
-                    "login rejected as already-logged-in ({}: {}); the rejected \
-                     attempt evicts the stale presence — retrying (attempt {})",
-                    failure.reason,
-                    failure.message,
-                    already_logged_in_retries.saturating_add(1)
-                );
-                tokio::time::sleep(ALREADY_LOGGED_IN_RETRY_DELAY).await;
-            }
-            Err(other) => return Err(TestFailure::Client(other)),
-        }
+    let (login_uri, request) = login_request(&spec)?;
+    let mut answers = ConformanceLoginAnswers {
+        grid: spec.grid,
+        avatar: spec.avatar,
+        already_logged_in_retries: 0,
     };
-
+    let client =
+        Client::connect_answering(LoginParams { login_uri, request }, &mut answers).await?;
     Ok(spawn_session(client, spec, rezzes))
+}
+
+/// How a conformance login answers what the grid asks: a challenge with a
+/// code from the avatar's `mfa_command`, and an "already logged in" refusal
+/// on OpenSim with a retry.
+struct ConformanceLoginAnswers<'a> {
+    /// The grid logged in to, which decides whether a refusal is retried.
+    grid: Grid,
+    /// The account logged in as, whose `mfa_command` answers a challenge.
+    avatar: &'a Avatar,
+    /// How many "already logged in" refusals were retried so far.
+    already_logged_in_retries: u8,
+}
+
+impl LoginAnswers for ConformanceLoginAnswers<'_> {
+    type Error = TestFailure;
+
+    async fn mfa_token(&mut self, _challenge: &MfaChallenge) -> Result<String, TestFailure> {
+        let token = self
+            .avatar
+            .acquire_mfa()
+            .map_err(|error| TestFailure::Auth(error.to_string()))?
+            .ok_or(TestFailure::MfaRequired)?;
+        Ok(token.expose().to_owned())
+    }
+
+    /// A stale presence from a prior session that did not log out cleanly
+    /// (the OpenSim no-`LogoutReply` quirk) rejects the next login as
+    /// "already logged in" — but that rejected attempt evicts the ghost, so a
+    /// retry succeeds. Only OpenSim and the fake grid imitating it, which
+    /// refuses a relogin while the session it replaces is still in world, as
+    /// OpenSim does: Second Life may flag rapid repeated login attempts as
+    /// suspicious, so there the rejection is surfaced unchanged rather than
+    /// retried.
+    async fn retry_refusal(&mut self, kind: LoginRejectKind, failure: &LoginFailure) -> bool {
+        if !matches!(kind, LoginRejectKind::AlreadyLoggedIn)
+            || !matches!(self.grid, Grid::Opensim | Grid::FakeOpensim)
+            || self.already_logged_in_retries >= ALREADY_LOGGED_IN_MAX_RETRIES
+        {
+            return false;
+        }
+        self.already_logged_in_retries = self.already_logged_in_retries.saturating_add(1);
+        tracing::warn!(
+            "login rejected as already-logged-in ({}: {}); the rejected attempt evicts the \
+             stale presence — retrying (attempt {})",
+            failure.reason,
+            failure.message,
+            self.already_logged_in_retries.saturating_add(1)
+        );
+        tokio::time::sleep(ALREADY_LOGGED_IN_RETRY_DELAY).await;
+        true
+    }
 }
 
 /// The login endpoint and the request `spec` describes: the avatar's own name
@@ -1318,20 +1282,9 @@ fn spawn_session(mut client: Client, spec: LoginSpec<'_>, rezzes: RezLedger) -> 
         ..ClientDirectories::default()
     });
 
-    // Capture the region capability map so a case can drive a TextureStore off
-    // the live `GetTexture` cap. The reporter fires at startup and each region
-    // change; the event forwarder below keeps the shared map current.
     if let Some(capabilities) = capabilities.as_ref() {
         client.set_requested_capabilities(capabilities.iter().cloned());
     }
-    // The neighbours' capability maps, as each seed answers.
-    let neighbour_caps = Arc::new(Mutex::new(std::collections::HashMap::new()));
-    let (neighbour_tx, neighbour_rx) =
-        mpsc::channel::<(SocketAddr, std::collections::HashMap<String, String>)>(8);
-    client.set_neighbour_caps_reporter(neighbour_tx);
-    let caps = Arc::new(Mutex::new(std::collections::HashMap::new()));
-    let (caps_tx, caps_rx) = mpsc::channel::<std::collections::HashMap<String, String>>(4);
-    client.set_caps_reporter(caps_tx);
 
     let agent_id = client.agent_id();
     let login_account = client.login_account().cloned();
@@ -1339,55 +1292,20 @@ fn spawn_session(mut client: Client, spec: LoginSpec<'_>, rezzes: RezLedger) -> 
     let login_session_id = client.session_id();
     let region_handle = client.region_handle();
     let circuit_id = client.root_circuit_id();
-    let (event_tx, event_rx) = mpsc::channel::<Event>(256);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(16);
-    let (diag_tx, mut diag_rx) = mpsc::channel::<Diagnostic>(64);
-    let diagnostics = Arc::new(Mutex::new(Vec::new()));
-    let diag_sink = Arc::clone(&diagnostics);
-    // Drain diagnostics to the log (so a full channel never stalls the run
-    // loop) and into the shared buffer a case can inspect.
-    let _drain = tokio::spawn(async move {
-        while let Some(diagnostic) = diag_rx.recv().await {
-            tracing::debug!("diagnostic: {diagnostic:?}");
-            match diag_sink.lock() {
-                Ok(mut buffer) => buffer.push(diagnostic),
-                Err(poisoned) => poisoned.into_inner().push(diagnostic),
-            }
-        }
-    });
-    // Forward the run loop's bounded event channel into an unbounded one,
-    // continuously, so the run loop never blocks pushing an event even while the
-    // case is reading a *different* session. Without this, any session whose
-    // events go unread (the non-awaited avatar in a multi-avatar case) stalls its
-    // run loop once its 256-slot channel fills, freezing its command transmission
-    // and packet decoding until the case happens to read it. Mirrors the
-    // diagnostic-channel drain above.
-    //
-    // The forwarder is also where the session's rez ledger learns which objects
-    // its rezzes brought: it sees every event whether or not the case reads it,
-    // and it outlives a case body the runner cancels. And it is what installs
-    // the capability maps, for the reason [`forward_session`] gives.
-    let (events_tx, events_rx) = mpsc::unbounded_channel::<Event>();
+    // The live session drains the run loop whether or not the case reads it,
+    // so an avatar the case is not waiting on never stalls. Its observer is
+    // where the session's rez ledger learns which objects its rezzes brought,
+    // and where its whereabouts are kept: it sees every event whether or not
+    // the case reads it, and it outlives a case body the runner cancels.
     let ledger = rezzes.clone();
     let whereabouts = Whereabouts::of(agent_id);
     let seen = whereabouts.clone();
-    let _forward = tokio::spawn(forward_session(
-        SessionChannels {
-            events: event_rx,
-            caps: caps_rx,
-            neighbour_caps: neighbour_rx,
-        },
-        events_tx,
-        CapabilitySinks {
-            caps: Arc::clone(&caps),
-            neighbour_caps: Arc::clone(&neighbour_caps),
-        },
-        move |event| {
-            ledger.observe(event);
-            seen.observe(event);
-        },
-    ));
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let mut live = LiveSession::spawn_observing(client, move |event| {
+        ledger.observe(event);
+        seen.observe(event);
+    });
+    let (_closed, no_diagnostics) = mpsc::unbounded_channel();
+    let diagnostics = std::mem::replace(&mut live.diagnostics, no_diagnostics);
     Session {
         agent_id,
         login_account,
@@ -1398,10 +1316,10 @@ fn spawn_session(mut client: Client, spec: LoginSpec<'_>, rezzes: RezLedger) -> 
         handshakes: std::collections::HashMap::new(),
         ground: std::collections::HashMap::new(),
         neighbour_log: crate::crossing::NeighbourLog::default(),
-        events: events_rx,
-        commands: command_tx,
-        diagnostics,
-        run,
+        neighbour_caps: live.neighbour_capabilities.clone(),
+        caps: live.capabilities.clone(),
+        live: Some(live),
+        diagnostics: Mutex::new((diagnostics, Vec::new())),
         grid,
         avatar: avatar.clone(),
         channel: channel.to_owned(),
@@ -1413,9 +1331,6 @@ fn spawn_session(mut client: Client, spec: LoginSpec<'_>, rezzes: RezLedger) -> 
         options,
         capabilities,
         handshake_flags,
-        neighbour_caps,
-        connected: true,
-        caps,
         rezzes,
         whereabouts,
     }
@@ -1874,89 +1789,6 @@ fn missing_avatar(which: &str) -> TestFailure {
     ))
 }
 
-/// Each neighbour region's capability map (name → URL), keyed by the
-/// neighbour's simulator address.
-type NeighbourCapabilityMaps =
-    std::collections::HashMap<SocketAddr, std::collections::HashMap<String, String>>;
-
-/// The receiving ends of what a session's run loop reports: its events and the
-/// capability maps it fetched.
-struct SessionChannels {
-    /// The run loop's bounded event channel.
-    events: mpsc::Receiver<Event>,
-    /// The region's capability map, at startup and after each region change.
-    caps: mpsc::Receiver<std::collections::HashMap<String, String>>,
-    /// Each neighbour region's capability map, as its seed answers.
-    neighbour_caps: mpsc::Receiver<(SocketAddr, std::collections::HashMap<String, String>)>,
-}
-
-/// Where [`forward_session`] installs the capability maps a case reads with
-/// [`Session::cap`] and [`Session::neighbour_capability_names`].
-struct CapabilitySinks {
-    /// The current region's map.
-    caps: Arc<Mutex<std::collections::HashMap<String, String>>>,
-    /// The neighbours' maps.
-    neighbour_caps: Arc<Mutex<NeighbourCapabilityMaps>>,
-}
-
-/// Forwards a session's events onto the unbounded channel a case reads, and
-/// installs every capability map the run loop reports **before** forwarding
-/// any event the run loop sent after it.
-///
-/// **One task, biased towards the maps, because the order is the point.** The
-/// run loop hands over the region's map before it releases
-/// `CompleteAgentMovement`, so every event of the arrival comes after it. When
-/// the map was installed by a task of its own, nothing ordered that task's
-/// write against the forwarder's: a case could take `RegionHandshakeComplete`
-/// off its channel, ask [`Session::cap`] for `ViewerAsset`, and find the map
-/// still empty because the other task had not been scheduled yet — a failure
-/// that needs a loaded machine, which is where `object-asset-format` once
-/// failed a second into its second fake grid, the point it asks for that cap.
-/// Polling the map channels first on every turn means a map sent before an
-/// event is installed before that event is forwarded.
-///
-/// `observe` sees every event first, whether or not the case reads it — the
-/// rez ledger and the whereabouts are kept from it.
-async fn forward_session(
-    channels: SessionChannels,
-    events_tx: mpsc::UnboundedSender<Event>,
-    sinks: CapabilitySinks,
-    mut observe: impl FnMut(&Event) + Send,
-) {
-    let SessionChannels {
-        events: mut event_rx,
-        caps: mut caps_rx,
-        neighbour_caps: mut neighbour_rx,
-    } = channels;
-    loop {
-        tokio::select! {
-            biased;
-            Some(map) = caps_rx.recv() => {
-                *sinks
-                    .caps
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = map;
-            }
-            Some((sim, map)) = neighbour_rx.recv() => {
-                let _previous = sinks
-                    .neighbour_caps
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(sim, map);
-            }
-            event = event_rx.recv() => {
-                let Some(event) = event else {
-                    break;
-                };
-                observe(&event);
-                if events_tx.send(event).is_err() {
-                    break;
-                }
-            }
-        }
-    }
-}
-
 /// A test failure: any reason a conformance test did not pass.
 #[derive(Debug, thiserror::Error)]
 pub enum TestFailure {
@@ -2006,205 +1838,10 @@ pub enum TestFailure {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CapabilitySinks, Event, SessionChannels, enforce_cooldown, forward_session,
-        wait_out_cooldown,
-    };
-    use pretty_assertions::assert_eq;
+    use super::{enforce_cooldown, wait_out_cooldown};
     use sl_repl::LoginCooldown;
-    use std::collections::HashMap;
-    use std::net::SocketAddr;
     use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
     use std::time::Duration;
-    use tokio::sync::mpsc;
-
-    /// The sending ends a run loop holds, and what a case reads, around one
-    /// spawned [`forward_session`].
-    struct Forwarding {
-        /// The run loop's event sender.
-        events: mpsc::Sender<Event>,
-        /// The run loop's capability reporter.
-        caps: mpsc::Sender<HashMap<String, String>>,
-        /// The run loop's neighbour capability reporter.
-        neighbour_caps: mpsc::Sender<(SocketAddr, HashMap<String, String>)>,
-        /// What the case reads its events from.
-        forwarded: mpsc::UnboundedReceiver<Event>,
-        /// What [`Session::cap`](super::Session::cap) reads.
-        cap_map: Arc<Mutex<HashMap<String, String>>>,
-        /// What the neighbour capability names are read from.
-        neighbour_maps: Arc<Mutex<super::NeighbourCapabilityMaps>>,
-        /// How many events `observe` saw.
-        observed: Arc<Mutex<usize>>,
-    }
-
-    /// Channels for a forwarder, not yet started, so a test can queue what the
-    /// run loop sent before the forwarder first runs.
-    fn forwarding() -> (Forwarding, impl Future<Output = ()>) {
-        let (events, events_rx) = mpsc::channel(8);
-        let (caps, caps_rx) = mpsc::channel(4);
-        let (neighbour_caps, neighbour_rx) = mpsc::channel(4);
-        let (forwarded_tx, forwarded) = mpsc::unbounded_channel();
-        let cap_map = Arc::new(Mutex::new(HashMap::new()));
-        let neighbour_maps = Arc::new(Mutex::new(HashMap::new()));
-        let observed = Arc::new(Mutex::new(0_usize));
-        let counter = Arc::clone(&observed);
-        let task = forward_session(
-            SessionChannels {
-                events: events_rx,
-                caps: caps_rx,
-                neighbour_caps: neighbour_rx,
-            },
-            forwarded_tx,
-            CapabilitySinks {
-                caps: Arc::clone(&cap_map),
-                neighbour_caps: Arc::clone(&neighbour_maps),
-            },
-            move |_event| {
-                let mut count = counter
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                *count = count.saturating_add(1);
-            },
-        );
-        (
-            Forwarding {
-                events,
-                caps,
-                neighbour_caps,
-                forwarded,
-                cap_map,
-                neighbour_maps,
-                observed,
-            },
-            task,
-        )
-    }
-
-    /// A one-entry capability map.
-    fn map_of(name: &str, url: &str) -> HashMap<String, String> {
-        HashMap::from([(name.to_owned(), url.to_owned())])
-    }
-
-    /// A map the run loop reported before an event is installed by the time a
-    /// case has that event — with no yield in between, which is exactly the
-    /// window a separate drain task left open.
-    #[tokio::test(flavor = "current_thread")]
-    async fn a_map_sent_before_an_event_is_installed_when_the_event_is_read() -> Result<(), String>
-    {
-        let (mut forwarding, task) = forwarding();
-        // Queued the way the run loop sends them: the map, then the arrival.
-        forwarding
-            .caps
-            .send(map_of("ViewerAsset", "http://127.0.0.1/asset"))
-            .await
-            .map_err(|error| format!("{error}"))?;
-        forwarding
-            .events
-            .send(Event::RegionHandshakeComplete)
-            .await
-            .map_err(|error| format!("{error}"))?;
-        let _forwarder = tokio::spawn(task);
-        let event = forwarding
-            .forwarded
-            .recv()
-            .await
-            .ok_or_else(|| "the forwarder ended without forwarding".to_owned())?;
-        assert!(matches!(event, Event::RegionHandshakeComplete));
-        let installed = forwarding
-            .cap_map
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get("ViewerAsset")
-            .cloned();
-        assert_eq!(installed.as_deref(), Some("http://127.0.0.1/asset"));
-        Ok(())
-    }
-
-    /// The same holds for a neighbour's map, and a later region map replaces
-    /// the earlier one rather than merging into it.
-    #[tokio::test(flavor = "current_thread")]
-    async fn neighbour_maps_and_a_region_change_are_installed_in_order() -> Result<(), String> {
-        let (mut forwarding, task) = forwarding();
-        let sim: SocketAddr = "127.0.0.1:9001"
-            .parse()
-            .map_err(|error| format!("{error}"))?;
-        forwarding
-            .caps
-            .send(map_of("GetTexture", "http://127.0.0.1/old"))
-            .await
-            .map_err(|error| format!("{error}"))?;
-        forwarding
-            .neighbour_caps
-            .send((sim, map_of("ObjectMedia", "http://127.0.0.1/n")))
-            .await
-            .map_err(|error| format!("{error}"))?;
-        forwarding
-            .caps
-            .send(map_of("ViewerAsset", "http://127.0.0.1/new"))
-            .await
-            .map_err(|error| format!("{error}"))?;
-        forwarding
-            .events
-            .send(Event::RegionHandshakeComplete)
-            .await
-            .map_err(|error| format!("{error}"))?;
-        let _forwarder = tokio::spawn(task);
-        let _event = forwarding
-            .forwarded
-            .recv()
-            .await
-            .ok_or_else(|| "the forwarder ended without forwarding".to_owned())?;
-        let region = forwarding
-            .cap_map
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        assert_eq!(region, map_of("ViewerAsset", "http://127.0.0.1/new"));
-        let neighbours = forwarding
-            .neighbour_maps
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        assert_eq!(
-            neighbours,
-            HashMap::from([(sim, map_of("ObjectMedia", "http://127.0.0.1/n"))])
-        );
-        Ok(())
-    }
-
-    /// Reporters that have gone away do not stop the events: a run loop drops
-    /// its reporters with itself, and a closed map channel must not end or
-    /// spin the forwarder while events still come.
-    #[tokio::test(flavor = "current_thread")]
-    async fn closed_map_channels_leave_the_events_flowing() -> Result<(), String> {
-        let (mut forwarding, task) = forwarding();
-        let forwarder = tokio::spawn(task);
-        drop(forwarding.caps);
-        drop(forwarding.neighbour_caps);
-        for _ in 0..3_u8 {
-            forwarding
-                .events
-                .send(Event::RegionHandshakeComplete)
-                .await
-                .map_err(|error| format!("{error}"))?;
-            let _event = tokio::time::timeout(Duration::from_secs(5), forwarding.forwarded.recv())
-                .await
-                .map_err(|_elapsed| "an event was not forwarded".to_owned())?
-                .ok_or_else(|| "the forwarder ended".to_owned())?;
-        }
-        drop(forwarding.events);
-        tokio::time::timeout(Duration::from_secs(5), forwarder)
-            .await
-            .map_err(|_elapsed| "the forwarder outlived its event channel".to_owned())?
-            .map_err(|error| format!("{error}"))?;
-        let observed = *forwarding
-            .observed
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert_eq!(observed, 3);
-        Ok(())
-    }
 
     /// A process-unique scratch directory for a cooldown test, removed on drop.
     struct ScratchDir(PathBuf);

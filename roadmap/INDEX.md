@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 131 |
-| ready | 278 |
+| ready | 277 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1713 |
+| done | 1714 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2221** |
@@ -317,7 +317,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (278)
+## ready (277)
 
 ### viewer
 
@@ -944,11 +944,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-world-text-in-the-overlay-pass`](ready/viewer-world-text-in-the-overlay-pass.md)
   — Name tags and hover text belong in the overlay pass, not the world pass
 
-### idiomatic
-
-- [`idiomatic-audit-session-facade`](ready/idiomatic-audit-session-facade.md) —
-  Every embedder hand-writes the MFA login loop and the three session pumps
-
 ### test
 
 - [`test-asset-save-mutation-survey`](ready/test-asset-save-mutation-survey.md)
@@ -1130,7 +1125,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1713)
+## done (1714)
 
 ### protocol
 
@@ -3657,6 +3652,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`idiomatic-audit-primitive-typed-patterns`](done/idiomatic-audit-primitive-typed-patterns.md)
   — Audit for stringly / integer / boolean typed patterns copied from the
   reference
+- [`idiomatic-audit-session-facade`](done/idiomatic-audit-session-facade.md) —
+  Every embedder hand-writes the MFA login loop and the three session pumps
 - [`idiomatic-batched-sl-types`](done/idiomatic-batched-sl-types-batched-sl-types-migration-post-roadmap-follow-up.md)
   — Batched sl-types migration (post-roadmap follow-up)
 - [`idiomatic-p1-01`](done/idiomatic-p1-01-new-permissions-bitflags-type-the-sl-perm-set.md)

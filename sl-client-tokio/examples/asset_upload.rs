@@ -22,9 +22,8 @@ use std::time::Duration;
 
 use sl_client_tokio::{
     AssetType, Client, Command, DisconnectReason, Error, Event, InventoryFolderKey, InventoryType,
-    LoginParams, LoginRequest, Permissions, Throttle,
+    LiveSession, LoginParams, LoginRequest, Permissions, Throttle,
 };
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -71,10 +70,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     info!("login succeeded; running session");
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(256);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(8);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     // The destination folder for the CAPS upload, learned from the inventory
     // skeleton (the root "My Inventory" folder, whose parent is nil).

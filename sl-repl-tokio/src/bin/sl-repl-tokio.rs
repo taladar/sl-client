@@ -1,11 +1,10 @@
 #![doc = include_str!("../../README.md")]
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AccountDirsConfig, Client, ClientDirectories, Command, Diagnostic, Event, LoginParams,
-    LoginRejectKind, LoginRequest,
+    AccountDirsConfig, Client, ClientDirectories, Command, LiveSession, LoginAnswers, LoginFailure,
+    LoginParams, LoginRejectKind, MfaChallenge,
 };
 use sl_repl::{Avatar, Credentials};
 use sl_repl_cli::{
@@ -33,12 +32,12 @@ pub enum Error {
         #[from]
         sl_client_tokio::Error,
     ),
-    /// The client run task could not be joined.
-    #[error("error joining the client task: {0}")]
-    Join(
+    /// The client's run loop did not end cleanly.
+    #[error("client error: {0}")]
+    End(
         #[source]
         #[from]
-        tokio::task::JoinError,
+        sl_client_tokio::EndError,
     ),
 }
 
@@ -49,65 +48,49 @@ impl std::fmt::Debug for Error {
         match self {
             Self::Cli(error) => std::fmt::Debug::fmt(error, f),
             Self::Client(error) => std::fmt::Debug::fmt(error, f),
-            Self::Join(error) => std::fmt::Debug::fmt(error, f),
+            Self::End(error) => std::fmt::Debug::fmt(error, f),
         }
     }
 }
 
-/// Connect to the grid, answering an MFA challenge via the avatar's
-/// `mfa_command` and retrying the login with the acquired token.
-///
-/// On an "already logged in" rejection (a stale presence from a prior session)
-/// the user is consulted — in interactive mode only — and the login is retried
-/// with the same request if they confirm. This deliberately does *not* retry
-/// automatically: the user decides, both because the duplicate may be a real
-/// other session and because a grid may flag rapid repeated attempts.
-///
-/// # Errors
-///
-/// Returns [`Error::Client`] on a login failure, and [`Error::Cli`] if acquiring
-/// an MFA token fails or the grid challenges but the avatar has no
-/// `mfa_command`.
-async fn connect_with_mfa(
-    login_uri: &url::Url,
-    mut request: LoginRequest,
-    avatar: &Avatar,
+/// How the REPL answers what the grid asks at login: a challenge with a code
+/// from the avatar's `mfa_command`, and an "already logged in" refusal (a
+/// stale presence from a prior session) by consulting the user — in
+/// interactive mode only — and retrying with the same request if they confirm.
+/// This deliberately does *not* retry automatically: the user decides, both
+/// because the duplicate may be a real other session and because a grid may
+/// flag rapid repeated attempts.
+struct ReplLoginAnswers<'a> {
+    /// The account logged in as, whose `mfa_command` answers a challenge.
+    avatar: &'a Avatar,
+    /// Whether there is a user to ask.
     interactive: bool,
-    line_rx: &mut mpsc::Receiver<String>,
-) -> Result<Client, Error> {
-    loop {
-        let params = LoginParams {
-            login_uri: login_uri.clone(),
-            request: request.clone(),
-        };
-        match Client::connect(params).await {
-            Ok(client) => return Ok(client),
-            Err(sl_client_tokio::Error::MfaChallenge(challenge)) => {
-                tracing::info!(
-                    "multi-factor authentication required: {}",
-                    challenge.message
-                );
-                let token = avatar
-                    .acquire_mfa()
-                    .map_err(sl_repl_cli::Error::from)?
-                    .ok_or(sl_repl_cli::Error::MfaRequired)?;
-                request = request.with_mfa(token.expose(), challenge.mfa_hash);
-            }
-            Err(
-                error @ sl_client_tokio::Error::LoginRejected {
-                    kind: LoginRejectKind::AlreadyLoggedIn,
-                    ..
-                },
-            ) => {
-                tracing::warn!("{error}");
-                if interactive && prompt_yes_no(line_rx, ALREADY_LOGGED_IN_PROMPT).await {
-                    tracing::info!("retrying login");
-                } else {
-                    return Err(Error::Client(error));
-                }
-            }
-            Err(other) => return Err(Error::Client(other)),
+    /// The user's lines.
+    line_rx: &'a mut mpsc::Receiver<String>,
+}
+
+impl LoginAnswers for ReplLoginAnswers<'_> {
+    type Error = Error;
+
+    /// # Errors
+    ///
+    /// Returns [`Error::Cli`] if acquiring the token fails or the avatar has
+    /// no `mfa_command`.
+    async fn mfa_token(&mut self, _challenge: &MfaChallenge) -> Result<String, Error> {
+        let token = self
+            .avatar
+            .acquire_mfa()
+            .map_err(sl_repl_cli::Error::from)?
+            .ok_or(sl_repl_cli::Error::MfaRequired)?;
+        Ok(token.expose().to_owned())
+    }
+
+    async fn retry_refusal(&mut self, kind: LoginRejectKind, failure: &LoginFailure) -> bool {
+        if !matches!(kind, LoginRejectKind::AlreadyLoggedIn) {
+            return false;
         }
+        tracing::warn!("login rejected: {} ({})", failure.reason, failure.message);
+        self.interactive && prompt_yes_no(self.line_rx, ALREADY_LOGGED_IN_PROMPT).await
     }
 }
 
@@ -157,8 +140,18 @@ async fn run_repl(args: RunArgs) -> Result<(), Error> {
         avatar.last()
     );
     let request = args.login_request(avatar, &BINARY.channel(&args));
-    let mut client =
-        connect_with_mfa(&login_uri, request, avatar, interactive, &mut line_rx).await?;
+    let mut client = Client::connect_answering(
+        LoginParams {
+            login_uri: login_uri.clone(),
+            request,
+        },
+        &mut ReplLoginAnswers {
+            avatar,
+            interactive,
+            line_rx: &mut line_rx,
+        },
+    )
+    .await?;
     tracing::info!("login succeeded");
     client.set_diagnostics(true);
     client.set_chat_log_config(args.chat_log.to_config());
@@ -175,8 +168,6 @@ async fn run_repl(args: RunArgs) -> Result<(), Error> {
     // The REPL exercises the full client, so crawl inventory in the background.
     client.set_background_inventory_fetch(true);
     client.set_fetch_server_chat_history(!args.no_group_chat_history);
-    let (caps_tx, mut caps_rx) = mpsc::channel::<HashMap<String, String>>(8);
-    client.set_caps_reporter(caps_tx);
 
     let mut driver = ReplDriver::new(args.smoke);
     driver.set_identity(
@@ -187,30 +178,30 @@ async fn run_repl(args: RunArgs) -> Result<(), Error> {
     );
     let mut recorder = open_recorder(args.script_out.as_deref(), &mode, &login_uri, avatar)?;
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(256);
-    let (diag_tx, mut diag_rx) = mpsc::channel::<Diagnostic>(64);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(64);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let mut session = LiveSession::spawn(client);
 
     let mut input_open = true;
+    let mut caps_open = true;
     let mut script_tick = tokio::time::interval(Duration::from_millis(250));
     loop {
         let mut commands = Vec::new();
         let mut ended = false;
         tokio::select! {
-            maybe_event = event_rx.recv() => {
+            maybe_event = session.events.recv() => {
                 let Some(event) = maybe_event else { break; };
                 let flow = driver.on_event(&event, Instant::now(), &mut |command| commands.push(command));
                 ended = flow == Flow::SessionEnded;
             }
-            maybe_diag = diag_rx.recv() => {
+            maybe_diag = session.diagnostics.recv() => {
                 if let Some(diagnostic) = maybe_diag {
                     driver.on_diagnostic(&diagnostic);
                 }
             }
-            maybe_caps = caps_rx.recv() => {
-                if let Some(caps) = maybe_caps {
-                    driver.set_caps(caps);
+            changed = session.capabilities.changed(), if caps_open => {
+                if changed.is_ok() {
+                    driver.set_caps(session.capabilities.borrow_and_update().clone());
+                } else {
+                    caps_open = false;
                 }
             }
             maybe_line = line_rx.recv(), if input_open => {
@@ -233,14 +224,13 @@ async fn run_repl(args: RunArgs) -> Result<(), Error> {
         if !ended {
             driver.pump(&mut |command| commands.push(command));
         }
-        send_all(&command_tx, commands).await;
+        send_all(&session.commands, commands).await;
         if ended {
             break;
         }
     }
 
-    drop(command_tx);
-    run.await??;
+    session.end().await?;
     tracing::info!("session ended");
     Ok(())
 }

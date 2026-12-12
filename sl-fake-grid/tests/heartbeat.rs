@@ -7,10 +7,9 @@ mod test {
     use std::time::Duration;
 
     use pretty_assertions::assert_eq;
-    use sl_client_tokio::{Client, Event, LoginParams, LoginRequest, StartLocation};
+    use sl_client_tokio::{Client, Event, LiveSession, LoginParams, LoginRequest, StartLocation};
     use sl_fake_grid::{
-        AccountConfig, FakeGrid, FakeGridBuilder, HeartbeatConfig, RegionConfig, RunningClient,
-        TickStats, run_client,
+        AccountConfig, FakeGrid, FakeGridBuilder, HeartbeatConfig, RegionConfig, TickStats,
     };
     use sl_proto::{ServerEvent, SimStatId, TimeDilation};
     use tokio::sync::mpsc;
@@ -109,12 +108,13 @@ mod test {
         let notice = tokio::time::timeout(WAIT, logins.recv()).await??;
         let agent = grid.agent(&notice).await.ok_or("no live session")?;
         let mut server_events = agent.events();
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         // Forward only the statistics.
         let (stats_tx, mut stats_rx) = mpsc::unbounded_channel();

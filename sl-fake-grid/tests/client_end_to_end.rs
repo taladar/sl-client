@@ -10,11 +10,11 @@ mod test {
     use sl_client_tokio::Permissions;
     use sl_client_tokio::{
         Arrival, ChatChannel, ChatType, Client, Command, Event, ExperienceKey,
-        ExperiencePermission, LoginParams, LoginRequest, StartLocation, VoiceProvisionRequest,
+        ExperiencePermission, LiveSession, LoginParams, LoginRequest, StartLocation,
+        VoiceProvisionRequest,
     };
     use sl_fake_grid::{
         AccountConfig, FakeAgent, FakeGrid, FakeGridBuilder, ImitatedGrid, RegionConfig,
-        RunningClient, run_client,
     };
     use sl_proto::{ServerEvent, VoiceChannelUri};
     use sl_types::lsl::Vector;
@@ -202,12 +202,13 @@ mod test {
             ),
         })
         .await?;
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: _command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let rtt = tokio::time::timeout(WAIT, async {
             loop {
@@ -243,12 +244,13 @@ mod test {
         assert_eq!(client.map_server_url(), Some(&grid.login_uri()));
 
         let server_events = agent.events();
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         // The circuit comes up: the grid sees the arrival, the client sees the
         // region handshake and the scenario's greeting line.
@@ -403,12 +405,13 @@ mod test {
         let appearance_service = client
             .login_success()
             .and_then(|success| success.agent_appearance_service.clone());
-        let RunningClient {
+        let LiveSession {
             events: event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
         let mut running = Running {
             _grid: grid,
             agent,
@@ -2193,17 +2196,16 @@ mod test {
     /// the stream before the loop below does.
     #[tokio::test]
     async fn an_opensim_flavoured_grid_introduces_itself_as_opensim() -> Result<(), TestError> {
-        let (grid, mut client, _agent) =
+        let (grid, client, _agent) =
             connect_configured(vec![RegionConfig::default()], None, ImitatedGrid::OpenSim).await?;
         let login_uri = grid.login_uri();
-        let (caps_tx, mut caps_rx) = mpsc::channel(4);
-        client.set_caps_reporter(caps_tx);
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
-            diagnostics: _diag_rx,
+            capabilities: mut caps_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         // A viewer arriving anywhere asks for voice the only way this
         // workspace knows how to ask -- WebRTC, since Vivox is implemented
@@ -2255,9 +2257,10 @@ mod test {
         // refuses `ProvisionVoiceAccountRequest`, `ParcelVoiceInfoRequest` and
         // `VoiceSignalingRequest` (`seed-capabilities`, 2026-10-04) — so the
         // request above has nowhere to go, rather than being refused by a POST.
-        let caps = tokio::time::timeout(WAIT, caps_rx.recv())
+        let caps = tokio::time::timeout(WAIT, caps_rx.wait_for(|map| !map.is_empty()))
             .await?
-            .ok_or("no capability map")?;
+            .map_err(|_closed| "no capability map")?
+            .clone();
         for refused in [
             "ProvisionVoiceAccountRequest",
             "ParcelVoiceInfoRequest",
@@ -2284,12 +2287,13 @@ mod test {
         let (_grid, client, agent) =
             connect_configured(vec![RegionConfig::default()], None, ImitatedGrid::OpenSim).await?;
         let mut server_events = agent.events();
-        let RunningClient {
+        let LiveSession {
             events: _event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let report = sl_proto::AbuseReport {
             report_type: sl_proto::AbuseReportType::Complaint,
@@ -2338,12 +2342,13 @@ mod test {
         let (_grid, mut client, _agent) =
             connect_configured(vec![RegionConfig::default()], None, ImitatedGrid::OpenSim).await?;
         client.set_diagnostics(true);
-        let RunningClient {
+        let LiveSession {
             events: _event_rx,
             commands: command_tx,
             diagnostics: mut diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         command_tx
             .send(Command::ModifyMaterialParams {
@@ -2378,12 +2383,13 @@ mod test {
         let (_grid, mut client, _agent) =
             connect_configured(vec![RegionConfig::default()], None, ImitatedGrid::OpenSim).await?;
         client.set_diagnostics(true);
-        let RunningClient {
+        let LiveSession {
             events: _event_rx,
             commands: command_tx,
             diagnostics: mut diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let mut expected: BTreeSet<&str> = BTreeSet::new();
         for (command, cap) in [
@@ -2442,16 +2448,15 @@ mod test {
             (ImitatedGrid::SecondLife, true),
             (ImitatedGrid::OpenSim, false),
         ] {
-            let (_grid, mut client, _agent) =
+            let (_grid, client, _agent) =
                 connect_configured(vec![RegionConfig::default()], None, imitates).await?;
-            let (caps_tx, mut caps_rx) = mpsc::channel(4);
-            client.set_caps_reporter(caps_tx);
-            let RunningClient {
+            let LiveSession {
                 events: mut event_rx,
                 commands: command_tx,
-                diagnostics: _diag_rx,
+                capabilities: mut caps_rx,
                 run,
-            } = run_client(client);
+                ..
+            } = LiveSession::spawn(client);
 
             // The region handshake and the agent's own appearance both arrive
             // in the arrival burst; neither is requested, so this reads the
@@ -2508,9 +2513,10 @@ mod test {
 
             // (3) the `UpdateAvatarAppearance` capability — the POST that
             // triggers a central bake. A viewer that finds none bakes locally.
-            let caps = tokio::time::timeout(WAIT, caps_rx.recv())
+            let caps = tokio::time::timeout(WAIT, caps_rx.wait_for(|map| !map.is_empty()))
                 .await?
-                .ok_or("no capability map")?;
+                .map_err(|_closed| "no capability map")?
+                .clone();
             assert_eq!(caps.contains_key("UpdateAvatarAppearance"), bakes);
             // A neighbouring upload cap is still there on both, so the check
             // above is about this capability and not about the seed grant.
@@ -6115,12 +6121,13 @@ default
     #[tokio::test]
     async fn the_login_skeleton_and_ais_agree_about_folder_versions() -> Result<(), TestError> {
         let (_grid, client, _agent) = connect().await?;
-        let RunningClient {
+        let LiveSession {
             mut events,
             commands,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         let skeleton = wait_on(&mut events, |event| match event {
             Event::InventorySkeleton(folders) => Some(folders.clone()),
@@ -6325,12 +6332,13 @@ default
         let notice = tokio::time::timeout(WAIT, logins.recv()).await??;
         let agent = grid.agent(&notice).await.ok_or("no live session")?;
         let circuit = client.root_circuit_id().ok_or("no root circuit")?;
-        let RunningClient {
+        let LiveSession {
             mut events,
             commands,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
         wait_on(&mut events, |event| {
             matches!(
                 event,
@@ -9040,18 +9048,19 @@ default
         })
         .await?;
         client.set_diagnostics(true);
-        let (caps_tx, mut caps_rx) = mpsc::channel(4);
-        client.set_caps_reporter(caps_tx);
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: mut diag_rx,
+            capabilities: mut caps_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
-        let caps = tokio::time::timeout(WAIT, caps_rx.recv())
+        let caps = tokio::time::timeout(WAIT, caps_rx.wait_for(|map| !map.is_empty()))
             .await?
-            .ok_or("no capability map")?;
+            .map_err(|_closed| "no capability map")?
+            .clone();
         let mut features = None;
         let mut document = None;
         let deadline = whole_wait();

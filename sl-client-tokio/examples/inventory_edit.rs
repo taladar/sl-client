@@ -24,10 +24,9 @@ use std::time::Duration;
 
 use sl_client_tokio::{
     AssetType, Client, Command, DisconnectReason, Error, Event, FolderType, InventoryFolderKey,
-    InventoryKey, InventoryType, LoginParams, LoginRequest, NewInventoryItem, Permissions,
-    Throttle, TransactionId, Uuid, WearableType,
+    InventoryKey, InventoryType, LiveSession, LoginParams, LoginRequest, NewInventoryItem,
+    Permissions, Throttle, TransactionId, Uuid, WearableType,
 };
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -63,10 +62,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent_id = client.agent_id().ok_or("no agent id after login")?;
     info!("login succeeded; agent {agent_id}");
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(256);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(16);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     // The inventory root (learned from the login skeleton: the folder with a nil
     // parent), and a fresh folder/item we create then clean up.

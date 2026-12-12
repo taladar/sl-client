@@ -46,7 +46,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sl_client_tokio::{
-    CircuitId, Client, Command, Event, LoginParams, LoginRequest, ScopedObjectId, StartLocation,
+    CircuitId, Client, Command, Event, LiveSession, LoginParams, LoginRequest, ScopedObjectId,
+    StartLocation,
 };
 use sl_proto::{
     ChatType, ClickAction, ImDialog, LindenAmount, MoneyTransactionType, RegionLocalObjectId,
@@ -70,10 +71,6 @@ pub const WALK_ARRIVAL_M: f32 = 0.5;
 /// How many ticks a walk may go without getting any closer before it gives
 /// up: an avatar walking into a wall stops, and so does its script.
 const WALK_STALL_TICKS: u32 = 10;
-
-/// The channel depth the client's events are forwarded on. Unbounded on the
-/// avatar's side, because a client whose events are not read stops.
-const CLIENT_EVENTS: usize = 256;
 
 /// One avatar the grid logs in and drives: who it is, where it starts, how it
 /// answers what it is not scripted to answer, and its script.
@@ -718,14 +715,16 @@ async fn run(
         }
     };
     drop(logins);
-    let (event_tx, event_rx) = mpsc::channel::<Event>(CLIENT_EVENTS);
-    let (commands, command_rx) = mpsc::channel::<Command>(CLIENT_EVENTS);
-    let (diag_tx, diag_rx) = mpsc::channel(CLIENT_EVENTS);
-    let client_run = tokio::spawn(async move {
-        let _ended = client.run(event_tx, diag_tx, command_rx).await;
-    });
+    // A scripted avatar has no use for diagnostics or capability maps; the
+    // live session drains them regardless.
+    let LiveSession {
+        events,
+        commands,
+        run: client_run,
+        ..
+    } = LiveSession::spawn(client);
     let (told_tx, told) = mpsc::unbounded_channel();
-    let forward = tokio::spawn(forward(event_rx, diag_rx, told_tx, records.heard));
+    let forward = tokio::spawn(forward(events, told_tx, records.heard));
     let mut runner = Runner {
         core,
         agent,
@@ -757,18 +756,12 @@ async fn shut_down(shutdown: &mut watch::Receiver<bool>) {
 ///
 /// Reads every event, whatever it is: a client whose events go unread stops.
 async fn forward(
-    mut events: mpsc::Receiver<Event>,
-    mut diagnostics: mpsc::Receiver<sl_client_tokio::Diagnostic>,
+    mut events: mpsc::UnboundedReceiver<Event>,
     told: mpsc::UnboundedSender<Told>,
     heard: Arc<parking_lot::Mutex<Vec<HeardLine>>>,
 ) {
     loop {
-        let event = tokio::select! {
-            event = events.recv() => event,
-            // Drained so they never fill; a scripted avatar has no use for them.
-            Some(_diagnostic) = diagnostics.recv() => continue,
-        };
-        let Some(event) = event else {
+        let Some(event) = events.recv().await else {
             drop(told.send(Told::Ended));
             return;
         };

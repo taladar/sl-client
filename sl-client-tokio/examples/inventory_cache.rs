@@ -27,9 +27,8 @@ use std::time::Duration;
 
 use sl_client_tokio::{
     Client, ClientDirectories, Command, DisconnectReason, Error, Event, InventoryCacheConfig,
-    LoginParams, LoginRequest, StartLocation, Throttle,
+    LiveSession, LoginParams, LoginRequest, StartLocation, Throttle,
 };
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -91,10 +90,12 @@ async fn run_session(
         cache_dir.display()
     );
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(256);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(16);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     let mut started = false;
     let mut descendents_replies = 0usize;

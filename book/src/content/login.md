@@ -98,6 +98,15 @@ a TOML file (with an optional `mfa_command` per avatar) and, when too little of
 the current window remains, waiting out its tail before generating the token so
 the re-submitted login survives the round-trip.
 
+The tokio runtime answers a challenge in `Client::connect_answering`: the
+embedder hands it a `LoginAnswers` — where a one-time code comes from (the
+conformance harness and the REPL run the avatar's `mfa_command`) and whether a
+refusal is worth sending again (the harness retries OpenSim's "already logged
+in" twice, the REPL asks its user) — and the loop re-submits the login with the
+code and the challenge's `mfa_hash`, giving up after three challenges in a row.
+`Client::connect` stays the one request, for a caller that wants each answer as
+the grid gave it, as the `login-refusals` census does.
+
 The Bevy runtime answers a challenge without leaving the app: its
 `SlClientPlugin` reports `SlMfaChallenge`, and the app sends an `SlLogin`
 whose request carries the token, which starts the next attempt in place of the

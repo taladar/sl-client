@@ -14,9 +14,9 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use sl_client_tokio::{
-    Client, Command, DisconnectReason, Error, Event, LoginParams, LoginRequest, Throttle,
+    Client, Command, DisconnectReason, Error, Event, LiveSession, LoginParams, LoginRequest,
+    Throttle,
 };
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -75,10 +75,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     info!("login succeeded; running session");
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(256);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(8);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     let mut land = LandStats::default();
     let mut other_layers = 0u32;

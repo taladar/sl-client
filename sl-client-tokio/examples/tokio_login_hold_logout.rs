@@ -12,10 +12,9 @@
 use std::time::Duration;
 
 use sl_client_tokio::{
-    AnimationKey, Camera, Client, Command, DisconnectReason, Error, Event, LoginParams,
-    LoginRequest, Throttle, Uuid, Vector, avatar_texture, pcode,
+    AnimationKey, Camera, Client, Command, DisconnectReason, Event, LiveSession, LoginAnswers,
+    LoginParams, LoginRequest, MfaChallenge, Throttle, Uuid, Vector, avatar_texture, pcode,
 };
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -25,7 +24,7 @@ fn env_or(name: &str, default: &str) -> String {
 }
 
 /// Prompts on the terminal for a multi-factor one-time code.
-async fn prompt_mfa_code() -> Result<String, Box<dyn std::error::Error>> {
+async fn prompt_mfa_code() -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     info!("enter your multi-factor one-time code:");
     let line = tokio::task::spawn_blocking(|| {
         let mut input = String::new();
@@ -36,33 +35,19 @@ async fn prompt_mfa_code() -> Result<String, Box<dyn std::error::Error>> {
     Ok(line)
 }
 
-/// Connects, performing the interactive MFA retry if the grid challenges.
-async fn connect_with_mfa(
-    login_uri: &url::Url,
-    mut request: LoginRequest,
-) -> Result<Client, Box<dyn std::error::Error>> {
-    loop {
-        let params = LoginParams {
-            login_uri: login_uri.clone(),
-            request: request.clone(),
-        };
-        match Client::connect(params).await {
-            Ok(client) => return Ok(client),
-            Err(Error::MfaChallenge(challenge)) => {
-                info!(
-                    "multi-factor authentication required: {}",
-                    challenge.message
-                );
-                let code = prompt_mfa_code().await?;
-                request = request.with_mfa(code, challenge.mfa_hash);
-            }
-            Err(other) => return Err(other.into()),
-        }
+/// Answers a multi-factor challenge with a code prompted for on the terminal.
+struct PromptMfa;
+
+impl LoginAnswers for PromptMfa {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    async fn mfa_token(&mut self, _challenge: &MfaChallenge) -> Result<String, Self::Error> {
+        prompt_mfa_code().await
     }
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     tracing_subscriber::fmt::init();
 
     let login_uri: url::Url = env_or("SL_LOGIN_URI", "http://127.0.0.1:9000/").parse()?;
@@ -76,13 +61,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     info!("logging in...");
     let request = LoginRequest::new(first, last, password, start, channel, version);
-    let client = connect_with_mfa(&login_uri, request).await?;
+    let client =
+        Client::connect_answering(LoginParams { login_uri, request }, &mut PromptMfa).await?;
     info!("login succeeded; running session");
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(64);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(8);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     while let Some(event) = event_rx.recv().await {
         match event {

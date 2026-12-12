@@ -66,6 +66,9 @@ sl_client_common::runtime_reexports!();
 pub use sl_proto::Event;
 
 pub use crate::assets::{ReqwestAssetFetcher, load_asset_dir};
+pub use crate::live::{
+    CapabilityMap, EndError, LiveSession, LoginAnswers, NeighbourCapabilityMaps,
+};
 pub use crate::meshes::ReqwestMeshFetcher;
 pub use crate::textures::ReqwestTextureFetcher;
 
@@ -77,6 +80,7 @@ mod fetch;
 mod http;
 pub mod http_proxy;
 mod inventory;
+mod live;
 mod marketplace;
 mod materials;
 mod media;
@@ -456,6 +460,26 @@ impl Client {
             account_dirs: None,
             inventory_cache_config: InventoryCacheConfig::default(),
         })
+    }
+
+    /// Logs in as [`Client::connect`] does, answering what `answers` can
+    /// answer: a multi-factor challenge is met with
+    /// [`LoginAnswers::mfa_token`] and the login sent again with the code, and
+    /// a refusal is sent again whenever [`LoginAnswers::retry_refusal`] says
+    /// so. This is the login every embedder needs; [`Client::connect`] is the
+    /// one request, for a driver that wants each answer as the grid gave it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal `answers` would not retry, as [`Error::LoginRejected`]; the
+    /// challenge that followed the last of the three codes this answers in a
+    /// row, as [`Error::MfaChallenge`]; an error of `answers` itself; and
+    /// anything else [`Client::connect`] fails with.
+    pub async fn connect_answering<A: LoginAnswers>(
+        params: LoginParams,
+        answers: &mut A,
+    ) -> Result<Self, A::Error> {
+        crate::live::connect_answering(params, answers).await
     }
 
     /// The agent's own id, available once logged in. Useful for self-directed

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Write as _;
 
 use sl_client_tokio::{
-    Client, Command, Diagnostic, Distance, Event, LandArea, LindenAmount, LoginParams,
+    Client, Command, Diagnostic, Distance, Event, LandArea, LindenAmount, LiveSession, LoginParams,
     LoginRequest, Maturity, ParcelInfo, ProductType, RegionCoordinates, RegionHandle,
     RegionIdentity, RegionLimits, StartLocation, Vector, grid_to_handle, handle_to_grid,
 };
@@ -493,8 +493,8 @@ impl Survey {
     /// entry so the persistent BFS state can be reused across re-logins.
     async fn run_session(
         &mut self,
-        mut events: mpsc::Receiver<Event>,
-        mut diagnostics: mpsc::Receiver<Diagnostic>,
+        mut events: mpsc::UnboundedReceiver<Event>,
+        mut diagnostics: mpsc::UnboundedReceiver<Diagnostic>,
         commands: mpsc::Sender<Command>,
     ) -> Result<SessionOutcome, Error> {
         self.current = None;
@@ -1120,12 +1120,15 @@ async fn survey_command(parameters: SurveyParameters) -> Result<(), Error> {
 
         tracing::info!("logging in for survey");
         let client = Client::connect(params).await?;
-        let (event_tx, event_rx) = mpsc::channel::<Event>(256);
-        let (diag_tx, diag_rx) = mpsc::channel::<Diagnostic>(16);
-        let (command_tx, command_rx) = mpsc::channel::<Command>(64);
-        let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+        let LiveSession {
+            events,
+            diagnostics,
+            commands,
+            run,
+            ..
+        } = LiveSession::spawn(client);
 
-        let outcome = survey.run_session(event_rx, diag_rx, command_tx).await?;
+        let outcome = survey.run_session(events, diagnostics, commands).await?;
         run.await??;
 
         match outcome {

@@ -23,9 +23,8 @@ use std::time::Duration;
 use sl_client_tokio::{
     AgentKey, Client, Command, CreateGroupParams, DisconnectReason, Error, Event, GroupRoleChange,
     GroupRoleEdit, GroupRoleKey, GroupRoleMemberChange, GroupRoleUpdateType, LindenAmount,
-    LoginParams, LoginRequest, Throttle, Uuid, group_powers,
+    LiveSession, LoginParams, LoginRequest, Throttle, Uuid, group_powers,
 };
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tracing::{info, warn};
 
@@ -72,10 +71,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent_id = client.agent_id().ok_or("no agent id after login")?;
     info!("login succeeded; agent {agent_id}");
 
-    let (event_tx, mut event_rx) = mpsc::channel::<Event>(256);
-    let (command_tx, command_rx) = mpsc::channel::<Command>(16);
-    let (diag_tx, _diag_rx) = mpsc::channel(16);
-    let run = tokio::spawn(client.run(event_tx, diag_tx, command_rx));
+    let LiveSession {
+        events: mut event_rx,
+        commands: command_tx,
+        run,
+        ..
+    } = LiveSession::spawn(client);
 
     // A tiny state machine across the role CRUD cycle. We learn the group id from
     // CreateGroupResult and the server-assigned role id from GroupRoleData.

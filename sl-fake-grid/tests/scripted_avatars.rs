@@ -12,15 +12,14 @@ mod test {
     use std::time::Duration;
 
     use pretty_assertions::assert_eq;
-    use sl_client_tokio::{Client, Event, LoginParams, LoginRequest, StartLocation};
+    use sl_client_tokio::{Client, Event, LiveSession, LoginParams, LoginRequest, StartLocation};
     use sl_fake_grid::fixtures::scripted_avatar::{
         MENU, PERMISSION_PRIM, POSE_BALL, VENDOR, VENDOR_PRICE, position, region,
     };
     use sl_fake_grid::scripted_avatars::Entry;
     use sl_fake_grid::{
         AccountConfig, AnswerPolicy, AvatarAction, DialogChoice, FakeGrid, FakeGridBuilder,
-        HeartbeatConfig, ImitatedGrid, Progress, RegionConfig, RunningClient, ScriptedAvatar,
-        Target, run_client,
+        HeartbeatConfig, ImitatedGrid, Progress, RegionConfig, ScriptedAvatar, Target,
     };
     use sl_types::lsl::{ScriptPermissions, Vector};
     use tokio::sync::mpsc;
@@ -184,12 +183,13 @@ mod test {
             ),
         })
         .await?;
-        let RunningClient {
+        let LiveSession {
             mut events,
             commands: _command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(observer);
+            ..
+        } = LiveSession::spawn(observer);
         // What the observer saw of the scripted avatar: the animations it was
         // last said to play, and the object its body was last parented to.
         let (seen_tx, mut seen) = mpsc::unbounded_channel();
@@ -345,12 +345,13 @@ mod test {
                 ),
             })
             .await?;
-            let RunningClient {
+            let LiveSession {
                 mut events,
                 commands: _command_tx,
                 diagnostics: _diag_rx,
                 run,
-            } = run_client(observer);
+                ..
+            } = LiveSession::spawn(observer);
             // Every set the observer is told, read on as the grid ticks.
             let (sets_tx, mut sets) = mpsc::unbounded_channel();
             let watch = tokio::spawn(async move {
@@ -466,12 +467,13 @@ mod test {
             ),
         })
         .await?;
-        let RunningClient {
+        let LiveSession {
             events: mut told,
             commands: _command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(viewer);
+            ..
+        } = LiveSession::spawn(viewer);
         let posed = tokio::time::timeout(WAIT, async {
             while let Some(event) = told.recv().await {
                 if let Event::AvatarAnimation {
@@ -527,12 +529,13 @@ mod test {
             .login_success()
             .and_then(|success| success.agent_appearance_service.clone())
             .ok_or("a central-baking login named no appearance service")?;
-        let RunningClient {
+        let LiveSession {
             events: mut told,
             commands: _command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(viewer);
+            ..
+        } = LiveSession::spawn(viewer);
         let appearance = tokio::time::timeout(WAIT, async {
             while let Some(event) = told.recv().await {
                 if let Event::AvatarAppearance(appearance) = event

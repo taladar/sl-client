@@ -12,11 +12,11 @@ mod test {
 
     use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_tokio::{
-        ChatChannel, ChatType, Client, Command, Event, LoginParams, LoginRequest, StartLocation,
+        ChatChannel, ChatType, Client, Command, Event, LiveSession, LoginParams, LoginRequest,
+        StartLocation,
     };
     use sl_fake_grid::{
         AccountConfig, FakeGrid, FakeGridBuilder, HeartbeatConfig, ImitatedGrid, RegionConfig,
-        RunningClient, run_client,
     };
     use sl_proto::ServerEvent;
     use sl_types::key::AgentKey;
@@ -194,12 +194,13 @@ mod test {
         let notice = tokio::time::timeout(WAIT, logins.recv()).await??;
         let agent = grid.agent(&notice).await.ok_or("no live session")?;
         let mut server_events = agent.events();
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
 
         // One deadline for the whole wait: a timeout on each event is
         // never reached on a stream that keeps sending something else.
@@ -456,12 +457,13 @@ default
         let notice = tokio::time::timeout(WAIT, logins.recv()).await??;
         let agent = grid.agent(&notice).await.ok_or("no live session")?;
         let mut server_events = agent.events();
-        let RunningClient {
+        let LiveSession {
             events: mut event_rx,
             commands: command_tx,
             diagnostics: _diag_rx,
             run,
-        } = run_client(client);
+            ..
+        } = LiveSession::spawn(client);
         // Keep what is said and what is sent of the boxes.
         let boxes = BOXES.map(box_key);
         let (seen_tx, mut seen) = mpsc::unbounded_channel::<String>();
