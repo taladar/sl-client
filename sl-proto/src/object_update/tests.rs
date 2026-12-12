@@ -1,6 +1,6 @@
 //! Round-trip tests for the object-update sub-codecs.
 
-use pretty_assertions::assert_eq;
+use pretty_assertions::{assert_eq, assert_ne};
 use sl_types::lsl::Vector;
 use sl_wire::{RegionHandle, RegionLocalObjectId, Writer};
 use uuid::Uuid;
@@ -254,5 +254,75 @@ fn minimal_compressed_object_round_trips() -> Result<(), TestError> {
         compressed_object(&reencoded, RegionHandle(1), 0).ok_or("the re-encoded blob decodes")?,
         object
     );
+    Ok(())
+}
+
+/// The minimal blob's object, its pcode `pcode` and its generic data `data`.
+fn minimal_object(pcode: u8, data: Vec<u8>) -> Result<crate::Object, TestError> {
+    let mut writer = Writer::new();
+    writer.put_uuid(Uuid::from_u128(1));
+    writer.put_u32(5);
+    writer.put_u8(pcode);
+    writer.put_u8(0);
+    writer.put_u32(0);
+    writer.put_u8(0);
+    writer.put_u8(0);
+    writer.put_vector3(&vec(1.0, 1.0, 1.0));
+    writer.put_vector3(&vec(0.0, 0.0, 0.0));
+    writer.put_f32(0.0);
+    writer.put_f32(0.0);
+    writer.put_f32(0.0);
+    writer.put_u32(0);
+    writer.put_uuid(Uuid::nil());
+    writer.put_u8(0);
+    writer.bytes(&[0_u8; 23]);
+    writer.put_u32(0);
+    let mut object = compressed_object(&writer.into_bytes(), RegionHandle(1), 0)
+        .ok_or("the minimal blob decodes")?;
+    object.data = data;
+    Ok(object)
+}
+
+/// A tree's species goes in the one-byte tree form, as both grids send it,
+/// and any other prim's data in the scratchpad form; both come back as the
+/// same data.
+#[test]
+fn a_trees_species_goes_in_the_tree_form() -> Result<(), TestError> {
+    /// Where the flags word sits in the blob: after the id, local id, pcode,
+    /// state, CRC, material, click action, scale, position and rotation.
+    const FLAGS_AT: usize = 16 + 4 + 1 + 1 + 4 + 1 + 1 + 12 + 12 + 12;
+    for (pcode, flag) in [
+        (crate::pcode::TREE, 0x02_u32),
+        (crate::pcode::NEW_TREE, 0x02),
+        (crate::pcode::GRASS, 0x02),
+        (crate::pcode::PRIMITIVE, 0x01),
+    ] {
+        let object = minimal_object(pcode, vec![3])?;
+        let blob = encode_compressed_object(&object);
+        let mut reader = sl_wire::Reader::new(&blob);
+        let _prefix = reader.take(FLAGS_AT)?;
+        let flags = reader.u32()?;
+        assert_eq!(flags, flag, "pcode {pcode}");
+        let decoded = compressed_object(&blob, RegionHandle(1), 0).ok_or("the blob decodes")?;
+        assert_eq!(decoded.data, vec![3], "pcode {pcode}");
+    }
+    Ok(())
+}
+
+/// An object's checksum leaves its own `crc` out, and moves with anything an
+/// update says of it.
+#[test]
+fn the_checksum_follows_what_an_update_says() -> Result<(), TestError> {
+    let object = minimal_object(crate::pcode::PRIMITIVE, Vec::new())?;
+    let checksum = crate::object_checksum(&object);
+    let mut stamped = object.clone();
+    stamped.crc = checksum;
+    assert_eq!(crate::object_checksum(&stamped), checksum);
+    let mut moved = object.clone();
+    moved.motion.position = vec(1.0, 0.0, 0.0);
+    assert_ne!(crate::object_checksum(&moved), checksum);
+    let mut named = object;
+    named.text = "hello".to_owned();
+    assert_ne!(crate::object_checksum(&named), checksum);
     Ok(())
 }

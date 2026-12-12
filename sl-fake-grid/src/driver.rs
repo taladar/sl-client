@@ -206,6 +206,10 @@ pub(crate) struct SimState {
     /// killed for it, or never sent, and introduced again when it no longer
     /// is.
     pub(crate) hidden: std::collections::BTreeSet<sl_types::key::AgentKey>,
+    /// What this session's viewer is shown of the region's objects: the
+    /// draw distance it stated and the linksets withheld for being out of it
+    /// ([`crate::interest`]).
+    pub(crate) interest: crate::interest::Interest,
     /// Whether this session's arrival is a login's, which puts back on what
     /// the account last wore ([`crate::attachments::WornOutfits`]).
     pub(crate) rewear_on_arrival: bool,
@@ -435,6 +439,15 @@ impl SharedSim {
             let now = self.now();
             if let ServerEvent::AgentUpdate(update) = &event {
                 state.camera_at = Some(update.camera.center.clone());
+                state.interest.hear_far(update.far);
+                // A root agent's list is kept to its draw distance where the
+                // grid does so ([`crate::interest::review`]): what left it is
+                // killed, what came back sent.
+                if state.arrived_at.is_some() && state.sim.is_root_agent() {
+                    let at = crate::chat::agent_position(&state.sim);
+                    let world = state.world.lock();
+                    crate::interest::review(&world, &mut state.interest, &mut state.sim, &at, now);
+                }
             }
             let _moved = state.motion.hear(&event);
             // A logout leaves the inventory where the next login finds it, and
@@ -510,6 +523,20 @@ impl SharedSim {
                     state.bakes,
                     &mut state.sim,
                     &worn,
+                    now,
+                );
+            }
+            // The region's objects, owed to a viewer that arrived before it
+            // answered the handshake, go once it has said whether its cache is
+            // empty ([`crate::interest`]).
+            if matches!(event, ServerEvent::RegionHandshakeReplied) && state.interest.take_owed() {
+                let at = crate::chat::agent_position(&state.sim);
+                let world = state.world.lock();
+                crate::world::push_owed_objects(
+                    &world,
+                    state.avatar.agent_id,
+                    (&mut state.sim, &mut state.interest),
+                    &at,
                     now,
                 );
             }
@@ -621,7 +648,7 @@ impl SharedSim {
                     (&state.avatar, &state.groups),
                     &state.assets,
                     state.bakes,
-                    &mut state.sim,
+                    (&mut state.sim, &mut state.interest),
                     now,
                 );
                 // The region's other viewers are shown the avatar from now:
@@ -780,6 +807,7 @@ impl SharedSim {
                         assets: &state.assets,
                         selection: &mut state.selection,
                         sim: &mut state.sim,
+                        interest: &mut state.interest,
                     },
                     crate::world::WorldPolicies {
                         identity: &state.avatar,
@@ -1254,7 +1282,9 @@ fn send_burst(
     let (full, terse): (Vec<&sl_proto::Object>, Vec<sl_proto::TerseUpdate>) = {
         let world = state.world.lock();
         let agent = state.avatar.agent_id;
-        let shown = |object: &&sl_proto::Object| streams(&world, &state.hidden, object, agent);
+        let shown = |object: &&sl_proto::Object| {
+            streams(&world, (&state.hidden, &state.interest), object, agent)
+        };
         (
             burst.full.iter().filter(shown).collect(),
             burst
@@ -1285,14 +1315,19 @@ fn send_burst(
 
 /// Whether `object` goes down `viewer`'s circuit: everything
 /// [`crate::seating::shown_to`] shows it but what an avatar a private parcel
-/// hides from it wears (`hidden`, [`SimState::hidden`]).
+/// hides from it wears (`hidden`, [`SimState::hidden`]) and a linkset withheld
+/// for being out of its range (`interest`, [`SimState::interest`]).
 fn streams(
     world: &crate::world::SceneFixtures,
-    hidden: &std::collections::BTreeSet<sl_types::key::AgentKey>,
+    (hidden, interest): (
+        &std::collections::BTreeSet<sl_types::key::AgentKey>,
+        &crate::interest::Interest,
+    ),
     object: &sl_proto::Object,
     viewer: sl_types::key::AgentKey,
 ) -> bool {
-    crate::seating::shown_to(world, object, viewer)
+    interest.shows(world, object)
+        && crate::seating::shown_to(world, object, viewer)
         && world
             .objects
             .attached_to(world.root_of(object.local_id))
@@ -1494,17 +1529,33 @@ pub(crate) async fn run_region_watcher(
                         }
                         shared
                             .with_state(|state| {
-                                // Another avatar's HUD, and what a hidden or
-                                // unshown avatar wears, is never drawn here
-                                // ([`streams`]).
+                                // Another avatar's HUD, what a hidden or
+                                // unshown avatar wears, and a linkset out of
+                                // range, is never drawn here ([`streams`]);
+                                // nor is a new one rezzed out of range, on a
+                                // grid that keeps to the draw distance.
                                 if let RegionChange::Rezzed(object)
                                 | RegionChange::Updated(object)
                                 | RegionChange::Moved(object)
                                 | RegionChange::Retextured(object) = &change
                                 {
                                     let world = state.world.lock();
-                                    if !streams(&world, &state.hidden, object, state.avatar.agent_id) {
+                                    if !streams(
+                                        &world,
+                                        (&state.hidden, &state.interest),
+                                        object,
+                                        state.avatar.agent_id,
+                                    ) {
                                         return;
+                                    }
+                                    if matches!(change, RegionChange::Rezzed(_))
+                                        && state.arrived_at.is_some()
+                                        && state.sim.is_root_agent()
+                                    {
+                                        let at = crate::chat::agent_position(&state.sim);
+                                        if !state.interest.admits_new(&world, object, &at) {
+                                            return;
+                                        }
                                     }
                                 }
                                 let result = match &change {
@@ -1574,7 +1625,12 @@ pub(crate) async fn run_region_watcher(
                                         let shown = {
                                             let world = state.world.lock();
                                             objects.first().is_some_and(|root| {
-                                                streams(&world, &state.hidden, root, state.avatar.agent_id)
+                                                streams(
+                                    &world,
+                                    (&state.hidden, &state.interest),
+                                    root,
+                                    state.avatar.agent_id,
+                                )
                                             })
                                         };
                                         if shown || *agent == state.avatar.agent_id {
@@ -1682,7 +1738,7 @@ pub(crate) async fn run_region_watcher(
                                             |object| {
                                                 streams(
                                                     &world,
-                                                    &state.hidden,
+                                                    (&state.hidden, &state.interest),
                                                     &object,
                                                     state.avatar.agent_id,
                                                 )

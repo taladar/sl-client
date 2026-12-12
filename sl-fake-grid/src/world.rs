@@ -226,6 +226,16 @@ pub struct SceneFixtures {
     /// grids disagree. Second Life's unless the grid's flavour says
     /// otherwise.
     pub(crate) presence: crate::imitates::PresencePolicy,
+    /// How the region streams its objects to each viewer — the forms, the
+    /// probes and the range — where the live grids disagree
+    /// ([`crate::interest`]). Second Life's unless the grid's flavour says
+    /// otherwise.
+    pub(crate) stream: crate::interest::ObjectStreamPolicy,
+    /// When each linkset last changed since the region started, by its root:
+    /// stamped by every tick that wrote one of its prims
+    /// ([`crate::updates::begin`], [`crate::updates::finish`]). A linkset the
+    /// region started with and nothing has changed since is not named.
+    pub(crate) changed: BTreeMap<RegionLocalObjectId, Instant>,
     /// How the region wears and takes off attachments, where the live grids
     /// disagree ([`crate::attachments`]). Second Life's unless the grid's
     /// flavour says otherwise.
@@ -1038,6 +1048,8 @@ impl SceneFixtures {
             materials: BTreeMap::new(),
             relays: crate::relays::RelayPolicy::default(),
             presence: crate::imitates::PresencePolicy::default(),
+            stream: crate::interest::ObjectStreamPolicy::default(),
+            changed: BTreeMap::new(),
             attachments: crate::attachments::AttachmentPolicy::default(),
             luggage: BTreeMap::new(),
             departed_ids: BTreeMap::new(),
@@ -2447,7 +2459,7 @@ pub(crate) fn push_arrival_world(
     (identity, groups): (&AvatarIdentity, &crate::groups::AgentGroups),
     assets: &crate::assets::GridAssets,
     bakes: crate::bakes::BakePolicy,
-    sim: &mut SimSession,
+    (sim, interest): (&mut SimSession, &mut crate::interest::Interest),
     now: Instant,
 ) -> (Object, BTreeSet<AgentKey>) {
     // Rez the avatar where the session says it arrives, not at a second
@@ -2515,26 +2527,52 @@ pub(crate) fn push_arrival_world(
         sim.enqueue_parcel_properties(&record);
     }
     push_terrain(world, ground, !world.withholds_ground, true, sim, now);
-    // Every object but what another avatar wears, which follows its wearer
-    // ([`push_residents`]).
-    let shown: Vec<&Object> = world
-        .objects
-        .iter()
-        .filter(|object| !worn_by_another(world, object, identity.agent_id))
-        .collect();
-    if !shown.is_empty()
-        && let Err(error) = send_objects(sim, shown.iter().copied(), now)
-    {
-        tracing::warn!("rezzing the fixture objects failed: {error}");
-    }
-    // Second Life follows a prim with PBR overrides with the message naming
-    // them ([`crate::object_materials`]).
-    crate::object_materials::send_overrides(world, sim, shown, now);
+    push_region_objects(world, identity.agent_id, (sim, interest), &arrival, now);
     push_npcs(&world.npcs, bakes, sim, now);
     let hidden = push_residents(world, (identity.agent_id, Some(&arrival)), sim, now);
     refresh_coarse_others(world, identity.agent_id, sim);
     push_object_animations(&world.object_animations, sim, now);
     (avatar, hidden)
+}
+
+/// Streams the region's objects to `viewer`'s viewer, its agent arrived and
+/// standing `at`: every object but what another avatar wears, which follows
+/// its wearer ([`push_residents`]), in the forms the grid streams them —
+/// packed, probed first where the viewer did not say its cache is empty, only
+/// what is in range on a grid that keeps to the draw distance, and nothing
+/// yet, owed, to a viewer that has not answered the handshake
+/// ([`crate::interest`]). Send failures are logged, never fatal.
+fn push_region_objects(
+    world: &SceneFixtures,
+    viewer: AgentKey,
+    (sim, interest): (&mut SimSession, &mut crate::interest::Interest),
+    at: &Vector,
+    now: Instant,
+) {
+    let shown: Vec<&Object> = world
+        .objects
+        .iter()
+        .filter(|object| !worn_by_another(world, object, viewer))
+        .collect();
+    let sent = crate::interest::stream_arrival(world, interest, sim, (&shown, at), now);
+    // Second Life follows a prim with PBR overrides with the message naming
+    // them ([`crate::object_materials`]); a probed one is followed when it is
+    // asked for.
+    crate::object_materials::send_overrides(world, sim, sent, now);
+}
+
+/// Streams the region's objects owed to `viewer`'s viewer, which arrived
+/// before it answered the handshake ([`push_region_objects`]), and then what
+/// names them: each animated object's animations.
+pub(crate) fn push_owed_objects(
+    world: &SceneFixtures,
+    viewer: AgentKey,
+    (sim, interest): (&mut SimSession, &mut crate::interest::Interest),
+    at: &Vector,
+    now: Instant,
+) {
+    push_region_objects(world, viewer, (sim, interest), at, now);
+    push_object_animations(&world.object_animations, sim, now);
 }
 
 /// Pushes the agents' avatars standing in the region to a viewer, in the
@@ -2743,13 +2781,16 @@ pub(crate) fn push_child_world(
     now: Instant,
 ) -> BTreeSet<AgentKey> {
     // What the neighbour's residents wear follows them ([`push_residents`]).
+    // The rest goes in the forms of an arrival ([`crate::interest`]), all of
+    // it: the circuit's handshake is not answered yet, and its agent stands
+    // in another region.
     let unworn: Vec<&Object> = world
         .objects
         .iter()
         .filter(|object| !worn_by_another(world, object, viewer))
         .collect();
     if !unworn.is_empty()
-        && let Err(error) = send_objects(sim, unworn, now)
+        && let Err(error) = crate::interest::send_streamed(world, sim, unworn, now)
     {
         tracing::warn!("rezzing a neighbour's objects failed: {error}");
     }
@@ -3107,6 +3148,9 @@ pub(crate) struct WorldStores<'a> {
     pub(crate) selection: &'a mut crate::object_edits::Selection,
     /// The session's own machine, which every answer is sent on.
     pub(crate) sim: &'a mut SimSession,
+    /// What the session's viewer is shown of the region's objects
+    /// ([`crate::interest`]), which a refetch is answered by.
+    pub(crate) interest: &'a mut crate::interest::Interest,
 }
 
 /// The identities and policies that decide what an answer says: who is asking,
@@ -3174,6 +3218,7 @@ pub(crate) fn answer_world_request(
         assets,
         selection,
         sim,
+        interest,
     } = stores;
     let WorldPolicies {
         identity,
@@ -3787,12 +3832,12 @@ pub(crate) fn answer_world_request(
                         .cloned(),
                 )
                 .collect();
-            if !matching.is_empty()
-                && let Err(error) = send_objects(sim, &matching, now)
-            {
-                tracing::warn!("answering an object refetch failed: {error}");
-            }
-            crate::object_materials::send_overrides(world, sim, &matching, now);
+            // In the forms of an arrival, and on a grid that keeps to the
+            // draw distance what is out of it killed instead
+            // ([`crate::interest`]).
+            let at = crate::chat::agent_position(sim);
+            let sent = crate::interest::answer_refetch(world, interest, sim, (&matching, &at), now);
+            crate::object_materials::send_overrides(world, sim, sent, now);
         }
         _other => {}
     }

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 131 |
-| ready | 280 |
+| ready | 279 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1711 |
+| done | 1712 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2221** |
@@ -317,7 +317,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (280)
+## ready (279)
 
 ### viewer
 
@@ -982,9 +982,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
   grid — god tools as OpenSim answers them (blocked by `gridspec-god-tools`
   (done))
-- [`server-fake-grid-object-update-forms`](ready/server-fake-grid-object-update-forms.md)
-  — Fake grid — send compressed, terse and cached object updates as each grid
-  does (blocked by `gridspec-object-update-stream` (done))
 
 ### gridspec
 
@@ -1139,7 +1136,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1711)
+## done (1712)
 
 ### protocol
 
@@ -4599,6 +4596,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Keep each object's rez time, and key Second Life's box beat to it
 - [`server-fake-grid-object-undo`](done/server-fake-grid-object-undo.md) — Fake
   grid — keep an object's edit history for Undo / Redo
+- [`server-fake-grid-object-update-forms`](done/server-fake-grid-object-update-forms.md)
+  — Fake grid — send compressed, terse and cached object updates as each grid
+  does (blocked by `gridspec-object-update-stream` (done))
 - [`server-fake-grid-overlay-for-sale-class`](done/server-fake-grid-overlay-for-sale-class.md)
   — Fake grid — the overlay calls land for sale whenever it has a price
 - [`server-fake-grid-parcel-access-enforcement`](done/server-fake-grid-parcel-access-enforcement.md)

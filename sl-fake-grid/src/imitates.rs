@@ -2000,6 +2000,23 @@ impl ImitatedGrid {
         }
     }
 
+    /// How this grid streams a region's objects to a viewer, where the live
+    /// grids disagree — measured by `object-update-decode` and
+    /// `object-handshake-flags` (2026-10-09, `book/src/gridspec/objects.md` §
+    /// Updates), and applied by [`crate::interest`].
+    ///
+    /// Both pack a region's prims into `ObjectUpdateCompressed`s, Second Life
+    /// four to a message and OpenSim five, and both probe a viewer that did
+    /// not say its cache is empty. Only Second Life keeps each viewer's list
+    /// to its draw distance.
+    #[must_use]
+    pub const fn object_stream_policy(self) -> crate::interest::ObjectStreamPolicy {
+        match self {
+            Self::SecondLife => crate::interest::ObjectStreamPolicy::SECOND_LIFE,
+            Self::OpenSim => crate::interest::ObjectStreamPolicy::OPENSIM,
+        }
+    }
+
     /// How this grid wears and takes off attachments, where the live grids
     /// disagree — measured by the `attachments` census on aditi and the local
     /// OpenSim (2026-10-20, `book/src/gridspec/appearance.md` §

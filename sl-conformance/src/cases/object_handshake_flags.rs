@@ -132,14 +132,21 @@ impl GridTest for ObjectHandshakeFlags {
                         &probed,
                         &0,
                     )?;
-                } else if !grid.is_fake() {
-                    // The fake grid sends no cache probes at all yet
-                    // (`server-fake-grid-object-update-forms`).
+                } else {
                     check(
                         probed > 0,
                         &format!(
                             "{name}: no cache probe came, though the viewer did not say its \
                              cache is empty ({SOURCE})"
+                        ),
+                    )?;
+                    // A viewer with no cache asks for what was probed, and
+                    // both grids send it what it asked for in range.
+                    check(
+                        leg.named(ObjectUpdateForm::Compressed) > 0,
+                        &format!(
+                            "{name}: {probed} objects were probed and none came packed when \
+                             asked for ({SOURCE})"
                         ),
                     )?;
                 }

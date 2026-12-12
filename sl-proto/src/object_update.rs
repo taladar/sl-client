@@ -30,7 +30,7 @@ mod terse;
 #[cfg(test)]
 mod tests;
 
-pub use compressed::encode_compressed_object;
+pub use compressed::{encode_compressed_object, object_checksum};
 pub use full::encode_object_motion;
 pub use terse::{TerseUpdate, encode_terse_object_data, encode_terse_texture_entry};
 

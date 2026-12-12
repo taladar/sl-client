@@ -5,7 +5,8 @@
 //! The two live grids tell a viewer about a region's objects in different
 //! messages and different amounts — compressed updates, cache probes or
 //! neither depending on what the viewer's handshake reply said, everything
-//! or what is in range — and the fake grid in full updates. Whichever it is,
+//! or what is in range — and the fake grid as the grid it imitates. Whichever
+//! it is,
 //! the viewer's world has to hold objects once the arrival is over, and go
 //! on holding them; it has to have been sent its own appearance; and where
 //! the grid takes objects away for being out of range, as Second Life does
@@ -241,9 +242,36 @@ mod test {
         }
     }
 
-    /// Take the draw distance down and bring it back, through the viewer's
-    /// own setting, and hold the world to what the grid does about it.
+    /// [`range_held`] on whichever grid this is: Second Life culls and OpenSim
+    /// does not. The fake grid's stock scene has nothing beyond 32 m of the
+    /// start, so there only the linksets are held, not the count; each fake
+    /// flavour's count is held on the catalogue by
+    /// [`each_fake_flavour_keeps_to_its_range`].
     async fn range_takes_linksets_whole(stage: &Stage) -> Result<(), BodyError> {
+        let culls = match stage.on_grid() {
+            Grid::Aditi => Some(true),
+            Grid::OpenSim => Some(false),
+            Grid::Fake => None,
+        };
+        range_held(stage, culls).await
+    }
+
+    /// [`range_held`] on a fake grid imitating Second Life: it culls.
+    async fn range_culled(stage: &Stage) -> Result<(), BodyError> {
+        range_held(stage, Some(true)).await
+    }
+
+    /// [`range_held`] on a fake grid imitating OpenSim: it does not cull.
+    async fn range_kept(stage: &Stage) -> Result<(), BodyError> {
+        range_held(stage, Some(false)).await
+    }
+
+    /// Take the draw distance down and bring it back, through the viewer's
+    /// own setting, and hold the world to what the grid does about it:
+    /// whether objects leave at 32 m (`culls`, [`None`] where that is not
+    /// held), and on every grid that none is left hanging off a root that
+    /// went and what went comes back.
+    async fn range_held(stage: &Stage, culls: Option<bool>) -> Result<(), BodyError> {
         let alpha = &stage.viewer("Alpha")?;
         arrived(alpha).await?;
         // The viewer may have arrived at another distance than this: give
@@ -269,32 +297,24 @@ mod test {
             )
             .into());
         }
-        match stage.on_grid() {
-            // Second Life takes away what is out of range.
-            Grid::Aditi => {
-                if near.len() >= before.len() {
-                    return Err(format!(
-                        "the viewer held {} objects at {FAR_M} m and {} at {NEAR_M} m: nothing \
-                         left",
-                        before.len(),
-                        near.len()
-                    )
-                    .into());
-                }
-            }
-            // OpenSim, and the fake grid whichever it imitates, send a
-            // region's objects whatever the draw distance.
-            Grid::OpenSim | Grid::Fake => {
-                if near.len() != before.len() {
-                    return Err(format!(
-                        "the viewer held {} objects at {FAR_M} m and {} at {NEAR_M} m on a grid \
-                         that does not cull",
-                        before.len(),
-                        near.len()
-                    )
-                    .into());
-                }
-            }
+        // Second Life takes away what is out of range; OpenSim sends a
+        // region's objects whatever the draw distance.
+        if culls == Some(true) && near.len() >= before.len() {
+            return Err(format!(
+                "the viewer held {} objects at {FAR_M} m and {} at {NEAR_M} m: nothing left",
+                before.len(),
+                near.len()
+            )
+            .into());
+        }
+        if culls == Some(false) && near.len() != before.len() {
+            return Err(format!(
+                "the viewer held {} objects at {FAR_M} m and {} at {NEAR_M} m on a grid that \
+                 does not cull",
+                before.len(),
+                near.len()
+            )
+            .into());
         }
 
         let _far = alpha.set_setting(DRAW_DISTANCE, json!(FAR_M)).await?;
@@ -330,6 +350,30 @@ mod test {
         Ok(())
     }
 
+    /// **Out of range and back on each fake flavour**, on the catalogue scene,
+    /// whose row of prims runs out to 72 m from the start: the Second Life
+    /// flavour takes the far end of it away at 32 m and brings it back whole,
+    /// the OpenSim flavour keeps every prim.
+    #[test]
+    fn each_fake_flavour_keeps_to_its_range() -> Result<(), TestError> {
+        let catalogue = sl_fake_grid::fixtures::scenarios::scenario("catalogue")
+            .ok_or("the catalogue scenario is not registered")?
+            .dress(RegionConfig::default());
+        StageBuilder::new("objects_range_second_life")
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .region(catalogue.clone())
+            .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
+            .run(range_culled)?;
+        StageBuilder::new("objects_range_open_sim")
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .region(catalogue)
+            .configure_grid(|grid| grid.imitates(ImitatedGrid::OpenSim))
+            .run(range_kept)?;
+        Ok(())
+    }
+
     /// **Objects from whichever grid this is**: on a live grid
     /// (`SL_E2E_GRID=opensim|aditi`) that is the grid's own stream — compressed
     /// updates, sent at once because the viewer says its cache is empty.
@@ -343,8 +387,8 @@ mod test {
     }
 
     /// **Objects from each fake flavour**, which differ in whether the agent
-    /// is sent its own appearance for the handshake flags it gave and in
-    /// nothing about objects yet.
+    /// is sent its own appearance for the handshake flags it gave, and pack a
+    /// region's prims four or five to a message.
     #[test]
     fn each_fake_flavours_objects_arrive() -> Result<(), TestError> {
         for (flavour, name) in [

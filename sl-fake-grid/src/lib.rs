@@ -32,6 +32,7 @@ pub mod heartbeat;
 mod http_answer;
 mod http_service;
 pub mod imitates;
+pub mod interest;
 pub mod inventory;
 mod keyframes;
 mod land_sales;

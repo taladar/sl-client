@@ -59,6 +59,7 @@
 //! and holding to the viewer's `AgentThrottle`.
 
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use sl_proto::{Object, RegionLocalObjectId};
 
@@ -108,18 +109,41 @@ struct Announced {
     record: Object,
 }
 
-/// Opens a tick: every prim written since the last one was written by a
-/// session, which told the region of it itself, so it is recorded as shown.
-pub(crate) fn begin(world: &mut SceneFixtures) {
+/// Opens a tick at `now`: every prim written since the last one was written by
+/// a session, which told the region of it itself, so it is recorded as shown,
+/// and its linkset as changed ([`SceneFixtures::changed`]).
+pub(crate) fn begin(world: &mut SceneFixtures, now: Instant) {
+    for local_id in world.objects.take_written() {
+        world.objects.mark_shown(local_id);
+        stamp(world, local_id, now);
+    }
+}
+
+/// Settles a region about to start: what it starts with is recorded as shown,
+/// and no linkset of it as changed.
+pub(crate) fn settle(world: &mut SceneFixtures) {
     for local_id in world.objects.take_written() {
         world.objects.mark_shown(local_id);
     }
 }
 
+/// Records the linkset of the prim `local_id` as changed at `now`.
+fn stamp(world: &mut SceneFixtures, local_id: RegionLocalObjectId, now: Instant) {
+    if world.objects.get(local_id).is_some() {
+        let root = world.root_of(local_id);
+        let _was = world.changed.insert(root, now);
+    }
+}
+
 /// Closes a tick: the object changes among `changes` and the prims written
 /// since [`begin`], as one [`RegionChange::Burst`] after every other change,
-/// which keep their order.
-pub(crate) fn finish(world: &mut SceneFixtures, changes: Vec<RegionChange>) -> Vec<RegionChange> {
+/// which keep their order. Each linkset the burst names is recorded as changed
+/// at `now`.
+pub(crate) fn finish(
+    world: &mut SceneFixtures,
+    changes: Vec<RegionChange>,
+    now: Instant,
+) -> Vec<RegionChange> {
     let mut announced: Vec<Announced> = Vec::new();
     let mut killed: Vec<RegionLocalObjectId> = Vec::new();
     let mut worn: BTreeSet<RegionLocalObjectId> = BTreeSet::new();
@@ -162,6 +186,7 @@ pub(crate) fn finish(world: &mut SceneFixtures, changes: Vec<RegionChange>) -> V
         if burst.killed.contains(&local_id) {
             continue;
         }
+        stamp(world, local_id, now);
         if worn.contains(&local_id) {
             world.objects.mark_shown(local_id);
             continue;
@@ -235,6 +260,8 @@ fn placement_only(shown: &Object, now: &Object) -> bool {
 
 #[cfg(test)]
 mod test {
+    use std::time::Instant;
+
     use pretty_assertions::assert_eq;
     use sl_proto::RegionLocalObjectId;
     use sl_types::key::{AgentKey, ObjectKey};
@@ -266,7 +293,7 @@ mod test {
                 },
             ));
         }
-        begin(&mut world);
+        begin(&mut world, Instant::now());
         world
     }
 
@@ -292,14 +319,14 @@ mod test {
     fn a_prim_moved_every_tick_goes_out_terse() -> Result<(), TestError> {
         let mut world = region();
         for tick in 1..=5_u8 {
-            begin(&mut world);
+            begin(&mut world, Instant::now());
             for step in 0..3_u8 {
                 let mut prim = world
                     .object_mut(RegionLocalObjectId(2))
                     .ok_or("the prim is not in the region")?;
                 prim.motion.position.x = f32::from(tick * 10 + step);
             }
-            let burst = burst_of(&finish(&mut world, Vec::new()));
+            let burst = burst_of(&finish(&mut world, Vec::new(), Instant::now()));
             assert_eq!(ids(&burst.terse), vec![2]);
             assert_eq!(burst.full, Vec::new());
             assert_eq!(
@@ -317,7 +344,7 @@ mod test {
     #[test]
     fn three_changes_in_a_tick_are_one_full_update() -> Result<(), TestError> {
         let mut world = region();
-        begin(&mut world);
+        begin(&mut world, Instant::now());
         let mut changes = Vec::new();
         for change in [
             |prim: &mut sl_proto::Object| prim.motion.position.z = 30.0,
@@ -332,7 +359,7 @@ mod test {
             drop(prim);
             changes.push(RegionChange::Updated(Box::new(announced)));
         }
-        let burst = burst_of(&finish(&mut world, changes));
+        let burst = burst_of(&finish(&mut world, changes, Instant::now()));
         assert_eq!(ids(&burst.full), vec![1]);
         assert_eq!(burst.terse, Vec::new());
         let sent = burst.full.first().ok_or("nothing was sent")?;
@@ -350,16 +377,16 @@ mod test {
             .object_mut(RegionLocalObjectId(3))
             .ok_or("the prim is not in the region")?
             .text = "edited".to_owned();
-        begin(&mut world);
-        assert_eq!(finish(&mut world, Vec::new()), Vec::new());
-        begin(&mut world);
+        begin(&mut world, Instant::now());
+        assert_eq!(finish(&mut world, Vec::new(), Instant::now()), Vec::new());
+        begin(&mut world, Instant::now());
         world
             .object_mut(RegionLocalObjectId(3))
             .ok_or("the prim is not in the region")?
             .motion
             .position
             .y = 50.0;
-        let burst = burst_of(&finish(&mut world, Vec::new()));
+        let burst = burst_of(&finish(&mut world, Vec::new(), Instant::now()));
         assert_eq!(ids(&burst.terse), vec![3]);
         assert_eq!(burst.full, Vec::new());
         Ok(())
@@ -372,7 +399,7 @@ mod test {
     #[test]
     fn announcements_order_and_quiet_writes() -> Result<(), TestError> {
         let mut world = region();
-        begin(&mut world);
+        begin(&mut world, Instant::now());
         let unchanged = |world: &SceneFixtures, local_id| {
             world
                 .object_by_local_id(RegionLocalObjectId(local_id))
@@ -385,11 +412,11 @@ mod test {
             .text = "first in the store".to_owned();
         drop(world.object_mut(RegionLocalObjectId(2)));
         let changes = vec![unchanged(&world, 3)?, RegionChange::OverlayChanged];
-        let out = finish(&mut world, changes);
+        let out = finish(&mut world, changes, Instant::now());
         assert!(matches!(out.first(), Some(RegionChange::OverlayChanged)));
         assert_eq!(ids(&burst_of(&out).full), vec![3, 1]);
 
-        begin(&mut world);
+        begin(&mut world, Instant::now());
         let _gone = world.remove_object(RegionLocalObjectId(2));
         {
             let mut prim = world
@@ -404,7 +431,7 @@ mod test {
             unchanged(&world, 3)?,
             RegionChange::Killed(RegionLocalObjectId(2)),
         ];
-        let burst = burst_of(&finish(&mut world, changes));
+        let burst = burst_of(&finish(&mut world, changes, Instant::now()));
         assert_eq!(ids(&burst.full), vec![3]);
         assert_eq!(burst.killed, vec![RegionLocalObjectId(2)]);
         Ok(())

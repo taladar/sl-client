@@ -1400,6 +1400,7 @@ impl GridCore {
             camera_at: None,
             access: crate::parcel_access::AccessWatch::default(),
             hidden: std::collections::BTreeSet::new(),
+            interest: crate::interest::Interest::default(),
             rewear_on_arrival: false,
             arrived_at: None,
             arrived_by: None,
@@ -2629,6 +2630,10 @@ impl FakeGridBuilder {
                 fixtures.crossing.policy = self.imitates.object_crossing_policy();
                 fixtures.relays = self.imitates.relay_policy();
                 fixtures.presence = self.imitates.presence_policy();
+                fixtures.stream = self.imitates.object_stream_policy();
+                // What the region starts with has stood unchanged as long as
+                // the region has, for all a viewer can tell.
+                crate::updates::settle(&mut fixtures);
                 fixtures.attachments = self.imitates.attachment_policy();
                 // Each region mints from a range of its own, as a live grid's
                 // regions do not share one: an object that moves between two

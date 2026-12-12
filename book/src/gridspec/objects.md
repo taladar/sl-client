@@ -34,12 +34,13 @@ Both grids send every message of the stream reliably.
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| a region's prims, trees and grass (**held**) | `ObjectUpdateCompressed`, four to a message as a rule (one to seven), 137 to 1,186 bytes | the same, five to a message as a rule (three to seven), 417 to 773 bytes | full `ObjectUpdate`s |
-| avatars, and a few prims | full `ObjectUpdate`: 24 objects in five messages | the agent's own avatar alone | every object |
+| a region's prims, trees and grass (**held everywhere**) | `ObjectUpdateCompressed`, four to a message as a rule (one to seven), 137 to 1,186 bytes | the same, five to a message as a rule (three to seven), 417 to 773 bytes | `ObjectUpdateCompressed`, `FakeSl` four to a message, `FakeOpensim` five; a tree's species in the one-byte tree form |
+| avatars, and a few prims | full `ObjectUpdate`: 24 objects in five messages | the agent's own avatar alone | avatars, the seat of an agent arriving seated, and a linkset changed in the last five minutes, physical, temporary or worn |
+| a prim whose sound loop started moments before (`effects-sounds`, **held everywhere**) | full `ObjectUpdate` | the same: OpenSim packs only a linkset unchanged for five minutes (`IsViewerCachable`) | the same; on both flavours OpenSim's rule, Second Life's wait not being measured |
 | motion | `ImprovedTerseObjectUpdate` of the agent's avatar, once | the same, three times | none unasked |
-| when | 2.0 to 2.3 s after the first datagram until 6.1 s | 0.1 to 1.3 s | with the rest of the arrival |
-| which objects | those within the draw distance: 1,050 to 1,060 of the region's 1,350 at 256 m from its corner | all 129 | all |
-| a neighbour's objects | down its child circuit, in the same forms: some 2,150 of three neighbours' | the same: five | all of each |
+| when | 2.0 to 2.3 s after the first datagram until 6.1 s | 0.1 to 1.3 s | with the rest of the arrival, or, to a viewer that has not answered the handshake by then, as soon as it does (OpenSim's `SendInitialData` waits for the answer) |
+| which objects | those within the draw distance: 1,050 to 1,060 of the region's 1,350 at 256 m from its corner | all 129 | `FakeSl` the linksets whose root stands within the draw distance of the avatar, once the viewer has stated one; `FakeOpensim` all |
+| a neighbour's objects | down its child circuit, in the same forms: some 2,150 of three neighbours' | the same: five | all of each, packed; a child circuit is streamed as it opens, before its handshake is answered, so it is neither probed nor culled |
 | kills during the arrival | 300 to 375 entries naming 150 to 200 objects the viewer was never sent, most of them twice | none | none |
 
 ### What the handshake reply's flags change
@@ -51,9 +52,9 @@ when it has no cache file for the region.
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| neither cache bit (**held**) | every object is first named in an `ObjectUpdateCached`, up to 98 to a message: 1,209 in 28 to 30. The viewer asks for what it does not hold and is sent 1,050 of them; the other 150 or so, beyond the draw distance, are killed instead | the same probe first: 129 objects in eight messages of up to 45, and every one sent when asked for | no probes |
+| neither cache bit (**held everywhere**) | every object is first named in an `ObjectUpdateCached`, up to 98 to a message: 1,209 in 28 to 30. The viewer asks for what it does not hold and is sent 1,050 of them, packed; the other 150 or so, beyond the draw distance, are killed instead | the same probe first: 129 objects in eight messages of up to 45, and every one sent packed when asked for | every prim of the region probed, `FakeSl` up to 98 to a message and `FakeOpensim` up to 45, each with a checksum of what its update says; what is asked for is sent packed, and on `FakeSl` a linkset out of range killed by its root instead |
 | bit 1, cache empty (**held everywhere**) | no probes: the same objects come compressed at once | the same | no probes |
-| bit 0, send all | the probes name 1,356 objects of the agent's region instead of 1,209, and all of them are sent; a neighbour's 11,485 instead of 3,346. No kills in the agent's region | nothing changes | nothing changes |
+| bit 0, send all | the probes name 1,356 objects of the agent's region instead of 1,209, and all of them are sent; a neighbour's 11,485 instead of 3,346. No kills in the agent's region | nothing changes | `FakeSl` sends everything asked for, out of range or not; `FakeOpensim` nothing changes |
 | bits 0 and 1 | 1,180 objects at once, and 2,280 kill entries down the child circuits | as bit 1 | as bit 1 |
 | the agent's own `AvatarAppearance` at arrival (**held everywhere**) | only with bit 2 | whatever the flags | `FakeSl` only with bit 2, `FakeOpensim` always |
 
@@ -63,16 +64,23 @@ OpenSim reads bit 1 and nothing else (`LLClientView.m_viewerHandShakeFlags`).
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| the draw distance taken from 256 m to 32 m (**held**) | 236 objects killed in twelve messages, 0.4 to 2.8 s later | nothing | nothing |
-| what a kill names (**held**) | a linkset's root, and never a prim under it: the 236 kills took 741 child prims with them unnamed | — | — |
-| the draw distance brought back (**held**) | the same 888 objects again, 670 of them child prims, compressed, within 4.5 s; down the child circuits 2,854 more | nothing: no object had gone | nothing |
-| the camera taken 340 m from the avatar at a 256 m draw distance | 29 objects more, and two killed | nothing | nothing |
+| the draw distance taken from 256 m to 32 m (**held everywhere**) | 236 objects killed in twelve messages, 0.4 to 2.8 s later | nothing | `FakeSl` kills each linkset whose root now stands beyond it, at the next `AgentUpdate`; `FakeOpensim` nothing |
+| what a kill names (**held everywhere**) | a linkset's root, and never a prim under it: the 236 kills took 741 child prims with them unnamed | — | `FakeSl` the root alone |
+| the draw distance brought back (**held everywhere**) | the same 888 objects again, 670 of them child prims, compressed, within 4.5 s; down the child circuits 2,854 more | nothing: no object had gone | `FakeSl` each linkset back in range again whole, packed; `FakeOpensim` nothing |
+| the camera taken 340 m from the avatar at a 256 m draw distance | 29 objects more, and two killed | nothing | nothing: the range is drawn round the avatar alone |
 | the same at 32 m | one object killed | nothing | nothing |
 | the camera brought back | 54 objects sent again, one of them new | nothing | nothing |
 
 So Second Life's list is drawn round the agent, out to the draw distance,
 and reaches a little further where the camera is; OpenSim sends a region's
 objects whatever the viewer says of its range.
+
+`FakeSl` keeps a list per viewer (`sl_fake_grid::interest`): a linkset
+withheld for being out of range is left out of every later update of it —
+a change another viewer made, a script's tick — and a new one rezzed out of
+range is not sent; the agent's walking or a new draw distance settles the
+list again at each `AgentUpdate`. Avatars, and what they wear, are sent
+however far off, as both grids send them.
 
 ### The interest-list mode
 
@@ -122,13 +130,16 @@ and on each live grid (`SL_E2E_GRID=opensim` and `=aditi`):
 - with the draw distance taken to 32 m through the viewer's own setting,
   Second Life's out-of-range objects leave the viewer's world and none that
   stays hangs off a root that went; back at 256 m they are there again. On
-  OpenSim and on the fake grid the same moves change nothing in the agent's
-  region.
+  OpenSim the same moves change nothing in the agent's region. On the fake
+  grid's catalogue scene, whose row of prims runs out to 72 m from the
+  start, `FakeSl` does as Second Life and `FakeOpensim` as OpenSim.
 
-The fake grid sends neither compressed nor cached updates, culls nothing
-and does nothing about the interest-list mode but answer. Making it send
-each grid's forms is `server-fake-grid-object-update-forms` and
-`server-world-update-scheduling`.
+The fake grid sends each grid's forms and keeps Second Life's range
+(`server-fake-grid-object-update-forms`, 2026-12-12); both cases run on
+`FakeSl` and `FakeOpensim` offline and hold every row marked **held
+everywhere**. It does nothing about the interest-list mode but answer, and
+its checksums are its own: an FNV-1a of what an update says, where OpenSim
+counts changes and Second Life's is not known.
 
 Not measured: a viewer that answers probes from a cache of its own (ours
 keeps none between sessions); an interest list that culls by view. What a

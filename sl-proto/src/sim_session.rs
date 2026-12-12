@@ -291,7 +291,8 @@ use sl_wire::messages::{
 };
 use sl_wire::messages::{
     KillObject, KillObjectObjectDataBlock, LayerData, LayerDataLayerDataBlock,
-    LayerDataLayerIDBlock, ObjectUpdate, ObjectUpdateCompressed,
+    LayerDataLayerIDBlock, ObjectUpdate, ObjectUpdateCached, ObjectUpdateCachedObjectDataBlock,
+    ObjectUpdateCachedRegionDataBlock, ObjectUpdateCompressed,
     ObjectUpdateCompressedObjectDataBlock, ObjectUpdateCompressedRegionDataBlock,
     ObjectUpdateRegionDataBlock, ParcelOverlay, ParcelOverlayParcelDataBlock,
 };
@@ -703,6 +704,20 @@ impl UpdateOwner {
         };
         if stated { object.owner_id } else { Uuid::nil() }
     }
+}
+
+/// One entry of an `ObjectUpdateCached` probe
+/// ([`SimSession::send_object_update_cached`]): an object named by its id and
+/// the checksum of what an update of it would say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CachedObject {
+    /// The object's region-local id.
+    pub local_id: RegionLocalObjectId,
+    /// The checksum a viewer compares with the one it holds
+    /// ([`object_checksum`](crate::object_checksum)).
+    pub crc: u32,
+    /// The object's update flags, as this viewer's agent is told them.
+    pub update_flags: u32,
 }
 
 /// How long after an agent arrives the first of the region's periodic
@@ -8343,11 +8358,14 @@ impl SimSession {
         Ok(())
     }
 
-    /// Sends an `ObjectUpdateCompressed` carrying `objects` — the packed form a
+    /// Sends `ObjectUpdateCompressed`s carrying `objects` — the packed form a
     /// simulator prefers for bulk rezzing (each object is one
-    /// [`encode_compressed_object`](crate::encode_compressed_object) blob).
-    /// The client decodes it into the same
-    /// [`Event::ObjectAdded`](crate::Event::ObjectAdded) /
+    /// [`encode_compressed_object`](crate::encode_compressed_object) blob),
+    /// at most `per_message` objects to a message (both live grids put four
+    /// or five in one, `book/src/gridspec/objects.md` § The arrival). The
+    /// owner each blob states is the one a full update would
+    /// ([`set_update_owner`](Self::set_update_owner)). The client decodes it
+    /// into the same [`Event::ObjectAdded`](crate::Event::ObjectAdded) /
     /// [`Event::ObjectUpdated`](crate::Event::ObjectUpdated) as the full form.
     /// Sent reliably, split across datagrams like
     /// [`send_object_update`](Self::send_object_update).
@@ -8359,6 +8377,61 @@ impl SimSession {
     pub fn send_object_update_compressed(
         &mut self,
         objects: &[Object],
+        per_message: usize,
+        time_dilation: u16,
+        now: Instant,
+    ) -> Result<(), Error> {
+        if self.client_addr.is_none() {
+            return Err(Error::NoCircuit);
+        }
+        let region_handle = self.region_handle.0;
+        let owner = self.grid.ownership.owner;
+        let blocks = objects
+            .iter()
+            .map(|object| {
+                let stated = owner.stated(object);
+                let data = if stated == object.owner_id {
+                    crate::encode_compressed_object(object)
+                } else {
+                    let mut told = object.clone();
+                    told.owner_id = stated;
+                    crate::encode_compressed_object(&told)
+                };
+                ObjectUpdateCompressedObjectDataBlock {
+                    update_flags: object.update_flags,
+                    data,
+                }
+            })
+            .collect();
+        for message in fill_messages(blocks, per_message, |object_data| {
+            AnyMessage::ObjectUpdateCompressed(ObjectUpdateCompressed {
+                region_data: ObjectUpdateCompressedRegionDataBlock {
+                    region_handle,
+                    time_dilation,
+                },
+                object_data,
+            })
+        })? {
+            self.send(&message, Reliability::Reliable, now)?;
+        }
+        Ok(())
+    }
+
+    /// Sends `ObjectUpdateCached`s naming `objects`, at most `per_message` to
+    /// a message: the probe a simulator sends a viewer that did not say its
+    /// object cache is empty, for it to answer from that cache or ask for in
+    /// full with `RequestMultipleObjects` ([`ServerEvent::RequestObjects`]).
+    /// The inverse of the client's `ObjectUpdateCached` handling. Sent
+    /// reliably.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NoCircuit`] if the circuit is not open, or a wire error
+    /// if the message fails to encode.
+    pub fn send_object_update_cached(
+        &mut self,
+        objects: &[CachedObject],
+        per_message: usize,
         time_dilation: u16,
         now: Instant,
     ) -> Result<(), Error> {
@@ -8368,14 +8441,15 @@ impl SimSession {
         let region_handle = self.region_handle.0;
         let blocks = objects
             .iter()
-            .map(|object| ObjectUpdateCompressedObjectDataBlock {
+            .map(|object| ObjectUpdateCachedObjectDataBlock {
+                id: object.local_id.0,
+                crc: object.crc,
                 update_flags: object.update_flags,
-                data: crate::encode_compressed_object(object),
             })
             .collect();
-        for message in fill_messages(blocks, MAX_VARIABLE_BLOCKS, |object_data| {
-            AnyMessage::ObjectUpdateCompressed(ObjectUpdateCompressed {
-                region_data: ObjectUpdateCompressedRegionDataBlock {
+        for message in fill_messages(blocks, per_message, |object_data| {
+            AnyMessage::ObjectUpdateCached(ObjectUpdateCached {
+                region_data: ObjectUpdateCachedRegionDataBlock {
                     region_handle,
                     time_dilation,
                 },

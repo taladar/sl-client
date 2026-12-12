@@ -28,12 +28,11 @@
 //! [`Event::ObjectStreamBatch`](sl_client_tokio::Event::ObjectStreamBatch) the
 //! session makes of it.
 //!
-//! The fake grid sends every object as a full `ObjectUpdate` at arrival and
-//! nothing after it, whatever the viewer says of its range. That is a gap of
-//! its own (`server-fake-grid-object-update-forms`,
-//! `server-world-update-scheduling`), so the rows about forms and range are
-//! held on the live grids alone; what the fake grid does do — the capability,
-//! its answer, the agent's own appearance — is held on every grid.
+//! Every row is held on every grid, the fake flavours included
+//! (`sl_fake_grid::interest`): prims packed, and on Second Life a linkset out
+//! of range killed by its root and sent again when it comes back. Only the
+//! interest-list mode's effect on the stream is not held anywhere: none was
+//! seen on Second Life.
 
 use std::time::{Duration, Instant};
 
@@ -133,8 +132,8 @@ struct Run {
     far_again: Leg,
 }
 
-/// Hold what every grid does, fake or live.
-fn check_everywhere(grid: Grid, granted: bool, run: &Run) -> Result<(), TestFailure> {
+/// Hold what each grid does, fake or live.
+fn check_run(grid: Grid, granted: bool, run: &Run) -> Result<(), TestFailure> {
     check(
         run.arrival.own_appearance,
         "no AvatarAppearance about the agent itself came with the arrival, though the handshake \
@@ -156,11 +155,6 @@ fn check_everywhere(grid: Grid, granted: bool, run: &Run) -> Result<(), TestFail
             }),
         )?;
     }
-    Ok(())
-}
-
-/// Hold what the live grids do and the fake grid does not yet.
-fn check_live(grid: Grid, run: &Run) -> Result<(), TestFailure> {
     let primitives = run
         .arrival
         .added
@@ -309,12 +303,7 @@ impl GridTest for ObjectUpdateDecode {
             } else if primitives == 0 {
                 ctx.mark_partial("landing region streamed no primitives within the window");
             }
-            check_everywhere(grid, granted, &run)?;
-            if grid.is_fake() {
-                Ok(())
-            } else {
-                check_live(grid, &run)
-            }
+            check_run(grid, granted, &run)
         })
     }
 }

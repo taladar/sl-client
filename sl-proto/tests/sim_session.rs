@@ -10743,6 +10743,83 @@ mod test {
         Ok(())
     }
 
+    /// A probe names objects the client does not hold, so it asks for each
+    /// of them; one it holds at the checksum the probe states it does not.
+    /// Packed updates go at most the number asked for to a message.
+    #[test]
+    fn server_cache_probes_are_asked_for() -> Result<(), TestError> {
+        let now = Instant::now();
+        let (mut client, mut sim) = setup(now)?;
+        drain_server(&mut sim);
+        drain_client(&mut client);
+        let at = sl_proto::Vector {
+            x: 10.0,
+            y: 20.0,
+            z: 30.0,
+        };
+        let mut held = box_prim(0x20, 0x2020, at.clone());
+        held.crc = sl_proto::object_checksum(&held);
+        sim.send_object_update_compressed(std::slice::from_ref(&held), 4, 0xFFFF, now)?;
+        pump(&mut client, &mut sim, now)?;
+        drain_client(&mut client);
+        drain_server(&mut sim);
+
+        let probes: Vec<sl_proto::CachedObject> = [0x20_u32, 0x21, 0x22]
+            .into_iter()
+            .map(|id| sl_proto::CachedObject {
+                local_id: RegionLocalObjectId(id),
+                crc: if id == 0x20 { held.crc } else { 7 },
+                update_flags: 0,
+            })
+            .collect();
+        sim.send_object_update_cached(&probes, 2, 0xFFFF, now)?;
+        pump(&mut client, &mut sim, now)?;
+        let batches: Vec<usize> = drain_client(&mut client)
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::ObjectStreamBatch(batch)
+                    if batch.form == sl_proto::ObjectUpdateForm::Cached =>
+                {
+                    Some(batch.entries.len())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(batches, vec![2, 1], "two to a message");
+        let asked: Vec<RegionLocalObjectId> = drain_server(&mut sim)
+            .into_iter()
+            .filter_map(|e| match e {
+                ServerEvent::RequestObjects { objects } => Some(objects),
+                _ => None,
+            })
+            .flatten()
+            .map(|(id, _miss)| id)
+            .collect();
+        assert_eq!(
+            asked,
+            vec![RegionLocalObjectId(0x21), RegionLocalObjectId(0x22)]
+        );
+
+        let packed: Vec<_> = (0x30_u32..0x39)
+            .map(|id| box_prim(id, u128::from(id), at.clone()))
+            .collect();
+        sim.send_object_update_compressed(&packed, 4, 0xFFFF, now)?;
+        pump(&mut client, &mut sim, now)?;
+        let batches: Vec<usize> = drain_client(&mut client)
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::ObjectStreamBatch(batch)
+                    if batch.form == sl_proto::ObjectUpdateForm::Compressed =>
+                {
+                    Some(batch.entries.len())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(batches, vec![4, 4, 1], "four to a message");
+        Ok(())
+    }
+
     #[test]
     fn server_object_updates_round_trip() -> Result<(), TestError> {
         let now = Instant::now();
@@ -10798,7 +10875,7 @@ mod test {
 
         // Compressed form: a second prim through the packed encoder.
         let second = box_prim(0x11, 0x1111, position.clone());
-        sim.send_object_update_compressed(std::slice::from_ref(&second), 0xFFFF, now)?;
+        sim.send_object_update_compressed(std::slice::from_ref(&second), 4, 0xFFFF, now)?;
         pump(&mut client, &mut sim, now)?;
         let added = drain_client(&mut client)
             .into_iter()
@@ -10916,7 +10993,7 @@ mod test {
             .collect();
         for send_compressed in [false, true] {
             if send_compressed {
-                sim.send_object_update_compressed(&compressed, 0xFFFF, now)?;
+                sim.send_object_update_compressed(&compressed, usize::MAX, 0xFFFF, now)?;
             } else {
                 sim.send_object_update(&full, 0xFFFF, now)?;
             }

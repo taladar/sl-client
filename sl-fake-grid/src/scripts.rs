@@ -4216,7 +4216,7 @@ pub(crate) async fn run_tick(core: &Arc<GridCore>, index: usize) -> Option<TickR
         // on without them.
         let (changes, healed) = {
             let mut world = region.world.lock();
-            crate::updates::begin(&mut world);
+            crate::updates::begin(&mut world, (core.clock)());
             let step = world.script_instances.engine.config().step;
             let edits = world.edits.ground.clone();
             let water = world.limits(&region.script_identity(core)).water_height;
@@ -4230,7 +4230,7 @@ pub(crate) async fn run_tick(core: &Arc<GridCore>, index: usize) -> Option<TickR
                 step,
             );
             let (walked, healed) = region_life(core, &region.config, &mut world, step);
-            let changes = crate::updates::finish(&mut world, walked);
+            let changes = crate::updates::finish(&mut world, walked, (core.clock)());
             crate::attachments::finish_leaving(&mut world, &core.assets, (core.clock)());
             drop(world);
             (changes, healed)
@@ -4247,10 +4247,10 @@ pub(crate) async fn run_tick(core: &Arc<GridCore>, index: usize) -> Option<TickR
     let (present, children) = presence(core, index).await;
     let (report, changes, deliveries) = {
         let mut world = region.world.lock();
-        crate::updates::begin(&mut world);
+        crate::updates::begin(&mut world, (core.clock)());
         let (report, changes, deliveries) =
             tick_locked(core, index, &mut world, &present, &children);
-        let changes = crate::updates::finish(&mut world, changes);
+        let changes = crate::updates::finish(&mut world, changes, (core.clock)());
         // What came off before this tick has had its turn, and leaves.
         crate::attachments::finish_leaving(&mut world, &core.assets, (core.clock)());
         drop(world);

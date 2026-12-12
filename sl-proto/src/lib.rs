@@ -82,7 +82,7 @@ pub use neighbour_caps::{
 };
 pub use object_update::{
     TerseUpdate, encode_compressed_object, encode_object_motion, encode_terse_object_data,
-    encode_terse_texture_entry,
+    encode_terse_texture_entry, object_checksum,
 };
 pub use parcel_caps::{
     ParcelUpdateBodyError, build_parcel_properties_update_request,
@@ -195,9 +195,9 @@ pub use sim_groups::{
 pub use sim_inventory::SimInventoryTree;
 pub use sim_new_file::{NewFilePolicy, UploadPrices};
 pub use sim_session::{
-    AgentPresence, AgentUpdateInfo, ArrivalPlacement, CapsUploadMetadata, CoarseRounding,
-    FlowMirrorStatus, KeptMessage, MoneyTransferOrder, ObjectGrabMoved, ObjectGrabbed,
-    ObjectReleased, PARCEL_OVERLAY_CHUNK_BYTES, RegionTelemetry, RejectionReason,
+    AgentPresence, AgentUpdateInfo, ArrivalPlacement, CachedObject, CapsUploadMetadata,
+    CoarseRounding, FlowMirrorStatus, KeptMessage, MoneyTransferOrder, ObjectGrabMoved,
+    ObjectGrabbed, ObjectReleased, PARCEL_OVERLAY_CHUNK_BYTES, RegionTelemetry, RejectionReason,
     SESSION_FLOW_COVERAGE, ScriptDialogAnswer, ServerEvent, SimChatSession, SimChatSessionKind,
     SimParcel, SimSession, SitTransform, TerrainStream, TransferRequestSource, UpdateOwner,
     UpdatedInventoryItem, UserRightsEntry, WindFeed, coarse_location, teleport_strings,

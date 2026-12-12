@@ -167,3 +167,9 @@ CallSEH = "CallSEH"
 # `message_id` Second Life sends with one; the login screen's refusal table
 # (sl-client-bevy-viewer/src/login_refusal.rs) has to match it exactly.
 LoginFailedAcountSuspended = "LoginFailedAcountSuspended"
+# `IsViewerCachable` is OpenSim's own (misspelled) property on
+# `SceneObjectGroup`: whether a linkset may go to a viewer packed and probed.
+# The fake grid's object stream (sl-fake-grid/src/interest.rs) and its chapter
+# (book/src/gridspec/objects.md) cite it verbatim so it stays greppable in the
+# reference source; theirs to spell, not ours to correct.
+IsViewerCachable = "IsViewerCachable"

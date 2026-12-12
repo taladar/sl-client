@@ -331,16 +331,55 @@ fn compressed_object_trailing(
     Some(())
 }
 
+/// Whether `object`'s `data` goes in the single-byte tree form: a tree's or
+/// grass's species, one byte.
+const fn is_tree_form(object: &Object) -> bool {
+    matches!(
+        object.pcode,
+        crate::types::pcode::TREE | crate::types::pcode::NEW_TREE | crate::types::pcode::GRASS
+    ) && object.data.len() == 1
+}
+
+/// The FNV-1a offset basis, 32-bit.
+const FNV_OFFSET: u32 = 0x811c_9dc5;
+
+/// The FNV-1a prime, 32-bit.
+const FNV_PRIME: u32 = 0x0100_0193;
+
+/// A checksum of everything an `ObjectUpdateCompressed` says of `object`, its
+/// own `crc` field left out: what a simulator states as the object's `CRC` in
+/// an update and in the `ObjectUpdateCached` probe that names it, so a viewer
+/// holding the object can tell whether what it holds is still current.
+///
+/// Any change to what the update carries changes it (a 32-bit FNV-1a of the
+/// packed blob). The live grids' own checksums are their own: OpenSim's
+/// `PseudoCRC` is a counter it bumps on a change, Second Life's is not known,
+/// and a viewer only ever compares one with another of the same grid.
+#[must_use]
+pub fn object_checksum(object: &Object) -> u32 {
+    let mut unstamped = object.clone();
+    unstamped.crc = 0;
+    encode_compressed_object(&unstamped)
+        .iter()
+        .fold(FNV_OFFSET, |hash, byte| {
+            (hash ^ u32::from(*byte)).wrapping_mul(FNV_PRIME)
+        })
+}
+
 /// Computes the `CompressedFlags` bitfield for `object` from which fields it
 /// carries — the inverse of how `compressed_object` reads the flags to gate its
-/// optional fields. A non-empty generic `data` is always emitted as the
-/// scratchpad form (`COMPRESSED_SCRATCHPAD`), never the single-byte tree form;
-/// both decode back to the same `data`, so the round trip is lossless. A
-/// particle system is classified legacy (`CompressedFlags::HAS_PARTICLES_LEGACY`)
-/// when its raw blob is exactly the 86-byte legacy size, else "new".
+/// optional fields. A tree's or grass's one-byte `data` (its species) is
+/// emitted in the single-byte tree form ([`CompressedFlags::TREE`]), as
+/// OpenSim's `CreateCompressedUpdateBlock` and Second Life send it; any other
+/// non-empty `data` as the scratchpad form (`COMPRESSED_SCRATCHPAD`). Both
+/// decode back to the same `data`, so the round trip is lossless. A particle
+/// system is classified legacy (`CompressedFlags::HAS_PARTICLES_LEGACY`) when
+/// its raw blob is exactly the 86-byte legacy size, else "new".
 fn compressed_flags(object: &Object) -> CompressedFlags {
     let mut flags = CompressedFlags::empty();
-    if !object.data.is_empty() {
+    if is_tree_form(object) {
+        flags |= CompressedFlags::TREE;
+    } else if !object.data.is_empty() {
         flags |= CompressedFlags::SCRATCHPAD;
     }
     if !object.text.is_empty() {
@@ -414,8 +453,11 @@ pub fn encode_compressed_object(object: &Object) -> Vec<u8> {
     if cflags.contains(CompressedFlags::HAS_PARENT) {
         writer.put_u32(object.parent_id.0);
     }
-    // Generic data: the scratchpad form (a u32 length then the bytes).
-    if cflags.contains(CompressedFlags::SCRATCHPAD) {
+    // Generic data: a tree's species byte inline, or the scratchpad form (a
+    // u32 length then the bytes).
+    if cflags.contains(CompressedFlags::TREE) {
+        writer.bytes(&object.data);
+    } else if cflags.contains(CompressedFlags::SCRATCHPAD) {
         writer.put_u32(u32::try_from(object.data.len()).unwrap_or(u32::MAX));
         writer.bytes(&object.data);
     }
