@@ -2,7 +2,7 @@
 id: test-assets-gesture-codec
 title: Read and write a gesture asset (LLMultiGesture)
 topic: test
-status: ready
+status: done
 origin: asset-class audit while doing viewer-static-asset-library (2026-09-01)
 points: 3
 refs: [viewer-static-asset-library, viewer-gesture-management-ui]
@@ -48,3 +48,28 @@ inventory's gesture (`gesture_body`) and exempts it from the
 "every body decodes as its declared class" test for want of a decoder. The
 vendored-content test is now
 `sl-viewer-world-avatar/tests/vendored_static_assets.rs`.
+
+## Done (2026-12-12)
+
+- `sl_wire::GestureAsset` (`sl-wire/src/gesture.rs`) reads and writes the
+  body, beside the landmark codec: `GestureKey` (`NONE` = `KEY_NONE`), the
+  four `GestureStep`s, `AnimationStepFlags` and `WaitStepFlags` with unknown
+  bits kept. It reads up to the first NUL and takes a body without one, drops
+  an animation name's trailing `\r` as the reference does, and writes the
+  trailing NUL. `WireError` gains `UnsupportedGestureVersion`,
+  `UnknownGestureStep`, `TruncatedGesture` and `UnencodableGestureText` (a
+  line break, a NUL, or more than the 511 bytes the reference reads of a
+  line).
+- All 76 vendored gestures parse and re-encode byte for byte
+  (`every_gesture_parses_and_re_encodes_verbatim` replaces the version-line
+  check). Second Life's default `/hey` gesture decodes, and re-encodes with
+  only its `\r` gone.
+- The seeded `Fixture Gesture` is now `fixture_gesture(trigger)`, written by
+  the encoder: it starts the fixture animation (the chest twist, by its
+  fixture id) and says `FIXTURE_GESTURE_LINE`. The old hand-written body was
+  malformed (step type `Chat` where the reference reads a number) and is
+  gone, with `UNDECODED_CLASS`. The fixture table now decodes every class.
+- The book's appearance chapter, § Gestures, describes the format.
+- `sl-conformance`'s `notecards_gestures` keeps its own literal body
+  (`gesture_body`, the same bytes the encoder writes), as switching it would
+  mean threading an encode error through the census.

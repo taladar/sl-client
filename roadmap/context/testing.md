@@ -131,10 +131,11 @@ assigned it from the grid's account pool (`ration-claims` in
   and repoints the item that named it; a task item resolves through its own
   `asset_id` against that same store, so an item **dropped into a prim at
   runtime** — minted a fresh id no fixture could have stated bytes for — can be
-  read back at all. Two classes deliberately have no fixture and
-  `inventory::unsupported_classes()` records why (`AssetType::Object` has no
-  codec; `Gesture` has no decoder), and a crate test fails a class that has both
-  a body and a recorded reason, or neither.
+  read back at all. The classes that deliberately have no fixture are listed
+  with the reason in `inventory::unsupported_classes()`, and a crate test fails
+  a class that has both a body and a recorded reason, or neither. Every body
+  is checked by its class's decoder, the gesture's (`sl_wire::GestureAsset`)
+  included.
 - **A client's edits land**, in three modules under that same lock:
   `object_edits.rs` (the build floater), `parcel_edits.rs` (About Land and
   the land a client buys, deeds, abandons or reclaims) and `estate.rs` (the

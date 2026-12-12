@@ -180,6 +180,38 @@ pub enum WireError {
         /// The version the body declared.
         version: u32,
     },
+    /// A gesture asset body declared a version other than the `2` every grid
+    /// and viewer writes (`LLMultiGesture::deserialize` refuses any other).
+    #[error("unsupported gesture version {version} (expected 2)")]
+    UnsupportedGestureVersion {
+        /// The version the body declared.
+        version: i32,
+    },
+    /// A gesture asset body named a step type other than the four the reference
+    /// reads (animation, sound, chat, wait). The reference refuses the whole
+    /// gesture, since the step's fields cannot be skipped without knowing them.
+    #[error("unknown gesture step type {step_type}")]
+    UnknownGestureStep {
+        /// The step type the body declared.
+        step_type: i32,
+    },
+    /// A gesture asset body ended before one of its lines.
+    #[error("gesture body ends before its {field} line")]
+    TruncatedGesture {
+        /// The line that is missing.
+        field: Cow<'static, str>,
+    },
+    /// A gesture's text could not be written as one of the body's lines: it
+    /// holds a line break or a NUL, or is longer than the 511 bytes the
+    /// reference reads of a line. Refused rather than written, because the
+    /// reference would read every line after it as the wrong field.
+    #[error("gesture {field} {value:?} cannot be written as one line")]
+    UnencodableGestureText {
+        /// The field the text was for.
+        field: Cow<'static, str>,
+        /// The offending text.
+        value: String,
+    },
     /// An XML body was not well-formed.
     ///
     /// The XML reader's own diagnostic is **rendered into `message` rather than

@@ -144,31 +144,29 @@ mod test {
         Ok(())
     }
 
-    /// The gestures have no decoder in this workspace yet (the gesture UI is
-    /// still to come), so all this can say is that the bytes are there and
-    /// carry the `LLMultiGesture` version line — enough to catch a truncated
-    /// or empty copy.
+    /// Every library gesture decodes through `sl-wire`'s `LLMultiGesture`
+    /// reader, has a step, and writes back as exactly the bytes it was read
+    /// from — so the encoder writes what the reference wrote, NUL included.
     #[test]
-    fn every_gesture_carries_its_version_line() -> Result<(), TestError> {
-        let mut seen = 0_usize;
+    fn every_gesture_parses_and_re_encodes_verbatim() -> Result<(), TestError> {
+        let mut parsed = 0_usize;
         for (path, extension) in vendored_files()? {
             if extension != "gesture" {
                 continue;
             }
             let bytes = fs_err::read(&path)?;
-            let first = bytes
-                .split(|&byte| byte == b'\n')
-                .next()
-                .ok_or("an empty gesture")?;
+            let gesture = sl_wire::GestureAsset::from_bytes(&bytes)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+            assert!(!gesture.steps.is_empty(), "{} has no step", path.display());
             assert_eq!(
-                first,
-                b"2",
-                "{} does not start with the gesture version line",
+                String::from_utf8_lossy(&gesture.to_bytes()?),
+                String::from_utf8_lossy(&bytes),
+                "{} does not re-encode verbatim",
                 path.display()
             );
-            seen += 1;
+            parsed += 1;
         }
-        assert_eq!(seen, 76);
+        assert_eq!(parsed, 76);
         Ok(())
     }
 

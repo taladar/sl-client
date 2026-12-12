@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 131 |
-| ready | 277 |
+| ready | 276 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1714 |
+| done | 1715 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2221** |
@@ -317,7 +317,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (277)
+## ready (276)
 
 ### viewer
 
@@ -948,8 +948,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-asset-save-mutation-survey`](ready/test-asset-save-mutation-survey.md)
   — Does a grid hand back the asset you saved?
-- [`test-assets-gesture-codec`](ready/test-assets-gesture-codec.md) — Read and
-  write a gesture asset (LLMultiGesture)
 - [`test-assets-remaining-class-audit`](ready/test-assets-remaining-class-audit.md)
   — Decide what the remaining asset classes are worth
 - [`test-assets-unify-rigged-fixtures`](ready/test-assets-unify-rigged-fixtures.md)
@@ -1125,7 +1123,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1714)
+## done (1715)
 
 ### protocol
 
@@ -3945,6 +3943,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — HTTP ViewerAsset fetch through the caching AssetStore (sl-asset crate)
 - [`test-asset-upload`](done/test-asset-upload-upload-an-asset-via-caps-newfileagentinventory-uploader.md)
   — upload an asset via CAPS NewFileAgentInventory uploader
+- [`test-assets-gesture-codec`](done/test-assets-gesture-codec.md) — Read and
+  write a gesture asset (LLMultiGesture)
 - [`test-assets-object-asset-codec`](done/test-assets-object-asset-codec.md) —
   Read and write an inventory object asset
 - [`test-assets-rigged-mesh-encoder`](done/test-assets-rigged-mesh-encoder.md) —

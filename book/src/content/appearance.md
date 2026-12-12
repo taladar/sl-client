@@ -110,6 +110,19 @@ pairs the gesture's inventory item id with its asset id) and
 `Command::DeactivateGestures` (by item id). Both are fire-and-forget — there is
 no reply.
 
+The asset itself is text, one value a line, as the reference's
+`LLMultiGesture::serialize` writes it: the version (`2`), the key it is bound
+to (`255` for none), the modifier mask, the trigger word, the text that
+replaces it in chat, the step count, then each step's type and fields
+(animation and sound: a name, an asset id and flags, `1` on an animation
+meaning stop; chat: the line and flags; wait: seconds with six decimals and
+flags saying whether to wait for the time, the animations or the key's
+release). The body ends in a NUL. `sl_wire::GestureAsset` reads and writes it;
+every Linden library gesture writes back byte for byte. Two quirks of the
+reference reader are kept: an animation name loses a trailing carriage return
+(Second Life's own default gesture still carries one), and a line longer than
+511 bytes cannot be read back, so the writer refuses one.
+
 Neither grid states the active set later in the session; the next login's
 `gestures` array is where it comes back (Second Life sends it only when the
 login asks for `gestures`, which the client does). The session hands it over

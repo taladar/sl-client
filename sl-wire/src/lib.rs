@@ -16,6 +16,7 @@ mod experience_event;
 mod fake_parcel_id;
 mod field;
 mod geometry;
+mod gesture;
 mod grid_info;
 mod header;
 mod home_location;
@@ -120,6 +121,7 @@ pub use experience_event::{
 pub use fake_parcel_id::FakeParcelId;
 pub use field::{Reader, Writer};
 pub use geometry::{Direction, GlobalCoordinates};
+pub use gesture::{AnimationStepFlags, GestureAsset, GestureKey, GestureStep, WaitStepFlags};
 pub use grid_info::{
     GRID_INFO_METHOD, GRID_INFO_PATH, GridInfo, KEY_ABOUT, KEY_ECONOMY, KEY_GATEKEEPER,
     KEY_GRIDNAME, KEY_GRIDNICK, KEY_HELP, KEY_HELPERURI, KEY_LOGIN, KEY_MESSAGE, KEY_PASSWORD,

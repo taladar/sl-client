@@ -19,11 +19,7 @@
 //! module's own tests read every one of them back through the matching
 //! decoder — which is what lets a consumer assert "the bytes are of the
 //! declared class" by comparing against [`SeededAsset::body`] alone,
-//! without linking every decoder itself.
-//!
-//! One class is deliberately absent a *decoder*: [`AssetType::Gesture`]'s body
-//! here is written from the reference's format by hand and is the one entry
-//! whose round trip is byte-level only. See [`unsupported_classes`] for the
+//! without linking every decoder itself. See [`unsupported_classes`] for the
 //! machine-readable form of every class that has no body at all.
 
 use std::collections::BTreeMap;
@@ -35,6 +31,7 @@ use sl_object_asset::{
 };
 use sl_proto::{AssetType, InventoryType, UpdatableAssetType, WearableType};
 use sl_types::map::RegionCoordinates;
+use sl_wire::{AnimationStepFlags, GestureAsset, GestureKey, GestureStep};
 use uuid::Uuid;
 
 /// The base of every fixture asset id, so a body served by the fake grid can be
@@ -273,8 +270,8 @@ pub fn seeded_assets() -> Result<Vec<SeededAsset>, FixtureError> {
             asset_type: AssetType::Gesture,
             inv_type: InventoryType::Gesture,
             asset_id: fixture_id(AssetType::Gesture),
-            body: gesture_body("/fixture"),
-            edited_body: gesture_body("/edited"),
+            body: gesture_body("/fixture")?,
+            edited_body: gesture_body("/edited")?,
             save_path: SavePath::UpdateCap(UpdatableAssetType::Gesture),
             wearable_type: None,
         },
@@ -363,10 +360,6 @@ pub const fn unsupported_classes() -> &'static [(AssetType, &'static str)] {
         ),
     ]
 }
-
-/// The class whose fixture body has no decoder in this workspace, so its round
-/// trip can only be compared byte for byte.
-pub const UNDECODED_CLASS: AssetType = AssetType::Gesture;
 
 /// A JPEG2000 texture body: a 32-pixel checker of two marker colours.
 fn texture_body(a: [u8; 4], b: [u8; 4]) -> Result<Vec<u8>, FixtureError> {
@@ -542,17 +535,41 @@ const PCODE_VOLUME: u8 = 9;
 /// How many faces the fixture object's box prims carry.
 const OBJECT_FACE_COUNT: usize = 6;
 
-/// A gesture body in the reference's `LLGesture` text format: the version, the
-/// key/mask the gesture is bound to, its trigger word, its replacement text,
-/// and a single chat step.
-///
-/// Hand-written from `LLMultiGesture::serialize`, because nothing in this
-/// workspace decodes a gesture — see [`UNDECODED_CLASS`].
-fn gesture_body(trigger: &str) -> Vec<u8> {
-    // `2` is the current gesture version; the two zeros are the key and mask
-    // the gesture is bound to (none); the empty replacement line means the
-    // trigger is not substituted in chat; `1` step follows, of type `0` (chat).
-    format!("2\n0\n0\n{trigger}\n\n1\nChat\n0\nHello from the fixture gesture\n").into_bytes()
+/// The line the fixture gesture says in local chat — the oracle that a
+/// gesture fired, as the chest twist is the oracle that its animation played.
+pub const FIXTURE_GESTURE_LINE: &str = "Hello from the fixture gesture";
+
+/// The fixture gesture fired by `trigger`, bound to no key: it starts the
+/// fixture animation (the chest twist, by its fixture id) and says
+/// [`FIXTURE_GESTURE_LINE`]. The trigger is dropped from the chat line that
+/// fired it.
+#[must_use]
+pub fn fixture_gesture(trigger: &str) -> GestureAsset {
+    GestureAsset {
+        key: GestureKey::NONE,
+        mask: 0,
+        trigger: trigger.to_owned(),
+        replacement: String::new(),
+        steps: vec![
+            GestureStep::Animation {
+                name: "Fixture Animation".to_owned(),
+                asset_id: fixture_id(AssetType::Animation),
+                flags: AnimationStepFlags::START,
+            },
+            GestureStep::Chat {
+                text: FIXTURE_GESTURE_LINE.to_owned(),
+                flags: 0,
+            },
+        ],
+    }
+}
+
+/// The [`fixture_gesture`] body for `trigger`, written by `sl-wire`'s
+/// gesture encoder.
+fn gesture_body(trigger: &str) -> Result<Vec<u8>, FixtureError> {
+    fixture_gesture(trigger)
+        .to_bytes()
+        .map_err(|error| FixtureError::new("gesture", &error))
 }
 
 #[cfg(test)]
@@ -568,9 +585,6 @@ mod test {
 
     /// Every fixture's declared class matches a body its own decoder accepts —
     /// which is what lets a consumer assert the class by comparing bytes.
-    ///
-    /// `Gesture` is the documented exception: it is checked for its version
-    /// header only, because no decoder exists to check it with.
     #[test]
     fn every_body_decodes_as_its_declared_class() -> Result<(), TestError> {
         for fixture in seeded_assets()? {
@@ -668,16 +682,46 @@ mod test {
             AssetType::Material => sl_material::parse_material_asset(body)
                 .map(drop)
                 .map_err(|error| format!("not a material asset: {error}")),
-            UNDECODED_CLASS => {
-                // No decoder exists; the version header is all there is to check.
-                if body.starts_with(b"2\n") {
-                    Ok(())
-                } else {
-                    Err("not a version-2 gesture body".to_owned())
-                }
-            }
+            AssetType::Gesture => sl_wire::GestureAsset::from_bytes(body)
+                .map(drop)
+                .map_err(|error| format!("not a gesture: {error}")),
             other => Err(format!("no decoder wired up for {other:?}")),
         }
+    }
+
+    /// The seeded gesture plays the seeded animation and says its line, so a
+    /// test that fires it has two oracles: the chest twist and the chat.
+    #[test]
+    fn the_gesture_plays_the_fixture_animation_and_says_its_line() -> Result<(), TestError> {
+        let fixtures = seeded_assets()?;
+        let gesture = fixtures
+            .iter()
+            .find(|fixture| fixture.asset_type == AssetType::Gesture)
+            .ok_or("no gesture fixture")?;
+        let decoded = GestureAsset::from_bytes(&gesture.body)?;
+        assert_eq!(
+            decoded.steps,
+            vec![
+                GestureStep::Animation {
+                    name: "Fixture Animation".to_owned(),
+                    asset_id: fixture_id(AssetType::Animation),
+                    flags: AnimationStepFlags::START,
+                },
+                GestureStep::Chat {
+                    text: FIXTURE_GESTURE_LINE.to_owned(),
+                    flags: 0,
+                },
+            ]
+        );
+        assert_eq!(decoded.trigger, "/fixture");
+        assert!(
+            fixtures.iter().any(
+                |fixture| fixture.asset_id == fixture_id(AssetType::Animation)
+                    && fixture.body == crate::anim::chest_twist_animation_asset()
+            ),
+            "the animation the gesture names is the seeded chest twist"
+        );
+        Ok(())
     }
 
     /// The two bodies of a class differ wherever an in-place save exists — a
