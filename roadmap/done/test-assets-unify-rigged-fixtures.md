@@ -2,7 +2,7 @@
 id: test-assets-unify-rigged-fixtures
 title: Two generators make a rigged fixture; there should be one
 topic: test
-status: ready
+status: done
 origin: noticed while doing test-assets-rigged-mesh-encoder (2026-09-01)
 points: 3
 refs: [test-assets-rigged-mesh-encoder, viewer-r1, viewer-p17-2]
@@ -74,3 +74,43 @@ Acceptance: one generator produces every rigged fixture in the workspace;
 the malformed-weight subject the render baseline needs still arrives
 malformed, and its doc says so where the fixture is built rather than
 where it is used.
+
+## Done (2026-12-12)
+
+**The first option, the strip beside the cylinder, in a crate of its own.**
+`rigged::strip` is the old `rigged_strip` vertex for vertex (18 vertices, 16
+triangles, `±0.125` on X, weights summing to 0.9, pelvis and torso joints),
+so `rigged-mesh.toml` and the `SymmetricAbout` claim did not move and
+nothing was reblessed. Strip and cylinder share `ramp_influences` (renamed
+from `cylinder_influences`, which had no outside users) and the identity
+skin builder; the strip scales the ramp by `STRIP_WEIGHT_SUM`. Keeping the
+render scene's own geometry, the second option, would have left two
+generators of rigged vertices, which is what the task set out to end.
+
+The measurement settled *where*, not *which*. `cargo tree` showed that the
+viewer binary takes `sl-viewer-gallery` as an **ordinary** dependency, so
+the render fixtures ship in the viewer, not only in the gallery. The
+JPEG2000 encoder the task worried about is already in the viewer's tree. But
+`sl-test-assets` would have added `sl-sound` and its C-built aoTuV libvorbis
+and libogg (`vorbis_rs`, `aotuv_lancer_vorbis_sys`, `ogg_next_sys`),
+`sl-object-asset` and itself. Both options needed that dependency, so the
+choice of shape could not avoid the cost.
+
+So `mesh` and `rigged`, which need `sl-mesh` and nothing else, moved into a
+new `sl-test-meshes` crate. `sl-test-assets` re-exports them under their old
+paths (`sl_test_assets::rigged::…` everywhere still works), and
+`sl-viewer-render-fixtures` depends on `sl-test-meshes` alone, which adds
+only itself to the viewer.
+
+The malformation is argued in `strip`'s doc, and
+`the_strip_weights_are_the_ramp_short_of_one` (in `sl-test-meshes`) is now
+the tripwire. It replaces the viewer's
+`the_rigged_fixture_arrives_unnormalized_like_the_wire`, which guarded the
+fixture from the consumer's side.
+
+Out of scope and filed as [[test-assets-unify-cube-fixtures]]: the render
+scenes still have their own fixture cube beside `mesh::unit_cube_submesh`,
+with different UV axes on three faces. Unit tests that build a few weights
+inline (`sl-avatar`'s `skin.rs`, `sl-client-bevy`'s `meshes.rs` and
+`avatars.rs`, `sl-mesh`'s encoder) are not fixtures shared between tiers and
+stay as they are.

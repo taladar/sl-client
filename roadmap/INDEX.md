@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 132 |
-| ready | 275 |
+| ideas | 133 |
+| ready | 274 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1716 |
+| done | 1717 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2222** |
+| **total** | **2223** |
 
-## ideas (132)
+## ideas (133)
 
 ### protocol
 
@@ -236,6 +236,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
+- [`test-assets-unify-cube-fixtures`](ideas/test-assets-unify-cube-fixtures.md)
+  — Two generators make the fixture mesh cube; there should be one
 - [`test-crosscheck-ui-scenes`](ideas/test-crosscheck-ui-scenes.md) — UI scenes
   — putting two viewers into the same interaction state
 - [`test-firestorm-automation-endpoint`](ideas/test-firestorm-automation-endpoint.md)
@@ -319,7 +321,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (275)
+## ready (274)
 
 ### viewer
 
@@ -950,9 +952,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-asset-save-mutation-survey`](ready/test-asset-save-mutation-survey.md)
   — Does a grid hand back the asset you saved?
-- [`test-assets-unify-rigged-fixtures`](ready/test-assets-unify-rigged-fixtures.md)
-  — Two generators make a rigged fixture; there should be one (blocked by
-  `viewer-audit-render-fixtures-crate` (done))
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
   tests for what only a live grid has
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
@@ -1123,7 +1122,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1716)
+## done (1717)
 
 ### protocol
 
@@ -3956,6 +3955,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   an EEP settings asset, not only read one
 - [`test-assets-sound-encoder`](done/test-assets-sound-encoder.md) — A synthetic
   sound asset the fake grid can serve
+- [`test-assets-unify-rigged-fixtures`](done/test-assets-unify-rigged-fixtures.md)
+  — Two generators make a rigged fixture; there should be one (blocked by
+  `viewer-audit-render-fixtures-crate` (done))
 - [`test-attach-detach`](done/test-attach-detach-rez-attachment-then-detach-into-inventory.md)
   — rez attachment, then detach into inventory
 - [`test-audit-conformance-boilerplate`](done/test-audit-conformance-boilerplate.md)

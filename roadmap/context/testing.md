@@ -78,6 +78,12 @@ assigned it from the grid's account pool (`ration-claims` in
   JPEG2000 encoding, a unit cube mesh, mini avatar bakes) consumed by both
   the no-grid `SceneAssets` and the fake grid's asset source, so "the
   checker is red/green" means the same thing in every tier.
+- `sl-test-meshes` — the mesh fixtures `sl-test-assets` re-exports as
+  `mesh` and `rigged`: the unit cube, and every rigged fixture in the
+  workspace (the cylinder, the render baseline's strip, the malformed
+  rigs). Its own crate, depending on `sl-mesh` alone, because the viewer
+  links the render scenes as an ordinary dependency and whatever the
+  strip's generator depends on ships in it.
 - `sl-viewer-world-view/src/quiescence.rs` — `scene_is_quiet` (asset
   managers' in-flight counts) and the readback rig's `settle()`
   (pipelines compiled, probe bursts complete, timeline reached, clock

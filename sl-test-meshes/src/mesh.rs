@@ -104,7 +104,7 @@ fn axes(
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
-    use sl_proto::MeshLod;
+    use sl_mesh::MeshLod;
 
     use super::unit_cube_mesh_asset;
 

@@ -1,0 +1,30 @@
+[package]
+name = "sl-test-meshes"
+version = { workspace = true }
+authors = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+description = "Procedural mesh fixtures — a unit cube, a two-bone rigged cylinder and strip, and deliberately malformed rigs — shared by the sl-client test tiers and the viewer's render scenes"
+readme = { workspace = true }
+license = { workspace = true }
+
+repository = { workspace = true }
+keywords = ["fixtures", "mesh", "opensim", "secondlife", "testing"]
+categories = ["development-tools::testing", "game-development"]
+publish = { workspace = true }
+
+exclude = { workspace = true }
+
+# Deliberately `sl-mesh` alone. The viewer's render scenes build their rigged
+# subject from this crate, and the viewer binary links those scenes (through
+# its gallery) as an ordinary dependency, so whatever this crate depends on
+# ships in the viewer. `sl-test-assets`, which re-exports these modules, pulls
+# a Vorbis encoder and the object-asset writer that nothing here needs.
+[dependencies]
+sl-mesh = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

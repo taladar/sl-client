@@ -23,6 +23,11 @@ sl-client-bevy = { workspace = true, features = [
   "bevy_pbr",
 ] }
 sl-terrain = { path = "../sl-terrain", version = "0.1.0" }
+# The rigged strip the `rigged-mesh` scene draws: one generator for every rigged
+# fixture in the workspace. `sl-test-meshes` and not `sl-test-assets`, which
+# re-exports it, because the viewer links these scenes as an ordinary dependency
+# and `sl-test-meshes` adds nothing to it but itself.
+sl-test-meshes = { workspace = true }
 sl-viewer-kit = { workspace = true }
 sl-viewer-world-api = { workspace = true }
 sl-viewer-world-objects = { workspace = true }

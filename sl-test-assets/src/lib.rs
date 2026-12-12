@@ -39,9 +39,9 @@ pub mod anim;
 pub mod builtin;
 pub mod environment;
 pub mod inventory;
-pub mod mesh;
-pub mod rigged;
 pub mod sound;
+
+pub use sl_test_meshes::{mesh, rigged};
 
 use bytes::Bytes;
 use sl_proto::DEFAULT_TERRAIN_DETAIL_TEXTURES;

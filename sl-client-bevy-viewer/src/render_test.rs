@@ -1431,7 +1431,7 @@ mod tests {
         Geometry, TestError, advance_to, capture_logs, declared_violations, geometry_violations,
         scene_geometry, scene_violations, spawn_scene,
     };
-    use crate::render_scene::{SCENES, SceneCx, avatar_assets_dir, rigged_strip};
+    use crate::render_scene::{SCENES, SceneCx, avatar_assets_dir};
     use bevy::prelude::*;
     use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_bevy::PrimLod;
@@ -1950,29 +1950,6 @@ mod tests {
              the resolve it exists for"
         );
         Ok(())
-    }
-
-    /// The rigged fixture really is malformed the way the wire is.
-    ///
-    /// The other half of the R1 story, and what keeps the matrix honest.
-    /// `rigged-mesh` passes the suite only because `to_bevy_rigged_mesh`
-    /// renormalizes — so this asserts the fixture *arrives* un-normalized. If
-    /// somebody "tidies" it to sum to one, the scene keeps passing while testing
-    /// nothing, and this is what notices.
-    #[test]
-    fn the_rigged_fixture_arrives_unnormalized_like_the_wire() {
-        let (submesh, _skin) = rigged_strip();
-        let sums: Vec<f32> = submesh
-            .weights
-            .unwrap_or_default()
-            .iter()
-            .map(|vertex| vertex.influences.iter().map(|&(_joint, w)| w).sum())
-            .collect();
-        assert!(
-            !sums.is_empty() && sums.iter().all(|&sum| (sum - 1.0).abs() > 0.05),
-            "the rigged fixture must arrive with weights that do NOT sum to one, or the matrix \
-             is not exercising the renormalization at all — got {sums:?}"
-        );
     }
 
     // -----------------------------------------------------------------------

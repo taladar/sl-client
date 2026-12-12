@@ -31,6 +31,10 @@ sl-notecard = { path = "../sl-notecard", version = "0.1.0" }
 sl-object-asset = { workspace = true }
 sl-proto = { workspace = true }
 sl-sound = { path = "../sl-sound", version = "0.1.0" }
+# The mesh and rigged fixtures, re-exported as `mesh` and `rigged`. They live in
+# a crate of their own so the viewer's render scenes can build from them without
+# shipping this crate's other dependencies in the viewer.
+sl-test-meshes = { workspace = true }
 sl-texture = { path = "../sl-texture", version = "0.1.0", features = ["encode"] }
 sl-types = { workspace = true }
 sl-wire = { workspace = true }

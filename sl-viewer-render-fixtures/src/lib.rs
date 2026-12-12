@@ -124,20 +124,20 @@ use bevy::prelude::*;
 use bytes::Bytes;
 use sl_client_bevy::{
     AnimationPose, BaseMesh, BaseMeshSkin, BevySkeleton, ParticleSystem, ReflectionProbe,
-    ReflectionProbeFlags, Skeleton, Vector, VertexWeights, cpu_skin_vertex,
+    ReflectionProbeFlags, Skeleton, Vector, cpu_skin_vertex,
 };
 use sl_client_bevy::{
     CloudMaterial, DecodedMesh, DecodedTexture, DiscardLevel, FlexiChain, FlexibleData, HoleType,
-    JointOverrides, LegacyMaterial, MeshLod, MeshSkin, MorphWeights, PathByteForm, PathCurve,
-    PrimFaceId, PrimLod, PrimShapeFloat, ProfileCurve, RegionHandle, ResolvedParams,
-    SKY_LIGHTING_IMAGE, SkeletalDeformations, SkyMaterial, StarMaterial, StarParams, Submesh,
-    SunDiscMaterial, SunDiscParams, TerrainLayerType, TerrainMaterial, TerrainOwnership,
-    TerrainPatch, TextureAnimation, TextureFace, TextureKey, TextureUpload, TreeLod, Uuid,
-    VolumeDeformations, WaterMaterial, WaterSettings, grass_geometry, grass_species,
-    rigged_inverse_bindposes, tessellate, tessellate_sculpt, tessellate_with_path,
-    texture_anim_mode, to_bevy_base_mesh, to_bevy_grass_mesh, to_bevy_mesh, to_bevy_morphed_mesh,
-    to_bevy_prim_meshes, to_bevy_rigged_mesh, to_bevy_tree_mesh, tree_billboard_geometry,
-    tree_geometry, tree_species, upload_decoded, write_sky_lighting,
+    JointOverrides, LegacyMaterial, MeshLod, MorphWeights, PathByteForm, PathCurve, PrimFaceId,
+    PrimLod, PrimShapeFloat, ProfileCurve, RegionHandle, ResolvedParams, SKY_LIGHTING_IMAGE,
+    SkeletalDeformations, SkyMaterial, StarMaterial, StarParams, Submesh, SunDiscMaterial,
+    SunDiscParams, TerrainLayerType, TerrainMaterial, TerrainOwnership, TerrainPatch,
+    TextureAnimation, TextureFace, TextureKey, TextureUpload, TreeLod, Uuid, VolumeDeformations,
+    WaterMaterial, WaterSettings, grass_geometry, grass_species, rigged_inverse_bindposes,
+    tessellate, tessellate_sculpt, tessellate_with_path, texture_anim_mode, to_bevy_base_mesh,
+    to_bevy_grass_mesh, to_bevy_mesh, to_bevy_morphed_mesh, to_bevy_prim_meshes,
+    to_bevy_rigged_mesh, to_bevy_tree_mesh, tree_billboard_geometry, tree_geometry, tree_species,
+    upload_decoded, write_sky_lighting,
 };
 use sl_terrain::TerrainComposition;
 
@@ -1749,80 +1749,14 @@ fn mesh_cube(_cx: SceneCx, root: Entity, commands: &mut Commands, assets: &mut S
     }
 }
 
-/// A synthesized rigged mesh: a two-joint strip whose vertices blend between the
-/// joints along its length.
+/// [`SCENES`] `rigged-mesh`: the workspace's rigged strip on a two-joint
+/// skeleton.
 ///
-/// The point is the **weights**, not the shape. Second Life stores each influence
-/// as an independently quantized fraction, so a real rig's per-vertex weights do
-/// not sum to one — and Bevy's skinning shader, unlike the reference viewer's,
-/// does not renormalize, so the shortfall blends in a fraction of the zero matrix
-/// and drags the vertex toward the mesh origin. That is the R1 distortion
-/// (`sl-client-rigged-mesh-skinning`), and `to_bevy_rigged_mesh` is what fixes
-/// it.
-///
-/// So the fixture is deliberately **malformed the way the wire is**: the weights
-/// below sum to 0.9, not 1.0. A fixture that carried tidy weights would let a
-/// regression in the renormalization pass unnoticed — the check would be looking
-/// at data that never needed fixing.
-#[must_use]
-pub fn rigged_strip() -> (Submesh, MeshSkin) {
-    const SEGMENTS: usize = 8;
-    let mut positions: Vec<[f32; 3]> = Vec::new();
-    let mut normals: Vec<[f32; 3]> = Vec::new();
-    let mut uvs: Vec<[f32; 2]> = Vec::new();
-    let mut weights: Vec<VertexWeights> = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-
-    for segment in 0..=SEGMENTS {
-        let along = f32::from(u16::try_from(segment).unwrap_or(0))
-            / f32::from(u16::try_from(SEGMENTS).unwrap_or(1));
-        // The strip runs along Z, a metre long, a quarter metre wide.
-        let z = along - 0.5;
-        for side in [-1.0_f32, 1.0] {
-            positions.push([side * 0.125, 0.0, z]);
-            normals.push([0.0, -1.0, 0.0]);
-            uvs.push([f32::midpoint(side, 1.0), along]);
-            // Blend from joint 0 at the bottom to joint 1 at the top — and sum to
-            // 0.9, exactly as a quantized wire rig does. See the doc comment.
-            weights.push(VertexWeights {
-                influences: vec![(0_u8, (1.0 - along) * 0.9), (1_u8, along * 0.9)],
-            });
-        }
-        if segment < SEGMENTS {
-            let base = u32::try_from(segment.saturating_mul(2)).unwrap_or(0);
-            for offset in [0_u32, 1, 2, 1, 3, 2] {
-                indices.push(base.saturating_add(offset));
-            }
-        }
-    }
-
-    let submesh = Submesh {
-        positions,
-        normals,
-        uvs,
-        indices,
-        weights: Some(weights),
-        normalized_scale: [1.0, 1.0, 1.0],
-        no_geometry: false,
-    };
-    // Identity binds: the rest pose is the mesh as authored, so any vertex that
-    // moves at rest moved because the skinning maths is wrong and not because the
-    // bind pose said so.
-    let identity = Mat4::IDENTITY.to_cols_array();
-    let skin = MeshSkin {
-        joint_names: vec!["mPelvis".to_owned(), "mTorso".to_owned()],
-        inverse_bind_matrix: vec![identity, identity],
-        bind_shape_matrix: identity,
-        alt_inverse_bind_matrix: Vec::new(),
-        pelvis_offset: None,
-        lock_scale_if_joint_position: false,
-    };
-    (submesh, skin)
-}
-
-/// [`SCENES`] `rigged-mesh`: a rigged strip on a two-joint skeleton.
+/// The strip is [`sl_test_meshes::rigged::strip`], whose weights deliberately
+/// sum short of one (its own doc says why); this scene passes only because
+/// `to_bevy_rigged_mesh` renormalizes them.
 fn rigged_mesh(_cx: SceneCx, root: Entity, commands: &mut Commands, assets: &mut SceneAssets<'_>) {
-    let (submesh, skin) = rigged_strip();
+    let (submesh, skin) = sl_test_meshes::rigged::strip();
     // The joint entities the skin binds to, spawned in `joint_names` order — the
     // order `rigged_inverse_bindposes` builds its matrices in.
     let joints: Vec<Entity> = skin
@@ -1869,8 +1803,8 @@ fn rigged_mesh(_cx: SceneCx, root: Entity, commands: &mut Commands, assets: &mut
             // X only: the strip runs along Z and is a flat ribbon, so it mirrors
             // left-to-right and in no other plane.
             axes: &[SymmetryAxis::X],
-            reason: "rigged_strip places every vertex at ±0.125 on X, mirrored about the \
-                     strip's centre line",
+            reason: "rigged::strip places every vertex at ±STRIP_HALF_WIDTH (0.125) on X, \
+                     mirrored about the strip's centre line",
         },
     ));
 }

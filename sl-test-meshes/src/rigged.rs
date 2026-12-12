@@ -10,6 +10,14 @@
 //! **closed-form** deformed position per vertex, so an oracle asserts exact
 //! numbers rather than "looks about right".
 //!
+//! Two shapes carry that ramp, each for the consumer it suits: the closed
+//! [`cylinder`], whose upper joint the fixture grids' chest-twist motion drives
+//! so one asset is both the rigged and the animesh prim, and the flat
+//! [`strip`] the render baseline draws, whose silhouette changes obviously when
+//! the deformation is wrong. They share [`ramp_influences`] and the identity
+//! skin; the strip alone scales its ramp short of one, the malformation the
+//! render scene exists to catch.
+//!
 //! Beside the well-formed one are deliberately **pathological** rigs, because
 //! what breaks skinning code is never average content: weights that do not sum
 //! to one, a vertex with no influences at all, a vertex carrying the full four
@@ -24,11 +32,11 @@ use sl_mesh::{MeshEncodeError, MeshLod, MeshModel, MeshSkin, Submesh, VertexWeig
 /// A whole turn in radians, the angle the cylinder's segments divide.
 const TURN: f32 = std::f32::consts::TAU;
 
-/// The joints every two-bone fixture here binds to, in the `joint_names` order
+/// The joints the [`cylinder`] fixtures bind to, in the `joint_names` order
 /// the `skin` block carries them.
 ///
 /// `mChest` is joint **1** deliberately: it is the joint
-/// [`crate::anim::chest_twist_animation_asset`] rotates, so one cylinder is
+/// `sl_test_assets::anim::chest_twist_animation_asset` rotates, so one cylinder is
 /// both the static rigged fixture and the animesh one — the motion a fixture
 /// grid already serves twists its upper half and leaves its lower half where
 /// it was.
@@ -51,9 +59,10 @@ pub const CYLINDER_SEGMENTS: usize = 8;
 /// including both ends, where the decoder's weight clamp bites.
 pub const CYLINDER_RINGS: usize = 4;
 
-/// The influences a cylinder vertex carries at height fraction `along`
+/// The influences a two-bone fixture vertex carries at length fraction `along`
 /// (`0` at the base, `1` at the top): the lower joint's share ramps from one to
-/// zero and the upper joint's from zero to one.
+/// zero and the upper joint's from zero to one. The [`cylinder`] writes these
+/// as they are; the [`strip`] scales them by [`STRIP_WEIGHT_SUM`].
 ///
 /// The blend is linear in `along`, so a vertex's deformed position is a linear
 /// blend of the two joint transforms and has a closed form. These are the
@@ -61,7 +70,7 @@ pub const CYLINDER_RINGS: usize = 4;
 /// `[0.001, 0.999]`, so a vertex at either end reads back as that bound rather
 /// than as an exact `0` or `1`.
 #[must_use]
-pub fn cylinder_influences(along: f32) -> [(u8, f32); 2] {
+pub fn ramp_influences(along: f32) -> [(u8, f32); 2] {
     let along = along.clamp(0.0, 1.0);
     [(0, 1.0 - along), (1, along)]
 }
@@ -69,7 +78,7 @@ pub fn cylinder_influences(along: f32) -> [(u8, f32); 2] {
 /// A two-bone cylinder standing upright in the normalized mesh box: its axis
 /// on `z`, spanning `[-0.5, 0.5]`, [`CYLINDER_RADIUS`] across, with outward
 /// normals, a `0..1` texture coordinate around and along it, and the linear
-/// weight ramp of [`cylinder_influences`].
+/// weight ramp of [`ramp_influences`].
 ///
 /// The bind matrices are identity — the rest pose is the mesh as authored, so
 /// a vertex that moves at rest moved because the skinning maths is wrong and
@@ -94,7 +103,7 @@ pub fn cylinder() -> (Submesh, MeshSkin) {
             normals.push([cos, sin, 0.0]);
             uvs.push([around, along]);
             weights.push(VertexWeights {
-                influences: cylinder_influences(along).to_vec(),
+                influences: ramp_influences(along).to_vec(),
             });
         }
     }
@@ -146,6 +155,85 @@ pub fn cylinder_mesh_asset() -> Result<Vec<u8>, MeshEncodeError> {
             .with_every_lod(vec![submesh])
             .with_skin(skin),
     )
+}
+
+/// The joints the [`strip`] binds to, in `joint_names` order. Pelvis and torso
+/// rather than the cylinder's [`RIG_JOINTS`] because the render scene spawns
+/// its own two joints and never animates them, so nothing ties the strip to
+/// the chest-twist motion.
+pub const STRIP_JOINTS: [&str; 2] = ["mPelvis", "mTorso"];
+
+/// The strip's length in metres, along `z` and centred on the origin.
+pub const STRIP_LENGTH: f32 = 1.0;
+
+/// Half the strip's width: every vertex sits at `±STRIP_HALF_WIDTH` on `x`,
+/// which is what makes the strip mirror about its centre line.
+pub const STRIP_HALF_WIDTH: f32 = 0.125;
+
+/// How many segments the strip is cut into along its length. Eight segments
+/// are nine rows of two vertices: 18 vertices and 16 triangles.
+pub const STRIP_SEGMENTS: usize = 8;
+
+/// What every [`strip`] vertex's influences sum to: **0.9**, not one.
+pub const STRIP_WEIGHT_SUM: f32 = 0.9;
+
+/// A two-bone strip, a metre long and a quarter metre wide, lying in the `xz`
+/// plane facing `-y`, its weights the [`ramp_influences`] scaled by
+/// [`STRIP_WEIGHT_SUM`].
+///
+/// **The weights are malformed on purpose and must stay so.** Second Life
+/// stores each influence as an independently quantized fraction, so a real
+/// rig's per-vertex weights do not sum to one — and Bevy's skinning shader,
+/// unlike the reference viewer's, does not renormalize, so the shortfall
+/// blends in a fraction of the zero matrix and drags the vertex toward the
+/// mesh origin. That is the R1 distortion (`sl-client-rigged-mesh-skinning`),
+/// and the viewer's `to_bevy_rigged_mesh` is what fixes it. The render
+/// baseline draws this strip, and passes only because of that fix; a strip
+/// whose weights arrived tidy would keep it passing while testing nothing.
+/// [`pathological_rig`] is no substitute: one unnormalised vertex of four
+/// does not make a whole subject read as distorted.
+///
+/// The binds are identity, as the cylinder's are: a vertex that moves at rest
+/// moved because the skinning maths is wrong, not because the bind pose said
+/// so.
+#[must_use]
+pub fn strip() -> (Submesh, MeshSkin) {
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut weights = Vec::new();
+    let mut indices = Vec::new();
+    for segment in 0..=STRIP_SEGMENTS {
+        let along = fraction(segment, STRIP_SEGMENTS);
+        let z = along * STRIP_LENGTH - STRIP_LENGTH * 0.5;
+        for side in [-1.0_f32, 1.0] {
+            positions.push([side * STRIP_HALF_WIDTH, 0.0, z]);
+            normals.push([0.0, -1.0, 0.0]);
+            uvs.push([f32::midpoint(side, 1.0), along]);
+            weights.push(VertexWeights {
+                influences: ramp_influences(along)
+                    .map(|(joint, weight)| (joint, weight * STRIP_WEIGHT_SUM))
+                    .to_vec(),
+            });
+        }
+        if segment < STRIP_SEGMENTS {
+            let base = segment.saturating_mul(2);
+            for offset in [0, 1, 2, 1, 3, 2] {
+                indices.push(index(base.saturating_add(offset)));
+            }
+        }
+    }
+
+    let submesh = Submesh {
+        positions,
+        normals,
+        uvs,
+        indices,
+        weights: Some(weights),
+        normalized_scale: [1.0, 1.0, 1.0],
+        no_geometry: false,
+    };
+    (submesh, skin_named(&STRIP_JOINTS))
 }
 
 /// The joints [`pathological_rig`]'s `skin` block names. Four, so its
@@ -392,9 +480,10 @@ mod tests {
     use super::{
         BENTO_JOINT_LIFT, BENTO_JOINTS, BENTO_PELVIS_OFFSET, CYLINDER_HEIGHT, CYLINDER_RADIUS,
         CYLINDER_RINGS, CYLINDER_SEGMENTS, DANGLING_JOINT_INDEX, DANGLING_JOINT_VERTEX,
-        FOUR_INFLUENCE_VERTEX, PATHOLOGICAL_JOINTS, RIG_JOINTS, UNNORMALISED_SUM,
-        UNNORMALISED_VERTEX, UNWEIGHTED_VERTEX, bento_override_rig_mesh_asset, cylinder_influences,
-        cylinder_mesh_asset, lod_weight_mismatch_mesh_asset, pathological_rig_mesh_asset,
+        FOUR_INFLUENCE_VERTEX, PATHOLOGICAL_JOINTS, RIG_JOINTS, STRIP_HALF_WIDTH, STRIP_JOINTS,
+        STRIP_LENGTH, STRIP_SEGMENTS, STRIP_WEIGHT_SUM, UNNORMALISED_SUM, UNNORMALISED_VERTEX,
+        UNWEIGHTED_VERTEX, bento_override_rig_mesh_asset, cylinder_mesh_asset,
+        lod_weight_mismatch_mesh_asset, pathological_rig_mesh_asset, ramp_influences, strip,
     };
 
     type TestError = Box<dyn core::error::Error>;
@@ -469,7 +558,7 @@ mod tests {
                     "vertex {position:?} is off the cylinder's surface"
                 );
                 let along = (z + CYLINDER_HEIGHT * 0.5) / CYLINDER_HEIGHT;
-                let [(_, lower), (_, upper)] = cylinder_influences(along);
+                let [(_, lower), (_, upper)] = ramp_influences(along);
                 let (low, high) = DECODED_WEIGHT_RANGE;
                 let expected = [
                     (0_u8, lower.clamp(low, high)),
@@ -527,7 +616,7 @@ mod tests {
             // The expectation comes from the ramp evaluated at this vertex's
             // height, never from the weights just read back.
             let along = (z + CYLINDER_HEIGHT * 0.5) / CYLINDER_HEIGHT;
-            let nominal = cylinder_influences(along)
+            let nominal = ramp_influences(along)
                 .get(1)
                 .map_or(0.0, |&(_, weight)| weight);
             let expected_x = x + decoded_share(nominal) * SHEAR;
@@ -535,6 +624,69 @@ mod tests {
                 (skinned_x - expected_x).abs() <= TOLERANCE,
                 "vertex {position:?} skinned to x={skinned_x}, not the closed-form {expected_x}"
             );
+        }
+        Ok(())
+    }
+
+    /// The strip is the shape the render baseline records — 18 vertices, 16
+    /// triangles, every vertex at `±STRIP_HALF_WIDTH` on `x` and inside the
+    /// strip's length on `z` — so a change here is a change to that baseline.
+    #[test]
+    fn the_strip_has_the_geometry_the_render_baseline_records() {
+        let (submesh, skin) = strip();
+        assert_eq!(skin.joint_names, STRIP_JOINTS.to_vec());
+        assert_eq!(STRIP_SEGMENTS, 8);
+        assert_eq!(submesh.positions.len(), 18);
+        // 16 triangles, three indices each.
+        assert_eq!(submesh.indices.len(), 48);
+        for &[x, y, z] in &submesh.positions {
+            assert!(
+                (x.abs() - STRIP_HALF_WIDTH).abs() <= f32::EPSILON,
+                "a strip vertex sits at x={x}, off its edges"
+            );
+            assert!(y.abs() <= f32::EPSILON, "a strip vertex leaves its plane");
+            assert!(z.abs() <= STRIP_LENGTH * 0.5 + f32::EPSILON);
+        }
+        // Mirrored about the centre line: every vertex has its twin at -x.
+        for &[x, y, z] in &submesh.positions {
+            assert!(
+                submesh
+                    .positions
+                    .iter()
+                    .any(|&[tx, ty, tz]| (tx + x).abs() <= f32::EPSILON
+                        && (ty - y).abs() <= f32::EPSILON
+                        && (tz - z).abs() <= f32::EPSILON),
+                "the vertex at ({x}, {y}, {z}) has no mirror image"
+            );
+        }
+    }
+
+    /// The strip arrives malformed the way the wire is: every vertex's weights
+    /// sum to [`STRIP_WEIGHT_SUM`], short of one, and in the shares of the ramp
+    /// the cylinder uses.
+    #[test]
+    fn the_strip_weights_are_the_ramp_short_of_one() -> Result<(), TestError> {
+        let (submesh, _skin) = strip();
+        let weights = submesh.weights.as_ref().ok_or("no weights")?;
+        assert_eq!(weights.len(), submesh.positions.len());
+        assert!(
+            (STRIP_WEIGHT_SUM - 1.0).abs() > 0.05,
+            "the strip must stay unnormalised, or the render scene tests nothing"
+        );
+        for (position, vertex) in submesh.positions.iter().zip(weights) {
+            let [_, _, z] = *position;
+            let along = (z + STRIP_LENGTH * 0.5) / STRIP_LENGTH;
+            let sum: f32 = vertex.influences.iter().map(|&(_, weight)| weight).sum();
+            assert!(
+                (sum - STRIP_WEIGHT_SUM).abs() <= TOLERANCE,
+                "the vertex at {along} sums to {sum}, not {STRIP_WEIGHT_SUM}"
+            );
+            for (&(joint, weight), (wanted_joint, nominal)) in
+                vertex.influences.iter().zip(ramp_influences(along))
+            {
+                assert_eq!(joint, wanted_joint);
+                assert!((weight - nominal * STRIP_WEIGHT_SUM).abs() <= TOLERANCE);
+            }
         }
         Ok(())
     }

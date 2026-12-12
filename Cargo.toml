@@ -49,6 +49,7 @@ members = [
   "sl-survey",
   "sl-terrain",
   "sl-test-assets",
+  "sl-test-meshes",
   "sl-texture",
   "sl-tree",
   "sl-viewer-asset-editors",
@@ -164,6 +165,7 @@ sl-repl-cli = { path = "sl-repl-cli", version = "0.1.0" }
 sl-secret-store = { path = "sl-secret-store", version = "0.1.0" }
 sl-settings = { path = "sl-settings", version = "0.1.0" }
 sl-test-assets = { path = "sl-test-assets", version = "0.1.0" }
+sl-test-meshes = { path = "sl-test-meshes", version = "0.1.0" }
 sl-types = { version = "0.13.2" }
 sl-viewer-asset-editors = { path = "sl-viewer-asset-editors", version = "0.1.0" }
 sl-viewer-audio = { path = "sl-viewer-audio", version = "0.1.0" }

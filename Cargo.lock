@@ -9809,11 +9809,20 @@ dependencies = [
  "sl-object-asset",
  "sl-proto",
  "sl-sound",
+ "sl-test-meshes",
  "sl-texture",
  "sl-types",
  "sl-wire",
  "symphonium",
  "uuid",
+]
+
+[[package]]
+name = "sl-test-meshes"
+version = "0.1.0"
+dependencies = [
+ "pretty_assertions",
+ "sl-mesh",
 ]
 
 [[package]]
@@ -10375,6 +10384,7 @@ dependencies = [
  "sl-avatar",
  "sl-client-bevy",
  "sl-terrain",
+ "sl-test-meshes",
  "sl-viewer-kit",
  "sl-viewer-world-api",
  "sl-viewer-world-objects",
