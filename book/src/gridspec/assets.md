@@ -198,10 +198,22 @@ and charges nothing.
 | `sound` / `sound`, `animatn` / `animation` | taken, L$ 10 | taken, as a sound and an animation |
 | `bodypart` / `wearable`, `clothing` / `wearable` | **taken, L$ 10** — an uploader at the first request, `Upload_UploadPriceDiffers` for a stated cost of `0` | taken, as a body part and as clothing, flags `0` |
 | `notecard`, `lsltext`, `gesture`, `settings`, `material` | refused at the first request: `Upload_InvalidAssetType`, *Invalid asset type: …* | taken, **and filed as a texture**: asset class `0`, inventory class `0` |
-| `callcard`, `landmark`, `object` / `object`, a class nobody has | refused at the first request with **`500`**: `Upload_ServerError`, *Unable to upload asset.* | an uploader; `landmark` filed as a texture |
+| `jpeg` / `texture`, `gltf` / `gltf`, `glbin` / `glbin` | refused at the first request: `Upload_InvalidAssetType` | an uploader |
+| `callcard`, `landmark`, `object` / `object`, `lslbyte` / `script`, `txtr_tga` / `texture`, `img_tga` / `texture`, a class nobody has | refused at the first request with **`500`**: `Upload_ServerError`, *Unable to upload asset.* | an uploader; `landmark` filed as a texture |
+| `snd_wav` / `sound` | **taken as a sound**, L$ 10: a WAV file refused as for `sound` (*Internal error from verifier.*), **Ogg Vorbis filed under asset class 17**, inventory class sound | taken, filed as a sound (class 1), WAV or Ogg |
 | `object` / `object`, its bytes | — | answered `complete` with a new asset and a new item, **neither of which exists** — and every later first request of the session is answered *Uploader busy processing previous request* |
 | `texture` / `sound` | refused: `Upload_InvalidInventoryType`, with `valid_inventory_types` | an uploader |
 | `mesh` / `mesh`, or a model with no `asset_resources` | refused: `Upload_InvalidAsset`, `INVALID_MESH_CONTENTS`, naming the missing lists | refused: *missing model information.* |
+
+The reference never sends `snd_wav`: it encodes a WAV as Ogg Vorbis itself
+and uploads `sound`. Second Life's uploader takes the class all the same,
+and what it makes of one is an item no other path makes — an Ogg body under
+`AT_SOUND_WAV` (17), in inventory class sound. Whether `ViewerAsset` then
+serves it as `snd_wav_id` is not measured: aditi's proxy answers `503` to
+too much to tell. The
+classes refused with a `500` (`lslbyte`, `txtr_tga`, `img_tga`) are ones
+the uploader does not know; `jpeg`, `gltf` and `glbin` it names as another
+uploader's, as it does a notecard (aditi, 2026-12-12).
 
 OpenSim's completion handler knows five inventory classes by name (`sound`,
 `snapshot`, `animation`, `wearable`, `object`) and leaves every other at its

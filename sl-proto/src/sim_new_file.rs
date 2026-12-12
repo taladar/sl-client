@@ -264,6 +264,8 @@ pub(crate) const OPENSIM_BUSY: &str = "Uploader busy processing previous request
 const SECOND_LIFE_CLASSES: &[(&str, &[&str])] = &[
     ("texture", &["texture", "snapshot"]),
     ("sound", &["sound"]),
+    // Taken as a sound and filed under its own class 17 (aditi, 2026-12-12).
+    ("snd_wav", &["sound"]),
     ("animatn", &["animation"]),
     ("bodypart", &["wearable"]),
     ("clothing", &["wearable"]),
@@ -271,9 +273,12 @@ const SECOND_LIFE_CLASSES: &[(&str, &[&str])] = &[
 ];
 
 /// The classes Second Life's uploader names as not its own; any other it
-/// does not take is answered as a server error.
-const SECOND_LIFE_OTHER_UPLOADERS: &[&str] =
-    &["notecard", "lsltext", "gesture", "settings", "material"];
+/// does not take is answered as a server error. A postcard's `jpeg` and the
+/// two glTF classes are among them (aditi, 2026-12-12), while `lslbyte`,
+/// `txtr_tga` and `img_tga` are not even named.
+const SECOND_LIFE_OTHER_UPLOADERS: &[&str] = &[
+    "notecard", "lsltext", "gesture", "settings", "material", "jpeg", "gltf", "glbin",
+];
 
 /// Reads the first request of an upload as `policy`'s grid does. `balance`
 /// is the agent's, where the grid keeps one.
@@ -465,7 +470,7 @@ fn second_life_first_step(
     // costed at: a texture's size is not known until its bytes arrive.
     let upload_price = match (&quote, request.asset_type.as_str()) {
         (Some(quote), _) => quote.upload_price,
-        (None, "sound") => prices.sound,
+        (None, "sound" | "snd_wav") => prices.sound,
         (None, "animatn") => prices.animation,
         (None, _) => prices.texture,
     };
@@ -612,7 +617,9 @@ pub(crate) fn second_life_bytes(
                 prices.texture
             }
         }
-        "sound" => match vorbis_seconds(data) {
+        // The verifier reads a `snd_wav` as it reads a sound: Ogg Vorbis, the
+        // WAV the class is named for refused.
+        "sound" | "snd_wav" => match vorbis_seconds(data) {
             None => return Err(invalid("Internal error from verifier.")),
             Some(seconds) if seconds > LONGEST_SOUND_SECS => {
                 return Err(invalid("Sample too long."));
@@ -911,8 +918,40 @@ mod tests {
         assert!(refusal(notecard).contains("Invalid asset type: notecard"));
         let landmark = first_step(policy, "POST", &request("landmark", "landmark", None), None);
         assert!(refusal(landmark).contains("Upload_ServerError"));
+        let gltf = first_step(policy, "POST", &request("gltf", "gltf", None), None);
+        assert!(refusal(gltf).contains("Invalid asset type: gltf"));
+        let tga = first_step(policy, "POST", &request("img_tga", "texture", None), None);
+        assert!(refusal(tga).contains("Upload_ServerError"));
         let wrong = first_step(policy, "POST", &request("texture", "sound", None), None);
         assert!(refusal(wrong).contains("Upload_InvalidInventoryType"));
+    }
+
+    /// Second Life takes `snd_wav` as a sound — at a sound's price, and with
+    /// its verifier refusing what is not Ogg Vorbis, the WAV the class is
+    /// named for included.
+    #[test]
+    fn second_life_takes_a_wav_class_as_a_sound() {
+        let prices = UploadPrices::default();
+        let policy = NewFilePolicy::SecondLife(prices);
+        let taken = match first_step(policy, "POST", &request("snd_wav", "sound", None), None) {
+            FirstStep::Taken {
+                request,
+                upload_price,
+                ..
+            } => Some((request, upload_price)),
+            FirstStep::Refused(_response) => None,
+        };
+        assert_eq!(
+            taken.as_ref().map(|(_request, price)| *price),
+            Some(prices.sound),
+            "snd_wav is taken at a sound's price"
+        );
+        let wav = taken.map(|(request, _price)| {
+            second_life_bytes(prices, &request, Expected::Unstated, 10, b"RIFF", None)
+        });
+        assert!(wav.is_some_and(|bytes| bytes.is_err_and(|refused| {
+            String::from_utf8_lossy(&refused.body).contains("Internal error from verifier.")
+        })));
     }
 
     /// The bytes are what a stated cost is held to.

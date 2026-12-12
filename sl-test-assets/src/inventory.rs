@@ -195,6 +195,21 @@ pub fn seeded_assets() -> Result<Vec<SeededAsset>, FixtureError> {
             save_path: SavePath::NewFileOnly,
             wearable_type: None,
         },
+        // The class the reference names an uploaded WAV but never sends: what
+        // Second Life makes of Ogg Vorbis sent as `snd_wav` (aditi, 2026-12-12,
+        // upload-http's `snd_wav_ogg`) — an Ogg body under class 17, filed as
+        // an ordinary sound. A viewer meets one only where another client made
+        // it, so the fixture is what shows the class is read as a sound.
+        SeededAsset {
+            name: "Fixture WAV-Class Sound",
+            asset_type: AssetType::SoundWav,
+            inv_type: InventoryType::Sound,
+            asset_id: fixture_id(AssetType::SoundWav),
+            body: sound_body(crate::sound::tones::LOW)?,
+            edited_body: sound_body(crate::sound::tones::LOW)?,
+            save_path: SavePath::NewFileOnly,
+            wearable_type: None,
+        },
         SeededAsset {
             name: "Fixture Landmark",
             asset_type: AssetType::Landmark,
@@ -328,32 +343,40 @@ pub const fn unsupported_classes() -> &'static [(AssetType, &'static str)] {
     &[
         (
             AssetType::CallingCard,
-            "no consumer: nothing fetches a calling card's body, and whether the \
-             class is worth a fixture at all is test-assets-remaining-class-audit's call",
+            "no asset: a calling card's item names a nil asset id on both grids; \
+             the avatar it stands for is the item's creator",
         ),
         (
             AssetType::ScriptBytecode,
-            "server-side only: a viewer never decodes compiled bytecode, it only \
-             ever names the class in an inventory item",
+            "server-side only: a grid compiles and runs scripts itself; no viewer \
+             fetches or sends bytecode, and Second Life's uploader does not know \
+             the class (a 500)",
         ),
         (
             AssetType::TextureTga,
-            "legacy: every texture path is JPEG2000; the TGA classes survive as a \
-             group-notice icon (test-assets-remaining-class-audit)",
+            "vestigial: nothing in the reference reads or writes the class, and \
+             Second Life's uploader does not know it (a 500)",
         ),
-        (AssetType::ImageTga, "legacy: see TextureTga"),
-        (AssetType::ImageJpeg, "legacy: see TextureTga"),
         (
-            AssetType::SoundWav,
-            "upload-side only: a grid transcodes an uploaded WAV to Ogg Vorbis and \
-             serves the result as Sound, so no item ever names this class",
+            AssetType::ImageTga,
+            "god-only: written only by the land-auction floater's legacy UDP \
+             upload, beside a JPEG2000 of the same snapshot; Second Life's \
+             uploader does not know it (a 500)",
+        ),
+        (
+            AssetType::ImageJpeg,
+            "postcard-only: a snapshot sent through SendPostcard, never filed or \
+             fetched; upload-http carries its own JPEG for that",
         ),
         (
             AssetType::Gltf,
-            "reserved: distinct from Material (57), which is the class a viewer \
-             actually saves (test-assets-remaining-class-audit)",
+            "switched off: the reference's glTF scene objects wait for a region's \
+             GLTFEnabled, which Second Life sends false and OpenSim not at all",
         ),
-        (AssetType::GltfBin, "reserved: see Gltf"),
+        (
+            AssetType::GltfBin,
+            "switched off: a glTF document's buffers, see Gltf",
+        ),
         (
             AssetType::Folder,
             "not an asset: the class is an inventory-offer bucket marker",
@@ -613,7 +636,9 @@ mod test {
             AssetType::Texture => sl_texture::decode_j2c(body, sl_proto::j2c::DiscardLevel::FULL)
                 .map(drop)
                 .map_err(|error| format!("not a JPEG2000 codestream: {error}")),
-            AssetType::Sound => {
+            // A WAV-class body is Ogg Vorbis like any sound: Second Life's
+            // verifier refuses the WAV bytes the class is named for.
+            AssetType::Sound | AssetType::SoundWav => {
                 let probed = symphonium::probe_from_source(
                     Box::new(std::io::Cursor::new(body.to_vec())),
                     None,

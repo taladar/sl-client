@@ -2256,11 +2256,15 @@ and failed at every attempt to *use* them.
 `AssetType::Object` was the last class with no codec at all — an object
 asset is `LLViewerObject`'s nested-block text, unrelated to the
 `ObjectUpdate` wire form a fixture builds — and `sl-object-asset` closed
-that, so a `Fixture Object` is seeded like every other class.
-`Gesture` has a body but no *decoder*, so it is the one entry whose round
-trip is byte-level only. `inventory::unsupported_classes()` carries the
-reason for every class with no fixture, and a crate test fails if a class
-has both a body and a recorded reason, or neither.
+that, so a `Fixture Object` is seeded like every other class. Every
+seeded body decodes as its class. `Fixture WAV-Class Sound` is an Ogg tone
+under class 17 (`snd_wav`), what Second Life makes of Ogg uploaded as that
+class, filed in the inventory root since no system folder is that class's.
+`inventory::unsupported_classes()` carries the reason for every class with
+no fixture (no asset at all, server-side only, vestigial, god-only,
+postcard-only, or switched off on both grids — `AssetType`'s docs say
+which), and a crate test fails if a class has both a body and a recorded
+reason, or neither.
 
 ## Walking over a border
 

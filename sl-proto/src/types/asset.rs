@@ -28,65 +28,150 @@ pub const ASSET_CODE_LINK_FOLDER: i32 = 25;
 /// The Second Life asset class (`LLAssetType` / `AT_*`), identifying what kind
 /// of asset a UUID names. Used to pick the
 /// [`ViewerAsset`](crate::CAP_VIEWER_ASSET) HTTP fetch query parameter.
+///
+/// Each variant's doc says whether `sl-test-assets`' fixture table
+/// (`sl_test_assets::inventory::seeded_assets`) carries a body of the class,
+/// and if not, why not; the table's `unsupported_classes` repeats the reasons
+/// and a test holds every variant to exactly one of the two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum AssetType {
     /// A texture (`AT_TEXTURE`, a JPEG-2000 / `.j2c` image).
+    ///
+    /// Fixture: `Fixture Texture`, a checker encoded by `sl-texture`.
     Texture,
-    /// A sound clip (`AT_SOUND`).
+    /// A sound clip (`AT_SOUND`, Ogg Vorbis).
+    ///
+    /// Fixture: `Fixture Sound`, a marker tone.
     Sound,
     /// A calling card (`AT_CALLINGCARD`).
+    ///
+    /// No fixture, deliberately: a calling card has **no asset**. The
+    /// reference creates one with a nil asset id (`create_inventory_item` in
+    /// `llfriendcard.cpp`) and so does OpenSim (`CallingCardModule`, `AssetID =
+    /// UUID.Zero`); the avatar it names is the item's creator, or, for one a
+    /// resident made, the id in its description. A test of calling cards needs
+    /// an inventory item, not a body.
     CallingCard,
     /// A landmark (`AT_LANDMARK`).
+    ///
+    /// Fixture: `Fixture Landmark`, written by `sl_wire::landmark_to_wire`.
     Landmark,
     /// A wearable clothing layer (`AT_CLOTHING`).
+    ///
+    /// Fixture: `Fixture Shirt`.
     Clothing,
     /// An object / coalesced object (`AT_OBJECT`).
     ///
-    /// The one class with **no codec in this workspace**, and the one gap in the
-    /// fixture table (`sl_test_assets::inventory`): an object asset is
-    /// `LLViewerObject`'s nested-block text, an encoding unrelated to the
-    /// `ObjectUpdate` wire form every in-world object travels as. Nothing reads
-    /// or writes it, so a take mints an id and leaves it unbacked, and rezzing
-    /// from inventory cannot be tested below a live grid
-    /// (`test-assets-object-asset-codec`).
+    /// Fixture: `Fixture Object`, written by `sl-object-asset`, which reads and
+    /// writes both grids' forms (Second Life's nested-block text and OpenSim's
+    /// `<SceneObjectGroup>` XML) — neither is the `ObjectUpdate` wire form an
+    /// in-world object travels as.
     Object,
     /// A notecard (`AT_NOTECARD`).
+    ///
+    /// Fixture: `Fixture Notecard`, written by `sl-notecard`.
     Notecard,
     /// Script source text — LSL or Lua/SLua (`AT_LSL_TEXT`; both languages share
     /// this asset type, distinguished by the inventory item's language subtype).
+    ///
+    /// Fixture: `Fixture Script`.
     ScriptText,
     /// Compiled script bytecode (`AT_LSL_BYTECODE`).
+    ///
+    /// No fixture, deliberately: a grid compiles and runs scripts itself, so no
+    /// viewer fetches or sends bytecode (the reference gives the class an icon
+    /// and nothing else), `sl-lsl` has no use for it, and Second Life's uploader
+    /// does not know the class (`Upload_ServerError`, a `500`; upload-http).
     ScriptBytecode,
     /// A TGA texture (`AT_TEXTURE_TGA`).
+    ///
+    /// No fixture, deliberately: vestigial. Nothing in the reference reads or
+    /// writes the class beyond a group-notice icon, every texture path is
+    /// JPEG 2000, and Second Life's uploader does not know it (a `500`).
     TextureTga,
     /// A wearable body part (`AT_BODYPART`).
+    ///
+    /// Fixture: `Fixture Shape`, beside the library body parts
+    /// `sl_test_assets::builtin` stands in for.
     Bodypart,
     /// A WAV sound (`AT_SOUND_WAV`).
+    ///
+    /// Despite the name, a body of this class is **Ogg Vorbis**. The reference
+    /// encodes an uploaded WAV itself and sends `sound`, never this class; but
+    /// Second Life's uploader takes `snd_wav` at a sound's price, refuses WAV
+    /// bytes with the same `Internal error from verifier.` as for `sound`, and
+    /// files Ogg sent as one under **class 17** with inventory class sound
+    /// (aditi, upload-http, 2026-12-12). OpenSim files the same upload as an
+    /// ordinary sound (class 1). So an item of this class exists wherever
+    /// another client made one.
+    ///
+    /// Fixture: `Fixture WAV-Class Sound`, an Ogg tone.
     SoundWav,
     /// A TGA image (`AT_IMAGE_TGA`).
+    ///
+    /// No fixture, deliberately: the reference writes one only in the god-only
+    /// land-auction floater, over the legacy UDP asset upload and beside a
+    /// JPEG 2000 of the same snapshot, and never reads one back; Second Life's
+    /// uploader does not know the class (a `500`).
     ImageTga,
     /// A JPEG image (`AT_IMAGE_JPEG`).
+    ///
+    /// No fixture, deliberately: the class is a postcard's snapshot, sent
+    /// through `SendPostcard` (`Command::SendPostcardViaCaps`) and never filed in
+    /// inventory or fetched. Second Life's `NewFileAgentInventory` names it as
+    /// another uploader's (`Upload_InvalidAssetType`), and the upload-http
+    /// census carries its own JPEG for the postcard legs.
     ImageJpeg,
     /// An animation (`AT_ANIMATION`).
+    ///
+    /// Fixture: `Fixture Animation`, the chest-twist motion.
     Animation,
     /// A gesture (`AT_GESTURE`).
+    ///
+    /// Fixture: `Fixture Gesture`, written by `sl_wire::GestureAsset`.
     Gesture,
     /// A mesh (`AT_MESH`).
+    ///
+    /// Fixture: `Fixture Mesh`, the unit cube.
     Mesh,
     /// A settings asset (`AT_SETTINGS`).
+    ///
+    /// Fixture: `Fixture Settings`, a noon sky.
     Settings,
     /// A render material (`AT_MATERIAL`), an LLSD-wrapped GLTF 2.0 material
     /// document.
+    ///
+    /// Fixture: `Fixture Material`.
     Material,
-    /// A glTF document (`AT_GLTF`).
+    /// A glTF document (`AT_GLTF`), a whole glTF scene, distinct from a
+    /// [`Material`](Self::Material).
+    ///
+    /// No fixture, deliberately: the class is live in the reference but
+    /// switched off on both grids. It is the asset of a *glTF scene object* — a
+    /// prim whose sculpt parameters name it with sculpt type 6
+    /// (`LL_SCULPT_TYPE_GLTF`, `gltfscenemanager.cpp`) — and the reference
+    /// shows, uploads and edits those only where the region's simulator
+    /// features say `GLTFEnabled`. Second Life sends it `false` and OpenSim not
+    /// at all (gridspec region arrival), and Second Life's
+    /// `NewFileAgentInventory` names the class as another uploader's
+    /// (`Upload_InvalidAssetType`). Worth a fixture, beside the mesh ones, once
+    /// a grid turns it on.
     Gltf,
-    /// A glTF binary buffer (`AT_GLTF_BIN`).
+    /// A glTF binary buffer (`AT_GLTF_BIN`), one buffer of a
+    /// [`Gltf`](Self::Gltf) document, named by its URI.
+    ///
+    /// No fixture, deliberately, for the reasons [`Gltf`](Self::Gltf) has.
     GltfBin,
     /// An inventory folder / category (`AT_CATEGORY`), used as the leading
     /// byte of an inventory-offer binary bucket when a whole folder is offered.
+    ///
+    /// No fixture: a folder is not an asset, and nothing has a body of the
+    /// class.
     Folder,
     /// Any other / unrecognised asset class, carrying the raw `AT_*` code.
+    ///
+    /// No fixture: there is no class to write a body of.
     Other(i32),
 }
 

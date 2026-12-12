@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 131 |
-| ready | 276 |
+| ideas | 132 |
+| ready | 275 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1715 |
+| done | 1716 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2221** |
+| **total** | **2222** |
 
-## ideas (131)
+## ideas (132)
 
 ### protocol
 
@@ -183,6 +183,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A slider's readout a user can type into, as the reference's LLSliderCtrl
 - [`viewer-snapshot-scene-sidecar`](ideas/viewer-snapshot-scene-sidecar.md) —
   Say what a snapshot is a picture of
+- [`viewer-sound-wav-class-items`](ideas/viewer-sound-wav-class-items.md) — Play
+  an inventory sound whose asset class is snd_wav (17)
 - [`viewer-statistics-ping`](ideas/viewer-statistics-ping.md) — Show the ping to
   the simulator, and its packet loss, in the viewer
 - [`viewer-status-bar-toggle-options`](ideas/viewer-status-bar-toggle-options.md)
@@ -317,7 +319,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (276)
+## ready (275)
 
 ### viewer
 
@@ -948,8 +950,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-asset-save-mutation-survey`](ready/test-asset-save-mutation-survey.md)
   — Does a grid hand back the asset you saved?
-- [`test-assets-remaining-class-audit`](ready/test-assets-remaining-class-audit.md)
-  — Decide what the remaining asset classes are worth
 - [`test-assets-unify-rigged-fixtures`](ready/test-assets-unify-rigged-fixtures.md)
   — Two generators make a rigged fixture; there should be one (blocked by
   `viewer-audit-render-fixtures-crate` (done))
@@ -1123,7 +1123,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1715)
+## done (1716)
 
 ### protocol
 
@@ -3947,6 +3947,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   write a gesture asset (LLMultiGesture)
 - [`test-assets-object-asset-codec`](done/test-assets-object-asset-codec.md) —
   Read and write an inventory object asset
+- [`test-assets-remaining-class-audit`](done/test-assets-remaining-class-audit.md)
+  — Decide what the remaining asset classes are worth
 - [`test-assets-rigged-mesh-encoder`](done/test-assets-rigged-mesh-encoder.md) —
   A rigged mesh fixture whose deformation is analytically checkable (blocked by
   `viewer-mesh-encoder` (done))

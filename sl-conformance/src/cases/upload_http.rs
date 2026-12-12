@@ -83,6 +83,18 @@ const NEXT_OWNER: i32 = 0x0008_e000;
 /// The JPEG a postcard carries: sixteen pixels square, one colour.
 const POSTCARD_JPEG: &[u8] = include_bytes!("upload_http_postcard.jpg");
 
+/// Second Life's first answer to a class its uploader does not know.
+const SERVER_ERROR: Answer = Answer::Text(
+    "500: {error={identifier=\"Upload_ServerError\",message=\"Unable to upload asset.\"},message=\"Unable to upload asset.\",state=\"failure\"}",
+);
+
+/// OpenSim's first answer to a request it takes, which is every class.
+const UPLOADER: Answer = Answer::Text("200: {state=\"upload\",upload_price=0,uploader=<url>}");
+
+/// Second Life's first answer to a sound it takes.
+const SOUND_UPLOADER: Answer =
+    Answer::Text("200: {balance=an amount,state=\"upload\",upload_price=10,uploader=<url>}");
+
 /// What each grid was measured to answer, by the metric the census records it
 /// under. Every run is held to all of it at the end, so a run that disagrees
 /// says everything it disagrees about at once.
@@ -182,6 +194,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             Answer::Text("200: {state=\"upload\",upload_price=0,uploader=<url>}"),
         ),
     ),
+    ("step1_class_bytecode", each(SERVER_ERROR, UPLOADER)),
     (
         "step1_class_callingcard",
         each(
@@ -209,6 +222,34 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             Answer::Text("200: {state=\"upload\",upload_price=0,uploader=<url>}"),
         ),
     ),
+    (
+        "step1_class_gltf",
+        each(
+            Answer::Text(
+                "200: {error={identifier=\"Upload_InvalidAssetType\",message=\"Invalid asset type: gltf\"},message=\"Invalid asset type: gltf\",state=\"failure\"}",
+            ),
+            UPLOADER,
+        ),
+    ),
+    (
+        "step1_class_gltf_bin",
+        each(
+            Answer::Text(
+                "200: {error={identifier=\"Upload_InvalidAssetType\",message=\"Invalid asset type: glbin\"},message=\"Invalid asset type: glbin\",state=\"failure\"}",
+            ),
+            UPLOADER,
+        ),
+    ),
+    (
+        "step1_class_image_jpeg",
+        each(
+            Answer::Text(
+                "200: {error={identifier=\"Upload_InvalidAssetType\",message=\"Invalid asset type: jpeg\"},message=\"Invalid asset type: jpeg\",state=\"failure\"}",
+            ),
+            UPLOADER,
+        ),
+    ),
+    ("step1_class_image_tga", each(SERVER_ERROR, UPLOADER)),
     (
         "step1_class_landmark",
         each(
@@ -283,6 +324,8 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             Answer::Text("200: {state=\"upload\",upload_price=0,uploader=<url>}"),
         ),
     ),
+    ("step1_class_sound_wav", each(SOUND_UPLOADER, UPLOADER)),
+    ("step1_class_texture_tga", each(SERVER_ERROR, UPLOADER)),
     (
         "step1_class_unknown",
         each(
@@ -714,6 +757,8 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             ),
         ),
     ),
+    ("step1_snd_wav", each(SOUND_UPLOADER, UPLOADER)),
+    ("step1_snd_wav_ogg", each(SOUND_UPLOADER, UPLOADER)),
     (
         "step1_sound",
         each(
@@ -997,6 +1042,7 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         ),
     ),
     ("upload_class_bodypart_told", both(Answer::Text("nothing"))),
+    ("upload_class_bytecode", both(Answer::Text("not asked"))),
     ("upload_class_callingcard", both(Answer::Text("not asked"))),
     (
         "upload_class_clothing",
@@ -1045,6 +1091,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             Answer::Text("nothing"),
         ),
     ),
+    ("upload_class_gltf", both(Answer::Text("not asked"))),
+    ("upload_class_gltf_bin", both(Answer::Text("not asked"))),
+    ("upload_class_image_jpeg", both(Answer::Text("not asked"))),
+    ("upload_class_image_tga", both(Answer::Text("not asked"))),
     (
         "upload_class_landmark",
         each(
@@ -1228,6 +1278,8 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         ),
     ),
     ("upload_class_snapshot_told", both(Answer::Text("nothing"))),
+    ("upload_class_sound_wav", both(Answer::Text("not asked"))),
+    ("upload_class_texture_tga", both(Answer::Text("not asked"))),
     ("upload_class_unknown", both(Answer::Text("not asked"))),
     (
         "upload_cost_huge",
@@ -1378,6 +1430,55 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
             Answer::Text("nothing"),
         ),
     ),
+    (
+        "upload_snd_wav",
+        each(
+            Answer::Text(
+                "200: {error={identifier=\"Upload_InvalidAsset\",message=\"Internal error from verifier.\",success=false},message=\"Internal error from verifier.\",state=\"failure\"}",
+            ),
+            Answer::Text(
+                "200: {inventory_item_flags=0,new_asset=\"<id>\",new_everyone_mask=0,new_group_mask=0,new_inventory_item=<id>,new_next_owner_mask=581632,state=\"complete\"}",
+            ),
+        ),
+    ),
+    ("upload_snd_wav_charged", both(Answer::Count(0))),
+    (
+        "upload_snd_wav_made",
+        each(
+            Answer::Text("no item named"),
+            Answer::Text("asset type 1, inventory type 1, flags 0"),
+        ),
+    ),
+    (
+        "upload_snd_wav_ogg",
+        each(
+            Answer::Text(
+                "200: {balance=undef,inventory_flags=0,new_asset=<id>,new_base_mask=2147483647,new_everyone_mask=0,new_group_mask=0,new_inventory_item=<id>,new_next_owner_mask=581632,new_owner_mask=2147483647,state=\"complete\",transaction_id=<id>,upload_price=10}",
+            ),
+            Answer::Text(
+                "200: {inventory_item_flags=0,new_asset=\"<id>\",new_everyone_mask=0,new_group_mask=0,new_inventory_item=<id>,new_next_owner_mask=581632,state=\"complete\"}",
+            ),
+        ),
+    ),
+    (
+        "upload_snd_wav_ogg_charged",
+        each(Answer::Count(10), Answer::Count(0)),
+    ),
+    (
+        "upload_snd_wav_ogg_made",
+        each(
+            Answer::Text("asset type 17, inventory type 1, flags 0"),
+            Answer::Text("asset type 1, inventory type 1, flags 0"),
+        ),
+    ),
+    (
+        "upload_snd_wav_ogg_told",
+        each(
+            Answer::Text("a balance (success, no transaction, \"\")"),
+            Answer::Text("nothing"),
+        ),
+    ),
+    ("upload_snd_wav_told", both(Answer::Text("nothing"))),
     (
         "upload_sound",
         each(
@@ -2965,6 +3066,14 @@ async fn request_legs(
 /// The class legs: every class a viewer holds in inventory but the three
 /// with legs of their own, asked for at no cost and uploaded where the grid
 /// takes it and the fixture table has a body.
+///
+/// The classes no fixture has a body for are asked for too, the first
+/// request only: whether a grid's uploader takes one at all is what
+/// `sl_test_assets::unsupported_classes` rests its reasons on — compiled
+/// bytecode, the two TGA classes, a postcard's JPEG, an uploaded WAV and the
+/// two glTF classes. Each is paired with the inventory class the reference
+/// files it under (`LLInventoryType::defaultForAssetType`), or a texture's
+/// where that is `IT_NONE`.
 async fn class_legs(
     census: &mut Census<'_>,
     session: &mut Session,
@@ -2972,7 +3081,7 @@ async fn class_legs(
     destinations: Destinations,
     small: &[u8],
 ) -> Result<(), TestFailure> {
-    let classes: [(&str, &str, &str, Option<Vec<u8>>); 12] = [
+    let classes: [(&str, &str, &str, Option<Vec<u8>>); 19] = [
         (
             "notecard",
             "notecard",
@@ -3025,6 +3134,13 @@ async fn class_legs(
         ("snapshot", "texture", "snapshot", Some(small.to_vec())),
         ("mesh_asset", "mesh", "mesh", None),
         ("unknown", "nonsense", "nonsense", None),
+        ("bytecode", "lslbyte", "script", None),
+        ("texture_tga", "txtr_tga", "texture", None),
+        ("image_tga", "img_tga", "texture", None),
+        ("image_jpeg", "jpeg", "texture", None),
+        ("sound_wav", "snd_wav", "sound", None),
+        ("gltf", "gltf", "gltf", None),
+        ("gltf_bin", "glbin", "glbin", None),
     ];
     for (key, asset_type, inventory_type, body) in classes {
         let key = format!("class_{key}");
@@ -3253,6 +3369,24 @@ async fn sound_legs(
         } else {
             let _reply = census.upload(session, cap, key, &body, bytes).await?;
         }
+    }
+    // The class the reference names an uploaded WAV but never sends (it
+    // encodes Ogg Vorbis itself and sends `sound`): Second Life's uploader
+    // takes the class, so what it makes of a WAV and of an Ogg sent as one is
+    // asked.
+    for (key, bytes) in [("snd_wav", wav()), ("snd_wav_ogg", tone(0.25, 44_100)?)] {
+        let body = Llsd::Map(new_file(
+            destinations.sounds,
+            "snd_wav",
+            "sound",
+            &census.name(key),
+            prices.sound,
+        ));
+        let first = census.step1(cap, key, &body).await?;
+        let reply = census
+            .complete(session, key, &first, "application/octet-stream", bytes)
+            .await?;
+        census.made(session, key, reply.as_ref()).await?;
     }
     Ok(())
 }
