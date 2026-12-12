@@ -121,6 +121,12 @@ const HOME_ALL_TELEPORTS: usize = 2;
 /// freeze and not a later one.
 static FREEZES: AtomicU64 = AtomicU64::new(1);
 
+/// The number of a new freeze, a god's ([`crate::god_tools`]) or the land's:
+/// a later freeze's number tells a wearing-off timer it is no longer its own.
+pub(crate) fn next_freeze() -> u64 {
+    FREEZES.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Answers the estate's and the land's actions on another avatar that the
 /// session `shared` asks for, until it closes.
 ///
@@ -203,12 +209,21 @@ async fn answer(core: &Arc<GridCore>, shared: &SharedSim, event: ServerEvent) {
         ServerEvent::EstateOwnerRequest { method, params, .. } => {
             estate_command(core, shared, &method, &params).await;
         }
+        // A god's kick, freeze or unfreeze, over either road: it acts on
+        // another avatar's session like the land's freeze does.
+        other @ ServerEvent::ClientMessage(_) => {
+            crate::god_tools::answer_kick(core, shared, &other).await;
+        }
         _other => {}
     }
 }
 
 /// The root session of `agent` where it stands in the region `region`.
-async fn present_in(core: &GridCore, agent: AgentKey, region: usize) -> Option<SharedSim> {
+pub(crate) async fn present_in(
+    core: &GridCore,
+    agent: AgentKey,
+    region: usize,
+) -> Option<SharedSim> {
     let shared = core.root_session_of(agent).await?;
     let here = shared.with_state(|state| state.region == region).await;
     here.then_some(shared)
@@ -303,7 +318,7 @@ async fn freeze(core: &Arc<GridCore>, shared: &SharedSim, target: AgentKey, acti
             alert(shared, UNFROZEN).await;
         }
         _freeze => {
-            let number = FREEZES.fetch_add(1, Ordering::Relaxed);
+            let number = next_freeze();
             frozen.with_state(|state| state.frozen = Some(number)).await;
             alert(
                 &frozen,
@@ -578,7 +593,7 @@ async fn manage(core: &GridCore, agent: AgentKey, region: usize, added: bool) {
 }
 
 /// Every root session in the region `region`, in session order.
-async fn everybody_in(core: &GridCore, region: usize) -> Vec<SharedSim> {
+pub(crate) async fn everybody_in(core: &GridCore, region: usize) -> Vec<SharedSim> {
     let mut sessions: Vec<(u64, SharedSim)> = core
         .sessions
         .lock()

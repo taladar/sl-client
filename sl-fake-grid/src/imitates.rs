@@ -121,6 +121,8 @@
 //! | the RAW heightmap transfers ([`EstatePolicy::terrain_transfer_alerts`]) | an estate manager's only, a resident's ignored without a word; no alert (unmeasured) | the same, each step narrated in an alert |
 //! | a terraform stroke's limits (`crate::terraform`, through [`god_powers`](ImitatedGrid::god_powers)) | the region's limits hold every account, none being a god; the brushes OpenSim's (Second Life's unmeasured) | the region's owner a god and unlimited, everybody else held to the limits from the baked heightmap |
 //! | a freeze or an eject by somebody without the land's powers ([`EstatePolicy::land_admin_refusals`]) | an alert keyed `AvatarFreezeFailure` / `AvatarEjectFailed` | nothing |
+//! | a god's tools (`crate::god_tools`, through [`god_powers`](ImitatedGrid::god_powers)) | nobody a god, so every god kick, freeze, forced owner and mark as content does nothing (a god's are unmeasured) | an account of level 200 and up or the region's owner a god in or out of god mode: kicks, freezes, forces parcel and object owners; a lesser god's kick refused to its target; marking content needs god mode |
+//! | a parcel marked as content by somebody not in god mode ([`mark_content_refusal`](ImitatedGrid::mark_content_refusal)) | nothing | an alert, "Request denied. You're not priviliged." |
 //! | a restart of `-1` seconds while one is counted down ([`EstatePolicy::restart_recall`]) | the countdown called off, nobody told (the reference viewer's meaning; unmeasured) | the restart put off by an hour, three times at most |
 //! | when new terrain heights are told ([`EstatePolicy::terrain_heights_told_per_corner`]) | a handshake on the commit (unmeasured) | a `RegionInfo` and a handshake per corner, nothing on the commit |
 //! | the region's PBR terrain overrides (`ModifyRegion`) | granted; four `undef` overrides read, a resident's write refused `403` with an LLSD answer naming the region | not granted |
@@ -1339,6 +1341,18 @@ impl ImitatedGrid {
         match self {
             Self::SecondLife => crate::god_powers::PowersAnswer::Refused,
             Self::OpenSim => crate::god_powers::PowersAnswer::ByRights,
+        }
+    }
+
+    /// What this grid tells somebody not in god mode who marks a parcel as
+    /// content (`ParcelGodMarkAsContent`), or `None` for nothing — measured by
+    /// the `god-tools` census (2026-10-18, `book/src/gridspec/estate.md` § God
+    /// tools): OpenSim's `ClientOnParcelGodMark` alert, Second Life's silence.
+    #[must_use]
+    pub const fn mark_content_refusal(self) -> Option<&'static str> {
+        match self {
+            Self::SecondLife => None,
+            Self::OpenSim => Some(crate::god_tools::NOT_PRIVILEGED),
         }
     }
 

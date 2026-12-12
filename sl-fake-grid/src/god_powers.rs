@@ -21,7 +21,7 @@
 //! the god's presence `401`, any other `200` with no body, and a message it
 //! does not know `400`; Second Life answers any `GodKickUser` `200` with an
 //! `undef` body, and a message it does not know `404` "Not Found". What the
-//! kick then does is the roadmap's `server-fake-grid-god-tools`.
+//! kick then does, and the god's other tools, are the module `god_tools`.
 
 use std::time::Instant;
 
@@ -77,6 +77,42 @@ impl GodMode {
             PowersAnswer::Refused | PowersAnswer::ByRights => 0,
         };
         Self { rights, told: 0 }
+    }
+
+    /// Whether the agent is a god to OpenSim's permission checks
+    /// (`Permissions.IsGod`, an administrator: user level 200 and up or the
+    /// region's owner), in god mode or not. Never on a grid that refuses
+    /// every account powers, whose rights are none.
+    #[must_use]
+    pub const fn is_administrator(self) -> bool {
+        self.rights >= GOD_LEVEL_FLOOR
+    }
+
+    /// Whether the agent is in god mode (`ScenePresence.IsGod` where god
+    /// actions need god mode, OpenSim's `implicit_gods = false`): its viewer
+    /// was last granted a god's level.
+    #[must_use]
+    pub const fn in_god_mode(self) -> bool {
+        self.told >= GOD_LEVEL_FLOOR
+    }
+
+    /// The level the agent holds against another god's kick
+    /// (`GodController.GodLevel`): its god level in god mode, else none.
+    #[must_use]
+    pub const fn level(self) -> u8 {
+        self.told
+    }
+
+    /// The level the agent's kicks reach (`GodsModule.KickUser`): at least
+    /// [`GOD_LEVEL_FLOOR`], its god level where that is higher. A kick
+    /// reaches an avatar whose [`level`](Self::level) is below it.
+    #[must_use]
+    pub const fn kick_level(self) -> u8 {
+        if self.told > GOD_LEVEL_FLOOR {
+            self.told
+        } else {
+            GOD_LEVEL_FLOOR
+        }
     }
 }
 

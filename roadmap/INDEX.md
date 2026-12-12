@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 131 |
-| ready | 279 |
+| ready | 278 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1712 |
+| done | 1713 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2221** |
@@ -317,7 +317,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (279)
+## ready (278)
 
 ### viewer
 
@@ -977,12 +977,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — render_matrix reuses one render app and GPU device across the cells of an
   axis
 
-### server
-
-- [`server-fake-grid-god-tools`](ready/server-fake-grid-god-tools.md) — Fake
-  grid — god tools as OpenSim answers them (blocked by `gridspec-god-tools`
-  (done))
-
 ### gridspec
 
 - [`gridspec-aditi-test-land`](ready/gridspec-aditi-test-land.md) — Decide how
@@ -1136,7 +1130,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1712)
+## done (1713)
 
 ### protocol
 
@@ -4544,6 +4538,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-fake-grid-friends-presence`](done/server-fake-grid-friends-presence.md)
   — Fake grid — a mutable friendship store with rights, presence fan-out and
   calling cards (blocked by `gridspec-friends-presence` (done))
+- [`server-fake-grid-god-tools`](done/server-fake-grid-god-tools.md) — Fake grid
+  — god tools as OpenSim answers them (blocked by `gridspec-god-tools` (done))
 - [`server-fake-grid-group-chat`](done/server-fake-grid-group-chat.md) — Fake
   grid — group chat sessions and conferences (blocked by
   `gridspec-group-chat-and-conference` (done))

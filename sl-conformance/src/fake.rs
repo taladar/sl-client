@@ -132,6 +132,41 @@ const CENSUS_GROUP_CHARTER: &str = "gr-2-charter";
 /// the check is a check.
 const ESTATE_MANAGER: &str = "primary";
 
+/// The god level of an account a case's [`Roles`] names a grid god: the
+/// local OpenSim's `grid-god` account's user level.
+const GRID_GOD_LEVEL: u8 = 250;
+
+/// Who holds which rights on a fake grid a case runs on.
+///
+/// On a live grid the operator picks the accounts for a case on the command
+/// line (`--avatar grid-god --secondary resident --tertiary estate-owner`); a
+/// fake grid registers its accounts before any login, so a case that needs
+/// other roles than [`Roles::STANDARD`] states them
+/// ([`GridTest::fake_roles`]) and the harness registers the accounts that way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Roles {
+    /// The credentials label of the account that holds the estate: its owner,
+    /// and so the regions' owner, and an estate manager.
+    pub estate_owner: &'static str,
+    /// The label of the account that is a grid god, at the local OpenSim's
+    /// `grid-god` account's level (250), if any.
+    pub grid_god: Option<&'static str>,
+    /// Whether the estate owner holds the start region's land too, as the
+    /// local OpenSim's estate owner holds the Default Region's.
+    pub owner_holds_start_land: bool,
+}
+
+impl Roles {
+    /// What every case runs with unless it says otherwise: the primary holds
+    /// the estate, nobody is a god, and the start
+    /// region's land is the catalogue's.
+    pub const STANDARD: Self = Self {
+        estate_owner: ESTATE_MANAGER,
+        grid_god: None,
+        owner_holds_start_land: false,
+    };
+}
+
 /// The name of the region a fake grid's accounts start in: the shared prim
 /// catalogue, the same scene the full-stack viewer harness photographs.
 pub const START_REGION: &str = "Fake Region";
@@ -363,6 +398,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "estate-info",
     "estate-access",
     "estate",
+    "god-tools",
     "logout-clean",
     "logout-seated",
     "attachments",
@@ -541,7 +577,7 @@ impl FakeGridHarness {
     /// the grid cannot bind its sockets, and [`TestFailure::Auth`] if the
     /// synthesised credentials do not parse (which would be a bug in this
     /// module, not in the caller's input).
-    pub async fn start(grid_flavour: Grid) -> Result<Self, TestFailure> {
+    pub async fn start(grid_flavour: Grid, roles: Roles) -> Result<Self, TestFailure> {
         let imitates = grid_flavour.imitates().ok_or_else(|| {
             TestFailure::State(format!(
                 "{grid_flavour} is a live grid; there is nothing to start"
@@ -557,15 +593,17 @@ impl FakeGridHarness {
         for (label, first_name, agent_id) in ACCOUNTS {
             // Dressed as the live grids' test avatars are, in clothing over
             // their body parts: a census that copies a worn layer needs one.
-            let account = sl_fake_grid::AccountConfig::new(first_name, LAST_NAME, PASSWORD)
+            let mut account = sl_fake_grid::AccountConfig::new(first_name, LAST_NAME, PASSWORD)
                 .with_agent_id(AgentKey::from(Uuid::from_u128(agent_id)))
                 .dressed()
                 .with_profile(profile_seed(label, imitates));
-            builder = builder.account(if label == ESTATE_MANAGER {
-                account.estate_manager()
-            } else {
-                account
-            });
+            if label == roles.estate_owner {
+                account = account.estate_manager();
+            }
+            if roles.grid_god == Some(label) {
+                account = account.god_level(GRID_GOD_LEVEL);
+            }
+            builder = builder.account(account);
         }
         // The live grid's own frame, not the fake grid's coarser default: a
         // census compares what a region raises in its frames with what the
@@ -607,6 +645,17 @@ impl FakeGridHarness {
         let mut start_scene = sl_fake_grid::catalogue();
         if imitates == sl_fake_grid::ImitatedGrid::OpenSim {
             live_default_region_telehub(&mut start_scene.world);
+        }
+        if roles.owner_holds_start_land
+            && let Some((_label, _first_name, owner)) = ACCOUNTS
+                .iter()
+                .find(|(label, _first_name, _id)| *label == roles.estate_owner)
+        {
+            let owner = AgentKey::from(Uuid::from_u128(*owner));
+            for parcel in &mut start_scene.world.parcels {
+                parcel.owner = sl_client_tokio::OwnerKey::Agent(owner);
+                parcel.group = None;
+            }
         }
         let (_primary, founder, _founder_id) = ACCOUNTS[0];
         let (_secondary, member, _member_id) = ACCOUNTS[1];
@@ -987,7 +1036,7 @@ pub async fn run_case(test: &dyn GridTest, flavour: Grid) -> Result<FakeRun, Tes
     // binds or a login that never completes would otherwise hold the run.
     // The harness holds the grid up for as long as it is bound.
     let (_harness, mut context) = tokio::time::timeout(OFFLINE_SETUP, async {
-        let harness = FakeGridHarness::start(flavour).await?;
+        let harness = FakeGridHarness::start(flavour, test.fake_roles()).await?;
         let context = harness.context(test).await?;
         Ok::<_, TestFailure>((harness, context))
     })

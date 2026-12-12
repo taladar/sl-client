@@ -2,7 +2,7 @@
 id: server-fake-grid-god-tools
 title: Fake grid — god tools as OpenSim answers them
 topic: server
-status: ready
+status: done
 origin: gridspec survey (2026-10-03)
 refs: [gridspec-survey]
 blocked_by: [gridspec-god-tools]
@@ -44,3 +44,16 @@ A god's delete of somebody's pick or classified (`ServerEvent::GodDeletePick`,
 `ServerEvent::GodDeleteClassified`) is left as well: `crate::profiles` keeps
 the picks and classifieds a delete would remove, but neither grid's answer was
 measured, nor who may send one.
+
+## Done (2026-12-12)
+
+`sl_fake_grid::god_tools` carries out OpenSim's kick, freeze and unfreeze over
+both transports, `ParcelGodForceOwner`, `ParcelGodMarkAsContent` and the
+forced `ObjectOwner`, for an administrator (`GodMode::is_administrator`); the
+Second-Life-flavoured grid gives nobody god powers, so does none of it. The
+census gained the pick and classified god deletes, measured on aditi (a
+resident's ignored) and the local OpenSim (a god's ignored, nothing
+subscribed), which the fake grid ignores as both do. A case states the fake
+grid's roles (`GridTest::fake_roles`): `god-tools` makes the primary a god and
+the tertiary the estate owner holding the start land, and runs offline on both
+flavours.

@@ -261,9 +261,14 @@ and C the estate owner, all three at the Default Region's centre with a cube of
 A's beside them; the parcel there is C's. On aditi no test account is a god and
 none holds estate rights, so all three are residents at the build location in
 Mauve, and every god's leg reads "not measured: no god account on Second Life".
-Each run is held to these answers; the census runs on the live grids only, as
-the fake grid answers the requests for powers and the capability but none of
-the god's actions (`server-fake-grid-god-tools`).
+C lists a pick and a classified before the legs for the god deletes to aim at
+(those rows measured on 2026-12-12; on OpenSim, which cannot delete a
+classified, one under a fixed id that each run edits). Each run is held to
+these answers, on the live grids and on both fake flavours
+(`sl_fake_grid::god_tools`). On a fake grid A is a god at level 250 and C the
+estate owner holding the land at the region's centre (`GridTest::fake_roles`),
+as on the local OpenSim; the Second-Life-flavoured grid gives nobody god
+powers, as aditi gives none.
 
 ### Asking for powers
 
@@ -296,10 +301,14 @@ B, holding no powers, acts on A or on the region.
 | forces the parcel's owner to itself (`ParcelGodForceOwner`) | nothing, the parcel unchanged | nothing, unchanged |
 | marks the parcel as content (`ParcelGodMarkAsContent`) | nothing | an alert, "Request denied. You're not priviliged." |
 | forces the owner of A's cube to itself (`ObjectOwner`, override) | nothing, the cube A's | nothing, the cube A's |
+| deletes C's pick as a god (`PickGodDelete`) | nothing, the pick still listed | nothing, still listed |
+| deletes C's classified as a god (`ClassifiedGodDelete`) | nothing, still listed | nothing, still listed |
 
-The fake grid answers the capability as each grid does
-(`UntrustedMessageStyle`): OpenSim's statuses without a body, Second Life's
-`undef` and `404`.
+The fake grid answers each of these as its flavour's grid does: the capability
+in the grid's style (`UntrustedMessageStyle`: OpenSim's statuses without a
+body, Second Life's `undef` and `404`), the mark as content refused in
+OpenSim's alert and silently on Second Life
+(`ImitatedGrid::mark_content_refusal`), everything else ignored.
 
 ### What a god does
 
@@ -323,6 +332,13 @@ content looks at god mode.
 | forces the parcel's owner to itself, and back | A: the parcel's properties, owned by A, then C; B and C nothing |
 | marks the parcel as content | A: an alert, "Please check ini files.\n[LandManagement] config section." (no default owner configured), the parcel unchanged |
 | forces the cube's owner to B, and back | done, nobody told |
+| deletes C's pick, and C's classified, in god mode | nothing, both still listed — OpenSim subscribes nothing to `PickGodDelete` or `ClassifiedGodDelete` |
+
+`FakeOpensim` does all of this as OpenSim does (`sl_fake_grid::god_tools`):
+who is a god is OpenSim's administrator (`GodMode::is_administrator`), a kick
+reaches only an avatar below the kicker's level (at least 200), the forced
+parcel owner clears its group and sale flags, and the cube's forced owner lapses
+its scripts' permissions and raises `CHANGED_OWNER`.
 
 The reference sends the god kick, freeze and unfreeze over
 `UntrustedSimulatorMessage` (its `message.xml` flavours `GodKickUser` `llsd`),

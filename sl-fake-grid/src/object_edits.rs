@@ -34,7 +34,7 @@ use sl_proto::{
     Object, ObjectPhysicsData, ObjectProperties, PhysicsShapeType, RegionLocalObjectId,
     ServerEvent, SimSession, prim_flags,
 };
-use sl_types::key::{ObjectKey, OwnerKey};
+use sl_types::key::{GroupKey, ObjectKey, OwnerKey};
 use sl_types::lsl::{Rotation, Vector};
 
 use crate::imitates::{
@@ -175,6 +175,21 @@ pub(crate) fn answer_object_edit(
                     }
                 }
             }
+        }
+        ServerEvent::ObjectOwnerSet {
+            local_ids,
+            owner: OwnerKey::Agent(owner),
+            group_id,
+            ..
+        } => {
+            return Some(force_owner(
+                world,
+                sim,
+                rights,
+                local_ids,
+                (*owner, *group_id),
+                now,
+            ));
         }
         ServerEvent::ObjectOwnerSet {
             local_ids, owner, ..
@@ -783,6 +798,12 @@ pub(crate) struct GroupRights<'a> {
     /// anybody's object from any of the estate's land (OpenSim's
     /// `CanReturnObjects`).
     pub(crate) estate_manager: bool,
+    /// Whether the agent is a god to the grid's permission checks, in god
+    /// mode or not ([`GodMode::is_administrator`]), which lets it force an
+    /// object's owner.
+    ///
+    /// [`GodMode::is_administrator`]: crate::god_powers::GodMode::is_administrator
+    pub(crate) god: bool,
 }
 
 /// Whether the object `local_id` is the agent `agent`'s.
@@ -816,8 +837,62 @@ fn linkset_of(world: &SceneFixtures, local_id: RegionLocalObjectId) -> Vec<Regio
         .collect()
 }
 
-/// A deed of `local_ids` to `owner`. A deed to an agent is a god's, which
-/// this grid has none of; a deed to a group the agent may not deed for is
+/// A god's forced owner of `local_ids`: each set they are in is the agent
+/// `owner`'s, under `group` (OpenSim's `Scene.ObjectOwner` for an agent:
+/// `SetOwnerId`, `SetGroup`, a full update, its contents the new owner's and
+/// `changed(CHANGED_OWNER)` in every prim). Its masks are left as they were,
+/// the old owner its last owner, and nobody is told but by the update.
+/// Anybody but a god (in god mode or not, `IsGod`) is ignored in silence,
+/// as both grids ignore a resident's (`god-tools`, 2026-10-18); a
+/// Second-Life-flavoured grid has no gods.
+fn force_owner(
+    world: &mut SceneFixtures,
+    sim: &mut SimSession,
+    rights: &GroupRights<'_>,
+    local_ids: &[RegionLocalObjectId],
+    (owner, group): (sl_types::key::AgentKey, Option<GroupKey>),
+    now: Instant,
+) -> Vec<RegionChange> {
+    if !rights.god {
+        return Vec::new();
+    }
+    let mut roots: Vec<RegionLocalObjectId> = Vec::new();
+    for local_id in local_ids {
+        let root = world.root_of(*local_id);
+        if world.properties_of(root).is_some() && !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    let mut changes = Vec::new();
+    for root in roots {
+        let previous = world.properties_of(root).map(|properties| properties.owner);
+        let prims = linkset_of(world, root);
+        for prim in &prims {
+            edit_properties(world, *prim, None, |properties| {
+                properties.last_owner_id = properties.owner.uuid();
+                properties.owner = OwnerKey::Agent(owner);
+                properties.group = group;
+            });
+            if let Some(mut object) = world.object_mut(*prim) {
+                object.owner_id = owner.uuid();
+            }
+        }
+        if let Some(OwnerKey::Agent(previous)) = previous {
+            crate::scripts::lapse(world, root, previous, EVERY_PERMISSION);
+        }
+        crate::scripts::raise_changed(world, root, CHANGED_OWNER);
+        for prim in &prims {
+            if let Some(object) = world.object_by_local_id(*prim) {
+                push_object(sim, &object, now);
+                changes.push(RegionChange::Updated(Box::new(object)));
+            }
+        }
+    }
+    changes
+}
+
+/// A deed of `local_ids` to `owner`, a group; a deed to a group the agent
+/// may not deed for is
 /// refused as the grid refuses it. Otherwise each object of the agent's set
 /// to that group is the group's, every prim of it — on Second Life only one
 /// shared with the group — with the next-owner mask its base and owner masks

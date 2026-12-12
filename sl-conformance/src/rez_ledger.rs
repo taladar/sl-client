@@ -511,7 +511,7 @@ mod tests {
             ending,
             cube: Arc::new(Mutex::new(None)),
         };
-        let harness = FakeGridHarness::start(flavour).await?;
+        let harness = FakeGridHarness::start(flavour, case.fake_roles()).await?;
         let mut ctx = harness.context(&case).await?;
         let outcome = run_and_clear(&case, &mut ctx, Duration::from_secs(20)).await;
         match (ending, &outcome) {

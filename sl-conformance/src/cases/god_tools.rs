@@ -28,7 +28,14 @@
 //!    transport, kicks B, is kicked by C (a lesser god), kicks everybody,
 //!    sends the `GodlikeMessage`, rewrites the region, returns B's objects,
 //!    forces the parcel's owner to itself and back, marks the parcel as
-//!    content, and forces the cube's owner to B and back.
+//!    content, forces the cube's owner to B and back, and deletes C's pick and
+//!    classified.
+//!
+//! C lists a pick and a classified before the legs, which B (a refusal) and A
+//! (in god mode) delete as a god (`PickGodDelete`, `ClassifiedGodDelete`);
+//! after each, C reads its lists to see whether they are still there. C
+//! deletes both at the end where its grid lets it (OpenSim cannot delete a
+//! classified, so there C lists one under a fixed id, which a later run edits).
 //!
 //! Every leg records what each avatar was told (`*_told_a`, `*_told_b`,
 //! `*_told_c`). Every id is described by whose it is and every name is
@@ -37,14 +44,20 @@
 //! What each live grid answered is stated as a [`Measured`] and written up in
 //! `book/src/gridspec/estate.md` § God tools; every run is held to it.
 //!
-//! `3av`, live grids.
+//! On a fake grid the three stand at the region's centre, as on OpenSim, with
+//! A a grid god and C the estate owner holding the land there
+//! ([`GridTest::fake_roles`]); a Second-Life-flavoured grid gives nobody god
+//! powers, as aditi gives none of the test accounts.
+//!
+//! `3av`, live grids and both fake flavours.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AgentKey, AnyMessage, Command, DeRezDestination, Event, GodKickAction, GodKickTarget,
-    GodRegionUpdate, InventoryFolderKey, ObjectKey, OwnerKey, ParcelInfo, PrimShape,
+    AgentKey, AnyMessage, ClassifiedCategory, ClassifiedKey, ClassifiedUpdate, Command,
+    DeRezDestination, Event, GodKickAction, GodKickTarget, GodRegionUpdate, InventoryFolderKey,
+    LindenAmount, ObjectKey, OwnerKey, ParcelInfo, PickKey, PickUpdate, PrimShape, QueryId,
     RegionCoordinates, RegionHandle, RegionLimits, Reliability, ScopedObjectId, ScopedParcelId,
     SimWideDeleteFlags, TransactionId, Uuid, Vector,
 };
@@ -59,6 +72,7 @@ use crate::cases::object_rez_derez::Answer;
 use crate::cases::object_rez_derez::{REZ_LIFT_M, SETTLE_IDLE, SETTLE_WINDOW};
 use crate::cases::task_inventory::{OPENSIM_START, hold_to_measured, login_folders};
 use crate::context::{Session, TestContext, TestFailure};
+use crate::fake::Roles;
 use crate::grid::Grid;
 use crate::measured::Measured;
 use crate::metrics::Metrics;
@@ -67,6 +81,25 @@ use crate::support::{REGION_TIMEOUT, is_opensim, settle_scene, wait_for_own_new_
 
 /// How long the avatars are listened to after a leg's request.
 const WINDOW: Duration = Duration::from_secs(8);
+
+/// [`WINDOW`] on a fake grid, which answers in milliseconds.
+const FAKE_WINDOW: Duration = Duration::from_secs(2);
+
+/// Who holds which rights on a fake grid: A (the primary) a grid god, C (the
+/// tertiary) the estate owner, holding the land the census stands on, as on
+/// the local OpenSim.
+const FAKE_ROLES: Roles = Roles {
+    estate_owner: "tertiary",
+    grid_god: Some("primary"),
+    owner_holds_start_land: true,
+};
+
+/// The id C's classified is listed under on OpenSim, which cannot delete a
+/// classified: each run edits the one the first run listed.
+const OPENSIM_CLASSIFIED: u128 = 0x60d7_00c1_a551_f1ed_0000_0000_0000_0001;
+
+/// What C's classified costs to list on Second Life: its minimum.
+const CLASSIFIED_PRICE: u64 = 50;
 
 /// How long a teleport back to the spot may take.
 const TELEPORT: Duration = Duration::from_secs(60);
@@ -97,7 +130,7 @@ const SEQUENCE_BASE: i32 = 7500;
 
 /// The legs only a god account can run, in order: what each grid without
 /// one records instead.
-const GOD_LEGS: [&str; 18] = [
+const GOD_LEGS: [&str; 20] = [
     "god_on",
     "god_freeze_udp",
     "god_unfreeze_udp",
@@ -116,10 +149,14 @@ const GOD_LEGS: [&str; 18] = [
     "god_mark_content",
     "god_object_owner",
     "god_object_owner_back",
+    "god_delete_pick",
+    "god_delete_classified",
 ];
 
 /// The reads only a god account takes, keyed as they are recorded.
-const GOD_READS: [&str; 7] = [
+const GOD_READS: [&str; 9] = [
+    "pick_after_god_delete",
+    "classified_after_god_delete",
     "god_kick_b_was",
     "god_kick_all_b_was",
     "god_kick_all_c_was",
@@ -745,7 +782,49 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
         "refuse_sim_wide_deletes_told_c",
         both(Answer::Text("nothing")),
     ),
+    ("pick_listed", deletes(THERE, THERE)),
+    ("classified_listed", deletes(THERE, THERE)),
+    ("refuse_delete_pick_told_a", deletes(NOTHING, NOTHING)),
+    ("refuse_delete_pick_told_b", deletes(NOTHING, NOTHING)),
+    ("refuse_delete_pick_told_c", deletes(NOTHING, NOTHING)),
+    ("pick_after_refusal", deletes(THERE, THERE)),
+    ("refuse_delete_classified_told_a", deletes(NOTHING, NOTHING)),
+    ("refuse_delete_classified_told_b", deletes(NOTHING, NOTHING)),
+    ("refuse_delete_classified_told_c", deletes(NOTHING, NOTHING)),
+    ("classified_after_refusal", deletes(THERE, THERE)),
+    ("god_delete_pick_told_a", deletes(NO_GOD, NOTHING)),
+    ("god_delete_pick_told_b", deletes(NO_GOD, NOTHING)),
+    ("god_delete_pick_told_c", deletes(NO_GOD, NOTHING)),
+    ("pick_after_god_delete", deletes(NO_GOD, THERE)),
+    ("god_delete_classified_told_a", deletes(NO_GOD, NOTHING)),
+    ("god_delete_classified_told_b", deletes(NO_GOD, NOTHING)),
+    ("god_delete_classified_told_c", deletes(NO_GOD, NOTHING)),
+    ("classified_after_god_delete", deletes(NO_GOD, THERE)),
 ];
+
+/// Where the god deletes' measurements are written down: measured later than
+/// the rest.
+const DELETES_SOURCE: &str =
+    "book/src/gridspec/estate.md § God tools (god-tools, pick and classified deletes, 2026-12-12)";
+
+/// A pick or classified still listed.
+const THERE: Answer = Answer::Text("there");
+
+/// Nobody told anything.
+const NOTHING: Answer = Answer::Text("nothing");
+
+/// A god's leg on a grid where no test account is a god.
+const NO_GOD: Answer = Answer::Text("not measured: no god account on Second Life");
+
+/// What each grid was measured to answer to a god delete of C's pick or
+/// classified.
+const fn deletes(second_life: Answer, opensim: Answer) -> Measured<Answer> {
+    Measured {
+        second_life,
+        opensim,
+        source: DELETES_SOURCE,
+    }
+}
 
 /// God tools: powers, refusals and what a god's actions tell each avatar.
 #[derive(Debug)]
@@ -763,11 +842,15 @@ impl GridTest for GodTools {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        &[Grid::Opensim, Grid::Aditi]
+        &[Grid::Opensim, Grid::Aditi, Grid::FakeSl, Grid::FakeOpensim]
     }
 
     fn accounts(&self) -> u8 {
         3
+    }
+
+    fn fake_roles(&self) -> Roles {
+        FAKE_ROLES
     }
 
     fn start_location(&self, grid: Grid) -> &'static str {
@@ -822,6 +905,10 @@ struct Scene {
     region: Option<RegionHandle>,
     /// A's cube, once rezzed.
     cube: Option<ObjectKey>,
+    /// C's pick, once listed.
+    pick: Option<PickKey>,
+    /// C's classified, once listed.
+    classified: Option<ClassifiedKey>,
     /// Every way a grid may write an avatar's name, with the word that
     /// replaces it.
     names: Vec<(String, &'static str)>,
@@ -840,6 +927,10 @@ impl Scene {
             "C"
         } else if Some(id) == self.cube.map(|cube| cube.uuid()) {
             "the cube"
+        } else if Some(id) == self.pick.map(|pick| pick.uuid()) {
+            "the pick"
+        } else if Some(id) == self.classified.map(|classified| classified.uuid()) {
+            "the classified"
         } else if id == sl_wire::ALL_AGENTS {
             "everyone"
         } else {
@@ -923,6 +1014,37 @@ fn fold(scene: &Scene, got: &mut Got, event: &Event) -> Option<()> {
             scene.whose(parcel.owner.uuid())
         ),
         Event::TelehubInfo(_) => "telehub info".to_owned(),
+        Event::AvatarPicks { target_id, picks } => format!(
+            "picks of {}: [{}]",
+            scene.whose(*target_id),
+            picks
+                .iter()
+                .map(|pick| scene.whose(pick.pick_id.uuid()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Event::AvatarClassifieds {
+            target_id,
+            classifieds,
+        } => format!(
+            "classifieds of {}: [{}]",
+            scene.whose(*target_id),
+            classifieds
+                .iter()
+                .map(|classified| scene.whose(classified.classified_id.uuid()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Event::PickInfo(info) => format!(
+            "pick info of {} by {}",
+            scene.whose(info.pick_id.uuid()),
+            scene.whose(info.creator_id.uuid())
+        ),
+        Event::ClassifiedInfo(info) => format!(
+            "classified info of {} by {}",
+            scene.whose(info.classified_id.uuid()),
+            scene.whose(info.creator_id.uuid())
+        ),
         Event::Kicked(kick) => format!(
             "kicked {} \"{}\"",
             scene.whose(kick.agent.uuid()),
@@ -1006,6 +1128,8 @@ struct Census<'s> {
     seen: HashSet<ScopedObjectId>,
     /// Where A's cube goes.
     cube_at: Vector,
+    /// How long the avatars are listened to after a leg.
+    window: Duration,
 }
 
 impl Census<'_> {
@@ -1021,10 +1145,11 @@ impl Census<'_> {
     /// Lets every avatar hear out what the grid still had to say.
     async fn settle(&mut self) -> Result<(), TestFailure> {
         let scene = self.scene.clone();
+        let window = self.window;
         let (got_a, got_b, got_c) = tokio::join!(
-            watch(&scene, self.a, WINDOW),
-            watch(&scene, self.b, WINDOW),
-            watch(&scene, self.c, WINDOW)
+            watch(&scene, self.a, window),
+            watch(&scene, self.b, window),
+            watch(&scene, self.c, window)
         );
         let _heard: (Got, Got, Got) = (got_a?, got_b?, got_c?);
         Ok(())
@@ -1034,10 +1159,11 @@ impl Census<'_> {
     /// under `key`.
     async fn hear(&mut self, metrics: &mut Metrics, key: &str) -> Result<(), TestFailure> {
         let scene = self.scene.clone();
+        let window = self.window;
         let (got_a, got_b, got_c) = tokio::join!(
-            watch(&scene, self.a, WINDOW),
-            watch(&scene, self.b, WINDOW),
-            watch(&scene, self.c, WINDOW)
+            watch(&scene, self.a, window),
+            watch(&scene, self.b, window),
+            watch(&scene, self.c, window)
         );
         for (got, side, letter) in [(got_a?, "a", 'a'), (got_b?, "b", 'b'), (got_c?, "c", 'c')] {
             if got.disconnected {
@@ -1174,6 +1300,159 @@ impl Census<'_> {
             Err(other) => Err(other),
         }
     }
+
+    /// C lists a pick and a classified for the god deletes to aim at, each
+    /// recorded as C reads its lists back (`pick_listed`,
+    /// `classified_listed`). On a grid that cannot delete a classified the
+    /// classified has a fixed id, which a later run edits.
+    async fn list_for_c(&mut self, metrics: &mut Metrics, grid: Grid) -> Result<(), TestFailure> {
+        let pick = PickKey::from(Uuid::new_v4());
+        self.scene.pick = Some(pick);
+        self.c
+            .send(Command::UpdatePick(PickUpdate {
+                pick_id: pick,
+                name: REASON.to_owned(),
+                description: REASON.to_owned(),
+                ..PickUpdate::default()
+            }))
+            .await?;
+        let classified = ClassifiedKey::from(
+            if grid.behaves_like() == sl_fake_grid::ImitatedGrid::OpenSim {
+                Uuid::from_u128(OPENSIM_CLASSIFIED)
+            } else {
+                Uuid::new_v4()
+            },
+        );
+        self.scene.classified = Some(classified);
+        self.c
+            .send(Command::UpdateClassified(ClassifiedUpdate {
+                classified_id: classified,
+                category: ClassifiedCategory::Shopping,
+                name: REASON.to_owned(),
+                description: REASON.to_owned(),
+                price_for_listing: LindenAmount(CLASSIFIED_PRICE),
+                ..ClassifiedUpdate::default()
+            }))
+            .await?;
+        self.settle().await?;
+        let listed = self.pick_state().await?;
+        metrics.set("pick_listed", listed);
+        let listed = self.classified_state().await?;
+        metrics.set("classified_listed", listed);
+        Ok(())
+    }
+
+    /// Whether C's pick is among C's picks as C reads them: `there`, `gone`,
+    /// or `no answer`.
+    async fn pick_state(&mut self) -> Result<String, TestFailure> {
+        let Some(pick) = self.scene.pick else {
+            return Ok("no pick".to_owned());
+        };
+        let c = self.scene.c;
+        self.c
+            .send(Command::RequestAvatarPicks(AgentKey::from(c)))
+            .await?;
+        let listed = self
+            .c
+            .wait_for(self.window, |event| match event {
+                Event::AvatarPicks { target_id, picks } if *target_id == c => {
+                    Some(picks.iter().any(|listed| listed.pick_id == pick))
+                }
+                _ => None,
+            })
+            .await;
+        in_words(listed)
+    }
+
+    /// Whether C's classified is among C's classifieds as C reads them:
+    /// `there`, `gone`, or `no answer`.
+    async fn classified_state(&mut self) -> Result<String, TestFailure> {
+        let Some(classified) = self.scene.classified else {
+            return Ok("no classified".to_owned());
+        };
+        let c = self.scene.c;
+        self.c
+            .send(Command::RequestAvatarClassifieds(AgentKey::from(c)))
+            .await?;
+        let listed = self
+            .c
+            .wait_for(self.window, |event| match event {
+                Event::AvatarClassifieds {
+                    target_id,
+                    classifieds,
+                } if *target_id == c => Some(
+                    classifieds
+                        .iter()
+                        .any(|listed| listed.classified_id == classified),
+                ),
+                _ => None,
+            })
+            .await;
+        in_words(listed)
+    }
+
+    /// `who` deletes C's pick as a god, recorded under `key`, and C's picks
+    /// read back under `after`.
+    async fn delete_pick_leg(
+        &mut self,
+        metrics: &mut Metrics,
+        (key, after): (&str, &str),
+        who: Who,
+    ) -> Result<(), TestFailure> {
+        let Some(pick) = self.scene.pick else {
+            return Err(TestFailure::State("C listed no pick".to_owned()));
+        };
+        self.leg(
+            metrics,
+            key,
+            who,
+            vec![Command::GodDeletePick {
+                pick_id: pick,
+                query_id: QueryId::new(Uuid::new_v4()),
+            }],
+        )
+        .await?;
+        let state = self.pick_state().await?;
+        metrics.set(after, state);
+        Ok(())
+    }
+
+    /// `who` deletes C's classified as a god, recorded under `key`, and C's
+    /// classifieds read back under `after`.
+    async fn delete_classified_leg(
+        &mut self,
+        metrics: &mut Metrics,
+        (key, after): (&str, &str),
+        who: Who,
+    ) -> Result<(), TestFailure> {
+        let Some(classified) = self.scene.classified else {
+            return Err(TestFailure::State("C listed no classified".to_owned()));
+        };
+        self.leg(
+            metrics,
+            key,
+            who,
+            vec![Command::GodDeleteClassified {
+                classified_id: classified,
+                query_id: QueryId::new(Uuid::new_v4()),
+            }],
+        )
+        .await?;
+        let state = self.classified_state().await?;
+        metrics.set(after, state);
+        Ok(())
+    }
+}
+
+/// A list read in words: `there` where it held what was looked for, `gone`
+/// where it did not, `no answer` where none came.
+fn in_words(listed: Result<bool, TestFailure>) -> Result<String, TestFailure> {
+    match listed {
+        Ok(true) => Ok("there".to_owned()),
+        Ok(false) => Ok("gone".to_owned()),
+        Err(TestFailure::Timeout(_)) => Ok("no answer".to_owned()),
+        Err(other) => Err(other),
+    }
 }
 
 /// A `GodKickUser` as a raw UDP message from `session`'s agent, naming `god`
@@ -1288,7 +1567,15 @@ async fn census(
     // The longest first, so a legacy name is not half-replaced by its first
     // name.
     names.sort_by_key(|(name, _word)| std::cmp::Reverse(name.len()));
-    let spot = if is_opensim(grid) {
+    let spot = if grid.is_fake() {
+        // The fake region's centre, where all three are brought as on
+        // OpenSim.
+        let handle = a.require_region_handle()?;
+        for session in [&mut *a, &mut *b, &mut *c] {
+            teleport(session, handle, &OPENSIM_SPOT).await?;
+        }
+        OPENSIM_SPOT
+    } else if is_opensim(grid) {
         OPENSIM_SPOT
     } else {
         let (region, point) = somewhere.ok_or_else(|| {
@@ -1317,6 +1604,8 @@ async fn census(
             c: c_id,
             region,
             cube: None,
+            pick: None,
+            classified: None,
             names,
         },
         spot,
@@ -1328,12 +1617,13 @@ async fn census(
             y: anchor.y,
             z: anchor.z + REZ_LIFT_M,
         },
+        window: if grid.is_fake() { FAKE_WINDOW } else { WINDOW },
     };
     census.settle().await?;
     let mut cube: Option<ScopedObjectId> = None;
     let mut parcel_owner: Option<OwnerKey> = None;
     let outcome = legs(&mut census, metrics, grid, &mut cube, &mut parcel_owner).await;
-    let cleaned = clean_up(&mut census, cube, parcel_owner, trash).await;
+    let cleaned = clean_up(&mut census, grid, (cube, parcel_owner), trash).await;
     outcome.and(cleaned)
 }
 
@@ -1387,6 +1677,9 @@ async fn legs(
         .ok_or_else(|| TestFailure::State("no root circuit".to_owned()))?;
     let scoped_parcel = ScopedParcelId::new(circuit, parcel.local_id);
     census.settle().await?;
+
+    // C's pick and classified, for the god deletes.
+    census.list_for_c(metrics, grid).await?;
 
     // 1. Powers.
     for (who, word) in [(Who::A, "a"), (Who::B, "b"), (Who::C, "c")] {
@@ -1524,6 +1817,20 @@ async fn legs(
         .await?;
     let owner = census.cube_owner().await?;
     metrics.set("cube_owner_after_refusal", owner);
+    census
+        .delete_pick_leg(
+            metrics,
+            ("refuse_delete_pick", "pick_after_refusal"),
+            Who::B,
+        )
+        .await?;
+    census
+        .delete_classified_leg(
+            metrics,
+            ("refuse_delete_classified", "classified_after_refusal"),
+            Who::B,
+        )
+        .await?;
 
     // 3. Out of god mode: A has given its powers up.
     census
@@ -1792,6 +2099,20 @@ async fn legs(
         .await?;
     let owner = census.cube_owner().await?;
     metrics.set("cube_owner_after_force_back", owner);
+    census
+        .delete_pick_leg(
+            metrics,
+            ("god_delete_pick", "pick_after_god_delete"),
+            Who::A,
+        )
+        .await?;
+    census
+        .delete_classified_leg(
+            metrics,
+            ("god_delete_classified", "classified_after_god_delete"),
+            Who::A,
+        )
+        .await?;
     Ok(())
 }
 
@@ -1816,11 +2137,12 @@ fn scoped_object_of(
 }
 
 /// Leaves the region as the census found it: nobody in god mode, the parcel
-/// with its owner and the cube in A's Trash.
+/// with its owner, the cube in A's Trash, and C's pick and classified gone
+/// where `grid` can delete them.
 async fn clean_up(
     census: &mut Census<'_>,
-    cube: Option<ScopedObjectId>,
-    parcel_owner: Option<OwnerKey>,
+    grid: Grid,
+    (cube, parcel_owner): (Option<ScopedObjectId>, Option<OwnerKey>),
     trash: InventoryFolderKey,
 ) -> Result<(), TestFailure> {
     if census.a.is_connected() {
@@ -1864,6 +2186,18 @@ async fn clean_up(
             session
                 .send(Command::RequestGodlikePowers { godlike: false })
                 .await?;
+        }
+    }
+    // C's pick, and its classified where the grid can delete one (OpenSim's
+    // fixed one stays for the next run to edit).
+    if census.c.is_connected() {
+        if let Some(pick) = census.scene.pick {
+            census.c.send(Command::DeletePick(pick)).await?;
+        }
+        if let Some(classified) = census.scene.classified
+            && grid.behaves_like() != sl_fake_grid::ImitatedGrid::OpenSim
+        {
+            census.c.send(Command::DeleteClassified(classified)).await?;
         }
     }
     census.settle().await?;

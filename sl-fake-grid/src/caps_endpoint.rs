@@ -44,6 +44,7 @@ pub(crate) async fn object_media_call(
             groups: &state.groups,
             policy: &state.groups_policy,
             estate_manager: state.policy.estate_manager,
+            god: state.god_mode.is_administrator(),
         };
         let outcome = crate::object_media::answer(&mut world, &rights, call);
         if let Some(object) = outcome.told {
@@ -85,6 +86,7 @@ async fn materials_call<A>(
             groups: &state.groups,
             policy: &state.groups_policy,
             estate_manager: state.policy.estate_manager,
+            god: state.god_mode.is_administrator(),
         };
         let outcome = answer(&mut world, &rights);
         drop(world);
@@ -260,6 +262,7 @@ pub(crate) async fn dispatch_caps(
                     groups: &state.groups,
                     policy: &state.groups_policy,
                     estate_manager: state.policy.estate_manager,
+                    god: state.god_mode.is_administrator(),
                 };
                 let listed = world.local_id_of(query.task).map(|local_id| {
                     world.objects.contents(local_id).map_or_else(
@@ -496,8 +499,10 @@ pub(crate) async fn dispatch_caps(
                 };
             }
             // A template message posted as LLSD: a god kick is checked as the
-            // grid checks it and answered in its words; what the kick then does
-            // is the roadmap's `server-fake-grid-god-tools`.
+            // grid checks it and answered in its words, and one it takes is
+            // handed to the session's responder as the UDP message it stands
+            // for, so a kick does the same on either road
+            // ([`crate::god_tools`]).
             CapsDispatch::UntrustedMessage(message) => {
                 let guard = shared.state.lock().await;
                 let style = guard.untrusted_style;
@@ -505,6 +510,13 @@ pub(crate) async fn dispatch_caps(
                     UntrustedMessage::GodKickUser(kick) => {
                         let presence = guard.sim.agent_id() == Some(kick.god)
                             && guard.sim.session_id() == Some(kick.god_session);
+                        if presence {
+                            // Nobody listening is no failure: a session with
+                            // no responder has nothing to kick with.
+                            drop(shared.events_tx.send(sl_proto::ServerEvent::ClientMessage(
+                                Box::new(crate::god_tools::as_udp(&kick)),
+                            )));
+                        }
                         if presence || style == sl_proto::UntrustedMessageStyle::Llsd {
                             UntrustedMessageOutcome::Taken
                         } else {

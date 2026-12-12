@@ -159,6 +159,7 @@ mod test {
         estate_info => "estate-info" [fake_sl, fake_opensim],
         estate_access => "estate-access" [fake_sl, fake_opensim],
         estate => "estate" [fake_sl, fake_opensim],
+        god_tools => "god-tools" [fake_sl, fake_opensim],
         logout_clean => "logout-clean" [fake_sl, fake_opensim],
         logout_seated => "logout-seated" [fake_sl, fake_opensim],
         attachments => "attachments" [fake_sl, fake_opensim],

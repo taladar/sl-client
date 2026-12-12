@@ -104,6 +104,15 @@ pub trait GridTest: Send + Sync {
         false
     }
 
+    /// Who holds which rights on a fake grid this case runs on: which account
+    /// owns the estate, which is a grid god, and whether the estate owner
+    /// holds the start region's land. A live run takes the accounts the
+    /// operator names instead. Defaults to
+    /// [`Roles::STANDARD`](crate::fake::Roles::STANDARD).
+    fn fake_roles(&self) -> crate::fake::Roles {
+        crate::fake::Roles::STANDARD
+    }
+
     /// The overall wall-clock budget the runner gives this case's body before
     /// cancelling it as hung ([`crate::isolate::run_isolated`]).
     ///

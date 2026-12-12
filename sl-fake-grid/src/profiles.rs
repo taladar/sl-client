@@ -28,8 +28,13 @@
 //! about text and picture a script set, the caption "Non Player Character
 //! (NPC)", no notes about it.
 //!
-//! Not modelled: a god's delete of somebody's pick or classified, a partner,
-//! click counts that count, and a classified's listing renewing.
+//! A god's delete of somebody's pick or classified (`PickGodDelete`,
+//! `ClassifiedGodDelete`) does nothing, whoever sends it, as on both grids
+//! the census `god-tools` measured: OpenSim subscribes nothing to either, and
+//! Second Life ignores a resident's.
+//!
+//! Not modelled: a partner, click counts that count, and a classified's
+//! listing renewing.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;

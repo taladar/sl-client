@@ -1390,6 +1390,7 @@ impl GridCore {
             homes: self.homes.clone(),
             god_powers: self.imitated.god_powers(),
             untrusted_style: self.imitated.untrusted_message_style(),
+            mark_content_refusal: self.imitated.mark_content_refusal(),
             god_mode: crate::god_powers::GodMode::at_login(
                 self.imitated.god_powers(),
                 account.config.god_level,

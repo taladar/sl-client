@@ -1044,7 +1044,7 @@ fn tell(sim: &mut SimSession, text: &str, now: Instant) {
 
 /// Re-sends this session's agent the region's ownership overlay, and brings
 /// the session's `RemoteParcelRequest` covers up to the land it shows.
-fn resend_overlay(
+pub(crate) fn resend_overlay(
     world: &SceneFixtures,
     viewer: OverlayViewer<'_>,
     sim: &mut SimSession,

@@ -18,8 +18,9 @@ use crate::imitates::ParcelPolicy;
 
 /// The flags a change of hands takes off a parcel: on sale (land and its
 /// objects) and listed in search — OpenSim's `UpdateLandSold`, `DeedToGroup`,
-/// abandon and reclaim clear the same four.
-const SALE_FLAGS: u32 = ParcelFlags::FOR_SALE.bits()
+/// abandon and reclaim clear the same four, and a god's forced owner
+/// (`ClientOnParcelGodForceOwner`, [`crate::god_tools`]).
+pub(crate) const SALE_FLAGS: u32 = ParcelFlags::FOR_SALE.bits()
     | FOR_SALE_OBJECTS
     | SELL_PARCEL_OBJECTS
     | ParcelFlags::SHOW_DIRECTORY.bits();

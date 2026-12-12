@@ -2431,15 +2431,20 @@ pub enum ServerEvent {
         /// The group the objects are set to, or [`None`] to clear it.
         group_id: Option<GroupKey>,
     },
-    /// The client changed who owns an object (`ObjectOwner`) — in practice the
+    /// The client changed who owns an object (`ObjectOwner`): the
     /// deed-to-group the build floater offers, which names the group and no
-    /// agent. The inverse of the client's
+    /// agent, or a god's forced owner, which names an agent. The inverse of
+    /// the client's
     /// [`Session::deed_objects_to_group`](crate::Session::deed_objects_to_group).
     ObjectOwnerSet {
         /// The region-local ids of the objects being changed.
         local_ids: Vec<RegionLocalObjectId>,
         /// The new owner: an agent, or the group an object is deeded to.
         owner: OwnerKey,
+        /// The header's `GroupID` where `owner` is an agent: the group a
+        /// god's forced owner sets the objects to, or [`None`] for none.
+        /// Always [`None`] for a deed, whose group is `owner`.
+        group_id: Option<GroupKey>,
         /// Whether the client claims god powers for the change (the
         /// `HeaderData` `Override` flag).
         god_override: bool,
@@ -13216,13 +13221,21 @@ impl SimSession {
             }
             AnyMessage::ObjectOwner(owner) => {
                 let header = &owner.header_data;
+                let new_owner =
+                    crate::types::object_owner_from_wire(header.owner_id, header.group_id);
                 self.events.push_back(ServerEvent::ObjectOwnerSet {
                     local_ids: owner
                         .object_data
                         .iter()
                         .map(|block| RegionLocalObjectId(block.object_local_id))
                         .collect(),
-                    owner: crate::types::object_owner_from_wire(header.owner_id, header.group_id),
+                    group_id: match new_owner {
+                        OwnerKey::Agent(_) if !header.group_id.is_nil() => {
+                            Some(GroupKey::from(header.group_id))
+                        }
+                        OwnerKey::Agent(_) | OwnerKey::Group(_) => None,
+                    },
+                    owner: new_owner,
                     god_override: header.r#override,
                 });
             }

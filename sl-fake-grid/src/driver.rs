@@ -169,6 +169,9 @@ pub(crate) struct SimState {
     pub(crate) god_mode: crate::god_powers::GodMode,
     /// How the grid words its `UntrustedSimulatorMessage` answers.
     pub(crate) untrusted_style: sl_proto::UntrustedMessageStyle,
+    /// What the grid tells somebody not in god mode who marks a parcel as
+    /// content ([`crate::ImitatedGrid::mark_content_refusal`]).
+    pub(crate) mark_content_refusal: Option<&'static str>,
     /// Every account's home, which a Set-Home of this session's agent writes.
     pub(crate) homes: crate::agent_requests::Homes,
     /// Who may set home where, what the grid says about it and what its
@@ -822,6 +825,7 @@ impl SharedSim {
                             groups: &state.groups,
                             policy: &state.groups_policy,
                             estate_manager: state.policy.estate_manager,
+                            god: state.god_mode.is_administrator(),
                         },
                     },
                     &event,
@@ -845,6 +849,21 @@ impl SharedSim {
                     )
                     .unwrap_or_default(),
                 );
+                // A god's forced parcel owner and its mark as content.
+                changes.extend(crate::god_tools::answer_parcel_tool(
+                    &mut world,
+                    (
+                        state.god_mode,
+                        crate::world::OverlayViewer {
+                            agent: state.avatar.agent_id,
+                            groups: &state.groups,
+                        },
+                    ),
+                    state.mark_content_refusal,
+                    &mut state.sim,
+                    &event,
+                    now,
+                ));
                 // The estate's `telehub` method, which `SimSession` decodes
                 // into events of their own.
                 crate::telehubs::answer_telehub_request(

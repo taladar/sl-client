@@ -815,6 +815,7 @@ mod tests {
             groups: &groups,
             policy: &policy,
             estate_manager: false,
+            god: false,
         };
         answer(world, &rights, call)
     }
