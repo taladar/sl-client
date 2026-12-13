@@ -207,5 +207,12 @@ UDP read and a task save.
   measures it; where it finds a mutation the fake grid should **reproduce** it,
   and this case's assertion tightens from "the bytes came back" to "the bytes a
   real grid returns came back".
+  *Measured 2026-12-13* (`asset-save`, `book/src/gridspec/assets.md` §
+  Saving): neither grid re-serialises a settings or material asset, and a
+  script's source and every other class saved in place come back as written
+  on both grids, so for the classes this case saves "the bytes came back" *is*
+  "the bytes a real grid returns". The embedded-id rewrite is
+  `notecards-gestures`' finding; Second Life's one byte rewrite is an
+  uploaded texture, which this case does not save.
 - **The viewer tier.** No editor's Save has been observed through this yet;
   [[viewer-task-inventory-open-and-save-back]] is the first that should be.

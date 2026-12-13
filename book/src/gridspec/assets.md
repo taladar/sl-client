@@ -1,7 +1,8 @@
 # Assets
 
 How each grid hands an asset out and how it takes one in: the
-asset-delivery capabilities as HTTP first, then [Uploads](#uploads).
+asset-delivery capabilities as HTTP first, then [Uploads](#uploads), then
+[Saving](#saving): what a save hands back.
 
 What each grid's asset-delivery capabilities — `GetTexture`, `GetMesh`,
 `GetMesh2` and `ViewerAsset` — answer as HTTP: the statuses, the ranges, the
@@ -393,3 +394,89 @@ container, an animation with constraints. What OpenSim charges under a money
 module that charges. What Second Life answers a refused transaction upload
 with, and whether its balance moves for an accepted one: the new-shirt run
 reads no balance.
+
+## Saving
+
+Whether a grid hands back the bytes a save wrote, and what two avatars saving
+into one prim leave behind. Measured on 2026-12-13 by the conformance case
+`asset-save`, four times on aditi and four times on the local OpenSim, two of
+each against the final census; every row below is checked on every run of
+both live grids.
+
+Every body comes from the fixture table of `sl-test-assets`, so each is a
+valid body of its class. The census reads each saved asset back by both
+roads a viewer has: `ViewerAsset`, and the UDP `TransferRequest` of an
+inventory item. It compares what comes back with the bytes written.
+
+### Your own saves
+
+| class, and how it is saved | Second Life | OpenSim |
+| --- | --- | --- |
+| a texture, uploaded (`NewFileAgentInventory`) | **re-encoded**: 417 bytes come back for the 385 of a 32×32 JPEG 2000 checker, by both roads | the bytes written |
+| a sound, an animation, uploaded | the bytes written | the bytes written |
+| a notecard, saved over `UpdateNotecardAgentInventory` | the bytes written over the transfer; `ViewerAsset` answers `503` (Second Life serves no notecard there) | the bytes written |
+| a gesture, a settings asset (LLSD), saved over their capabilities | the bytes written, not re-serialised | the bytes written |
+| a material (GLTF JSON), saved over `UpdateMaterialAgentInventory` | the bytes written, not re-serialised | no capability |
+| a script, saved over `UpdateScriptAgent` | the source written, over the transfer; the item names a **nil** asset, so `ViewerAsset` has nothing to be asked for | the source written, by both roads |
+| a shirt, a shape, made with an asset and saved over twice | the bytes written, every time | the bytes written, every time |
+
+Neither grid re-serialises a document it parses. Second Life's one rewrite is
+the texture, whose codestream it decodes and encodes again. The rest come back
+as they went in. A notecard's embedded items, which Second Life does rewrite,
+are [An embedded item](inventory.md#an-embedded-item)'s finding; a take is not a
+round trip at all: the grid authors the object asset from live state
+([The item a take makes](building.md#the-item-a-take-makes)). Mesh is not
+measured here: aditi's test accounts cannot upload one.
+
+### The two roads of a wearable save
+
+A wearable has no update capability of its own. The reference binds a
+transaction upload (`AssetUploadRequest`) to its item with an item update
+naming the transaction. Its `update_inventory_item` sends that update as
+AIS3's `PATCH /item/<id>`, with the transaction as `hash_id`, wherever AIS3
+is granted, and as the UDP `UpdateInventoryItem` elsewhere. The census sends
+each road raw, then the client's own `Command::SaveInventoryAsset`:
+
+| question | Second Life | OpenSim |
+| --- | --- | --- |
+| the UDP `UpdateInventoryItem` with the transaction | **binds** the asset to the item; no `UpdateCreateInventoryItem` follows | binds it, and sends `UpdateCreateInventoryItem` naming the new asset — **after** `AssetUploadComplete`, so an item fetch made on the completion reads the old asset |
+| AIS3's `PATCH` with `hash_id` | `200`, the item with `_updated_items` naming it; binds the asset; no UDP push | no AIS3 |
+| the item's asset afterwards, either road | the one the upload stored, `combine(transaction, secure session)` | the same |
+
+Both roads work on Second Life. The client now sends the reference's: on a
+grid that grants AIS3, `Command::SaveInventoryAsset` sends the upload over
+UDP (`Session::upload_inventory_asset`) and the update as the AIS3 `PATCH`,
+in both runtimes. Elsewhere `Session::save_inventory_asset` sends both
+messages over UDP, as before.
+
+### Two avatars, one prim
+
+A befriends B and grants it the right to modify A's objects; both grids echo
+the grant and tell the friend. A rezzes a cube, drops a notecard into it,
+makes a script in it, and both avatars hold the cube selected. Then A saves
+the notecard, B saves it, both save it at once, A saves the script and B saves
+it. The script shouts who saved it when it starts.
+
+| question | Second Life | OpenSim |
+| --- | --- | --- |
+| the owner's notecard save | saved; the contents serial moves by 1; the item keeps its id | saved, with the alert *Notecard updated*; the serial moves by 1; the item keeps its id |
+| the friend's notecard save | saved, the same way | **refused**: *Failed to update inventory item asset*; the serial stays |
+| both at once | **both saved**: the serial moves by 2, and the body read back is whichever save landed last — A's in one run, B's in another. Nothing arbitrates | A's saved, B's refused as above |
+| who is told of a notecard save | **both** avatars: the prim's record at the new serial and the prim again in a full update | **nobody**: no record, no listing, no update |
+| a script save, by either avatar | saved and compiled; the item keeps its id; the serial moves by **3** | saved and compiled; the item keeps its id; the serial moves by 1 |
+| does the script restart | yes: it starts again on the saved source and runs, and both avatars hear its line | the same |
+| who is told of a script save | **both** avatars: the record, an unasked contents listing and a full update | the writer: its record and a full update; the other avatar: a full update |
+| a `ScriptRunning` pushed to the other avatar | never | never |
+| the body read back | the last save's, whole | the last *accepted* save's, whole |
+
+An in-place replacement does advance the contents serial on both grids, so a
+cached listing does not stay valid over a save. But on OpenSim nobody is told
+of a notecard save, the writer included, so a viewer only finds out when it
+next asks for the listing.
+
+### Not measured about saves
+
+A mesh upload's read-back. A save into a no-modify item, or by a friend
+without modify rights. A notecard save by someone in a group the prim is
+shared with. A script save into a prim that does not compile. A wearable save
+in the middle of wearing it.

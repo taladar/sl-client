@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 133 |
-| ready | 274 |
+| ideas | 134 |
+| ready | 273 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1717 |
+| done | 1718 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2223** |
+| **total** | **2224** |
 
-## ideas (133)
+## ideas (134)
 
 ### protocol
 
@@ -236,6 +236,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
+- [`server-fake-grid-asset-save`](ideas/server-fake-grid-asset-save.md) — The
+  fake grid saves as asset-save measured the live grids save
 - [`test-assets-unify-cube-fixtures`](ideas/test-assets-unify-cube-fixtures.md)
   — Two generators make the fixture mesh cube; there should be one
 - [`test-crosscheck-ui-scenes`](ideas/test-crosscheck-ui-scenes.md) — UI scenes
@@ -321,7 +323,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (274)
+## ready (273)
 
 ### viewer
 
@@ -950,8 +952,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
-- [`test-asset-save-mutation-survey`](ready/test-asset-save-mutation-survey.md)
-  — Does a grid hand back the asset you saved?
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
   tests for what only a live grid has
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
@@ -1122,7 +1122,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1717)
+## done (1718)
 
 ### protocol
 
@@ -3940,6 +3940,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — play and stop an animation
 - [`test-asset-fetch-http`](done/test-asset-fetch-http-http-viewerasset-fetch-through-the-caching-assetstore-sl-ass.md)
   — HTTP ViewerAsset fetch through the caching AssetStore (sl-asset crate)
+- [`test-asset-save-mutation-survey`](done/test-asset-save-mutation-survey.md) —
+  Does a grid hand back the asset you saved?
 - [`test-asset-upload`](done/test-asset-upload-upload-an-asset-via-caps-newfileagentinventory-uploader.md)
   — upload an asset via CAPS NewFileAgentInventory uploader
 - [`test-assets-gesture-codec`](done/test-assets-gesture-codec.md) — Read and

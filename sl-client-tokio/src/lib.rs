@@ -1612,7 +1612,17 @@ impl Client {
                                 }
                             }
                             Some(Command::SaveInventoryAsset { item, asset_type, transaction_id, data }) => {
-                                self.session.save_inventory_asset(&item, asset_type, data, transaction_id, Instant::now())?;
+                                // The upload goes over UDP on every grid; the item update
+                                // binding it goes as `UpdateInventoryItem` does: through
+                                // AIS3 where it is granted, as the reference's
+                                // `LLAgentWearables::saveWearable` sends it.
+                                if has_ais3(&caps) {
+                                    let body = ais_item_update_body(&item, transaction_id).map_err(sl_proto::Error::from)?;
+                                    self.session.upload_inventory_asset(&item, asset_type, data, transaction_id, Instant::now())?;
+                                    route_ais3(&caps, &http, &caps_tx, &ais_item_url(item.item_id), Ais3Verb::Patch, Some(body));
+                                } else {
+                                    self.session.save_inventory_asset(&item, asset_type, data, transaction_id, Instant::now())?;
+                                }
                             }
                             Some(Command::CreateInventoryItemWithAsset { item, data }) => {
                                 self.session.create_inventory_item_with_asset(&item, data, Instant::now())?;

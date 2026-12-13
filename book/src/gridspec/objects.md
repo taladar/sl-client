@@ -315,6 +315,6 @@ Not imitated by the fake grid: how many records go to a message
 (`server-fake-grid-object-record-batching`, deferred until a test needs it) and
 Second Life's price of 10 on a prim that is not for sale. Not measured: a
 category edit's answer (no viewer sends one); what a group or an owner change is
-answered with; who is told when a script or a notecard *in* a prim is saved
-over, which is `test-asset-save-mutation-survey`'s; a select across a region
-border of an object the agent may edit.
+answered with; a select across a region border of an object the agent may
+edit. Who is told when a script or a notecard *in* a prim is saved over is
+[Two avatars, one prim](assets.md#two-avatars-one-prim).

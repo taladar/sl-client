@@ -2527,8 +2527,11 @@ pub enum Command {
         data: Vec<u8>,
     },
     /// Save fresh asset bytes onto an **existing** agent-inventory item over the
-    /// legacy UDP transaction path (`AssetUploadRequest` + a bound
-    /// `UpdateInventoryItem`), for asset classes with no dedicated
+    /// legacy transaction path (a UDP `AssetUploadRequest`, bound to the item
+    /// by an item update naming its transaction: AIS3's `PATCH /item/<id>`
+    /// with the transaction as `hash_id` where AIS3 is granted, as the
+    /// reference's `update_inventory_item` sends it, the UDP
+    /// `UpdateInventoryItem` elsewhere), for asset classes with no dedicated
     /// `Update*AgentInventory` capability — notably **wearables** (clothing /
     /// body parts). This is how the appearance editor persists an edited
     /// wearable back onto its own item without minting a new one (the reference

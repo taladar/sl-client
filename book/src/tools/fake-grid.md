@@ -1614,9 +1614,11 @@ gives the same answer every run. The parcel case runs the whole argument —
 a save built from the record read at open reverts the other resident's
 rename, and a save built from the pushed record does not.
 
-What a **real** grid does on the same collision is still worth one run to
-confirm rather than assume (`test-asset-save-mutation-survey`); the expected
-finding is that nothing arbitrates.
+What a **real** grid does on the same collision is measured for a notecard
+saved by two avatars at once ([Two avatars, one
+prim](../gridspec/assets.md#two-avatars-one-prim)): nothing arbitrates on
+Second Life, where both saves land and the last one wins, and OpenSim refuses
+the friend's save outright.
 
 Offline conformance: `object-edit` (what each edit is answered with, the
 sizes, names, masks and places a grid does not take, the undo stack and a

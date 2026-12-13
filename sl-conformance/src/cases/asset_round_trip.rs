@@ -50,11 +50,14 @@
 //! reason that has nothing to do with what it is testing.
 //!
 //! Fake-grid only, and deliberately so. The fixtures are the fake grid's seeded
-//! inventory, which no live grid has; the live-grid question this case's shape
-//! comes from — *what a real grid returns for the same save*, which for several
-//! classes is very probably not what went in — is
-//! `test-asset-save-mutation-survey`'s to measure. Until it has, this case
-//! asserts an echo, which is what the fake grid implements.
+//! inventory, which no live grid has. The live-grid question this case's shape
+//! comes from — *what a real grid returns for the same save* — is measured by
+//! `asset-save` (`book/src/gridspec/assets.md` § Saving): both live grids hand
+//! back the bytes written for every class saved *in place* — a notecard, a
+//! gesture, a settings asset, a material, a script's source, a wearable — so
+//! the echo this case asserts is the live grids' behaviour, not an
+//! assumption. Second Life's one rewrite is a texture *uploaded* over
+//! `NewFileAgentInventory` (re-encoded), which this case does not save.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -106,9 +109,9 @@ impl GridTest for AssetRoundTrip {
     }
 
     fn grids(&self) -> &'static [Grid] {
-        // Fake only: the fixtures are its seeded inventory, and what a *live*
-        // grid returns for the same save is a measurement nobody has taken yet
-        // (test-asset-save-mutation-survey).
+        // Fake only: the fixtures are its seeded inventory. What a *live* grid
+        // returns for the same save is `asset-save`'s measurement: the bytes
+        // written, for every class saved in place.
         //
         // And the **OpenSim-flavoured** one specifically, because the fourth
         // leg reads back the asset a take authored and only one of the two live

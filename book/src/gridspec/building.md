@@ -777,11 +777,11 @@ was last left; it does not clear a prim's "inventory is empty" flag
 Not measured: a move of an item the agent may not copy, which should take
 it out of the prim (an owner cannot make itself one); a drop of a no-copy
 item, which should take it out of the inventory; a script under an
-experience; who is told when a notecard or a script in a prim is saved
-over (`test-asset-save-mutation-survey`); a prim in a neighbouring region;
-a friend with edit rights, and a group member with the power, in the
-stranger's place; a listing of more than a few items, and the serial at
-its sixteen-bit wrap.
+experience; a prim in a neighbouring region; a group member with the
+power in the stranger's place; a listing of more than a few items, and the
+serial at its sixteen-bit wrap. A friend with edit rights saving over a
+notecard or a script in the prim, and who is told of it, is
+[Two avatars, one prim](assets.md#two-avatars-one-prim).
 
 ## Touch and grab
 

@@ -2290,7 +2290,35 @@ fn apply_command(
             transaction_id,
             data,
         } => {
-            session.save_inventory_asset(item, *asset_type, data.clone(), *transaction_id, now)?;
+            // The upload goes over UDP on every grid; the item update binding it
+            // goes as `UpdateInventoryItem` does: through AIS3 where it is
+            // granted, as the reference's `LLAgentWearables::saveWearable` sends
+            // it.
+            if has_ais3(caps) {
+                let body =
+                    ais_item_update_body(item, *transaction_id).map_err(sl_proto::Error::from)?;
+                session.upload_inventory_asset(
+                    item,
+                    *asset_type,
+                    data.clone(),
+                    *transaction_id,
+                    now,
+                )?;
+                route_ais3(
+                    caps,
+                    &ais_item_url(item.item_id),
+                    Ais3Verb::Patch,
+                    Some(body),
+                );
+            } else {
+                session.save_inventory_asset(
+                    item,
+                    *asset_type,
+                    data.clone(),
+                    *transaction_id,
+                    now,
+                )?;
+            }
         }
         Command::CreateInventoryItemWithAsset { item, data } => {
             session.create_inventory_item_with_asset(item, data.clone(), now)?;

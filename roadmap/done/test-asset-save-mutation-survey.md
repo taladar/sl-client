@@ -2,7 +2,7 @@
 id: test-asset-save-mutation-survey
 title: Does a grid hand back the asset you saved?
 topic: test
-status: ready
+status: done
 origin: scoping test-fake-grid-asset-round-trip (2026-09-05)
 points: 3
 refs:
@@ -15,6 +15,7 @@ refs:
     test-baked-texture-upload,
     protocol-audit-notecard-fidelity,
     gridspec-object-properties,
+    server-fake-grid-asset-save,
   ]
 ---
 
@@ -122,3 +123,50 @@ the AIS3 `PATCH` with `hash_id` (`sl_proto::ais_item_update_body` already
 writes it) — and route the save's update the way the reference does
 (`Session::save_inventory_asset` sends both messages today; split it as
 `update_inventory_item` / `update_inventory_item_local` are split).
+
+## Outcome (2026-12-13)
+
+The census `asset-save` (`2av`, aditi and the local OpenSim, four runs on each
+grid) is written up in `book/src/gridspec/assets.md` § Saving, and every run
+is held to it.
+
+- **Your own saves.** A re-fetch returns the bytes written for every class on
+  both grids, by `ViewerAsset` and by the UDP transfer. The exceptions are on
+  Second Life:
+  - an uploaded texture comes back **re-encoded** (417 bytes for 385);
+  - a script's item names a nil asset, though its source comes back over the
+    transfer;
+  - a notecard gets `503` over `ViewerAsset`, as already known.
+
+  No settings or material document is re-serialised.
+
+- **The other axis.** It was measured for a notecard and a script that two
+  avatars (owner, and a friend with modify rights) save into one prim.
+  - An in-place save moves the contents serial on both grids: by 1, or by 3
+    for a script on Second Life.
+  - Second Life tells both selecting avatars. OpenSim tells nobody of a
+    notecard save, and tells the other avatar of a script save with a full
+    update only.
+  - Nothing arbitrates on Second Life: both concurrent saves land and the
+    last one wins.
+  - OpenSim refuses the friend's notecard save.
+  - A script save restarts the script, and both avatars hear it.
+  - No `ScriptRunning` is pushed to either avatar.
+
+- **The two wearable roads.** Both bind the asset on Second Life, and neither
+  pushes an item update. OpenSim pushes `UpdateCreateInventoryItem` after
+  `AssetUploadComplete`.
+  - `Command::SaveInventoryAsset` now routes its update as the reference does,
+    in both runtimes: the AIS3 `PATCH` with `hash_id` where AIS3 is granted,
+    after the new `Session::upload_inventory_asset`.
+  - `Session::save_inventory_asset` keeps the UDP pair elsewhere.
+
+- [[test-fake-grid-asset-round-trip]] states its acceptance in terms of this
+  survey: its echo is the live grids' behaviour for the classes it saves.
+
+- What the fake grid should now imitate is
+  [[server-fake-grid-asset-save]].
+
+Not covered: a mesh's read-back, because aditi's test accounts cannot upload
+one. A landmark and an object are not saved in place by any viewer: a
+landmark is made by the grid, and a take authors its object asset.

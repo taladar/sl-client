@@ -13413,6 +13413,35 @@ impl Session {
         Ok(())
     }
 
+    /// The upload half of [`Self::save_inventory_asset`], for a runtime that
+    /// binds the upload to `item` over AIS3 instead of the UDP
+    /// `UpdateInventoryItem`: it sends the `AssetUploadRequest` carrying
+    /// `transaction_id` (inline, or held for an `Xfer` pull) and records `item`
+    /// in the local cache, as [`Self::update_inventory_item_local`] does. The
+    /// caller then sends AIS3's `PATCH /item/<id>` with the transaction as
+    /// `hash_id` (`ais_item_update_body`), which is what the reference's
+    /// `update_inventory_item` sends wherever AIS3 is granted. Second Life
+    /// binds such a save as it binds the UDP one (`book/src/gridspec/assets.md`
+    /// § Saving). Completion surfaces as
+    /// [`Event::InventoryAssetSaved`](crate::Event::InventoryAssetSaved).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NoCircuit`] if no circuit is established, or
+    /// [`Error::Wire`] on an encode failure.
+    pub fn upload_inventory_asset(
+        &mut self,
+        item: &InventoryItem,
+        asset_type: AssetType,
+        data: Vec<u8>,
+        transaction_id: TransactionId,
+        now: Instant,
+    ) -> Result<(), Error> {
+        self.send_transaction_upload(transaction_id, asset_type, data, now)?;
+        self.update_inventory_item_local(item);
+        Ok(())
+    }
+
     /// Creates a **new** inventory item holding fresh asset bytes over the
     /// legacy transaction upload path — the reference viewer's
     /// `LLAgentWearables::createWearable` shape (`LLViewerWearable::saveNewAsset`

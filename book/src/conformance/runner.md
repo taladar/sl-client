@@ -193,14 +193,14 @@ grid.
 
 Two cases live on the fake grid **only**, because nothing else can host them:
 `avatar-appearance-npc` asserts against bakes this workspace declares (as
-`terrain-layerdata` does against the ground it declares, in the one leg of
-that case a live grid skips); and `asset-round-trip` walks
-the fake grid's own seeded inventory, one item per writable asset class, which
-no live account has. That last one is fake-only for a second reason worth
-keeping straight: it asserts a save comes back **byte for byte**, which is what
-the fake grid implements and very probably *not* what a real grid returns for
-several classes — measuring that is `test-asset-save-mutation-survey`'s job,
-and the assertion tightens when it has. It is also the one case that runs on
+`terrain-layerdata` does against the ground it declares, in the one leg of that
+case a live grid skips); and `asset-round-trip` walks the fake grid's own seeded
+inventory, one item per writable asset class, which no live account has. That
+last one is fake-only for a second reason worth keeping straight: it asserts a
+save comes back **byte for byte**, which is what the fake grid implements and,
+as `asset-save` measured, what both real grids return for every class saved in
+place (Second Life re-encodes only an uploaded texture;
+[Saving](../gridspec/assets.md#saving)). It is also the one case that runs on
 `Grid::FakeOpensim` rather than `Grid::FakeSl`, because its fourth leg reads a
 taken object's asset back and Second Life never lets a viewer do that — see
 [which grid the fake one is](#which-grid-the-fake-one-is) below.
