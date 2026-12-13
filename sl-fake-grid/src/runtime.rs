@@ -3665,6 +3665,18 @@ impl FakeAgent {
         self.shared.state.lock().await.arrived_at
     }
 
+    /// The draw distance this session's viewer last stated in an
+    /// `AgentUpdate`, in metres, or [`None`] while it has stated none.
+    ///
+    /// The grid acts on a new one as it hears it: where it culls
+    /// ([`crate::interest`]), the kills of what left the range and the
+    /// updates of what came back are on their way before this reads the new
+    /// value. So a test that changed the viewer's draw distance waits for
+    /// this to read it, rather than giving the grid a fixed time to act.
+    pub async fn draw_distance(&self) -> Option<f32> {
+        self.shared.state.lock().await.interest.far()
+    }
+
     /// Runs `f` against the live session machine, then flushes transmits,
     /// events, and wakeups — the only sanctioned way to call `send_*` /
     /// `set_*` / `enqueue_*` on it.

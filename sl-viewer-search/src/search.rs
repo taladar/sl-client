@@ -884,6 +884,21 @@ struct Progress {
 /// reference would say "Searching..." for ever.
 const SEARCH_ANSWER_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How long a search waits for its first reply before the status line says
+/// the grid did not answer: twenty seconds unless the viewer was told
+/// otherwise (`--search-answer-timeout`). A shorter one is for a loopback
+/// test grid, which answers at once or, imitating OpenSim, never, where a
+/// test of the unanswered line would otherwise wait the whole twenty seconds
+/// out.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchAnswerTimeout(pub Duration);
+
+impl Default for SearchAnswerTimeout {
+    fn default() -> Self {
+        Self(SEARCH_ANSWER_TIMEOUT)
+    }
+}
+
 /// Why the viewer did not send a search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Refusal {
@@ -1372,6 +1387,7 @@ impl Plugin for SearchFloaterPlugin {
             app.add_plugins(UiTexturePlugin);
         }
         app.init_resource::<SearchState>()
+            .init_resource::<SearchAnswerTimeout>()
             .init_resource::<SearchDetail>()
             .add_systems(
                 Startup,
@@ -1701,7 +1717,7 @@ pub fn spawn_search_specimen(
             .entry::<ClassList>()
             .and_modify(|mut classes| set_state_class(&mut classes, SELECTED_CLASS, true));
     }
-    let count = count_label(&state, category, Instant::now());
+    let count = count_label(&state, category, Instant::now(), SEARCH_ANSWER_TIMEOUT);
     let subject = subject_request(category, 0, &state)
         .map_or(DetailSubject::None, |(subject, _request)| subject);
     // The count line and the pane's lines are worded by the bundle, which
@@ -3946,7 +3962,7 @@ fn teleport_destination(
 /// label. A line is formatted again only when what it says changed or the
 /// locale did.
 fn update_search_counts(
-    state: Res<SearchState>,
+    (state, timeout): (Res<SearchState>, Res<SearchAnswerTimeout>),
     ui: Option<Res<SearchUi>>,
     translator: Translator,
     mut shown: Local<HashMap<SearchCategory, CountLine>>,
@@ -3957,7 +3973,7 @@ fn update_search_counts(
     let now = Instant::now();
     let relocalised = translator.changed();
     for (count, mut text) in &mut counts {
-        let line = count_label(&state, count.0, now);
+        let line = count_label(&state, count.0, now, timeout.0);
         if !relocalised && shown.get(&count.0) == Some(&line) {
             continue;
         }
@@ -4004,7 +4020,7 @@ enum CountLine {
     NoRating,
     /// The grid answered with nothing.
     NothingFound,
-    /// The grid has not answered within [`SEARCH_ANSWER_TIMEOUT`].
+    /// The grid has not answered within the [`SearchAnswerTimeout`].
     NoAnswer,
     /// The search is on its way.
     Searching,
@@ -4038,8 +4054,13 @@ impl CountLine {
 
 /// A category's status line at `now`: the range of the page shown, or why
 /// there is nothing to show — not searched yet, still searching, refused by the
-/// grid's status, nothing found, or no answer at all.
-fn count_label(state: &SearchState, category: SearchCategory, now: Instant) -> CountLine {
+/// grid's status, nothing found, or no answer at all within `timeout`.
+fn count_label(
+    state: &SearchState,
+    category: SearchCategory,
+    now: Instant,
+    timeout: Duration,
+) -> CountLine {
     let progress = state.progress(category);
     if progress.shown > 0 {
         let start = usize::try_from(state.query_start(category)).unwrap_or(0);
@@ -4064,7 +4085,7 @@ fn count_label(state: &SearchState, category: SearchCategory, now: Instant) -> C
         CountLine::TooShort
     } else if progress.answered {
         CountLine::NothingFound
-    } else if now.saturating_duration_since(sent_at) >= SEARCH_ANSWER_TIMEOUT {
+    } else if now.saturating_duration_since(sent_at) >= timeout {
         CountLine::NoAnswer
     } else {
         CountLine::Searching
@@ -4159,10 +4180,10 @@ mod tests {
         DirLandResult, DirPeopleResult, DirPlaceResult, DirRow, EventId, EventsDay, EventsMode,
         GroupKey, InteractionDisabled, LandSaleFilter, LandSort, Maturity, MaturityCeiling,
         PAGE_SIZE_USIZE, Page, ParcelKey, QueryId, RatingCheckbox, Refusal, SEARCH_ANSWER_TIMEOUT,
-        STATUS_SHORT_STRING, SearchCategory, SearchState, SearchTab, SlCommand, Uuid,
-        ViewerSettings, build_sl_search_url, count_label, detail_field_value, dispatch_query,
-        events_day_label, events_query_text, gate_rating_checkboxes, land_type, maturity_choice,
-        maturity_flags, maturity_settings,
+        STATUS_SHORT_STRING, SearchAnswerTimeout, SearchCategory, SearchState, SearchTab,
+        SlCommand, Uuid, ViewerSettings, build_sl_search_url, count_label, detail_field_value,
+        dispatch_query, events_day_label, events_query_text, gate_rating_checkboxes, land_type,
+        maturity_choice, maturity_flags, maturity_settings,
     };
     use crate::world_api::SETTING_PREFERRED_MATURITY;
     use bevy::ecs::system::RunSystemOnce as _;
@@ -4506,31 +4527,72 @@ mod tests {
         let now = Instant::now();
         let mut state = SearchState::default();
         let category = SearchCategory::Places;
-        assert_eq!(count_label(&state, category, now), CountLine::NoResults);
+        let timeout = SearchAnswerTimeout::default().0;
+        assert_eq!(
+            count_label(&state, category, now, timeout),
+            CountLine::NoResults
+        );
 
         state.places.begin_query(query(1));
         let sent = state.places.sent_at.unwrap_or(now);
-        assert_eq!(count_label(&state, category, sent), CountLine::Searching);
+        assert_eq!(
+            count_label(&state, category, sent, timeout),
+            CountLine::Searching
+        );
         // OpenSim answers no places search: past the timeout, say so.
         let later = sent + SEARCH_ANSWER_TIMEOUT + Duration::from_secs(1);
-        assert_eq!(count_label(&state, category, later), CountLine::NoAnswer);
+        assert_eq!(
+            count_label(&state, category, later, timeout),
+            CountLine::NoAnswer
+        );
 
         // An answer with nothing in it is "nothing found", however late.
         state.places.append_reply(Vec::new());
         assert_eq!(
-            count_label(&state, category, later),
+            count_label(&state, category, later, timeout),
             CountLine::NothingFound
         );
 
         // The grid's own refusal outranks that.
         state.places.note_status(STATUS_SHORT_STRING);
-        assert_eq!(count_label(&state, category, later), CountLine::TooShort);
+        assert_eq!(
+            count_label(&state, category, later, timeout),
+            CountLine::TooShort
+        );
 
         state.people.begin_query(query(2));
         state.people.append_reply(people(3));
         assert_eq!(
-            count_label(&state, SearchCategory::People, now),
+            count_label(&state, SearchCategory::People, now, timeout),
             CountLine::Showing { first: 1, last: 3 }
+        );
+    }
+
+    /// A shorter answer timeout, as a loopback test grid is given, says a
+    /// search went unanswered once it has run out and not before.
+    #[test]
+    fn a_shorter_answer_timeout_says_unanswered_sooner() {
+        let mut state = SearchState::default();
+        let category = SearchCategory::Places;
+        state.places.begin_query(query(1));
+        let sent = state.places.sent_at.unwrap_or_else(Instant::now);
+        let short = Duration::from_secs(3);
+        assert_eq!(
+            count_label(&state, category, sent + Duration::from_secs(2), short),
+            CountLine::Searching
+        );
+        assert_eq!(
+            count_label(&state, category, sent + short, short),
+            CountLine::NoAnswer
+        );
+        assert_eq!(
+            count_label(
+                &state,
+                category,
+                sent + short,
+                SearchAnswerTimeout::default().0
+            ),
+            CountLine::Searching
         );
     }
 
@@ -4705,7 +4767,12 @@ mod tests {
                         highest,
                         &mut commands,
                     );
-                    count_label(&state, SearchCategory::Places, Instant::now())
+                    count_label(
+                        &state,
+                        SearchCategory::Places,
+                        Instant::now(),
+                        SEARCH_ANSWER_TIMEOUT,
+                    )
                 },
             );
             let sent = app
@@ -4791,7 +4858,12 @@ mod tests {
         let mut state = SearchState::default();
         state.refuse(SearchCategory::People, Refusal::TooShort);
         assert_eq!(
-            count_label(&state, SearchCategory::People, Instant::now()),
+            count_label(
+                &state,
+                SearchCategory::People,
+                Instant::now(),
+                SEARCH_ANSWER_TIMEOUT
+            ),
             CountLine::TooShort
         );
     }

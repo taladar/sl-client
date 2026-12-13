@@ -2,7 +2,7 @@
 id: test-speed-e2e-expected-waits
 title: The e2e tier no longer waits out timeouts that are expected to run out on the fake grid
 topic: test
-status: ready
+status: done
 origin: commit-time investigation (2026-11-27), agenda task "make work on sl-client faster"
 ---
 
@@ -50,3 +50,39 @@ hidden `--logout-timeout` flag, `SlClientPlugin` /
 
 Next candidates: the quiet window, and per-stage bodies, starting with the
 slowest (new_shirt_second_life, objects_range, rlv_no_set_env).
+
+## The sweep (2026-12-13)
+
+Ranked by body time in the hook run of 466fd9a9's artifacts. Release builds,
+one run of each stage, both backends, per run:
+
+| stage | was | now | what waited |
+| --- | --- | --- | --- |
+| `objects_range*` (3 stages) | 45 s | 6 s | 6 s after each of three draw-distance changes, and a 9 s steady count |
+| `behaviour_*` | 25 s | 2.8 s | 3 s after each of seven toggles for the grid's answer |
+| `search_status_line_opensim` | 21.6 s | 4 s | the viewer's 20 s search-answer timeout |
+| `contents_*` | 15 s | 6 s | the 10 s listing grace the stage set |
+| `live_lure` (fake) | 14 s | 1 to 4 s | a 10 s watch for a decline nobody passes on |
+| `record_*` | 5 s | 2.5 s | 3 s for a select the grid does not answer |
+
+- The behaviour test now waits for the grid's own update of the prim in the
+  viewer's event log, read from a cursor taken before each toggle, on every
+  grid. It passed on the local OpenSim (body 24 s to 6 s) and on aditi
+  (8 to 9 s).
+- `FakeAgent::draw_distance` says the fake grid heard a draw distance, and has
+  queued its kills and updates by then. The range tests wait for it on the
+  fake grid and count every 0.5 s there. Live grids keep the 6 s and 3 s.
+- The viewer's search-answer timeout is the `SearchAnswerTimeout` resource
+  (hidden `--search-answer-timeout`, `SessionContent::search_answer_timeout`),
+  and the stage gives the fake grid 3 s (`FAKE_SEARCH_ANSWER_TIMEOUT`).
+- The record test's unanswered select and `live_lure`'s decline wait for the
+  fake grid to hear the select or decline instead of a time. Live grids keep
+  the time.
+- The arrival "quiet window" is not a fixed window: `wait_until_quiet` ends
+  when nothing is outstanding or compiling, and the 1.2 s median is that work.
+  It stays.
+- The stages still over 10 s wait on events: the validation stage (slow on
+  purpose), `scripts_scene`, the relogs, and `render_info`, which waits for
+  the viewer's own `AvatarRenderInfo` cadence.
+  `new_shirt_second_life` and `rlv_no_set_env` were already down to 7 to 9 s.
+- The book's automation page says how a stage paces itself on the fake grid.

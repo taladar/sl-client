@@ -768,6 +768,12 @@ struct Options {
     /// OpenSim does, so every quit there lasts the whole timeout.
     #[clap(long, value_name = "SECONDS", hide = true)]
     logout_timeout: Option<u64>,
+    /// Seconds a search waits for the grid's first reply before its status
+    /// line says the grid did not answer (default 20). For a loopback test
+    /// grid only: it answers at once or, imitating OpenSim, never, so a test
+    /// of the unanswered line would wait the whole twenty seconds out.
+    #[clap(long, value_name = "SECONDS", hide = true)]
+    search_answer_timeout: Option<u64>,
     /// Render a captured avatar-state bundle **offline** (no login, no grid):
     /// `--replay <dir>` where `<dir>` is a bundle written by the capture
     /// (**Ctrl+Alt+D** with `SL_VIEWER_DUMP_DIR` set). The viewer rebuilds the
@@ -1136,6 +1142,9 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
         .map(core::time::Duration::from_secs);
     app_options.content.logout_timeout =
         options.logout_timeout.map(core::time::Duration::from_secs);
+    app_options.content.search_answer_timeout = options
+        .search_answer_timeout
+        .map(core::time::Duration::from_secs);
     app_options.camera.start = fixed_camera_start(options).unwrap_or_default();
     // The debug framing knobs (`SL_VIEWER_CAMERA_ORBIT_DEG` and friends).
     app_options.camera.start.orbit = sl_viewer_world_api::OrbitSeed::from_env();

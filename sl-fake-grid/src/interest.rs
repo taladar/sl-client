@@ -114,6 +114,12 @@ impl Interest {
         self.far = Some(far);
     }
 
+    /// The draw distance the viewer's latest `AgentUpdate` stated, in metres;
+    /// [`None`] until one comes.
+    pub(crate) const fn far(&self) -> Option<f32> {
+        self.far
+    }
+
     /// Whether `object` goes down this circuit: it is not part of a linkset
     /// withheld for being out of range.
     pub(crate) fn shows(&self, world: &SceneFixtures, object: &Object) -> bool {

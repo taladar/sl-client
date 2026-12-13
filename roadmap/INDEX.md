@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 134 |
-| ready | 272 |
+| ready | 271 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1719 |
+| done | 1720 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2224** |
@@ -323,7 +323,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (272)
+## ready (271)
 
 ### viewer
 
@@ -959,9 +959,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   on aditi
 - [`test-speed-e2e-backend-split`](ready/test-speed-e2e-backend-split.md) — Each
   e2e backend and fake flavour runs as its own nextest test
-- [`test-speed-e2e-expected-waits`](ready/test-speed-e2e-expected-waits.md) —
-  The e2e tier no longer waits out timeouts that are expected to run out on the
-  fake grid
 - [`test-speed-render-matrix-device-reuse`](ready/test-speed-render-matrix-device-reuse.md)
   — render_matrix reuses one render app and GPU device across the cells of an
   axis
@@ -1119,7 +1116,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1719)
+## done (1720)
 
 ### protocol
 
@@ -4405,6 +4402,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-speed-conformance-fake-pace`](done/test-speed-conformance-fake-pace.md)
   — Offline conformance cases use fake-grid timing windows instead of the
   live-grid ones
+- [`test-speed-e2e-expected-waits`](done/test-speed-e2e-expected-waits.md) — The
+  e2e tier no longer waits out timeouts that are expected to run out on the fake
+  grid
 - [`test-speed-roomy-profile`](done/test-speed-roomy-profile.md) — The viewer
   test tiers stop running one test at a time
 - [`test-speed-ui-contract-fonts`](done/test-speed-ui-contract-fonts.md) — The

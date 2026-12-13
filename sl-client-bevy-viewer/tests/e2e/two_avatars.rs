@@ -2598,8 +2598,9 @@ mod test {
         }
     }
 
-    /// How long the offerer is watched for word of an offer its target
-    /// declined. Neither grid sends any; the conformance cases watched as long.
+    /// How long the offerer is watched on a live grid for word of an offer
+    /// its target declined. Neither grid sends any; the conformance cases
+    /// watched as long.
     const DECLINE_WATCH: Duration = Duration::from_secs(10);
 
     /// How many notifications `viewer` has raised that say anything of a
@@ -2639,8 +2640,20 @@ mod test {
                 "the card shows a rating exactly when the grid's offers state one"
             );
             let told_before = teleport_notices(alpha).await?;
-            answer_offer(beta, "Decline").await?;
-            tokio::time::sleep(DECLINE_WATCH).await;
+            if stage.on_grid() == Grid::Fake {
+                // The fake grid passes a decline on to nobody, as it hears
+                // it: once it has, there is nothing on its way to Alpha.
+                let mut heard = stage.agent("Beta").await?.events();
+                answer_offer(beta, "Decline").await?;
+                let _declined = grid_hears(&mut heard, "lure decline", |event| {
+                    matches!(event, ServerEvent::InstantMessage(im)
+                        if im.dialog == ImDialog::LureDeclined)
+                })
+                .await?;
+            } else {
+                answer_offer(beta, "Decline").await?;
+                tokio::time::sleep(DECLINE_WATCH).await;
+            }
             assert_eq!(
                 teleport_notices(alpha).await?,
                 told_before,

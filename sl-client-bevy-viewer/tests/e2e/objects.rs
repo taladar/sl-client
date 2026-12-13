@@ -98,9 +98,23 @@ mod test {
     /// How far apart the world is counted while it settles.
     const COUNT_EVERY: Duration = Duration::from_secs(3);
 
+    /// How far apart the world is counted while it settles on the fake grid,
+    /// which sends what it sends at once, over the loopback.
+    const FAKE_COUNT_EVERY: Duration = Duration::from_millis(500);
+
     /// How many counts in a row have to agree for the world to have settled:
-    /// nine seconds without a change.
+    /// nine seconds without a change on a live grid, a second and a half on
+    /// the fake one.
     const STEADY_COUNTS: usize = 4;
+
+    /// How far apart the world is counted on whichever grid `stage` is on.
+    fn count_every(stage: &Stage) -> Duration {
+        if stage.on_grid() == Grid::Fake {
+            FAKE_COUNT_EVERY
+        } else {
+            COUNT_EVERY
+        }
+    }
 
     /// How long the viewer's own avatar may take to be given its baked
     /// appearance. Where the viewer bakes, that is a bake and an upload.
@@ -119,8 +133,8 @@ mod test {
     /// The draw distance it takes the viewer down to.
     const NEAR_M: f64 = 32.0;
 
-    /// How long after a change of draw distance the world is left alone
-    /// before it is counted. Second Life's first kills came 0.4 s after the
+    /// How long after a change of draw distance a live grid's world is left
+    /// alone before it is counted. Second Life's first kills came 0.4 s after the
     /// change and its first objects back 0.4 s after the next.
     const CHANGE: Duration = Duration::from_secs(6);
 
@@ -151,8 +165,9 @@ mod test {
 
     /// The objects of the agent's own region in `alpha`'s world once their
     /// number has held for [`STEADY_COUNTS`] counts — more than none of them.
-    async fn settled_objects(alpha: &Viewer) -> Result<Vec<WorldNode>, BodyError> {
+    async fn settled_objects(stage: &Stage, alpha: &Viewer) -> Result<Vec<WorldNode>, BodyError> {
         let objects = alpha.world().locator(WorldLocator::kind(WorldKind::Object));
+        let every = count_every(stage);
         let mut counts: Vec<usize> = Vec::new();
         let settled = tokio::time::timeout(SETTLE, async {
             loop {
@@ -168,7 +183,7 @@ mod test {
                 if steady {
                     return Ok::<Vec<WorldNode>, BodyError>(nodes);
                 }
-                tokio::time::sleep(COUNT_EVERY).await;
+                tokio::time::sleep(every).await;
             }
         })
         .await;
@@ -205,7 +220,7 @@ mod test {
     async fn the_world_holds_objects(stage: &Stage) -> Result<(), BodyError> {
         let alpha = &stage.viewer("Alpha")?;
         arrived(alpha).await?;
-        let _objects = settled_objects(alpha).await?;
+        let _objects = settled_objects(stage, alpha).await?;
         // The avatar's node holds the bakes its latest appearance named: none
         // until an appearance about it has come that names some. OpenSim's
         // names none for an avatar nobody has baked yet; there the viewer
@@ -220,7 +235,7 @@ mod test {
                 {
                     return Ok::<(), BodyError>(());
                 }
-                tokio::time::sleep(COUNT_EVERY).await;
+                tokio::time::sleep(count_every(stage)).await;
             }
         })
         .await;
@@ -240,6 +255,37 @@ mod test {
                 .into())
             }
         }
+    }
+
+    /// Wait until the grid has heard the viewer's draw distance of `far_m`
+    /// metres and acted on it. The fake grid says what it last heard, and has
+    /// sent its kills and updates for the change by the time it says so; a
+    /// live grid says nothing, so it is given [`CHANGE`].
+    async fn grid_heard(stage: &Stage, far_m: f64) -> Result<(), BodyError> {
+        if stage.on_grid() != Grid::Fake {
+            tokio::time::sleep(CHANGE).await;
+            return Ok(());
+        }
+        let agent = stage.agent("Alpha").await?;
+        let heard = tokio::time::timeout(WAIT, async {
+            loop {
+                if let Some(far) = agent.draw_distance().await
+                    && (f64::from(far) - far_m).abs() < 0.5
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        if heard.is_err() {
+            let far = agent.draw_distance().await;
+            return Err(format!(
+                "the grid never heard a draw distance of {far_m} m; it last heard {far:?}"
+            )
+            .into());
+        }
+        Ok(())
     }
 
     /// [`range_held`] on whichever grid this is: Second Life culls and OpenSim
@@ -274,11 +320,11 @@ mod test {
     async fn range_held(stage: &Stage, culls: Option<bool>) -> Result<(), BodyError> {
         let alpha = &stage.viewer("Alpha")?;
         arrived(alpha).await?;
-        // The viewer may have arrived at another distance than this: give
-        // the grid time to start acting on the change before counting.
+        // The viewer may have arrived at another distance than this: the
+        // grid has to have acted on the change before the count.
         let _far = alpha.set_setting(DRAW_DISTANCE, json!(FAR_M)).await?;
-        tokio::time::sleep(CHANGE).await;
-        let before = settled_objects(alpha).await?;
+        grid_heard(stage, FAR_M).await?;
+        let before = settled_objects(stage, alpha).await?;
 
         let set = alpha.set_setting(DRAW_DISTANCE, json!(NEAR_M)).await?;
         if set != json!(NEAR_M) {
@@ -286,8 +332,8 @@ mod test {
                 format!("the draw distance reads {set} after it was set to {NEAR_M}").into(),
             );
         }
-        tokio::time::sleep(CHANGE).await;
-        let near = settled_objects(alpha).await?;
+        grid_heard(stage, NEAR_M).await?;
+        let near = settled_objects(stage, alpha).await?;
         let adrift = rootless(alpha, &near).await?;
         if adrift > 0 {
             return Err(format!(
@@ -318,8 +364,8 @@ mod test {
         }
 
         let _far = alpha.set_setting(DRAW_DISTANCE, json!(FAR_M)).await?;
-        tokio::time::sleep(CHANGE).await;
-        let after = settled_objects(alpha).await?;
+        grid_heard(stage, FAR_M).await?;
+        let after = settled_objects(stage, alpha).await?;
         let adrift = rootless(alpha, &after).await?;
         // A live region's content moves a little on its own; what went has
         // to be back, to within a handful.
@@ -758,15 +804,17 @@ mod test {
         // it, selects it, and is not answered. The field stays shut, with no
         // name in it that a commit could write.
         deselect().await?;
-        stage
-            .agent("Alpha")
-            .await?
+        let agent = stage.agent("Alpha").await?;
+        agent
             .with_world(|world, _sim| {
                 world
                     .objects
                     .retain(|object| object.local_id != RegionLocalObjectId(local_id));
             })
             .await;
+        // The grid answers a select as it hears it, or not at all: once it
+        // has heard this one, the answer that does not come is not on its way.
+        let mut heard = agent.events();
         let _selected = this_prim().select().await?;
         let _picked = alpha
             .expect_state(Probe::Selection)
@@ -774,14 +822,33 @@ mod test {
             .timeout(WAIT)
             .to_equal(json!(local_id))
             .await?;
-        tokio::time::sleep(UNANSWERED).await;
+        let asked = tokio::time::timeout(WAIT, async {
+            loop {
+                match heard.recv().await {
+                    Ok(ServerEvent::ObjectsSelected { local_ids })
+                        if local_ids.contains(&RegionLocalObjectId(local_id)) =>
+                    {
+                        return Ok(());
+                    }
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        })
+        .await;
+        match asked {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return Err(format!("the grid's event stream: {error}").into()),
+            Err(_elapsed) => return Err("the grid never heard the select".into()),
+        }
         let _shut = alpha.expect(&field).to_be_disabled().await?;
         let _empty = alpha.expect(&field).to_have_text("").await?;
         Ok(())
     }
 
-    /// How long a select that gets no answer is given before the window is
-    /// read: both live grids answered within half a second.
+    /// How long a rename on a live grid, which no grid handle hears, is given
+    /// to be answered before the window is read: both live grids answered
+    /// within half a second.
     const UNANSWERED: Duration = Duration::from_secs(3);
 
     /// **The Build window and the record**, on each fake flavour: the General
@@ -824,40 +891,70 @@ mod test {
         Ok(())
     }
 
+    /// Whether the event-log entry `entry` is the grid sending the object
+    /// `local_id` whole: a full or compressed update that names it, not a
+    /// terse one about its motion.
+    fn sends_whole(entry: &sl_automation_proto::LogEntry, local_id: u32) -> bool {
+        entry.kind == "ObjectStreamBatch"
+            && (entry.detail.contains("form: Full") || entry.detail.contains("form: Compressed"))
+            && entry
+                .detail
+                .contains(&format!("local_id: RegionLocalObjectId({local_id})"))
+    }
+
     /// Wait until the prim `prim` names behaves as `wanted` says in the
-    /// viewer's world, and go on doing so once the grid has answered.
+    /// viewer's world, and does so after the grid has answered.
     ///
-    /// The window echoes a toggle into the world ahead of the grid, so the
-    /// first reading only says what the viewer showed; the grid answers a
-    /// flag update with the object again, and the reading after that is
-    /// what the grid kept. On the fake grid the grid's own record is read
-    /// too.
+    /// The window echoes a toggle into the world ahead of the grid, so a
+    /// reading before the answer only says what the viewer showed; the grid
+    /// answers a flag update by sending the object again, and a reading after
+    /// that is what the grid kept. `answer` is a cursor on the viewer's event
+    /// log taken before the toggle, so that the answer is waited for rather
+    /// than given a fixed time; [`None`] where nothing was toggled and the
+    /// viewer shows the grid's own record already. On the fake grid the
+    /// grid's own record is read too.
     async fn behaves(
         stage: &Stage,
         prim: &sl_viewer_driver::WorldHandle,
         local_id: u32,
         wanted: ObjectBehaviour,
         what: &str,
+        mut answer: Option<sl_viewer_driver::EventCursor>,
     ) -> Result<(), BodyError> {
+        let mut answered = answer.is_none();
         let waited = tokio::time::timeout(WAIT, async {
             loop {
-                if let Ok(node) = prim.node().await
+                // The log first and the prim after it, so that a reading of
+                // the prim taken once the answer is logged is the answer's.
+                if let Some(cursor) = answer.as_mut()
+                    && !answered
+                {
+                    answered = cursor
+                        .read(&[LogStream::Event])
+                        .await?
+                        .iter()
+                        .any(|entry| sends_whole(entry, local_id));
+                }
+                if answered
+                    && let Ok(node) = prim.node().await
                     && node.behaviour == wanted
                 {
-                    return;
+                    return Ok::<(), BodyError>(());
                 }
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
         })
         .await;
-        if waited.is_err() {
-            let node = prim.node().await?;
-            return Err(format!("{what}: the prim reads {:?}", node.behaviour).into());
-        }
-        tokio::time::sleep(UNANSWERED).await;
-        let kept = prim.node().await?.behaviour;
-        if kept != wanted {
-            return Err(format!("{what}: the grid answered with {kept:?}").into());
+        match waited {
+            Ok(result) => result?,
+            Err(_elapsed) => {
+                let shown = prim.node().await?.behaviour;
+                return Err(if answered {
+                    format!("{what}: the grid answered and the prim reads {shown:?}").into()
+                } else {
+                    format!("{what}: the grid never sent the prim again; it reads {shown:?}").into()
+                });
+            }
         }
         if stage.on_grid() == Grid::Fake {
             let flags = stage
@@ -918,7 +1015,7 @@ mod test {
         let plain = ObjectBehaviour::default();
 
         // A fresh prim is none of the three, and the window says so.
-        behaves(stage, &this_prim, local_id, plain, "a fresh prim").await?;
+        behaves(stage, &this_prim, local_id, plain, "a fresh prim", None).await?;
         for (name, box_) in [
             ("Physical", &physical),
             ("Temporary", &temporary),
@@ -932,32 +1029,35 @@ mod test {
         // Phantom, and Temporary on top of it: the second keeps the first.
         // Temporary comes off again before a live grid's clean-up could take
         // the prim.
-        phantom.check().await?;
         let ghost = ObjectBehaviour {
             phantom: true,
             ..plain
         };
-        behaves(stage, &this_prim, local_id, ghost, "Phantom ticked").await?;
-        temporary.check().await?;
         let fleeting = ObjectBehaviour {
             temporary: true,
             ..ghost
         };
-        behaves(stage, &this_prim, local_id, fleeting, "Temporary ticked").await?;
-        temporary.uncheck().await?;
-        behaves(stage, &this_prim, local_id, ghost, "Temporary unticked").await?;
-        phantom.uncheck().await?;
-        behaves(stage, &this_prim, local_id, plain, "Phantom unticked").await?;
-
-        // Physical leaves the prim solid.
-        physical.check().await?;
         let moving = ObjectBehaviour {
             physical: true,
             ..plain
         };
-        behaves(stage, &this_prim, local_id, moving, "Physical ticked").await?;
-        physical.uncheck().await?;
-        behaves(stage, &this_prim, local_id, plain, "Physical unticked").await?;
+        // Physical, last, leaves the prim solid.
+        for (box_, tick, wanted, what) in [
+            (&phantom, true, ghost, "Phantom ticked"),
+            (&temporary, true, fleeting, "Temporary ticked"),
+            (&temporary, false, ghost, "Temporary unticked"),
+            (&phantom, false, plain, "Phantom unticked"),
+            (&physical, true, moving, "Physical ticked"),
+            (&physical, false, plain, "Physical unticked"),
+        ] {
+            let answer = alpha.events().await?;
+            if tick {
+                box_.check().await?;
+            } else {
+                box_.uncheck().await?;
+            }
+            behaves(stage, &this_prim, local_id, wanted, what, Some(answer)).await?;
+        }
 
         if stage.on_grid() != Grid::Fake {
             pie(alpha, &this_prim, &DELETE).await?;
@@ -2145,8 +2245,9 @@ mod test {
     /// How long the fake-grid stage's sessions wait for a prim's listing
     /// before giving it up, instead of their default minute: the fake grid
     /// answers at once, and the one listing this stage waits out is withheld
-    /// on purpose.
-    const LISTING_GRACE: Duration = Duration::from_secs(10);
+    /// on purpose. Three seconds still leaves a loaded machine room to
+    /// deliver the listings that are answered.
+    const LISTING_GRACE: Duration = Duration::from_secs(3);
 
     /// How long a listing nobody answers is waited for before the viewer is
     /// held to having given up: the session drops the request once

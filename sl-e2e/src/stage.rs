@@ -155,6 +155,11 @@ struct ViewerSetup {
     /// `--logout-timeout` says; `None` for the session's default. Set to
     /// [`FAKE_LOGOUT_TIMEOUT`] on the fake grid, never on a live one.
     logout_timeout: Option<Duration>,
+    /// How long each viewer's search waits for the grid's first reply before
+    /// saying the grid did not answer, as `--search-answer-timeout` says;
+    /// `None` for the viewer's default. Set to [`FAKE_SEARCH_ANSWER_TIMEOUT`]
+    /// on the fake grid, never on a live one.
+    search_answer_timeout: Option<Duration>,
     /// Whether each viewer process runs under the Vulkan validation layer,
     /// its findings failing the run ([`StageBuilder::vulkan_validation`]).
     vulkan_validation: bool,
@@ -168,6 +173,16 @@ struct ViewerSetup {
 /// minutes of the serial e2e tier per hook run. Two seconds still leaves a
 /// loaded machine room to deliver the fake Second Life flavour's reply.
 const FAKE_LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a viewer's search waits for the grid's first reply on the fake
+/// grid before saying the grid did not answer.
+///
+/// The fake grid answers a search over loopback at once, or — imitating
+/// OpenSim, which answers no places, land, events or classifieds search — not
+/// at all, so the viewer's default twenty seconds only made a test of the
+/// unanswered line wait them out. Three seconds still leaves a loaded machine
+/// room to deliver an answer that does come.
+const FAKE_SEARCH_ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Which media engines a stage viewer may start — each off unless a test asks.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1251,6 +1266,7 @@ impl Stage {
                     .task_inventory_reply_grace
                     .filter(|_grace| on == Grid::Fake),
                 logout_timeout: (on == Grid::Fake).then_some(FAKE_LOGOUT_TIMEOUT),
+                search_answer_timeout: (on == Grid::Fake).then_some(FAKE_SEARCH_ANSWER_TIMEOUT),
                 ..builder.setup.clone()
             },
             viewers: Vec::new(),
@@ -1715,6 +1731,12 @@ impl Stage {
         if let Some(timeout) = self.setup.logout_timeout {
             launch = launch.args([
                 "--logout-timeout".to_owned(),
+                timeout.as_secs().max(1).to_string(),
+            ]);
+        }
+        if let Some(timeout) = self.setup.search_answer_timeout {
+            launch = launch.args([
+                "--search-answer-timeout".to_owned(),
                 timeout.as_secs().max(1).to_string(),
             ]);
         }
@@ -2414,6 +2436,7 @@ fn in_process_viewer(
     options.secrets = secrets;
     options.content.task_inventory_reply_grace = setup.task_inventory_reply_grace;
     options.content.logout_timeout = setup.logout_timeout;
+    options.content.search_answer_timeout = setup.search_answer_timeout;
     options.audio_device = false;
     options.media = MediaRuntime {
         web: setup.media.web,

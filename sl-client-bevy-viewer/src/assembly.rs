@@ -280,6 +280,11 @@ pub struct SessionContent {
     /// once, where the fake OpenSim flavour withholds the reply as OpenSim
     /// does and every quit would otherwise wait the whole timeout out.
     pub logout_timeout: Option<core::time::Duration>,
+    /// How long a search waits for the grid's first reply before its status
+    /// line says the grid did not answer (`--search-answer-timeout`), or
+    /// `None` for the viewer's default twenty seconds. Only for a loopback
+    /// test grid, which answers at once or, imitating OpenSim, never.
+    pub search_answer_timeout: Option<core::time::Duration>,
     /// The avatar-state replay bundle (`--replay`), or `None` for a live login.
     /// Its presence is what puts the session in offline mode.
     pub replay: Option<crate::avatar_replay::ReplayConfig>,
@@ -559,6 +564,7 @@ impl ViewerAppBuilder {
             fetch_server_chat_history,
             task_inventory_reply_grace,
             logout_timeout,
+            search_answer_timeout,
             replay,
             benchmark,
         } = content;
@@ -906,6 +912,9 @@ impl ViewerAppBuilder {
                 media,
                 headless: !windowed,
             });
+        if let Some(timeout) = search_answer_timeout {
+            app.insert_resource(crate::search::SearchAnswerTimeout(timeout));
+        }
         run_frame_schedules_on_one_thread(&mut app);
         app
             // Where the state probes read the models of the viewer's heavy crates

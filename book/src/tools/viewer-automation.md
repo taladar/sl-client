@@ -262,6 +262,18 @@ or its two halves, `log_out_viewer(label)` and `log_in_again(label)`, when
 something has to happen while the account is away (a line said in a group
 session it has left).
 
+A wait that can only run out is a bug. The fake grid answers over loopback
+at once or, imitating a grid that does not answer, never, so on it the stage
+shortens the viewer's own timeouts for answers that may not come: the
+`LogoutReply` (2 s, `--logout-timeout`), a search's first reply (3 s,
+`--search-answer-timeout`), and a prim's contents listing where a stage asks
+for it (`fake_task_inventory_reply_grace`). A live grid keeps the viewer's
+defaults. A body waits for the answer itself rather than a time: the
+viewer's event log has the grid's update of an object after a cursor taken
+before the change, the fake grid's `events()` has what the viewer sent, and
+`FakeAgent::draw_distance` says the grid has heard a new draw distance and
+acted on it.
+
 `SL_E2E_GRID=opensim|aditi` runs the same tests against a live grid with the
 accounts of its credentials file, under nextest's `live` profile (which
 never kills a test — a killed test strands its avatars). Tests that need the
