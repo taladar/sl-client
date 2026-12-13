@@ -7,7 +7,7 @@
 //! camera framing it and whatever was staged beside it, a mirror, an actor, a
 //! calibration plate, a sky, a sea — written once for every subject, so a new
 //! subject is captured under every context its `applies` lists without a line
-//! of per-scene staging. [`capture_cell`] renders the cell twice in one app, with
+//! of per-scene staging. [`CellRigs::capture_cell`] renders the cell twice in one app, with
 //! the subject and then with it hidden, so a subject is read by what it changed —
 //! and a marked one's points and reflection by its colour. [`expectation`] is the rule table that
 //! says what each cell must read — `Hidden` behind an opaque actor, `SeeThrough`
@@ -15,14 +15,21 @@
 //! translucent, `Visible` otherwise — and a cell is never given a verdict by a
 //! per-cell table.
 
+use core::time::Duration;
+use std::sync::MutexGuard;
+
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::diagnostic::FrameCount;
+use bevy::ecs::system::RunSystemOnce as _;
 use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
 
 use crate::environment::EnvironmentState;
 use crate::pixel_oracle::{CellVerdict, Frame, Marker, Silhouette, luminance, read_cell};
+use crate::probes::live_mirrors;
 use crate::render_readback::{
-    CAPTURE_AT_SECS, FRAME, Projected, SettleError, SubjectRoot, build_posed_app, check_logs,
-    frame_at, gpu_lock, warm_up,
+    CAPTURE_AT_SECS, Captured, FRAME, Projected, SettleError, SubjectRoot, build_rig,
+    camera_transform, check_logs, frame_at, gpu_lock, spawn_subject, warm_up,
 };
 use crate::render_scene::{
     ActorKind, ContextSet, Eye, Layering, RenderScene, SCENE_WATER_LEVEL, SceneAssets, SceneCamera,
@@ -520,86 +527,284 @@ fn pin_linear_output(mut cameras: Query<&mut Tonemapping, With<ViewerCamera>>) {
     }
 }
 
-/// Render a staged cell: the subject among its staged contexts, settled and read
-/// at the scene's capture time; then the subject hidden and the cell read again.
+/// The readback rigs the cells of one test are captured in, built on first use
+/// and kept: one with the underwater fog pass and one without, since a plugin
+/// cannot be added to a running app.
 ///
-/// One app for both, so the two frames differ by the subject and by nothing a
-/// rebuilt rig could change. `None` when no frame came back (no GPU adapter).
-pub(crate) fn capture_cell(
-    scene: &RenderScene,
-    cx: SceneCx,
-    staged: &Staged,
-    signature: &SubjectSignature,
-) -> Option<CellCapture> {
-    let _gpu = gpu_lock();
-    let (logs, _guard) = capture_logs();
-    let (mut app, captured) = build_posed_app(scene, cx, staged.camera, staged.offset);
-    let stage_content = *staged;
-    app.add_systems(
-        Startup,
-        move |mut commands: Commands, mut assets: SceneAssets| {
-            spawn_stage(&stage_content, &mut commands, &mut assets);
-        },
-    )
-    .add_systems(Update, pin_linear_output);
-    if staged.fog {
-        app.init_resource::<EnvironmentState>()
-            .add_plugins(UnderwaterFogPlugin);
-    }
-    app.finish();
-    app.cleanup();
-    let label = format!("{} [{}]", scene.id, cx.contexts.name());
-    if let Err(error) = warm_up(&mut app, &captured) {
-        assert!(
-            matches!(error, SettleError::NoAdapter),
-            "the `{label}` cell never settled: {error}"
-        );
-        return None;
-    }
-    let with = Frame::from_rgba8(
-        frame_at(&mut app, &captured, capture_time(scene))?,
-        FRAME,
-        FRAME,
-    )?;
-    let mut subjects = app
-        .world_mut()
-        .query_filtered::<Entity, With<SubjectRoot>>();
-    let roots: Vec<Entity> = subjects.iter(app.world()).collect();
-    for root in roots {
-        app.world_mut().entity_mut(root).insert(Visibility::Hidden);
-    }
-    let without = Frame::from_rgba8(frame_at(&mut app, &captured, 0.0)?, FRAME, FRAME)?;
-    check_logs(&logs, &label);
-
-    let (points, layout) = cell_points(staged, signature);
-    let mut cameras = app
-        .world_mut()
-        .query_filtered::<(&Camera, &GlobalTransform), With<ViewerCamera>>();
-    let projected = cameras
-        .single(app.world())
-        .map(|(camera, transform)| {
-            Projected(
-                points
-                    .iter()
-                    .map(|point| camera.world_to_viewport(transform, *point).ok())
-                    .collect(),
-            )
-        })
-        .unwrap_or_default();
-    Some(CellCapture {
-        with,
-        without,
-        projected,
-        layout,
-    })
+/// One rig for many cells, rather than a rig per cell
+/// (`test-speed-render-matrix-device-reuse`): a new rig builds a wgpu device and
+/// compiles every pipeline again, and the compiling was most of a cell's settle.
+/// Each cell still starts from the empty rig, which [`CellRig::capture`] holds
+/// to: it spawns the cell, resets the clock, and afterwards despawns the cell and
+/// fails when anything it spawned is left behind; and no cell takes a rig a
+/// mirror has been in ([`CellRig::mirrored`]).
+/// `a_cell_reads_the_same_in_a_used_rig_as_in_a_new_one` (`crate::render_matrix`)
+/// holds the result to what a new rig gives.
+///
+/// Holds the GPU lock for its whole life, as one test does.
+pub(crate) struct CellRigs {
+    /// The rig without the fog pass, once built.
+    clear: Option<CellRig>,
+    /// The rig with it, once built.
+    fogged: Option<CellRig>,
+    /// The process-wide GPU lock ([`gpu_lock`]).
+    _gpu: MutexGuard<'static, ()>,
 }
+
+impl CellRigs {
+    /// No rig yet; takes the GPU lock.
+    pub(crate) fn new() -> Self {
+        Self {
+            clear: None,
+            fogged: None,
+            _gpu: gpu_lock(),
+        }
+    }
+
+    /// Render a staged cell: the subject among its staged contexts, settled and
+    /// read at the scene's capture time; then the subject hidden and the cell
+    /// read again.
+    ///
+    /// One app for both, so the two frames differ by the subject and by nothing
+    /// a rebuilt rig could change. `Ok(None)` when no frame came back (no GPU
+    /// adapter); an `Err` when the cell left something behind in the rig.
+    pub(crate) fn capture_cell(
+        &mut self,
+        scene: &RenderScene,
+        cx: SceneCx,
+        staged: &Staged,
+        signature: &SubjectSignature,
+    ) -> Result<Option<CellCapture>, String> {
+        let slot = if staged.fog {
+            &mut self.fogged
+        } else {
+            &mut self.clear
+        };
+        // No cell takes a rig a mirror has been in: see `CellRig::mirrored`.
+        if slot.as_ref().is_some_and(|rig| rig.mirrored) {
+            *slot = None;
+        }
+        let rig = match slot {
+            Some(rig) => rig,
+            None => {
+                let Some(rig) = CellRig::build(staged.fog, staged.camera) else {
+                    return Ok(None);
+                };
+                slot.insert(rig)
+            }
+        };
+        rig.capture(scene, cx, staged, signature)
+    }
+
+    /// Spawn an entity no cell owns into the rig without the fog pass, and hold
+    /// the rig to its baseline as after a cell: the teeth of the check every cell
+    /// ends with. `None` when that rig has not been built.
+    pub(crate) fn clear_with_a_stray(&mut self) -> Option<Result<(), String>> {
+        let rig = self.clear.as_mut()?;
+        let _stray = rig.app.world_mut().spawn(Name::new("stray"));
+        Some(rig.clear("a stray entity"))
+    }
+}
+
+/// One readback rig the cells of a test are captured in, one after another.
+struct CellRig {
+    /// The rig.
+    app: App,
+    /// Where its frames land.
+    captured: Captured,
+    /// The entities of the empty rig, sorted: what a cell must leave behind.
+    baseline: Vec<Entity>,
+    /// Whether a mirror has been live in this rig, staged or the subject's own
+    /// (read from [`live_mirrors`] after each cell rather than from the stage).
+    ///
+    /// A mirror's hero probe rig is pooled and handed to the next mirror, and
+    /// something of the first mirror's surroundings outlasts the hand-over: a
+    /// translucent box in a mirror, captured after a mirrored box under the
+    /// midday sky, drew 30 pixels of its edges up to 36/255 darker than in a new
+    /// rig, however long it settled (measured 2026-12-13; a sky or a mirror alone
+    /// before it left nothing, nor did churning the entity ids). Until that is
+    /// understood (`viewer-hero-probe-rig-reuse-carries-state`), no cell takes a
+    /// rig a mirror has been in.
+    mirrored: bool,
+}
+
+/// Frames stepped after a cell is despawned, for whatever reacts to its going
+/// (a probe binding, a particle cloud) to go too, before the rig is held to its
+/// baseline.
+const CLEAR_FRAMES: u32 = 4;
+
+impl CellRig {
+    /// Build an empty rig, with the fog pass if `fog`, and warm it up. `None`
+    /// when no frame came back (no GPU adapter).
+    fn build(fog: bool, pose: SceneCamera) -> Option<Self> {
+        let (logs, _guard) = capture_logs();
+        let (mut app, captured) = build_rig(pose);
+        app.add_systems(Update, pin_linear_output);
+        if fog {
+            app.init_resource::<EnvironmentState>()
+                .add_plugins(UnderwaterFogPlugin);
+        }
+        app.finish();
+        app.cleanup();
+        if let Err(error) = warm_up(&mut app, &captured) {
+            assert!(
+                matches!(error, SettleError::NoAdapter),
+                "the empty rig never settled: {error}"
+            );
+            return None;
+        }
+        check_logs(&logs, "the empty rig");
+        let baseline = entities(app.world_mut());
+        Some(Self {
+            app,
+            captured,
+            baseline,
+            mirrored: false,
+        })
+    }
+
+    /// [`CellRigs::capture_cell`], in this rig.
+    fn capture(
+        &mut self,
+        scene: &RenderScene,
+        cx: SceneCx,
+        staged: &Staged,
+        signature: &SubjectSignature,
+    ) -> Result<Option<CellCapture>, String> {
+        let label = format!("{} [{}]", scene.id, cx.contexts.name());
+        let (logs, _guard) = capture_logs();
+        let world = self.app.world_mut();
+        reset_clock(world);
+        let mut cameras = world.query_filtered::<&mut Transform, With<ViewerCamera>>();
+        *cameras
+            .single_mut(world)
+            .map_err(|error| format!("{label}: the rig's camera: {error}"))? =
+            camera_transform(staged.camera);
+        let spawn = scene.spawn;
+        let stage_content = *staged;
+        world
+            .run_system_once(move |mut commands: Commands, mut assets: SceneAssets| {
+                let _subject =
+                    spawn_subject(spawn, cx, stage_content.offset, &mut commands, &mut assets);
+                spawn_stage(&stage_content, &mut commands, &mut assets);
+            })
+            .map_err(|error| format!("{label}: spawning the cell: {error}"))?;
+
+        if let Err(error) = warm_up(&mut self.app, &self.captured) {
+            assert!(
+                matches!(error, SettleError::NoAdapter),
+                "the `{label}` cell never settled: {error}"
+            );
+            return Ok(None);
+        }
+        let Some(with) = frame_at(&mut self.app, &self.captured, capture_time(scene)) else {
+            return Ok(None);
+        };
+        let with = Frame::from_rgba8(with, FRAME, FRAME)
+            .ok_or_else(|| format!("{label}: a short frame"))?;
+        let world = self.app.world_mut();
+        let mut subjects = world.query_filtered::<Entity, With<SubjectRoot>>();
+        let roots: Vec<Entity> = subjects.iter(world).collect();
+        for root in roots {
+            world.entity_mut(root).insert(Visibility::Hidden);
+        }
+        let Some(without) = frame_at(&mut self.app, &self.captured, 0.0) else {
+            return Ok(None);
+        };
+        let without = Frame::from_rgba8(without, FRAME, FRAME)
+            .ok_or_else(|| format!("{label}: a short frame"))?;
+
+        let (points, layout) = cell_points(staged, signature);
+        let world = self.app.world_mut();
+        let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<ViewerCamera>>();
+        let projected = cameras
+            .single(world)
+            .map(|(camera, transform)| {
+                Projected(
+                    points
+                        .iter()
+                        .map(|point| camera.world_to_viewport(transform, *point).ok())
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+
+        self.mirrored |= live_mirrors(self.app.world()).is_some_and(|live| !live.bound.is_empty());
+        self.clear(&label)?;
+        check_logs(&logs, &label);
+        Ok(Some(CellCapture {
+            with,
+            without,
+            projected,
+            layout,
+        }))
+    }
+
+    /// Despawn the cell — its subject and its stage — let whatever reacts to
+    /// that run, and fail when the rig holds anything its empty self did not.
+    fn clear(&mut self, label: &str) -> Result<(), String> {
+        let world = self.app.world_mut();
+        let mut roots = world.query_filtered::<Entity, Or<(With<SubjectRoot>, With<StageRoot>)>>();
+        let roots: Vec<Entity> = roots.iter(world).collect();
+        for root in roots {
+            world.entity_mut(root).despawn();
+        }
+        for _frame in 0..CLEAR_FRAMES {
+            self.app.update();
+        }
+        let world = self.app.world_mut();
+        let left: Vec<String> = entities(world)
+            .into_iter()
+            .filter(|entity| self.baseline.binary_search(entity).is_err())
+            .map(|entity| {
+                world
+                    .get::<Name>(entity)
+                    .map_or_else(|| format!("{entity}"), |name| format!("{entity} `{name}`"))
+            })
+            .collect();
+        if left.is_empty() {
+            Ok(())
+        } else {
+            Err(format!(
+                "{label}: the cell left {} entities behind in the rig, so the next cell would \
+                 render among them: {}",
+                left.len(),
+                left.join(", ")
+            ))
+        }
+    }
+}
+
+/// Every entity of `world`, sorted.
+fn entities(world: &mut World) -> Vec<Entity> {
+    let mut all = world.query::<Entity>();
+    let mut entities: Vec<Entity> = all.iter(world).collect();
+    entities.sort_unstable();
+    entities
+}
+
+/// Start the scene clock again at zero, held, as a new rig's is: the water,
+/// flipbook and particle shaders read `globals.time`, so a cell captured at its
+/// capture time must not also carry the time every cell before it advanced.
+fn reset_clock(world: &mut World) {
+    world.insert_resource(Time::<Real>::default());
+    world.insert_resource(Time::<Virtual>::default());
+    world.insert_resource(Time::<()>::default());
+    world.insert_resource(FrameCount::default());
+    world.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+}
+
+/// The root a cell's stage hangs from, despawned with the subject's after the
+/// cell.
+#[derive(Component, Debug)]
+struct StageRoot;
 
 /// Spawn everything a cell stages beside its subject, under a root of its own
 /// that carries the same basis change and probe-layer propagation as a scene
 /// root — so a staged mirror reflects the staged sea and sky as well.
 fn spawn_stage(staged: &Staged, commands: &mut Commands, assets: &mut SceneAssets) {
     let root = commands
-        .spawn(scene_root())
+        .spawn((scene_root(), StageRoot))
         .insert(Name::new("stage-root"))
         .id();
     if staged.sea {
@@ -953,8 +1158,10 @@ pub(crate) struct CellOutcome {
 ///
 /// `Ok(None)` when no frame came back (no GPU adapter). An `Err` is a cell that
 /// could not be set up at all — a scene with no subject, or one the geometry
-/// tier finds no vertex in — which is a registry fault and not a reading.
+/// tier finds no vertex in — which is a registry fault and not a reading — or
+/// one that left something behind in `rigs`.
 pub(crate) fn run_cell(
+    rigs: &mut CellRigs,
     scene: &RenderScene,
     contexts: ContextSet,
 ) -> Result<Option<CellOutcome>, String> {
@@ -966,7 +1173,7 @@ pub(crate) fn run_cell(
         .ok_or_else(|| format!("{cell}: the scene puts no vertex anywhere"))?;
     let cx = SceneCx::among(contexts);
     let staged = stage(scene, cx, bounds);
-    let Some(capture) = capture_cell(scene, cx, &staged, &signature) else {
+    let Some(capture) = rigs.capture_cell(scene, cx, &staged, &signature)? else {
         return Ok(None);
     };
     let mut outcome = CellOutcome::default();

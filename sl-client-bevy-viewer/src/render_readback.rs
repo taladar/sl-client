@@ -529,6 +529,54 @@ pub(crate) fn build_posed_app(
     pose: SceneCamera,
     offset: Vec3,
 ) -> (App, Captured) {
+    let (mut app, captured) = build_rig(pose);
+    let spawn = scene.spawn;
+    app.add_systems(
+        Startup,
+        move |mut commands: Commands, mut assets: SceneAssets| {
+            spawn_subject(spawn, cx, offset, &mut commands, &mut assets);
+        },
+    );
+    (app, captured)
+}
+
+/// Spawn a registered scene's `spawn` under a [`SubjectRoot`] moved by `offset`
+/// (Second Life metres), and return the root.
+pub(crate) fn spawn_subject(
+    spawn: fn(SceneCx, Entity, &mut Commands, &mut SceneAssets<'_>),
+    cx: SceneCx,
+    offset: Vec3,
+    commands: &mut Commands,
+    assets: &mut SceneAssets<'_>,
+) -> Entity {
+    // The basis change, then the subject's offset expressed in Bevy's frame: the
+    // root's translation is applied after its rotation.
+    let basis = scene_root_transform().rotation;
+    // Inserted over the bundle's own transform rather than beside it: one bundle
+    // may not carry a component twice.
+    let root = commands
+        .spawn((scene_root(), SubjectRoot))
+        .insert(Transform::from_rotation(basis).with_translation(basis.mul_vec3(offset)))
+        .id();
+    spawn(cx, root, commands, assets);
+    root
+}
+
+/// The camera transform of `pose`, converted from Second Life region-local
+/// metres exactly as `crate::render_gallery` converts it.
+pub(crate) fn camera_transform(pose: SceneCamera) -> Transform {
+    let basis = scene_root_transform().rotation;
+    let position = basis.mul_vec3(pose.position);
+    let look_at = basis.mul_vec3(pose.look_at);
+    Transform::from_translation(position).looking_at(look_at, Vec3::Y)
+}
+
+/// The headless readback rig with no scene in it: the viewer's bare render
+/// stack, a render-to-texture camera at `pose`, and a `Readback` that drains each
+/// rendered frame into the returned [`Captured`] cell. [`build_posed_app`] adds
+/// a scene to it at start-up; the context matrix spawns and despawns one scene
+/// after another in a single rig (`crate::render_stage::CellRigs`).
+pub(crate) fn build_rig(pose: SceneCamera) -> (App, Captured) {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -595,48 +643,27 @@ pub(crate) fn build_posed_app(
     target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(target);
 
-    let spawn = scene.spawn;
     let readback_target = target.clone();
-    app.add_systems(
-        Startup,
-        move |mut commands: Commands, mut assets: SceneAssets| {
-            // The basis change, then the subject's offset expressed in Bevy's
-            // frame: the root's translation is applied after its rotation.
-            let basis = scene_root_transform().rotation;
-            // Inserted over the bundle's own transform rather than beside it: one
-            // bundle may not carry a component twice.
-            let root = commands
-                .spawn((scene_root(), SubjectRoot))
-                .insert(Transform::from_rotation(basis).with_translation(basis.mul_vec3(offset)))
-                .id();
-            spawn(cx, root, &mut commands, &mut assets);
-
-            // The camera pose, converted from Second Life region-local metres
-            // exactly as `crate::render_gallery` converts it.
-            let position = basis.mul_vec3(pose.position);
-            let look_at = basis.mul_vec3(pose.look_at);
-            // The viewer's own camera bundle (its exposure, HDR target and the
-            // `ViewerCamera` marker `install_global_probe` binds the default probe
-            // to), aimed into the readback target — in Bevy 0.19 the render target
-            // is its own component, the same way `crate::probes` targets its
-            // capture faces.
-            commands
-                .spawn((
-                    viewer_camera_bundle(
-                        Transform::from_translation(position).looking_at(look_at, Vec3::Y),
-                    ),
-                    RenderTarget::Image(readback_target.clone().into()),
-                    Name::new("readback-camera"),
-                ))
-                // The bundle switches Bevy's tone mapper off because the viewer
-                // tone-maps in its own pass — which the bare stack does not run.
-                // Without any tone mapper the HDR frame lands in the 8-bit target
-                // raw and clipped, and a half-transparent face blended over a
-                // bright plate reads as opaque. Keep Bevy's, as the rig always had.
-                .insert(Tonemapping::default());
-            commands.spawn(Readback::texture(readback_target.clone()));
-        },
-    );
+    app.add_systems(Startup, move |mut commands: Commands| {
+        // The viewer's own camera bundle (its exposure, HDR target and the
+        // `ViewerCamera` marker `install_global_probe` binds the default probe
+        // to), aimed into the readback target — in Bevy 0.19 the render target
+        // is its own component, the same way `crate::probes` targets its capture
+        // faces.
+        commands
+            .spawn((
+                viewer_camera_bundle(camera_transform(pose)),
+                RenderTarget::Image(readback_target.clone().into()),
+                Name::new("readback-camera"),
+            ))
+            // The bundle switches Bevy's tone mapper off because the viewer
+            // tone-maps in its own pass — which the bare stack does not run.
+            // Without any tone mapper the HDR frame lands in the 8-bit target raw
+            // and clipped, and a half-transparent face blended over a bright plate
+            // reads as opaque. Keep Bevy's, as the rig always had.
+            .insert(Tonemapping::default());
+        commands.spawn(Readback::texture(readback_target.clone()));
+    });
     app.add_observer(
         move |readback: On<ReadbackComplete>, captured: Res<Captured>| {
             if let Ok(mut slot) = captured.0.lock() {

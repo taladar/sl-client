@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 134 |
-| ready | 270 |
+| ready | 269 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1721 |
+| bugs | 6 |
+| done | 1722 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2224** |
+| **total** | **2225** |
 
 ## ideas (134)
 
@@ -323,7 +323,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (270)
+## ready (269)
 
 ### viewer
 
@@ -957,9 +957,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
   — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
   on aditi
-- [`test-speed-render-matrix-device-reuse`](ready/test-speed-render-matrix-device-reuse.md)
-  — render_matrix reuses one render app and GPU device across the cells of an
-  axis
 
 ### gridspec
 
@@ -1098,10 +1095,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (6)
 
 ### viewer
 
+- [`viewer-hero-probe-rig-reuse-carries-state`](bugs/viewer-hero-probe-rig-reuse-carries-state.md)
+  — A mirror's pooled hero probe rig carries something of its last mirror's
+  surroundings
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1114,7 +1114,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1721)
+## done (1722)
 
 ### protocol
 
@@ -4405,6 +4405,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-speed-e2e-expected-waits`](done/test-speed-e2e-expected-waits.md) — The
   e2e tier no longer waits out timeouts that are expected to run out on the fake
   grid
+- [`test-speed-render-matrix-device-reuse`](done/test-speed-render-matrix-device-reuse.md)
+  — render_matrix reuses one render app and GPU device across the cells of an
+  axis
 - [`test-speed-roomy-profile`](done/test-speed-roomy-profile.md) — The viewer
   test tiers stop running one test at a time
 - [`test-speed-ui-contract-fonts`](done/test-speed-ui-contract-fonts.md) — The

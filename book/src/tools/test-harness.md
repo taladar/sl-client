@@ -70,6 +70,14 @@ and, opt-in, every pair (`SL_VIEWER_RENDER_MATRIX=full`).
   subject, a translucent one is seen through, a wall behind shows through a
   translucent subject, an edge-on or shallowly refracted point is reported
   rather than asserted, and everything else is visible.
+- The cells of one test share one headless rig (`CellRigs`), so the wgpu
+  device and the compiled pipelines are paid for once per test, not once per
+  cell. Each cell is spawned into the empty rig with the clock reset to
+  zero, and despawned afterwards. The cell fails if it leaves an entity
+  behind. A rig a mirror has been live in is not reused
+  (`viewer-hero-probe-rig-reuse-carries-state`).
+  `a_cell_reads_the_same_in_a_used_rig_as_in_a_new_one` holds a used rig's
+  frames to a new rig's within 2/255.
 - The time sweep also orders luminance: the plate, and a lit subject's own
   surface, must be brighter at midday than at midnight. A toggled R2 cell
   must differ from the same cell untoggled.

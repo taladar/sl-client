@@ -38,7 +38,9 @@ use crate::render_scene::{
     ActorKind, Axis, ContextSet, Eye, Layering, RenderScene, SCENES, SceneCx, TimeOfDay, Toggle,
     Viewpoint, scene_root_transform,
 };
-use crate::render_stage::{CellOutcome, coverage_floor, measured_bounds, run_cell, silhouette};
+use crate::render_stage::{
+    CellOutcome, CellRigs, coverage_floor, measured_bounds, run_cell, silhouette,
+};
 use crate::render_test::TestError;
 
 /// How far a corner pixel may sit from the corners' own mean before the
@@ -636,11 +638,14 @@ struct Sweep {
     outcomes: Vec<(&'static str, ContextSet, CellOutcome)>,
 }
 
-/// Run `cells`. `Ok(None)` when no frame came back (no GPU adapter).
-fn sweep(cells: Vec<(&'static RenderScene, ContextSet)>) -> Result<Option<Sweep>, TestError> {
+/// Run `cells` in `rigs`. `Ok(None)` when no frame came back (no GPU adapter).
+fn sweep(
+    rigs: &mut CellRigs,
+    cells: Vec<(&'static RenderScene, ContextSet)>,
+) -> Result<Option<Sweep>, TestError> {
     let mut collected = Sweep::default();
     for (scene, cell) in cells {
-        let Some(mut outcome) = run_cell(scene, cell)? else {
+        let Some(mut outcome) = run_cell(rigs, scene, cell)? else {
             return Ok(None);
         };
         collected.report.append(&mut outcome.report);
@@ -665,7 +670,7 @@ fn r1(
     scenes: impl Iterator<Item = &'static RenderScene>,
     axis: Axis,
 ) -> Result<Option<Sweep>, TestError> {
-    let Some(collected) = sweep(r1_cells(scenes, axis))? else {
+    let Some(collected) = sweep(&mut CellRigs::new(), r1_cells(scenes, axis))? else {
         warn!("skipping: no frame came back, so this machine has no usable GPU adapter");
         return Ok(None);
     };
@@ -799,7 +804,8 @@ fn r2_curated_pairs_hold(name: &str) -> Result<(), TestError> {
     for (id, cell, _what) in dealt(CURATED.iter(), CURATED_TESTS, part) {
         cells.push((scene(id)?, *cell));
     }
-    let Some(collected) = sweep(cells)? else {
+    let mut rigs = CellRigs::new();
+    let Some(collected) = sweep(&mut rigs, cells)? else {
         warn!("skipping: no frame came back, so this machine has no usable GPU adapter");
         return Ok(());
     };
@@ -813,7 +819,7 @@ fn r2_curated_pairs_hold(name: &str) -> Result<(), TestError> {
             toggle: None,
             ..*cell
         };
-        let Some(twin) = run_cell(scene(id)?, untoggled)? else {
+        let Some(twin) = run_cell(&mut rigs, scene(id)?, untoggled)? else {
             return Ok(());
         };
         let differing = outcome
@@ -842,6 +848,132 @@ dealt_tests!(
     r2_the_curated_pairs_hold_part_2,
 );
 
+/// The most any channel of a cell's frames may differ between a rig that has
+/// captured another cell first and a new one: what two new rigs already differ
+/// by ([`crate::render_readback`]'s `RECAPTURE_ROUNDS` measured at most 1/255),
+/// and a step more.
+const USED_RIG_TOLERANCE: f32 = 2.0 / 255.0;
+
+/// The largest difference of any channel of any pixel between two frames, or
+/// `None` for frames of different sizes.
+fn largest_difference(a: &Frame, b: &Frame) -> Option<f32> {
+    if a.size() != b.size() {
+        return None;
+    }
+    let mut largest = 0.0_f32;
+    for y in 0..a.size().y {
+        for x in 0..a.size().x {
+            if let Some((p, q)) = a.pixel(x, y).zip(b.pixel(x, y)) {
+                let delta = [p.x - q.x, p.y - q.y, p.z - q.z, p.w - q.w];
+                largest = delta
+                    .into_iter()
+                    .fold(largest, |most, channel| most.max(channel.abs()));
+            }
+        }
+    }
+    Some(largest)
+}
+
+/// Both frames of `outcome`.
+fn frames_of(outcome: &CellOutcome) -> Result<&(Frame, Frame), TestError> {
+    Ok(outcome
+        .frames
+        .as_ref()
+        .ok_or("a cell came back without frames")?)
+}
+
+/// **A cell reads the same in a used rig as in a new one.** The cells of a test
+/// share one rig (`crate::render_stage::CellRigs`), so nothing of one cell — its
+/// sky, its sea, its wall, the default probe's captures of them, the scene clock
+/// — may reach the next. After a box under the sea and the midday sky with a
+/// translucent wall behind it, a translucent box over the sea, and then the same
+/// in a mirror, must each give the frames they get in a rig of their own.
+///
+/// A rig a mirror has been in is not used again (`CellRig::mirrored`, for
+/// `viewer-hero-probe-rig-reuse-carries-state`), so the mirror comes last.
+///
+/// Teeth: two different cells' frames differ by far more than the tolerance, so
+/// the comparison can fail; and a rig holding an entity no cell owns fails the
+/// check every cell ends with.
+#[test]
+fn a_cell_reads_the_same_in_a_used_rig_as_in_a_new_one() -> Result<(), TestError> {
+    let before = (
+        scene("prim-box")?,
+        ContextSet {
+            eye: Some(Eye::Under),
+            time: Some(TimeOfDay::Midday),
+            layering: Some(Layering::Behind(ActorKind::TranslucentPrim)),
+            ..ContextSet::NONE
+        },
+    );
+    let over_the_sea = ContextSet {
+        eye: Some(Eye::Over),
+        ..ContextSet::NONE
+    };
+    let cells = [
+        (scene("prim-translucent-box")?, over_the_sea),
+        (
+            scene("prim-translucent-box")?,
+            ContextSet {
+                viewpoint: Some(Viewpoint::InMirror),
+                ..over_the_sea
+            },
+        ),
+    ];
+    let mut new = Vec::new();
+    for (subject, contexts) in cells {
+        let Some(outcome) = run_cell(&mut CellRigs::new(), subject, contexts)? else {
+            warn!("skipping: no frame came back, so this machine has no usable GPU adapter");
+            return Ok(());
+        };
+        new.push(outcome);
+    }
+    let mut rigs = CellRigs::new();
+    let Some(first) = run_cell(&mut rigs, before.0, before.1)? else {
+        return Ok(());
+    };
+    let mut wrong = Vec::new();
+    for ((subject, contexts), new) in cells.into_iter().zip(&new) {
+        let Some(used) = run_cell(&mut rigs, subject, contexts)? else {
+            return Ok(());
+        };
+        let (new_with, new_without) = frames_of(new)?;
+        let (used_with, used_without) = frames_of(&used)?;
+        let with = largest_difference(new_with, used_with).ok_or("frames of different sizes")?;
+        let without =
+            largest_difference(new_without, used_without).ok_or("frames of different sizes")?;
+        if with > USED_RIG_TOLERANCE || without > USED_RIG_TOLERANCE {
+            wrong.push(format!(
+                "{} [{}] differs by {:.1}/255 (with the subject) and {:.1}/255 (without) after \
+                 another cell, past {:.1}/255: something of that cell reached it",
+                subject.id,
+                contexts.name(),
+                with * 255.0,
+                without * 255.0,
+                USED_RIG_TOLERANCE * 255.0
+            ));
+        }
+        let (first_with, _first_without) = frames_of(&first)?;
+        let other = largest_difference(first_with, used_with).ok_or("frames of different sizes")?;
+        if other <= USED_RIG_TOLERANCE {
+            wrong.push(format!(
+                "{} [{}] reads like the cell before it ({:.1}/255), so the comparison cannot fail",
+                subject.id,
+                contexts.name(),
+                other * 255.0
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    match rigs.clear_with_a_stray() {
+        Some(Err(_left)) => Ok(()),
+        Some(Ok(())) => {
+            Err("a rig holding a stray entity passed the check a cell ends with".into())
+        }
+        None => Err("the cells did not build the rig without fog".into()),
+    }
+}
+
 /// The least number of pixels a toggle must change in its cell: a pass that ran
 /// over a 65 536-pixel frame and changed a few dozen did not run.
 const TOGGLE_MIN_DIFFERING: u32 = 500;
@@ -854,7 +986,7 @@ fn all_pairs_hold_when_asked_for() -> Result<(), TestError> {
     if std::env::var(variable).ok().as_deref() != Some(value) {
         return Ok(());
     }
-    let Some(collected) = sweep(full_cells())? else {
+    let Some(collected) = sweep(&mut CellRigs::new(), full_cells())? else {
         warn!("skipping: no frame came back, so this machine has no usable GPU adapter");
         return Ok(());
     };
