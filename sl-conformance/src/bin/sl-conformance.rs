@@ -283,7 +283,7 @@ async fn run(args: RunArgs) -> Result<(), Error> {
     // different label on the record.
     let fake = match args.grid {
         Grid::FakeSl | Grid::FakeOpensim => Some(
-            FakeGridHarness::start(args.grid, test.fake_roles())
+            FakeGridHarness::start(args.grid, test.as_ref())
                 .await
                 .map_err(|error| Error::Test(error.to_string()))?,
         ),

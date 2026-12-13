@@ -113,6 +113,18 @@ pub trait GridTest: Send + Sync {
         crate::fake::Roles::STANDARD
     }
 
+    /// How long a fake grid this case runs on lets a client go silent before
+    /// it drops the circuit, or `None` for the imitated grid's own measured
+    /// timeout (100 s on Second Life, 60 s on OpenSim).
+    ///
+    /// For a case that makes a client vanish to see what the others are told,
+    /// where the timeout is only the wait before it: a shorter one runs the
+    /// same leg in seconds. A case that measures the timeout itself keeps the
+    /// default. Defaults to `None`.
+    fn fake_inactivity_timeout(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     /// The overall wall-clock budget the runner gives this case's body before
     /// cancelling it as hung ([`crate::isolate::run_isolated`]).
     ///

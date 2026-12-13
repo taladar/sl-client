@@ -571,13 +571,18 @@ impl FakeGridHarness {
     /// [`GridTest::grids`] the same way it declares `Grid::Aditi`, and the run
     /// is reported and recorded under that name.
     ///
+    /// What *is* the case's to say is set up from `case`: the roles its
+    /// accounts hold ([`GridTest::fake_roles`]) and how soon a silent client is
+    /// dropped ([`GridTest::fake_inactivity_timeout`]).
+    ///
     /// # Errors
     ///
     /// Returns [`TestFailure::State`] if `grid` is not a fake grid at all or if
     /// the grid cannot bind its sockets, and [`TestFailure::Auth`] if the
     /// synthesised credentials do not parse (which would be a bug in this
     /// module, not in the caller's input).
-    pub async fn start(grid_flavour: Grid, roles: Roles) -> Result<Self, TestFailure> {
+    pub async fn start(grid_flavour: Grid, case: &dyn GridTest) -> Result<Self, TestFailure> {
+        let roles = case.fake_roles();
         let imitates = grid_flavour.imitates().ok_or_else(|| {
             TestFailure::State(format!(
                 "{grid_flavour} is a live grid; there is nothing to start"
@@ -590,6 +595,9 @@ impl FakeGridHarness {
             .deterministic(SEED)
             .epoch(std::time::SystemTime::now())
             .imitates(imitates);
+        if let Some(timeout) = case.fake_inactivity_timeout() {
+            builder = builder.inactivity_timeout(timeout);
+        }
         for (label, first_name, agent_id) in ACCOUNTS {
             // Dressed as the live grids' test avatars are, in clothing over
             // their body parts: a census that copies a worn layer needs one.
@@ -1036,7 +1044,7 @@ pub async fn run_case(test: &dyn GridTest, flavour: Grid) -> Result<FakeRun, Tes
     // binds or a login that never completes would otherwise hold the run.
     // The harness holds the grid up for as long as it is bound.
     let (_harness, mut context) = tokio::time::timeout(OFFLINE_SETUP, async {
-        let harness = FakeGridHarness::start(flavour, test.fake_roles()).await?;
+        let harness = FakeGridHarness::start(flavour, test).await?;
         let context = harness.context(test).await?;
         Ok::<_, TestFailure>((harness, context))
     })

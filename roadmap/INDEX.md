@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 134 |
-| ready | 273 |
+| ready | 272 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1718 |
+| done | 1719 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2224** |
@@ -323,7 +323,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (273)
+## ready (272)
 
 ### viewer
 
@@ -957,9 +957,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
   — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
   on aditi
-- [`test-speed-conformance-fake-pace`](ready/test-speed-conformance-fake-pace.md)
-  — Offline conformance cases use fake-grid timing windows instead of the
-  live-grid ones
 - [`test-speed-e2e-backend-split`](ready/test-speed-e2e-backend-split.md) — Each
   e2e backend and fake flavour runs as its own nextest test
 - [`test-speed-e2e-expected-waits`](ready/test-speed-e2e-expected-waits.md) —
@@ -1122,7 +1119,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1718)
+## done (1719)
 
 ### protocol
 
@@ -4405,6 +4402,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — drive a representative set of messages both ways through SimSession an
 - [`test-simulator-features`](done/test-simulator-features-request-simulator-features.md)
   — request simulator features
+- [`test-speed-conformance-fake-pace`](done/test-speed-conformance-fake-pace.md)
+  — Offline conformance cases use fake-grid timing windows instead of the
+  live-grid ones
 - [`test-speed-roomy-profile`](done/test-speed-roomy-profile.md) — The viewer
   test tiers stop running one test at a time
 - [`test-speed-ui-contract-fonts`](done/test-speed-ui-contract-fonts.md) — The

@@ -87,6 +87,13 @@ const LOGOUT_WINDOW: Duration = Duration::from_secs(45);
 /// How long A waits to be told that B, which vanished, went.
 const VANISH_WINDOW: Duration = Duration::from_secs(300);
 
+/// How long the fake grid lets a client go silent before it drops the
+/// circuit, in place of the 100 s and 60 s it imitates: the vanishing leg's
+/// wait is that timeout, and the leg asks what A is told, not when. Three of
+/// the client's five-second pings fit in it, so no avatar that is still there
+/// is dropped. `circuit-silence` measures the timeout itself and keeps it.
+const FAKE_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// How long the region is given to drop an avatar that logged out from the
 /// avatars it reports, so that an offer is kept for it rather than sent after
 /// a closing session.
@@ -1066,7 +1073,9 @@ impl Answering {
 /// live grid, and a fraction of them on the fake grid, which answers in
 /// milliseconds. The vanishing, the logout, the tracking and the relogin
 /// keep their live windows everywhere: what they wait for is the grid's own
-/// timing, which the fake grid imitates.
+/// timing, which the fake grid imitates. The vanishing ends sooner offline
+/// all the same, since the fake grid drops a silent client after
+/// [`FAKE_INACTIVITY_TIMEOUT`] for this case.
 #[derive(Debug, Clone, Copy)]
 struct Windows {
     /// [`LISTEN`].
@@ -1856,6 +1865,10 @@ impl GridTest for FriendsPresence {
 
     fn timeout(&self) -> Duration {
         Duration::from_secs(3000)
+    }
+
+    fn fake_inactivity_timeout(&self) -> Option<Duration> {
+        Some(FAKE_INACTIVITY_TIMEOUT)
     }
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {

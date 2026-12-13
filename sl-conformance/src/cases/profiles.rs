@@ -105,6 +105,48 @@ const CLIENT_UPLOAD: Duration = Duration::from_secs(60);
 /// How long the capability map may take to arrive after a login.
 const CAP_WAIT: Duration = Duration::from_secs(15);
 
+/// How long the census listens — the constants above on a live grid, and a
+/// fraction of them on the fake grid, which answers in milliseconds and sends
+/// all it has to say at once. A window that can only run out (a write the
+/// grid tells nobody of) costs its whole length on every run.
+#[derive(Debug, Clone, Copy)]
+struct Windows {
+    /// [`LISTEN`].
+    listen: Duration,
+    /// [`QUIET`].
+    quiet: Duration,
+    /// [`DRAIN`].
+    drain: Duration,
+    /// [`TOLD_WINDOW`].
+    told: Duration,
+    /// [`WRITE_TIMEOUT`], for a write's read-back; the census's restore
+    /// keeps the live timeout, since it ends as soon as the profile reads back.
+    write: Duration,
+}
+
+impl Windows {
+    /// The windows of a run on `grid`.
+    const fn of(grid: Grid) -> Self {
+        if grid.is_fake() {
+            Self {
+                listen: Duration::from_secs(4),
+                quiet: Duration::from_millis(500),
+                drain: Duration::from_millis(250),
+                told: Duration::from_secs(1),
+                write: Duration::from_secs(3),
+            }
+        } else {
+            Self {
+                listen: LISTEN,
+                quiet: QUIET,
+                drain: DRAIN,
+                told: TOLD_WINDOW,
+                write: WRITE_TIMEOUT,
+            }
+        }
+    }
+}
+
 /// The capability that reads and writes profiles.
 const AGENT_PROFILE: &str = "AgentProfile";
 
@@ -1441,6 +1483,8 @@ struct Census<'a> {
     scene: Scene,
     /// The grid the census runs on.
     grid: Grid,
+    /// How long the legs listen on this grid.
+    w: Windows,
     /// An HTTP client for the capabilities the census asks itself.
     http: reqwest::Client,
     /// A's profile as the census found it.
@@ -1557,8 +1601,9 @@ impl Census<'_> {
 
     /// [`Self::cap_field`] read again until it no longer reads `before` — a
     /// write over the capability has landed — or for [`WRITE_TIMEOUT`] at
-    /// most; the last read. A write a grid ignores is measured, not refused,
-    /// so a read that never changes is returned rather than failed.
+    /// most (`Windows::write` on this grid); the last read. A write a grid
+    /// ignores is measured, not refused, so a read that never changes is
+    /// returned rather than failed.
     async fn cap_field_changed(
         &self,
         who: Uuid,
@@ -1568,7 +1613,7 @@ impl Census<'_> {
         let started = Instant::now();
         loop {
             let read = self.cap_field(who, key).await?;
-            if read != before || read == NO_CAPABILITY || started.elapsed() >= WRITE_TIMEOUT {
+            if read != before || read == NO_CAPABILITY || started.elapsed() >= self.w.write {
                 return Ok(read);
             }
             tokio::time::sleep(WRITE_POLL).await;
@@ -1577,7 +1622,7 @@ impl Census<'_> {
 
     /// Records what B was told while A's leg ran, under `<leg>_told_b`.
     async fn record_b(&mut self, metrics: &mut Metrics, leg: &str) -> Result<(), TestFailure> {
-        let got = watch(self.b, DRAIN).await?;
+        let got = watch(self.b, self.w.drain).await?;
         metrics.set(&format!("{leg}_told_b"), self.scene.got_text(&got));
         Ok(())
     }
@@ -1601,7 +1646,10 @@ impl Census<'_> {
             }),
         )
         .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| got.has_properties(who)).await?;
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
+            got.has_properties(who)
+        })
+        .await?;
         metrics.set(&format!("{leg}_told_a"), self.scene.got_text(&got));
         Ok(got)
     }
@@ -1717,7 +1765,7 @@ impl Census<'_> {
             }),
         )
         .await?;
-        let told = watch(self.a, TOLD_WINDOW).await?;
+        let told = watch(self.a, self.w.told).await?;
         metrics.set("edit_udp_told_a", self.scene.got_text(&told));
         self.record_b(metrics, "edit_udp").await?;
         let read = self.udp_read(metrics, "edit_udp_read", a).await?;
@@ -1876,7 +1924,7 @@ impl Census<'_> {
                 ..update
             }))
             .await?;
-        let told = watch(self.a, TOLD_WINDOW).await?;
+        let told = watch(self.a, self.w.told).await?;
         metrics.set("interests_told_a", self.scene.got_text(&told));
         let read = self.udp_read(metrics, "interests_read", a).await?;
         metrics.set(
@@ -1915,7 +1963,7 @@ impl Census<'_> {
             None => None,
         };
         Self::generic_raw(self.a, "avatarnotesrequest", b).await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.notes.iter().any(|(who, _notes)| *who == b)
         })
         .await?;
@@ -1946,11 +1994,11 @@ impl Census<'_> {
             }),
         )
         .await?;
-        let told = watch(self.a, TOLD_WINDOW).await?;
+        let told = watch(self.a, self.w.told).await?;
         metrics.set("notes_udp_told_a", self.scene.got_text(&told));
         self.record_b(metrics, "notes_udp").await?;
         Self::generic_raw(self.a, "avatarnotesrequest", b).await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.notes.iter().any(|(who, _notes)| *who == b)
         })
         .await?;
@@ -1965,7 +2013,7 @@ impl Census<'_> {
         self.record_b(metrics, "notes_cap").await?;
         metrics.set("notes_cap_reads_cap", reads);
         Self::generic_raw(self.a, "avatarnotesrequest", b).await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.notes.iter().any(|(who, _notes)| *who == b)
         })
         .await?;
@@ -1989,7 +2037,7 @@ impl Census<'_> {
         let (a, b) = (self.scene.a, self.scene.b);
         for (leg, who) in [("picks_own_ask", a), ("picks_other_ask", b)] {
             Self::generic_raw(self.a, "avatarpicksrequest", who).await?;
-            let got = watch_for(self.a, LISTEN, QUIET, |got| {
+            let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
                 got.picks.iter().any(|(whose, _picks)| *whose == who)
             })
             .await?;
@@ -2009,7 +2057,7 @@ impl Census<'_> {
                 ..PickUpdate::default()
             }))
             .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.pick_infos.iter().any(|info| info.pick_id == pick)
         })
         .await?;
@@ -2022,7 +2070,7 @@ impl Census<'_> {
                 pick_id: pick,
             })
             .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.pick_infos.iter().any(|info| info.pick_id == pick)
         })
         .await?;
@@ -2038,14 +2086,14 @@ impl Census<'_> {
                 ..PickUpdate::default()
             }))
             .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.pick_infos.iter().any(|info| info.pick_id == pick)
         })
         .await?;
         metrics.set("pick_edit_told_a", self.scene.got_text(&got));
 
         Self::generic_raw(self.b, "avatarpicksrequest", a).await?;
-        let got = watch_for(self.b, LISTEN, QUIET, |got| {
+        let got = watch_for(self.b, self.w.listen, self.w.quiet, |got| {
             got.picks.iter().any(|(whose, _picks)| *whose == a)
         })
         .await?;
@@ -2056,18 +2104,18 @@ impl Census<'_> {
                 pick_id: pick,
             })
             .await?;
-        let got = watch_for(self.b, LISTEN, QUIET, |got| {
+        let got = watch_for(self.b, self.w.listen, self.w.quiet, |got| {
             got.pick_infos.iter().any(|info| info.pick_id == pick)
         })
         .await?;
         metrics.set("pick_other_reads_info_told_b", self.scene.got_text(&got));
 
         self.a.send(Command::DeletePick(pick)).await?;
-        let got = watch(self.a, TOLD_WINDOW).await?;
+        let got = watch(self.a, self.w.told).await?;
         metrics.set("pick_delete_told_a", self.scene.got_text(&got));
         self.picks.retain(|made| *made != pick);
         Self::generic_raw(self.a, "avatarpicksrequest", a).await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.picks.iter().any(|(whose, _picks)| *whose == a)
         })
         .await?;
@@ -2083,7 +2131,7 @@ impl Census<'_> {
             self.a
                 .send(Command::RequestAvatarClassifieds(AgentKey::from(who)))
                 .await?;
-            let got = watch_for(self.a, LISTEN, QUIET, |got| {
+            let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
                 got.classifieds.iter().any(|(whose, _list)| *whose == who)
             })
             .await?;
@@ -2091,7 +2139,10 @@ impl Census<'_> {
         }
 
         self.a.send(Command::RequestMoneyBalance).await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| !got.money.is_empty()).await?;
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
+            !got.money.is_empty()
+        })
+        .await?;
         let mut balance = got.money.last().map(|money| money.balance.0);
 
         for (leg, what, price) in [
@@ -2127,7 +2178,7 @@ impl Census<'_> {
                     ..ClassifiedUpdate::default()
                 }))
                 .await?;
-            let got = watch(self.a, LISTEN).await?;
+            let got = watch(self.a, self.w.listen).await?;
             metrics.set(&format!("{leg}_told_a"), self.scene.got_text(&got));
             if let Some(after) = got.money.last().map(|money| money.balance.0) {
                 metrics.set(
@@ -2141,7 +2192,7 @@ impl Census<'_> {
             self.a
                 .send(Command::RequestClassifiedInfo(classified))
                 .await?;
-            let got = watch_for(self.a, LISTEN, QUIET, |got| {
+            let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
                 got.classified_infos
                     .iter()
                     .any(|info| info.classified_id == classified)
@@ -2171,7 +2222,7 @@ impl Census<'_> {
         self.a
             .send(Command::RequestAvatarClassifieds(AgentKey::from(a)))
             .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.classifieds.iter().any(|(whose, _list)| *whose == a)
         })
         .await?;
@@ -2189,10 +2240,10 @@ impl Census<'_> {
                 ..ClassifiedUpdate::default()
             }))
             .await?;
-        let got = watch(self.a, LISTEN).await?;
+        let got = watch(self.a, self.w.listen).await?;
         metrics.set("classified_edit_told_a", self.scene.got_text(&got));
         self.a.send(Command::RequestClassifiedInfo(paid)).await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.classified_infos
                 .iter()
                 .any(|info| info.classified_id == paid)
@@ -2203,7 +2254,7 @@ impl Census<'_> {
         self.b
             .send(Command::RequestAvatarClassifieds(AgentKey::from(a)))
             .await?;
-        let got = watch_for(self.b, LISTEN, QUIET, |got| {
+        let got = watch_for(self.b, self.w.listen, self.w.quiet, |got| {
             got.classifieds.iter().any(|(whose, _list)| *whose == a)
         })
         .await?;
@@ -2212,7 +2263,10 @@ impl Census<'_> {
         self.a
             .send(Command::RequestClassifiedClickStats(paid))
             .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| !got.click_stats.is_empty()).await?;
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
+            !got.click_stats.is_empty()
+        })
+        .await?;
         metrics.set("client_click_stats_told_a", self.scene.got_text(&got));
 
         for (leg, classified) in self
@@ -2223,12 +2277,12 @@ impl Census<'_> {
             .map(|(classified, leg)| (leg, classified))
         {
             self.a.send(Command::DeleteClassified(classified)).await?;
-            let got = watch(self.a, TOLD_WINDOW).await?;
+            let got = watch(self.a, self.w.told).await?;
             metrics.set(&format!("{leg}_told_a"), self.scene.got_text(&got));
             self.a
                 .send(Command::RequestClassifiedInfo(classified))
                 .await?;
-            let got = watch_for(self.a, LISTEN, QUIET, |got| {
+            let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
                 got.classified_infos
                     .iter()
                     .any(|info| info.classified_id == classified)
@@ -2301,7 +2355,7 @@ impl Census<'_> {
             self.scene.named.push((*asset, "the uploaded image"));
         }
         metrics.set("image_upload_answer", second.text(&self.scene));
-        let told = watch(self.a, TOLD_WINDOW).await?;
+        let told = watch(self.a, self.w.told).await?;
         metrics.set("image_told_a", self.scene.got_text(&told));
         metrics.set("image_reads_cap", self.cap_field(a, "fl_image_id").await?);
         let read = self.udp_read(metrics, "image_read", a).await?;
@@ -2325,7 +2379,10 @@ impl Census<'_> {
         self.a
             .send(Command::RequestAvatarProperties(AgentKey::from(b)))
             .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| got.has_properties(b)).await?;
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
+            got.has_properties(b)
+        })
+        .await?;
         metrics.set("client_read_other_told_a", self.scene.got_text(&got));
 
         if let Some(found) = self.found.clone() {
@@ -2337,7 +2394,7 @@ impl Census<'_> {
                     ..profile_update(&found)
                 }))
                 .await?;
-            let told = watch(self.a, TOLD_WINDOW).await?;
+            let told = watch(self.a, self.w.told).await?;
             metrics.set("client_edit_told_a", self.scene.got_text(&told));
             let read = self.udp_read(metrics, "client_edit_read", a).await?;
             metrics.set("client_edit_reads_udp", self.about_of(&read, a));
@@ -2360,12 +2417,12 @@ impl Census<'_> {
                 notes: note,
             })
             .await?;
-        let told = watch(self.a, TOLD_WINDOW).await?;
+        let told = watch(self.a, self.w.told).await?;
         metrics.set("client_notes_told_a", self.scene.got_text(&told));
         self.a
             .send(Command::RequestAvatarNotes(AgentKey::from(b)))
             .await?;
-        let got = watch_for(self.a, LISTEN, QUIET, |got| {
+        let got = watch_for(self.a, self.w.listen, self.w.quiet, |got| {
             got.notes.iter().any(|(who, _notes)| *who == b)
         })
         .await?;
@@ -2378,7 +2435,10 @@ impl Census<'_> {
                 j2c: profile_image_bytes()?,
             })
             .await?;
-        let got = watch_for(self.a, CLIENT_UPLOAD, QUIET, |got| !got.images.is_empty()).await?;
+        let got = watch_for(self.a, CLIENT_UPLOAD, self.w.quiet, |got| {
+            !got.images.is_empty()
+        })
+        .await?;
         if let Some((_image, Some(asset))) = got.images.first() {
             self.scene
                 .named
@@ -2706,6 +2766,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         b,
         scene,
         grid: ctx_grid,
+        w: Windows::of(ctx_grid),
         http: http_client()?,
         found: None,
         found_interests: None,

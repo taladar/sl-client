@@ -1967,6 +1967,9 @@ pub struct FakeGridBuilder {
     link_latency: Duration,
     /// An override for the handover arrival budget (see the builder method).
     handover_timeout: Option<Duration>,
+    /// An override for the circuit inactivity timeout (see the builder
+    /// method).
+    inactivity_timeout: Option<Duration>,
     /// The TCP port to bind, `0` for an ephemeral one.
     http_port: u16,
     /// The grid's self-description.
@@ -2065,6 +2068,7 @@ impl std::fmt::Debug for FakeGridBuilder {
             .field("eq_hold", &self.eq_hold)
             .field("link_latency", &self.link_latency)
             .field("handover_timeout", &self.handover_timeout)
+            .field("inactivity_timeout", &self.inactivity_timeout)
             .field("http_port", &self.http_port)
             .field("identity", &self.identity)
             .field("economy", &self.economy)
@@ -2139,6 +2143,7 @@ impl FakeGridBuilder {
             eq_hold: Duration::from_secs(30),
             link_latency: Duration::ZERO,
             handover_timeout: None,
+            inactivity_timeout: None,
             http_port: 0,
             identity: GridIdentity::default(),
             economy: None,
@@ -2366,6 +2371,23 @@ impl FakeGridBuilder {
     #[must_use]
     pub const fn handover_timeout(mut self, timeout: Duration) -> Self {
         self.handover_timeout = Some(timeout);
+        self
+    }
+
+    /// Overrides how long a circuit may go without hearing from its client
+    /// before the grid drops it, replacing the value of the imitated grid's
+    /// [`circuit_policy`](ImitatedGrid::circuit_policy) (100 s on Second Life,
+    /// 60 s on OpenSim).
+    ///
+    /// For a test that makes a client vanish and waits to see what the grid
+    /// tells the others: the measured timeout is the right wait for a census
+    /// of the timeout itself and a minute or more of nothing for every other
+    /// test. It changes only when the circuit is dropped, never what the grid
+    /// does when it is; a client that keeps answering the grid's pings is not
+    /// silent, however short the timeout.
+    #[must_use]
+    pub const fn inactivity_timeout(mut self, timeout: Duration) -> Self {
+        self.inactivity_timeout = Some(timeout);
         self
     }
 
@@ -2838,7 +2860,13 @@ impl FakeGridBuilder {
             environment_change_reply: self.imitates.environment_change_reply(),
             attachment_resources_label: self.imitates.attachment_resources_label(),
             logout_reply: self.imitates.logout_reply(),
-            circuit_policy: self.imitates.circuit_policy(),
+            circuit_policy: {
+                let mut policy = self.imitates.circuit_policy();
+                if let Some(timeout) = self.inactivity_timeout {
+                    policy.link.inactivity_timeout = timeout;
+                }
+                policy
+            },
             arrival_policy: self.imitates.arrival_policy(),
             teleport_policy: self.imitates.teleport_policy(),
             neighbour_policy: self.imitates.neighbour_policy(),
@@ -4040,6 +4068,61 @@ mod test {
             "the folder the silent session made, at its version"
         );
         assert_eq!(inventory.current_outfit_version(), Some(cof_version));
+        Ok(())
+    }
+
+    /// Whether a circuit of a grid built by `builder` is closed after `silence`
+    /// without a word from its client.
+    async fn closed_after_silence(
+        builder: FakeGridBuilder,
+        silence: Duration,
+    ) -> Result<bool, TestError> {
+        let grid = builder
+            .account(AccountConfig::new("Test", "User", "password"))
+            .region(RegionConfig::default())
+            .start()
+            .await?;
+        let core = Arc::clone(&grid.core);
+        let account = core.accounts.first().ok_or("no account")?.clone();
+        let (prepared, _success) = core.prepare_session(&account, 0, None).await?;
+        core.activate_session(&prepared).await;
+        let ids = prepared.shared.state.lock().await.ids;
+        root_the_agent(&prepared.shared, account.agent_id, ids).await?;
+        let silent_at = prepared
+            .shared
+            .now()
+            .checked_add(silence)
+            .ok_or("the silence does not fit an Instant")?;
+        prepared
+            .shared
+            .with_sim(|sim| sim.handle_timeout(silent_at))
+            .await;
+        Ok(prepared.shared.is_closed())
+    }
+
+    /// [`FakeGridBuilder::inactivity_timeout`] replaces the imitated grid's
+    /// timeout: sixteen seconds of silence close a circuit given fifteen, and
+    /// leave one on Second Life's measured hundred open.
+    #[tokio::test]
+    async fn the_inactivity_timeout_override_closes_a_silent_circuit_sooner()
+    -> Result<(), TestError> {
+        let silence = Duration::from_secs(16);
+        assert!(
+            closed_after_silence(
+                FakeGridBuilder::new().inactivity_timeout(Duration::from_secs(15)),
+                silence
+            )
+            .await?,
+            "closed past the override"
+        );
+        assert!(
+            !closed_after_silence(
+                FakeGridBuilder::new().imitates(ImitatedGrid::SecondLife),
+                silence
+            )
+            .await?,
+            "still open short of the imitated grid's timeout"
+        );
         Ok(())
     }
 

@@ -202,6 +202,13 @@ pub struct Session {
 }
 
 impl Session {
+    /// The grid this session is logged in to: what a helper that holds only a
+    /// session asks to pace itself for a fake grid.
+    #[must_use]
+    pub const fn grid(&self) -> Grid {
+        self.grid
+    }
+
     /// Where the session's own avatar was last seen: standing in a region at
     /// a position, or seated; `None` before its first update arrived. Read
     /// from every event the session received, whether or not a case read it.

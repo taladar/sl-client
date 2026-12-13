@@ -65,6 +65,10 @@ use crate::support::{LONG_TIMEOUT, REGION_TIMEOUT, is_opensim};
 /// How long both avatars are listened to after a leg's request.
 const WINDOW: Duration = Duration::from_secs(8);
 
+/// [`WINDOW`] on the fake grid, which answers in milliseconds: every leg
+/// listens its window out, and the census has some two dozen of them.
+const FAKE_WINDOW: Duration = Duration::from_secs(2);
+
 /// How long a reply the census waits on (a parcel read, a listing) may take.
 const REPLY: Duration = Duration::from_secs(15);
 
@@ -74,6 +78,10 @@ const TELEPORT: Duration = Duration::from_secs(60);
 /// How long the census leaves a listing unread before reading the deed into
 /// it: OpenSim caches a listing for 30 s past its last read.
 const LISTING_REST: Duration = Duration::from_secs(45);
+
+/// [`LISTING_REST`] on the fake grid, which keeps no listing cache to wait
+/// out: a listing read there is always the parcel as it stands.
+const FAKE_LISTING_REST: Duration = Duration::from_secs(1);
 
 /// The price of every sale and pass the census makes, in L$.
 const PRICE: i32 = 1;
@@ -1157,6 +1165,16 @@ struct Census<'s> {
 }
 
 impl Census<'_> {
+    /// How long both avatars are listened to after a leg's request on this
+    /// grid: [`WINDOW`], or [`FAKE_WINDOW`] on the fake grid.
+    const fn window(&self) -> Duration {
+        if self.grid.is_fake() {
+            FAKE_WINDOW
+        } else {
+            WINDOW
+        }
+    }
+
     /// The session of `who`.
     const fn session(&mut self, who: Who) -> &mut Session {
         match who {
@@ -1184,7 +1202,8 @@ impl Census<'_> {
     /// arrival's records, a setup's pushes — so it is not taken for the
     /// next leg's answer.
     async fn settle(&mut self) -> Result<(), TestFailure> {
-        let (got_a, got_b) = tokio::join!(watch(self.a, WINDOW), watch(self.b, WINDOW));
+        let window = self.window();
+        let (got_a, got_b) = tokio::join!(watch(self.a, window), watch(self.b, window));
         let _heard: (Got, Got) = (got_a?, got_b?);
         Ok(())
     }
@@ -1209,7 +1228,8 @@ impl Census<'_> {
         for command in commands {
             self.session(who).send(command).await?;
         }
-        let (got_a, got_b) = tokio::join!(watch(self.a, WINDOW), watch(self.b, WINDOW));
+        let window = self.window();
+        let (got_a, got_b) = tokio::join!(watch(self.a, window), watch(self.b, window));
         let (got_a, got_b) = (got_a?, got_b?);
         let (unread_a, seen_a) = unread_since(self.a, self.seen.0);
         let (unread_b, seen_b) = unread_since(self.b, self.seen.1);
@@ -2018,7 +2038,12 @@ async fn legs(
             parcel_id_at(census.a, &point).await?
         }
     };
-    tokio::time::sleep(LISTING_REST).await;
+    tokio::time::sleep(if census.grid.is_fake() {
+        FAKE_LISTING_REST
+    } else {
+        LISTING_REST
+    })
+    .await;
     let details = listing(census.a, parcel_id).await?;
     metrics.set(
         "deed_listing",

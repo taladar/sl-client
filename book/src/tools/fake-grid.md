@@ -2830,6 +2830,13 @@ circuit lasts and kicks a silent client after 60 seconds. The numbers are a
 `sl_proto::LinkTuning`, which `SimSession::set_link_tuning` takes; the client's
 own link always runs on `LinkTuning::REFERENCE`.
 
+`FakeGridBuilder::inactivity_timeout` drops a silent client sooner than either
+grid does, for a test that makes a client vanish to see what the others are
+told rather than to time it. A conformance case asks for it with
+`GridTest::fake_inactivity_timeout` (`friends-presence` takes 15 s); a client
+that is still there answers the grid's pings, so a short timeout drops nobody
+who has not gone.
+
 `FakeGridBuilder::link_latency` holds every datagram back by a fixed time in
 each direction, so a client measures a round trip of twice that — the one
 thing a loopback grid cannot otherwise be: far away. The capabilities are not

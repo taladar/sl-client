@@ -71,6 +71,13 @@ const LISTEN: Duration = Duration::from_secs(12);
 /// of a page that comes as several messages.
 const QUIET: Duration = Duration::from_secs(3);
 
+/// [`LISTEN`] on the fake grid, which answers in milliseconds: a search it
+/// leaves unanswered costs the whole window, every run.
+const FAKE_LISTEN: Duration = Duration::from_secs(4);
+
+/// [`QUIET`] on the fake grid, which sends every message of a page at once.
+const FAKE_QUIET: Duration = Duration::from_millis(500);
+
 /// How long the capability map may take to arrive after a login.
 const CAP_WAIT: Duration = Duration::from_secs(15);
 
@@ -753,8 +760,14 @@ async fn ask_until(
 }
 
 /// Listens on `session` until `done` says the answer is in and [`QUIET`] more
-/// has passed, or for [`LISTEN`] at most.
+/// has passed, or for [`LISTEN`] at most ([`FAKE_QUIET`] and [`FAKE_LISTEN`]
+/// on the fake grid).
 async fn watch_for(session: &mut Session, done: impl Fn(&Got) -> bool) -> Result<Got, TestFailure> {
+    let (listen, quiet) = if session.grid().is_fake() {
+        (FAKE_LISTEN, FAKE_QUIET)
+    } else {
+        (LISTEN, QUIET)
+    };
     let mut got = Got::default();
     let started = Instant::now();
     let mut done_at: Option<Instant> = None;
@@ -763,8 +776,8 @@ async fn watch_for(session: &mut Session, done: impl Fn(&Got) -> bool) -> Result
             done_at = Some(Instant::now());
         }
         let remaining = done_at.map_or_else(
-            || LISTEN.saturating_sub(started.elapsed()),
-            |at| QUIET.saturating_sub(at.elapsed()),
+            || listen.saturating_sub(started.elapsed()),
+            |at| quiet.saturating_sub(at.elapsed()),
         );
         if remaining.is_zero() {
             return Ok(got);

@@ -83,7 +83,8 @@ use crate::cases::friends_presence::kept_records;
 use crate::cases::instant_messages::session_of;
 use crate::cases::object_rez_derez::Answer;
 use crate::cases::task_inventory::{
-    CapAnswer, DRAIN, OPENSIM_START, cap_get, cap_post, hold_to_measured, http_client, shape_of,
+    CapAnswer, DRAIN, FAKE_DRAIN, OPENSIM_START, cap_get, cap_post, hold_to_measured, http_client,
+    shape_of,
 };
 use crate::context::{Session, TestContext, TestFailure};
 use crate::grid::Grid;
@@ -135,6 +136,56 @@ const HISTORY_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How often the history is read again after a burst.
 const HISTORY_POLL: Duration = Duration::from_secs(1);
+
+/// How long the census listens, waits and pauses — the constants above on a
+/// live grid, and a fraction of them on the fake grid, which answers in
+/// milliseconds. Every leg listens its window out, so on the fake grid the
+/// windows were nearly all of the run: seven seconds a leg, some sixty legs.
+#[derive(Debug, Clone, Copy)]
+struct Windows {
+    /// [`LISTEN`].
+    listen: Duration,
+    /// [`DRAIN`].
+    drain: Duration,
+    /// [`UNASKED_WINDOW`].
+    unasked: Duration,
+    /// [`FETCH_WINDOW`].
+    fetch: Duration,
+    /// [`HISTORY_PAUSE`].
+    history_pause: Duration,
+    /// [`HISTORY_TIMEOUT`]: on Second Life a history read past the fifth comes
+    /// back empty, so the three reads after the bursts run it out.
+    history_timeout: Duration,
+    /// [`HISTORY_POLL`].
+    history_poll: Duration,
+}
+
+impl Windows {
+    /// The windows of a run on `grid`.
+    const fn of(grid: Grid) -> Self {
+        if grid.is_fake() {
+            Self {
+                listen: Duration::from_secs(2),
+                drain: FAKE_DRAIN,
+                unasked: Duration::from_secs(4),
+                fetch: Duration::from_secs(4),
+                history_pause: Duration::from_secs(2),
+                history_timeout: Duration::from_secs(3),
+                history_poll: Duration::from_millis(250),
+            }
+        } else {
+            Self {
+                listen: LISTEN,
+                drain: DRAIN,
+                unasked: UNASKED_WINDOW,
+                fetch: FETCH_WINDOW,
+                history_pause: HISTORY_PAUSE,
+                history_timeout: HISTORY_TIMEOUT,
+                history_poll: HISTORY_POLL,
+            }
+        }
+    }
+}
 
 /// How far from now a message's time may be and still be now, in seconds:
 /// the two clocks are a grid's and ours.
@@ -2006,6 +2057,8 @@ struct Census<'a> {
     conference: Option<ImSessionId>,
     /// The HTTP client the capabilities are asked with.
     http: reqwest::Client,
+    /// How long the legs listen, wait and pause on this grid.
+    w: Windows,
 }
 
 impl Census<'_> {
@@ -2036,17 +2089,19 @@ impl Census<'_> {
     }
 
     /// Has `who` send `commands` and returns what the three avatars were then
-    /// sent: the actor listens for [`LISTEN`], the others for a moment after.
-    /// An avatar that is away is sent nothing.
+    /// sent: the actor listens for [`LISTEN`], the others for a moment after
+    /// ([`DRAIN`]; both shorter on the fake grid). An avatar that is away is
+    /// sent nothing.
     async fn act(&mut self, who: Who, commands: Vec<Command>) -> Result<Brought, TestFailure> {
         for command in commands {
             self.session(who).send(command).await?;
         }
-        let acted = watch(self.session(who), LISTEN).await?;
+        let Windows { listen, drain, .. } = self.w;
+        let acted = watch(self.session(who), listen).await?;
         let mut heard = vec![(who, acted)];
         for other in [Who::A, Who::B, Who::C] {
             if other != who && (other != Who::B || self.b_is_here) {
-                heard.push((other, watch(self.session(other), DRAIN).await?));
+                heard.push((other, watch(self.session(other), drain).await?));
             }
         }
         let mut brought = Brought {
@@ -2506,7 +2561,7 @@ impl Census<'_> {
                 ..Got::default()
             }),
         );
-        tokio::time::sleep(HISTORY_PAUSE).await;
+        tokio::time::sleep(self.w.history_pause).await;
         self.history(metrics, "g_history_again", Who::B, group)
             .await?;
         for (step, lines) in BURSTS.iter().enumerate() {
@@ -2546,7 +2601,8 @@ impl Census<'_> {
     }
 
     /// B's read of the group's history over the capability, repeated until
-    /// it holds the line `newest` or for [`HISTORY_TIMEOUT`] at most; the last
+    /// it holds the line `newest` or for [`HISTORY_TIMEOUT`] (shorter on the
+    /// fake grid) at most; the last
     /// answer. A history that never shows the line is measured, not refused.
     async fn history_holding(
         &mut self,
@@ -2564,10 +2620,10 @@ impl Census<'_> {
                     .any(|record| record.get("message").and_then(Llsd::as_str) == Some(newest)),
                 _ => false,
             });
-            if holds || started.elapsed() >= HISTORY_TIMEOUT {
+            if holds || started.elapsed() >= self.w.history_timeout {
                 return Ok(answer);
             }
-            tokio::time::sleep(HISTORY_POLL).await;
+            tokio::time::sleep(self.w.history_poll).await;
         }
     }
 
@@ -2585,7 +2641,7 @@ impl Census<'_> {
         self.b_is_here = true;
         // Nothing waits for the region here: that wait would throw away what
         // the arrival brings.
-        let unasked = watch(self.b, UNASKED_WINDOW).await?;
+        let unasked = watch(self.b, self.w.unasked).await?;
         metrics.set("g_away_unasked", self.scene.everything(&unasked));
         let waited = Instant::now();
         while self.b.cap(READ_OFFLINE_MSGS).is_none() && waited.elapsed() < CAP_WAIT {
@@ -2609,7 +2665,7 @@ impl Census<'_> {
         };
         metrics.set("g_away_capability", kept);
         self.b.send(Command::RetrieveInstantMessages).await?;
-        let got = watch_for(self.b, FETCH_WINDOW, Duration::from_secs(3), Got::any_kept).await?;
+        let got = watch_for(self.b, self.w.fetch, Duration::from_secs(3), Got::any_kept).await?;
         metrics.set("g_away_retrieved", self.scene.everything(&got));
         let group = self.scene.group;
         self.history(metrics, "g_away_history", Who::B, group)
@@ -2766,9 +2822,9 @@ impl Census<'_> {
         // answers a leave every time, and a leave of B's that reached the
         // grid after A's new start would leave the session never empty.
         self.b.send(Command::LeaveGroupSession(group)).await?;
-        watch(self.b, LISTEN).await?;
+        watch(self.b, self.w.listen).await?;
         self.a.send(Command::LeaveGroupSession(group)).await?;
-        watch(self.a, LISTEN).await?;
+        watch(self.a, self.w.listen).await?;
         self.leg(
             metrics,
             "j_a_restart",
@@ -2934,7 +2990,8 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
                 .to_owned(),
         )
     })?;
-    let opensim = is_opensim(ctx.grid());
+    let grid = ctx.grid();
+    let opensim = is_opensim(grid);
     ctx.all_in_region(REGION_TIMEOUT).await?;
     let (a, b, c) = ctx.all_three_or_fail()?;
     let id_of = |session: &Session| session.require_agent_id().map(|agent| agent.uuid());
@@ -2973,6 +3030,7 @@ async fn census(ctx: &mut TestContext, metrics: &mut Metrics) -> Result<(), Test
         conference_open: false,
         conference: None,
         http: http_client()?,
+        w: Windows::of(grid),
     };
     let outcome = legs(&mut census, metrics, group, opensim).await;
     let cleaned = census.clean_up().await;
