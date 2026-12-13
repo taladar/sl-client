@@ -169,7 +169,7 @@ mod test {
     /// moment it is typed; the Restrictions window lists the restrictions and
     /// the Locks window the locks they make, each with a count; and closing
     /// the console lifts everything typed into it.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_rlva_windows_show_what_the_console_holds_until_it_closes() -> Result<(), TestError> {
         stage("rlva_windows").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -305,7 +305,7 @@ mod test {
     /// **Strings**: an edit to a string is kept — picking another string and
     /// coming back shows the edit, not the default — and Restore default puts
     /// the reference's wording back.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_strings_window_keeps_an_edit_and_restores_the_default() -> Result<(), TestError> {
         stage("rlva_strings").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -365,7 +365,7 @@ mod test {
     /// puts a red local sky over the shared one and `@getenv_ambient` reads it
     /// back; Use Shared Environment takes the local sky away again; and
     /// `@setrot` turns the avatar to the heading it names (north for `0`).
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_console_turns_the_sky_red_and_the_avatar_round() -> Result<(), TestError> {
         stage("rlv_environment").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -446,7 +446,7 @@ mod test {
     /// debug-settings editor releases it and says so, the next `@setenv=n` is
     /// refused as turned off in the user's settings, `@getdebug_*` reads the
     /// setting back, and a `@setenv_*` force command still applies.
-    #[test]
+    #[sl_e2e::stage_test]
     fn no_set_env_releases_and_refuses_setenv_but_not_the_force_commands() -> Result<(), TestError>
     {
         stage("rlv_no_set_env").run(async |stage: &Stage| {

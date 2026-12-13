@@ -162,119 +162,117 @@ mod test {
     /// avatar and lets it drop to the ground from there, and a sit on an
     /// object the grid no longer has is refused aloud on Second Life and met
     /// with silence on OpenSim.
-    #[test]
-    fn the_avatar_sits_stands_and_is_refused_as_each_grid_does() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "sit_second_life"),
-            (ImitatedGrid::OpenSim, "sit_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    rez_seat(stage, "Alpha").await?;
-                    let seat = alpha.world().object_named(SEAT).timeout(WAIT);
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_avatar_sits_stands_and_is_refused_as_each_grid_does(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("sit", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                rez_seat(stage, "Alpha").await?;
+                let seat = alpha.world().object_named(SEAT).timeout(WAIT);
 
-                    let _sat = seat.sit().await?;
-                    let _seated = alpha
-                        .expect_state(Probe::Agent)
-                        .at("/seated_on")
-                        .timeout(WAIT)
-                        .to_equal(json!(seat_key().uuid().to_string()))
-                        .await?;
-                    assert_eq!(
-                        stage
-                            .agent("Alpha")
-                            .await?
-                            .with_sim(|sim| sim.seated_on())
-                            .await,
-                        Some(seat_key()),
-                        "the grid has the avatar on the seat"
-                    );
-
-                    let _pie = seat.open_pie().await?;
-                    let _stood = alpha
-                        .pie_slice(Locator::default().name_key(STAND_UP))
-                        .await?;
-                    let _standing = alpha
-                        .expect_state(Probe::Agent)
-                        .at("/seated_on")
-                        .timeout(WAIT)
-                        .to_be_absent()
-                        .await?;
-                    // The viewer may still report the seated offset until the
-                    // grid's stand arrives; from then on every position it
-                    // reports is on the drop to the ground, wherever a slow
-                    // viewer happens to be read along it.
-                    let expected = comes_down_at(flavour);
-                    let started = std::time::Instant::now();
-                    let mut placed = alpha.agent().await?.position;
-                    let mut freed = false;
-                    while placed.is_none_or(|at| apart(at, expected) > PLACED_WITHIN)
-                        && started.elapsed() < WAIT
-                    {
-                        if let Some(at) = placed {
-                            if on_the_drop(at, flavour) {
-                                freed = true;
-                            } else {
-                                assert!(
-                                    !freed,
-                                    "{flavour:?} drops a stood avatar from {:?} to {expected:?}; \
-                                     the viewer had it at {at:?} on the way",
-                                    stands_at(flavour)
-                                );
-                            }
-                        }
-                        tokio::time::sleep(Duration::from_millis(50)).await;
-                        placed = alpha.agent().await?.position;
-                    }
-                    let placed = placed.ok_or("the viewer reports no position")?;
-                    assert!(
-                        apart(placed, expected) <= PLACED_WITHIN,
-                        "{flavour:?} stands an avatar at {:?} and drops it to {expected:?}; the \
-                         viewer has it at {placed:?}",
-                        stands_at(flavour)
-                    );
-
-                    // The grid drops the seat and tells nobody, so the viewer
-                    // asks to sit on an object the region does not have.
+                let _sat = seat.sit().await?;
+                let _seated = alpha
+                    .expect_state(Probe::Agent)
+                    .at("/seated_on")
+                    .timeout(WAIT)
+                    .to_equal(json!(seat_key().uuid().to_string()))
+                    .await?;
+                assert_eq!(
                     stage
                         .agent("Alpha")
                         .await?
-                        .with_world(|world, _sim| {
-                            world.objects.retain(|object| object.full_id != seat_key());
-                        })
-                        .await;
-                    let _asked = seat.sit().await?;
-                    match flavour {
-                        ImitatedGrid::SecondLife => {
-                            let _refused = alpha
-                                .expect_notification()
-                                .timeout(WAIT)
-                                .to_show(REFUSAL)
-                                .await?;
-                        }
-                        ImitatedGrid::OpenSim => {
-                            tokio::time::sleep(UNANSWERED).await;
-                            let raised = alpha.notifications().await?;
+                        .with_sim(|sim| sim.seated_on())
+                        .await,
+                    Some(seat_key()),
+                    "the grid has the avatar on the seat"
+                );
+
+                let _pie = seat.open_pie().await?;
+                let _stood = alpha
+                    .pie_slice(Locator::default().name_key(STAND_UP))
+                    .await?;
+                let _standing = alpha
+                    .expect_state(Probe::Agent)
+                    .at("/seated_on")
+                    .timeout(WAIT)
+                    .to_be_absent()
+                    .await?;
+                // The viewer may still report the seated offset until the
+                // grid's stand arrives; from then on every position it
+                // reports is on the drop to the ground, wherever a slow
+                // viewer happens to be read along it.
+                let expected = comes_down_at(flavour);
+                let started = std::time::Instant::now();
+                let mut placed = alpha.agent().await?.position;
+                let mut freed = false;
+                while placed.is_none_or(|at| apart(at, expected) > PLACED_WITHIN)
+                    && started.elapsed() < WAIT
+                {
+                    if let Some(at) = placed {
+                        if on_the_drop(at, flavour) {
+                            freed = true;
+                        } else {
                             assert!(
-                                raised
-                                    .iter()
-                                    .all(|notification| notification.template != REFUSAL),
-                                "OpenSim refuses nothing: {raised:?}"
+                                !freed,
+                                "{flavour:?} drops a stood avatar from {:?} to {expected:?}; \
+                                     the viewer had it at {at:?} on the way",
+                                stands_at(flavour)
                             );
                         }
                     }
-                    assert_eq!(
-                        alpha.agent().await?.seated_on,
-                        None,
-                        "a sit on nothing seats nobody"
-                    );
-                    Ok(())
-                })?;
-        }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    placed = alpha.agent().await?.position;
+                }
+                let placed = placed.ok_or("the viewer reports no position")?;
+                assert!(
+                    apart(placed, expected) <= PLACED_WITHIN,
+                    "{flavour:?} stands an avatar at {:?} and drops it to {expected:?}; the \
+                         viewer has it at {placed:?}",
+                    stands_at(flavour)
+                );
+
+                // The grid drops the seat and tells nobody, so the viewer
+                // asks to sit on an object the region does not have.
+                stage
+                    .agent("Alpha")
+                    .await?
+                    .with_world(|world, _sim| {
+                        world.objects.retain(|object| object.full_id != seat_key());
+                    })
+                    .await;
+                let _asked = seat.sit().await?;
+                match flavour {
+                    ImitatedGrid::SecondLife => {
+                        let _refused = alpha
+                            .expect_notification()
+                            .timeout(WAIT)
+                            .to_show(REFUSAL)
+                            .await?;
+                    }
+                    ImitatedGrid::OpenSim => {
+                        tokio::time::sleep(UNANSWERED).await;
+                        let raised = alpha.notifications().await?;
+                        assert!(
+                            raised
+                                .iter()
+                                .all(|notification| notification.template != REFUSAL),
+                            "OpenSim refuses nothing: {raised:?}"
+                        );
+                    }
+                }
+                assert_eq!(
+                    alpha.agent().await?.seated_on,
+                    None,
+                    "a sit on nothing seats nobody"
+                );
+                Ok(())
+            })?;
         Ok(())
     }
 }

@@ -136,7 +136,7 @@ mod test {
     /// on — the pick resolver says ground there, and says it where it was
     /// asked. On a live grid that is the grid's own `LayerData`, decoded and
     /// built into something a ray can hit.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_viewer_has_ground_beside_its_avatar() -> Result<(), TestError> {
         StageBuilder::new("terrain_beside")
             .viewer_binary(VIEWER)
@@ -213,7 +213,7 @@ mod test {
     /// avatar's ground floor still has the region's height under it, read
     /// from the land the viewer saved as it quit. The pointer finds no ground
     /// to rest on, which is what says none streamed.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_ground_under_the_avatar_survives_a_relog_before_the_terrain_streams()
     -> Result<(), TestError> {
         StageBuilder::new("terrain_kept")
@@ -262,7 +262,7 @@ mod test {
     /// does not hide it; framed from the side it was on, its eye ended inside
     /// the terrace and no click reached the point
     /// ([[viewer-automation-ground-reveal-eye-under-terrain]]).
-    #[test]
+    #[sl_e2e::stage_test]
     fn low_ground_under_a_terrace_wall_is_reached() -> Result<(), TestError> {
         stage("terrain_below_the_wall", ImitatedGrid::SecondLife).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -293,7 +293,7 @@ mod test {
 
     /// **The ground as Second Life sends it**: outwards from where the agent
     /// stands, a message kept within 1,200 bytes, every patch transformed.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_second_life_flavoured_ground_has_the_regions_heights() -> Result<(), TestError> {
         stage("terrain_second_life", ImitatedGrid::SecondLife).run(the_ground_is_the_regions)?;
         Ok(())
@@ -301,7 +301,7 @@ mod test {
 
     /// **The ground as OpenSim sends it**: outwards from the agent's patch, a
     /// message closed once past 890 bytes, a flat patch as a header alone.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_opensim_flavoured_ground_has_the_regions_heights() -> Result<(), TestError> {
         stage("terrain_open_sim", ImitatedGrid::OpenSim).run(the_ground_is_the_regions)?;
         Ok(())
@@ -545,7 +545,7 @@ mod test {
     }
 
     /// **A brush on a stranger's land, as Second Life's flavour answers**.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_brush_on_a_strangers_parcel_warns_on_second_life() -> Result<(), TestError> {
         StageBuilder::new("terraform_parcel_second_life")
             .viewer_binary(VIEWER)
@@ -558,7 +558,7 @@ mod test {
     }
 
     /// **A brush on a stranger's land, as OpenSim's flavour answers**.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_brush_on_a_strangers_parcel_warns_on_opensim() -> Result<(), TestError> {
         StageBuilder::new("terraform_parcel_open_sim")
             .viewer_binary(VIEWER)
@@ -574,7 +574,7 @@ mod test {
     /// resident standing on land that is neither its own nor its region
     /// owner's, so a revert pressed beside it warns `ParcelNoTerraforming`
     /// naming the parcel there — where the grid itself would say nothing.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_brush_beside_a_resident_on_second_life_warns() -> Result<(), TestError> {
         StageBuilder::new("terraform_parcel_live")
             .viewer_binary(VIEWER)

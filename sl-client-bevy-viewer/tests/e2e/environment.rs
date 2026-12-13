@@ -309,7 +309,7 @@ mod test {
     /// item the grid stamps with its kind; Edit opens the matching editor on
     /// it; a knob moved and Save pressed stores a new asset over the item,
     /// holding the edit.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_new_sky_and_water_are_edited_and_saved_to_the_grid() -> Result<(), TestError> {
         stage("environment_fixed_editors")
             .needs(Need::GridControl)
@@ -406,7 +406,7 @@ mod test {
     /// press on the timeline moves the scrubber, Add Frame puts a keyframe
     /// there, a knob edits it, and Save stores the cycle with the new keyframe
     /// holding the edit.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_new_day_cycle_is_scrubbed_keyframed_and_saved() -> Result<(), TestError> {
         stage("environment_day_cycle_editor")
             .needs(Need::GridControl)
@@ -506,7 +506,7 @@ mod test {
     /// opens the region's own (inline) cycle in the day-cycle editor, whose
     /// Save hands the edit back; Apply publishes it with the day length and
     /// offset the sliders hold; Use Default Settings, confirmed, resets it.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_region_environment_is_customized_published_and_reset() -> Result<(), TestError> {
         stage("environment_region_panel")
             .needs(Need::GridControl)
@@ -612,7 +612,7 @@ mod test {
     /// **Legacy import**: the sky editor's Import reads a WindLight preset
     /// picked in the file chooser, names it after the file, and Save As files
     /// it as a new settings item holding the preset's values.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_windlight_sky_is_imported_and_filed_with_save_as() -> Result<(), TestError> {
         stage("environment_import_preset")
             .needs(Need::GridControl)
@@ -664,7 +664,7 @@ mod test {
     /// **Bulk import**: World ▸ Environment ▸ Bulk Import ▸ Skies asks for a
     /// folder and files every preset in it as a settings item of its own,
     /// named after its file and holding its values.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_folder_of_windlight_skies_is_bulk_imported() -> Result<(), TestError> {
         stage("environment_bulk_import")
             .needs(Need::GridControl)
@@ -724,7 +724,7 @@ mod test {
     /// leave out; Rename renames the item on the grid; Apply Only To Myself
     /// puts the sky over the viewer alone; Delete, confirmed, moves the item to
     /// the Trash.
-    #[test]
+    #[sl_e2e::stage_test]
     fn my_environments_filters_renames_applies_and_deletes() -> Result<(), TestError> {
         stage("environment_my_environments")
             .needs(Need::GridControl)
@@ -809,7 +809,7 @@ mod test {
     /// Environments greys every button that would store a settings asset, the
     /// sky editor greys Save and Save As, and a bulk import is refused with
     /// the reference's notification before any chooser opens.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_region_without_settings_caps_greys_what_would_store_one() -> Result<(), TestError> {
         let region = RegionConfig {
             withheld_caps: vec![
@@ -919,7 +919,7 @@ mod test {
     /// ambient swatch's colour picker recolours it, the sun trackball moves
     /// the sun — a click aims it, an arrow key nudges it — and Reset,
     /// confirmed, hands the sky back to the region.
-    #[test]
+    #[sl_e2e::stage_test]
     fn personal_lighting_edits_the_local_sky_and_resets_it() -> Result<(), TestError> {
         stage("environment_personal_lighting").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -1005,7 +1005,7 @@ mod test {
     /// debug-settings editor, a preset picked from World ▸ Environment fades in
     /// — the environment reports a fade under way, then none — rather than
     /// cutting.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_preset_cross_fades_over_the_manual_transition_time() -> Result<(), TestError> {
         stage("environment_cross_fade").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -1153,7 +1153,7 @@ mod test {
     /// drops it at once and the region's sky is drawn again; and a preset
     /// pinned in World ▸ Environment ▸ Legacy wins over both, walked across the line
     /// again ([[test-e2e-environment-parcel-layer]]).
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_parcel_environment_is_drawn_while_the_avatar_stands_on_it() -> Result<(), TestError> {
         stage("environment_parcel_layer")
             .region(two_parcel_region())

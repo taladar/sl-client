@@ -119,57 +119,55 @@ mod test {
 
     /// **The permission card on each flavour**: *Yes* grants the mask asked,
     /// *No* answers with an empty one.
-    #[test]
-    fn a_permission_question_is_granted_and_refused_on_the_card() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "permissions_second_life"),
-            (ImitatedGrid::OpenSim, "permissions_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_permission_question_is_granted_and_refused_on_the_card(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("permissions", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
 
-                    let granted = InventoryKey::from(Uuid::from_u128(0x9E53_0001));
-                    ask(stage, "Alpha", granted, AVATAR_CONTROL).await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(QUESTION)
-                        .await?;
-                    let _yes = alpha
-                        .ui()
-                        .test_id("script-permission-action:Yes")
-                        .click()
-                        .await?;
-                    assert_eq!(
-                        answered(stage, "Alpha", granted).await?,
-                        ScriptPermissions(AVATAR_CONTROL),
-                        "{flavour:?}: Yes grants the mask asked"
-                    );
+                let granted = InventoryKey::from(Uuid::from_u128(0x9E53_0001));
+                ask(stage, "Alpha", granted, AVATAR_CONTROL).await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(QUESTION)
+                    .await?;
+                let _yes = alpha
+                    .ui()
+                    .test_id("script-permission-action:Yes")
+                    .click()
+                    .await?;
+                assert_eq!(
+                    answered(stage, "Alpha", granted).await?,
+                    ScriptPermissions(AVATAR_CONTROL),
+                    "{flavour:?}: Yes grants the mask asked"
+                );
 
-                    let refused = InventoryKey::from(Uuid::from_u128(0x9E53_0002));
-                    ask(stage, "Alpha", refused, TRIGGER_ANIMATION).await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(QUESTION)
-                        .await?;
-                    let _no = alpha
-                        .ui()
-                        .test_id("script-permission-action:No")
-                        .click()
-                        .await?;
-                    assert_eq!(
-                        answered(stage, "Alpha", refused).await?,
-                        ScriptPermissions(0),
-                        "{flavour:?}: No answers with an empty mask"
-                    );
-                    Ok(())
-                })?;
-        }
+                let refused = InventoryKey::from(Uuid::from_u128(0x9E53_0002));
+                ask(stage, "Alpha", refused, TRIGGER_ANIMATION).await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(QUESTION)
+                    .await?;
+                let _no = alpha
+                    .ui()
+                    .test_id("script-permission-action:No")
+                    .click()
+                    .await?;
+                assert_eq!(
+                    answered(stage, "Alpha", refused).await?,
+                    ScriptPermissions(0),
+                    "{flavour:?}: No answers with an empty mask"
+                );
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -177,7 +175,7 @@ mod test {
     /// an experience raises the experience card, not the permission card, and
     /// its *Yes* grants the mask asked and puts the experience on the agent's
     /// allowed list.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_experience_question_is_accepted_on_the_experience_card() -> Result<(), TestError> {
         StageBuilder::new("experience_permissions_second_life")
             .viewer_binary(VIEWER)

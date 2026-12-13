@@ -314,7 +314,7 @@ mod test {
     /// **Walking and jumping**: the forward key walks the
     /// avatar from where the login put it, a tap of the jump key takes it off
     /// the ground, and the forward key walks it again once it is down.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_own_avatar_walks_and_jumps_on_a_grid_that_moves_it() -> Result<(), TestError> {
         let (east, north) = IN_THE_OPEN;
         let ground = RegionConfig::default().terrain.height_at(east, north);
@@ -385,7 +385,7 @@ mod test {
     /// stands with both feet planted on it — one higher than the other, each
     /// a sole's height over its own ground — rather than one buried in the
     /// hill and the other in the air.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_own_avatar_stands_with_both_feet_on_a_slope() -> Result<(), TestError> {
         let (east, north) = ON_THE_FLANK;
         StageBuilder::new("movement_slope")
@@ -464,7 +464,7 @@ mod test {
     /// It starts where the login puts it, so it runs on a live grid too: it
     /// walks once, which stops short of the fake grid's stock box east of the
     /// landing point.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_arrow_walks_the_avatar_in_the_flycam_and_w_flies_only_the_camera()
     -> Result<(), TestError> {
         StageBuilder::new("movement_flycam")

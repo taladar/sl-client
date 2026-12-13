@@ -106,7 +106,7 @@ mod test {
     }
 
     /// **A Second-Life-flavoured login**: options honoured, no `home`.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_second_life_flavoured_login_loads_the_library() -> Result<(), TestError> {
         stage("login_second_life", ImitatedGrid::SecondLife).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -117,7 +117,7 @@ mod test {
     }
 
     /// **An OpenSim-flavoured login**: everything sent, no benefits package.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_opensim_flavoured_login_loads_the_library() -> Result<(), TestError> {
         stage("login_opensim", ImitatedGrid::OpenSim).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -129,7 +129,7 @@ mod test {
 
     /// **A second factor**: the account is challenged, the viewer answers
     /// with the token and is let in. Second Life only — OpenSim has no MFA.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_login_behind_a_second_factor_answers_the_challenge() -> Result<(), TestError> {
         stage("login_mfa", ImitatedGrid::SecondLife)
             .mfa("Alpha", "314159")
@@ -140,7 +140,7 @@ mod test {
     /// **Terms of service and a critical message**: a grid that holds the
     /// login for both lets this viewer in, because it agrees to both up front
     /// (see the module docs for why that is a stand-in).
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_login_held_for_terms_and_a_critical_message_gets_through() -> Result<(), TestError> {
         StageBuilder::new("login_tos_critical")
             .viewer_binary(VIEWER)
@@ -185,13 +185,13 @@ mod test {
 
     /// **A refusal on Second Life's flavour** reaches the run's outcome word
     /// for word.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_second_life_flavoured_refusal_is_reported_verbatim() -> Result<(), TestError> {
         refused_as_already_logged_in("login_refused_second_life", ImitatedGrid::SecondLife)
     }
 
     /// **A refusal on OpenSim's flavour**, in OpenSim's words.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_opensim_flavoured_refusal_is_reported_verbatim() -> Result<(), TestError> {
         refused_as_already_logged_in("login_refused_opensim", ImitatedGrid::OpenSim)
     }
@@ -281,7 +281,7 @@ mod test {
     }
 
     /// **A quit on Second Life's flavour**, which answers the logout.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_second_life_flavoured_quit_exits_cleanly() -> Result<(), TestError> {
         stage("quit_second_life", ImitatedGrid::SecondLife).run(quits)?;
         Ok(())
@@ -289,7 +289,7 @@ mod test {
 
     /// **A quit on OpenSim's flavour**, which closes the session without
     /// answering: the viewer leaves on the session's own logout timeout.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_opensim_flavoured_quit_exits_cleanly() -> Result<(), TestError> {
         stage("quit_opensim", ImitatedGrid::OpenSim).run(quits)?;
         Ok(())
@@ -318,7 +318,7 @@ mod test {
 
     /// **A distant Second-Life-flavoured grid**: the viewer arrives, fetches
     /// and leaves over a 170 ms round trip.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_distant_second_life_flavoured_grid_is_logged_into_and_left() -> Result<(), TestError> {
         distant_stage("distant_second_life", ImitatedGrid::SecondLife).run(loads_then_quits)?;
         Ok(())
@@ -327,7 +327,7 @@ mod test {
     /// **A distant OpenSim-flavoured grid**: the same, against a simulator
     /// that resends what is not acknowledged within a quarter of a second
     /// and never stops.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_distant_opensim_flavoured_grid_is_logged_into_and_left() -> Result<(), TestError> {
         distant_stage("distant_opensim", ImitatedGrid::OpenSim).run(loads_then_quits)?;
         Ok(())
@@ -335,7 +335,7 @@ mod test {
 
     /// **A second login on Second Life's flavour** is admitted, and the viewer
     /// already in world is kicked and exits.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_second_life_flavoured_second_login_kicks_the_viewer() -> Result<(), TestError> {
         stage("login_elsewhere_second_life", ImitatedGrid::SecondLife).run(
             async |stage: &Stage| log_in_from_elsewhere(stage, ImitatedGrid::SecondLife).await,
@@ -345,7 +345,7 @@ mod test {
 
     /// **A second login on OpenSim's flavour** is refused, and kicks the
     /// viewer all the same.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_opensim_flavoured_second_login_kicks_the_viewer() -> Result<(), TestError> {
         stage("login_elsewhere_opensim", ImitatedGrid::OpenSim)
             .run(async |stage: &Stage| log_in_from_elsewhere(stage, ImitatedGrid::OpenSim).await)?;

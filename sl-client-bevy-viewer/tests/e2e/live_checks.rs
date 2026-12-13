@@ -76,7 +76,7 @@ mod test {
     /// **Window accelerators**: each chord the menu bar draws beside a window
     /// entry opens that window, and pressed again closes it; the flycam chord
     /// switches the camera to the flycam and back.
-    #[test]
+    #[sl_e2e::stage_test]
     fn every_window_chord_on_the_menu_bar_opens_and_closes_its_window() -> Result<(), TestError> {
         stage("window_chords", &["Alpha"]).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -183,7 +183,7 @@ mod test {
     /// **Build chords**: Ctrl+Z asks the grid to undo the selected prim's last
     /// edit and Ctrl+Y to redo it; with two prims selected Ctrl+L links them, and
     /// Ctrl+Shift+L unlinks them; Ctrl+Q logs the viewer out and quits.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_build_chords_undo_redo_link_unlink_and_the_quit_chord_logs_out() -> Result<(), TestError>
     {
         stage("build_chords", &["Alpha"])
@@ -305,7 +305,7 @@ mod test {
     /// switch panes; a license row shows that license's text; Copy to
     /// Clipboard puts the support block where a paste finds it; and after a
     /// teleport the Region line names the new region.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_about_window_switches_tabs_copies_its_block_and_follows_a_teleport()
     -> Result<(), TestError> {
         let home = RegionConfig::default();
@@ -400,7 +400,7 @@ mod test {
     /// **About on Second Life's flavour**: the handshake names the region's
     /// product and SKU, and the window shows them
     /// (`book/src/gridspec/region-arrival.md`).
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_about_window_names_a_second_life_flavoured_regions_product() -> Result<(), TestError> {
         about_block_holds(
             "about_product_second_life",
@@ -412,7 +412,7 @@ mod test {
     /// **About on OpenSim's flavour**: the handshake names no product at all,
     /// and the window goes from the region straight to the simulator's host
     /// with no empty Product line between.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_about_window_shows_no_product_on_an_opensim_flavoured_region() -> Result<(), TestError> {
         about_block_holds(
             "about_product_opensim",
@@ -551,7 +551,7 @@ mod test {
     /// answered with the busy reply — once, not again for the next line in
     /// the same conversation — and the conversation says so; a teleport offer
     /// shows nothing until the mode is turned off, and then its card appears.
-    #[test]
+    #[sl_e2e::stage_test]
     fn while_unavailable_an_im_is_answered_once_and_an_offer_waits() -> Result<(), TestError> {
         stage("do_not_disturb", &["Alpha"])
             .needs(Need::GridControl)
@@ -674,7 +674,7 @@ mod test {
     /// turns the order round; typing in the filter leaves only the matching
     /// row; and with a row selected, Profile opens that resident's profile and
     /// IM a conversation with them.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_radar_sorts_filters_and_opens_a_profile_and_an_im() -> Result<(), TestError> {
         stage("radar", &["Alpha"])
             .region(catalogue()?)

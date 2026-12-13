@@ -209,24 +209,42 @@ An end-to-end test lives in a module of the one `e2e` test binary,
 linked into one test binary, not one per file), and builds a `Stage`:
 
 ```rust,ignore
-StageBuilder::new("about_window")
-    .viewer_binary(env!("CARGO_BIN_EXE_sl-client-bevy-viewer"))
-    .viewer("Alpha")
-    .run(async |stage: &Stage| {
-        let alpha = &stage.viewer("Alpha")?;
-        let _opened = alpha.menu_path(&["menu-bar-help", "menu-bar-about"]).await?;
-        let block = alpha.ui().window("about").test_id("about:info:support-block");
-        let _shown = alpha
-            .expect(&block)
-            .to_contain_text("Simulator version: sl-fake-grid")
-            .await?;
-        Ok(())
-    })
+#[sl_e2e::stage_test]
+fn the_about_window_names_the_simulator() -> Result<(), StageError> {
+    StageBuilder::new("about_window")
+        .viewer_binary(env!("CARGO_BIN_EXE_sl-client-bevy-viewer"))
+        .viewer("Alpha")
+        .run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            let _opened = alpha.menu_path(&["menu-bar-help", "menu-bar-about"]).await?;
+            let block = alpha.ui().window("about").test_id("about:info:support-block");
+            let _shown = alpha
+                .expect(&block)
+                .to_contain_text("Simulator version: sl-fake-grid")
+                .await?;
+            Ok(())
+        })
+}
 ```
 
+`#[sl_e2e::stage_test]` in place of `#[test]` makes the function one test per
+backend, `<test>::in_process` and `<test>::process`, each running the stage on
+its backend alone. A stage's two cold runs then spread over the `e2e` group's
+threads instead of following each other inside one test, and a failure names
+its backend. A test of both fake-grid flavours takes the flavour as its one
+argument under `#[sl_e2e::stage_test(each_fake_flavour)]`, which makes four
+tests (`<test>::second_life::in_process`, …, `<test>::open_sim::process`), and
+names its stage with `sl_e2e::flavoured(name, flavour)` so that each flavour
+keeps its own artifacts. Four cold runs are a minute or more of the tier's
+time, so add such a test where the flavours differ in what it checks. A stage
+that sets its own backends (`StageBuilder::backends`, `vulkan_validation`)
+stays a plain `#[test]`. Filter on a test's name followed by `::`, as
+`test(/::the_about_window_names_the_simulator::/)`, never anchored with `$`.
+
 `run` starts a fresh fake grid per backend (in process, then process — or
-what `SL_E2E_BACKEND` says), an account `Stage <label>` per viewer, waits
-until every viewer has logged in and gone quiet, runs the body, and always
+what `SL_E2E_BACKEND` says; under `#[stage_test]` the test's backend, skipped
+where `SL_E2E_BACKEND` leaves it out), an account `Stage <label>` per viewer,
+waits until every viewer has logged in and gone quiet, runs the body, and always
 tears down: every viewer logs out, and a session left on the grid fails the
 test. A body still running after 30 minutes is cancelled and fails the
 test; the `live` nextest profile kills no test, so this is a live run's only

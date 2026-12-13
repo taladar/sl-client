@@ -478,7 +478,8 @@ replaces that person.
   keeps a per-avatar stamp under `$XDG_STATE_HOME/sl-client/login-cooldown/`,
   shared by `sl-conformance` (which refuses) and the stage (which waits the
   window out) and by every worktree. A stage on aditi therefore waits two
-  minutes between its two backends. Under a rationd grant holding the avatar
+  minutes between its two backends' logins (two tests since
+  `test-speed-e2e-backend-split`). Under a rationd grant holding the avatar
   (`RATION_CONTEXT`, `RATION_UNITS`), the grant's first login of it does not
   wait: rationd's rate limit on `account:aditi` spaced it already
   (book `conformance/runner.md` § Under a rationd grant).

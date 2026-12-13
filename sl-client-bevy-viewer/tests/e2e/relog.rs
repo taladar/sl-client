@@ -116,7 +116,7 @@ mod test {
     /// **Window geometry**: the inventory window, dragged by its title bar and
     /// resized by its grip, opens again after a relog where it was left and
     /// as big as it was.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_moved_and_resized_window_comes_back_where_it_was_left() -> Result<(), TestError> {
         stage("window_geometry", &["Alpha"]).run(async |stage: &Stage| {
             let alpha = stage.viewer("Alpha")?;
@@ -180,7 +180,7 @@ mod test {
 
     /// **Persistent notifications**: a group notice left unanswered shows
     /// again after a relog; answered, it does not come back after the next.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_unanswered_notice_comes_back_after_a_relog_and_an_answered_one_does_not()
     -> Result<(), TestError> {
         stage("notification_persistence", &["Alpha"])
@@ -317,7 +317,7 @@ mod test {
     /// **Derender**: a blacklisted object stays derendered after a relog,
     /// while one derendered only for now is back; derendered for now again,
     /// its entry clears on the next teleport and the blacklisted one's stays.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_blacklisted_object_stays_derendered_and_a_temporary_entry_clears_on_a_teleport()
     -> Result<(), TestError> {
         let home = RegionConfig::default();
@@ -553,7 +553,7 @@ mod test {
     /// **Contact sets**: a set's settings window keeps its ticks and its own
     /// reply across a relog, and a set sorted online-first lists the online
     /// friend above the one whose name comes first — before and after.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_contact_sets_settings_and_online_first_order_survive_a_relog() -> Result<(), TestError> {
         stage("contact_sets_relog", &["Alpha"])
             .needs(Need::GridControl)
@@ -660,39 +660,35 @@ mod test {
     /// `gestures` array — the one place Second Life states the set, which it
     /// sends only when asked — and starts its active set from it, so the
     /// gesture it activated offers Deactivate rather than Activate.
-    #[test]
-    fn an_active_gesture_is_active_after_a_relog() -> Result<(), TestError> {
-        for (name, flavour) in [
-            ("gesture_relog_second_life", ImitatedGrid::SecondLife),
-            ("gesture_relog_opensim", ImitatedGrid::OpenSim),
-        ] {
-            stage(name, &["Alpha"])
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = stage.viewer("Alpha")?;
-                    let mut heard = stage.agent("Alpha").await?.events();
-                    gesture_menu(&alpha).await?;
-                    let _picked = gesture_entry(&alpha, "menu-inv-activate").click().await?;
-                    grid_hears(&mut heard, "activation", |event| {
-                        matches!(event, ServerEvent::ActivateGestures { .. })
-                    })
-                    .await?;
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn an_active_gesture_is_active_after_a_relog(flavour: ImitatedGrid) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("gesture_relog", flavour);
+        stage(name, &["Alpha"])
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = stage.viewer("Alpha")?;
+                let mut heard = stage.agent("Alpha").await?.events();
+                gesture_menu(&alpha).await?;
+                let _picked = gesture_entry(&alpha, "menu-inv-activate").click().await?;
+                grid_hears(&mut heard, "activation", |event| {
+                    matches!(event, ServerEvent::ActivateGestures { .. })
+                })
+                .await?;
 
-                    let alpha = stage.relog("Alpha").await?;
-                    gesture_menu(&alpha).await?;
-                    let _active = alpha
-                        .expect(&gesture_entry(&alpha, "menu-inv-deactivate"))
-                        .timeout(WAIT)
-                        .to_be_enabled()
-                        .await?;
-                    let _not_inactive = alpha
-                        .expect(&gesture_entry(&alpha, "menu-inv-activate"))
-                        .to_be_disabled()
-                        .await?;
-                    alpha.press("Escape").await?;
-                    Ok(())
-                })?;
-        }
+                let alpha = stage.relog("Alpha").await?;
+                gesture_menu(&alpha).await?;
+                let _active = alpha
+                    .expect(&gesture_entry(&alpha, "menu-inv-deactivate"))
+                    .timeout(WAIT)
+                    .to_be_enabled()
+                    .await?;
+                let _not_inactive = alpha
+                    .expect(&gesture_entry(&alpha, "menu-inv-activate"))
+                    .to_be_disabled()
+                    .await?;
+                alpha.press("Escape").await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -774,7 +770,7 @@ mod test {
     /// toasts off and offers auto-accepted, a relog keeps all three — the
     /// tab shows them so, Delete Set deletes without asking, a group notice
     /// raises no card, and an offer is accepted with nobody asked.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_alerts_tabs_choices_hold_across_a_relog() -> Result<(), TestError> {
         stage("alerts_relog", &["Alpha"])
             .needs(Need::GridControl)

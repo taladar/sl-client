@@ -1167,12 +1167,32 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
         // — is unmistakable in the log even at `RUST_LOG=error`, rather than
         // looking like a silent early exit.
         error!(
-            "login rejected: {} ({}); the viewer will exit without connecting",
+            "{LOGIN_REJECTED_PREFIX}{} ({}){LOGIN_REJECTED_SUFFIX}",
             rejection.reason, rejection.message
         );
     }
     info!("session ended");
     Ok(())
+}
+
+/// What the log line of a refused login starts with: the line a viewer
+/// started with credentials writes at `error!` before it exits.
+const LOGIN_REJECTED_PREFIX: &str = "login rejected: ";
+
+/// What the log line of a refused login ends with.
+const LOGIN_REJECTED_SUFFIX: &str = "; the viewer will exit without connecting";
+
+/// The refusal a viewer process's log `log` records, as `reason (message)`,
+/// if its login was refused: how a harness that started the binary learns
+/// what an in-process viewer's `LoginOutcome` says.
+#[must_use]
+pub fn login_rejection_in_log(log: &str) -> Option<&str> {
+    log.lines().find_map(|line| {
+        let (_before, after) = line.split_once(LOGIN_REJECTED_PREFIX)?;
+        after
+            .split_once(LOGIN_REJECTED_SUFFIX)
+            .map(|(rejection, _after)| rejection)
+    })
 }
 
 /// The login a run started with the credentials file `file` makes at once,
@@ -1710,5 +1730,29 @@ mod automation_socket_option_tests {
             .map_err(|error| error.to_string())?;
         assert_eq!(options.automation_socket, Some(None));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod login_rejection_log_tests {
+    use pretty_assertions::assert_eq;
+
+    use super::{LOGIN_REJECTED_PREFIX, LOGIN_REJECTED_SUFFIX, login_rejection_in_log};
+
+    /// The refusal is read back out of the line the viewer writes, also with
+    /// the colours a terminal log carries, and a log without one has none.
+    #[test]
+    fn a_refused_login_is_read_back_from_the_log() {
+        let line = format!(
+            "2026-12-13T16:46:12.973070Z \u{1b}[31mERROR\u{1b}[0m \u{1b}[2msl_client_bevy_viewer\
+             \u{1b}[0m: {LOGIN_REJECTED_PREFIX}presence (You appear to be already logged in.)\
+             {LOGIN_REJECTED_SUFFIX}"
+        );
+        let log = format!("INFO starting\n{line}\nINFO session ended\n");
+        assert_eq!(
+            login_rejection_in_log(&log),
+            Some("presence (You appear to be already logged in.)")
+        );
+        assert_eq!(login_rejection_in_log("INFO session ended\n"), None);
     }
 }

@@ -18,6 +18,7 @@ members = [
   "sl-content-test",
   "sl-crosscheck",
   "sl-e2e",
+  "sl-e2e-macros",
   "sl-emoji",
   "sl-fake-grid",
   "sl-gst",

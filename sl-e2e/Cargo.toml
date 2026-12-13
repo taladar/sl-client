@@ -26,6 +26,8 @@ sl-automation-proto = { workspace = true }
 sl-client-bevy = { workspace = true }
 # The viewer a stage runs in process: its builder, and the App it builds.
 sl-client-bevy-viewer = { path = "../sl-client-bevy-viewer", version = "0.1.0" }
+# `#[stage_test]`: one test per backend and fake flavour.
+sl-e2e-macros = { path = "../sl-e2e-macros", version = "0.1.0" }
 sl-fake-grid = { path = "../sl-fake-grid", version = "0.1.0" }
 sl-proto = { workspace = true }
 # A live grid's accounts (its credentials file), their second factor, and the

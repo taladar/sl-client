@@ -64,7 +64,7 @@ mod test {
         Ok(())
     }
 
-    #[test]
+    #[sl_e2e::stage_test]
     fn teleports_back_and_forth_a_minute_apart_all_arrive()
     -> Result<(), Box<dyn core::error::Error>> {
         StageBuilder::new("teleport_back")

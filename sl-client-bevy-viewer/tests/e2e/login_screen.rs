@@ -112,7 +112,7 @@ mod test {
 
     /// **A login through the screen**: the grid added by its URI, the account
     /// typed in, the window handed to the world.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_login_screen_logs_in_and_gives_the_window_to_the_world() -> Result<(), TestError> {
         stage("login_screen").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -140,7 +140,7 @@ mod test {
     }
 
     /// **A wrong password**: refused on the panel, and the next try gets in.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_wrong_password_is_said_on_the_panel_and_the_next_try_gets_in() -> Result<(), TestError> {
         stage("login_screen_wrong_password").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -180,7 +180,7 @@ mod test {
     /// **The keyboard alone**: the panel opens with the keyboard in the name
     /// field and Log In greyed, `Enter` logs in, and a refused password comes
     /// back selected for the next try.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_panel_is_worked_from_the_keyboard() -> Result<(), TestError> {
         stage("login_screen_keyboard").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -225,7 +225,7 @@ mod test {
 
     /// **A second factor on the screen**: the token row asks, with the
     /// keyboard in it, and the token gets in.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_second_factor_is_asked_for_on_the_panel() -> Result<(), TestError> {
         stage("login_screen_mfa")
             .mfa("Alpha", "314159")

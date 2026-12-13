@@ -91,47 +91,45 @@ mod test {
     /// resets the overrides, revokes the animation permissions from every
     /// script in the region and starts `stand` again; the plain stop, on its
     /// `Alt+Shift+A`, does the same without the revoke.
-    #[test]
-    fn both_stops_reach_the_grid_as_the_reference_sends_them() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "stop_animations_second_life"),
-            (ImitatedGrid::OpenSim, "stop_animations_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let agent = stage.agent("Alpha").await?;
-                    let region = agent.with_sim(|sim| sim.region_id()).await;
-                    let mut heard = agent.events();
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn both_stops_reach_the_grid_as_the_reference_sends_them(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("stop_animations", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let agent = stage.agent("Alpha").await?;
+                let region = agent.with_sim(|sim| sim.region_id()).await;
+                let mut heard = agent.events();
 
-                    let _picked = alpha.menu_path(&STOP_AND_REVOKE).await?;
-                    assert_eq!(
-                        hear_a_stop(&mut heard).await?,
-                        vec![
-                            Heard::Animations(vec![(STAND, false)]),
-                            Heard::Animations(vec![(Uuid::nil(), false)]),
-                            Heard::Revoke(region, ANIMATION_PERMISSIONS),
-                            Heard::Animations(vec![(STAND, true)]),
-                        ],
-                        "{flavour:?}: the revoking stop"
-                    );
+                let _picked = alpha.menu_path(&STOP_AND_REVOKE).await?;
+                assert_eq!(
+                    hear_a_stop(&mut heard).await?,
+                    vec![
+                        Heard::Animations(vec![(STAND, false)]),
+                        Heard::Animations(vec![(Uuid::nil(), false)]),
+                        Heard::Revoke(region, ANIMATION_PERMISSIONS),
+                        Heard::Animations(vec![(STAND, true)]),
+                    ],
+                    "{flavour:?}: the revoking stop"
+                );
 
-                    alpha.press("Alt+Shift+A").await?;
-                    assert_eq!(
-                        hear_a_stop(&mut heard).await?,
-                        vec![
-                            Heard::Animations(vec![(STAND, false)]),
-                            Heard::Animations(vec![(Uuid::nil(), false)]),
-                            Heard::Animations(vec![(STAND, true)]),
-                        ],
-                        "{flavour:?}: the plain stop"
-                    );
-                    Ok(())
-                })?;
-        }
+                alpha.press("Alt+Shift+A").await?;
+                assert_eq!(
+                    hear_a_stop(&mut heard).await?,
+                    vec![
+                        Heard::Animations(vec![(STAND, false)]),
+                        Heard::Animations(vec![(Uuid::nil(), false)]),
+                        Heard::Animations(vec![(STAND, true)]),
+                    ],
+                    "{flavour:?}: the plain stop"
+                );
+                Ok(())
+            })?;
         Ok(())
     }
 }

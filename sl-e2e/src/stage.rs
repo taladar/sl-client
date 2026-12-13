@@ -477,6 +477,10 @@ impl StageBuilder {
 
     /// Run `body` on a fresh stage once per backend, one after the other, and
     /// take each stage down afterwards — also when the body fails or panics.
+    /// In a `#[stage_test]` test, which pins one backend
+    /// ([`pinned`](crate::backend::pinned)), that is the pinned backend
+    /// alone, and nothing — a skip — where the backends otherwise selected
+    /// leave it out.
     ///
     /// The grid is `SL_E2E_GRID`'s (unset: a fresh fake grid per backend).
     /// A grid that cannot meet the test's needs ([`skip_reason`](Self::skip_reason))
@@ -499,9 +503,17 @@ impl StageBuilder {
         F: AsyncFn(&Stage) -> Result<(), BodyError>,
     {
         self.check_labels()?;
-        let backends = match &self.backends {
+        let selected = match &self.backends {
             Some(backends) => backends.clone(),
             None => Backend::from_env()?,
+        };
+        let backends = match crate::backend::under_pin(selected, Backend::pin()) {
+            Ok(backends) => backends,
+            Err(reason) => {
+                crate::logs::install();
+                tracing::warn!("skipping {}: {reason}", self.name);
+                return Ok(());
+            }
         };
         let watch = crate::watch::from_env(&backends)?;
         crate::logs::install();
@@ -2356,17 +2368,66 @@ async fn arrive(
 /// connection lasts the whole session.
 async fn logged_in(viewer: &StageViewer, socket: &Path, log: &Path) -> Result<Viewer, StageError> {
     let driver = connect(viewer, socket, log).await?;
-    driver
+    let arrived = driver
         .expect_state(Probe::Agent)
         .at("/agent_id")
         .timeout(LOGIN)
         .to_be_present()
-        .await
-        .map_err(|source| StageError::Driver {
+        .await;
+    match arrived {
+        Ok(_held) => Ok(driver),
+        // A refused viewer closes its socket on its way out, and may do so
+        // before the probe has seen anything; its log, once it has exited,
+        // says why — as an in-process viewer's `LoginOutcome` does.
+        Err(sl_viewer_driver::DriverError::Closed { .. })
+            if let Some(refused) = refusal_after_exit(viewer, log).await? =>
+        {
+            Err(refused)
+        }
+        Err(source) => Err(StageError::Driver {
             viewer: viewer.label.clone(),
             source,
-        })?;
-    Ok(driver)
+        }),
+    }
+}
+
+/// Once `viewer`'s process has exited, the refused login its `log`
+/// records, as the [`StageError::Login`] an in-process viewer's refusal
+/// makes; `None` when it records none, or the process is still running
+/// [`LOGOUT`] later.
+async fn refusal_after_exit(
+    viewer: &StageViewer,
+    log: &Path,
+) -> Result<Option<StageError>, StageError> {
+    let since = Instant::now();
+    loop {
+        let ended = match &mut *lock(&viewer.run) {
+            ViewerRun::Process(Some(running)) => running
+                .try_ending()
+                .map_err(|source| StageError::Launch {
+                    viewer: viewer.label.clone(),
+                    source,
+                })?
+                .is_some(),
+            _other => true,
+        };
+        if ended {
+            return Ok(refusal_in_log(viewer, log));
+        }
+        if since.elapsed() > LOGOUT {
+            return Ok(None);
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// The refused login `viewer`'s process `log` records, if any.
+fn refusal_in_log(viewer: &StageViewer, log: &Path) -> Option<StageError> {
+    let text = fs_err::read_to_string(log).ok()?;
+    sl_client_bevy_viewer::login_rejection_in_log(&text).map(|reason| StageError::Login {
+        viewer: viewer.label.clone(),
+        reason: reason.to_owned(),
+    })
 }
 
 /// Connect the driver to `viewer`'s process once its `socket` answers —
@@ -2387,6 +2448,10 @@ async fn connect(viewer: &StageViewer, socket: &Path, log: &Path) -> Result<View
                 source,
             })?
         {
+            // A refused login ends the process before it may ever answer.
+            if let Some(refused) = refusal_in_log(viewer, log) {
+                return Err(refused);
+            }
             return Err(StageError::EndedEarly {
                 viewer: viewer.label.clone(),
                 ending: format!("{ending:?}"),

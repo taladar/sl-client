@@ -120,82 +120,80 @@ mod test {
     /// **The dialog card on each flavour**: a button press replies with its
     /// index and label, the empty list's one button likewise, and a text
     /// box's Submit with the text on index 0.
-    #[test]
-    fn a_dialog_and_a_text_box_are_answered_on_the_card() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "script_dialog_second_life"),
-            (ImitatedGrid::OpenSim, "script_dialog_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_dialog_and_a_text_box_are_answered_on_the_card(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("script_dialog", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
 
-                    put(stage, "Alpha", "Pick one", &["One", "Two", "Three"]).await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(DIALOG)
-                        .await?;
-                    let _two = alpha
-                        .ui()
-                        .test_id("script-dialog-button:Two")
-                        .click()
-                        .await?;
-                    let first = replied(stage, "Alpha", None).await?;
-                    assert_eq!(first, reply(1, "Two"), "{flavour:?}: a button press");
-
-                    let only = no_buttons_label(flavour);
-                    put(stage, "Alpha", "No buttons", &[only]).await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(DIALOG)
-                        .await?;
-                    let _only = alpha
-                        .ui()
-                        .test_id(&format!("script-dialog-button:{only}"))
-                        .click()
-                        .await?;
-                    let second = replied(stage, "Alpha", Some(&first)).await?;
-                    assert_eq!(
-                        second,
-                        reply(0, only),
-                        "{flavour:?}: the empty list's one button"
-                    );
-
-                    put(
-                        stage,
-                        "Alpha",
-                        "Type something",
-                        &[ScriptDialog::TEXT_BOX_BUTTON],
-                    )
+                put(stage, "Alpha", "Pick one", &["One", "Two", "Three"]).await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(DIALOG)
                     .await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(DIALOG)
-                        .await?;
-                    let _typed = alpha
-                        .ui()
-                        .test_id("script-dialog-textbox:field")
-                        .fill("a few typed words")
-                        .await?;
-                    let _submit = alpha
-                        .ui()
-                        .test_id("script-dialog-action:Submit")
-                        .click()
-                        .await?;
-                    assert_eq!(
-                        replied(stage, "Alpha", Some(&second)).await?,
-                        reply(0, "a few typed words"),
-                        "{flavour:?}: a text box's Submit"
-                    );
-                    Ok(())
-                })?;
-        }
+                let _two = alpha
+                    .ui()
+                    .test_id("script-dialog-button:Two")
+                    .click()
+                    .await?;
+                let first = replied(stage, "Alpha", None).await?;
+                assert_eq!(first, reply(1, "Two"), "{flavour:?}: a button press");
+
+                let only = no_buttons_label(flavour);
+                put(stage, "Alpha", "No buttons", &[only]).await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(DIALOG)
+                    .await?;
+                let _only = alpha
+                    .ui()
+                    .test_id(&format!("script-dialog-button:{only}"))
+                    .click()
+                    .await?;
+                let second = replied(stage, "Alpha", Some(&first)).await?;
+                assert_eq!(
+                    second,
+                    reply(0, only),
+                    "{flavour:?}: the empty list's one button"
+                );
+
+                put(
+                    stage,
+                    "Alpha",
+                    "Type something",
+                    &[ScriptDialog::TEXT_BOX_BUTTON],
+                )
+                .await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(DIALOG)
+                    .await?;
+                let _typed = alpha
+                    .ui()
+                    .test_id("script-dialog-textbox:field")
+                    .fill("a few typed words")
+                    .await?;
+                let _submit = alpha
+                    .ui()
+                    .test_id("script-dialog-action:Submit")
+                    .click()
+                    .await?;
+                assert_eq!(
+                    replied(stage, "Alpha", Some(&second)).await?,
+                    reply(0, "a few typed words"),
+                    "{flavour:?}: a text box's Submit"
+                );
+                Ok(())
+            })?;
         Ok(())
     }
 }

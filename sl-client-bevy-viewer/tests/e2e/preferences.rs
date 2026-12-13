@@ -212,7 +212,7 @@ mod test {
     /// own chat recolours the chat overlay and the Nearby transcript at once,
     /// Cancel takes it back and OK keeps it; the account's settings file gains
     /// that colour and no other; the row's Reset hands it back to the skin.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_skin_flip_redresses_the_ui_and_a_picked_chat_colour_is_stored_alone()
     -> Result<(), TestError> {
         stage("colors_and_skins").run(async |stage: &Stage| {
@@ -327,7 +327,7 @@ mod test {
     /// vintage` wears it — the colours nobody overrode are vintage's — while
     /// Preferences still shows the stored skin, and nothing it writes on its
     /// way out stores vintage.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_skin_given_at_start_is_worn_but_not_stored() -> Result<(), TestError> {
         stage("skin_flag")
             .skin("vintage")
@@ -366,7 +366,7 @@ mod test {
     /// of the asset tree re-dresses itself when its skin's `.css` changes on
     /// disk — the colour row nobody overrode follows the edited token with
     /// no restart.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_edited_skin_sheet_redresses_a_watching_viewer() -> Result<(), TestError> {
         stage("skin_watch")
             .watch_skins()
@@ -433,7 +433,7 @@ mod test {
     /// world and records a Global override; the scope's Reset clears only
     /// that scope; Copy Name reaches a paste; and the same setting changed in
     /// Preferences shows in the editor, still open.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_debug_settings_editor_edits_resets_copies_and_follows_preferences()
     -> Result<(), TestError> {
         stage("debug_settings_editor").run(async |stage: &Stage| {
@@ -531,7 +531,7 @@ mod test {
     /// so the tabs that do not fit are past its *left* end. The strip's
     /// jump-to-last button brings the last tab into view, and jump-to-first
     /// takes it back out.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_right_to_left_tab_strip_that_overflows_to_the_left_scrolls() -> Result<(), TestError> {
         stage("rtl_tab_overflow").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -691,7 +691,7 @@ mod test {
     /// are two windows, each keeping the address typed into it; a page that
     /// links to a window by name gets a third, keyed by that name; and closing
     /// one window leaves the others' pages where they were.
-    #[test]
+    #[sl_e2e::stage_test]
     fn every_page_keeps_a_browser_window_of_its_own() -> Result<(), TestError> {
         let base = serve_page()?;
         stage("web_windows")
@@ -756,7 +756,7 @@ mod test {
     /// **Web pages load**: with web media on, an address typed into the web
     /// browser window loads that page, and the search window's web tab loads
     /// the grid's search page for a query.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_web_browser_and_the_search_web_tab_load_a_page() -> Result<(), TestError> {
         let base = serve_page()?;
         stage("web_pages")
@@ -815,7 +815,7 @@ mod test {
     /// tab, on a page whose link names a window, opens that window on a click
     /// — not only the browser window's own pages do, as the reference's
     /// `LLMediaCtrl` routes every view's clicked `target=` link.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_named_link_in_the_search_web_tab_opens_its_browser_window() -> Result<(), TestError> {
         let base = serve_page()?;
         stage("web_search_popup")
@@ -916,7 +916,7 @@ mod test {
     /// the step. Screenshots of Preferences and of Personal Lighting (the
     /// environment knobs, read at up to eight decimals in narrow columns) are
     /// left in the artifacts for the layout.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_slider_shows_its_value_bounds_and_step() -> Result<(), TestError> {
         stage("slider_readout").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;

@@ -275,7 +275,7 @@ mod test {
     /// **A double-click on the ground** within the region: the agent lands
     /// where it did, and the parked flycam that aimed it stays exactly where
     /// it was.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_ground_double_click_lands_there_and_keeps_the_camera() -> Result<(), TestError> {
         stage("double_click_ground", RegionConfig::default(), []).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -301,7 +301,7 @@ mod test {
     /// on the marker pillar standing just inside the region next door lands
     /// the agent on it, and one on that region's ground beyond lands it
     /// there. Both are near teleports: the parked flycam stays put.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_double_click_reaches_an_object_and_the_ground_over_the_border() -> Result<(), TestError> {
         let start_z = f32::from(STOCK_TERRAIN_HEIGHT_M);
         stage(
@@ -361,7 +361,7 @@ mod test {
     }
 
     /// **A double-click on another avatar** lands the agent on it.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_double_click_on_another_avatar_lands_on_it() -> Result<(), TestError> {
         let agent = AgentKey::from(Uuid::from_u128(NPC_AGENT));
         let ground = f32::from(STOCK_TERRAIN_HEIGHT_M);

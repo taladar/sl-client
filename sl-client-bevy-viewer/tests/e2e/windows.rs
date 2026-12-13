@@ -492,7 +492,7 @@ mod test {
     /// **A body that fills its window**: the notecard and the script windows
     /// are dragged bigger by their resize grip, and their text bodies grow by
     /// as much — not a lake of empty window around a field that kept its size.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_notecard_and_a_script_body_grow_with_their_window() -> Result<(), TestError> {
         stage("multiline_fills_its_window")
             .region(home())
@@ -540,31 +540,27 @@ mod test {
     /// reference's road — Second Life refuses every notecard over
     /// `ViewerAsset`, and the Second Life flavour does too — so its body
     /// arrives on both.
-    #[test]
-    fn a_notecard_reads_on_each_grid() -> Result<(), TestError> {
-        for (name, flavour) in [
-            ("notecard_reads_second_life", ImitatedGrid::SecondLife),
-            ("notecard_reads_opensim", ImitatedGrid::OpenSim),
-        ] {
-            stage(name)
-                .region(home())
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let (id, item) = NOTECARD;
-                    inventory_item_menu(alpha, "Notecards", item, "menu-inv-open").await?;
-                    let window = alpha
-                        .ui()
-                        .window(&format!("notecard-editor#{}", Uuid::from_u128(id)));
-                    let _read = alpha
-                        .expect(&window.test_id("notecard-body:field"))
-                        .timeout(WAIT)
-                        .to_contain_text("The fake grid's seeded notecard.")
-                        .await?;
-                    close_window(alpha, &window).await?;
-                    Ok(())
-                })?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_notecard_reads_on_each_grid(flavour: ImitatedGrid) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("notecard_reads", flavour);
+        stage(name)
+            .region(home())
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let (id, item) = NOTECARD;
+                inventory_item_menu(alpha, "Notecards", item, "menu-inv-open").await?;
+                let window = alpha
+                    .ui()
+                    .window(&format!("notecard-editor#{}", Uuid::from_u128(id)));
+                let _read = alpha
+                    .expect(&window.test_id("notecard-body:field"))
+                    .timeout(WAIT)
+                    .to_contain_text("The fake grid's seeded notecard.")
+                    .await?;
+                close_window(alpha, &window).await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -610,7 +606,7 @@ mod test {
     /// second; Save reports in the window that saved; closing one leaves the
     /// other; and a saved material re-opens as it was saved, not as it was
     /// before.
-    #[test]
+    #[sl_e2e::stage_test]
     fn each_material_edits_in_a_window_of_its_own() -> Result<(), TestError> {
         stage("material_window_per_material")
             .region(home())
@@ -757,7 +753,7 @@ mod test {
     /// wearables open two windows; a slider moved in the first and not saved
     /// survives opening the second and re-opening the first; Save reports in
     /// the window that saved; and closing one leaves the other.
-    #[test]
+    #[sl_e2e::stage_test]
     fn each_wearable_edits_in_a_window_of_its_own() -> Result<(), TestError> {
         stage("wearable_window_per_wearable")
             .region(home())
@@ -1148,7 +1144,7 @@ mod test {
     /// as Second Life does (`book/src/gridspec/assets.md` § Uploads), so both
     /// the New Shirt and the editor's Save As have to go the reference's
     /// transaction road for either item to exist.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_new_shirt_and_its_copy_are_made_on_the_second_life_flavour() -> Result<(), TestError> {
         stage("new_shirt_second_life")
             .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
@@ -1157,7 +1153,7 @@ mod test {
     }
 
     /// **A new shirt and its copy, on Second Life** (`SL_E2E_GRID=aditi`).
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_new_shirt_and_its_copy_are_made_on_second_life() -> Result<(), TestError> {
         stage("new_shirt_live")
             .needs(Need::LiveGrid(
@@ -1250,7 +1246,7 @@ mod test {
     /// **The material gate**: with the stock box selected — somebody else's,
     /// which the agent may not modify — each material mode's controls are
     /// greyed; with the agent's own prim selected they are live again.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_material_controls_grey_on_a_prim_the_agent_may_not_modify() -> Result<(), TestError> {
         stage("material_permission_gate")
             .needs(Need::GridControl)
@@ -1408,7 +1404,7 @@ mod test {
     /// in one is not picked in the other; a double-click opens the notecard
     /// out of the object whose window it was in; and closing one window leaves
     /// the other.
-    #[test]
+    #[sl_e2e::stage_test]
     fn each_object_lists_its_contents_in_a_window_of_its_own() -> Result<(), TestError> {
         stage("contents_window_per_object")
             .region(home())
@@ -1515,62 +1511,60 @@ mod test {
     /// OpenSim, which grants no such capability; and an Apply that saves a
     /// rating other than the handshake's raises the reference's
     /// `RegionMaturityChange` notice.
-    #[test]
-    fn the_region_tab_follows_each_grids_capability_and_rating() -> Result<(), TestError> {
-        for (name, flavour) in [
-            ("region_tab_second_life", ImitatedGrid::SecondLife),
-            ("region_tab_opensim", ImitatedGrid::OpenSim),
-        ] {
-            stage(name)
-                .region(home())
-                .estate_manager("Alpha")
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .needs(Need::GridControl)
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let _opened = alpha.menu_path(&REGION_ESTATE).await?;
-                    let window = about_region(alpha, HOME_ID);
-                    let _shown = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;
-                    let fly_over = window.test_id("about-region-block-fly-over:checkbox");
-                    let search = window.test_id("about-region-block-parcel-search:checkbox");
-                    let fly = window.test_id("about-region-block-fly:checkbox");
-                    // The manager's rights arrive first: the plain box opens.
-                    let _open = alpha.expect(&fly).timeout(WAIT).to_be_enabled().await?;
-                    for only_over_the_capability in [&fly_over, &search] {
-                        if flavour == ImitatedGrid::SecondLife {
-                            let _open = alpha
-                                .expect(only_over_the_capability)
-                                .timeout(WAIT)
-                                .to_be_enabled()
-                                .await?;
-                        } else {
-                            let _greyed = alpha
-                                .expect(only_over_the_capability)
-                                .to_be_disabled()
-                                .await?;
-                        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_region_tab_follows_each_grids_capability_and_rating(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("region_tab", flavour);
+        stage(name)
+            .region(home())
+            .estate_manager("Alpha")
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let _opened = alpha.menu_path(&REGION_ESTATE).await?;
+                let window = about_region(alpha, HOME_ID);
+                let _shown = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;
+                let fly_over = window.test_id("about-region-block-fly-over:checkbox");
+                let search = window.test_id("about-region-block-parcel-search:checkbox");
+                let fly = window.test_id("about-region-block-fly:checkbox");
+                // The manager's rights arrive first: the plain box opens.
+                let _open = alpha.expect(&fly).timeout(WAIT).to_be_enabled().await?;
+                for only_over_the_capability in [&fly_over, &search] {
+                    if flavour == ImitatedGrid::SecondLife {
+                        let _open = alpha
+                            .expect(only_over_the_capability)
+                            .timeout(WAIT)
+                            .to_be_enabled()
+                            .await?;
+                    } else {
+                        let _greyed = alpha
+                            .expect(only_over_the_capability)
+                            .to_be_disabled()
+                            .await?;
                     }
-                    let _rated = window
-                        .test_id("about-region-maturity-combo:combo")
-                        .select_option(
-                            Locator::role(Role::ListItem).name_key("about-region-rating-mature"),
-                        )
-                        .await?;
-                    // The Region, Debug and Terrain tabs each have an Apply;
-                    // the Region tab's is the first built.
-                    let _applied = window
-                        .test_id("about-region-button:about-region-apply")
-                        .nth(0)
-                        .click()
-                        .await?;
-                    let _notice = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show("RegionMaturityChange")
-                        .await?;
-                    Ok(())
-                })?;
-        }
+                }
+                let _rated = window
+                    .test_id("about-region-maturity-combo:combo")
+                    .select_option(
+                        Locator::role(Role::ListItem).name_key("about-region-rating-mature"),
+                    )
+                    .await?;
+                // The Region, Debug and Terrain tabs each have an Apply;
+                // the Region tab's is the first built.
+                let _applied = window
+                    .test_id("about-region-button:about-region-apply")
+                    .nth(0)
+                    .click()
+                    .await?;
+                let _notice = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show("RegionMaturityChange")
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -1623,7 +1617,7 @@ mod test {
     /// the file's own name), bakes after confirming, and an Apply whose
     /// elevation range is inverted asks first and sends once it is waved
     /// through.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_region_owner_transfers_raw_terrain_and_confirms_bake() -> Result<(), TestError> {
         stage("terrain_owner_actions")
             .region(home())
@@ -1739,7 +1733,7 @@ mod test {
     /// swatches and the Transforms section in place of the texture swatches —
     /// and an Apply sends the materials in the `texturedetail` slots and the
     /// edited transform over `ModifyRegion`.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_pbr_terrain_region_edits_its_materials_and_transforms() -> Result<(), TestError> {
         stage("terrain_pbr_variant")
             .region(pbr_terrain_home())
@@ -1834,7 +1828,7 @@ mod test {
     /// while the tab's Apply stays live — as the reference's `owner_or_god`.
     /// The region is on textures, so the PBR switch is off and there is no
     /// Transforms tab.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_manager_who_does_not_own_the_region_cannot_transfer_terrain() -> Result<(), TestError> {
         stage("terrain_owner_actions_manager")
             .viewer("Beta")
@@ -1882,7 +1876,7 @@ mod test {
     /// **The estate's default experience**: About Region's Experiences tab
     /// lists it in the Key list beside the region's trusted one, and only the
     /// trusted one's row offers Remove.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_default_experience_is_a_key_row_that_cannot_be_removed() -> Result<(), TestError> {
         stage("experiences_default")
             .region(home())
@@ -1958,7 +1952,7 @@ mod test {
     /// Region / Estate first: its note follows the region's grants whenever
     /// they arrive, so seeing it is what says they have — the Experiences
     /// window reads them once, as it opens.
-    #[test]
+    #[sl_e2e::stage_test]
     fn experiences_say_they_are_unavailable_on_the_opensim_flavour() -> Result<(), TestError> {
         stage("experiences_unavailable_opensim")
             .region(home())
@@ -2056,7 +2050,7 @@ mod test {
     /// about one aditi record in five does — and reads "(last location)",
     /// with no Group row; the arena the agent administers is a group's
     /// experience and shows the Group row beside its owner.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_experience_profile_shows_its_location_word_and_its_group() -> Result<(), TestError> {
         stage("experience_profile_fields")
             .region(home())
@@ -2121,7 +2115,7 @@ mod test {
     /// second lands in the second window's list and is posted once, while the
     /// first window's list and picker are untouched. Each picker closes with
     /// the window that opened it.
-    #[test]
+    #[sl_e2e::stage_test]
     fn two_region_windows_each_get_their_own_picker_and_pick() -> Result<(), TestError> {
         stage("experience_picker_per_window")
             .region(home())
@@ -2212,7 +2206,7 @@ mod test {
     /// Environments, opened in the sky editor and a knob moved, is asked to
     /// close by its ✕ — it stays, and asks; No keeps it open; asked again,
     /// Yes closes it.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_sky_editor_with_unsaved_changes_asks_before_it_closes() -> Result<(), TestError> {
         stage("dirty_editor_close").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -2306,7 +2300,7 @@ mod test {
 
     /// **One icon per clothing layer**: each clothing item in the inventory
     /// shows its own layer's glyph beside its name — not every one the shirt.
-    #[test]
+    #[sl_e2e::stage_test]
     fn every_clothing_layer_shows_its_own_icon() -> Result<(), TestError> {
         stage("clothing_icons")
             .region(home())
@@ -2382,39 +2376,37 @@ mod test {
     /// flags byte — Second Life sets the moderate bit beside the adult one,
     /// OpenSim does not — and group ownership is the bit this viewer once took
     /// for "for sale" (`gridspec-parcel-info-dwell`).
-    #[test]
-    fn about_landmark_reads_the_rating_and_the_group_owner_on_each_grid() -> Result<(), TestError> {
-        for (name, flavour) in [
-            ("about_landmark_flags_second_life", ImitatedGrid::SecondLife),
-            ("about_landmark_flags_opensim", ImitatedGrid::OpenSim),
-        ] {
-            stage(name)
-                .region(adult_group_home())
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .needs(Need::GridControl)
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    inventory_item_menu(alpha, "Landmarks", LANDMARK.1, "menu-inv-about-landmark")
-                        .await?;
-                    let window = about_landmark(alpha);
-                    let _shown = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;
-                    let _rated = alpha
-                        .expect(&window.get(Locator::role(Role::Text).named("Adult")))
-                        .timeout(WAIT)
-                        .to_be_visible()
-                        .await?;
-                    // No grid here knows the group's name, so the row shows its
-                    // id the way an unresolved group is shown — in brackets,
-                    // which an agent of that id never is.
-                    let group = GroupKey::from(Uuid::from_u128(LANDLORD_GROUP));
-                    let _owned = alpha
-                        .expect(&window.get(Locator::role(Role::Text).named(format!("({group})"))))
-                        .timeout(WAIT)
-                        .to_be_visible()
-                        .await?;
-                    Ok(())
-                })?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn about_landmark_reads_the_rating_and_the_group_owner_on_each_grid(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("about_landmark_flags", flavour);
+        stage(name)
+            .region(adult_group_home())
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                inventory_item_menu(alpha, "Landmarks", LANDMARK.1, "menu-inv-about-landmark")
+                    .await?;
+                let window = about_landmark(alpha);
+                let _shown = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;
+                let _rated = alpha
+                    .expect(&window.get(Locator::role(Role::Text).named("Adult")))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+                // No grid here knows the group's name, so the row shows its
+                // id the way an unresolved group is shown — in brackets,
+                // which an agent of that id never is.
+                let group = GroupKey::from(Uuid::from_u128(LANDLORD_GROUP));
+                let _owned = alpha
+                    .expect(&window.get(Locator::role(Role::Text).named(format!("({group})"))))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -2423,7 +2415,7 @@ mod test {
     /// parcel's name and snapshot; Copy SLURL puts the SLURL where a paste
     /// finds it; a title and a notes edit, each committed with Enter, reach
     /// the grid as the item's new name and description.
-    #[test]
+    #[sl_e2e::stage_test]
     fn about_landmark_fills_its_rows_copies_its_slurl_and_commits_edits() -> Result<(), TestError> {
         stage("about_landmark")
             .region(home())
@@ -2509,7 +2501,7 @@ mod test {
     /// **The simulator line follows a teleport**: two regions whose
     /// simulators name themselves differently; the About window's support
     /// block names the home one, and after a teleport the neighbour's.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_about_simulator_line_names_each_regions_own_simulator() -> Result<(), TestError> {
         let neighbour = RegionConfig {
             simulator_version: Some(NEIGHBOUR_SIMULATOR.to_owned()),
@@ -2553,50 +2545,46 @@ mod test {
     /// where the grid never answers one (OpenSim, and the fake grid
     /// imitating it) rather than left reading "No results"
     /// (`book/src/gridspec/search.md`).
-    #[test]
-    fn the_search_window_says_why_it_shows_nothing() -> Result<(), TestError> {
-        for (name, flavour) in [
-            ("search_status_line_second_life", ImitatedGrid::SecondLife),
-            ("search_status_line_opensim", ImitatedGrid::OpenSim),
-        ] {
-            stage(name)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let search = alpha.open_floater("search").await?;
-                    let tab = |key: &str| search.get(Locator::role(Role::Tab).name_key(key));
-                    let query = search.test_id("search-query:field");
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_search_window_says_why_it_shows_nothing(flavour: ImitatedGrid) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("search_status_line", flavour);
+        stage(name)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let search = alpha.open_floater("search").await?;
+                let tab = |key: &str| search.get(Locator::role(Role::Tab).name_key(key));
+                let query = search.test_id("search-query:field");
 
-                    let _people = tab("search-tab-people").click().await?;
-                    let _typed = query.fill("ab").await?;
-                    query.press("Enter").await?;
-                    let _short = alpha
-                        .expect(&search.test_id("search-status-people"))
-                        .timeout(WAIT)
-                        .to_contain_text("The search text is too short")
-                        .await?;
+                let _people = tab("search-tab-people").click().await?;
+                let _typed = query.fill("ab").await?;
+                query.press("Enter").await?;
+                let _short = alpha
+                    .expect(&search.test_id("search-status-people"))
+                    .timeout(WAIT)
+                    .to_contain_text("The search text is too short")
+                    .await?;
 
-                    let answered = match stage.on_grid() {
-                        Grid::Fake => flavour == ImitatedGrid::SecondLife,
-                        Grid::Aditi => true,
-                        _ => false,
-                    };
-                    let _places = tab("search-tab-places").click().await?;
-                    let _typed = query.fill("castle").await?;
-                    query.press("Enter").await?;
-                    let places = search.test_id("search-status-places");
-                    let _status = alpha
-                        .expect(&places)
-                        .timeout(WAIT)
-                        .to_contain_text(if answered {
-                            "Nothing found"
-                        } else {
-                            "The grid did not answer this search"
-                        })
-                        .await?;
-                    Ok(())
-                })?;
-        }
+                let answered = match stage.on_grid() {
+                    Grid::Fake => flavour == ImitatedGrid::SecondLife,
+                    Grid::Aditi => true,
+                    _ => false,
+                };
+                let _places = tab("search-tab-places").click().await?;
+                let _typed = query.fill("castle").await?;
+                query.press("Enter").await?;
+                let places = search.test_id("search-status-places");
+                let _status = alpha
+                    .expect(&places)
+                    .timeout(WAIT)
+                    .to_contain_text(if answered {
+                        "Nothing found"
+                    } else {
+                        "The grid did not answer this search"
+                    })
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -2623,7 +2611,7 @@ mod test {
     /// rating ticked, the flags the grid receives are General's alone while
     /// the preference is General, with the other boxes disabled, and all
     /// three again, boxes and flags, once it is Adult.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_search_asks_for_no_rating_above_the_preference() -> Result<(), TestError> {
         stage("search_ratings")
             .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
@@ -2692,7 +2680,7 @@ mod test {
     /// places, sent as `C_ANY`, fill a page; on OpenSim, which answers
     /// neither search, both tabs say the grid did not answer
     /// (`book/src/gridspec/search.md`).
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_search_window_on_a_live_grid_names_land_types() -> Result<(), TestError> {
         stage("search_live")
             .needs(Need::LiveGrid(
@@ -2757,109 +2745,109 @@ mod test {
     /// Life's keyed alert and from OpenSim's spelled-out agent alert alike, and
     /// not the alert's own toast; the card counts down, and a "Region restart
     /// cancelled." notice closes it (`book/src/gridspec/estate.md`).
-    #[test]
-    fn a_restart_notice_counts_down_and_a_cancellation_closes_it() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "restart_countdown_second_life"),
-            (ImitatedGrid::OpenSim, "restart_countdown_open_sim"),
-        ] {
-            stage(name)
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let agent = stage.agent("Alpha").await?;
-                    let agent_id = stage.agent_id("Alpha")?;
-                    let notice = sl_fake_grid::estate::restart_notice(
-                        flavour.estate_policy().restart_notice,
-                        30,
-                        &RegionConfig::default().name,
-                    );
-                    let now = agent.now();
-                    agent
-                        .with_sim(|sim| match &notice {
-                            sl_fake_grid::estate::Notice::AgentAlert(text) => {
-                                sim.send_agent_alert_message(agent_id, false, text, now)
-                            }
-                            sl_fake_grid::estate::Notice::Alert { message, info } => {
-                                sim.send_alert_message(message, info, &[], now)
-                            }
-                        })
-                        .await
-                        .map_err(|error| format!("sending the notice: {error}"))?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(RESTART_CARD)
-                        .await?;
-                    // It counts down from 30, so it soon reads 2x (Fluent sets
-                    // the number in isolation marks).
-                    let countdown = alpha
-                        .ui()
-                        .test_id(sl_viewer_notices::region_restart::COUNTDOWN_NAME);
-                    let _ticking = alpha
-                        .expect(&countdown)
-                        .timeout(WAIT)
-                        .to_contain_text(": \u{2068}2")
-                        .await?;
-                    let raised: Vec<(String, String)> = alpha
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_restart_notice_counts_down_and_a_cancellation_closes_it(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("restart_countdown", flavour);
+        stage(name)
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let agent = stage.agent("Alpha").await?;
+                let agent_id = stage.agent_id("Alpha")?;
+                let notice = sl_fake_grid::estate::restart_notice(
+                    flavour.estate_policy().restart_notice,
+                    30,
+                    &RegionConfig::default().name,
+                );
+                let now = agent.now();
+                agent
+                    .with_sim(|sim| match &notice {
+                        sl_fake_grid::estate::Notice::AgentAlert(text) => {
+                            sim.send_agent_alert_message(agent_id, false, text, now)
+                        }
+                        sl_fake_grid::estate::Notice::Alert { message, info } => {
+                            sim.send_alert_message(message, info, &[], now)
+                        }
+                    })
+                    .await
+                    .map_err(|error| format!("sending the notice: {error}"))?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(RESTART_CARD)
+                    .await?;
+                // It counts down from 30, so it soon reads 2x (Fluent sets
+                // the number in isolation marks).
+                let countdown = alpha
+                    .ui()
+                    .test_id(sl_viewer_notices::region_restart::COUNTDOWN_NAME);
+                let _ticking = alpha
+                    .expect(&countdown)
+                    .timeout(WAIT)
+                    .to_contain_text(": \u{2068}2")
+                    .await?;
+                let raised: Vec<(String, String)> = alpha
+                    .notifications()
+                    .await?
+                    .into_iter()
+                    .map(|readout| (readout.template, readout.text))
+                    .collect();
+                assert_eq!(
+                    raised
+                        .iter()
+                        .filter(|(template, _text)| template == RESTART_CARD)
+                        .count(),
+                    1,
+                    "one card: {raised:?}"
+                );
+                // The notice's own toast: a catalogue restart template, or
+                // the spelled-out text as a system message.
+                let is_the_alert = |template: &str, text: &str| {
+                    let keyed = template.starts_with("RegionRestart");
+                    let spelled = text.contains("will restart");
+                    template != RESTART_CARD && (keyed || spelled)
+                };
+                assert!(
+                    !raised
+                        .iter()
+                        .any(|(template, text)| is_the_alert(template, text)),
+                    "the notice raised its alert as well: {raised:?}"
+                );
+
+                let now = agent.now();
+                agent
+                    .with_sim(|sim| {
+                        sim.send_agent_alert_message(
+                            agent_id,
+                            false,
+                            "/Region restart cancelled.",
+                            now,
+                        )
+                    })
+                    .await
+                    .map_err(|error| format!("sending the cancellation: {error}"))?;
+                let deadline = tokio::time::Instant::now()
+                    .checked_add(WAIT)
+                    .ok_or("the deadline overflows")?;
+                loop {
+                    let live = alpha
                         .notifications()
                         .await?
                         .into_iter()
-                        .map(|readout| (readout.template, readout.text))
-                        .collect();
-                    assert_eq!(
-                        raised
-                            .iter()
-                            .filter(|(template, _text)| template == RESTART_CARD)
-                            .count(),
-                        1,
-                        "one card: {raised:?}"
-                    );
-                    // The notice's own toast: a catalogue restart template, or
-                    // the spelled-out text as a system message.
-                    let is_the_alert = |template: &str, text: &str| {
-                        let keyed = template.starts_with("RegionRestart");
-                        let spelled = text.contains("will restart");
-                        template != RESTART_CARD && (keyed || spelled)
-                    };
-                    assert!(
-                        !raised
-                            .iter()
-                            .any(|(template, text)| is_the_alert(template, text)),
-                        "the notice raised its alert as well: {raised:?}"
-                    );
-
-                    let now = agent.now();
-                    agent
-                        .with_sim(|sim| {
-                            sim.send_agent_alert_message(
-                                agent_id,
-                                false,
-                                "/Region restart cancelled.",
-                                now,
-                            )
-                        })
-                        .await
-                        .map_err(|error| format!("sending the cancellation: {error}"))?;
-                    let deadline = tokio::time::Instant::now() + WAIT;
-                    loop {
-                        let live = alpha
-                            .notifications()
-                            .await?
-                            .into_iter()
-                            .any(|readout| readout.template == RESTART_CARD && readout.live);
-                        if !live {
-                            break;
-                        }
-                        if tokio::time::Instant::now() >= deadline {
-                            return Err("the cancellation left the countdown up".into());
-                        }
-                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        .any(|readout| readout.template == RESTART_CARD && readout.live);
+                    if !live {
+                        break;
                     }
-                    Ok(())
-                })?;
-        }
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err("the cancellation left the countdown up".into());
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -2875,7 +2863,7 @@ mod test {
     /// notecard dropped on the Covenant tab is confirmed, read through its item
     /// and set, Reset clears it, and the Region tab's message prompt sends what
     /// was typed to everyone in the region.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_manager_sets_resets_the_covenant_and_messages_the_region() -> Result<(), TestError> {
         stage("estate_covenant_and_message")
             .region(home())
@@ -3001,7 +2989,7 @@ mod test {
     /// **A ban's details come over the capability**: About Region's banned
     /// list names who set a ban, which the `setaccess` reply does not carry,
     /// and reads "n/a" for the dates the fake grid does not keep.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_banned_list_names_who_set_each_ban() -> Result<(), TestError> {
         stage("estate_ban_details")
             .region(home())
@@ -3063,100 +3051,102 @@ mod test {
     /// is a "You paid …" notice worded from its transaction block, and
     /// OpenSim's refusal of a paid purchase — a message box from nobody — the
     /// system tip.
-    #[test]
-    fn money_is_shown_and_told_as_each_grid_tells_it() -> Result<(), TestError> {
-        for (flavour, name, symbol) in [
-            (ImitatedGrid::SecondLife, "money_second_life", "L$"),
-            (ImitatedGrid::OpenSim, "money_open_sim", "OS$"),
-        ] {
-            stage(name)
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let balance = alpha.ui().test_id("status-readout:balance");
-                    let _shown = alpha
-                        .expect(&balance)
-                        .timeout(WAIT)
-                        .to_contain_text(symbol)
-                        .await?;
-                    let agent = stage.agent("Alpha").await?;
-                    let agent_id = stage.agent_id("Alpha")?;
-                    let now = agent.now();
-                    let (template, wanted) = match flavour {
-                        ImitatedGrid::SecondLife => {
-                            let reply = MoneyBalance {
-                                agent_id,
-                                transaction_id: Uuid::from_u128(0x5001),
-                                success: true,
-                                balance: LindenAmount(0),
-                                square_meters_credit: LandArea(0),
-                                square_meters_committed: LandArea(0),
-                                description: "You paid yourself L$1.".to_owned(),
-                                transaction: Some(MoneyTransaction {
-                                    transaction_type: 5001,
-                                    source: OwnerKey::Agent(agent_id),
-                                    dest: OwnerKey::Agent(agent_id),
-                                    amount: LindenAmount(1),
-                                    item_description: "Payment".to_owned(),
-                                }),
-                            };
-                            agent
-                                .with_sim(|sim| sim.send_money_balance_reply(&reply, now))
-                                .await
-                                .map_err(|error| format!("sending the balance: {error}"))?;
-                            ("PaymentSent", "L$1.")
-                        }
-                        _ => {
-                            let refusal = InstantMessage {
-                                from_agent_id: AgentKey::from(Uuid::nil()),
-                                from_agent_name: String::new(),
-                                to_agent_id: agent_id,
-                                dialog: ImDialog::MessageBox,
-                                from_group: false,
-                                region_id: None,
-                                position: RegionCoordinates::new(0.0, 0.0, 0.0),
-                                offline: false,
-                                timestamp: None,
-                                id: Uuid::nil(),
-                                parent_estate_id: 0,
-                                message: "Buying anything for a price other than zero is not \
-                                          implemented"
-                                    .to_owned(),
-                                binary_bucket: Vec::new(),
-                            };
-                            agent
-                                .with_sim(|sim| sim.send_instant_message(&refusal, now))
-                                .await
-                                .map_err(|error| format!("sending the refusal: {error}"))?;
-                            ("SystemMessageTip", "other than zero is not implemented")
-                        }
-                    };
-                    let _told = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(template)
-                        .await?;
-                    let told: Vec<String> = alpha
-                        .notifications()
-                        .await?
-                        .into_iter()
-                        .filter(|readout| readout.template == template)
-                        .map(|readout| plain(&readout.text))
-                        .collect();
-                    assert!(
-                        told.iter().any(|text| text.contains(wanted)),
-                        "{flavour:?}: {template} reads {told:?}"
-                    );
-                    if flavour == ImitatedGrid::SecondLife {
-                        assert!(
-                            told.iter().any(|text| text.starts_with("You paid ")),
-                            "the notice names the payee: {told:?}"
-                        );
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn money_is_shown_and_told_as_each_grid_tells_it(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("money", flavour);
+        let symbol = match flavour {
+            ImitatedGrid::SecondLife => "L$",
+            ImitatedGrid::OpenSim => "OS$",
+        };
+        stage(name)
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let balance = alpha.ui().test_id("status-readout:balance");
+                let _shown = alpha
+                    .expect(&balance)
+                    .timeout(WAIT)
+                    .to_contain_text(symbol)
+                    .await?;
+                let agent = stage.agent("Alpha").await?;
+                let agent_id = stage.agent_id("Alpha")?;
+                let now = agent.now();
+                let (template, wanted) = match flavour {
+                    ImitatedGrid::SecondLife => {
+                        let reply = MoneyBalance {
+                            agent_id,
+                            transaction_id: Uuid::from_u128(0x5001),
+                            success: true,
+                            balance: LindenAmount(0),
+                            square_meters_credit: LandArea(0),
+                            square_meters_committed: LandArea(0),
+                            description: "You paid yourself L$1.".to_owned(),
+                            transaction: Some(MoneyTransaction {
+                                transaction_type: 5001,
+                                source: OwnerKey::Agent(agent_id),
+                                dest: OwnerKey::Agent(agent_id),
+                                amount: LindenAmount(1),
+                                item_description: "Payment".to_owned(),
+                            }),
+                        };
+                        agent
+                            .with_sim(|sim| sim.send_money_balance_reply(&reply, now))
+                            .await
+                            .map_err(|error| format!("sending the balance: {error}"))?;
+                        ("PaymentSent", "L$1.")
                     }
-                    Ok(())
-                })?;
-        }
+                    _ => {
+                        let refusal = InstantMessage {
+                            from_agent_id: AgentKey::from(Uuid::nil()),
+                            from_agent_name: String::new(),
+                            to_agent_id: agent_id,
+                            dialog: ImDialog::MessageBox,
+                            from_group: false,
+                            region_id: None,
+                            position: RegionCoordinates::new(0.0, 0.0, 0.0),
+                            offline: false,
+                            timestamp: None,
+                            id: Uuid::nil(),
+                            parent_estate_id: 0,
+                            message: "Buying anything for a price other than zero is not \
+                                          implemented"
+                                .to_owned(),
+                            binary_bucket: Vec::new(),
+                        };
+                        agent
+                            .with_sim(|sim| sim.send_instant_message(&refusal, now))
+                            .await
+                            .map_err(|error| format!("sending the refusal: {error}"))?;
+                        ("SystemMessageTip", "other than zero is not implemented")
+                    }
+                };
+                let _told = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(template)
+                    .await?;
+                let told: Vec<String> = alpha
+                    .notifications()
+                    .await?
+                    .into_iter()
+                    .filter(|readout| readout.template == template)
+                    .map(|readout| plain(&readout.text))
+                    .collect();
+                assert!(
+                    told.iter().any(|text| text.contains(wanted)),
+                    "{flavour:?}: {template} reads {told:?}"
+                );
+                if flavour == ImitatedGrid::SecondLife {
+                    assert!(
+                        told.iter().any(|text| text.starts_with("You paid ")),
+                        "the notice names the payee: {told:?}"
+                    );
+                }
+                Ok(())
+            })?;
         Ok(())
     }
 }

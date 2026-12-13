@@ -83,7 +83,7 @@ mod test {
     /// on the All tab under the object's name; an object Beta does not own says nothing to Beta's window;
     /// and routed to nearby chat, a line is a debug line of Alpha's Nearby
     /// transcript.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_own_objects_errors_open_the_window_and_others_are_not_shown() -> Result<(), TestError> {
         StageBuilder::new("script_errors")
             .viewer_binary(VIEWER)

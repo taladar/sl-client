@@ -66,7 +66,7 @@ mod test {
     /// **Login and chrome**: the status bar names the region the viewer
     /// logged into, and the menu bar's Build ▸ Build Tools opens the Build
     /// window.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_status_bar_names_the_region_and_the_menu_bar_opens_the_build_window()
     -> Result<(), TestError> {
         stage("login_and_chrome", &["Alpha"]).run(async |stage: &Stage| {
@@ -95,7 +95,7 @@ mod test {
     /// camera sent back to the avatar, picking the new prim again leaves the
     /// camera outside it. The geometry and the sequence of the live
     /// two-resident test at its widest offset.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_ground_point_at_the_edge_of_the_view_is_revealed_and_rezzed_on() -> Result<(), TestError> {
         stage("ground_reveal", &["Alpha"]).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -183,7 +183,7 @@ mod test {
     /// and names it. Beta finds it by that name, selects it, and its transform
     /// controls are disabled, because Beta does not own the prim; Alpha's are
     /// enabled, because Alpha does.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_prim_rezzed_by_one_viewer_is_selected_but_not_editable_in_another() -> Result<(), TestError>
     {
         stage("one_prim_two_viewers", &["Alpha", "Beta"])
@@ -289,7 +289,7 @@ mod test {
     /// **Pie menu**: a right-click on a touch-handling prim opens the object
     /// pie with its slices, Touch enabled and Pay not; Touch sends the touch
     /// to the grid.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_object_pie_offers_its_slices_and_touch_reaches_the_grid() -> Result<(), TestError> {
         stage("object_pie", &["Alpha"])
             .needs(Need::GridControl)
@@ -356,84 +356,81 @@ mod test {
     /// of the release, in that order; and the grab says where on the prim it
     /// landed in the region's frame, which is what both grids hand a script
     /// as `llDetectedTouchPos`.
-    #[test]
-    fn a_left_click_reaches_the_grid_as_a_grab_an_update_and_a_degrab() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "left_click_touch_sl"),
-            (ImitatedGrid::OpenSim, "left_click_touch_opensim"),
-        ] {
-            stage(name, &["Alpha"])
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async move |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    rez_touch_box(stage, "Alpha").await?;
-                    let mut heard = stage.agent("Alpha").await?.events();
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_left_click_reaches_the_grid_as_a_grab_an_update_and_a_degrab(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("left_click_touch", flavour);
+        stage(name, &["Alpha"])
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async move |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                rez_touch_box(stage, "Alpha").await?;
+                let mut heard = stage.agent("Alpha").await?.events();
 
-                    let _touched = alpha
-                        .world()
-                        .object_named(TOUCH_BOX)
-                        .timeout(WAIT)
-                        .touch()
-                        .await?;
+                let _touched = alpha
+                    .world()
+                    .object_named(TOUCH_BOX)
+                    .timeout(WAIT)
+                    .touch()
+                    .await?;
 
-                    let said = tokio::time::timeout(WAIT, async {
-                        let mut said = Vec::new();
-                        loop {
-                            match heard.recv().await {
-                                Ok(ServerEvent::ObjectGrabbed(grab))
-                                    if grab.local_id == RegionLocalObjectId(TOUCH_BOX_LOCAL_ID) =>
-                                {
-                                    let at = grab
-                                        .surfaces
-                                        .first()
-                                        .map(|surface| surface.position.clone());
-                                    said.push(("grab", at));
-                                }
-                                Ok(ServerEvent::ObjectGrabMoved(_update)) => {
-                                    said.push(("update", None));
-                                }
-                                Ok(ServerEvent::ObjectReleased(release))
-                                    if release.local_id
-                                        == RegionLocalObjectId(TOUCH_BOX_LOCAL_ID) =>
-                                {
-                                    said.push(("degrab", None));
-                                    return Ok(said);
-                                }
-                                Ok(_other) => {}
-                                Err(error) => return Err(error),
+                let said = tokio::time::timeout(WAIT, async {
+                    let mut said = Vec::new();
+                    loop {
+                        match heard.recv().await {
+                            Ok(ServerEvent::ObjectGrabbed(grab))
+                                if grab.local_id == RegionLocalObjectId(TOUCH_BOX_LOCAL_ID) =>
+                            {
+                                let at = grab
+                                    .surfaces
+                                    .first()
+                                    .map(|surface| surface.position.clone());
+                                said.push(("grab", at));
                             }
+                            Ok(ServerEvent::ObjectGrabMoved(_update)) => {
+                                said.push(("update", None));
+                            }
+                            Ok(ServerEvent::ObjectReleased(release))
+                                if release.local_id == RegionLocalObjectId(TOUCH_BOX_LOCAL_ID) =>
+                            {
+                                said.push(("degrab", None));
+                                return Ok(said);
+                            }
+                            Ok(_other) => {}
+                            Err(error) => return Err(error),
                         }
-                    })
-                    .await;
-                    let said = match said {
-                        Ok(Ok(said)) => said,
-                        Ok(Err(error)) => {
-                            return Err(format!("the grid's event stream: {error}").into());
-                        }
-                        Err(_elapsed) => {
-                            return Err(format!("{flavour:?}: the touch was never released").into());
-                        }
-                    };
-                    let words: Vec<&str> = said.iter().map(|(word, _at)| *word).collect();
-                    assert_eq!(
-                        words,
-                        vec!["grab", "update", "degrab"],
-                        "{flavour:?}: what a left click on a touch prim sends"
-                    );
-                    let at = said
-                        .first()
-                        .and_then(|(_word, at)| at.clone())
-                        .ok_or("the grab stated no surface")?;
-                    assert!(
-                        (at.x - 132.0).abs() < 1.0
-                            && (at.y - 124.0).abs() < 1.0
-                            && (at.z - 25.5).abs() < 1.0,
-                        "{flavour:?}: the grab is on the box, in region metres: {at:?}"
-                    );
-                    Ok(())
-                })?;
-        }
+                    }
+                })
+                .await;
+                let said = match said {
+                    Ok(Ok(said)) => said,
+                    Ok(Err(error)) => {
+                        return Err(format!("the grid's event stream: {error}").into());
+                    }
+                    Err(_elapsed) => {
+                        return Err(format!("{flavour:?}: the touch was never released").into());
+                    }
+                };
+                let words: Vec<&str> = said.iter().map(|(word, _at)| *word).collect();
+                assert_eq!(
+                    words,
+                    vec!["grab", "update", "degrab"],
+                    "{flavour:?}: what a left click on a touch prim sends"
+                );
+                let at = said
+                    .first()
+                    .and_then(|(_word, at)| at.clone())
+                    .ok_or("the grab stated no surface")?;
+                assert!(
+                    (at.x - 132.0).abs() < 1.0
+                        && (at.y - 124.0).abs() < 1.0
+                        && (at.z - 25.5).abs() < 1.0,
+                    "{flavour:?}: the grab is on the box, in region metres: {at:?}"
+                );
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -444,7 +441,7 @@ mod test {
     /// transcript shows it from Alpha, and so does Alpha's own — the echo a
     /// viewer shows its own line by. On a live grid the two avatars must be
     /// within chat range of each other where they log in.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_line_said_in_one_viewer_is_heard_in_the_other() -> Result<(), TestError> {
         stage("two_viewer_chat", &["Alpha", "Beta"]).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -477,38 +474,40 @@ mod test {
     /// lines in nearby chat, others' included, since by default a debug line
     /// goes to the Script Errors window and only from Beta's own objects
     /// (`script_errors`).
-    #[test]
-    fn a_line_on_the_debug_channel_is_heard_as_each_grid_says_it() -> Result<(), TestError> {
-        for (flavour, name, kind) in [
-            (ImitatedGrid::SecondLife, "debug_line_second_life", "normal"),
-            (ImitatedGrid::OpenSim, "debug_line_open_sim", "debug"),
-        ] {
-            stage(name, &["Alpha", "Beta"])
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let beta = &stage.viewer("Beta")?;
-                    let _chat = beta
-                        .set_setting("ScriptErrorsShowIn", json!("chat"))
-                        .await?;
-                    let _others = beta
-                        .set_setting("ScriptErrorsFromOthers", json!(true))
-                        .await?;
-                    let bar = alpha.ui().test_id("nearby-chat-bar").role(Role::Textbox);
-                    let _typed = bar.fill(&format!("/{} {DEBUG_LINE}", i32::MAX)).await?;
-                    bar.press("Enter").await?;
-                    let _heard = beta
-                        .expect_state(Probe::Conversations)
-                        .timeout(WAIT)
-                        .to_include(json!([{ "lines": [{
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_line_on_the_debug_channel_is_heard_as_each_grid_says_it(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("debug_line", flavour);
+        let kind = match flavour {
+            ImitatedGrid::SecondLife => "normal",
+            ImitatedGrid::OpenSim => "debug",
+        };
+        stage(name, &["Alpha", "Beta"])
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let beta = &stage.viewer("Beta")?;
+                let _chat = beta
+                    .set_setting("ScriptErrorsShowIn", json!("chat"))
+                    .await?;
+                let _others = beta
+                    .set_setting("ScriptErrorsFromOthers", json!(true))
+                    .await?;
+                let bar = alpha.ui().test_id("nearby-chat-bar").role(Role::Textbox);
+                let _typed = bar.fill(&format!("/{} {DEBUG_LINE}", i32::MAX)).await?;
+                bar.press("Enter").await?;
+                let _heard = beta
+                    .expect_state(Probe::Conversations)
+                    .timeout(WAIT)
+                    .to_include(json!([{ "lines": [{
                             "text": DEBUG_LINE,
                             "chat_kind": kind,
                         }] }]))
-                        .await?;
-                    Ok(())
-                })?;
-        }
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -570,130 +569,128 @@ mod test {
     /// Both end a search with an entry that is no region, which must not
     /// become a row — and which, for a search that matched nothing, makes
     /// the list say so.
-    #[test]
-    fn the_world_map_teleports_to_the_neighbouring_region() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "world_map_teleport_second_life"),
-            (ImitatedGrid::OpenSim, "world_map_teleport_open_sim"),
-        ] {
-            let catalogue = scenarios::scenario("catalogue")
-                .ok_or("the catalogue scenario is not registered")?;
-            let home = catalogue.dress(RegionConfig {
-                name: HOME.to_owned(),
-                ..RegionConfig::default()
-            });
-            let neighbour = RegionConfig {
-                name: NEIGHBOUR.to_owned(),
-                grid_x: home.grid_x.saturating_add(1),
-                ..RegionConfig::default()
-            };
-            stage(name, &["Alpha"])
-                .region(home)
-                .region(neighbour)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let _opened = alpha
-                        .menu_path(&["menu-bar-world", "menu-bar-world-map"])
-                        .await?;
-                    let map = alpha.ui().window("worldmap");
-                    // A click on the map's centre selects the region Alpha
-                    // stands in; panned out over open water, a click asks
-                    // the grid about the cell, which names no region there.
-                    let _clicked = map.test_id("worldmap-surface").click().await?;
-                    let _home = alpha
-                        .expect(&map.test_id("worldmap-location"))
-                        .timeout(WAIT)
-                        .to_contain_text(HOME)
-                        .await?;
-                    let _pans = click_open_water(&map, WAIT).await?;
-                    if flavour == ImitatedGrid::OpenSim {
-                        let _typed = map
-                            .test_id("worldmap:search")
-                            .role(Role::Textbox)
-                            .fill("ighbou")
-                            .await?;
-                        // The map searches on Enter, never as it is typed in.
-                        map.test_id("worldmap:search")
-                            .role(Role::Textbox)
-                            .press("Enter")
-                            .await?;
-                        let _found = alpha
-                            .expect(&map.get(Locator::role(Role::ListItem).named(NEIGHBOUR)))
-                            .timeout(WAIT)
-                            .to_be_visible()
-                            .await?;
-                    }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_world_map_teleports_to_the_neighbouring_region(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("world_map_teleport", flavour);
+        let catalogue =
+            scenarios::scenario("catalogue").ok_or("the catalogue scenario is not registered")?;
+        let home = catalogue.dress(RegionConfig {
+            name: HOME.to_owned(),
+            ..RegionConfig::default()
+        });
+        let neighbour = RegionConfig {
+            name: NEIGHBOUR.to_owned(),
+            grid_x: home.grid_x.saturating_add(1),
+            ..RegionConfig::default()
+        };
+        stage(name, &["Alpha"])
+            .region(home)
+            .region(neighbour)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let _opened = alpha
+                    .menu_path(&["menu-bar-world", "menu-bar-world-map"])
+                    .await?;
+                let map = alpha.ui().window("worldmap");
+                // A click on the map's centre selects the region Alpha
+                // stands in; panned out over open water, a click asks
+                // the grid about the cell, which names no region there.
+                let _clicked = map.test_id("worldmap-surface").click().await?;
+                let _home = alpha
+                    .expect(&map.test_id("worldmap-location"))
+                    .timeout(WAIT)
+                    .to_contain_text(HOME)
+                    .await?;
+                let _pans = click_open_water(&map, WAIT).await?;
+                if flavour == ImitatedGrid::OpenSim {
                     let _typed = map
                         .test_id("worldmap:search")
                         .role(Role::Textbox)
-                        .fill(NEIGHBOUR)
+                        .fill("ighbou")
                         .await?;
                     // The map searches on Enter, never as it is typed in.
                     map.test_id("worldmap:search")
                         .role(Role::Textbox)
                         .press("Enter")
                         .await?;
-                    let _picked = map
-                        .get(Locator::role(Role::ListItem).named(NEIGHBOUR))
+                    let _found = alpha
+                        .expect(&map.get(Locator::role(Role::ListItem).named(NEIGHBOUR)))
                         .timeout(WAIT)
-                        .click()
+                        .to_be_visible()
                         .await?;
-                    // The search's closing entry is not a place, and the list
-                    // holds the one region the text matches.
-                    let rows = map.get(Locator::role(Role::ListItem)).count().await?;
-                    assert_eq!(rows, 1, "{flavour:?}: the rows of the search");
-                    let _asked = map
-                        .test_id("worldmap-button:teleport-selected")
-                        .click()
-                        .await?;
-                    let _arrived = alpha
-                        .expect_state(Probe::Agent)
-                        .at("/region/name")
-                        .timeout(TELEPORT)
-                        .to_equal(json!(NEIGHBOUR))
-                        .await?;
-                    let _shown = alpha
-                        .expect(&alpha.ui().test_id(REGION_READOUT))
-                        .to_have_text(NEIGHBOUR)
-                        .await?;
-                    let status = alpha.status().await?;
-                    assert_eq!(
-                        status.region.as_deref(),
-                        Some(NEIGHBOUR),
-                        "the status probe"
-                    );
-                    // A search that matches nothing says so once the grid has
-                    // ended it. Last, since OpenSim answers it with a modal
-                    // alert as well.
-                    let _typed = map
-                        .test_id("worldmap:search")
-                        .role(Role::Textbox)
-                        .fill("Nowhere")
-                        .await?;
-                    map.test_id("worldmap:search")
-                        .role(Role::Textbox)
-                        .press("Enter")
-                        .await?;
-                    let _said = alpha
-                        .expect(&map.test_id("worldmap-results-none-found"))
-                        .timeout(WAIT)
-                        .to_have_text("None found.")
-                        .await?;
-                    let rows = map.get(Locator::role(Role::ListItem)).count().await?;
-                    assert_eq!(
-                        rows, 0,
-                        "{flavour:?}: the rows of a search that matched nothing"
-                    );
-                    // The search row (field and Find button) and the note, for
-                    // a look at the layout.
-                    let artifacts = stage.artifacts("Alpha")?.to_path_buf();
-                    let _shot = alpha
-                        .screenshot(&artifacts.join("world-map.png"), None)
-                        .await?;
-                    Ok(())
-                })?;
-        }
+                }
+                let _typed = map
+                    .test_id("worldmap:search")
+                    .role(Role::Textbox)
+                    .fill(NEIGHBOUR)
+                    .await?;
+                // The map searches on Enter, never as it is typed in.
+                map.test_id("worldmap:search")
+                    .role(Role::Textbox)
+                    .press("Enter")
+                    .await?;
+                let _picked = map
+                    .get(Locator::role(Role::ListItem).named(NEIGHBOUR))
+                    .timeout(WAIT)
+                    .click()
+                    .await?;
+                // The search's closing entry is not a place, and the list
+                // holds the one region the text matches.
+                let rows = map.get(Locator::role(Role::ListItem)).count().await?;
+                assert_eq!(rows, 1, "{flavour:?}: the rows of the search");
+                let _asked = map
+                    .test_id("worldmap-button:teleport-selected")
+                    .click()
+                    .await?;
+                let _arrived = alpha
+                    .expect_state(Probe::Agent)
+                    .at("/region/name")
+                    .timeout(TELEPORT)
+                    .to_equal(json!(NEIGHBOUR))
+                    .await?;
+                let _shown = alpha
+                    .expect(&alpha.ui().test_id(REGION_READOUT))
+                    .to_have_text(NEIGHBOUR)
+                    .await?;
+                let status = alpha.status().await?;
+                assert_eq!(
+                    status.region.as_deref(),
+                    Some(NEIGHBOUR),
+                    "the status probe"
+                );
+                // A search that matches nothing says so once the grid has
+                // ended it. Last, since OpenSim answers it with a modal
+                // alert as well.
+                let _typed = map
+                    .test_id("worldmap:search")
+                    .role(Role::Textbox)
+                    .fill("Nowhere")
+                    .await?;
+                map.test_id("worldmap:search")
+                    .role(Role::Textbox)
+                    .press("Enter")
+                    .await?;
+                let _said = alpha
+                    .expect(&map.test_id("worldmap-results-none-found"))
+                    .timeout(WAIT)
+                    .to_have_text("None found.")
+                    .await?;
+                let rows = map.get(Locator::role(Role::ListItem)).count().await?;
+                assert_eq!(
+                    rows, 0,
+                    "{flavour:?}: the rows of a search that matched nothing"
+                );
+                // The search row (field and Find button) and the note, for
+                // a look at the layout.
+                let artifacts = stage.artifacts("Alpha")?.to_path_buf();
+                let _shot = alpha
+                    .screenshot(&artifacts.join("world-map.png"), None)
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -742,84 +739,82 @@ mod test {
     /// key with the key itself beneath it, and the agent is where it was. On
     /// the OpenSim flavour nothing narrates the teleport and nothing checks the
     /// preference: the agent arrives.
-    #[test]
-    fn a_teleport_ends_as_the_grid_it_is_on_ends_it() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "teleport_refused_second_life"),
-            (ImitatedGrid::OpenSim, "teleport_admitted_open_sim"),
-        ] {
-            let catalogue = scenarios::scenario("catalogue")
-                .ok_or("the catalogue scenario is not registered")?;
-            let home = catalogue.dress(RegionConfig {
-                name: HOME.to_owned(),
-                ..RegionConfig::default()
-            });
-            let rated = RegionConfig {
-                name: RATED.to_owned(),
-                grid_x: home.grid_x.saturating_add(10),
-                maturity: sl_proto::Maturity::Mature,
-                ..RegionConfig::default()
-            };
-            stage(name, &["Alpha"])
-                .region(home)
-                .region(rated)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    // The preference the viewer would have set through its
-                    // own preferences, stored where the grid keeps it.
-                    stage
-                        .agent("Alpha")
-                        .await?
-                        .with_sim(|sim| {
-                            sim.merge_agent_preferences(&sl_proto::AgentPreferences {
-                                max_access_pref: Some("PG".to_owned()),
-                                ..sl_proto::AgentPreferences::default()
-                            });
-                        })
-                        .await;
-                    ask_the_map_for(alpha, RATED).await?;
-                    match flavour {
-                        ImitatedGrid::SecondLife => {
-                            let _failed = alpha
-                                .expect_state(Probe::Agent)
-                                .at("/teleport/state")
-                                .timeout(TELEPORT)
-                                .to_equal(json!("failed"))
-                                .await?;
-                            let readout = alpha.agent().await?;
-                            let teleport = readout.teleport.ok_or("no teleport readout")?;
-                            let TeleportState::Failed { reason, detail } = teleport.state else {
-                                return Err(format!("the teleport is {:?}", teleport.state).into());
-                            };
-                            assert!(
-                                reason.contains("maturity rating"),
-                                "the refusal reads as the catalogue's text: {reason:?}"
-                            );
-                            assert!(
-                                detail
-                                    .as_deref()
-                                    .is_some_and(|detail| detail.contains("RegionTPAccessBlocked")),
-                                "the key the grid sent stays on the page: {detail:?}"
-                            );
-                            assert_eq!(
-                                readout.region.and_then(|region| region.name).as_deref(),
-                                Some(HOME),
-                                "a refused teleport leaves the agent where it was"
-                            );
-                        }
-                        ImitatedGrid::OpenSim => {
-                            let _arrived = alpha
-                                .expect_state(Probe::Agent)
-                                .at("/region/name")
-                                .timeout(TELEPORT)
-                                .to_equal(json!(RATED))
-                                .await?;
-                        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_teleport_ends_as_the_grid_it_is_on_ends_it(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("teleport", flavour);
+        let catalogue =
+            scenarios::scenario("catalogue").ok_or("the catalogue scenario is not registered")?;
+        let home = catalogue.dress(RegionConfig {
+            name: HOME.to_owned(),
+            ..RegionConfig::default()
+        });
+        let rated = RegionConfig {
+            name: RATED.to_owned(),
+            grid_x: home.grid_x.saturating_add(10),
+            maturity: sl_proto::Maturity::Mature,
+            ..RegionConfig::default()
+        };
+        stage(name, &["Alpha"])
+            .region(home)
+            .region(rated)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                // The preference the viewer would have set through its
+                // own preferences, stored where the grid keeps it.
+                stage
+                    .agent("Alpha")
+                    .await?
+                    .with_sim(|sim| {
+                        sim.merge_agent_preferences(&sl_proto::AgentPreferences {
+                            max_access_pref: Some("PG".to_owned()),
+                            ..sl_proto::AgentPreferences::default()
+                        });
+                    })
+                    .await;
+                ask_the_map_for(alpha, RATED).await?;
+                match flavour {
+                    ImitatedGrid::SecondLife => {
+                        let _failed = alpha
+                            .expect_state(Probe::Agent)
+                            .at("/teleport/state")
+                            .timeout(TELEPORT)
+                            .to_equal(json!("failed"))
+                            .await?;
+                        let readout = alpha.agent().await?;
+                        let teleport = readout.teleport.ok_or("no teleport readout")?;
+                        let TeleportState::Failed { reason, detail } = teleport.state else {
+                            return Err(format!("the teleport is {:?}", teleport.state).into());
+                        };
+                        assert!(
+                            reason.contains("maturity rating"),
+                            "the refusal reads as the catalogue's text: {reason:?}"
+                        );
+                        assert!(
+                            detail
+                                .as_deref()
+                                .is_some_and(|detail| detail.contains("RegionTPAccessBlocked")),
+                            "the key the grid sent stays on the page: {detail:?}"
+                        );
+                        assert_eq!(
+                            readout.region.and_then(|region| region.name).as_deref(),
+                            Some(HOME),
+                            "a refused teleport leaves the agent where it was"
+                        );
                     }
-                    Ok(())
-                })?;
-        }
+                    ImitatedGrid::OpenSim => {
+                        let _arrived = alpha
+                            .expect_state(Probe::Agent)
+                            .at("/region/name")
+                            .timeout(TELEPORT)
+                            .to_equal(json!(RATED))
+                            .await?;
+                    }
+                }
+                Ok(())
+            })?;
         Ok(())
     }
 }

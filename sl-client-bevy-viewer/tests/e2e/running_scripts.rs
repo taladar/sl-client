@@ -222,39 +222,35 @@ mod test {
     /// **A running script's dialog on each flavour**: told `dialog`, the
     /// script puts its card; the viewer's *Green* is the line its `listen`
     /// hears on the dialog's channel.
-    #[test]
-    fn a_running_script_hears_its_dialog_answered() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "running_dialog_second_life"),
-            (ImitatedGrid::OpenSim, "running_dialog_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .region(region(DIALOG_SOURCE, None)?)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let mut said = listen(stage, "Alpha").await?;
-                    tell(stage, "Alpha", "dialog").await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show("ScriptDialog")
-                        .await?;
-                    let _green = alpha
-                        .ui()
-                        .test_id("script-dialog-button:Green")
-                        .click()
-                        .await?;
-                    assert_eq!(
-                        told(&mut said).await?,
-                        "Picked: Green",
-                        "{flavour:?}: the script's listen"
-                    );
-                    Ok(())
-                })?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_running_script_hears_its_dialog_answered(flavour: ImitatedGrid) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("running_dialog", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .region(region(DIALOG_SOURCE, None)?)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let mut said = listen(stage, "Alpha").await?;
+                tell(stage, "Alpha", "dialog").await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show("ScriptDialog")
+                    .await?;
+                let _green = alpha
+                    .ui()
+                    .test_id("script-dialog-button:Green")
+                    .click()
+                    .await?;
+                assert_eq!(
+                    told(&mut said).await?,
+                    "Picked: Green",
+                    "{flavour:?}: the script's listen"
+                );
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -262,7 +258,7 @@ mod test {
     /// told `ask`, a script of an experience the agent has not answered puts
     /// the experience card; its *Yes* raises `experience_permissions` in the
     /// script and puts the experience on the agent's allowed list.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_running_script_is_granted_its_experience_on_the_card() -> Result<(), TestError> {
         let experience = stranger_experience();
         StageBuilder::new("running_experience_second_life")

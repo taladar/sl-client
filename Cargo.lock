@@ -9325,6 +9325,7 @@ dependencies = [
  "sl-automation-proto",
  "sl-client-bevy",
  "sl-client-bevy-viewer",
+ "sl-e2e-macros",
  "sl-fake-grid",
  "sl-proto",
  "sl-repl",
@@ -9340,6 +9341,15 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wgpu",
+]
+
+[[package]]
+name = "sl-e2e-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

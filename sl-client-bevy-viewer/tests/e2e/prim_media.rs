@@ -151,7 +151,7 @@ mod test {
     }
 
     /// [`another_avatars_navigation_is_fetched`] on the Second Life flavour.
-    #[test]
+    #[sl_e2e::stage_test]
     fn another_avatars_navigation_is_fetched_on_second_life() -> Result<(), TestError> {
         stage("prim_media_navigate_second_life", ImitatedGrid::SecondLife)?
             .run(another_avatars_navigation_is_fetched)?;
@@ -159,7 +159,7 @@ mod test {
     }
 
     /// [`another_avatars_navigation_is_fetched`] on the OpenSim flavour.
-    #[test]
+    #[sl_e2e::stage_test]
     fn another_avatars_navigation_is_fetched_on_opensim() -> Result<(), TestError> {
         stage("prim_media_navigate_opensim", ImitatedGrid::OpenSim)?
             .run(another_avatars_navigation_is_fetched)?;

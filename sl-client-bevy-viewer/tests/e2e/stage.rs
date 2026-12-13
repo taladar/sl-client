@@ -31,7 +31,7 @@ mod test {
     /// floater by its toolbar button while Beta waits for a grid marker, which
     /// the test sends once Alpha's floater is up. Beta's own inventory stays
     /// shut: the viewers are two, not one seen twice.
-    #[test]
+    #[sl_e2e::stage_test]
     fn one_viewer_opens_a_floater_while_the_other_waits_for_a_marker() -> Result<(), StageError> {
         stage("floater_and_marker", &["Alpha", "Beta"])
             .needs(Need::GridControl)
@@ -72,54 +72,60 @@ mod test {
     /// backend: the panic comes back as it was thrown — not wrapped in a
     /// teardown failure, which is what a viewer that would not log out or a
     /// stranded session would have made of it — and no viewer process is
-    /// left. Each backend separately, since a resumed panic ends the run.
-    #[test]
+    /// left. Each backend is a test of its own, since a resumed panic ends
+    /// the run.
+    #[sl_e2e::stage_test]
     #[expect(
         clippy::panic,
         reason = "the test body panics on purpose: the teardown after a panic is the subject"
     )]
     fn a_panicking_body_still_logs_every_viewer_out() -> Result<(), StageError> {
-        for backend in [Backend::InProcess, Backend::Process] {
-            let pids = Arc::new(Mutex::new(Vec::new()));
-            let builder = stage("panicking_body", &["Gamma"]).backends([backend]);
-            let recorded = Arc::clone(&pids);
-            let caught = std::panic::catch_unwind(AssertUnwindSafe(|| {
-                builder.run(async |stage: &Stage| {
-                    if let Some(pid) = stage.pid("Gamma")? {
-                        recorded
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .push(pid);
-                    }
-                    std::panic::panic_any(format!("the body panics on the {}", stage.backend()))
-                })
-            }));
-            let payload = match caught {
-                Err(payload) => payload,
-                // No GPU adapter: the stage skipped, and no body ran.
-                Ok(skipped) => return skipped,
-            };
-            let message = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .unwrap_or_default();
-            assert_eq!(
-                message,
-                format!("the body panics on the {backend}"),
-                "the teardown failed after the panic"
+        let pids = Arc::new(Mutex::new(Vec::new()));
+        let builder = stage("panicking_body", &["Gamma"]);
+        let recorded = Arc::clone(&pids);
+        let backend = Arc::new(Mutex::new(None));
+        let ran_on = Arc::clone(&backend);
+        let caught = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            builder.run(async |stage: &Stage| {
+                *ran_on.lock().unwrap_or_else(PoisonError::into_inner) = Some(stage.backend());
+                if let Some(pid) = stage.pid("Gamma")? {
+                    recorded
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(pid);
+                }
+                std::panic::panic_any(format!("the body panics on the {}", stage.backend()))
+            })
+        }));
+        let payload = match caught {
+            Err(payload) => payload,
+            // No GPU adapter, or a backend SL_E2E_BACKEND leaves out: the
+            // stage skipped, and no body ran.
+            Ok(skipped) => return skipped,
+        };
+        let Some(backend) = *backend.lock().unwrap_or_else(PoisonError::into_inner) else {
+            panic!("the stage panicked before its body ran");
+        };
+        let message = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(
+            message,
+            format!("the body panics on the {backend}"),
+            "the teardown failed after the panic"
+        );
+        let pids = pids.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        assert_eq!(
+            pids.len(),
+            usize::from(backend == Backend::Process),
+            "one viewer process on the process backend, none in process"
+        );
+        for pid in pids {
+            assert!(
+                fs_err::metadata(format!("/proc/{pid}")).is_err(),
+                "viewer process {pid} outlived its stage"
             );
-            let pids = pids.lock().unwrap_or_else(PoisonError::into_inner).clone();
-            assert_eq!(
-                pids.len(),
-                usize::from(backend == Backend::Process),
-                "one viewer process on the process backend, none in process"
-            );
-            for pid in pids {
-                assert!(
-                    fs_err::metadata(format!("/proc/{pid}")).is_err(),
-                    "viewer process {pid} outlived its stage"
-                );
-            }
         }
         Ok(())
     }

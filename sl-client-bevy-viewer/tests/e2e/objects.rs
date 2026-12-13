@@ -387,7 +387,7 @@ mod test {
     /// draw distance leave the viewer's world and none is left hanging off a
     /// root that went; back at 256 m they are there again. On a grid that does
     /// not cull, the same moves change nothing.
-    #[test]
+    #[sl_e2e::stage_test]
     fn objects_out_of_range_leave_whole_and_come_back() -> Result<(), TestError> {
         StageBuilder::new("objects_range")
             .viewer_binary(VIEWER)
@@ -400,30 +400,27 @@ mod test {
     /// whose row of prims runs out to 72 m from the start: the Second Life
     /// flavour takes the far end of it away at 32 m and brings it back whole,
     /// the OpenSim flavour keeps every prim.
-    #[test]
-    fn each_fake_flavour_keeps_to_its_range() -> Result<(), TestError> {
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn each_fake_flavour_keeps_to_its_range(flavour: ImitatedGrid) -> Result<(), TestError> {
         let catalogue = sl_fake_grid::fixtures::scenarios::scenario("catalogue")
             .ok_or("the catalogue scenario is not registered")?
             .dress(RegionConfig::default());
-        StageBuilder::new("objects_range_second_life")
-            .viewer_binary(VIEWER)
-            .viewer("Alpha")
-            .region(catalogue.clone())
-            .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
-            .run(range_culled)?;
-        StageBuilder::new("objects_range_open_sim")
+        let stage = StageBuilder::new(sl_e2e::flavoured("objects_range", flavour))
             .viewer_binary(VIEWER)
             .viewer("Alpha")
             .region(catalogue)
-            .configure_grid(|grid| grid.imitates(ImitatedGrid::OpenSim))
-            .run(range_kept)?;
+            .configure_grid(move |grid| grid.imitates(flavour));
+        match flavour {
+            ImitatedGrid::SecondLife => stage.run(range_culled)?,
+            ImitatedGrid::OpenSim => stage.run(range_kept)?,
+        }
         Ok(())
     }
 
     /// **Objects from whichever grid this is**: on a live grid
     /// (`SL_E2E_GRID=opensim|aditi`) that is the grid's own stream — compressed
     /// updates, sent at once because the viewer says its cache is empty.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_viewers_world_holds_the_regions_objects() -> Result<(), TestError> {
         StageBuilder::new("objects_arrival")
             .viewer_binary(VIEWER)
@@ -435,19 +432,14 @@ mod test {
     /// **Objects from each fake flavour**, which differ in whether the agent
     /// is sent its own appearance for the handshake flags it gave, and pack a
     /// region's prims four or five to a message.
-    #[test]
-    fn each_fake_flavours_objects_arrive() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "objects_second_life"),
-            (ImitatedGrid::OpenSim, "objects_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .region(RegionConfig::default())
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(the_world_holds_objects)?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn each_fake_flavours_objects_arrive(flavour: ImitatedGrid) -> Result<(), TestError> {
+        StageBuilder::new(sl_e2e::flavoured("objects", flavour))
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .region(RegionConfig::default())
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(the_world_holds_objects)?;
         Ok(())
     }
 
@@ -857,20 +849,17 @@ mod test {
     /// (Second Life) or not (OpenSim), and is what a fresh selection reads
     /// back; and a select the grid does not answer leaves the name blank and
     /// shut rather than editable.
-    #[test]
-    fn the_build_window_follows_the_record_on_each_fake_flavour() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "record_second_life"),
-            (ImitatedGrid::OpenSim, "record_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's unnamed box, to rez on"))
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(the_build_window_follows_the_record)?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_build_window_follows_the_record_on_each_fake_flavour(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        StageBuilder::new(sl_e2e::flavoured("record", flavour))
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(the_build_window_follows_the_record)?;
         Ok(())
     }
 
@@ -879,7 +868,7 @@ mod test {
     /// rename and fresh read against the grid's own answers — Second Life's,
     /// which come a third of a second after the select and after every
     /// rename, and OpenSim's, which answers the select and not the rename.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_build_window_follows_a_live_grids_record() -> Result<(), TestError> {
         StageBuilder::new("record_live")
             .viewer_binary(VIEWER)
@@ -1073,27 +1062,24 @@ mod test {
     /// **The behaviour checkboxes, on each fake flavour**: on an owned prim
     /// Physical, Temporary and Phantom each read unticked, and each sets its
     /// own flag in the grid's record and no other.
-    #[test]
-    fn each_behaviour_checkbox_sets_its_own_flag_on_each_fake_flavour() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "behaviour_second_life"),
-            (ImitatedGrid::OpenSim, "behaviour_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's unnamed box, to rez on"))
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(each_behaviour_checkbox_sets_its_own_flag)?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn each_behaviour_checkbox_sets_its_own_flag_on_each_fake_flavour(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        StageBuilder::new(sl_e2e::flavoured("behaviour", flavour))
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(each_behaviour_checkbox_sets_its_own_flag)?;
         Ok(())
     }
 
     /// **The behaviour checkboxes, live** (`SL_E2E_GRID=opensim|aditi`, where
     /// the avatar stands on land it may build on): the same against what the
     /// grid sends back after each flag update.
-    #[test]
+    #[sl_e2e::stage_test]
     fn each_behaviour_checkbox_sets_its_own_flag_on_a_live_grid() -> Result<(), TestError> {
         StageBuilder::new("behaviour_live")
             .viewer_binary(VIEWER)
@@ -1108,48 +1094,43 @@ mod test {
     /// flavour grants none, as a stock OpenSim grants none
     /// (`book/src/gridspec/materials.md`), and the tab is greyed rather than
     /// left to send edits nothing takes.
-    #[test]
-    fn the_pbr_mode_is_offered_where_the_grid_takes_it_on_each_fake_flavour()
-    -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "pbr_mode_second_life"),
-            (ImitatedGrid::OpenSim, "pbr_mode_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's box, to select"))
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async move |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    arrived(alpha).await?;
-                    alpha.press("Ctrl+B").await?;
-                    let build = alpha.ui().window("build-tools");
-                    let _open = alpha.expect(&build).timeout(WAIT).to_be_visible().await?;
-                    let _moving = build
-                        .get(Locator::role(Role::Radio).name_key("build-tool-move"))
-                        .click()
-                        .await?;
-                    let _selected = alpha
-                        .world()
-                        .object_named(UNNAMED)
-                        .timeout(WAIT)
-                        .select()
-                        .await?;
-                    let _texture = build
-                        .get(Locator::role(Role::Tab).name_key("build-tab-texture"))
-                        .click()
-                        .await?;
-                    let pbr =
-                        build.get(Locator::role(Role::Tab).name_key("build-tex-matmedia-pbr"));
-                    let offered = alpha.expect(&pbr).timeout(WAIT);
-                    let _seen = match flavour {
-                        ImitatedGrid::SecondLife => offered.to_be_enabled().await?,
-                        ImitatedGrid::OpenSim => offered.to_be_disabled().await?,
-                    };
-                    Ok(())
-                })?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_pbr_mode_is_offered_where_the_grid_takes_it_on_each_fake_flavour(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        StageBuilder::new(sl_e2e::flavoured("pbr_mode", flavour))
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's box, to select"))
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async move |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                arrived(alpha).await?;
+                alpha.press("Ctrl+B").await?;
+                let build = alpha.ui().window("build-tools");
+                let _open = alpha.expect(&build).timeout(WAIT).to_be_visible().await?;
+                let _moving = build
+                    .get(Locator::role(Role::Radio).name_key("build-tool-move"))
+                    .click()
+                    .await?;
+                let _selected = alpha
+                    .world()
+                    .object_named(UNNAMED)
+                    .timeout(WAIT)
+                    .select()
+                    .await?;
+                let _texture = build
+                    .get(Locator::role(Role::Tab).name_key("build-tab-texture"))
+                    .click()
+                    .await?;
+                let pbr = build.get(Locator::role(Role::Tab).name_key("build-tex-matmedia-pbr"));
+                let offered = alpha.expect(&pbr).timeout(WAIT);
+                let _seen = match flavour {
+                    ImitatedGrid::SecondLife => offered.to_be_enabled().await?,
+                    ImitatedGrid::OpenSim => offered.to_be_disabled().await?,
+                };
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -1593,7 +1574,7 @@ mod test {
     /// viewer has to make the item with `CreateInventoryItem` and save the
     /// bytes into it over `UpdateMaterialAgentInventory`, as the reference
     /// does; the grid has to come to hold the box's material under the item.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_pbr_material_is_saved_to_inventory_on_the_second_life_flavour() -> Result<(), TestError> {
         let [east, north, up] = MIRROR_SCENE_AVATAR;
         StageBuilder::new("pbr_save_second_life")
@@ -1610,7 +1591,7 @@ mod test {
     /// (`SL_E2E_GRID=aditi`, where the avatar stands on land it may build
     /// on): a rezzed box given a polished PBR material, saved to inventory
     /// and read back in the material editor.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_pbr_material_is_saved_to_inventory_on_second_life() -> Result<(), TestError> {
         StageBuilder::new("pbr_save_live")
             .viewer_binary(VIEWER)
@@ -1743,19 +1724,17 @@ mod test {
     /// item shows in the inventory window with either grid's masks, a drag
     /// out of the window puts an object of the same name back, and Delete
     /// takes that away.
-    #[test]
-    fn a_prim_is_taken_and_rezzed_again_on_each_fake_flavour() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "take_second_life"),
-            (ImitatedGrid::OpenSim, "take_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's unnamed box, to rez on"))
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(a_prim_is_taken_and_rezzed_again)?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_prim_is_taken_and_rezzed_again_on_each_fake_flavour(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("take", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(a_prim_is_taken_and_rezzed_again)?;
         Ok(())
     }
 
@@ -1763,7 +1742,7 @@ mod test {
     /// avatar stands on land it may build on): the same against the grid's
     /// own kills and its own item. The item stays in the avatar's Objects
     /// folder, and a copy of it in its Trash.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_prim_is_taken_and_rezzed_again_on_a_live_grid() -> Result<(), TestError> {
         StageBuilder::new("take_live")
             .viewer_binary(VIEWER)
@@ -1996,21 +1975,19 @@ mod test {
     /// prim back where it stood and Ctrl+Y where it was moved to; and on
     /// Second Life a prim sent off the region's edge leaves the world and its
     /// item shows in the inventory window.
-    #[test]
-    fn an_edit_reads_what_the_grid_kept_on_each_fake_flavour() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "edit_second_life"),
-            (ImitatedGrid::OpenSim, "edit_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's unnamed box, to rez on"))
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async move |stage: &Stage| {
-                    an_edit_reads_what_the_grid_kept(stage, flavour).await
-                })?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn an_edit_reads_what_the_grid_kept_on_each_fake_flavour(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("edit", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async move |stage: &Stage| {
+                an_edit_reads_what_the_grid_kept(stage, flavour).await
+            })?;
         Ok(())
     }
 
@@ -2018,7 +1995,7 @@ mod test {
     /// (`SL_E2E_GRID=opensim|aditi`, where the avatar stands on land it may
     /// build on): the same against the grid's own limits and its own
     /// refusals. On Second Life the prim ends in the avatar's Lost And Found.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_edit_reads_what_the_grid_kept_on_a_live_grid() -> Result<(), TestError> {
         StageBuilder::new("edit_live")
             .viewer_binary(VIEWER)
@@ -2189,26 +2166,22 @@ mod test {
     /// Second-Life flavour refuses it with `LinkFailed`, an alert the viewer
     /// has no template for and shows in the grid's own words, and the prims
     /// stay free; the OpenSim flavour links them.
-    #[test]
-    fn a_link_too_far_apart_on_each_fake_flavour() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "link_second_life"),
-            (ImitatedGrid::OpenSim, "link_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's unnamed box, to rez on"))
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async move |stage: &Stage| a_link_too_far_apart(stage, flavour).await)?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_link_too_far_apart_on_each_fake_flavour(flavour: ImitatedGrid) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("link", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async move |stage: &Stage| a_link_too_far_apart(stage, flavour).await)?;
         Ok(())
     }
 
     /// **A link of prims a hundred metres apart, live**
     /// (`SL_E2E_GRID=opensim|aditi`, where the avatar stands on land it may
     /// build on): the same against the grid's own refusal, or its own link.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_link_too_far_apart_on_a_live_grid() -> Result<(), TestError> {
         StageBuilder::new("link_live")
             .viewer_binary(VIEWER)
@@ -2447,29 +2420,27 @@ mod test {
     /// the Content tab showing what the grid last listed. On the Second-Life
     /// flavour, which has experiences, the script editor says which one a
     /// script is under and its save names it again.
-    #[test]
-    fn a_prims_contents_follow_the_grid_on_each_fake_flavour() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "contents_second_life"),
-            (ImitatedGrid::OpenSim, "contents_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's unnamed box, to rez on"))
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .fake_task_inventory_reply_grace(LISTING_GRACE)
-                .run(async move |stage: &Stage| {
-                    a_prims_contents_follow_the_grid(stage, flavour).await
-                })?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_prims_contents_follow_the_grid_on_each_fake_flavour(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("contents", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .fake_task_inventory_reply_grace(LISTING_GRACE)
+            .run(async move |stage: &Stage| {
+                a_prims_contents_follow_the_grid(stage, flavour).await
+            })?;
         Ok(())
     }
 
     /// **A prim's contents, live** (`SL_E2E_GRID=opensim|aditi`, where the
     /// avatar stands on land it may build on): the same rows against the
     /// grid's own listing, without the write nothing answers.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_prims_contents_follow_the_grid_on_a_live_grid() -> Result<(), TestError> {
         StageBuilder::new("contents_live")
             .viewer_binary(VIEWER)
@@ -2503,7 +2474,7 @@ mod test {
     /// grid's report of the fault opens the Script Errors window on the
     /// grid's own words (`book/src/gridspec/lsl.md` § Run-time errors) —
     /// Second Life's `Math Error`, OpenSim's division by zero.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_scripts_fault_opens_the_script_errors_window_on_a_live_grid() -> Result<(), TestError> {
         StageBuilder::new("script_fault_live")
             .viewer_binary(VIEWER)
@@ -2649,19 +2620,17 @@ mod test {
     /// save as the grid it imitates — Second Life's one error at the token
     /// its parser stood on, column in bytes; YEngine's at the fault, in
     /// characters — and the editor lists it at the same line and column.
-    #[test]
-    fn a_failed_compile_is_listed_in_the_editor_on_each_fake_flavour() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "compile_second_life"),
-            (ImitatedGrid::OpenSim, "compile_open_sim"),
-        ] {
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .needs(Need::Content("the stock scene's unnamed box, to rez on"))
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| a_failed_compile_is_listed_in_the_editor(stage).await)?;
-        }
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_failed_compile_is_listed_in_the_editor_on_each_fake_flavour(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("compile", flavour);
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| a_failed_compile_is_listed_in_the_editor(stage).await)?;
         Ok(())
     }
 
@@ -2904,7 +2873,7 @@ mod test {
     /// a prim taken and worn from the inventory stays drawn on the avatar, once
     /// and listed as worn, across a teleport away and back, and goes when it is
     /// taken off. The item stays in the avatar's Objects folder.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_worn_prim_follows_the_avatar_on_a_live_grid() -> Result<(), TestError> {
         StageBuilder::new("attachment_live")
             .viewer_binary(VIEWER)
@@ -3125,7 +3094,7 @@ mod test {
     /// makes the prim a phantom, transparent box probe; Mirror (Everything)
     /// makes it a dynamic mirror the viewer re-renders every frame; and the
     /// checkbox unticked takes the probe off again.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_prim_is_made_a_mirror_and_back_on_the_fake_grid() -> Result<(), TestError> {
         StageBuilder::new("mirror_fake")
             .viewer_binary(VIEWER)
@@ -3385,7 +3354,7 @@ mod test {
     /// on): a pane given a polished PBR material and, round it, a probe made a
     /// dynamic mirror from the Build window; the viewer captures the mirror
     /// live, and `mirror.png` shows what the camera sees of it.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_mirror_reflects_the_avatar_on_second_life() -> Result<(), TestError> {
         StageBuilder::new("mirror_live")
             .viewer_binary(VIEWER)
@@ -3505,7 +3474,7 @@ mod test {
     /// the avatar, turned so the camera behind it sees the avatar in the pane;
     /// with realtime mirrors on the viewer captures the probe live, and
     /// `mirror.png` among the viewer's artifacts shows what the camera sees.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_mirror_shows_the_avatar_on_the_fake_grid() -> Result<(), TestError> {
         let [east, north, up] = MIRROR_SCENE_AVATAR;
         StageBuilder::new("mirror_scene_fake")

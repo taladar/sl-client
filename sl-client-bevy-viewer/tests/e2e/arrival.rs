@@ -197,7 +197,7 @@ mod test {
     /// behind the avatar — its old coordinates mean nothing there. Parked
     /// again and teleported within the region, it stays exactly where it was:
     /// that framing may be how the destination was chosen.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_distant_teleport_resets_the_camera_and_a_local_one_keeps_it() -> Result<(), TestError> {
         stage("camera_after_teleport", [east(FAR, 10)])
             .needs(Need::GridControl)
@@ -264,7 +264,7 @@ mod test {
     /// north, with the crossing's motion pointing east, it still faces north.
     /// Once quiet after each, the agent's position is the destination's, not
     /// the region-local coordinates it held where it came from.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_teleport_arrival_faces_the_stated_way_and_a_crossing_turns_nothing()
     -> Result<(), TestError> {
         stage("arrival_facing", [east(FAR, 10), east(NEXT_DOOR, 11)])

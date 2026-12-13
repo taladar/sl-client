@@ -226,7 +226,7 @@ mod test {
     /// (`IM_TASK_INVENTORY_ACCEPTED` / `_DECLINED`), naming the offer's id.
     /// The client used to read an offer only with an id in its bucket, so an
     /// object's raised no card at all.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_objects_offer_raises_a_card_and_is_answered_as_an_objects() -> Result<(), TestError> {
         stage("object_offer_card", &["Alpha"])
             .needs(Need::GridControl)
@@ -321,136 +321,133 @@ mod test {
     /// `TeleportLureRequest` for it. A teleport *request* raises a card of its
     /// own, whose Decline sends nothing — there is no message for it — and
     /// whose Offer Teleport answers with a `StartLure` to the requester.
-    #[test]
-    fn a_teleport_offer_shows_its_rating_and_every_answer_reaches_the_grid() -> Result<(), TestError>
-    {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "lure_cards_second_life"),
-            (ImitatedGrid::OpenSim, "lure_cards_open_sim"),
-        ] {
-            stage(name, &["Alpha"])
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let stranger = AgentKey::from(Uuid::from_u128(STRANGER));
-                    let home = stage
-                        .grid()?
-                        .region_handle(&RegionConfig::default().name)
-                        .ok_or("the stage has no home region")?;
-                    // The offer as each grid sends it.
-                    let (lure, bucket): (Uuid, &[u8]) = match flavour {
-                        ImitatedGrid::SecondLife => (
-                            Uuid::from_u128(0x3b6b_7c62_8f8f_4e34_9c1a_79c2_e2ba_0fd1),
-                            b"256000|256000|128|128|25|-1|0|-0|M \0",
-                        ),
-                        ImitatedGrid::OpenSim => (
-                            sl_proto::FakeParcelId {
-                                region_handle: home,
-                                x: 100,
-                                y: 100,
-                                z: 30,
-                            }
-                            .to_uuid(),
-                            b"",
-                        ),
-                    };
-                    let mut heard = stage.agent("Alpha").await?.events();
-
-                    // An offer, declined.
-                    deliver(
-                        stage,
-                        "Alpha",
-                        &lure_from_stranger(stage, "Alpha", ImDialog::LureUser, lure, bucket)?,
-                    )
-                    .await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(TELEPORT_OFFER)
-                        .await?;
-                    let rating = offer_card(alpha)
-                        .get(Locator::role(Role::Text).name_containing(RATING_LINE));
-                    match flavour {
-                        ImitatedGrid::SecondLife => {
-                            let _rated = alpha
-                                .expect(&rating)
-                                .timeout(WAIT)
-                                .to_contain_text("Moderate")
-                                .await?;
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn a_teleport_offer_shows_its_rating_and_every_answer_reaches_the_grid(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("lure_cards", flavour);
+        stage(name, &["Alpha"])
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let stranger = AgentKey::from(Uuid::from_u128(STRANGER));
+                let home = stage
+                    .grid()?
+                    .region_handle(&RegionConfig::default().name)
+                    .ok_or("the stage has no home region")?;
+                // The offer as each grid sends it.
+                let (lure, bucket): (Uuid, &[u8]) = match flavour {
+                    ImitatedGrid::SecondLife => (
+                        Uuid::from_u128(0x3b6b_7c62_8f8f_4e34_9c1a_79c2_e2ba_0fd1),
+                        b"256000|256000|128|128|25|-1|0|-0|M \0",
+                    ),
+                    ImitatedGrid::OpenSim => (
+                        sl_proto::FakeParcelId {
+                            region_handle: home,
+                            x: 100,
+                            y: 100,
+                            z: 30,
                         }
-                        ImitatedGrid::OpenSim => assert_eq!(
-                            rating.count().await?,
-                            0,
-                            "an offer that states no rating shows none"
-                        ),
+                        .to_uuid(),
+                        b"",
+                    ),
+                };
+                let mut heard = stage.agent("Alpha").await?.events();
+
+                // An offer, declined.
+                deliver(
+                    stage,
+                    "Alpha",
+                    &lure_from_stranger(stage, "Alpha", ImDialog::LureUser, lure, bucket)?,
+                )
+                .await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(TELEPORT_OFFER)
+                    .await?;
+                let rating =
+                    offer_card(alpha).get(Locator::role(Role::Text).name_containing(RATING_LINE));
+                match flavour {
+                    ImitatedGrid::SecondLife => {
+                        let _rated = alpha
+                            .expect(&rating)
+                            .timeout(WAIT)
+                            .to_contain_text("Moderate")
+                            .await?;
                     }
-                    answer_offer(alpha, "Decline").await?;
-                    let _declined = grid_hears(&mut heard, "lure decline", |event| {
-                        matches!(event, ServerEvent::InstantMessage(im)
+                    ImitatedGrid::OpenSim => assert_eq!(
+                        rating.count().await?,
+                        0,
+                        "an offer that states no rating shows none"
+                    ),
+                }
+                answer_offer(alpha, "Decline").await?;
+                let _declined = grid_hears(&mut heard, "lure decline", |event| {
+                    matches!(event, ServerEvent::InstantMessage(im)
                             if im.dialog == ImDialog::LureDeclined
                                 && im.to_agent_id == stranger
                                 && im.id == lure)
-                    })
-                    .await?;
+                })
+                .await?;
 
-                    // A request: Decline is silent, Offer Teleport is an offer.
-                    let request = lure_from_stranger(
-                        stage,
-                        "Alpha",
-                        ImDialog::TeleportRequest,
-                        Uuid::nil(),
-                        b"",
-                    )?;
-                    deliver(stage, "Alpha", &request).await?;
-                    let _asked = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(TELEPORT_REQUEST)
-                        .await?;
-                    let sent_before = logged(alpha, LogStream::Command, "OfferTeleport").await?;
-                    answer_offer(alpha, "Decline").await?;
-                    assert_eq!(
-                        logged(alpha, LogStream::Command, "OfferTeleport").await?,
-                        sent_before,
-                        "declining a teleport request sends nothing"
-                    );
-                    deliver(stage, "Alpha", &request).await?;
-                    let _asked_again = alpha
-                        .expect(&offer_card(alpha))
-                        .timeout(WAIT)
-                        .to_be_visible()
-                        .await?;
-                    answer_offer(alpha, "Accept").await?;
-                    let _offered = grid_hears(&mut heard, "answering offer", |event| {
-                        matches!(event, ServerEvent::LureOffered { targets, .. }
+                // A request: Decline is silent, Offer Teleport is an offer.
+                let request = lure_from_stranger(
+                    stage,
+                    "Alpha",
+                    ImDialog::TeleportRequest,
+                    Uuid::nil(),
+                    b"",
+                )?;
+                deliver(stage, "Alpha", &request).await?;
+                let _asked = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(TELEPORT_REQUEST)
+                    .await?;
+                let sent_before = logged(alpha, LogStream::Command, "OfferTeleport").await?;
+                answer_offer(alpha, "Decline").await?;
+                assert_eq!(
+                    logged(alpha, LogStream::Command, "OfferTeleport").await?,
+                    sent_before,
+                    "declining a teleport request sends nothing"
+                );
+                deliver(stage, "Alpha", &request).await?;
+                let _asked_again = alpha
+                    .expect(&offer_card(alpha))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+                answer_offer(alpha, "Accept").await?;
+                let _offered = grid_hears(&mut heard, "answering offer", |event| {
+                    matches!(event, ServerEvent::LureOffered { targets, .. }
                             if targets.as_slice() == [stranger])
-                    })
-                    .await?;
+                })
+                .await?;
 
-                    // An offer, accepted: the lure it named is the one asked
-                    // for. (Last: a Second-Life-flavoured grid holds no such
-                    // lure and answers with nothing, as aditi does.)
-                    deliver(
-                        stage,
-                        "Alpha",
-                        &lure_from_stranger(stage, "Alpha", ImDialog::LureUser, lure, bucket)?,
-                    )
+                // An offer, accepted: the lure it named is the one asked
+                // for. (Last: a Second-Life-flavoured grid holds no such
+                // lure and answers with nothing, as aditi does.)
+                deliver(
+                    stage,
+                    "Alpha",
+                    &lure_from_stranger(stage, "Alpha", ImDialog::LureUser, lure, bucket)?,
+                )
+                .await?;
+                let _offered_again = alpha
+                    .expect(&offer_card(alpha))
+                    .timeout(WAIT)
+                    .to_be_visible()
                     .await?;
-                    let _offered_again = alpha
-                        .expect(&offer_card(alpha))
-                        .timeout(WAIT)
-                        .to_be_visible()
-                        .await?;
-                    answer_offer(alpha, "Accept").await?;
-                    let _accepted = grid_hears(&mut heard, "lure acceptance", |event| {
-                        matches!(event, ServerEvent::TeleportViaLure { lure_id, .. }
+                answer_offer(alpha, "Accept").await?;
+                let _accepted = grid_hears(&mut heard, "lure acceptance", |event| {
+                    matches!(event, ServerEvent::TeleportViaLure { lure_id, .. }
                             if lure_id.get() == lure)
-                    })
-                    .await?;
-                    Ok(())
-                })?;
-        }
+                })
+                .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -485,7 +482,7 @@ mod test {
     /// grant; the map box and the edit box are taken back without asking;
     /// and a right the friend grants ticks the read-only "You can" box,
     /// which cannot be clicked.
-    #[test]
+    #[sl_e2e::stage_test]
     fn granting_edit_rights_asks_first_and_every_toggle_reaches_the_grid() -> Result<(), TestError>
     {
         stage("friend_rights", &["Alpha"])
@@ -615,7 +612,7 @@ mod test {
     /// once the conversation is closed the next IM is answered again; and a
     /// friend filed in a contact set with its own reply hears that reply, not
     /// the general one.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_unavailable_reply_rearms_on_close_and_a_set_answers_with_its_own() -> Result<(), TestError>
     {
         stage("busy_replies", &["Alpha"])
@@ -673,7 +670,9 @@ mod test {
                     .await?;
                 assert_eq!(
                     logged(alpha, LogStream::Command, "AutoResponse").await?,
-                    replies_before + 1,
+                    replies_before
+                        .checked_add(1)
+                        .ok_or("the reply count overflows")?,
                     "the closed conversation's next IM is answered once"
                 );
 
@@ -757,7 +756,7 @@ mod test {
     /// the grid under the offer's transaction. While Unavailable, an offer
     /// raises no card: it is declined at once and the sender hears the busy
     /// reply, as the reference does.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_calling_card_offer_is_asked_about_and_declined_while_unavailable() -> Result<(), TestError>
     {
         stage("calling_card_offers", &["Alpha"])
@@ -847,7 +846,7 @@ mod test {
     /// viewer accepts it with no button pressed, so the grid's roster holds it
     /// — as the reference does, and as Second Life needs before it sends the
     /// session's roster and further lines as lines.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_conference_invitation_is_joined_without_a_click() -> Result<(), TestError> {
         stage("conference_invitation", &["Alpha"])
             .needs(Need::GridControl)
@@ -1004,7 +1003,7 @@ mod test {
     /// — the indicator and the typing animation — and chirps; clearing it
     /// tells the grid it stopped. A resident the grid says is typing shows a
     /// `T` on the radar and plays the typing animation.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_own_typing_reaches_the_grid_and_a_neighbours_shows() -> Result<(), TestError> {
         stage("typing", &["Alpha"])
             .region(catalogue()?)
@@ -1147,58 +1146,56 @@ mod test {
     /// Life, whose every statement carries one empty `PhysicalAvatarEventList`
     /// block and names a source for every entry, as on one imitating OpenSim,
     /// whose carry neither (`book/src/gridspec/avatars.md` § Animations).
-    #[test]
-    fn the_own_animations_are_stated_back_as_each_grid_states_them() -> Result<(), TestError> {
-        for (flavour, name, physical) in [
-            (
-                ImitatedGrid::SecondLife,
-                "own_animations_second_life",
-                "[[]]",
-            ),
-            (ImitatedGrid::OpenSim, "own_animations_open_sim", "[]"),
-        ] {
-            stage(name, &["Alpha"])
-                .needs(Need::GridControl)
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let own = stage.agent_id("Alpha")?.uuid().to_string();
-                    let bar = alpha.ui().test_id("nearby-chat-bar").role(Role::Textbox);
-                    let _typed = bar.fill("half a thought").await?;
-                    let started = Instant::now();
-                    let stated = loop {
-                        let statements = own_typing_statements(alpha, &own).await?;
-                        if statements.iter().any(|(typing, _physical)| *typing) {
-                            break statements;
-                        }
-                        if started.elapsed() > WAIT {
-                            return Err("the grid never stated the typing animation back".into());
-                        }
-                        tokio::time::sleep(Duration::from_millis(200)).await;
-                    };
-                    for (_typing, carried) in &stated {
-                        assert_eq!(carried, physical, "each statement's physical events");
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_own_animations_are_stated_back_as_each_grid_states_them(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("own_animations", flavour);
+        let physical = match flavour {
+            ImitatedGrid::SecondLife => "[[]]",
+            ImitatedGrid::OpenSim => "[]",
+        };
+        stage(name, &["Alpha"])
+            .needs(Need::GridControl)
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let own = stage.agent_id("Alpha")?.uuid().to_string();
+                let bar = alpha.ui().test_id("nearby-chat-bar").role(Role::Textbox);
+                let _typed = bar.fill("half a thought").await?;
+                let started = Instant::now();
+                let stated = loop {
+                    let statements = own_typing_statements(alpha, &own).await?;
+                    if statements.iter().any(|(typing, _physical)| *typing) {
+                        break statements;
                     }
-                    let _cleared = bar.fill("").await?;
-                    let started = Instant::now();
-                    loop {
-                        let statements = own_typing_statements(alpha, &own).await?;
-                        let after_start = statements
-                            .iter()
-                            .skip_while(|(typing, _physical)| !*typing)
-                            .skip_while(|(typing, _physical)| *typing);
-                        if after_start.count() > 0 {
-                            break;
-                        }
-                        if started.elapsed() > WAIT {
-                            return Err("the typing animation never dropped out of the set".into());
-                        }
-                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    if started.elapsed() > WAIT {
+                        return Err("the grid never stated the typing animation back".into());
                     }
-                    alpha.press("Escape").await?;
-                    Ok(())
-                })?;
-        }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                };
+                for (_typing, carried) in &stated {
+                    assert_eq!(carried, physical, "each statement's physical events");
+                }
+                let _cleared = bar.fill("").await?;
+                let started = Instant::now();
+                loop {
+                    let statements = own_typing_statements(alpha, &own).await?;
+                    let after_start = statements
+                        .iter()
+                        .skip_while(|(typing, _physical)| !*typing)
+                        .skip_while(|(typing, _physical)| *typing);
+                    if after_start.count() > 0 {
+                        break;
+                    }
+                    if started.elapsed() > WAIT {
+                        return Err("the typing animation never dropped out of the set".into());
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                alpha.press("Escape").await?;
+                Ok(())
+            })?;
         Ok(())
     }
 
@@ -1260,7 +1257,7 @@ mod test {
     /// mutes them under their user name (the menu then offers Unblock, which
     /// removes the entry under the same name); Derender takes them out of the
     /// scene together with what they wear.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_radar_row_menu_tracks_teleports_befriends_blocks_and_derenders() -> Result<(), TestError>
     {
         stage("radar_menu", &["Alpha"])
@@ -1398,7 +1395,7 @@ mod test {
     /// arriving raises a `RadarAlert` toast and the radar sound; and a
     /// resident a neighbour region reports only coarsely is listed with an
     /// approximate position, beside a streamed one's exact position.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_radar_keeps_its_sort_and_reports_arrivals_and_coarse_neighbours() -> Result<(), TestError>
     {
         let home = catalogue()?;
@@ -1552,7 +1549,7 @@ mod test {
     /// and goes on listing it in the coarse feed — stays on the radar with an
     /// approximate position, and is exact again once the region sends its
     /// avatar anew.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_resident_out_of_sight_stays_listed_coarsely_and_returns() -> Result<(), TestError> {
         stage("radar_out_of_sight", &["Alpha"])
             .region(catalogue()?)
@@ -1661,7 +1658,7 @@ mod test {
     /// **Minimap colours**: a nearby resident is a green dot, and tracking
     /// them adds the crimson beacon — two different marks, where they used to
     /// be one colour.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_minimap_draws_a_resident_and_a_beacon_in_different_colours() -> Result<(), TestError> {
         stage("minimap_colours", &["Alpha"])
             .region(catalogue()?)
@@ -1763,7 +1760,7 @@ mod test {
     /// **An open window follows a push**: Alpha watches the parcel's About
     /// Land while Beta, who owns it, renames it; Alpha's window shows the new
     /// name without being reopened.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_open_about_land_follows_the_owners_rename() -> Result<(), TestError> {
         stage("about_land_push", &["Alpha", "Beta"])
             .needs(Need::GridControl)
@@ -1821,7 +1818,7 @@ mod test {
     /// with no push to say so. Beta, who owns the parcel, adds Alpha to the
     /// allowed list and the Access tab's "anyone can visit" box clears;
     /// removing Alpha ticks it again.
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_allow_list_save_moves_the_anyone_can_visit_box() -> Result<(), TestError> {
         stage("about_land_list_flags", &["Alpha", "Beta"])
             .needs(Need::GridControl)
@@ -1903,7 +1900,7 @@ mod test {
     /// and then renamed again by somebody the grid does not tell this viewer
     /// about (OpenSim tells nobody of a rename) shows the grid's name once it
     /// is selected afresh — not the name this viewer wrote last.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_fresh_selection_shows_the_name_the_grid_kept() -> Result<(), TestError> {
         stage("reselect_rereads", &["Alpha"])
             .needs(Need::Content("the stock scene's unnamed box, to rez on"))
@@ -1981,7 +1978,7 @@ mod test {
     /// **The own bake is published**: on a grid that leaves baking to the
     /// viewer, the viewer uploads its baked textures and names them in its
     /// appearance, and the grid stores each one.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_own_bake_reaches_the_grid() -> Result<(), TestError> {
         stage("bake_publish", &["Alpha"])
             .needs(Need::GridControl)
@@ -2015,7 +2012,7 @@ mod test {
     /// and the region's cache — asked under each slot's wearables hash —
     /// names the bakes the shirt leaves alone, so only the upper body is
     /// uploaded again (a re-upload would be named by a fresh id).
-    #[test]
+    #[sl_e2e::stage_test]
     fn an_outfit_change_uploads_only_the_bake_it_changes() -> Result<(), TestError> {
         /// The stock shirt the agent's Clothing folder holds.
         const SHIRT: &str = "Fixture Shirt";
@@ -2087,7 +2084,7 @@ mod test {
     /// appearance service — which composites each one from the outfit on that
     /// first fetch, so a bake the grid holds is one the viewer asked for — and
     /// a slot nothing feeds is the default placeholder, never fetched.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_grids_bake_reaches_the_viewer() -> Result<(), TestError> {
         stage("bake_fetch", &["Alpha"])
             .needs(Need::GridControl)
@@ -2197,7 +2194,7 @@ mod test {
     /// statement of it comes back. The only report is ours, so what the
     /// region states is our own measurement, in the radar's Reported column
     /// beside the Cost one and on the name tag's complexity line.
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_region_states_back_the_complexity_the_viewer_reports() -> Result<(), TestError> {
         stage("render_info", &["Alpha"])
             .region(catalogue()?)
@@ -2400,7 +2397,7 @@ mod test {
     /// second relog shows the grid let go of Beta and kept the name. OpenSim
     /// removes an entry only under the exact name it was filed under, and
     /// Second Life writes a by-name entry with an empty flags field.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_live_block_is_kept_by_the_grid_and_the_radar_unblocks_it() -> Result<(), TestError> {
         stage("live_block", &["Alpha", "Beta"]).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -2619,7 +2616,7 @@ mod test {
     /// offers do (Second Life's; OpenSim's state no rating). Beta declines,
     /// and Alpha is told nothing — neither grid passes a decline on. Alpha
     /// offers again, Beta presses Teleport, and arrives beside Alpha.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_live_teleport_offer_is_declined_in_silence_and_then_taken() -> Result<(), TestError> {
         stage("live_lure", &["Alpha", "Beta"]).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -2715,7 +2712,7 @@ mod test {
     /// for its end (`book/src/gridspec/world-map.md`). A click on the map
     /// selects Alpha's region, one on a cell without a region reads as no
     /// place, and a search for a name no region has says "None found.".
-    #[test]
+    #[sl_e2e::stage_test]
     fn the_live_world_map_knows_the_region_and_who_is_in_it() -> Result<(), TestError> {
         /// A search text no region's name begins with or contains.
         const NO_REGION: &str = "Qzxqv";
@@ -2834,7 +2831,7 @@ mod test {
     /// `AgentProfile`, which says neither, so the viewer reads both over UDP
     /// after it, as the reference does (`book/src/gridspec/profiles.md`). The
     /// fake grid serves each flavour's profile as its grid does.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_live_profile_shows_its_avatar_online_with_its_groups() -> Result<(), TestError> {
         stage("live_profile", &["Alpha", "Beta"]).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -3030,7 +3027,7 @@ mod test {
     /// second from the grid's `fetch history` in muted green; the third is a
     /// live line, in neither. OpenSim has no history to fetch, so nothing on
     /// it is green (`book/src/gridspec/chat.md` § Server history).
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_live_group_tab_draws_recalled_fetched_and_live_lines_apart() -> Result<(), TestError> {
         stage("live_group_history", &["Alpha", "Beta", "Gamma"])
             .needs(Need::LiveGrid(
@@ -3101,7 +3098,7 @@ mod test {
     /// Beta's toggling the map right turns Alpha's box with it; Alpha's
     /// revoke clears Beta's; and parting leaves neither list naming the
     /// other.
-    #[test]
+    #[sl_e2e::stage_test]
     fn two_residents_befriend_trade_rights_and_contest_one_prim() -> Result<(), TestError> {
         stage("live_friendship", &["Alpha", "Beta"])
             .needs(Need::LiveGrid(
@@ -3410,7 +3407,7 @@ mod test {
 
     /// **Typing, live**: Alpha's draft shows on Beta's radar as a `T`, and
     /// Beta hears Alpha's typing animation.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_resident_sees_another_type() -> Result<(), TestError> {
         stage("live_typing", &["Alpha", "Beta"]).run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;
@@ -3456,7 +3453,7 @@ mod test {
     /// **The published bake, seen**: on OpenSim, where each viewer bakes its
     /// own avatar, the bakes Alpha's own viewer drapes it in are the ones
     /// Beta is told about.
-    #[test]
+    #[sl_e2e::stage_test]
     fn another_viewer_sees_the_published_bake() -> Result<(), TestError> {
         stage("live_bake", &["Alpha", "Beta"])
             .needs(Need::OpenSim("the viewer bakes and uploads its own avatar"))
@@ -3499,7 +3496,7 @@ mod test {
     /// complexity from every viewer's reports, and Alpha shows it in the
     /// radar's Reported column and on Beta's name tag. OpenSim grants no
     /// `AvatarRenderInfo`, so there the column stays empty.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_live_region_states_each_avatars_complexity_where_it_grants_render_info()
     -> Result<(), TestError> {
         stage("live_render_info", &["Alpha", "Beta"]).run(async |stage: &Stage| {

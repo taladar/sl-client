@@ -117,7 +117,7 @@ mod test {
     /// it is by default); with it on, the same play starts the video engine and
     /// the plywood faces wear the media, and the Nearby Media window lists it as
     /// playing; the script's stop takes it off every face.
-    #[test]
+    #[sl_e2e::stage_test]
     fn a_script_plays_the_parcel_media_once_allowed_and_stops_it() -> Result<(), TestError> {
         stage("parcel_media_script").run(async |stage: &Stage| {
             let alpha = &stage.viewer("Alpha")?;

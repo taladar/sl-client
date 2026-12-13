@@ -1,0 +1,27 @@
+[package]
+name = "sl-e2e-macros"
+version = { workspace = true }
+authors = { workspace = true }
+edition = { workspace = true }
+rust-version = { workspace = true }
+description = "The #[stage_test] attribute of the end-to-end stage: one test per backend, and per fake-grid flavour where a test asks, so nextest spreads a stage's runs and names the one that failed"
+readme = { workspace = true }
+license = { workspace = true }
+
+repository = { workspace = true }
+keywords = ["automation", "opensim", "secondlife", "testing", "viewer"]
+categories = ["development-tools::testing", "game-development"]
+publish = { workspace = true }
+
+exclude = { workspace = true }
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = { version = "1.0.107" }
+quote = { version = "1.0.47" }
+syn = { version = "2.0.119", features = ["full"] }
+
+[lints]
+workspace = true

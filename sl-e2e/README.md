@@ -21,7 +21,11 @@ StageBuilder::new("floater_and_marker")
   --automation-socket`, confined to its directory through `sl-viewer-launch`)
   or the viewer's own builder's App on an in-process host.
   `SL_E2E_BACKEND=process|in-process|both` (unset: both) runs the body once
-  per backend on a fresh grid.
+  per backend on a fresh grid. `#[sl_e2e::stage_test]` in place of `#[test]`
+  makes one test per backend (`<test>::in_process`, `<test>::process`), each
+  running the stage on its backend alone, and
+  `#[sl_e2e::stage_test(each_fake_flavour)]` one per fake-grid flavour as well
+  — four cold runs, each named in a failure.
 - **Every viewer logs in** as the account `Stage <label>` and settles before
   the body starts. The body gets an `sl-viewer-driver` handle per viewer, the
   grid (`Stage::grid`), each viewer's grid session (`Stage::agent`) and

@@ -21,7 +21,15 @@
 //!    fake grid still holds a session afterwards.
 //!
 //! `SL_E2E_BACKEND=process|in-process|both` picks the backends (unset is
-//! both). `SL_E2E_WATCH=1` opens each viewer process's `--watch` window, for
+//! both). A test marked [`#[stage_test]`](stage_test) instead of `#[test]`
+//! is one test per backend, `<test>::in_process` and `<test>::process`, each
+//! running its stage on that backend alone (and skipping where
+//! `SL_E2E_BACKEND` leaves it out), so nextest spreads a stage's runs over
+//! its threads and a failure names its backend.
+//! `#[stage_test(each_fake_flavour)]` makes one per fake-grid flavour as
+//! well, `<test>::second_life::process` and so on, calling the test with the
+//! flavour ([`ImitatedGrid`]): four cold runs, so give a new test of both
+//! flavours that cost knowingly. `SL_E2E_WATCH=1` opens each viewer process's `--watch` window, for
 //! a person to follow a run (the process backend only). `SL_E2E_GRID=fake|opensim|aditi` picks the grid (unset is a fresh
 //! fake grid): on a live grid the viewers log in as the accounts of its
 //! credentials file ([`live`]), there is no grid-control handle, and a test
@@ -43,6 +51,7 @@
 
 pub mod backend;
 mod error;
+mod flavour;
 mod gpu;
 pub mod grid;
 pub mod live;
@@ -53,7 +62,11 @@ pub mod watch;
 
 pub use backend::{BACKEND_VARIABLE, Backend};
 pub use error::{BodyError, StageError};
+pub use flavour::{flavour_name, flavoured};
 pub use grid::{GRID_VARIABLE, Grid};
 pub use need::Need;
+pub use sl_e2e_macros::stage_test;
+/// The fake grid's flavour an `each_fake_flavour` stage test is called with.
+pub use sl_fake_grid::ImitatedGrid;
 pub use stage::{FIRST_NAME, LoginDetails, PASSWORD, Stage, StageBuilder};
 pub use watch::WATCH_VARIABLE;

@@ -148,102 +148,100 @@ mod test {
     /// **The scripts scene through the viewer, on each flavour**: every prim
     /// answers what the viewer does to it, as a person driving it by hand
     /// would see.
-    #[test]
-    fn the_viewer_drives_every_prim_of_the_scripts_scene() -> Result<(), TestError> {
-        for (flavour, name) in [
-            (ImitatedGrid::SecondLife, "scripts_scene_second_life"),
-            (ImitatedGrid::OpenSim, "scripts_scene_open_sim"),
-        ] {
-            let scene = scenarios::scenario("scripts").ok_or("no scripts scene")?;
-            StageBuilder::new(name)
-                .viewer_binary(VIEWER)
-                .viewer("Alpha")
-                .region(scene.dress(RegionConfig::default()))
-                .configure_grid(move |grid| grid.imitates(flavour))
-                .run(async |stage: &Stage| {
-                    let alpha = &stage.viewer("Alpha")?;
-                    let me = stage.account_name("Alpha")?.to_owned();
-                    let world = alpha.world();
+    #[sl_e2e::stage_test(each_fake_flavour)]
+    fn the_viewer_drives_every_prim_of_the_scripts_scene(
+        flavour: ImitatedGrid,
+    ) -> Result<(), TestError> {
+        let name = &sl_e2e::flavoured("scripts_scene", flavour);
+        let scene = scenarios::scenario("scripts").ok_or("no scripts scene")?;
+        StageBuilder::new(name)
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .region(scene.dress(RegionConfig::default()))
+            .configure_grid(move |grid| grid.imitates(flavour))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let me = stage.account_name("Alpha")?.to_owned();
+                let world = alpha.world();
 
-                    let _touched = world.object_named(TOUCH).timeout(WAIT).touch().await?;
-                    heard(alpha, TOUCH, &format!("{me} touched face")).await?;
+                let _touched = world.object_named(TOUCH).timeout(WAIT).touch().await?;
+                heard(alpha, TOUCH, &format!("{me} touched face")).await?;
 
-                    let _touched = world.object_named(DIALOG).timeout(WAIT).touch().await?;
-                    let _shown = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(DIALOG_CARD)
-                        .await?;
-                    let _blue = alpha
-                        .ui()
-                        .test_id("script-dialog-button:Blue")
-                        .click()
-                        .await?;
-                    heard(alpha, DIALOG, &format!("{me} chose Blue")).await?;
-
-                    say(alpha, "hello").await?;
-                    heard(alpha, LISTENER, &format!("Hello, {me}!")).await?;
-                    say(alpha, &format!("/{LISTENER_CHANNEL} spin")).await?;
-                    heard(alpha, LISTENER, &format!("Spinning for {me}")).await?;
-
-                    let _touched = world.object_named(REZZER).timeout(WAIT).touch().await?;
-                    heard(alpha, "Spark", "Spark 1 lit").await?;
-                    heard(alpha, REZZER, "Rezzed Spark").await?;
-
-                    let _touched = world
-                        .object_named(NOTECARD_READER)
-                        .timeout(WAIT)
-                        .touch()
-                        .await?;
-                    heard(
-                        alpha,
-                        NOTECARD_READER,
-                        "Line 1: Welcome to the scripts scene.",
-                    )
+                let _touched = world.object_named(DIALOG).timeout(WAIT).touch().await?;
+                let _shown = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(DIALOG_CARD)
                     .await?;
-                    heard(alpha, NOTECARD_READER, "End of Greetings").await?;
+                let _blue = alpha
+                    .ui()
+                    .test_id("script-dialog-button:Blue")
+                    .click()
+                    .await?;
+                heard(alpha, DIALOG, &format!("{me} chose Blue")).await?;
 
-                    let _touched = world.object_named(LINKSET).timeout(WAIT).touch().await?;
-                    heard(alpha, LINKSET, &format!("Link 2 answered for {me}")).await?;
-                    heard(alpha, LINKSET, &format!("Link 3 answered for {me}")).await?;
+                say(alpha, "hello").await?;
+                heard(alpha, LISTENER, &format!("Hello, {me}!")).await?;
+                say(alpha, &format!("/{LISTENER_CHANNEL} spin")).await?;
+                heard(alpha, LISTENER, &format!("Spinning for {me}")).await?;
 
-                    let _touched = world.object_named(VENDOR).timeout(WAIT).touch().await?;
-                    let _unavailable = alpha
-                        .expect_notification()
-                        .timeout(WAIT)
-                        .to_show(PAY_UNAVAILABLE)
-                        .await?;
-                    // The tip sits in the corner for ten seconds, over the
-                    // close button of the script editor opened next.
-                    let dismiss = alpha
-                        .locator(Locator::role(Role::Button).name_key("notification-button-close"));
-                    let _dismissed = dismiss.click().await?;
-                    let _gone = alpha
-                        .expect(&dismiss)
-                        .timeout(WAIT)
-                        .to_be_detached()
-                        .await?;
+                let _touched = world.object_named(REZZER).timeout(WAIT).touch().await?;
+                heard(alpha, "Spark", "Spark 1 lit").await?;
+                heard(alpha, REZZER, "Rezzed Spark").await?;
 
-                    the_broken_script_is_shown_its_errors(alpha).await?;
+                let _touched = world
+                    .object_named(NOTECARD_READER)
+                    .timeout(WAIT)
+                    .touch()
+                    .await?;
+                heard(
+                    alpha,
+                    NOTECARD_READER,
+                    "Line 1: Welcome to the scripts scene.",
+                )
+                .await?;
+                heard(alpha, NOTECARD_READER, "End of Greetings").await?;
 
-                    let ball = key(POSE_BALL).ok_or("no pose ball")?;
-                    let _clicked = world.object_named(POSE_BALL).timeout(WAIT).touch().await?;
-                    let _seated = alpha
-                        .expect_state(Probe::Agent)
-                        .at("/seated_on")
-                        .timeout(WAIT)
-                        .to_equal(json!(ball.uuid().to_string()))
-                        .await?;
-                    heard(alpha, POSE_BALL, &format!("Posing {me}")).await?;
+                let _touched = world.object_named(LINKSET).timeout(WAIT).touch().await?;
+                heard(alpha, LINKSET, &format!("Link 2 answered for {me}")).await?;
+                heard(alpha, LINKSET, &format!("Link 3 answered for {me}")).await?;
 
-                    // Last: the box is in front of the props past it while
-                    // it falls, and the viewer sees it fall a little after
-                    // the grid does, so a click aimed past it then can land
-                    // on it.
-                    drop_the_box(stage, alpha).await?;
-                    Ok(())
-                })?;
-        }
+                let _touched = world.object_named(VENDOR).timeout(WAIT).touch().await?;
+                let _unavailable = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show(PAY_UNAVAILABLE)
+                    .await?;
+                // The tip sits in the corner for ten seconds, over the
+                // close button of the script editor opened next.
+                let dismiss = alpha
+                    .locator(Locator::role(Role::Button).name_key("notification-button-close"));
+                let _dismissed = dismiss.click().await?;
+                let _gone = alpha
+                    .expect(&dismiss)
+                    .timeout(WAIT)
+                    .to_be_detached()
+                    .await?;
+
+                the_broken_script_is_shown_its_errors(alpha).await?;
+
+                let ball = key(POSE_BALL).ok_or("no pose ball")?;
+                let _clicked = world.object_named(POSE_BALL).timeout(WAIT).touch().await?;
+                let _seated = alpha
+                    .expect_state(Probe::Agent)
+                    .at("/seated_on")
+                    .timeout(WAIT)
+                    .to_equal(json!(ball.uuid().to_string()))
+                    .await?;
+                heard(alpha, POSE_BALL, &format!("Posing {me}")).await?;
+
+                // Last: the box is in front of the props past it while
+                // it falls, and the viewer sees it fall a little after
+                // the grid does, so a click aimed past it then can land
+                // on it.
+                drop_the_box(stage, alpha).await?;
+                Ok(())
+            })?;
         Ok(())
     }
 }
