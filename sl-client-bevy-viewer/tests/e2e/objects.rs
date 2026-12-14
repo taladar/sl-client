@@ -66,7 +66,7 @@
 //! avatar standing before it.
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::time::Duration;
 
     use pretty_assertions::assert_eq;
@@ -143,7 +143,7 @@ mod test {
     /// comes with the handshake and the position with the avatar's own
     /// object a moment later, and a viewer quick to the next step — a rez
     /// beside the avatar — found the one without the other.
-    async fn arrived(alpha: &Viewer) -> Result<(), BodyError> {
+    pub(crate) async fn arrived(alpha: &Viewer) -> Result<(), BodyError> {
         for pointer in ["/region", "/position", "/camera_eye"] {
             let _known = alpha
                 .expect_state(Probe::Agent)
@@ -490,10 +490,17 @@ mod test {
     }
 
     /// Whether `node` could be a prim one of these tests left: a root of the
-    /// default half-metre size — or of the mirror test's pane or probe —
-    /// within [`LEFTOVER_RANGE_M`] of `at`.
+    /// default half-metre size — or of the mirror test's pane or probe, or
+    /// the movement test's ramp or floor — within [`LEFTOVER_RANGE_M`] of
+    /// `at`.
     fn could_be_a_leftover(node: &WorldNode, at: [f32; 3]) -> bool {
-        let sizes = [[FRESH_SIDE_M; 3], GLASS_SIZE, [PROBE_SIDE_M; 3]];
+        let sizes = [
+            [FRESH_SIDE_M; 3],
+            GLASS_SIZE,
+            [PROBE_SIDE_M; 3],
+            crate::movement::test::RAMP_SIZE,
+            crate::movement::test::FLOOR_SIZE,
+        ];
         let default_size = node.scale.is_some_and(|scale| {
             sizes.iter().any(|size| {
                 scale
@@ -603,7 +610,7 @@ mod test {
     /// General tab: on the stock scene's unnamed box on the fake grid, on the
     /// ground beside the avatar on a live one. Returns the window and, on a
     /// live grid, the spot on the ground.
-    async fn rez_a_prim(
+    pub(crate) async fn rez_a_prim(
         stage: &Stage,
         alpha: &Viewer,
     ) -> Result<(UiLocator, Option<(f32, f32)>), BodyError> {
@@ -619,7 +626,7 @@ mod test {
     /// grid and on the ground beside the avatar on a live one — and leave
     /// the window on its General tab. Returns the spot on the ground, where
     /// it was the ground.
-    async fn place_a_prim(
+    pub(crate) async fn place_a_prim(
         stage: &Stage,
         alpha: &Viewer,
         build: &UiLocator,
@@ -3134,11 +3141,12 @@ mod test {
     }
 
     /// Size, turn and place the selected prim from the Object tab: `size` in
-    /// metres, turned `yaw_deg` about the vertical, centred on `at`.
-    async fn shape_and_place(
+    /// metres, turned by the build window's Euler angles `turn_deg` (degrees
+    /// about X, Y and Z, applied in that order), centred on `at`.
+    pub(crate) async fn shape_and_place(
         build: &UiLocator,
         size: [f32; 3],
-        yaw_deg: f32,
+        turn_deg: [f32; 3],
         at: [f32; 3],
     ) -> Result<(), BodyError> {
         let _object = build
@@ -3158,9 +3166,18 @@ mod test {
         // Read back as the grid states it, which may be the same turn written
         // another way: only the write is checked here, the drawn mirror by
         // the probe and the screenshot.
-        let yaw = build.test_id("build-rot-z:field");
-        let _typed = yaw.fill(&format!("{yaw_deg:.1}")).await?;
-        yaw.press("Enter").await?;
+        for (field, value) in [
+            "build-rot-x:field",
+            "build-rot-y:field",
+            "build-rot-z:field",
+        ]
+        .into_iter()
+        .zip(turn_deg)
+        {
+            let angle = build.test_id(field);
+            let _typed = angle.fill(&format!("{value:.1}")).await?;
+            angle.press("Enter").await?;
+        }
         for (field, value) in [
             "build-pos-x:field",
             "build-pos-y:field",
@@ -3208,7 +3225,7 @@ mod test {
 
     /// Name the selected prim `label` (with this run's stamp) on the General
     /// tab.
-    async fn name_it(
+    pub(crate) async fn name_it(
         stage: &Stage,
         alpha: &Viewer,
         build: &UiLocator,
@@ -3232,7 +3249,7 @@ mod test {
     }
 
     /// The selected prim's full id, the one prim selected.
-    async fn the_selected_prim(alpha: &Viewer) -> Result<sl_proto::Uuid, BodyError> {
+    pub(crate) async fn the_selected_prim(alpha: &Viewer) -> Result<sl_proto::Uuid, BodyError> {
         let selected = alpha.selection().await?;
         let [prim] = selected.as_slice() else {
             return Err(format!("{selected:?} is selected, not one prim").into());
@@ -3286,14 +3303,14 @@ mod test {
             .ok_or("the pane has no position")?;
         let [_thickness, _width, height] = GLASS_SIZE;
         let at = [centre[0], centre[1], ground + GLASS_LIFT_M + height / 2.0];
-        shape_and_place(&build, GLASS_SIZE, yaw_deg, at).await?;
+        shape_and_place(&build, GLASS_SIZE, [0.0, 0.0, yaw_deg], at).await?;
         polish(alpha, &build).await?;
 
         // The probe: rezzed on the pane, made a box round it, then a mirror.
         let _spot = place_a_prim(stage, alpha, &build, Some(glass)).await?;
         let probe = the_selected_prim(alpha).await?;
         let _probe_name = name_it(stage, alpha, &build, "Mirror Probe").await?;
-        shape_and_place(&build, [PROBE_SIDE_M; 3], yaw_deg, at).await?;
+        shape_and_place(&build, [PROBE_SIDE_M; 3], [0.0, 0.0, yaw_deg], at).await?;
         make_it_a_mirror(alpha, &build).await?;
 
         // Out of build mode, the camera behind the avatar again.

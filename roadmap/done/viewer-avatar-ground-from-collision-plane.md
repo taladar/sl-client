@@ -90,9 +90,9 @@ pose pass now records in `AvatarGround`).
   `LLKeyframeStandMotion`, so its weight is then 0. That is faithful, so the
   stage logs a warning and leaves the feet unchecked. On the fake-grid slope
   stage, a missing built-in stand is still a failure.
-- **Not covered: a prim floor or a ramp.** It needs a live grid (the fake
-  grid's controller has no prim collision), so it stays in
-  [[test-e2e-sweep-live-grid]].
+- **A prim floor and a ramp** need a live grid (the fake grid's controller
+  has no prim collision): [[test-e2e-live-prim-floor-ramp]] builds both and
+  walks onto them.
 
 This is still **independent of** [[viewer-avatar-falls-through-ground]],
 which uses the same plane for the body's floor.
