@@ -121,7 +121,12 @@ neighbour shares — so it ignores the build location, which has no neighbour,
 and logs in at a sandbox parcel in Morris on aditi (ten metres from its
 border with Bonifacio; Ahern refuses the rez) and in the Default Region on
 OpenSim. It records `partial` with the refusal where the land refuses the
-rez.
+rez. `seated-corner-crossing` rides the same vehicle diagonally through the
+nearest corner the login region shares with three neighbours, so it logs in
+by one: Morris's north-western corner on aditi (Bonifacio, Ahern and Dore
+around it) and the Default Region's north-eastern one on OpenSim. It records
+`partial` where no corner has all three regions announced, and where the
+vehicle stops short of the diagonal region.
 `instant-messages` logs its second avatar out and in again three times, so
 an aditi run waits out that avatar's login cooldown three times; it sends a
 burst that has Second Life suspend the first avatar's instant messages for

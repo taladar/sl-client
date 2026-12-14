@@ -49,8 +49,8 @@ use crate::objects::{
     FaceTextureDebug, PrimFaceEntity, SceneObject, TransparencyCulled, is_fully_transparent,
 };
 use crate::textures::{
-    DerivedImage, FaceStores, FaceStoresParam, TextureAlpha, TextureApplyBudget, TextureManager,
-    compose_face_material, refresh_derived_images,
+    DerivedImage, FaceStores, FaceStoresParam, TextureAlpha, TextureApplyBudget, TextureDecoded,
+    TextureManager, compose_face_material, refresh_derived_images, release_failed_textures,
 };
 use sl_viewer_kit::face_material::{
     FaceMaterial, MAP_FLAG_EMISSIVE, MAP_FLAG_MR, MAP_FLAG_NORMAL, MAP_FLAG_SPEC, SL_FACE_MODE_PBR,
@@ -1772,14 +1772,19 @@ fn drop_texture_patches(
 /// Fill each decoded PBR material texture into the face-material slots parked on
 /// it: upload the map in its slot's colour space and drop it into the matching
 /// [`StandardMaterial`] slot. Drains parked patches for any texture that has
-/// decoded (whether freshly or already cached), so it needs no decode message.
+/// decoded (whether freshly or already cached); the decode message only says
+/// which textures failed, whose patches are dropped
+/// ([`release_failed_textures`]).
 pub fn apply_pbr_textures(
     mut manager: ResMut<MaterialManager>,
     store: Res<DecodedTextures>,
+    mut decoded_messages: MessageReader<TextureDecoded>,
     mut budget: ResMut<TextureApplyBudget>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<FaceMaterial>>,
 ) {
+    let _released =
+        release_failed_textures(&mut decoded_messages, &store, &mut manager.texture_pending);
     let ready: Vec<TextureKey> = manager
         .texture_pending
         .keys()

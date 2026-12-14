@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 134 |
-| ready | 269 |
+| ready | 268 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1723 |
+| done | 1724 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2225** |
@@ -323,7 +323,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (269)
+## ready (268)
 
 ### viewer
 
@@ -954,9 +954,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
   tests for what only a live grid has
-- [`test-handover-distant-and-vehicle-aditi`](ready/test-handover-distant-and-vehicle-aditi.md)
-  — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
-  on aditi
 
 ### gridspec
 
@@ -1111,7 +1108,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1723)
+## done (1724)
 
 ### protocol
 
@@ -4250,6 +4247,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-groups-census-opensim-kept-invitation`](done/test-groups-census-opensim-kept-invitation.md)
   — The groups census fails on the local OpenSim — no kept invitation for an
   away B
+- [`test-handover-distant-and-vehicle-aditi`](done/test-handover-distant-and-vehicle-aditi.md)
+  — Live-test distant teleport (world_reset) and vehicle corner crossings, incl.
+  on aditi
 - [`test-handover-mock-grid-harness`](done/test-handover-mock-grid-harness.md) —
   Mock-grid simulator harness for deterministic handover/timeout testing
 - [`test-im-1to1`](done/test-im-1to1-send-im-peer-receives-reply-back.md) — send

@@ -380,6 +380,37 @@ pub fn nearest_border(
         .min_by(|a, b| a.2.total_cmp(&b.2))
 }
 
+/// A corner of the region `here` that it shares with three announced
+/// neighbours — one over each of its two edges and one diagonally across —
+/// nearest `own`: the diagonal neighbour, the corner's east or west edge, its
+/// north or south edge, and how far `own` is from the farther of the two
+/// edges. `None` when no corner has all three.
+#[must_use]
+pub fn nearest_corner(
+    found: &Neighbourhood,
+    here: RegionHandle,
+    own: &Vector,
+) -> Option<(NeighborInfo, Edge, Edge, f32)> {
+    let announced = |dx: i64, dy: i64| {
+        found
+            .neighbours
+            .iter()
+            .find(|neighbour| slot_offset(here, neighbour.info.region_handle) == (dx, dy))
+    };
+    [(1_i64, 1_i64), (-1, 1), (1, -1), (-1, -1)]
+        .into_iter()
+        .filter_map(|(dx, dy)| {
+            let diagonal = announced(dx, dy)?;
+            let _across_x = announced(dx, 0)?;
+            let _across_y = announced(0, dy)?;
+            let x = Edge::towards(dx, 0)?;
+            let y = Edge::towards(0, dy)?;
+            let distance = x.distance_from(own).max(y.distance_from(own));
+            Some((diagonal.info.clone(), x, y, distance))
+        })
+        .min_by(|a, b| a.3.total_cmp(&b.3))
+}
+
 /// The arrival a crossing ended in ([`Event::RegionChanged`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Arrival {
@@ -691,7 +722,7 @@ fn note_crossing_event(
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, Neighbour, Neighbourhood, nearest_border, slot_offset};
+    use super::{Edge, Neighbour, Neighbourhood, nearest_border, nearest_corner, slot_offset};
     use pretty_assertions::assert_eq;
     use sl_client_tokio::{GridCoordinates, NeighborInfo, RegionHandle, Vector};
     use std::net::{Ipv4Addr, SocketAddr};
@@ -747,6 +778,50 @@ mod tests {
             own: None,
         };
         assert_eq!(nearest_border(&found, here, &own), None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_nearest_corner_has_all_three_regions_around_it() -> Result<(), String> {
+        let here = RegionHandle::from_grid(1000, 1000);
+        // Nearest the north-east corner, whose diagonal region is missing:
+        // the north-west corner, with all three, is the one to ride through.
+        let own = Vector {
+            x: 200.0,
+            y: 240.0,
+            z: 30.0,
+        };
+        let found = Neighbourhood {
+            neighbours: vec![
+                neighbour(1, 0)?,
+                neighbour(0, 1)?,
+                neighbour(-1, 0)?,
+                neighbour(-1, 1)?,
+            ],
+            own: None,
+        };
+        let (info, x, y, distance) =
+            nearest_corner(&found, here, &own).ok_or("no corner was chosen")?;
+        assert_eq!((x, y), (Edge::West, Edge::North));
+        assert_eq!(slot_offset(here, info.region_handle), (-1, 1));
+        // The farther of the two edges: 200 m to the west, 16 m to the north.
+        assert!((distance - 200.0).abs() < 1e-4, "got {distance}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_corner_without_its_diagonal_region_is_no_corner() -> Result<(), String> {
+        let here = RegionHandle::from_grid(1000, 1000);
+        let own = Vector {
+            x: 250.0,
+            y: 250.0,
+            z: 30.0,
+        };
+        let found = Neighbourhood {
+            neighbours: vec![neighbour(1, 0)?, neighbour(0, 1)?],
+            own: None,
+        };
+        assert_eq!(nearest_corner(&found, here, &own), None);
         Ok(())
     }
 

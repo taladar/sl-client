@@ -50,7 +50,10 @@ use sl_viewer_world_api::DecodedTextures;
 
 use crate::materials::ObjectRenderMaterials;
 use crate::objects::{FaceTextureDebug, PrimFaceEntity};
-use crate::textures::{DerivedImage, TextureApplyBudget, TextureManager, refresh_derived_images};
+use crate::textures::{
+    DerivedImage, TextureApplyBudget, TextureDecoded, TextureManager, refresh_derived_images,
+    release_failed_textures,
+};
 use sl_viewer_kit::face_material::{FaceMaterial, MAP_FLAG_NORMAL, MAP_FLAG_SPEC};
 use sl_viewer_world_api::TERRAIN_BOOST_PRIORITY;
 
@@ -593,14 +596,18 @@ pub fn preview_legacy_material(
 /// Drop each decoded normal-map texture into the face materials parked on it:
 /// upload the map (linear), set it into the extension's normal slot and turn on its
 /// re-sample bit. Drains parked faces for any texture that has decoded (freshly or
-/// already cached), so it needs no decode message.
+/// already cached); the decode message only says which textures failed, whose
+/// parked faces are dropped ([`release_failed_textures`]).
 pub fn apply_legacy_normal_maps(
     mut manager: ResMut<LegacyMaterialManager>,
     store: Res<DecodedTextures>,
+    mut decoded_messages: MessageReader<TextureDecoded>,
     mut budget: ResMut<TextureApplyBudget>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<FaceMaterial>>,
 ) {
+    let _released =
+        release_failed_textures(&mut decoded_messages, &store, &mut manager.texture_pending);
     let ready: Vec<TextureKey> = manager
         .texture_pending
         .keys()
@@ -640,10 +647,13 @@ pub fn apply_legacy_normal_maps(
 pub fn apply_legacy_specular_maps(
     mut manager: ResMut<LegacyMaterialManager>,
     store: Res<DecodedTextures>,
+    mut decoded_messages: MessageReader<TextureDecoded>,
     mut budget: ResMut<TextureApplyBudget>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<FaceMaterial>>,
 ) {
+    let _released =
+        release_failed_textures(&mut decoded_messages, &store, &mut manager.spec_pending);
     let ready: Vec<TextureKey> = manager
         .spec_pending
         .keys()

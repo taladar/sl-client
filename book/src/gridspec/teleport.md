@@ -341,7 +341,8 @@ metres away in four seconds, so the case flies on Second Life and walks on
 OpenSim.
 
 Not measured: a crossing that leaves a neighbour out of view (both blocks are
-two by two), a crossing at a corner, and what either grid does when the client
+two by two), a crossing at a corner on foot (a ridden one is below, *A
+seated crossing at a corner*), and what either grid does when the client
 never completes its movement.
 
 ### A seated crossing
@@ -386,6 +387,30 @@ centre, 120 m away in a busy sandbox, the new cube was not sent to either
 session within thirty seconds while the grid went on streaming the rest of the
 region. The camera's region-local position carries over a border unchanged, so
 the case aims it again at the landing spot when a rider's crossing arrives.
+
+### A seated crossing at a corner
+
+`seated-corner-crossing` rides the same vehicle diagonally (`go <1,1,0>`),
+1.9 m along each axis every half second, through the nearest corner the
+login region shares with all three regions around it. Measured on
+2026-12-14:
+
+- **OpenSim** (one run, from twelve metres inside each of `Default Region`'s
+  two borders with the block): **one** hand-over, straight into the diagonal
+  region, `Northeast Region`. The step that should have put the cube 0.4 m
+  short of the eastern line and 1.3 m past the northern one, in `North
+  Region`, was never reported by the script; its next report was already in
+  `Northeast Region`, a step later. Both riders' sessions saw a single
+  `RegionChanged` (to `1/1`, world kept) 3.8 s into the ride, the vehicle's
+  update from the diagonal region in the same millisecond as the removal of
+  its old copy, both riders aboard after, no teleport event.
+- **Second Life**: not measured. From Morris only Ahern, to the north, is
+  announced now — Bonifacio and Dore are not, from Morris's north-western
+  corner (`10/246`) nor from `10/100`, where the straight case was
+  announced Bonifacio on 2026-10-28 — so no corner of Morris has all three
+  regions, and the case records `partial`. The straight `seated-crossing`
+  from the same spot now rides north into Ahern, 156 m, pushed with
+  `llSetVelocity` after the stepped ride did not carry it.
 
 ## Home and landmarks
 

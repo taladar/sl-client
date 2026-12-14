@@ -2,7 +2,7 @@
 id: test-handover-distant-and-vehicle-aditi
 title: Live-test distant teleport (world_reset) and vehicle corner crossings, incl. on aditi
 topic: test
-status: ready
+status: done
 refs: [protocol-teleport-deferred-teardown-handover,
   viewer-caps-event-queue-stops-after-teleport-spree,
   gridspec-neighbours-crossing, gridspec-seated-crossing]
@@ -50,3 +50,45 @@ with two avatars aboard — on aditi from a sandbox parcel in Morris into
 Bonifacio — and records both sessions' `RegionChanged`, the vehicle's copies
 and the riders' `ParentID`s. A corner crossing is that case with the
 script's direction made diagonal (`go <1,1,0> N` on its chat channel).
+
+## Done (2026-12-14)
+
+**Distant teleports, live.** `tests/e2e/handover.rs`
+(`distant_teleports_reset_the_world_and_a_neighbour_keeps_it`, skipped on the
+fake grid) teleports by the world map to a region with no neighbours, on to a
+second distant region, then to that region's neighbour: the local OpenSim's
+`Far West Region` (998,1000, touching nothing), `Default Region`,
+`East Region`; aditi's `Mauve`, `Ahern`, `Morris`. Each hop is held to the
+session's `RegionChanged` resetting the world for a distant destination and
+keeping it for the neighbour, the neighbour named on the first frame there
+(never "Connecting..."), the avatar facing after a 10 s settle the way it
+faced on its first named frame, and the own avatar drawn wearing every
+attachment it wore before. Passed on OpenSim (both backends) and on aditi
+(both backends, 27–28 attachments, with HUDs); the viewer logs "purged and
+rebuilt" twice and "kept and re-based" once.
+
+One aditi run (in-process, the second hop, into Mauve) lost one of 28
+attachments for more than the 60 s the stage allows; two later runs did not.
+The failure message now names each missing attachment (name, point, parent,
+owner), so a recurrence says what it was.
+
+**A bug the live run found, fixed.** A PBR or legacy normal / specular map
+parked on a texture the texture manager gave up on (aditi's asset service
+answered 503 for three textures in Mauve, six attempts each) was never
+dropped: those parks drained only on a decode, so the material store's
+deferred count stayed at 1 and the stage's login settle waited out its
+600 s for a quiet that could not come. `textures::release_failed_textures`
+now drops them on the give-up's `TextureDecoded` in `apply_pbr_textures`,
+`apply_legacy_normal_maps` and `apply_legacy_specular_maps`, with a unit
+test.
+
+**Vehicle corner crossings.** `seated-corner-crossing` (new, beside
+`seated-crossing`, sharing its ride) steps the vehicle diagonally through the
+nearest corner with all three regions around it and records every arrival.
+On OpenSim it was **one** hand-over, straight into the diagonal region: the
+step that should have been in `North Region` was never reported, so the
+double crossing the unit test `handover_corner_double_crossing` covers was
+not provoked live. On aditi it is not measurable now: from Morris only Ahern
+is announced (Bonifacio and Dore no longer are), so no corner has all three
+regions. Both are in `book/src/gridspec/teleport.md`, *A seated crossing at
+a corner*. `seated-crossing` itself now fails a ride that resets the world.

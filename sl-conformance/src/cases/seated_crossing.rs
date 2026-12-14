@@ -26,6 +26,14 @@
 //! is asked to try again as a physical object pushed with `llSetVelocity`,
 //! and which of the two carried it is written down.
 //!
+//! `seated-corner-crossing` rides the same vehicle diagonally through a corner
+//! the region shares with three neighbours, so the riders are handed over
+//! twice in quick succession — once over each edge, unless the vehicle passes
+//! exactly through the corner — and records every arrival on the way, its
+//! time and whether it kept the world. That is the "double crossing on a fast
+//! vehicle near a region corner" the client's single event-queue worker has
+//! to keep re-targeting through.
+//!
 //! Live grids only: the fake grid's ridden hand-over is driven by its tests
 //! (`sl-fake-grid/tests/client_end_to_end.rs`), since it runs no scripts.
 
@@ -43,7 +51,7 @@ use crate::cases::logout_seated::{
 use crate::cases::sit_stand::plant_script;
 use crate::context::{Session, TestContext, TestFailure};
 use crate::crossing::{
-    Arrival, Edge, Neighbourhood, nearest_border, slot_offset, watch_neighbours,
+    Arrival, Edge, Neighbourhood, nearest_border, nearest_corner, slot_offset, watch_neighbours,
 };
 use crate::grid::Grid;
 use crate::metrics::Metrics;
@@ -59,6 +67,16 @@ const OPENSIM_START: &str = "uri:Default Region&244&128&25";
 /// two-by-two block of mainland). The Bonifacio side of that border is a
 /// no-script parcel.
 const ADITI_START: &str = "uri:Morris&10&100&35";
+
+/// Where the avatars log in on OpenSim for the corner: twelve metres from
+/// each of the two borders `Default Region` shares with the block, by the
+/// corner all four regions meet at.
+const OPENSIM_CORNER_START: &str = "uri:Default Region&244&244&25";
+
+/// Where the avatars log in on Second Life for the corner: ten metres from
+/// each border of Morris's north-western corner, where Bonifacio (west),
+/// Ahern (north) and Dore (north-west) meet it.
+const ADITI_CORNER_START: &str = "uri:Morris&10&246&35";
 
 /// How long to watch an arrival for its neighbour announcements.
 const NEIGHBOUR_WINDOW: Duration = Duration::from_secs(30);
@@ -245,10 +263,13 @@ struct Ride {
     vehicle: ObjectKey,
     /// The region the ride started in, for slot offsets.
     home: RegionHandle,
+    /// The region the ride is to end in.
+    destination: RegionHandle,
     /// When the ride began.
     started: Instant,
-    /// The arrival in the next region, when there was one.
-    arrival: Option<Arrival>,
+    /// Every arrival in another region, in order: one over an edge, two
+    /// through a corner.
+    arrivals: Vec<Arrival>,
     /// Every teleport event: a ride over a border is not a teleport.
     teleports: Vec<(f64, String)>,
     /// The vehicle's copies as they appeared: when, in which region, under
@@ -278,15 +299,21 @@ struct Ride {
 }
 
 impl Ride {
-    /// A ride of `agent` on `vehicle`, starting in `home`.
-    fn new(agent: Uuid, other: Option<Uuid>, vehicle: ObjectKey, home: RegionHandle) -> Self {
+    /// A ride of `agent` on `vehicle`, from `home` to `destination`.
+    fn new(
+        agent: Uuid,
+        other: Option<Uuid>,
+        vehicle: ObjectKey,
+        (home, destination): (RegionHandle, RegionHandle),
+    ) -> Self {
         Self {
             agent,
             other,
             vehicle,
             home,
+            destination,
             started: Instant::now(),
-            arrival: None,
+            arrivals: Vec::new(),
             teleports: Vec::new(),
             vehicle_seen: Vec::new(),
             vehicle_removed: Vec::new(),
@@ -306,10 +333,21 @@ impl Ride {
         self.started.elapsed().as_secs_f64()
     }
 
+    /// The last arrival: where the ride is now, when it left home.
+    fn arrival(&self) -> Option<Arrival> {
+        self.arrivals.last().copied()
+    }
+
+    /// Whether the ride has arrived in its destination.
+    fn at_destination(&self) -> bool {
+        self.arrival()
+            .is_some_and(|arrival| arrival.region_handle == self.destination)
+    }
+
     /// Whether the session's own avatar has been seen seated on a copy of the
-    /// vehicle in the region it arrived in.
+    /// vehicle in the region it last arrived in.
     fn aboard_after_arrival(&self) -> bool {
-        let Some(arrival) = self.arrival else {
+        let Some(arrival) = self.arrival() else {
             return false;
         };
         self.own.iter().any(|seen| {
@@ -349,9 +387,9 @@ impl Ride {
                 sim,
                 circuit,
                 world_reset,
-            } if self.arrival.is_none() => {
+            } => {
                 tracing::info!(at, ?region_handle, "the ride arrived next door");
-                self.arrival = Some(Arrival {
+                self.arrivals.push(Arrival {
                     region_handle: *region_handle,
                     sim: *sim,
                     circuit: *circuit,
@@ -507,17 +545,32 @@ impl Ride {
         }))
     }
 
-    /// Writes the ride down under `prefix`. Times are seconds from the
-    /// arrival, where there was one, else from the start of the ride.
+    /// Writes the ride down under `prefix`. Times are seconds from the first
+    /// arrival, where there was one, else from the start of the ride; the
+    /// direction, the world reset and who is aboard are the last arrival's.
     fn record(&self, prefix: &str, metrics: &mut Metrics) {
         let key = |name: &str| format!("{prefix}{name}");
-        let offset = self.arrival.map_or(0.0, |arrival| arrival.at);
-        metrics.set(&key("crossed"), self.arrival.is_some());
-        if let Some(arrival) = &self.arrival {
-            metrics.set(&key("arrived_secs"), arrival.at);
+        let offset = self.arrivals.first().map_or(0.0, |arrival| arrival.at);
+        metrics.set(&key("crossed"), !self.arrivals.is_empty());
+        if let Some(arrival) = self.arrival() {
+            metrics.set(&key("arrived_secs"), offset);
             metrics.set(&key("direction"), self.slots(arrival.region_handle));
             metrics.set(&key("world_reset"), arrival.world_reset);
             metrics.set(&key("aboard_after"), self.aboard_after_arrival());
+            metrics.set(&key("reached_destination"), self.at_destination());
+        }
+        if self.arrivals.len() > 1 {
+            metrics.set(
+                &key("arrivals"),
+                joined(self.arrivals.iter().map(|arrival| {
+                    format!(
+                        "{:.2}@{}{}",
+                        arrival.at - offset,
+                        self.slots(arrival.region_handle),
+                        if arrival.world_reset { ":reset" } else { "" }
+                    )
+                })),
+            );
         }
         metrics.set(
             &key("teleport_events"),
@@ -608,22 +661,58 @@ fn joined(items: impl Iterator<Item = String>) -> String {
     }
 }
 
-/// The unit direction out of the region over `edge`, as an LSL vector.
-const fn direction(edge: Edge) -> &'static str {
-    match edge {
-        Edge::East => "<1,0,0>",
-        Edge::West => "<-1,0,0>",
-        Edge::North => "<0,1,0>",
-        Edge::South => "<0,-1,0>",
+/// The way out of the home region a ride takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// Straight over one edge.
+    Over(Edge),
+    /// Diagonally through the corner of an east or west edge and a north or
+    /// south one.
+    Through(Edge, Edge),
+}
+
+impl Route {
+    /// The route's edges: one, or the corner's two.
+    fn edges(self) -> Vec<Edge> {
+        match self {
+            Self::Over(edge) => vec![edge],
+            Self::Through(x, y) => vec![x, y],
+        }
+    }
+
+    /// Its name, for a metric: the edge, or the corner (`north-west`).
+    fn label(self) -> String {
+        match self {
+            Self::Over(edge) => edge.label().to_owned(),
+            Self::Through(x, y) => format!("{}-{}", y.label(), x.label()),
+        }
+    }
+
+    /// The direction out of the region along it, as an LSL vector: a unit
+    /// vector over an edge, one step along each axis through a corner.
+    fn direction(self) -> String {
+        let (dx, dy) = self
+            .edges()
+            .into_iter()
+            .fold((0, 0), |(dx, dy), edge| match edge {
+                Edge::East => (1, dy),
+                Edge::West => (-1, dy),
+                Edge::North => (dx, 1),
+                Edge::South => (dx, -1),
+            });
+        format!("<{dx},{dy},0>")
     }
 }
 
-/// The spot beside `standing`, along `edge` rather than towards it, on the
-/// ground the avatar stands on.
-fn beside(standing: &Vector, edge: Edge) -> Vector {
-    let (dx, dy) = match edge {
-        Edge::East | Edge::West => (0.0, SEAT_OFFSET_M),
-        Edge::North | Edge::South => (SEAT_OFFSET_M, 0.0),
+/// The spot beside `standing`, no nearer any border of `route` than the
+/// avatar, on the ground the avatar stands on: along the edge, or, for a
+/// corner, away from its east or west edge.
+fn beside(standing: &Vector, route: Route) -> Vector {
+    let (dx, dy) = match route {
+        Route::Over(Edge::East | Edge::West) => (0.0, SEAT_OFFSET_M),
+        Route::Over(Edge::North | Edge::South) => (SEAT_OFFSET_M, 0.0),
+        Route::Through(Edge::East, _y) => (-SEAT_OFFSET_M, 0.0),
+        Route::Through(_x, _y) => (SEAT_OFFSET_M, 0.0),
     };
     Vector {
         x: standing.x + dx,
@@ -632,22 +721,45 @@ fn beside(standing: &Vector, edge: Edge) -> Vector {
     }
 }
 
-/// Where the vehicle at `seat` ends up once over `edge`, in the coordinates
-/// of the region across it: [`PAST_BORDER_M`] beyond the line.
-fn across(edge: Edge, seat: &Vector) -> Vector {
-    let (x, y) = match edge {
-        Edge::East => (PAST_BORDER_M, seat.y),
-        Edge::West => (REGION_SIDE_M - PAST_BORDER_M, seat.y),
-        Edge::North => (seat.x, PAST_BORDER_M),
-        Edge::South => (seat.x, REGION_SIDE_M - PAST_BORDER_M),
-    };
-    Vector { x, y, z: seat.z }
+/// Where the vehicle at `seat` ends up once along `route`, in the
+/// coordinates of the region it ends in: [`PAST_BORDER_M`] beyond each line.
+fn across(route: Route, seat: &Vector) -> Vector {
+    route.edges().into_iter().fold(
+        Vector {
+            x: seat.x,
+            y: seat.y,
+            z: seat.z,
+        },
+        |landing, edge| match edge {
+            Edge::East => Vector {
+                x: PAST_BORDER_M,
+                ..landing
+            },
+            Edge::West => Vector {
+                x: REGION_SIDE_M - PAST_BORDER_M,
+                ..landing
+            },
+            Edge::North => Vector {
+                y: PAST_BORDER_M,
+                ..landing
+            },
+            Edge::South => Vector {
+                y: REGION_SIDE_M - PAST_BORDER_M,
+                ..landing
+            },
+        },
+    )
 }
 
-/// How many steps of [`STEP_M`] take the vehicle from `seat` over `edge` and
-/// [`PAST_BORDER_M`] beyond it.
-fn steps_over(edge: Edge, seat: &Vector) -> u32 {
-    let metres = edge.distance_from(seat) + PAST_BORDER_M;
+/// How many steps of [`STEP_M`] along each axis take the vehicle from `seat`
+/// over every edge of `route` and [`PAST_BORDER_M`] beyond it.
+fn steps_over(route: Route, seat: &Vector) -> u32 {
+    let farthest = route
+        .edges()
+        .into_iter()
+        .map(|edge| edge.distance_from(seat))
+        .fold(0.0_f32, f32::max);
+    let metres = farthest + PAST_BORDER_M;
     let mut steps = 0_u32;
     let mut covered = 0.0_f32;
     while covered < metres {
@@ -708,13 +820,13 @@ async fn ride_over(
     second: Option<&mut Session>,
     rides: (&mut Ride, Option<&mut Ride>),
     how: Carried,
-    edge: Edge,
+    route: Route,
     seat: &Vector,
     steps: u32,
 ) -> Result<(), TestFailure> {
     first
         .send(Command::Chat {
-            message: format!("{} {} {steps}", how.verb(), direction(edge)),
+            message: format!("{} {} {steps}", how.verb(), route.direction()),
             chat_type: ChatType::Normal,
             channel: ChatChannel(CHANNEL),
         })
@@ -722,7 +834,7 @@ async fn ride_over(
     let stepping = Duration::from_secs_f64(f64::from(steps) * STEP_SECS);
     let budget = stepping.saturating_add(CROSSING_GRACE);
     let (first_ride, second_ride) = rides;
-    let landing = across(edge, seat);
+    let landing = across(route, seat);
     let first_watch = watch_ride(first, first_ride, budget, &landing);
     match (second, second_ride) {
         (Some(session), Some(ride)) => {
@@ -735,10 +847,10 @@ async fn ride_over(
     Ok(())
 }
 
-/// Watches one rider until it has arrived aboard, then for the settle. The
-/// camera is aimed at `landing` the moment the crossing arrives: its
-/// region-local numbers carry over the border unchanged, and would otherwise
-/// look at the far side of the region entered.
+/// Watches one rider until it has arrived aboard in the ride's destination,
+/// then for the settle. The camera is aimed at `landing` the moment each
+/// crossing arrives: its region-local numbers carry over the border
+/// unchanged, and would otherwise look at the far side of the region entered.
 async fn watch_ride(
     session: &mut Session,
     ride: &mut Ride,
@@ -746,11 +858,22 @@ async fn watch_ride(
     landing: &Vector,
 ) -> Result<(), TestFailure> {
     let started = Instant::now();
-    let crossed = ride
-        .observe(session, budget, |ride| ride.arrival.is_some())
-        .await?;
-    if crossed {
-        look_at(session, landing).await?;
+    let mut aimed = 0_usize;
+    loop {
+        let seen = ride.arrivals.len();
+        let left = budget.saturating_sub(started.elapsed());
+        let moved = ride
+            .observe(session, left, |ride| {
+                ride.at_destination() || ride.arrivals.len() > seen
+            })
+            .await?;
+        if ride.arrivals.len() > aimed {
+            aimed = ride.arrivals.len();
+            look_at(session, landing).await?;
+        }
+        if !moved || ride.at_destination() {
+            break;
+        }
     }
     let left = budget.saturating_sub(started.elapsed());
     let _arrived = ride
@@ -795,34 +918,107 @@ impl GridTest for SeatedCrossing {
     }
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
-        Box::pin(async move {
-            let mut guard = DeleteOnDrop {
-                commander: ctx.primary().commander(),
-                trash: None,
-                seat: None,
-            };
-            let outcome = drive(ctx, &mut guard).await;
-            // Whatever went wrong, nobody is left aboard and the vehicle goes.
-            let stood = ctx.primary().send(Command::Stand).await;
-            if let Some(second) = ctx.secondary() {
-                let _stood = second.send(Command::Stand).await;
-            }
-            let deleted = match (guard.seat.take(), guard.trash) {
-                (Some(seat), Some(trash)) => {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    ctx.primary().send(delete_command(seat, trash)).await
-                }
-                _nothing => Ok(()),
-            };
-            outcome?;
-            stood?;
-            deleted
-        })
+        Box::pin(ride(ctx, Shape::Edge))
     }
 }
 
-/// Brings both avatars aboard and rides them over the border.
-async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), TestFailure> {
+/// Rides the vehicle diagonally through a corner the region shares with
+/// three neighbours, two avatars aboard, and records every hand-over on the
+/// way.
+#[derive(Debug)]
+pub struct SeatedCornerCrossing;
+
+impl GridTest for SeatedCornerCrossing {
+    fn name(&self) -> &'static str {
+        "seated-corner-crossing"
+    }
+
+    fn description(&self) -> &'static str {
+        "Ride a scripted vehicle diagonally through a region corner with two avatars aboard"
+    }
+
+    fn grids(&self) -> &'static [Grid] {
+        &[Grid::Opensim, Grid::Aditi]
+    }
+
+    fn accounts(&self) -> u8 {
+        2
+    }
+
+    fn start_location(&self, grid: Grid) -> &'static str {
+        if is_opensim(grid) {
+            OPENSIM_CORNER_START
+        } else {
+            ADITI_CORNER_START
+        }
+    }
+
+    fn timeout(&self) -> Duration {
+        CASE_TIMEOUT
+    }
+
+    fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
+        Box::pin(ride(ctx, Shape::Corner))
+    }
+}
+
+/// Which kind of route a case rides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// Over the nearest edge an announced neighbour shares.
+    Edge,
+    /// Through the nearest corner with all three regions around it.
+    Corner,
+}
+
+/// Rides a route of `shape` and cleans up after it, whatever happened.
+async fn ride(ctx: &mut TestContext, shape: Shape) -> Result<(), TestFailure> {
+    let mut guard = DeleteOnDrop {
+        commander: ctx.primary().commander(),
+        trash: None,
+        seat: None,
+    };
+    let outcome = drive(ctx, &mut guard, shape).await;
+    // Whatever went wrong, nobody is left aboard and the vehicle goes.
+    let stood = ctx.primary().send(Command::Stand).await;
+    if let Some(second) = ctx.secondary() {
+        let _stood = second.send(Command::Stand).await;
+    }
+    let deleted = match (guard.seat.take(), guard.trash) {
+        (Some(seat), Some(trash)) => {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            ctx.primary().send(delete_command(seat, trash)).await
+        }
+        _nothing => Ok(()),
+    };
+    outcome?;
+    stood?;
+    deleted
+}
+
+/// The route of `shape` out of `home` nearest `own`, the region it ends in
+/// and how far the farthest of its borders is; `None` when the
+/// neighbourhood has none.
+fn route_from(
+    found: &Neighbourhood,
+    home: RegionHandle,
+    own: &Vector,
+    shape: Shape,
+) -> Option<(Route, RegionHandle, f32)> {
+    match shape {
+        Shape::Edge => nearest_border(found, home, own)
+            .map(|(region, edge, distance)| (Route::Over(edge), region.region_handle, distance)),
+        Shape::Corner => nearest_corner(found, home, own)
+            .map(|(region, x, y, distance)| (Route::Through(x, y), region.region_handle, distance)),
+    }
+}
+
+/// Brings both avatars aboard and rides them along a route of `shape`.
+async fn drive(
+    ctx: &mut TestContext,
+    guard: &mut DeleteOnDrop,
+    shape: Shape,
+) -> Result<(), TestFailure> {
     let first = ctx.primary();
     let agent: AgentKey = first.require_agent_id()?;
     let folders = first
@@ -841,19 +1037,26 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
     let own = found.own.clone().ok_or_else(|| {
         TestFailure::Assertion("our own avatar never appeared in the object stream".to_owned())
     })?;
-    let Some((destination, edge, distance)) = nearest_border(&found, home, &own.position) else {
-        ctx.mark_partial(
-            "no announced neighbour shares a border with the region the avatars stand in, so \
-             there is nothing to ride over",
-        );
+    let Some((route, destination, distance)) = route_from(&found, home, &own.position, shape)
+    else {
+        ctx.mark_partial(match shape {
+            Shape::Edge => {
+                "no announced neighbour shares a border with the region the avatars stand in, \
+                 so there is nothing to ride over"
+            }
+            Shape::Corner => {
+                "no corner of the region the avatars stand in has all three regions around it \
+                 announced, so there is no corner to ride through"
+            }
+        });
         return Ok(());
     };
-    tracing::info!(edge = edge.label(), distance, "the border to ride over");
+    tracing::info!(route = route.label(), distance, "the way to ride");
     let metrics = ctx.metrics();
-    metrics.set("edge", edge.label());
+    metrics.set("edge", route.label());
     metrics.set("edge_distance_m", f64::from(distance));
 
-    let seat_at = beside(&own.position, edge);
+    let seat_at = beside(&own.position, route);
     // A grid streams by the camera, and a session's camera starts at the
     // region's centre: in a busy region a vehicle rezzed far from it is
     // queued behind the whole scene, and was not sent within half a minute
@@ -893,10 +1096,16 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
         agent.uuid(),
         second_agent.map(|second| second.uuid()),
         vehicle.full_id,
-        home,
+        (home, destination),
     );
-    let mut second_ride = second_agent
-        .map(|second| Ride::new(second.uuid(), Some(agent.uuid()), vehicle.full_id, home));
+    let mut second_ride = second_agent.map(|second| {
+        Ride::new(
+            second.uuid(),
+            Some(agent.uuid()),
+            vehicle.full_id,
+            (home, destination),
+        )
+    });
     // The first avatar on the sit target; the second wherever the grid puts
     // a rider on a taken target (`book/src/gridspec/movement.md`, Sitting).
     let seated = sit_on(ctx.primary(), &mut first_ride, &vehicle).await?;
@@ -916,10 +1125,10 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
     }
     // The permission grants and the controls taken have arrived by now; what
     // the crossing does to them starts from here.
-    let steps = steps_over(edge, &seat_at);
+    let steps = steps_over(route, &seat_at);
     ctx.metrics().set("steps", steps);
     ctx.metrics().set("destination", {
-        let (dx, dy) = slot_offset(home, destination.region_handle);
+        let (dx, dy) = slot_offset(home, destination);
         format!("{dx}/{dy}")
     });
 
@@ -937,19 +1146,19 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
             second,
             (&mut first_ride, second_ride.as_mut()),
             how,
-            edge,
+            route,
             &seat_at,
             steps,
         )
         .await?;
-        if first_ride.arrival.is_some() {
+        if first_ride.arrival().is_some() {
             carried = Some(how);
             break;
         }
         tracing::info!(?how, "the vehicle did not carry the riders over");
     }
     if let Some(copy) = first_ride
-        .arrival
+        .arrival()
         .and_then(|arrival| first_ride.vehicle_in(arrival.region_handle))
     {
         guard.seat = Some(copy);
@@ -982,12 +1191,32 @@ async fn drive(ctx: &mut TestContext, guard: &mut DeleteOnDrop) -> Result<(), Te
                 .map_or("", |(_at, what)| what.as_str())
         )));
     }
+    if let Some(reset) = first_ride
+        .arrivals
+        .iter()
+        .find(|arrival| arrival.world_reset)
+    {
+        return Err(TestFailure::Assertion(format!(
+            "a seated crossing reset the world on its arrival in {}",
+            first_ride.slots(reset.region_handle)
+        )));
+    }
+    if !first_ride.at_destination() {
+        ctx.mark_partial(&format!(
+            "the vehicle carried the riders {} but stopped short of {}",
+            first_ride
+                .arrival()
+                .map_or_else(String::new, |arrival| first_ride
+                    .slots(arrival.region_handle)),
+            first_ride.slots(destination)
+        ));
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, PAST_BORDER_M, STEP_M, across, beside, steps_over};
+    use super::{Edge, PAST_BORDER_M, Route, STEP_M, across, beside, steps_over};
     use pretty_assertions::assert_eq;
     use sl_client_tokio::Vector;
 
@@ -998,7 +1227,7 @@ mod tests {
             y: 129.5,
             z: 24.4,
         };
-        let steps = steps_over(Edge::East, &seat);
+        let steps = steps_over(Route::Over(Edge::East), &seat);
         assert_eq!(steps, 11);
         let travelled = f32::from(u16::try_from(steps).unwrap_or(u16::MAX)) * STEP_M;
         assert!(
@@ -1015,7 +1244,7 @@ mod tests {
             y: 101.5,
             z: 34.4,
         };
-        let landing = across(Edge::West, &seat);
+        let landing = across(Route::Over(Edge::West), &seat);
         // West out of one region is in at the east of the next.
         assert!(Edge::East.distance_from(&landing) > 0.0);
         assert!((Edge::East.distance_from(&landing) - PAST_BORDER_M).abs() < 1e-4);
@@ -1030,11 +1259,54 @@ mod tests {
             z: 30.0,
         };
         for edge in [Edge::East, Edge::West, Edge::North, Edge::South] {
-            let seat = beside(&standing, edge);
+            let seat = beside(&standing, Route::Over(edge));
             assert!(
                 (edge.distance_from(&seat) - edge.distance_from(&standing)).abs() < 1e-4,
                 "{edge:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_corner_route_steps_along_both_axes_past_both_borders() {
+        let route = Route::Through(Edge::West, Edge::North);
+        assert_eq!(route.direction(), "<-1,1,0>");
+        assert_eq!(route.label(), "north-west");
+        assert_eq!(Route::Over(Edge::South).direction(), "<0,-1,0>");
+        let seat = Vector {
+            x: 11.5,
+            y: 245.4,
+            z: 34.4,
+        };
+        // 11.5 m to the west edge is the farther of the two: 11 steps of
+        // 1.9 m along each axis cover it and the 8 m beyond.
+        let steps = steps_over(route, &seat);
+        assert_eq!(steps, 11);
+        let landing = across(route, &seat);
+        assert!((Edge::East.distance_from(&landing) - PAST_BORDER_M).abs() < 1e-4);
+        assert!((Edge::South.distance_from(&landing) - PAST_BORDER_M).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_corner_seat_is_no_nearer_either_border() {
+        let standing = Vector {
+            x: 244.0,
+            y: 244.0,
+            z: 30.0,
+        };
+        for (x, y) in [
+            (Edge::East, Edge::North),
+            (Edge::West, Edge::North),
+            (Edge::East, Edge::South),
+            (Edge::West, Edge::South),
+        ] {
+            let seat = beside(&standing, Route::Through(x, y));
+            for edge in [x, y] {
+                assert!(
+                    edge.distance_from(&seat) >= edge.distance_from(&standing) - 1e-4,
+                    "{x:?}/{y:?}: {edge:?}"
+                );
+            }
         }
     }
 }

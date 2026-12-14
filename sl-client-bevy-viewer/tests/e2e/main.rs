@@ -11,6 +11,7 @@
 mod arrival;
 mod double_click;
 mod environment;
+mod handover;
 mod live_checks;
 mod login;
 mod login_screen;

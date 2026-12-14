@@ -1710,6 +1710,34 @@ pub fn apply_prim_textures(mut decoded: MessageReader<TextureDecoded>, mut patch
     }
 }
 
+/// Drop whatever `pending` holds parked on a texture `decoded` announced with
+/// nothing decoded in `store`: a fetch [`poll_textures`] gave up on. Nothing
+/// would ever drain it otherwise — a parked map only applies once its texture
+/// decodes — so the store reporting it as deferred kept a scene from ever
+/// reading as quiet (aditi's asset service answering 503 for three textures
+/// of a region's PBR content, 2026-12-14). The slots keep what they had; the
+/// give-up itself is already logged. Returns how many entries went.
+pub fn release_failed_textures<T>(
+    decoded: &mut MessageReader<TextureDecoded>,
+    store: &DecodedTextures,
+    pending: &mut HashMap<TextureKey, Vec<T>>,
+) -> usize {
+    let mut released = 0_usize;
+    for &TextureDecoded(id) in decoded.read() {
+        if store.get(id).is_some() {
+            continue;
+        }
+        if let Some(parked) = pending.remove(&id) {
+            debug!(
+                "texture {id} failed: {} parked material slot(s) go without it",
+                parked.len()
+            );
+            released = released.saturating_add(parked.len());
+        }
+    }
+    released
+}
+
 /// Patch prim faces parked on a texture that is **already decoded** — the
 /// [`apply_prim_textures`] event only fires when a texture *decodes*, so a face
 /// that parks **after** its texture was decoded (e.g. the build tool pre-fetched
@@ -1918,9 +1946,10 @@ pub fn tint_color(color: [u8; 4]) -> Color {
 mod tests {
     use super::{
         DecodedAlpha, DeferredFaceTexture, DerivedImage, FACE_ALPHA_MASK_CUTOFF, FaceMaterial,
-        PrimTextures, TextureAlpha, TextureApplyBudget, defer_lod_reupload, drain_deferred,
-        drape_parked_faces, face_alpha_mode, refresh_derived_images, refresh_lod_image,
-        reserve_image_build, resolve_texture_alpha_mode, texture_has_alpha,
+        PrimTextures, TextureAlpha, TextureApplyBudget, TextureDecoded, defer_lod_reupload,
+        drain_deferred, drape_parked_faces, face_alpha_mode, refresh_derived_images,
+        refresh_lod_image, release_failed_textures, reserve_image_build,
+        resolve_texture_alpha_mode, texture_has_alpha,
     };
     use crate::legacy_materials::LegacyMaterialManager;
     use bevy::app::App;
@@ -2384,6 +2413,54 @@ mod tests {
         refresh(app.world_mut(), &mut cache, &mut budget);
         assert_eq!(budget.image_remaining, 7);
         Ok(())
+    }
+
+    /// What a material store keeps parked on textures, for
+    /// [`release_failed_textures`] to drain.
+    #[derive(bevy::prelude::Resource, Default)]
+    struct Parked(std::collections::HashMap<TextureKey, Vec<u8>>);
+
+    /// A texture the manager gave up on is announced with nothing decoded, and
+    /// what was parked on it goes, so the store stops counting it as work still
+    /// to do; a texture that did decode is left for its applier, and one that
+    /// was never announced stays parked.
+    #[test]
+    fn a_given_up_texture_releases_what_was_parked_on_it() {
+        use bevy::ecs::message::MessageReader;
+        use bevy::prelude::{Res, ResMut};
+
+        let failed = TextureKey::from(Uuid::from_u128(0xfa11));
+        let arrived = TextureKey::from(Uuid::from_u128(0xa11e));
+        let quiet = TextureKey::from(Uuid::from_u128(0x0e7));
+        let mut app = App::new();
+        app.add_message::<TextureDecoded>();
+        let mut store = DecodedTextures::default();
+        let _none = store.insert(arrived, Arc::new(decoded(4)));
+        app.insert_resource(store);
+        app.insert_resource(Parked(
+            [(failed, vec![1, 2]), (arrived, vec![3]), (quiet, vec![4])]
+                .into_iter()
+                .collect(),
+        ));
+        app.world_mut()
+            .resource_mut::<Messages<TextureDecoded>>()
+            .write_batch([TextureDecoded(failed), TextureDecoded(arrived)]);
+        app.add_systems(
+            bevy::app::Update,
+            |mut decoded: MessageReader<TextureDecoded>,
+             store: Res<DecodedTextures>,
+             mut parked: ResMut<Parked>| {
+                let released = release_failed_textures(&mut decoded, &store, &mut parked.0);
+                assert_eq!(released, 2, "the failed texture's two slots");
+            },
+        );
+        app.update();
+        let parked = &app.world().resource::<Parked>().0;
+        let mut left: Vec<TextureKey> = parked.keys().copied().collect();
+        left.sort_unstable_by_key(|id| id.uuid());
+        let mut expected = vec![arrived, quiet];
+        expected.sort_unstable_by_key(|id| id.uuid());
+        assert_eq!(left, expected);
     }
 
     /// A deferred drape whose face despawned is dropped for free — it neither panics
