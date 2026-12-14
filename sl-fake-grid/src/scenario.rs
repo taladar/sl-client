@@ -546,7 +546,9 @@ pub fn stock_broken_script_item() -> TaskInventoryItem {
 /// grid-wide store ([`default_assets`]), reached through the item's own
 /// `asset_id` — which is what lets an item written into a prim at runtime be
 /// read back at all. The covenant stays because it belongs to no item: it is
-/// addressed by estate asset type, not by an asset id.
+/// addressed by estate asset type, and the estate's covenant id is served from
+/// the store only where the store holds it — a covenant set from a notecard
+/// saved on the grid — so this body stands in for an id named without one.
 ///
 /// No terrain RAW heightmap: a session whose scenario names none serves the
 /// region's own ground

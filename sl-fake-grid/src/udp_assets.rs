@@ -43,8 +43,10 @@ pub struct UdpAssetFixtures {
     /// is consumed by the request that names it).
     pub xfer_files: HashMap<String, Vec<u8>>,
     /// The estate covenant notecard body, answered on the estate-covenant
-    /// `TransferRequest`. `None` is refused with
-    /// [`TransferStatus::UnknownSource`] (an estate without a covenant).
+    /// `TransferRequest` where the estate's covenant id names nothing in the
+    /// grid's store (that asset is served first). `None` is then
+    /// refused with [`TransferStatus::UnknownSource`] (an estate without a
+    /// covenant).
     pub estate_covenant: Option<Vec<u8>>,
     /// A terrain RAW heightmap to offer over `InitiateDownload` on an estate
     /// terrain download request in place of the region's ground. `None`
@@ -158,6 +160,29 @@ pub(crate) fn agent_item_asset(
         .map(<[u8]>::to_vec)
 }
 
+/// The bytes of the covenant notecard the estate names, for an estate-covenant
+/// transfer: the asset its covenant id names in the grid-wide store, as both
+/// grids serve it (OpenSim's `EstateAssetTransfer` reads the region's
+/// covenant asset). `None` for any other estate asset, for an estate with no
+/// covenant, and for a covenant id the store holds nothing under — a scenario
+/// that names an id without its body, which the fixture's stock body then
+/// stands in for ([`UdpAssetFixtures::resolve_estate_transfer`]).
+#[must_use]
+pub(crate) fn estate_covenant_asset(
+    world: &crate::world::RegionWorld,
+    assets: &crate::assets::GridAssets,
+    params: &TransferSourceParamsEstate,
+) -> Option<Vec<u8>> {
+    if params.estate_asset_type != sl_wire::ESTATE_ASSET_COVENANT {
+        return None;
+    }
+    let covenant = world.lock().estate.covenant?;
+    assets
+        .read()
+        .get(sl_proto::AssetKey::from(covenant))
+        .map(<[u8]>::to_vec)
+}
+
 /// The side length of a legacy-sized region's heightmap, in samples.
 pub const TERRAIN_RAW_SIDE: usize = 256;
 
@@ -245,7 +270,8 @@ pub(crate) fn answer_from_fixtures(
                     task_item_asset(world, assets, params)
                 }
                 TransferRequestSource::Estate(params) => {
-                    fixtures.resolve_estate_transfer(params).map(<[u8]>::to_vec)
+                    estate_covenant_asset(world, assets, params)
+                        .or_else(|| fixtures.resolve_estate_transfer(params).map(<[u8]>::to_vec))
                 }
             };
             let result = match data {
@@ -445,6 +471,36 @@ mod test {
                 &crate::assets::GridAssets::default(),
                 &item_params(1, 2)
             ),
+            None
+        );
+    }
+
+    /// The covenant transfer serves the notecard the estate's covenant id
+    /// names, which is what lets a covenant set from a fresh notecard be read
+    /// back; an estate with no covenant, a covenant the store holds nothing
+    /// under, and any other estate asset are left to the fixture.
+    #[test]
+    fn the_covenant_resolves_through_the_estate_covenant_id() {
+        let covenant = uuid::Uuid::from_u128(0xC0FE);
+        let world: crate::world::RegionWorld =
+            std::sync::Arc::new(parking_lot::Mutex::new(crate::world::SceneFixtures::new()));
+        let assets = crate::assets::GridAssets::default();
+        assets.extend(&sl_proto::InMemoryAssetSource::new().with_asset(
+            sl_proto::AssetKey::from(covenant),
+            b"the estate's own covenant".to_vec(),
+        ));
+        let params = estate_params(sl_wire::ESTATE_ASSET_COVENANT);
+
+        assert_eq!(estate_covenant_asset(&world, &assets, &params), None);
+        world.lock().estate.covenant = Some(uuid::Uuid::from_u128(0xBAD));
+        assert_eq!(estate_covenant_asset(&world, &assets, &params), None);
+        world.lock().estate.covenant = Some(covenant);
+        assert_eq!(
+            estate_covenant_asset(&world, &assets, &params),
+            Some(b"the estate's own covenant".to_vec())
+        );
+        assert_eq!(
+            estate_covenant_asset(&world, &assets, &estate_params(7)),
             None
         );
     }

@@ -19,7 +19,11 @@
 //!   has started, and lands at home, or with no home to go to is kicked;
 //! - the allowed groups: a group of the owner's own, added through the group
 //!   picker, is on the list when the window is opened again, and removed, is
-//!   not.
+//!   not;
+//! - the covenant ([[test-e2e-live-opensim-estate-covenant]]): a notecard the
+//!   owner makes, writes and saves, dropped on the Covenant tab, is the
+//!   covenant the tab reads when the window is opened again, and Reset
+//!   leaves the estate with none; the note is deleted afterwards.
 //!
 //! Each runs on the fake grid, whose estate owner the viewer is, and on the
 //! local OpenSim (`SL_E2E_GRID=opensim`, nextest's `live-opensim` profile,
@@ -33,7 +37,7 @@ mod test {
     use core::time::Duration;
 
     use pretty_assertions::assert_eq;
-    use sl_automation_proto::{Locator, LogStream, Probe, Role};
+    use sl_automation_proto::{InventoryRoot, Locator, LogStream, Probe, Role};
     use sl_e2e::{BodyError, Need, Stage, StageBuilder};
     use sl_fake_grid::GroupConfig;
     use sl_proto::{GroupKey, Uuid};
@@ -660,6 +664,307 @@ mod test {
         close_window(alpha, &window).await
     }
 
+    /// The name the inventory gives a new notecard ("New Notecard").
+    const NOTE: &str = "New Note";
+
+    /// The covenant the covenant test writes into its notecard.
+    const COVENANT_TEXT: &str = "The estate test covenant: keep the lawns tidy.";
+
+    /// What the Covenant tab shows for an estate with no covenant.
+    const NO_COVENANT: &str = "There is no Covenant provided for this Estate.";
+
+    /// The most notecard rows [`clear_notes`] takes away.
+    const NOTE_SWEEP: usize = 8;
+
+    /// The ids of the notecards named [`NOTE`] the viewer lists in the
+    /// top-level folder `folder`, once it has the folder's contents.
+    async fn notes_in(alpha: &Viewer, folder: &str) -> Result<Vec<Uuid>, BodyError> {
+        let path = [folder];
+        let loaded = tokio::time::timeout(WAIT, async {
+            loop {
+                match alpha.inventory(InventoryRoot::Agent, &path).await {
+                    Ok(Some(listed)) if listed.loaded => return Ok(listed),
+                    Ok(_unloaded) => tokio::time::sleep(POLL).await,
+                    Err(error) => return Err(error),
+                }
+            }
+        })
+        .await
+        .map_err(|_elapsed| format!("the viewer never had the {folder} folder's contents"))??;
+        Ok(loaded
+            .items
+            .into_iter()
+            .filter(|item| item.kind == "notecard" && item.name == NOTE)
+            .map(|item| item.id)
+            .collect())
+    }
+
+    /// How many [`NOTE`] notecards the Notecards folder and the Trash hold.
+    async fn note_rows(alpha: &Viewer) -> Result<(usize, usize), BodyError> {
+        Ok((
+            notes_in(alpha, "Notecards").await?.len(),
+            notes_in(alpha, "Trash").await?.len(),
+        ))
+    }
+
+    /// The inventory window, opened afresh — so it stands over any window
+    /// opened before it, such as About Region — and searched for `term`. It
+    /// opens from the toolbar button rather than Ctrl+I, which a focused text
+    /// field keeps.
+    async fn inventory(alpha: &Viewer, term: &str) -> Result<UiLocator, BodyError> {
+        let inventory = alpha.ui().window("inventory");
+        if inventory.is_visible().await? {
+            close_window(alpha, &inventory).await?;
+        }
+        let _clicked = alpha
+            .ui()
+            .test_id("bottom-toolbar-button:toggle-inventory")
+            .click()
+            .await?;
+        let _shown = alpha.expect(&inventory).to_be_visible().await?;
+        let _searched = inventory
+            .test_id("inventory:search")
+            .role(Role::Textbox)
+            .fill(term)
+            .await?;
+        Ok(inventory)
+    }
+
+    /// The inventory row naming the item `name`.
+    fn item_row(inventory: &UiLocator, name: &str) -> UiLocator {
+        inventory
+            .get(Locator::role(Role::TreeItem).named(name))
+            .timeout(WAIT)
+    }
+
+    /// Take every [`NOTE`] notecard away for good — to the Trash, then out of
+    /// it — through the inventory window `inventory`, already narrowed to
+    /// [`NOTE`]. On the live grid these are the stage's own leftovers, from a
+    /// run that stopped before its cleanup: the estate owner is a test avatar
+    /// of the account pool, and a second note would make the row the stage
+    /// drags ambiguous.
+    async fn clear_notes(alpha: &Viewer, inventory: &UiLocator) -> Result<(), BodyError> {
+        for _step in 0..NOTE_SWEEP {
+            let was = note_rows(alpha).await?;
+            if was == (0, 0) {
+                return Ok(());
+            }
+            let _menu = item_row(inventory, NOTE).nth(0).right_click().await?;
+            // A row in the Trash offers Purge, any other Delete; the menu
+            // holds only the entry it offers.
+            let purge = alpha
+                .ui()
+                .locator(Locator::role(Role::MenuItem).name_key("menu-inv-purge-item"));
+            let delete = alpha
+                .ui()
+                .locator(Locator::role(Role::MenuItem).name_key("menu-inv-delete"));
+            let entry = tokio::time::timeout(WAIT, async {
+                loop {
+                    if purge.count().await.unwrap_or(0) > 0 {
+                        return purge.clone();
+                    }
+                    if delete.count().await.unwrap_or(0) > 0 {
+                        return delete.clone();
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .map_err(|_elapsed| "the note's menu offered neither Delete nor Purge")?;
+            let _picked = entry.click().await?;
+            let changed = tokio::time::timeout(WAIT, async {
+                while note_rows(alpha).await.is_ok_and(|now| now == was) {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            })
+            .await;
+            if changed.is_err() {
+                return Err(format!(
+                    "a note row stayed where it was ({was:?} in Notecards and the Trash)"
+                )
+                .into());
+            }
+        }
+        Err(format!("more than {NOTE_SWEEP} note rows to clear").into())
+    }
+
+    /// Make a new notecard in the Notecards folder, through the folder row's
+    /// New Notecard, write [`COVENANT_TEXT`] into it and save it. Returns the
+    /// note's item id.
+    async fn write_note(alpha: &Viewer) -> Result<Uuid, BodyError> {
+        let inventory = inventory(alpha, NOTE).await?;
+        clear_notes(alpha, &inventory).await?;
+
+        let _searched = inventory
+            .test_id("inventory:search")
+            .role(Role::Textbox)
+            .fill("Notecards")
+            .await?;
+        let _menu = item_row(&inventory, "Notecards")
+            .nth(0)
+            .right_click()
+            .await?;
+        let _picked = alpha
+            .ui()
+            .locator(Locator::role(Role::MenuItem).name_key("menu-inv-new-notecard"))
+            .timeout(WAIT)
+            .click()
+            .await?;
+        let made = tokio::time::timeout(WAIT, async {
+            loop {
+                let notes = notes_in(alpha, "Notecards").await?;
+                if let Some(id) = notes.first() {
+                    return Ok::<Uuid, BodyError>(*id);
+                }
+                tokio::time::sleep(POLL).await;
+            }
+        })
+        .await;
+        let note = match made {
+            Ok(result) => result?,
+            Err(_elapsed) => return Err(format!("no {NOTE:?} came to the Notecards folder").into()),
+        };
+
+        // Opened, written and saved.
+        let _searched = inventory
+            .test_id("inventory:search")
+            .role(Role::Textbox)
+            .fill(NOTE)
+            .await?;
+        let _menu = item_row(&inventory, NOTE).right_click().await?;
+        let _opened = alpha
+            .ui()
+            .locator(Locator::role(Role::MenuItem).name_key("menu-inv-open"))
+            .click()
+            .await?;
+        let editor = alpha.ui().window(&format!("notecard-editor#{note}"));
+        let body = editor.test_id("notecard-body:field");
+        let _shown = alpha.expect(&body).timeout(WAIT).to_be_visible().await?;
+        let _typed = body.fill(COVENANT_TEXT).await?;
+        let _saved = editor
+            .get(Locator::role(Role::Button).name_key("notecard-save"))
+            .click()
+            .await?;
+        let _done = alpha
+            .expect(&editor.get(Locator::default().name_key("notecard-status-saved")))
+            .timeout(WAIT)
+            .to_be_visible()
+            .await?;
+        close_window(alpha, &editor).await?;
+        close_window(alpha, &inventory).await?;
+        Ok(note)
+    }
+
+    /// Wait for the modal notice `template`, then dismiss it with its OK — a
+    /// modal alert refuses every other click while it is up.
+    async fn acknowledge(alpha: &Viewer, template: &str) -> Result<(), BodyError> {
+        let _notice = alpha
+            .expect_notification()
+            .timeout(WAIT)
+            .to_show(template)
+            .await?;
+        let ok = alpha.ui().test_id("toast-button:OK");
+        let _ok = ok.click().await?;
+        let _gone = alpha.expect(&ok).to_be_detached().await?;
+        Ok(())
+    }
+
+    /// Open the Covenant tab afresh and wait until its body reads `text`: the
+    /// covenant the grid has, read over the estate's own transfer.
+    async fn covenant_reads(
+        alpha: &Viewer,
+        region: Uuid,
+        text: &str,
+    ) -> Result<UiLocator, BodyError> {
+        let window = open_tab(alpha, region, "about-region-tab-covenant").await?;
+        let _read = alpha
+            .expect(&window.test_id("about-region-covenant-body"))
+            .timeout(WAIT)
+            .to_contain_text(text)
+            .await?;
+        Ok(window)
+    }
+
+    /// **The covenant**: a notecard the owner makes, writes and saves,
+    /// dropped on the Covenant tab and confirmed, is the covenant the tab
+    /// reads, also when the window is opened again; Reset, confirmed, leaves
+    /// the estate with none, again also on a fresh open. The note is deleted
+    /// afterwards, also after a failed check, and the covenant reset.
+    ///
+    /// The live run starts from no covenant (OpenSim keeps it per region, and
+    /// the local grid's regions have none) and leaves none.
+    async fn the_owner_sets_and_resets_the_covenant(stage: &Stage) -> Result<(), BodyError> {
+        let alpha = &stage.viewer("Alpha")?;
+        let region = region_id(alpha).await?;
+        let note = write_note(alpha).await?;
+        let checked = set_and_reset_the_covenant(alpha, region).await;
+        // The note goes whatever the checks found; a covenant left set by a
+        // failed check is reset here too.
+        let cleaned = async {
+            let inventory = self::inventory(alpha, NOTE).await?;
+            clear_notes(alpha, &inventory).await?;
+            close_window(alpha, &inventory).await?;
+            if checked.is_err() {
+                reset_covenant(alpha, region).await?;
+            }
+            Ok::<(), BodyError>(())
+        }
+        .await;
+        match (checked, cleaned) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Ok(()), Err(cleanup)) => {
+                Err(format!("cleaning up after the covenant of note {note}: {cleanup}").into())
+            }
+            (Err(error), Ok(())) => Err(format!("the covenant of note {note}: {error}").into()),
+            (Err(error), Err(cleanup)) => Err(format!(
+                "the covenant of note {note}: {error} (and cleaning up after it: {cleanup})"
+            )
+            .into()),
+        }
+    }
+
+    /// Reset the covenant from a fresh Covenant tab, if the tab reads one.
+    async fn reset_covenant(alpha: &Viewer, region: Uuid) -> Result<(), BodyError> {
+        let window = open_tab(alpha, region, "about-region-tab-covenant").await?;
+        let reset = window.test_id("about-region-button:about-region-reset-covenant");
+        let _live = alpha.expect(&reset).timeout(WAIT).to_be_enabled().await?;
+        let _reset = reset.click().await?;
+        acknowledge(alpha, "EstateChangeCovenant").await?;
+        let _none = alpha
+            .expect(&window.test_id("about-region-covenant-body"))
+            .timeout(WAIT)
+            .to_contain_text(NO_COVENANT)
+            .await?;
+        close_window(alpha, &window).await
+    }
+
+    /// The checks of [`the_owner_sets_and_resets_the_covenant`], once the note
+    /// is written. The inventory opens after the window it drags onto, so it
+    /// stands over it.
+    async fn set_and_reset_the_covenant(alpha: &Viewer, region: Uuid) -> Result<(), BodyError> {
+        let window = open_tab(alpha, region, "about-region-tab-covenant").await?;
+        let panel = window.test_id("about-region-tabs:panel:4");
+        let inventory = &inventory(alpha, NOTE).await?;
+        let row = item_row(inventory, NOTE);
+        let _listed = alpha.expect(&row).timeout(WAIT).to_be_visible().await?;
+        let _dropped = row.drag_to(&panel).await?;
+        acknowledge(alpha, "EstateChangeCovenant").await?;
+        let _shown = alpha
+            .expect(&window.test_id("about-region-covenant-body"))
+            .timeout(WAIT)
+            .to_contain_text(COVENANT_TEXT)
+            .await?;
+        close_window(alpha, &window).await?;
+        // The inventory stands over the tab; Reset is under it.
+        close_window(alpha, inventory).await?;
+
+        let window = covenant_reads(alpha, region, COVENANT_TEXT).await?;
+        close_window(alpha, &window).await?;
+        reset_covenant(alpha, region).await?;
+        let window = covenant_reads(alpha, region, NO_COVENANT).await?;
+        close_window(alpha, &window).await
+    }
+
     /// The group the fake grid founds for Alpha, for the allowed groups.
     const STAGE_GROUP: u128 = 0x57A6_E6A0_0001;
 
@@ -790,6 +1095,20 @@ mod test {
     #[sl_e2e::stage_test]
     fn a_live_estate_owner_allows_and_removes_a_group() -> Result<(), TestError> {
         live("estate_owner_groups_live").run(the_owner_allows_and_removes_a_group)?;
+        Ok(())
+    }
+
+    /// **The covenant, on the fake grid.**
+    #[sl_e2e::stage_test]
+    fn the_estate_owner_sets_and_resets_the_covenant() -> Result<(), TestError> {
+        fake("estate_owner_covenant").run(the_owner_sets_and_resets_the_covenant)?;
+        Ok(())
+    }
+
+    /// **The covenant, on the local OpenSim.**
+    #[sl_e2e::stage_test]
+    fn a_live_estate_owner_sets_and_resets_the_covenant() -> Result<(), TestError> {
+        live("estate_owner_covenant_live").run(the_owner_sets_and_resets_the_covenant)?;
         Ok(())
     }
 

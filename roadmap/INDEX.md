@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1728 |
+| done | 1729 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2229** |
+| **total** | **2230** |
 
 ## ideas (134)
 
@@ -1108,7 +1108,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1728)
+## done (1729)
 
 ### protocol
 
@@ -4041,6 +4041,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   in the full suite
 - [`test-e2e-live-grids`](done/test-e2e-live-grids.md) — Run end-to-end tests
   against the local OpenSim and aditi (blocked by `test-e2e-stage` (done))
+- [`test-e2e-live-opensim-estate-covenant`](done/test-e2e-live-opensim-estate-covenant.md)
+  — Live end-to-end test on the local OpenSim as the estate owner — the covenant
 - [`test-e2e-live-opensim-estate-kick-groups`](done/test-e2e-live-opensim-estate-kick-groups.md)
   — Live end-to-end tests on the local OpenSim as the estate owner — kick, send
   home and the allowed groups

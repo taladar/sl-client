@@ -780,10 +780,14 @@ else:
   registration is consumed by the `RequestXfer` that names it. An unknown
   name gets the machine's own `AbortXfer`.
 - **The estate covenant notecard** (`estate_covenant`) — the one
-  `TransferRequest` source that is still a fixture, because it belongs to
-  no inventory item: it is addressed by estate asset type, not by an asset
-  id. A miss is refused with `UnknownSource`, which the client surfaces as
-  `TransferFailed` instead of hanging.
+  `TransferRequest` source that is still partly a fixture, because it
+  belongs to no inventory item: it is addressed by estate asset type, not by
+  an asset id. The estate's covenant id is served first, from the grid-wide
+  store (`udp_assets::estate_covenant_asset`), as both grids serve it, so a
+  covenant set from a notecard saved on the grid reads back as that
+  notecard. The fixture body stands in only for a covenant id the store
+  holds nothing under. A miss is refused with `UnknownSource`, which the
+  client surfaces as `TransferFailed` instead of hanging.
 - **The terrain RAW heightmap** (`terrain_raw`) — offered with
   `send_initiate_download` on an estate "download filename" request, and
   *replaced* by a completed upload (`request_xfer_upload` → `XferReceived`),

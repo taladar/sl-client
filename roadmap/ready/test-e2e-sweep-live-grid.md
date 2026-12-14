@@ -20,8 +20,8 @@ OpenSim, as the estate owner:
 - [[test-e2e-live-opensim-estate-tab]] took [[viewer-region-options-estate]]'s
   write paths: the estate's flags, the access lists and the messages, and
   [[test-e2e-live-opensim-estate-kick-groups]] the kick, sending home and
-  the allowed groups. Still open live: the covenant (the estate owner needs a
-  notecard; no e2e flow writes and saves one yet).
+  the allowed groups, and [[test-e2e-live-opensim-estate-covenant]] the
+  covenant, set from a notecard the owner writes and saves, and its Reset.
 - [[test-e2e-live-opensim-estate-owner]] took the terrain and parcel ones:
   [[viewer-region-options-terrain]]'s RAW and bake,
   [[viewer-terrain-edit-brushes]] and [[viewer-terrain-edit-bake-revert]]
