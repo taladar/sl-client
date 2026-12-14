@@ -5,13 +5,14 @@
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use sl_automation_proto::{
-    AutomationError, Deadline, Locator, NameMatcher, NodeState, NodeValue, NodeVisibility,
-    PointerButton, ResponseBody, Role, UiNode, WaitCondition,
+    AutomationError, Deadline, HeldModifiers, Locator, NameMatcher, NodeState, NodeValue,
+    NodeVisibility, PointerButton, ResponseBody, Role, UiNode, WaitCondition,
 };
 use sl_viewer_ui_core::synthetic_input::{InputAction, InputActionId};
 
 use super::{Answer, Clock, Started, Step, automation_error, enqueue, finished, keys::parse_keys};
 use crate::locate::{find_all, find_one, shallow};
+use crate::manipulator_drag::HeldKeys;
 use crate::pursuit::{Intent, Progress, Pursuit};
 use crate::reveal::open_floater;
 use crate::route::{Gesture, Route, RouteProgress};
@@ -203,6 +204,8 @@ pub(super) enum UiActKind {
         button: PointerButton,
         /// Twice, as a double click.
         double: bool,
+        /// The modifier keys held through it.
+        modifiers: HeldModifiers,
     },
     /// The pointer onto it.
     Hover,
@@ -244,16 +247,20 @@ impl UiAct {
                     Err(error) => return Step::fail(automation_error(error)),
                 };
                 let gesture = match &self.kind {
-                    UiActKind::Click { button, double } => {
+                    UiActKind::Click {
+                        button,
+                        double,
+                        modifiers,
+                    } => {
                         let button = match button {
                             PointerButton::Left => MouseButton::Left,
                             PointerButton::Right => MouseButton::Right,
                         };
-                        if *double {
+                        HeldKeys::from(*modifiers).around(if *double {
                             InputAction::double_click(target.aim, button)
                         } else {
                             InputAction::click(target.aim, button)
-                        }
+                        })
                     }
                     UiActKind::Hover => InputAction::move_to(target.aim),
                     UiActKind::Fill(text) => InputAction::click(target.aim, MouseButton::Left)

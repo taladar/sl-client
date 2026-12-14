@@ -439,8 +439,17 @@ fn start(
             locator,
             button,
             double,
+            modifiers,
             deadline,
-        } => ui::act(locator, ui::UiActKind::Click { button, double }, deadline),
+        } => ui::act(
+            locator,
+            ui::UiActKind::Click {
+                button,
+                double,
+                modifiers,
+            },
+            deadline,
+        ),
         RequestBody::DragTo {
             source,
             target,

@@ -10,8 +10,8 @@
 use std::time::Duration;
 
 use sl_automation_proto::{
-    Locator, NameMatcher, NodeState, NodeValue, NodeVisibility, PointerButton, RequestBody,
-    ResponseBody, Role, UiNode, WaitCondition,
+    HeldModifiers, Locator, NameMatcher, NodeState, NodeValue, NodeVisibility, PointerButton,
+    RequestBody, ResponseBody, Role, UiNode, WaitCondition,
 };
 
 use crate::artifacts::Subject;
@@ -214,12 +214,14 @@ impl UiLocator {
         }
     }
 
-    /// A click on the one node with `button`, twice for a double click.
+    /// A click on the one node with `button`, twice for a double click, with
+    /// `modifiers` held through it.
     async fn click_with(
         &self,
         verb: &str,
         button: PointerButton,
         double: bool,
+        modifiers: HeldModifiers,
     ) -> Result<UiNode, DriverError> {
         self.act(
             verb,
@@ -227,6 +229,7 @@ impl UiLocator {
                 locator: self.locator.clone(),
                 button,
                 double,
+                modifiers,
                 deadline: Viewer::deadline(self.wait()),
             },
         )
@@ -241,7 +244,19 @@ impl UiLocator {
     /// actionable, or the viewer cannot play input; the other
     /// [`DriverError`]s when the viewer does not answer.
     pub async fn click(&self) -> Result<UiNode, DriverError> {
-        self.click_with("click", PointerButton::Left, false).await
+        self.click_with("click", PointerButton::Left, false, HeldModifiers::None)
+            .await
+    }
+
+    /// Click the one node this names with `modifiers` held, as a person
+    /// `Ctrl`-clicks a row into a multi-selection.
+    ///
+    /// # Errors
+    ///
+    /// As [`click`](Self::click).
+    pub async fn click_holding(&self, modifiers: HeldModifiers) -> Result<UiNode, DriverError> {
+        self.click_with("modified click", PointerButton::Left, false, modifiers)
+            .await
     }
 
     /// Double-click the one node this names.
@@ -250,8 +265,13 @@ impl UiLocator {
     ///
     /// As [`click`](Self::click).
     pub async fn double_click(&self) -> Result<UiNode, DriverError> {
-        self.click_with("double-click", PointerButton::Left, true)
-            .await
+        self.click_with(
+            "double-click",
+            PointerButton::Left,
+            true,
+            HeldModifiers::None,
+        )
+        .await
     }
 
     /// Right-click the one node this names.
@@ -260,8 +280,13 @@ impl UiLocator {
     ///
     /// As [`click`](Self::click).
     pub async fn right_click(&self) -> Result<UiNode, DriverError> {
-        self.click_with("right-click", PointerButton::Right, false)
-            .await
+        self.click_with(
+            "right-click",
+            PointerButton::Right,
+            false,
+            HeldModifiers::None,
+        )
+        .await
     }
 
     /// Rest the pointer on the one node this names; a disabled node may be

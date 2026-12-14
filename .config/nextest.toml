@@ -163,7 +163,7 @@ ration-claims = ["account:opensim"]
 inherits = "live"
 
 [[profile.live-aditi.overrides]]
-filter = "binary(e2e) & (test(/^objects::/) | test(/::(a_line_said_in_one_viewer_is_heard_in_the_other|a_live_group_tab_draws_recalled_fetched_and_live_lines_apart)::/))"
+filter = "binary(e2e) & (test(/^objects::/) | test(/::(a_line_said_in_one_viewer_is_heard_in_the_other|a_live_group_tab_draws_recalled_fetched_and_live_lines_apart|a_conference_started_from_the_radar_reaches_both_invitees)::/))"
 test-group = "live-e2e-accounts"
 # tombi: lint.rules.key-not-allowed.disabled = true
 ration-claims = ["account:aditi:3"]

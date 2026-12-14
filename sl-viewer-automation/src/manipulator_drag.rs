@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use bevy::input::keyboard::Key;
 use bevy::prelude::*;
-use sl_automation_proto::{ActionabilityCheck, AutomationError, Deadline};
+use sl_automation_proto::{ActionabilityCheck, AutomationError, Deadline, HeldModifiers};
 use sl_viewer_ui_core::synthetic_input::{
     ActionStatus, InputAction, InputActionId, InputStep, SyntheticInput,
 };
@@ -46,6 +46,17 @@ pub enum HeldKeys {
     CtrlShift,
 }
 
+impl From<HeldModifiers> for HeldKeys {
+    fn from(modifiers: HeldModifiers) -> Self {
+        match modifiers {
+            HeldModifiers::None => Self::None,
+            HeldModifiers::Shift => Self::Shift,
+            HeldModifiers::Ctrl => Self::Ctrl,
+            HeldModifiers::CtrlShift => Self::CtrlShift,
+        }
+    }
+}
+
 impl HeldKeys {
     /// The keys, in the order they go down (and the reverse of the order they
     /// come up).
@@ -58,6 +69,14 @@ impl HeldKeys {
             Self::Ctrl => vec![ctrl],
             Self::CtrlShift => vec![ctrl, shift],
         }
+    }
+
+    /// `action` played with these keys held: each goes down first, in order,
+    /// and comes up after it, in reverse.
+    pub(crate) fn around(self, action: InputAction) -> InputAction {
+        self.down()
+            .then(action)
+            .then(InputAction::from_steps(self.up_steps()))
     }
 
     /// The gesture that puts them down.

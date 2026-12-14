@@ -40,6 +40,11 @@ pub enum Need {
     /// `ModifyMaterialParams`, which OpenSim does not grant and the fake grid
     /// names without taking. Only Aditi provides it.
     SecondLife(&'static str),
+    /// What Second Life does and OpenSim leaves out, described, which the
+    /// fake grid imitates: an ad-hoc conference, which OpenSim's groups
+    /// module does not hold. Aditi and the fake grid provide it, the fake
+    /// grid imitating Second Life for the stage.
+    SecondLifeLike(&'static str),
 }
 
 impl Need {
@@ -51,6 +56,7 @@ impl Need {
             Self::LiveGrid(_) => grid.is_live(),
             Self::OpenSim(_) => matches!(grid, Grid::OpenSim | Grid::Fake),
             Self::SecondLife(_) => matches!(grid, Grid::Aditi),
+            Self::SecondLifeLike(_) => matches!(grid, Grid::Aditi | Grid::Fake),
         }
     }
 }
@@ -64,6 +70,9 @@ impl fmt::Display for Need {
             Self::LiveGrid(what) => write!(f, "a live grid: {what}"),
             Self::OpenSim(what) => write!(f, "OpenSim: {what}"),
             Self::SecondLife(what) => write!(f, "Second Life: {what}"),
+            Self::SecondLifeLike(what) => {
+                write!(f, "Second Life or the fake grid imitating it: {what}")
+            }
         }
     }
 }
@@ -150,6 +159,19 @@ mod tests {
                 "{grid:?}"
             );
         }
+    }
+
+    /// What Second Life does and the fake grid imitates runs on Aditi and the
+    /// fake grid, and skips OpenSim.
+    #[test]
+    fn a_second_life_like_need_skips_opensim_alone() {
+        let conference = [Need::SecondLifeLike("an ad-hoc conference")];
+        assert_eq!(unmet(&conference, 3, Grid::Aditi, Some(3)), None);
+        assert_eq!(unmet(&conference, 3, Grid::Fake, None), None);
+        assert_eq!(
+            unmet(&conference, 3, Grid::OpenSim, Some(3)).as_deref(),
+            Some("it needs Second Life or the fake grid imitating it: an ad-hoc conference")
+        );
     }
 
     /// A test with no needs runs on a live grid while it has an account per

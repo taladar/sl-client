@@ -852,6 +852,13 @@ async fn start_fake_grid(builder: &StageBuilder) -> Result<(FakeGrid, String), S
     {
         grid = grid.imitates(sl_fake_grid::ImitatedGrid::OpenSim);
     }
+    if builder
+        .needs
+        .iter()
+        .any(|need| matches!(need, Need::SecondLifeLike(_)))
+    {
+        grid = grid.imitates(sl_fake_grid::ImitatedGrid::SecondLife);
+    }
     if let Some(hook) = &builder.grid {
         grid = hook(grid);
     }

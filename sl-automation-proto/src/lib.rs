@@ -89,7 +89,7 @@ mod snapshot;
 mod state;
 mod world;
 
-pub use crate::action::{DragAmount, DragModifiers, SnapSide, WorldAction, WorldWaitCondition};
+pub use crate::action::{DragAmount, HeldModifiers, SnapSide, WorldAction, WorldWaitCondition};
 pub use crate::failure::{ActionabilityCheck, AutomationError};
 pub use crate::locator::{Locator, NameMatcher};
 pub use crate::message::{

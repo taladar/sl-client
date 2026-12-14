@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 use sl_automation_proto::{
-    AutomationError, Deadline, DragAmount, DragModifiers, GroundPoint, Locator, ResponseBody,
+    AutomationError, Deadline, DragAmount, GroundPoint, HeldModifiers, Locator, ResponseBody,
     SnapSide, WorldAction, WorldLocator, WorldNode, WorldWaitCondition,
 };
 use sl_client_bevy::Uuid;
@@ -189,7 +189,7 @@ pub(super) fn drag(
     handle: &str,
     amount: DragAmount,
     snap: SnapSide,
-    modifiers: DragModifiers,
+    modifiers: HeldModifiers,
     deadline: Deadline,
 ) -> Started {
     let Some(handle) = parse_handle(handle) else {
@@ -213,14 +213,8 @@ pub(super) fn drag(
             SnapSide::Grid => SnapRegime::Grid,
         },
     };
-    let keys = match modifiers {
-        DragModifiers::None => HeldKeys::None,
-        DragModifiers::Shift => HeldKeys::Shift,
-        DragModifiers::Ctrl => HeldKeys::Ctrl,
-        DragModifiers::CtrlShift => HeldKeys::CtrlShift,
-    };
     running(WorldTask::Drag(Box::new(
-        ManipulatorDrag::new(query, keys).with_deadline(deadline),
+        ManipulatorDrag::new(query, HeldKeys::from(modifiers)).with_deadline(deadline),
     )))
 }
 

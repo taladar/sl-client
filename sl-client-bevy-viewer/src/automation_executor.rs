@@ -140,6 +140,7 @@ mod full_stack {
                 locator: Locator::test_id("bottom-toolbar-button:toggle-inventory"),
                 button: sl_automation_proto::PointerButton::Left,
                 double: false,
+                modifiers: sl_automation_proto::HeldModifiers::None,
                 deadline: Deadline::default(),
             },
         )?)?;
@@ -203,6 +204,7 @@ mod full_stack {
                 locator: Locator::test_id("floater-button:close").within(inventory_window()),
                 button: sl_automation_proto::PointerButton::Left,
                 double: false,
+                modifiers: sl_automation_proto::HeldModifiers::None,
                 deadline: Deadline::default(),
             },
         )?)?;
@@ -628,6 +630,7 @@ mod full_stack {
                         locator: Locator::test_id("bottom-toolbar-button:toggle-inventory"),
                         button: sl_automation_proto::PointerButton::Left,
                         double: false,
+                        modifiers: sl_automation_proto::HeldModifiers::None,
                         deadline: sl_automation_proto::Deadline::default(),
                     },
                 ),

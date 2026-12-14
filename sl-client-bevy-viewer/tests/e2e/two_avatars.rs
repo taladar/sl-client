@@ -54,7 +54,9 @@ mod test {
 
     use pretty_assertions::assert_eq;
     use serde_json::json;
-    use sl_automation_proto::{Locator, LogStream, NodeVisibility, Probe, Role};
+    use sl_automation_proto::{
+        ConversationRef, HeldModifiers, Locator, LogStream, NodeVisibility, Probe, Role,
+    };
     use sl_e2e::{BodyError, FIRST_NAME, Grid, Need, Stage, StageBuilder};
     use sl_fake_grid::fixtures::scenarios;
     use sl_fake_grid::scenario::{STOCK_PARCEL_LOCAL_ID, STOCK_PARCEL_NAME};
@@ -2263,7 +2265,17 @@ mod test {
     /// Beta takes it. Two viewers within chat range of each other are left as
     /// they are.
     async fn gather(stage: &Stage, alpha: &Viewer, beta: &Viewer) -> Result<(), BodyError> {
-        let (here, there) = (alpha.agent().await?, beta.agent().await?);
+        gather_one(stage, alpha, beta, "Beta").await
+    }
+
+    /// Bring viewer `label` (`other`) to Alpha, as [`gather`] brings Beta.
+    async fn gather_one(
+        stage: &Stage,
+        alpha: &Viewer,
+        other: &Viewer,
+        label: &str,
+    ) -> Result<(), BodyError> {
+        let (here, there) = (alpha.agent().await?, other.agent().await?);
         let region = |readout: &sl_automation_proto::AgentReadout| {
             readout
                 .region
@@ -2277,9 +2289,9 @@ mod test {
         if region(&here) == region(&there) && near {
             return Ok(());
         }
-        let beta_name = shown_name(stage, alpha, "Beta").await?;
-        offer_teleport_from_radar(alpha, beta, &beta_name).await?;
-        take_offered_teleport(beta, region(&here)).await
+        let name = shown_name(stage, alpha, label).await?;
+        offer_teleport_from_radar(alpha, other, &name).await?;
+        take_offered_teleport(other, region(&here)).await
     }
 
     /// Alpha offers the avatar its radar lists as `name` a teleport, and the
@@ -3081,6 +3093,157 @@ mod test {
                         "nothing is fetched on OpenSim: {green:#?}"
                     );
                 }
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// The ad-hoc conference `viewer` holds, once it holds one: the id its
+    /// tab and transcript are keyed by.
+    async fn held_conference(viewer: &Viewer) -> Result<Uuid, BodyError> {
+        let held = tokio::time::timeout(LIVE_WAIT, async {
+            loop {
+                let conferences: Vec<Uuid> = viewer
+                    .conversations()
+                    .await?
+                    .into_iter()
+                    .filter_map(|readout| match readout.conversation {
+                        ConversationRef::Conference(id) => Some(id),
+                        ConversationRef::Nearby
+                        | ConversationRef::Direct(_)
+                        | ConversationRef::Group(_) => None,
+                    })
+                    .collect();
+                match conferences.as_slice() {
+                    [] => tokio::time::sleep(Duration::from_millis(250)).await,
+                    [one] => return Ok::<_, BodyError>(*one),
+                    several => {
+                        return Err(format!("several conferences: {several:?}").into());
+                    }
+                }
+            }
+        })
+        .await
+        .map_err(|_elapsed| "no conference was ever held")??;
+        Ok(held)
+    }
+
+    /// `viewer` says `line` in the conference `id`, from its own tab.
+    async fn say_in_conference(viewer: &Viewer, id: Uuid, line: &str) -> Result<(), BodyError> {
+        let window = viewer.open_floater("conversations").await?;
+        let _shown = window
+            .test_id(&format!("conversations-tab:conference:{id}"))
+            .timeout(LIVE_WAIT)
+            .click()
+            .await?;
+        let field = drawn_one(viewer, &window.test_id("conversations-im-input:field")).await?;
+        let _typed = field.fill(line).await?;
+        field.press("Enter").await?;
+        Ok(())
+    }
+
+    /// Wait until `viewer`'s transcript of the conference `id` holds `line`.
+    async fn hears_in_conference(viewer: &Viewer, id: Uuid, line: &str) -> Result<(), BodyError> {
+        let _heard = viewer
+            .expect_state(Probe::Conversations)
+            .timeout(LIVE_WAIT)
+            .to_include(json!([{
+                "conversation": { "kind": "conference", "id": id },
+                "lines": [{ "text": line }],
+            }]))
+            .await?;
+        Ok(())
+    }
+
+    /// **An ad-hoc conference, started from the radar**
+    /// ([[viewer-conference-start-ui]]): Alpha `Ctrl`-clicks Beta's and
+    /// Gamma's rows into one selection and picks IM, which starts one
+    /// conference with both rather than two one-to-one sessions. The grid
+    /// gives the session an id of its own and says so in its start reply,
+    /// and Alpha's tab moves onto it; Alpha's first line invites both
+    /// invitees into that one session, which each joins without a click, and
+    /// Beta's answer from its own tab reaches Alpha and Gamma. OpenSim holds
+    /// no ad-hoc conference.
+    #[sl_e2e::stage_test]
+    fn a_conference_started_from_the_radar_reaches_both_invitees() -> Result<(), TestError> {
+        stage("radar_conference", &["Alpha", "Beta", "Gamma"])
+            .needs(Need::SecondLifeLike(
+                "an ad-hoc conference, which OpenSim's groups module does not hold",
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let beta = &stage.viewer("Beta")?;
+                let gamma = &stage.viewer("Gamma")?;
+                gather(stage, alpha, beta).await?;
+                gather_one(stage, alpha, gamma, "Gamma").await?;
+                let beta_name = shown_name(stage, alpha, "Beta").await?;
+                let gamma_name = shown_name(stage, alpha, "Gamma").await?;
+                // A run's own lines: an earlier run's are in the transcripts.
+                let run = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)?
+                    .as_secs();
+                let opening = format!("conference opening {run}");
+                let answer = format!("conference answer {run}");
+
+                open_radar(alpha).await?;
+                for name in [&beta_name, &gamma_name] {
+                    let _listed = alpha
+                        .expect(&radar_row(alpha, name))
+                        .timeout(LIVE_WAIT)
+                        .to_be_visible()
+                        .await?;
+                }
+                let _first = radar_row(alpha, &beta_name).click().await?;
+                let _both = radar_row(alpha, &gamma_name)
+                    .click_holding(HeldModifiers::Ctrl)
+                    .await?;
+                radar_menu(alpha, &gamma_name, "menu-radar-im").await?;
+                let _closed = alpha
+                    .ui()
+                    .window(RADAR)
+                    .test_id("floater-button:close")
+                    .click()
+                    .await?;
+
+                // The grid's start reply re-keys the session; a line said
+                // before it would go to an id the grid does not know.
+                let started = tokio::time::timeout(LIVE_WAIT, async {
+                    while logged(alpha, LogStream::Event, "ChatSessionStarted").await? == 0 {
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                    Ok::<_, BodyError>(())
+                })
+                .await;
+                started.map_err(|_elapsed| "the grid never answered the conference's start")??;
+                let session = held_conference(alpha).await?;
+                let replied = alpha
+                    .events_from_start()
+                    .read(&[LogStream::Event])
+                    .await?
+                    .iter()
+                    .any(|entry| {
+                        entry.kind == "ChatSessionStarted"
+                            && entry.detail.contains(&session.to_string())
+                    });
+                assert!(
+                    replied,
+                    "Alpha's conference {session} is the one the grid's start reply named"
+                );
+                assert_eq!(
+                    logged(alpha, LogStream::Event, "ChatSessionStarted").await?,
+                    1,
+                    "one conference was started, not a session per invitee"
+                );
+
+                say_in_conference(alpha, session, &opening).await?;
+                hears_in_conference(beta, session, &opening).await?;
+                hears_in_conference(gamma, session, &opening).await?;
+                assert_eq!(held_conference(beta).await?, session, "Beta's session");
+                assert_eq!(held_conference(gamma).await?, session, "Gamma's session");
+
+                say_in_conference(beta, session, &answer).await?;
+                hears_in_conference(alpha, session, &answer).await?;
+                hears_in_conference(gamma, session, &answer).await?;
                 Ok(())
             })?;
         Ok(())

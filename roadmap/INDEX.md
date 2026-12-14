@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 268 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 5 |
-| done | 1729 |
+| bugs | 8 |
+| done | 1730 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2230** |
+| **total** | **2234** |
 
 ## ideas (134)
 
@@ -1092,7 +1092,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (5)
+## bugs (8)
 
 ### viewer
 
@@ -1107,8 +1107,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
+- [`viewer-ui-click-also-touches-the-world`](bugs/viewer-ui-click-also-touches-the-world.md)
+  — A left click on a window can also touch the world object behind it
 
-## done (1729)
+### test
+
+- [`test-e2e-land-owner-ground-probe-silent-after-raw-upload`](bugs/test-e2e-land-owner-ground-probe-silent-after-raw-upload.md)
+  — The ground probe can stay silent for a minute after a RAW upload under load
+- [`test-e2e-three-viewer-aditi-stage-over-scope-cap`](bugs/test-e2e-three-viewer-aditi-stage-over-scope-cap.md)
+  — A three-viewer aditi stage is OOM-killed under coord's 35 % scope cap
+
+## done (1730)
 
 ### protocol
 
@@ -4039,6 +4048,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-ground-double-click-fails-under-suite-load`](done/test-e2e-ground-double-click-fails-under-suite-load.md)
   — The ground double-click e2e test flies its camera by frames and failed once
   in the full suite
+- [`test-e2e-live-aditi-conference`](done/test-e2e-live-aditi-conference.md) —
+  Live end-to-end test of an ad-hoc conference started from the radar
 - [`test-e2e-live-grids`](done/test-e2e-live-grids.md) — Run end-to-end tests
   against the local OpenSim and aditi (blocked by `test-e2e-stage` (done))
 - [`test-e2e-live-opensim-estate-covenant`](done/test-e2e-live-opensim-estate-covenant.md)

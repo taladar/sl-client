@@ -910,7 +910,7 @@ mod tests {
     // ---- The same, through the executor's queue. ----------------------------
 
     use sl_automation_proto::{
-        Deadline, DragAmount, DragModifiers, Request, RequestBody, RequestId, Response,
+        Deadline, DragAmount, HeldModifiers, Request, RequestBody, RequestId, Response,
         ResponseBody, SnapSide, WorldAction, WorldWaitCondition,
     };
     use sl_viewer_automation::{AutomationPlugin, AutomationQueue};
@@ -1032,7 +1032,7 @@ mod tests {
                 handle: "translate-x".to_owned(),
                 amount: DragAmount::Distance(1.0),
                 snap: SnapSide::Free,
-                modifiers: DragModifiers::None,
+                modifiers: HeldModifiers::None,
                 deadline: Deadline::default(),
             },
         )?)?;

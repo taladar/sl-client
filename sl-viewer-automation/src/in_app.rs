@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use sl_automation_proto::{
-    Deadline, Locator, NodeValue, PointerButton, Request, RequestBody, RequestId, ResponseBody,
-    Role, UiNode, WaitCondition,
+    Deadline, HeldModifiers, Locator, NodeValue, PointerButton, Request, RequestBody, RequestId,
+    ResponseBody, Role, UiNode, WaitCondition,
 };
 use sl_viewer_driver::{Artifacts, DriverError, Failure};
 use sl_viewer_ui_core::synthetic_input::{ActionStatus, InputAction, SyntheticInput};
@@ -182,6 +182,7 @@ pub fn click(app: &mut App, locator: &Locator) -> Result<UiNode, DriverError> {
             locator: locator.clone(),
             button: PointerButton::Left,
             double: false,
+            modifiers: HeldModifiers::None,
             deadline: deadline(app),
         },
     )

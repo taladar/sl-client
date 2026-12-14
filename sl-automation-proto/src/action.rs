@@ -115,16 +115,20 @@ pub enum SnapSide {
     Grid,
 }
 
-/// The modifier keys held through a handle drag, which pick the rig.
+/// The modifier keys held through a gesture: through a handle drag, where
+/// they pick the rig, or a click, where a list reads them as extending its
+/// selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DragModifiers {
-    /// None: the build floater's own tool.
+pub enum HeldModifiers {
+    /// None: on a handle, the build floater's own tool.
     #[default]
     None,
-    /// `Shift`: on a move handle, leave a copy behind.
+    /// `Shift`: on a move handle, leave a copy behind; on a list row, select
+    /// the range from the anchor.
     Shift,
-    /// `Ctrl`: the rotate rig.
+    /// `Ctrl`: the rotate rig; on a list row, toggle the row in or out of the
+    /// selection.
     Ctrl,
     /// `Ctrl+Shift`: the stretch rig.
     CtrlShift,
@@ -134,7 +138,7 @@ pub enum DragModifiers {
 mod tests {
     use pretty_assertions::assert_eq;
 
-    use super::{DragAmount, DragModifiers, SnapSide, WorldAction, WorldWaitCondition};
+    use super::{DragAmount, HeldModifiers, SnapSide, WorldAction, WorldWaitCondition};
     use crate::locator::Locator;
 
     #[test]
@@ -173,13 +177,13 @@ mod tests {
             assert_eq!(serde_json::from_str::<SnapSide>(&json)?, side);
         }
         for keys in [
-            DragModifiers::None,
-            DragModifiers::Shift,
-            DragModifiers::Ctrl,
-            DragModifiers::CtrlShift,
+            HeldModifiers::None,
+            HeldModifiers::Shift,
+            HeldModifiers::Ctrl,
+            HeldModifiers::CtrlShift,
         ] {
             let json = serde_json::to_string(&keys)?;
-            assert_eq!(serde_json::from_str::<DragModifiers>(&json)?, keys);
+            assert_eq!(serde_json::from_str::<HeldModifiers>(&json)?, keys);
         }
         for condition in [WorldWaitCondition::Attached, WorldWaitCondition::Detached] {
             assert_eq!(

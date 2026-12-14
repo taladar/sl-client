@@ -12,8 +12,8 @@ use bevy::ui_widgets::Button;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use sl_automation_proto::{
-    ActionabilityCheck, AutomationError, Deadline, Locator, LogStream, NameMatcher, NodeValue,
-    Probe, ProbeReadout, Request, RequestBody, RequestId, Response, ResponseBody, Role,
+    ActionabilityCheck, AutomationError, Deadline, HeldModifiers, Locator, LogStream, NameMatcher,
+    NodeValue, Probe, ProbeReadout, Request, RequestBody, RequestId, Response, ResponseBody, Role,
     StateCondition, StateObservation, ValueTest, WaitCondition,
 };
 use sl_viewer_testkit::interact::{self, InteractionTest};
@@ -129,6 +129,7 @@ fn click(locator: Locator) -> RequestBody {
         locator,
         button: sl_automation_proto::PointerButton::Left,
         double: false,
+        modifiers: HeldModifiers::None,
         deadline: Deadline::default(),
     }
 }
@@ -179,6 +180,7 @@ fn a_click_takes_either_button_and_may_be_a_double_click() -> Result<(), String>
                 locator: Locator::test_id("row"),
                 button,
                 double,
+                modifiers: HeldModifiers::None,
                 deadline: Deadline::default(),
             },
         )?)?;
@@ -193,6 +195,52 @@ fn a_click_takes_either_button_and_may_be_a_double_click() -> Result<(), String>
     assert!(
         presses.contains(&(PointerButton::Primary, 2)),
         "a double click reaches the node as one: {presses:?}"
+    );
+    Ok(())
+}
+
+/// Whether `Ctrl` was down as each click reached a node.
+#[derive(Resource, Debug, Default)]
+struct CtrlAtClick(Vec<bool>);
+
+/// A click's modifiers are down when it lands, as a multi-select list reads
+/// them, and up again once it is done.
+#[test]
+fn a_click_holds_its_modifiers_through_the_press() -> Result<(), String> {
+    let mut app = app();
+    app.init_resource::<CtrlAtClick>();
+    let target = button(&mut app, "row", "Row", placed(100.0, 100.0, 120.0, 30.0));
+    app.world_mut().entity_mut(target).observe(
+        |_click: On<PointerClick>,
+         keys: Res<ButtonInput<KeyCode>>,
+         mut seen: ResMut<CtrlAtClick>| {
+            seen.0.push(keys.pressed(KeyCode::ControlLeft));
+        },
+    );
+    settle(&mut app);
+    for modifiers in [HeldModifiers::Ctrl, HeldModifiers::None] {
+        let body = ok(request(
+            &mut app,
+            RequestBody::Click {
+                locator: Locator::test_id("row"),
+                button: sl_automation_proto::PointerButton::Left,
+                double: false,
+                modifiers,
+                deadline: Deadline::default(),
+            },
+        )?)?;
+        assert!(matches!(body, ResponseBody::Done { .. }), "{body:?}");
+        assert!(
+            !app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .pressed(KeyCode::ControlLeft),
+            "Ctrl is let go once the click is done"
+        );
+    }
+    assert_eq!(
+        app.world().resource::<CtrlAtClick>().0,
+        vec![true, false],
+        "a Ctrl click lands with Ctrl down, a plain one without"
     );
     Ok(())
 }
@@ -528,6 +576,7 @@ fn not_actionable_and_timed_out_name_their_check() -> Result<(), String> {
             locator: Locator::test_id("nowhere"),
             button: sl_automation_proto::PointerButton::Left,
             double: false,
+            modifiers: HeldModifiers::None,
             deadline: SHORT,
         },
     )?)?;
@@ -588,6 +637,7 @@ fn a_failure_reports_what_was_logged_while_it_ran() -> Result<(), String> {
             locator: Locator::test_id("nowhere"),
             button: sl_automation_proto::PointerButton::Left,
             double: false,
+            modifiers: HeldModifiers::None,
             deadline: SHORT,
         },
     );
@@ -739,7 +789,7 @@ fn what_cannot_be_asked_is_refused_at_once() -> Result<(), String> {
             handle: "translate-w".to_owned(),
             amount: sl_automation_proto::DragAmount::Distance(1.0),
             snap: sl_automation_proto::SnapSide::Free,
-            modifiers: sl_automation_proto::DragModifiers::None,
+            modifiers: HeldModifiers::None,
             deadline: Deadline::default(),
         },
     ] {

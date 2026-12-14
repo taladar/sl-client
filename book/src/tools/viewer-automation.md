@@ -95,7 +95,9 @@ one (`[nth=0]`).
 Requests go into the viewer's `AutomationQueue` and are answered from it;
 nothing runs while none are queued.
 
-- **UI actions** — `click` (left, right, double), `hover`, `fill`, `press`
+- **UI actions** — `click` (left, right, double, and with `modifiers` held:
+  `ctrl` toggles a row of a multi-select list, the driver's
+  `click_holding`), `hover`, `fill`, `press`
   (a key or chord; `hold_frames` keeps it down), `drag_to`, `drag_by`,
   `select_option`, `menu_path`, `open_floater`. Before every action the
   target must be attached, visible, *stable* (unchanged for a few frames),

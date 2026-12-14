@@ -1370,6 +1370,20 @@ fn spawn_conversations_content(
     }
 }
 
+/// The test address of `key`'s tab: `conversations-tab:nearby`, or the kind
+/// and id the conversations probe names it by (`conversations-tab:conference:
+/// <session id>`), since a tab's caption is a name the grid chose.
+fn tab_address(key: ConversationKey) -> String {
+    match key {
+        ConversationKey::Nearby => "conversations-tab:nearby".to_owned(),
+        ConversationKey::Direct(agent) => format!("conversations-tab:direct:{}", agent.uuid()),
+        ConversationKey::Group(group) => format!("conversations-tab:group:{}", group.uuid()),
+        ConversationKey::Conference(session) => {
+            format!("conversations-tab:conference:{}", session.get())
+        }
+    }
+}
+
 /// Spawn one conversation's tab button and pane, returning the view. The Nearby
 /// tab uses the local-chat-input widget and has no close button; every other tab
 /// uses the plain chat-input and a close button.
@@ -1385,7 +1399,9 @@ fn spawn_conversation_view(
     // the title and the unread count), and keyed so a selection on the strip
     // can be read back as a conversation.
     let tab = strip.add_tab(commands, TabCaption::Literal(""), None);
-    commands.entity(tab.button).insert(ConversationTab(key));
+    commands
+        .entity(tab.button)
+        .insert((ConversationTab(key), Name::new(tab_address(key))));
     // The pane — [transcript scroll | typing | input], hidden unless
     // active. A closable tab's close button lives in the pane's top-trailing
     // corner (below), not on the strip tab — the reference viewer's arrangement.
@@ -3258,7 +3274,7 @@ mod tests {
     use super::{
         Command, ConferencePlan, ConversationKey, ConversationModel, ConversationTitle, MuteModel,
         SpeakerLink, TranscriptLine, command_for, conference_plan, conversation_readouts,
-        line_text, tab_label, transcript_line_color,
+        line_text, tab_address, tab_label, transcript_line_color,
     };
     use bevy::app::{App, Update};
     use bevy::prelude::{Messages, World};
@@ -3273,6 +3289,28 @@ mod tests {
         SlSessionEvent, Uuid,
     };
     use std::collections::VecDeque;
+
+    /// A tab's test address names its conversation as the automation readout
+    /// does, kind and id, whatever its caption says.
+    #[test]
+    fn a_tab_is_addressed_by_its_conversation() {
+        let id = Uuid::from_u128(0xc0f);
+        assert_eq!(
+            [
+                ConversationKey::Nearby,
+                ConversationKey::Direct(AgentKey::from(id)),
+                ConversationKey::Group(GroupKey::from(id)),
+                ConversationKey::Conference(ImSessionId::from(id)),
+            ]
+            .map(tab_address),
+            [
+                "conversations-tab:nearby".to_owned(),
+                format!("conversations-tab:direct:{id}"),
+                format!("conversations-tab:group:{id}"),
+                format!("conversations-tab:conference:{id}"),
+            ]
+        );
+    }
 
     /// The automation readout is the live transcript of every tab, in tab
     /// order: how nearby lines were said and who said them, the grid's echo of

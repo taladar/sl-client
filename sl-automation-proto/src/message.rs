@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::action::{DragAmount, DragModifiers, SnapSide, WorldAction, WorldWaitCondition};
+use crate::action::{DragAmount, HeldModifiers, SnapSide, WorldAction, WorldWaitCondition};
 use crate::failure::AutomationError;
 use crate::locator::{Locator, NameMatcher};
 use crate::probe::{DiagnosticsReadout, LogEntry, LogPage, LogStream};
@@ -67,6 +67,10 @@ pub enum RequestBody {
         /// click — rather than one.
         #[serde(default, skip_serializing_if = "is_false")]
         double: bool,
+        /// The modifier keys held through the click: `Ctrl` toggles a row of
+        /// a multi-select list in or out of its selection.
+        #[serde(default, skip_serializing_if = "is_unmodified")]
+        modifiers: HeldModifiers,
         /// When to give up waiting for it.
         #[serde(default, skip_serializing_if = "Deadline::is_default")]
         deadline: Deadline,
@@ -285,7 +289,7 @@ pub enum RequestBody {
         snap: SnapSide,
         /// The modifier keys held through the drag.
         #[serde(default, skip_serializing_if = "is_unmodified")]
-        modifiers: DragModifiers,
+        modifiers: HeldModifiers,
         /// When to give up waiting for the drag to start.
         #[serde(default, skip_serializing_if = "Deadline::is_default")]
         deadline: Deadline,
@@ -502,8 +506,8 @@ const fn is_free(side: &SnapSide) -> bool {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if passes a reference"
 )]
-const fn is_unmodified(modifiers: &DragModifiers) -> bool {
-    matches!(modifiers, DragModifiers::None)
+const fn is_unmodified(modifiers: &HeldModifiers) -> bool {
+    matches!(modifiers, HeldModifiers::None)
 }
 
 /// What a [`RequestBody::WaitFor`] waits for, evaluated in the viewer each
@@ -849,7 +853,7 @@ mod tests {
         Deadline, Notification, PROTOCOL_VERSION, PointerButton, Request, RequestBody, RequestId,
         Response, ResponseBody, ViewerIdentity, ViewerMessage, WaitCondition,
     };
-    use crate::action::{DragAmount, DragModifiers, SnapSide, WorldAction, WorldWaitCondition};
+    use crate::action::{DragAmount, HeldModifiers, SnapSide, WorldAction, WorldWaitCondition};
     use crate::failure::{ActionabilityCheck, AutomationError};
     use crate::locator::{Locator, NameMatcher};
     use crate::probe::{
@@ -982,12 +986,21 @@ mod tests {
                 locator: Locator::role(Role::Button).named("OK"),
                 button: PointerButton::Left,
                 double: false,
+                modifiers: HeldModifiers::None,
                 deadline: Deadline::default(),
             },
             RequestBody::Click {
                 locator: Locator::test_id("row"),
                 button: PointerButton::Right,
                 double: true,
+                modifiers: HeldModifiers::None,
+                deadline: Deadline::default(),
+            },
+            RequestBody::Click {
+                locator: Locator::test_id("row"),
+                button: PointerButton::Left,
+                double: false,
+                modifiers: HeldModifiers::Ctrl,
                 deadline: Deadline::default(),
             },
             RequestBody::DragTo {
@@ -1067,7 +1080,7 @@ mod tests {
                 handle: "rotate-z".to_owned(),
                 amount: DragAmount::Angle(0.5),
                 snap: SnapSide::Grid,
-                modifiers: DragModifiers::Ctrl,
+                modifiers: HeldModifiers::Ctrl,
                 deadline: Deadline::default(),
             },
             RequestBody::Sweep {
@@ -1457,6 +1470,7 @@ mod tests {
                 locator: Locator::role(Role::Button).named("OK"),
                 button: PointerButton::Left,
                 double: false,
+                modifiers: HeldModifiers::None,
                 deadline: Deadline::default(),
             },
         };
@@ -1470,12 +1484,27 @@ mod tests {
                 locator: Locator::test_id("row"),
                 button: PointerButton::Right,
                 double: true,
+                modifiers: HeldModifiers::None,
                 deadline: Deadline::default(),
             },
         };
         assert_eq!(
             serde_json::to_string(&right)?,
             r#"{"id":1,"method":"click","locator":{"test_id":"row"},"button":"right","double":true}"#
+        );
+        let toggle = Request {
+            id: RequestId(1),
+            body: RequestBody::Click {
+                locator: Locator::test_id("row"),
+                button: PointerButton::Left,
+                double: false,
+                modifiers: HeldModifiers::Ctrl,
+                deadline: Deadline::default(),
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&toggle)?,
+            r#"{"id":1,"method":"click","locator":{"test_id":"row"},"modifiers":"ctrl"}"#
         );
         let found = Response {
             id: RequestId(2),

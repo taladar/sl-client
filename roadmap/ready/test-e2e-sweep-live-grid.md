@@ -35,8 +35,9 @@ OpenSim, as the estate owner:
 
 aditi:
 
-- [[viewer-conference-start-ui]]: an ad-hoc conference whose peers get the
-  invitation and a line crosses.
+- [[test-e2e-live-aditi-conference]] took [[viewer-conference-start-ui]]: an
+  ad-hoc conference started from the radar, whose peers get the invitation
+  and a line crosses.
 - [[chat-group-history-server-side]]: the history fetch, and whether
   conferences return one.
 - [[viewer-seated-region-crossing]]: a scripted vehicle over a border.
