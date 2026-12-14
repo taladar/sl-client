@@ -14,9 +14,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ideas | 134 |
 | ready | 268 |
 | blocked | 35 |
-| in-progress | 5 |
+| in-progress | 4 |
 | bugs | 5 |
-| done | 1727 |
+| done | 1728 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2229** |
@@ -1079,7 +1079,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
-## in-progress (5)
+## in-progress (4)
 
 ### viewer
 
@@ -1091,11 +1091,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Upstream PR — parley: honour the emoji presentation selector (VS16)
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
-
-### test
-
-- [`test-e2e-live-prim-floor-ramp`](in-progress/test-e2e-live-prim-floor-ramp.md)
-  — Live end-to-end test of the foot plane on a prim ramp and a prim floor
 
 ## bugs (5)
 
@@ -1113,7 +1108,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1727)
+## done (1728)
 
 ### protocol
 
@@ -4055,6 +4050,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-live-opensim-estate-tab`](done/test-e2e-live-opensim-estate-tab.md)
   — Live end-to-end tests on the local OpenSim as the estate owner — the Estate
   and Access tabs' write paths
+- [`test-e2e-live-prim-floor-ramp`](done/test-e2e-live-prim-floor-ramp.md) —
+  Live end-to-end test of the foot plane on a prim ramp and a prim floor
 - [`test-e2e-live-verify-sweep`](done/test-e2e-live-verify-sweep.md) — Turn
   pending live-verify checks into end-to-end tests (blocked by
   `test-e2e-pilot-suite` (done))

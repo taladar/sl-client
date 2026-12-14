@@ -20,7 +20,7 @@
 //! (Morris is south of Ahern).
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::time::Duration;
     use std::collections::BTreeMap;
 
@@ -155,7 +155,7 @@ mod test {
 
     /// Asks for a teleport to `region` through the world map's search,
     /// leaving the map open.
-    async fn ask_teleport(alpha: &Viewer, region: &str) -> Result<(), BodyError> {
+    pub(crate) async fn ask_teleport(alpha: &Viewer, region: &str) -> Result<(), BodyError> {
         let _opened = alpha
             .menu_path(&["menu-bar-world", "menu-bar-world-map"])
             .await?;

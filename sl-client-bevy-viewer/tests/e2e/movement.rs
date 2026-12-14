@@ -49,11 +49,12 @@ pub(crate) mod test {
         AgentReadout, CameraView, FeetReadout, FootReadout, Locator, Probe, Role, WorldLocator,
         WorldNode,
     };
-    use sl_e2e::{BodyError, Need, Stage, StageBuilder};
+    use sl_e2e::{BodyError, Grid, Need, Stage, StageBuilder};
     use sl_fake_grid::{Heightfield, RegionConfig, TerrainFixture};
     use sl_proto::RegionCoordinates;
     use sl_viewer_driver::Viewer;
 
+    use crate::handover::test as handover;
     use crate::objects::test as objects;
 
     /// A failed stage, or a test that could not set one up.
@@ -855,6 +856,171 @@ pub(crate) mod test {
         Ok(())
     }
 
+    /// The aditi region the prim-floor stage builds in: the sandbox, whose
+    /// teleports and `uri:` starts all arrive at its landing point, where
+    /// nobody may build.
+    const ADITI_BUILD_REGION: &str = "Mauve";
+
+    /// Where in [`ADITI_BUILD_REGION`] the stage builds, region metres: the
+    /// parcel `fixtures.aditi.toml`'s `build_location` names, which lets the
+    /// pool's avatars build for tens of metres east of it.
+    const ADITI_BUILD_SPOT: [f32; 2] = [52.0, 62.0];
+
+    /// The heading the stage builds along there, radians from east: east,
+    /// onto the land that may be built on.
+    const BUILD_HEADING: f32 = 0.0;
+
+    /// How close to a spot the avatar has to stand to be there, metres.
+    const AT_THE_SPOT: f32 = 1.5;
+
+    /// How far from a heading the avatar may face once turned to it,
+    /// radians.
+    const FACING_WITHIN: f32 = 0.08;
+
+    /// How far from its bearing to a spot the avatar may face and still walk
+    /// on towards it, radians.
+    const AIM_WITHIN: f32 = 0.2;
+
+    /// How many frames a turn key is held at most: halved after each turn
+    /// past the heading.
+    const TURN_FRAMES: u32 = 8;
+
+    /// How long a turn to a heading may take.
+    const TURN_WITHIN: Duration = Duration::from_secs(60);
+
+    /// How far from a spot the walk there holds the forward key for
+    /// [`WALK_FRAMES`] rather than a [`STEP_FRAMES`] tap, metres.
+    const FAR_FROM_THE_SPOT: f32 = 8.0;
+
+    /// How many walks in a row may leave the avatar no closer to a spot
+    /// before it counts as stuck.
+    const STUCK_AFTER: u32 = 8;
+
+    /// How long a walk to a spot may take.
+    const GO_WITHIN: Duration = Duration::from_secs(300);
+
+    /// How long a teleport into the build region may take.
+    const ARRIVE_WITHIN: Duration = Duration::from_secs(120);
+
+    /// `heading` less `target`, wrapped to `-π..=π`.
+    fn heading_off(heading: f32, target: f32) -> f32 {
+        (heading - target + core::f32::consts::PI).rem_euclid(core::f32::consts::TAU)
+            - core::f32::consts::PI
+    }
+
+    /// The heading the viewer knows the avatar faces.
+    async fn heading_known(alpha: &Viewer) -> Result<f32, BodyError> {
+        let agent = alpha.agent().await?;
+        agent
+            .heading
+            .ok_or_else(|| format!("the viewer knows no heading: {agent:?}").into())
+    }
+
+    /// Turn the avatar with the arrow keys until it faces `target` (radians
+    /// from east) to within `within`. A turn key is held for fewer frames
+    /// each time a turn passes the heading, and for more when one moved the
+    /// avatar not at all.
+    async fn turn_to(alpha: &Viewer, target: f32, within: f32) -> Result<(), BodyError> {
+        let started = std::time::Instant::now();
+        let mut frames = TURN_FRAMES;
+        let mut off = heading_off(heading_known(alpha).await?, target);
+        loop {
+            if off.abs() <= within {
+                return Ok(());
+            }
+            if started.elapsed() >= TURN_WITHIN {
+                return Err(format!(
+                    "the avatar still faces {off} rad off {target} after {TURN_WITHIN:?}"
+                )
+                .into());
+            }
+            // The left arrow turns counter-clockwise, raising the heading.
+            let key = if off < 0.0 { "ArrowLeft" } else { "ArrowRight" };
+            alpha.hold(key, frames).await?;
+            tokio::time::sleep(REST_EVERY).await;
+            let now = heading_off(heading_known(alpha).await?, target);
+            if now.signum() != off.signum() {
+                frames = (frames / 2).max(1);
+            } else if (now - off).abs() < f32::EPSILON {
+                frames = frames.saturating_mul(2).min(TURN_FRAMES);
+            }
+            off = now;
+        }
+    }
+
+    /// Walk the avatar to within [`AT_THE_SPOT`] of `spot` (region metres),
+    /// turning it towards the spot whenever it faces more than
+    /// [`AIM_WITHIN`] off, and letting it come to rest after each hold of
+    /// the forward key, as [`step_from`] does.
+    async fn go_to(alpha: &Viewer, spot: [f32; 2]) -> Result<(), BodyError> {
+        let started = std::time::Instant::now();
+        let [spot_x, spot_y] = spot;
+        let mut closest = f32::INFINITY;
+        let mut no_closer: u32 = 0;
+        loop {
+            let [x, y, _z] = at_rest(alpha).await?;
+            let left = (spot_x - x).hypot(spot_y - y);
+            if left <= AT_THE_SPOT {
+                tracing::info!(left, ?spot, "walked to the spot");
+                return Ok(());
+            }
+            if left < closest - AT_REST {
+                closest = left;
+                no_closer = 0;
+            } else {
+                no_closer = no_closer.saturating_add(1);
+            }
+            if no_closer >= STUCK_AFTER || started.elapsed() >= GO_WITHIN {
+                return Err(format!(
+                    "the walk to {spot:?} came no closer than {closest} m: {:?}",
+                    alpha.agent().await?
+                )
+                .into());
+            }
+            let bearing = (spot_y - y).atan2(spot_x - x);
+            if heading_off(heading_known(alpha).await?, bearing).abs() > AIM_WITHIN {
+                turn_to(alpha, bearing, AIM_WITHIN / 2.0).await?;
+            }
+            let frames = if left > FAR_FROM_THE_SPOT {
+                WALK_FRAMES
+            } else {
+                STEP_FRAMES
+            };
+            alpha.hold("ArrowUp", frames).await?;
+        }
+    }
+
+    /// On aditi, bring the avatar to the build spot, facing [`BUILD_HEADING`]:
+    /// by the world map into [`ADITI_BUILD_REGION`] if it stands elsewhere,
+    /// which lands it at the landing point, and on foot from there, as no
+    /// teleport may end anywhere else in that region.
+    async fn to_the_aditi_build_spot(alpha: &Viewer) -> Result<(), BodyError> {
+        let agent = alpha.agent().await?;
+        let region = agent
+            .region
+            .as_ref()
+            .and_then(|region| region.name.as_deref());
+        if region != Some(ADITI_BUILD_REGION) {
+            tracing::info!(
+                ?region,
+                "teleporting to {ADITI_BUILD_REGION} to build there"
+            );
+            handover::ask_teleport(alpha, ADITI_BUILD_REGION).await?;
+            let _there = alpha
+                .expect_state(Probe::Agent)
+                .at("/region/name")
+                .timeout(ARRIVE_WITHIN)
+                .to_equal(json!(ADITI_BUILD_REGION))
+                .await?;
+            let _closed = alpha
+                .menu_path(&["menu-bar-world", "menu-bar-world-map"])
+                .await?;
+            objects::arrived(alpha).await?;
+        }
+        go_to(alpha, ADITI_BUILD_SPOT).await?;
+        turn_to(alpha, BUILD_HEADING, FACING_WITHIN).await
+    }
+
     /// **A prim ramp and floor** ([[viewer-avatar-ground-from-collision-plane]]):
     /// on a live grid, whose avatar controller collides with prims (the fake
     /// grid's has none), the avatar builds a ramp rising ahead of it and a
@@ -865,9 +1031,9 @@ pub(crate) mod test {
     /// overrider's stand keeps its own legs. The prims are deleted again.
     ///
     /// It needs a dozen metres of empty land the avatar may build on ahead
-    /// of where it logs in: on the local OpenSim each start is on such
-    /// ground. On aditi the avatar logs in where it last stood, which has to
-    /// be such land (Mauve 52/62 is): a `uri:` start or a teleport into
+    /// of it: on the local OpenSim each start is on such ground. On aditi
+    /// the avatar walks to Mauve 52/62 and turns east first (teleporting
+    /// into Mauve if it stands elsewhere): a `uri:` start or a teleport into
     /// Mauve is routed to its landing point, where nobody may build.
     #[sl_e2e::stage_test]
     fn the_own_avatar_walks_up_a_prim_ramp_onto_a_prim_floor() -> Result<(), TestError> {
@@ -880,6 +1046,9 @@ pub(crate) mod test {
             .run(async |stage: &Stage| {
                 let alpha = &stage.viewer("Alpha")?;
                 objects::arrived(alpha).await?;
+                if stage.on_grid() == Grid::Aditi {
+                    to_the_aditi_build_spot(alpha).await?;
+                }
                 stands_on_a_foot_plane(alpha).await?;
                 let from = position_known(alpha).await?;
                 let readout = alpha.agent().await?;
