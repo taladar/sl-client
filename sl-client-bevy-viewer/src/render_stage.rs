@@ -26,7 +26,6 @@ use bevy::time::TimeUpdateStrategy;
 
 use crate::environment::EnvironmentState;
 use crate::pixel_oracle::{CellVerdict, Frame, Marker, Silhouette, luminance, read_cell};
-use crate::probes::live_mirrors;
 use crate::render_readback::{
     CAPTURE_AT_SECS, Captured, FRAME, Projected, SettleError, SubjectRoot, build_rig,
     camera_transform, check_logs, frame_at, gpu_lock, spawn_subject, warm_up,
@@ -536,8 +535,7 @@ fn pin_linear_output(mut cameras: Query<&mut Tonemapping, With<ViewerCamera>>) {
 /// compiles every pipeline again, and the compiling was most of a cell's settle.
 /// Each cell still starts from the empty rig, which [`CellRig::capture`] holds
 /// to: it spawns the cell, resets the clock, and afterwards despawns the cell and
-/// fails when anything it spawned is left behind; and no cell takes a rig a
-/// mirror has been in ([`CellRig::mirrored`]).
+/// fails when anything it spawned is left behind.
 /// `a_cell_reads_the_same_in_a_used_rig_as_in_a_new_one` (`crate::render_matrix`)
 /// holds the result to what a new rig gives.
 ///
@@ -580,10 +578,6 @@ impl CellRigs {
         } else {
             &mut self.clear
         };
-        // No cell takes a rig a mirror has been in: see `CellRig::mirrored`.
-        if slot.as_ref().is_some_and(|rig| rig.mirrored) {
-            *slot = None;
-        }
         let rig = match slot {
             Some(rig) => rig,
             None => {
@@ -614,18 +608,6 @@ struct CellRig {
     captured: Captured,
     /// The entities of the empty rig, sorted: what a cell must leave behind.
     baseline: Vec<Entity>,
-    /// Whether a mirror has been live in this rig, staged or the subject's own
-    /// (read from [`live_mirrors`] after each cell rather than from the stage).
-    ///
-    /// A mirror's hero probe rig is pooled and handed to the next mirror, and
-    /// something of the first mirror's surroundings outlasts the hand-over: a
-    /// translucent box in a mirror, captured after a mirrored box under the
-    /// midday sky, drew 30 pixels of its edges up to 36/255 darker than in a new
-    /// rig, however long it settled (measured 2026-12-13; a sky or a mirror alone
-    /// before it left nothing, nor did churning the entity ids). Until that is
-    /// understood (`viewer-hero-probe-rig-reuse-carries-state`), no cell takes a
-    /// rig a mirror has been in.
-    mirrored: bool,
 }
 
 /// Frames stepped after a cell is despawned, for whatever reacts to its going
@@ -659,7 +641,6 @@ impl CellRig {
             app,
             captured,
             baseline,
-            mirrored: false,
         })
     }
 
@@ -729,7 +710,6 @@ impl CellRig {
             })
             .unwrap_or_default();
 
-        self.mirrored |= live_mirrors(self.app.world()).is_some_and(|live| !live.bound.is_empty());
         self.clear(&label)?;
         check_logs(&logs, &label);
         Ok(Some(CellCapture {

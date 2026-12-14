@@ -884,28 +884,42 @@ fn frames_of(outcome: &CellOutcome) -> Result<&(Frame, Frame), TestError> {
 
 /// **A cell reads the same in a used rig as in a new one.** The cells of a test
 /// share one rig (`crate::render_stage::CellRigs`), so nothing of one cell — its
-/// sky, its sea, its wall, the default probe's captures of them, the scene clock
-/// — may reach the next. After a box under the sea and the midday sky with a
-/// translucent wall behind it, a translucent box over the sea, and then the same
-/// in a mirror, must each give the frames they get in a rig of their own.
+/// sky, its sea, its wall, its mirror, the default probe's captures of them, the
+/// scene clock — may reach the next. After a box in a mirror under the midday
+/// sky, and a box under the sea and that sky with a translucent wall behind it, a
+/// translucent box over the sea, and then the same in a mirror, must each give
+/// the frames they get in a rig of their own.
 ///
-/// A rig a mirror has been in is not used again (`CellRig::mirrored`, for
-/// `viewer-hero-probe-rig-reuse-carries-state`), so the mirror comes last.
+/// The mirror goes first for `viewer-hero-probe-rig-reuse-carries-state`: the
+/// translucent box in a mirror, captured after it, drew 30 pixels up to 36/255
+/// off while a batch of the box's faces ran past the end of the pre-water prefix
+/// (`sl_viewer_world_scene::transparency`'s `EarlyDraw`), so that its later faces
+/// were drawn again from stale batch data the earlier cell had left.
 ///
 /// Teeth: two different cells' frames differ by far more than the tolerance, so
 /// the comparison can fail; and a rig holding an entity no cell owns fails the
 /// check every cell ends with.
 #[test]
 fn a_cell_reads_the_same_in_a_used_rig_as_in_a_new_one() -> Result<(), TestError> {
-    let before = (
-        scene("prim-box")?,
-        ContextSet {
-            eye: Some(Eye::Under),
-            time: Some(TimeOfDay::Midday),
-            layering: Some(Layering::Behind(ActorKind::TranslucentPrim)),
-            ..ContextSet::NONE
-        },
-    );
+    let before = [
+        (
+            scene("prim-box")?,
+            ContextSet {
+                time: Some(TimeOfDay::Midday),
+                viewpoint: Some(Viewpoint::InMirror),
+                ..ContextSet::NONE
+            },
+        ),
+        (
+            scene("prim-box")?,
+            ContextSet {
+                eye: Some(Eye::Under),
+                time: Some(TimeOfDay::Midday),
+                layering: Some(Layering::Behind(ActorKind::TranslucentPrim)),
+                ..ContextSet::NONE
+            },
+        ),
+    ];
     let over_the_sea = ContextSet {
         eye: Some(Eye::Over),
         ..ContextSet::NONE
@@ -929,9 +943,14 @@ fn a_cell_reads_the_same_in_a_used_rig_as_in_a_new_one() -> Result<(), TestError
         new.push(outcome);
     }
     let mut rigs = CellRigs::new();
-    let Some(first) = run_cell(&mut rigs, before.0, before.1)? else {
-        return Ok(());
-    };
+    let mut first = None;
+    for (subject, contexts) in before {
+        let Some(outcome) = run_cell(&mut rigs, subject, contexts)? else {
+            return Ok(());
+        };
+        first = Some(outcome);
+    }
+    let first = first.ok_or("no cell ran before the compared ones")?;
     let mut wrong = Vec::new();
     for ((subject, contexts), new) in cells.into_iter().zip(&new) {
         let Some(used) = run_cell(&mut rigs, subject, contexts)? else {

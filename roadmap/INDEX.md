@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 269 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 6 |
-| done | 1722 |
+| bugs | 5 |
+| done | 1723 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2225** |
@@ -1095,13 +1095,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (6)
+## bugs (5)
 
 ### viewer
 
-- [`viewer-hero-probe-rig-reuse-carries-state`](bugs/viewer-hero-probe-rig-reuse-carries-state.md)
-  — A mirror's pooled hero probe rig carries something of its last mirror's
-  surroundings
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1114,7 +1111,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1722)
+## done (1723)
 
 ### protocol
 
@@ -2157,6 +2154,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   default hair dome intermittently stays grey for a whole session
 - [`viewer-harness-status-counts-before-last-frame`](done/viewer-harness-status-counts-before-last-frame.md)
   — The screenshot harness writes its status before the last frame is saved
+- [`viewer-hero-probe-rig-reuse-carries-state`](done/viewer-hero-probe-rig-reuse-carries-state.md)
+  — A mirror's pooled hero probe rig carries something of its last mirror's
+  surroundings
 - [`viewer-horizon-thin-line-flashes`](done/viewer-horizon-thin-line-flashes.md)
   — Flashes along a thin line near the horizon
 - [`viewer-hover-text`](done/viewer-hover-text.md) — Object hover text

@@ -59,10 +59,13 @@
 //!   view**, which is what
 //!   [`SortedRenderPhase::render_range`](bevy::render::render_phase::SortedRenderPhase::render_range)
 //!   skips on, so Bevy's own transparent pass draws only the rest and nothing is
-//!   drawn twice. The ranges are rebuilt from scratch by the batching systems every
-//!   frame (`batch_and_prepare_sorted_render_phase`), so this needs no undoing —
-//!   and the items stay in the phase, which matters because they are *retained*
-//!   there: removing one would drop it until its entity became visible again.
+//!   drawn twice. The batching systems rewrite the range of every batch's first
+//!   item each frame (`batch_and_prepare_sorted_render_phase`), so this needs no
+//!   undoing — and the items stay in the phase, which matters because they are
+//!   *retained* there: removing one would drop it until its entity became visible
+//!   again. That only adds up while no batch crosses a prefix's end, which
+//!   `EarlyDraw` sees to: each early bucket's material items draw with a draw
+//!   function of their own, and a change of draw function ends a batch.
 //!   Both systems are per view: Bevy runs the whole `Core3d` schedule once for each
 //!   view, and suppressing across *all* views let the first one to run empty the
 //!   ranges of views whose pass had not drawn yet, losing their far-side
@@ -87,15 +90,22 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::render_overrides::RenderOverrides;
+use bevy::ecs::query::ROQueryItem;
+use bevy::ecs::system::SystemParamItem;
+use bevy::pbr::DrawMaterial;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics as _;
 use bevy::render::extract_resource::ExtractResourcePlugin;
-use bevy::render::render_phase::{PhaseItem as _, ViewSortedRenderPhases, sort_phase_system};
+use bevy::render::render_phase::{
+    AddRenderCommand as _, DrawFunctionId, DrawFunctions, PhaseItem, RenderCommand,
+    RenderCommandResult, TrackedRenderPass, ViewSortedRenderPhases, sort_phase_system,
+};
 use bevy::render::render_resource::{RenderPassDescriptor, StoreOp};
 use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::sync_world::{MainEntity, MainEntityHashMap, MainEntityHashSet};
 use bevy::render::view::{ExtractedView, RetainedViewEntity, ViewDepthStencilTexture, ViewTarget};
 use bevy::render::{Extract, Render, RenderApp, RenderSystems};
+use core::marker::PhantomData;
 
 use crate::water::{DEFAULT_WATER_HEIGHT, WaterLevel};
 use crate::water_clip::{WaterClipSide, WaterClipTwin};
@@ -314,6 +324,87 @@ impl PhasePrefixes {
 #[derive(Resource, Default, Debug)]
 pub(crate) struct PreWaterSplit(HashMap<RetainedViewEntity, PhasePrefixes>);
 
+/// The material draw command `C` under a type of its own, which registers as a
+/// [`DrawFunctionId`] of its own while drawing exactly what `C` draws.
+///
+/// The early passes draw a **prefix** of the phase and Bevy's transparent pass the
+/// rest, with the prefix's batch ranges emptied in between. That only adds up if
+/// no batch crosses a prefix's end. But Bevy's GPU batching merges a run of
+/// adjacent items into one multi-draw batch whenever they share a pipeline, a
+/// draw function and a material slab, which the faces of one translucent prim
+/// always do — whichever side of the water each face is on. Such a batch is
+/// recorded on its **first** item only (`SortedRenderBatchSet::flush`): every
+/// other item keeps whatever batch range and indirect index it was left with by
+/// an earlier frame, and `render_range` is meant never to read them, since it
+/// steps over the batch's items after drawing its first. A batch that began in
+/// the prefix and ran past its end broke that: the early pass drew it whole, and
+/// Bevy's pass, finding the prefix emptied, came to the batch's later items one by
+/// one and drew each again from its stale range — what that drew depended on what
+/// the phase had been through, not on the scene, so a mirror rendered the same
+/// scene differently after an earlier scene than in a new app
+/// (`viewer-hero-probe-rig-reuse-carries-state`).
+///
+/// So an early-drawn material item carries one of these instead of `C` itself
+/// ([`EarlyDrawFunctions`]): the draw function is part of the key Bevy batches on,
+/// and a key that changes at a bucket's edge cuts the batch there.
+struct EarlyDraw<C, const BUCKET: u8>(PhantomData<fn() -> C>);
+
+impl<P: PhaseItem, C: RenderCommand<P>, const BUCKET: u8> RenderCommand<P>
+    for EarlyDraw<C, BUCKET>
+{
+    type Param = C::Param;
+    type ViewQuery = C::ViewQuery;
+    type ItemQuery = C::ItemQuery;
+
+    #[inline]
+    fn render<'w>(
+        item: &P,
+        view: ROQueryItem<'w, '_, Self::ViewQuery>,
+        entity: Option<ROQueryItem<'w, '_, Self::ItemQuery>>,
+        param: SystemParamItem<'w, '_, Self::Param>,
+        pass: &mut TrackedRenderPass<'w>,
+    ) -> RenderCommandResult {
+        C::render(item, view, entity, param, pass)
+    }
+}
+
+/// The material draw for a pre-water item.
+type PreWaterDrawMaterial = EarlyDraw<DrawMaterial, PRE_WATER_BUCKET>;
+/// The material draw for a sky backdrop.
+type BackdropDrawMaterial = EarlyDraw<DrawMaterial, BACKDROP_BUCKET>;
+
+/// The ids of Bevy's material draw function and of its two [`EarlyDraw`] twins,
+/// which `sort_transparent_by_water` swaps between by each item's bucket.
+///
+/// Only material items need it: they are the only [`Transparent3d`] items Bevy
+/// batches (a particle system or a gizmo has no mesh instance, and an item
+/// without one always ends a batch).
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+struct EarlyDrawFunctions {
+    /// Bevy's own `DrawMaterial`, which every item not drawn early wears.
+    material: DrawFunctionId,
+    /// [`PreWaterDrawMaterial`].
+    pre_water: DrawFunctionId,
+    /// [`BackdropDrawMaterial`].
+    backdrop: DrawFunctionId,
+}
+
+impl EarlyDrawFunctions {
+    /// The draw function an item drawing with `current` should wear in `bucket`
+    /// (`None` when nothing is drawn early this frame): one of the three material
+    /// draws by its bucket, and any other draw function unchanged.
+    fn draw_function_for(self, bucket: Option<u8>, current: DrawFunctionId) -> DrawFunctionId {
+        if current != self.material && current != self.pre_water && current != self.backdrop {
+            return current;
+        }
+        match bucket {
+            Some(PRE_WATER_BUCKET) => self.pre_water,
+            Some(BACKDROP_BUCKET) => self.backdrop,
+            Some(_) | None => self.material,
+        }
+    }
+}
+
 /// What the pre-water split is decided by, bundled as one
 /// [`SystemParam`](bevy::ecs::system::SystemParam): the render overrides, the
 /// sea level the split is taken at, the sky backdrops and world-text overlays
@@ -356,6 +447,7 @@ fn sort_transparent_by_water(
     views: Query<&ExtractedView>,
     mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
     mut split: ResMut<PreWaterSplit>,
+    early_draws: Option<Res<EarlyDrawFunctions>>,
     mut last_kept_out: Local<Option<(usize, usize)>>,
 ) {
     let SplitSources {
@@ -412,27 +504,42 @@ fn sort_transparent_by_water(
         if overrides.pre_water_pass_disabled {
             // The A/B knob: leave the whole phase to Bevy's transparent pass, so a
             // suspected pre-water (or backdrop) artifact can be told from one in the
-            // item itself.
+            // item itself. Nothing is drawn early, so nothing needs its batch cut.
+            if let Some(draws) = early_draws.as_deref() {
+                for item in phase.items.values_mut() {
+                    item.draw_function = draws.draw_function_for(None, item.draw_function);
+                }
+            }
             continue;
         }
-        let prefixes = count_prefixes(phase.items.values().map(|item| {
-            let overlay = overlays.0.contains(&item.entity.1);
-            if overlay
-                && let TransparentSortingInfo3d::Sorted { mesh_center, .. } = item.sorting_info
-                && far_side_of_water(mesh_center.y, level, submerged)
-            {
-                kept_out = kept_out.saturating_add(1);
+        let buckets: Vec<u8> = phase
+            .items
+            .values()
+            .map(|item| {
+                let overlay = overlays.0.contains(&item.entity.1);
+                if overlay
+                    && let TransparentSortingInfo3d::Sorted { mesh_center, .. } = item.sorting_info
+                    && far_side_of_water(mesh_center.y, level, submerged)
+                {
+                    kept_out = kept_out.saturating_add(1);
+                }
+                classify_bucket(
+                    item.sorting_info,
+                    level,
+                    submerged,
+                    backdrops.0.get(&item.entity.1).copied(),
+                    overlay,
+                    clips.get(item.entity.1),
+                )
+                .0
+            })
+            .collect();
+        if let Some(draws) = early_draws.as_deref() {
+            for (item, bucket) in phase.items.values_mut().zip(&buckets) {
+                item.draw_function = draws.draw_function_for(Some(*bucket), item.draw_function);
             }
-            classify_bucket(
-                item.sorting_info,
-                level,
-                submerged,
-                backdrops.0.get(&item.entity.1).copied(),
-                overlay,
-                clips.get(item.entity.1),
-            )
-            .0
-        }));
+        }
+        let prefixes = count_prefixes(buckets.iter().copied());
         if prefixes.drawn_early() > 0 {
             split.0.insert(*view, prefixes);
         }
@@ -828,6 +935,42 @@ impl Plugin for TransparencyOrderPlugin {
                     .before(bevy::pbr::main_transmissive_pass_3d),
             );
     }
+
+    /// Register the `EarlyDraw` twins of Bevy's material draw, here rather than in
+    /// `build` because the material plugin registers the original in its own build.
+    fn finish(&self, app: &mut App) {
+        let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        render_app
+            .add_render_command::<Transparent3d, PreWaterDrawMaterial>()
+            .add_render_command::<Transparent3d, BackdropDrawMaterial>();
+        let ids = {
+            let draw_functions = render_app
+                .world()
+                .resource::<DrawFunctions<Transparent3d>>()
+                .read();
+            (
+                draw_functions.get_id::<DrawMaterial>(),
+                draw_functions.get_id::<PreWaterDrawMaterial>(),
+                draw_functions.get_id::<BackdropDrawMaterial>(),
+            )
+        };
+        if let (Some(material), Some(pre_water), Some(backdrop)) = ids {
+            render_app.insert_resource(EarlyDrawFunctions {
+                material,
+                pre_water,
+                backdrop,
+            });
+        } else {
+            // Without them a translucent prim straddling the water can be drawn
+            // twice from stale batch data; say so rather than render it quietly.
+            error!(
+                "water ordering: Bevy's material draw function is not registered for \
+                 Transparent3d, so the early passes cannot keep their batches apart"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -842,9 +985,10 @@ mod tests {
     )]
 
     use super::{
-        ALWAYS_ON_TOP_BUCKET, BACKDROP_BUCKET, POST_WATER_BUCKET, PRE_WATER_BUCKET, PhasePrefixes,
-        PreWaterSplit, SkyBackdrop, TEXT_OVERLAY_BUCKET, WaterClipSide, classify_bucket,
-        count_prefixes, eye_submerged, suppress_view_pre_water_items,
+        ALWAYS_ON_TOP_BUCKET, BACKDROP_BUCKET, EarlyDrawFunctions, POST_WATER_BUCKET,
+        PRE_WATER_BUCKET, PhasePrefixes, PreWaterSplit, SkyBackdrop, TEXT_OVERLAY_BUCKET,
+        WaterClipSide, classify_bucket, count_prefixes, eye_submerged,
+        suppress_view_pre_water_items,
     };
     use bevy::core_pipeline::core_3d::{Transparent3d, TransparentSortingInfo3d};
     use bevy::ecs::entity::Entity;
@@ -1298,6 +1442,46 @@ mod tests {
             classify_bucket_4(sorted_at(25.0), 20.0, true, None).0,
             PRE_WATER_BUCKET,
         );
+    }
+
+    /// Each early bucket draws its material items with a draw function of its own,
+    /// so Bevy cuts every batch where a prefix ends; an item leaving the early
+    /// buckets (or a frame with the split switched off) gets Bevy's own back; and a
+    /// draw function that is not a material draw (particles, gizmos) is never
+    /// touched, whatever its bucket.
+    #[test]
+    fn each_early_bucket_draws_with_its_own_material_draw() {
+        let draws = EarlyDrawFunctions {
+            material: DrawFunctionId(3),
+            pre_water: DrawFunctionId(7),
+            backdrop: DrawFunctionId(8),
+        };
+        let particles = DrawFunctionId(5);
+        for current in [draws.material, draws.pre_water, draws.backdrop] {
+            assert_eq!(
+                draws.draw_function_for(Some(PRE_WATER_BUCKET), current),
+                draws.pre_water
+            );
+            assert_eq!(
+                draws.draw_function_for(Some(BACKDROP_BUCKET), current),
+                draws.backdrop
+            );
+            for bucket in [POST_WATER_BUCKET, TEXT_OVERLAY_BUCKET, ALWAYS_ON_TOP_BUCKET] {
+                assert_eq!(
+                    draws.draw_function_for(Some(bucket), current),
+                    draws.material
+                );
+            }
+            assert_eq!(draws.draw_function_for(None, current), draws.material);
+        }
+        for bucket in [
+            Some(PRE_WATER_BUCKET),
+            Some(BACKDROP_BUCKET),
+            Some(POST_WATER_BUCKET),
+            None,
+        ] {
+            assert_eq!(draws.draw_function_for(bucket, particles), particles);
+        }
     }
 
     /// A text overlay in the phase leaves the early prefixes empty, so neither early
