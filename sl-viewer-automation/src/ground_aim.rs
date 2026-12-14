@@ -141,6 +141,9 @@ pub struct GroundAim {
     reveal_again_from: u32,
     /// No pose is judged before this poll.
     settle_from: u32,
+    /// What a reveal frames instead of the point alone: the ground at the
+    /// centre of a wider sphere, and its radius in metres.
+    framing: Option<(GroundPoint, f32)>,
 }
 
 impl GroundAim {
@@ -160,7 +163,17 @@ impl GroundAim {
             revealed: false,
             reveal_again_from: 0,
             settle_from: 0,
+            framing: None,
         }
+    }
+
+    /// Have a reveal frame a sphere of `radius` metres around the ground at
+    /// `centre` rather than the point alone — so that a second point the same
+    /// gesture reaches, such as the other end of a drag, is on screen too.
+    #[must_use]
+    pub fn framing(mut self, centre: GroundPoint, radius: f32) -> Self {
+        self.framing = Some((centre, radius.max(FRAME_RADIUS)));
+        self
     }
 
     /// Give up after `deadline`; a limit it leaves unset keeps the default.
@@ -358,9 +371,16 @@ impl GroundAim {
                      again"
                 );
             }
+            let (center, radius) = self
+                .framing
+                .as_ref()
+                .and_then(|(centre, radius)| {
+                    locate(world, centre).map(|found| (found.point, *radius))
+                })
+                .unwrap_or((located.point, FRAME_RADIUS));
             world.write_message(FrameObject {
-                center: located.point,
-                radius: FRAME_RADIUS,
+                center,
+                radius,
                 passes_through: Vec::new(),
             });
             self.revealed = true;

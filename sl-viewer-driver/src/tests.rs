@@ -632,3 +632,43 @@ async fn a_pie_is_waited_for_in_frames_and_a_click_replayed_only_when_none_opens
     assert_eq!(frames, vec![Some(30), Some(30)]);
     Ok(())
 }
+
+/// A drag on the ground asks for one drag from the handle's point to the
+/// one given, in the same region, and answers where the two ends landed.
+#[tokio::test]
+async fn a_ground_drag_asks_from_the_handle_to_the_point() -> Result<(), String> {
+    let (viewer, seen) = viewer(
+        ViewerOptions::new("one"),
+        Arc::new(|body| match body {
+            RequestBody::GroundDrag { .. } => Some(Ok(ResponseBody::GroundDragged {
+                from: [40.0, 40.0, 21.0],
+                to: [48.0, 48.0, 21.5],
+            })),
+            _ => None,
+        }),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    let landed = viewer
+        .world()
+        .ground("Here", 40.0, 40.0)
+        .drag_to(48.0, 48.0)
+        .await
+        .map_err(|error| error.to_string())?;
+    assert_eq!(landed, [[40.0, 40.0, 21.0], [48.0, 48.0, 21.5]]);
+    let seen = seen.lock().map_err(|error| error.to_string())?.clone();
+    let drags: Vec<(String, [f32; 4], bool)> = seen
+        .iter()
+        .filter_map(|body| match body {
+            RequestBody::GroundDrag {
+                from, to, reveal, ..
+            } => Some((from.region.clone(), [from.x, from.y, to.x, to.y], *reveal)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        drags,
+        vec![("Here".to_owned(), [40.0, 40.0, 48.0, 48.0], true)]
+    );
+    Ok(())
+}

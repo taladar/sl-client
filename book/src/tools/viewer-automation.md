@@ -127,7 +127,10 @@ nothing runs while none are queued.
   position in it; the height is the terrain's. The pick must find the ground
   at that point, so an object, an avatar or water standing on it, or a UI
   node over it, makes it not actionable. The answer is where the click
-  landed, in that region's metres.
+  landed, in that region's metres. `drag_to(x, y)` drags from the point to
+  another of the same region (the Land tool's drag-select): both ends are
+  aimed from one camera pose, and a reveal frames the two together. The
+  same point twice is a press held in place.
 - **Waits** run in the viewer, a predicate over the model each frame with a
   frame and a wall deadline: a node attached, detached, visible, hidden,
   enabled, disabled, checked, focused, holding a text; a world thing present

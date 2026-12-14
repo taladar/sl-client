@@ -201,6 +201,51 @@ mod tests {
         Ok(())
     }
 
+    /// **A drag on the ground**: both ends are aimed through the pick from
+    /// one camera pose and the answer says where each landed; a drag across
+    /// two regions, or off the region's square, is refused before anything is
+    /// played.
+    #[test]
+    fn a_ground_drag_lands_on_both_ends() -> Result<(), TestError> {
+        let mut app = grounded()?;
+        let [x, y] = SPOT;
+        let (from, to) = ([x - 2.0, y - 1.0], [x + 2.0, y + 1.0]);
+        let drag = |region_to: &str, to_x: f32| RequestBody::GroundDrag {
+            from: GroundPoint::new(REGION, from[0], from[1]),
+            to: GroundPoint::new(region_to, to_x, to[1]),
+            reveal: true,
+            deadline: Deadline {
+                frames: Some(240),
+                millis: None,
+            },
+        };
+        let done = ask(&mut app, drag(REGION, to[0]))?.result?;
+        let ResponseBody::GroundDragged {
+            from: pressed,
+            to: released,
+        } = done
+        else {
+            return Err(format!("not a ground drag: {done:?}").into());
+        };
+        assert!(
+            distance(pressed, [from[0], from[1], GROUND]) < LANDING_SLOP,
+            "the press lands on the start: {pressed:?}"
+        );
+        assert!(
+            distance(released, [to[0], to[1], GROUND]) < LANDING_SLOP,
+            "the release lands on the end: {released:?}"
+        );
+        for refused in [drag("Next Door", to[0]), drag(REGION, 256.0)] {
+            let answer = ask(&mut app, refused)?;
+            assert!(
+                matches!(answer.result, Err(AutomationError::InvalidRequest { .. })),
+                "{:?}",
+                answer.result
+            );
+        }
+        Ok(())
+    }
+
     /// **What a ground action refuses**: a spot under a prim fails naming the
     /// prim (no reveal); a region the viewer does not know times out on the
     /// `attached` check; the ground has nothing to select; and a point past a

@@ -111,11 +111,18 @@ slow-timeout = { period = "300s" }
 # holds the ordinary ones, and every test claims those unless it names
 # another type. `account:opensim-object-free` holds the one that must own
 # nothing (the parcel-object-owners census), for a viewer that rezzes
-# nothing; `account:opensim-estate-owner` and `account:opensim-god` the
-# estate owner and the grid god, which no test claims yet. The whole
-# ordinary pool is enough to run alone, since every test claims from it.
+# nothing; `account:opensim-estate-owner` the estate owner, which the land
+# owner's tests log in as (the land is its); `account:opensim-god` the grid
+# god, which no test claims yet. The whole ordinary pool is enough to run
+# alone, since every test claims from it.
 [profile.live-opensim]
 inherits = "live"
+
+[[profile.live-opensim.overrides]]
+filter = "binary(e2e) & test(/^land_owner::/)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:opensim-estate-owner"]
 
 [[profile.live-opensim.overrides]]
 filter = "binary(e2e) & test(/::(objects_out_of_range_leave_whole_and_come_back|the_viewers_world_holds_the_regions_objects)::/)"

@@ -1,6 +1,6 @@
 //! The requests on the world: finds and waits over a world locator, the
-//! actions aimed through the viewer's own pick, a drag of a transform handle
-//! and the rubber band.
+//! actions aimed through the viewer's own pick, a drag on the ground, a drag
+//! of a transform handle and the rubber band.
 
 use std::collections::BTreeSet;
 
@@ -20,7 +20,9 @@ use super::{Clock, Started, Step, Task, automation_error, enqueue, finished};
 use crate::ground_aim::{GroundAim, GroundProgress, GroundTarget, ground_is_in_a_region};
 use crate::manipulator_drag::{DragProgress, HeldKeys, ManipulatorDrag};
 use crate::pursuit::{Intent, Progress, Pursuit};
-use crate::world_aim::{AimProgress, WorldAim, WorldIntent, WorldTarget, gesture};
+use crate::world_aim::{
+    AimProgress, DROP_REST_FRAMES, WorldAim, WorldIntent, WorldTarget, drop_gesture, gesture,
+};
 use crate::world_query::{WorldProgress, WorldQuery, WorldWant};
 use crate::world_sweep::{SweepProgress, WorldSweep};
 
@@ -123,6 +125,47 @@ pub(super) fn ground(
         stage,
     })))
 }
+
+/// A drag on the ground from `from` to `to`.
+pub(super) fn ground_drag(
+    from: GroundPoint,
+    to: GroundPoint,
+    reveal: bool,
+    deadline: Deadline,
+) -> Started {
+    for end in [&from, &to] {
+        if !ground_is_in_a_region(end) {
+            return Started::answered(Err(Box::new(AutomationError::InvalidRequest {
+                reason: format!("{end} is not in the region: x and y run from 0 to under 256"),
+            })));
+        }
+    }
+    if !from.region.eq_ignore_ascii_case(&to.region) {
+        return Started::answered(Err(Box::new(AutomationError::InvalidRequest {
+            reason: format!("a ground drag stays in one region: from {from} to {to}"),
+        })));
+    }
+    // Framed together: a sphere around the midpoint that holds both ends.
+    let centre = GroundPoint::new(
+        from.region.clone(),
+        f32::midpoint(from.x, to.x),
+        f32::midpoint(from.y, to.y),
+    );
+    let radius = (to.x - from.x).hypot(to.y - from.y) / 2.0 + DRAG_FRAME_MARGIN;
+    let aim = GroundAim::new(to.clone(), WorldIntent::Hover)
+        .with_deadline(deadline)
+        .framing(centre, radius);
+    running(WorldTask::GroundDrag(Box::new(GroundDrag {
+        from,
+        to,
+        deadline,
+        stage: DragStage::AimEnd(Box::new(if reveal { aim } else { aim.without_reveal() })),
+    })))
+}
+
+/// How far past the two ends of a ground drag the camera's framing reaches,
+/// metres: room for a click to land on each.
+const DRAG_FRAME_MARGIN: f32 = 2.0;
 
 /// The UI node a drop drags from, for an action that is one.
 fn drop_source(action: &WorldAction) -> Option<Locator> {
@@ -227,6 +270,8 @@ pub(super) enum WorldTask {
     Act(Box<WorldAct>),
     /// An action on a point of the ground.
     Ground(Box<GroundAct>),
+    /// A drag on the ground.
+    GroundDrag(Box<GroundDrag>),
     /// A handle drag.
     Drag(Box<ManipulatorDrag>),
     /// A rubber band.
@@ -238,7 +283,7 @@ impl WorldTask {
     pub(super) const fn acts(&self) -> bool {
         matches!(
             self,
-            Self::Act(_) | Self::Ground(_) | Self::Drag(_) | Self::Sweep(_)
+            Self::Act(_) | Self::Ground(_) | Self::GroundDrag(_) | Self::Drag(_) | Self::Sweep(_)
         )
     }
 
@@ -253,6 +298,7 @@ impl WorldTask {
             Self::Wait(wait) => wait.poll(world),
             Self::Act(act) => act.poll(world),
             Self::Ground(act) => act.poll(world),
+            Self::GroundDrag(drag) => drag.poll(world),
             Self::Drag(drag) => match drag.poll(world) {
                 Ok(DragProgress::Done(predicted)) => Step::done(ResponseBody::Dragged {
                     predicted: match predicted {
@@ -495,6 +541,86 @@ impl GroundAct {
                 }
                 Step::done(ResponseBody::GroundDone {
                     hit_point: target.hit_point,
+                })
+            }
+        }
+    }
+}
+
+/// Where a ground drag stands.
+enum DragStage {
+    /// Aiming at the end, framing both ends if it must.
+    AimEnd(Box<GroundAim>),
+    /// Aiming at the start from the pose the end was aimed from.
+    AimStart(Box<GroundAim>),
+    /// Aiming at the end again, so both aims are of one camera pose.
+    ConfirmEnd(Box<GroundAim>, Box<GroundTarget>),
+    /// Playing the drag; where the press and the release land.
+    Play(InputActionId, [f32; 3], [f32; 3]),
+}
+
+/// A drag on the ground, from one point to another of the same region.
+pub(super) struct GroundDrag {
+    /// Where it starts.
+    from: GroundPoint,
+    /// Where it is released.
+    to: GroundPoint,
+    /// The deadline each wait runs under.
+    deadline: Deadline,
+    /// Where it stands.
+    stage: DragStage,
+}
+
+impl GroundDrag {
+    /// An aim at `ground` that may not move the camera.
+    fn steady_aim(&self, ground: &GroundPoint) -> Box<GroundAim> {
+        Box::new(
+            GroundAim::new(ground.clone(), WorldIntent::Hover)
+                .with_deadline(self.deadline)
+                .without_reveal(),
+        )
+    }
+
+    /// Advance it by a frame.
+    fn poll(&mut self, world: &mut World) -> Step {
+        match &mut self.stage {
+            DragStage::AimEnd(aim) => match aim.poll(world) {
+                Ok(GroundProgress::Ready(_end)) => {
+                    self.stage = DragStage::AimStart(self.steady_aim(&self.from));
+                    Step::Pending
+                }
+                Ok(GroundProgress::Waiting(_stage)) => Step::Pending,
+                Err(error) => Step::fail(automation_error(error)),
+            },
+            DragStage::AimStart(aim) => match aim.poll(world) {
+                Ok(GroundProgress::Ready(start)) => {
+                    self.stage = DragStage::ConfirmEnd(self.steady_aim(&self.to), Box::new(start));
+                    Step::Pending
+                }
+                Ok(GroundProgress::Waiting(_stage)) => Step::Pending,
+                Err(error) => Step::fail(automation_error(error)),
+            },
+            DragStage::ConfirmEnd(aim, start) => match aim.poll(world) {
+                Ok(GroundProgress::Ready(end)) => {
+                    match enqueue(world, drop_gesture(start.aim, end.aim, DROP_REST_FRAMES)) {
+                        Ok(id) => {
+                            debug!("ground drag: from {start:?} to {end:?}");
+                            self.stage = DragStage::Play(id, start.hit_point, end.hit_point);
+                            Step::Pending
+                        }
+                        Err(error) => Step::fail(error),
+                    }
+                }
+                Ok(GroundProgress::Waiting(_stage)) => Step::Pending,
+                Err(error) => Step::fail(automation_error(error)),
+            },
+            DragStage::Play(id, from, to) => {
+                if !finished(world, *id) {
+                    return Step::Pending;
+                }
+                Step::done(ResponseBody::GroundDragged {
+                    from: *from,
+                    to: *to,
                 })
             }
         }

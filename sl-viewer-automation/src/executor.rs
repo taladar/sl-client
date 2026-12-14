@@ -492,6 +492,12 @@ fn start(
             reveal,
             deadline,
         } => world::ground(ground, action, reveal, deadline),
+        RequestBody::GroundDrag {
+            from,
+            to,
+            reveal,
+            deadline,
+        } => world::ground_drag(from, to, reveal, deadline),
         RequestBody::DragHandle {
             handle,
             amount,

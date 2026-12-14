@@ -99,7 +99,7 @@ const DROP_STEPS: u32 = 4;
 /// The frames a drop rests on the target before it lets go: the world keeps a
 /// drag's pick fresh at ~15 Hz and answers it frames later, so a release the
 /// instant the pointer arrives resolves where the pointer *was*.
-const DROP_REST_FRAMES: usize = 24;
+pub(crate) const DROP_REST_FRAMES: usize = 24;
 
 /// What a world action is going to do to its target.
 ///

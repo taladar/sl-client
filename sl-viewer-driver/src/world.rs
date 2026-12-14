@@ -588,4 +588,35 @@ impl GroundHandle {
         self.act(WorldAction::DropFrom(source.as_locator().clone()))
             .await
     }
+
+    /// Drag on the ground from this point to `(x, y)` of the same region:
+    /// press here, carry the pointer there, rest and release — the Land
+    /// tool's drag-select. The camera may frame the two together first.
+    /// Where the press and the release landed, in the region's metres.
+    ///
+    /// # Errors
+    ///
+    /// As [`click`](Self::click), for either end.
+    pub async fn drag_to(&self, x: f32, y: f32) -> Result<[[f32; 3]; 2], DriverError> {
+        let to = GroundPoint::new(self.ground.region.clone(), x, y);
+        let description = format!("a drag from {} to {to}", self.ground);
+        match self
+            .viewer
+            .ask(
+                RequestBody::GroundDrag {
+                    from: self.ground.clone(),
+                    to,
+                    reveal: self.reveal,
+                    deadline: Viewer::deadline(self.wait()),
+                },
+                self.wait(),
+                &description,
+                Subject::Viewer,
+            )
+            .await?
+        {
+            ResponseBody::GroundDragged { from, to } => Ok([from, to]),
+            other => Err(self.viewer.unexpected(&description, &other)),
+        }
+    }
 }

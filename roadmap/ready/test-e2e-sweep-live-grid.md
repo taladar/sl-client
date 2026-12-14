@@ -17,11 +17,12 @@ failures. Each becomes a stage test that declares what it needs
 
 OpenSim, as the estate owner:
 
-- [[viewer-region-options-estate]] and [[viewer-region-options-terrain]]:
-  the write paths.
-- [[viewer-terrain-edit-brushes]] and [[viewer-terrain-edit-bake-revert]]:
-  a stroke moves ground, drag-select snaps, bake → raise → revert.
-- [[viewer-parcel-join-split]]: subdivide and join.
+- [[viewer-region-options-estate]]: the write paths.
+- [[test-e2e-live-opensim-estate-owner]] took the terrain and parcel ones:
+  [[viewer-region-options-terrain]]'s RAW and bake,
+  [[viewer-terrain-edit-brushes]] and [[viewer-terrain-edit-bake-revert]]
+  (drag-select, raise, revert to the bake), [[viewer-parcel-join-split]]
+  (subdivide and join).
 - [[viewer-avatar-ground-from-collision-plane]]: a prim floor and a ramp
   (both grids): rez a thin slab, walk onto it, and check that the foot plane
   rises above the land and the feet stay planted. Flat ground and a slope

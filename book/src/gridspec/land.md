@@ -30,6 +30,7 @@ without land rights sees is measured.
 | `ParcelExtendedFlags` (`obscure_moap`) | sent | absent; OpenSim has no such block | as its grid |
 | `SeeAVs` / `AnyAVSounds` / `GroupAVSounds` | sent | sent | both |
 | `ParcelPropertiesRequestByID` | answered | **ignored** ("Unhandled packet … Ignoring") | `FakeOpensim` ignores it |
+| a `ParcelPropertiesRequest` rectangle over several parcels | not measured | one reply a parcel, each `RequestResult` `Multiple` (`ClientOnParcelPropertiesRequest`) | OpenSim's, both flavours |
 
 A viewer that refetches a parcel by its region-local id waits forever on
 OpenSim. The rectangle form (`ParcelPropertiesRequest`) is answered on both

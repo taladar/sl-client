@@ -248,6 +248,27 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Deadline::is_default")]
         deadline: Deadline,
     },
+    /// Drag on the ground: press the left button where a click lands on the
+    /// point `from`, carry the pointer across to where one lands on `to`, rest
+    /// there and release — the Land tool's drag-select, or a brush held while
+    /// it moves. Both ends are aimed as [`RequestBody::GroundAction`] aims its
+    /// point, from one camera pose: the camera may frame the two together when
+    /// a click does not reach them both, then holds still for the drag. The
+    /// same point twice is a press held in place. Answered with
+    /// [`ResponseBody::GroundDragged`].
+    GroundDrag {
+        /// Where the drag starts.
+        from: GroundPoint,
+        /// Where it is released; in the same region as `from`.
+        to: GroundPoint,
+        /// Whether the camera may frame the two when a click does not reach
+        /// them both; the camera stays where that leaves it.
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        reveal: bool,
+        /// When to give up.
+        #[serde(default, skip_serializing_if = "Deadline::is_default")]
+        deadline: Deadline,
+    },
     /// Drag one of the build tool's transform handles by an amount, on a side
     /// of the snap guide, holding modifier keys — planned by the build tool
     /// itself, played through the real input path. Needs build mode with a
@@ -624,6 +645,14 @@ pub enum ResponseBody {
         /// Where the pick resolver said the click lands, in the named region's
         /// own metres: the ground's height there as the viewer has it.
         hit_point: [f32; 3],
+    },
+    /// The answer to [`RequestBody::GroundDrag`]: where the pick resolver
+    /// said the press and the release land, in the named region's own metres.
+    GroundDragged {
+        /// Where the press lands.
+        from: [f32; 3],
+        /// Where the release lands.
+        to: [f32; 3],
     },
     /// The answer to [`RequestBody::DragHandle`].
     Dragged {
@@ -1028,6 +1057,12 @@ mod tests {
                 reveal: false,
                 deadline: Deadline::default(),
             },
+            RequestBody::GroundDrag {
+                from: GroundPoint::new("Next Door", 20.0, 128.5),
+                to: GroundPoint::new("Next Door", 28.0, 136.0),
+                reveal: true,
+                deadline: Deadline::default(),
+            },
             RequestBody::DragHandle {
                 handle: "rotate-z".to_owned(),
                 amount: DragAmount::Angle(0.5),
@@ -1141,6 +1176,10 @@ mod tests {
             }),
             Ok(ResponseBody::GroundDone {
                 hit_point: [20.0, 128.5, 25.0],
+            }),
+            Ok(ResponseBody::GroundDragged {
+                from: [20.0, 128.5, 25.0],
+                to: [28.0, 136.0, 25.5],
             }),
             Ok(ResponseBody::Dragged {
                 predicted: DragAmount::Offset([0.5, 0.0]),

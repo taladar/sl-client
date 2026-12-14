@@ -1661,6 +1661,39 @@ impl SceneFixtures {
             .find(|parcel| parcel.contains_point(x, y))
     }
 
+    /// The parcels with a cell inside the region-local rectangle, each once,
+    /// in the order their first cells come scanning west to east, then south
+    /// to north: OpenSim's `ClientOnParcelPropertiesRequest`, which collects
+    /// the land units the rectangle covers.
+    #[must_use]
+    pub fn parcels_in_rect(
+        &self,
+        west: f32,
+        south: f32,
+        east: f32,
+        north: f32,
+    ) -> Vec<RegionLocalParcelId> {
+        let mut found = Vec::new();
+        for column in 0..CELLS_PER_EDGE {
+            let x = cell_metres(column);
+            if x < west || x >= east {
+                continue;
+            }
+            for row in 0..CELLS_PER_EDGE {
+                let y = cell_metres(row);
+                if y < south || y >= north {
+                    continue;
+                }
+                if let Some(parcel) = self.parcel_at(x, y)
+                    && !found.contains(&parcel.local_id)
+                {
+                    found.push(parcel.local_id);
+                }
+            }
+        }
+        found
+    }
+
     /// The parcel with the given region-local id.
     #[must_use]
     pub fn parcel_by_local_id(&self, local_id: RegionLocalParcelId) -> Option<&ParcelInfo> {
@@ -3738,21 +3771,38 @@ pub(crate) fn answer_world_request(
             sequence_id,
             snap_selection,
         } => {
-            // A one-point request (the viewer's hover / agent-parcel probe)
-            // lands on the cell of its south-west corner; a rectangle is
-            // answered from its centre.
-            let x = west.midpoint(*east);
-            let y = south.midpoint(*north);
-            let record = world.parcel_at_mut(x, y).map(|parcel| {
-                // The stored record's own sequence id is the id it was last
-                // sent under — what OpenSim's post-edit push reuses
-                // ([`EditEcho::LastSequence`](crate::EditEcho::LastSequence)).
-                parcel.sequence_id = *sequence_id;
-                let mut record = parcel.clone();
-                record.snap_selection = *snap_selection;
-                record
-            });
-            send_parcel_or_no_data(sim, record, *sequence_id);
+            // A rectangle over more than one parcel is answered with each of
+            // them, every answer marked `Multiple`, as OpenSim answers it
+            // (Second Life's answer is unmeasured: no test account owns two
+            // parcels there, `gridspec-aditi-test-land`).
+            let spanned = world.parcels_in_rect(*west, *south, *east, *north);
+            if spanned.len() > 1 {
+                for local_id in spanned {
+                    if let Some(parcel) = world.parcel_mut(local_id) {
+                        parcel.sequence_id = *sequence_id;
+                        let mut record = parcel.clone();
+                        record.snap_selection = *snap_selection;
+                        record.request_result = ParcelRequestResult::Multiple;
+                        sim.enqueue_parcel_properties(&record);
+                    }
+                }
+            } else {
+                // A one-point request (the viewer's hover / agent-parcel
+                // probe) lands on the cell of its south-west corner; a
+                // rectangle within one parcel is answered from its centre.
+                let x = west.midpoint(*east);
+                let y = south.midpoint(*north);
+                let record = world.parcel_at_mut(x, y).map(|parcel| {
+                    // The stored record's own sequence id is the id it was last
+                    // sent under — what OpenSim's post-edit push reuses
+                    // ([`EditEcho::LastSequence`](crate::EditEcho::LastSequence)).
+                    parcel.sequence_id = *sequence_id;
+                    let mut record = parcel.clone();
+                    record.snap_selection = *snap_selection;
+                    record
+                });
+                send_parcel_or_no_data(sim, record, *sequence_id);
+            }
         }
         ServerEvent::RequestParcelPropertiesById {
             local_id,
@@ -5877,6 +5927,43 @@ mod test {
     // read instead, and the fake grid does not imitate that — see the
     // `RequestParcelInfo` arm above before trusting this test as a model of
     // what a live read-after-edit returns.
+    /// A land selection's rectangle names each parcel with a cell inside it,
+    /// once, as OpenSim collects them for a `ParcelPropertiesRequest`.
+    #[test]
+    fn a_rectangle_finds_each_parcel_it_covers_once() {
+        let mut world = SceneFixtures::new();
+        for (id, west, east) in [(1, 0.0, 128.0), (2, 128.0, 256.0)] {
+            world.add_parcel(
+                rect_parcel(
+                    RegionLocalParcelId(id),
+                    OwnerKey::Agent(agent(7)),
+                    "Half",
+                    west,
+                    0.0,
+                    east,
+                    256.0,
+                ),
+                ParcelKey::from(uuid::Uuid::from_u128(u128::from(id.unsigned_abs()))),
+                0.0,
+            );
+        }
+        // Across the line: both, west first.
+        assert_eq!(
+            world.parcels_in_rect(120.0, 40.0, 136.0, 48.0),
+            vec![RegionLocalParcelId(1), RegionLocalParcelId(2)]
+        );
+        // Up to the line, not over it: one.
+        assert_eq!(
+            world.parcels_in_rect(120.0, 40.0, 128.0, 48.0),
+            vec![RegionLocalParcelId(1)]
+        );
+        // A point is no rectangle: none.
+        assert_eq!(
+            world.parcels_in_rect(130.0, 40.0, 130.0, 40.0),
+            Vec::<RegionLocalParcelId>::new()
+        );
+    }
+
     #[test]
     fn a_parcel_carries_its_grid_wide_half() -> Result<(), String> {
         let parcel_id = ParcelKey::from(uuid::Uuid::from_u128(0xBEEF));
