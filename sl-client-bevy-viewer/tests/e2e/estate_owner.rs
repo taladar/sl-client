@@ -12,7 +12,14 @@
 //!   owner, added too, is on no list, as the grid never changes a list about
 //!   the estate owner;
 //! - the messages: a message to the region and one to the estate each come
-//!   back to the sender, who is in the region, as a system message.
+//!   back to the sender, who is in the region, as a system message;
+//! - the kick ([[test-e2e-live-opensim-estate-kick-groups]]): Beta, kicked
+//!   from the Estate tab, is told it was kicked out, and exits;
+//! - sending home: Beta, sent home from the Region tab, is told a teleport
+//!   has started, and lands at home, or with no home to go to is kicked;
+//! - the allowed groups: a group of the owner's own, added through the group
+//!   picker, is on the list when the window is opened again, and removed, is
+//!   not.
 //!
 //! Each runs on the fake grid, whose estate owner the viewer is, and on the
 //! local OpenSim (`SL_E2E_GRID=opensim`, nextest's `live-opensim` profile,
@@ -26,9 +33,10 @@ mod test {
     use core::time::Duration;
 
     use pretty_assertions::assert_eq;
-    use sl_automation_proto::{Locator, Probe, Role};
+    use sl_automation_proto::{Locator, LogStream, Probe, Role};
     use sl_e2e::{BodyError, Need, Stage, StageBuilder};
-    use sl_proto::Uuid;
+    use sl_fake_grid::GroupConfig;
+    use sl_proto::{GroupKey, Uuid};
     use sl_viewer_driver::{UiLocator, Viewer};
 
     /// A failed stage, or a test that could not set one up.
@@ -242,10 +250,26 @@ mod test {
             .test_id(&format!("about-region-button:{}", list.add))
             .click()
             .await?;
-        let picker = alpha.ui().window(&format!(
-            "avatar-picker#about-region/{region}/{}",
-            list.picker
-        ));
+        pick_avatar(alpha, region, list.picker, agent).await?;
+        let _listed = alpha
+            .expect(&row(window, list, name))
+            .timeout(WAIT)
+            .to_be_visible()
+            .await?;
+        Ok(())
+    }
+
+    /// Pick `agent`, by its key, in the avatar picker the window on `region`
+    /// opened for its field `field`, and confirm it.
+    async fn pick_avatar(
+        alpha: &Viewer,
+        region: Uuid,
+        field: &str,
+        agent: Uuid,
+    ) -> Result<(), BodyError> {
+        let picker = alpha
+            .ui()
+            .window(&format!("avatar-picker#about-region/{region}/{field}"));
         let _shown = alpha.expect(&picker).timeout(WAIT).to_be_visible().await?;
         // A pasted key is looked up by id, which the grid answers without a
         // name search.
@@ -265,11 +289,6 @@ mod test {
         let _ok = picker
             .test_id("avatar-picker:avatar-picker-ok")
             .click()
-            .await?;
-        let _listed = alpha
-            .expect(&row(window, list, name))
-            .timeout(WAIT)
-            .to_be_visible()
             .await?;
         Ok(())
     }
@@ -436,6 +455,214 @@ mod test {
         close_window(alpha, &window).await
     }
 
+    /// What the grid kicks an avatar the estate owner kicks with, on both
+    /// grids (OpenSim's `EstateModule`).
+    const KICKED_OUT: &str = "You have been kicked out";
+
+    /// What OpenSim kicks an avatar it was asked to send home with, where
+    /// that avatar has no home to go to (`EstateModule`).
+    const HOME_FAILED: &str = "You were teleported home by the region owner, but the TP failed";
+
+    /// What became of Beta once Alpha acted on it, as Beta's own viewer heard
+    /// it.
+    #[derive(Debug)]
+    enum Fate {
+        /// Kicked off the grid: the `Kicked` entry as the viewer printed it,
+        /// the grid's reason in it.
+        Kicked(String),
+        /// Teleported: within the region (`TeleportLocal`) or to another
+        /// (`TeleportFinished`), by its entry's kind.
+        Teleported(String),
+    }
+
+    /// Run `act`, and read Beta's events from before it on until Beta is
+    /// kicked or teleported. The log is streamed rather than waited on: a
+    /// kicked viewer exits, and what it recorded before is on its way by
+    /// then. Returns the fate, and the kinds of the teleport entries that came
+    /// before it (`TeleportStarted`, `TeleportFailed`, …).
+    async fn beta_after(
+        beta: &Viewer,
+        act: impl Future<Output = Result<(), BodyError>>,
+    ) -> Result<(Fate, Vec<String>), BodyError> {
+        let mut stream = beta.subscribe(&[LogStream::Event]).await?;
+        act.await?;
+        let read = tokio::time::timeout(WAIT, async {
+            let mut before = Vec::new();
+            while let Some(page) = stream.next().await {
+                for entry in page.entries {
+                    match entry.kind.as_str() {
+                        "Kicked" => return Ok((Fate::Kicked(entry.detail), before)),
+                        "TeleportLocal" | "TeleportFinished" => {
+                            return Ok((Fate::Teleported(entry.kind), before));
+                        }
+                        kind if kind.starts_with("Teleport") => before.push(entry.kind),
+                        _other => {}
+                    }
+                }
+            }
+            Err::<_, BodyError>(
+                format!("Beta's viewer went away neither kicked nor teleported (heard {before:?})")
+                    .into(),
+            )
+        })
+        .await;
+        match read {
+            Ok(fate) => fate,
+            Err(_elapsed) => Err("Beta was neither kicked nor teleported".into()),
+        }
+    }
+
+    /// **The kick**: Alpha kicks Beta from the Estate tab, through the avatar
+    /// picker, and Beta's viewer is told it was kicked out, and exits.
+    async fn the_owner_kicks_a_resident(stage: &Stage) -> Result<(), BodyError> {
+        let alpha = &stage.viewer("Alpha")?;
+        let beta_viewer = stage.viewer("Beta")?;
+        let _arrived = region_id(&beta_viewer).await?;
+        let beta = stage.agent_id("Beta")?.uuid();
+        let region = region_id(alpha).await?;
+        let window = estate_tab(alpha, region).await?;
+        let kick = window.test_id("about-region-button:about-region-kick-estate");
+        let _live = alpha.expect(&kick).timeout(WAIT).to_be_enabled().await?;
+
+        // Beta is about to be thrown off the grid, and exits of its own
+        // accord.
+        stage.expect_quit("Beta")?;
+        let (fate, _teleport) = beta_after(&beta_viewer, async {
+            let _asked = kick.click().await?;
+            pick_avatar(alpha, region, "about-region-kick", beta).await
+        })
+        .await?;
+        match fate {
+            Fate::Kicked(detail) if detail.contains(KICKED_OUT) => {}
+            other => return Err(format!("Beta was to be kicked out, and was {other:?}").into()),
+        }
+        close_window(alpha, &window).await
+    }
+
+    /// **Sending home**: Alpha sends Beta home from the Region tab, through
+    /// the avatar picker. Beta's viewer is told a teleport has started, and
+    /// then either lands at home or, where it has no home, is told the
+    /// teleport failed and is kicked with OpenSim's words for it.
+    ///
+    /// Which is the grid's and the account's: the fake grid sends an avatar
+    /// that never set a home to its start region's centre, so Beta lands, in
+    /// the region it stands in; OpenSim refuses an account with no home
+    /// ("Home set not"), and the grid god it hands the live stage as Beta has
+    /// none (`book/src/gridspec/estate.md`). On the fake grid it has to land.
+    async fn the_owner_sends_a_resident_home(stage: &Stage) -> Result<(), BodyError> {
+        let alpha = &stage.viewer("Alpha")?;
+        let beta_viewer = stage.viewer("Beta")?;
+        let _arrived = region_id(&beta_viewer).await?;
+        let beta = stage.agent_id("Beta")?.uuid();
+        let region = region_id(alpha).await?;
+        let window = open_tab(alpha, region, "about-region-tab-region").await?;
+        let home = window.test_id("about-region-button:about-region-teleport-home-one");
+        let _live = alpha.expect(&home).timeout(WAIT).to_be_enabled().await?;
+
+        let (fate, teleport) = beta_after(&beta_viewer, async {
+            let _asked = home.click().await?;
+            pick_avatar(alpha, region, "about-region-teleport", beta).await
+        })
+        .await?;
+        if !teleport.iter().any(|kind| kind == "TeleportStarted") {
+            return Err(format!("Beta was not told a teleport started ({teleport:?})").into());
+        }
+        match fate {
+            // Landed at home, in this region or another.
+            Fate::Teleported(_kind) => {}
+            Fate::Kicked(detail) if stage.grid().is_err() && detail.contains(HOME_FAILED) => {
+                // Gone, as the grid does with an avatar with no home; the
+                // teardown takes the exit as its logout.
+                stage.expect_quit("Beta")?;
+                if !teleport.iter().any(|kind| kind == "TeleportFailed") {
+                    return Err(format!(
+                        "Beta was kicked for a failed teleport home it was not told of \
+                         ({teleport:?})"
+                    )
+                    .into());
+                }
+            }
+            other => {
+                stage.expect_quit("Beta")?;
+                return Err(format!("Beta was to be sent home, and was {other:?}").into());
+            }
+        }
+        close_window(alpha, &window).await
+    }
+
+    /// The allowed groups, by the name of its test ids.
+    const GROUPS: List = List {
+        table: "about-region-allowed-groups",
+        add: "about-region-add-allowed-group",
+        picker: "about-region-allowed-group",
+    };
+
+    /// **The allowed groups**: a group of Alpha's own, added through the group
+    /// picker, is on the allowed groups when the window is opened again, and
+    /// removed, is not.
+    ///
+    /// The group is the first the picker lists of Alpha's: on the fake grid
+    /// the one the stage founds for it, on OpenSim one the estate owner is a
+    /// member of. The groups list comes before the banned residents, which may
+    /// well be empty, so the last read waits only for the estate's own reply,
+    /// which the lists follow.
+    async fn the_owner_allows_and_removes_a_group(stage: &Stage) -> Result<(), BodyError> {
+        let alpha = &stage.viewer("Alpha")?;
+        let region = region_id(alpha).await?;
+
+        let window = open_tab(alpha, region, "about-region-tab-access").await?;
+        let _asked = window
+            .test_id(&format!("about-region-button:{}", GROUPS.add))
+            .click()
+            .await?;
+        let picker = alpha.ui().window(&format!(
+            "group-picker#about-region/{region}/{}",
+            GROUPS.picker
+        ));
+        let _shown = alpha.expect(&picker).timeout(WAIT).to_be_visible().await?;
+        let first = picker.test_id("group-picker-row:0");
+        let _listed = alpha.expect(&first).timeout(WAIT).to_be_visible().await?;
+        let name = first
+            .text()
+            .await?
+            .filter(|name| !name.trim().is_empty())
+            .ok_or("the estate owner is in no group the picker names")?;
+        let _picked = first.click().await?;
+        let _ok = picker
+            .test_id("group-picker:group-picker-ok")
+            .click()
+            .await?;
+        let _added = alpha
+            .expect(&row(&window, GROUPS, &name))
+            .timeout(WAIT)
+            .to_be_visible()
+            .await?;
+        close_window(alpha, &window).await?;
+
+        let window = open_tab(alpha, region, "about-region-tab-access").await?;
+        let _kept = alpha
+            .expect(&row(&window, GROUPS, &name))
+            .timeout(WAIT)
+            .to_be_visible()
+            .await?;
+        remove(alpha, &window, GROUPS, &name).await?;
+        close_window(alpha, &window).await?;
+
+        let window = estate_tab(alpha, region).await?;
+        let _tab = window
+            .get(Locator::role(Role::Tab).name_key("about-region-tab-access"))
+            .click()
+            .await?;
+        let _gone = alpha
+            .expect(&row(&window, GROUPS, &name))
+            .to_be_detached()
+            .await?;
+        close_window(alpha, &window).await
+    }
+
+    /// The group the fake grid founds for Alpha, for the allowed groups.
+    const STAGE_GROUP: u128 = 0x57A6_E6A0_0001;
+
     /// The fake-grid stage: Alpha is the grid's estate owner.
     fn fake(name: &str) -> StageBuilder {
         StageBuilder::new(name)
@@ -502,6 +729,67 @@ mod test {
     #[sl_e2e::stage_test]
     fn a_live_estate_owner_messages_the_region_and_the_estate() -> Result<(), TestError> {
         live("estate_owner_messages_live").run(the_owner_messages_the_region_and_the_estate)?;
+        Ok(())
+    }
+
+    /// **The kick, on the fake grid.**
+    #[sl_e2e::stage_test]
+    fn the_estate_owner_kicks_a_resident() -> Result<(), TestError> {
+        fake("estate_owner_kick")
+            .viewer("Beta")
+            .run(the_owner_kicks_a_resident)?;
+        Ok(())
+    }
+
+    /// **The kick, on the local OpenSim**, of the grid god as Beta (see the
+    /// access lists).
+    #[sl_e2e::stage_test]
+    fn a_live_estate_owner_kicks_a_resident() -> Result<(), TestError> {
+        live("estate_owner_kick_live")
+            .viewer("Beta")
+            .run(the_owner_kicks_a_resident)?;
+        Ok(())
+    }
+
+    /// **Sending home, on the fake grid.**
+    #[sl_e2e::stage_test]
+    fn the_estate_owner_sends_a_resident_home() -> Result<(), TestError> {
+        fake("estate_owner_home")
+            .viewer("Beta")
+            .run(the_owner_sends_a_resident_home)?;
+        Ok(())
+    }
+
+    /// **Sending home, on the local OpenSim**, of the grid god as Beta.
+    #[sl_e2e::stage_test]
+    fn a_live_estate_owner_sends_a_resident_home() -> Result<(), TestError> {
+        live("estate_owner_home_live")
+            .viewer("Beta")
+            .run(the_owner_sends_a_resident_home)?;
+        Ok(())
+    }
+
+    /// **The allowed groups, on the fake grid**, where Alpha founded a group.
+    #[sl_e2e::stage_test]
+    fn the_estate_owner_allows_and_removes_a_group() -> Result<(), TestError> {
+        fake("estate_owner_groups")
+            .configure_grid(|grid| {
+                grid.group(GroupConfig {
+                    group_id: GroupKey::from(Uuid::from_u128(STAGE_GROUP)),
+                    name: "Estate Test Group".to_owned(),
+                    charter: String::new(),
+                    founder: (sl_e2e::FIRST_NAME.to_owned(), "Alpha".to_owned()),
+                    members: Vec::new(),
+                })
+            })
+            .run(the_owner_allows_and_removes_a_group)?;
+        Ok(())
+    }
+
+    /// **The allowed groups, on the local OpenSim.**
+    #[sl_e2e::stage_test]
+    fn a_live_estate_owner_allows_and_removes_a_group() -> Result<(), TestError> {
+        live("estate_owner_groups_live").run(the_owner_allows_and_removes_a_group)?;
         Ok(())
     }
 

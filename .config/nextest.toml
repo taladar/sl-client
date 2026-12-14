@@ -119,10 +119,11 @@ slow-timeout = { period = "300s" }
 [profile.live-opensim]
 inherits = "live"
 
-# The access lists' second avatar is the grid god, whose key sorts after the
-# estate owner's, so the estate owner stays the stage's first viewer.
+# The second avatar of the access lists, the kick and the send-home is the
+# grid god, whose key sorts after the estate owner's, so the estate owner
+# stays the stage's first viewer.
 [[profile.live-opensim.overrides]]
-filter = "binary(e2e) & test(/^estate_owner::test::a_live_estate_owner_adds_and_removes_a_resident_on_the_access_lists::/)"
+filter = "binary(e2e) & test(/^estate_owner::test::a_live_estate_owner_(adds_and_removes_a_resident_on_the_access_lists|kicks_a_resident|sends_a_resident_home)::/)"
 test-group = "live-e2e-accounts"
 # tombi: lint.rules.key-not-allowed.disabled = true
 ration-claims = ["account:opensim-estate-owner", "account:opensim-god"]
