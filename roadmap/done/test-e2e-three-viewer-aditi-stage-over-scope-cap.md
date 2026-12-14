@@ -2,9 +2,9 @@
 id: test-e2e-three-viewer-aditi-stage-over-scope-cap
 title: A three-viewer aditi stage is OOM-killed under coord's 35 % scope cap
 topic: test
-status: bugs
+status: done
 origin: test-e2e-live-aditi-conference (2026-12-14)
-refs: [test-e2e-live-aditi-conference]
+refs: [test-e2e-live-aditi-conference, viewer-memory-after-aditi-login]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -30,3 +30,15 @@ before the cap. The same stage passed in a scope of its own capped at 60 %.
 - Whether coord's `SCOPE_MEMORY_MAX` should rise, or live e2e runs should be
   scoped some other way, or stage viewers should hold less (a lower texture
   budget or draw distance for headless stages).
+
+## Outcome (2026-12-15)
+
+The coord layer is gone. Builds and test runs go through
+`ration run --scope`, whose transient scope carries no fixed memory cap:
+rationd admits a command from the cost it measured on earlier runs of it.
+Under `SL_E2E_GRID=aditi ration run --scope -- cargo nextest run --profile
+live-aditi --cargo-profile release …` the conference stage passed on aditi on
+both backends (in-process 284 s, process 207 s), with no cap set by hand.
+
+Whether a viewer should hold 6.5–9 GB that soon after an aditi login is now
+its own question, [[viewer-memory-after-aditi-login]].

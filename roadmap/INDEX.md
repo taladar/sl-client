@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 134 |
+| ideas | 135 |
 | ready | 268 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1730 |
+| bugs | 7 |
+| done | 1731 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2234** |
+| **total** | **2235** |
 
-## ideas (134)
+## ideas (135)
 
 ### protocol
 
@@ -97,6 +97,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Create and upload GLTF material assets
 - [`viewer-media-served-mime-probe`](ideas/viewer-media-served-mime-probe.md) —
   Probe the served MIME type before dispatching media to an engine
+- [`viewer-memory-after-aditi-login`](ideas/viewer-memory-after-aditi-login.md)
+  — Find out why a release viewer holds 6.5–9 GB a minute after an aditi login
 - [`viewer-minimap-collision-parcels`](ideas/viewer-minimap-collision-parcels.md)
   — Minimap collision-parcel ("banned from here") fill
 - [`viewer-minimized-floaters-move-to-a-shelf`](ideas/viewer-minimized-floaters-move-to-a-shelf.md)
@@ -1092,7 +1094,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -1114,10 +1116,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-e2e-land-owner-ground-probe-silent-after-raw-upload`](bugs/test-e2e-land-owner-ground-probe-silent-after-raw-upload.md)
   — The ground probe can stay silent for a minute after a RAW upload under load
-- [`test-e2e-three-viewer-aditi-stage-over-scope-cap`](bugs/test-e2e-three-viewer-aditi-stage-over-scope-cap.md)
-  — A three-viewer aditi stage is OOM-killed under coord's 35 % scope cap
 
-## done (1730)
+## done (1731)
 
 ### protocol
 
@@ -4090,6 +4090,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   End-to-end tests for the remaining single-viewer UI checks
 - [`test-e2e-sweep-two-avatars`](done/test-e2e-sweep-two-avatars.md) —
   End-to-end tests for what two avatars see of each other
+- [`test-e2e-three-viewer-aditi-stage-over-scope-cap`](done/test-e2e-three-viewer-aditi-stage-over-scope-cap.md)
+  — A three-viewer aditi stage is OOM-killed under coord's 35 % scope cap
 - [`test-e2e-viewer-process-launch`](done/test-e2e-viewer-process-launch.md) —
   Extract viewer process launch and graceful stop from sl-crosscheck
 - [`test-e2e-web-browser-typed-address-lost-under-load`](done/test-e2e-web-browser-typed-address-lost-under-load.md)

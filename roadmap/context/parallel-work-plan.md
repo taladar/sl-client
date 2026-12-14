@@ -134,8 +134,9 @@ The two crates the binary extraction created are not covered by the glob above:
 - **i18n belongs to B** — every user-visible string plus the shared
   `locales/*.ftl` files collide with anything that adds UI text.
 - **Shared hubs stay read-mostly**: `sl-viewer-kit` and (post-split)
-  `sl-viewer-world-api`. Changing one is a `roadmap/coord.sh claim
-  --subsystem` moment so the other agents see it.
+  `sl-viewer-world-api`. Changing one is worth a `ration claim
+  roadmap:sl-client:<hub crate>` with a purpose saying why, so the other agents
+  see it in `ration resources roadmap:sl-client:`.
 - **Guaranteed textual conflicts**, none of them interesting: `roadmap/INDEX.md`
   (regenerate with `python3 roadmap/index.py`, never merge by hand),
   `Cargo.lock`, and the root `Cargo.toml` members list.

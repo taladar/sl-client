@@ -19,9 +19,9 @@ Usage::
     python3 roadmap/index.py --check    # validate only, exit non-zero on error
     python3 roadmap/index.py --locate <id>   # print "<status>\\t<path>"
 
-``--locate`` lets sibling tooling (notably ``coord.sh``, which claims a task for
-one worktree) resolve an id to its status and file without reimplementing the
-front-matter parser. It prints nothing and exits 1 when the id is unknown.
+``--locate`` lets sibling tooling (for instance a script that checks a task is
+still open before claiming it) resolve an id to its status and file without
+reimplementing the front-matter parser. It prints nothing and exits 1 when the id is unknown.
 """
 
 from __future__ import annotations
@@ -393,9 +393,8 @@ def locate(task_id: str) -> int:
     """Print ``<status>\\t<path relative to the repo root>`` for one task id.
 
     This exists so sibling tooling can resolve an id without reimplementing the
-    front-matter parser: ``coord.sh`` uses it to reject a claim on a task that is
-    already ``done/`` and to suggest the ``git mv`` into ``in-progress/``.
-    Deliberately silent and non-zero on an unknown id, so a caller can treat "not
+    front-matter parser, e.g. to reject a claim on a task that is already
+    ``done/`` or to suggest the ``git mv`` into ``in-progress/``. Deliberately silent and non-zero on an unknown id, so a caller can treat "not
     a roadmap task" as an ordinary outcome rather than an error to parse."""
     for task in load_tasks():
         if task.id == task_id:

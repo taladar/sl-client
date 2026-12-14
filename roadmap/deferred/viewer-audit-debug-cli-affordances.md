@@ -42,7 +42,7 @@ workspace**, and the ggh pre-commit hook runs cargo-hack's *feature powerset*.
 The number of configurations that hook compiles is exponential in the feature
 count, so one more feature on `sl-client-bevy-viewer` roughly **doubles** the
 pre-commit build time for the crate whose single rustc has been measured near
-16 GiB, which is why `roadmap/coord.sh heavy --exclusive` exists at all. Every
+16 GiB, which is what every build of it has to be admitted for. Every
 commit in the repository would pay it, for a tidier `--help`.
 
 ## What to do when it is picked up

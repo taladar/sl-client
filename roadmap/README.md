@@ -123,60 +123,64 @@ its blockers, tagging any that are already `done`.
 
 ## Working in parallel (several worktrees)
 
-When more than one agent works this repo at once, each from its own
-`git worktree`, they coordinate through `roadmap/coord.sh`. Its state lives in
-the shared `.git` directory, so every worktree sees the same picture, and
-nothing about it is committed — the durable record stays what it has always
-been: the task file's status directory, moved with `git mv`.
+When more than one agent works this repo at once, each from its own working
+copy, they coordinate through rationd, the machine-wide resource broker
+(`ration`). Nothing about it is committed — the durable record stays what it
+has always been: the task file's status directory, moved with `git mv`. The
+protocol is the `roadmap` skill's `references/coordination.md`.
 
 ```sh
-roadmap/coord.sh status                        # who holds what, on which branch
-roadmap/coord.sh claim <id> --subsystem <area> # one agent per task
-roadmap/coord.sh release
+ration claim checkout:<repo path> --purpose "<task title>"  # a working copy
+ration resources roadmap:sl-client:            # the tasks claimed right now
+ration claim roadmap:sl-client:<id> --max-wait 1s --purpose "<task title>"
+ration release roadmap:sl-client:<id>
 ```
 
-**Read `status` before picking a task.** It lists every live agent's claim and
-the crates its unmerged commits already touch. Prefer a task in a different
-area from what another agent is rewriting — an import conflict is cheap to
-merge, two rewrites of one subsystem are not. Claiming a task another agent
-holds is refused; overlapping on a subsystem only warns.
+**Look before picking a task.** `ration resources roadmap:sl-client:` lists the
+claimed tasks (`ration blockers roadmap:sl-client:<id>` who holds one and
+what for), and `git worktree list` with `git -C <worktree> status --short` what
+the others are changing. Prefer a task in a different area from what another
+agent is rewriting — an import conflict is cheap to merge, two rewrites of one
+subsystem are not. A task another agent holds makes the claim exit 75. A claim
+lasts until `ration release` or the end of the session.
 
-Claiming does not move the file: run the printed `git mv` into `in-progress/`
-and commit it yourself, as before.
+Claiming does not move the file: `git mv` it into `in-progress/` and commit it
+yourself, as before.
 
-### Heavy commands take a slot
+### Heavy commands go through rationd
 
 ```sh
-roadmap/coord.sh heavy -- cargo clippy -p sl-wire
-roadmap/coord.sh heavy -- cargo build --release -p sl-client-bevy-viewer
+ration run --scope -- cargo clippy -p sl-wire
+ration run --scope -- cargo build --release -p sl-client-bevy-viewer
+ration run --scope -- sh -c 'cargo nextest run -p sl-wire > "$LOG" 2>&1'
 ```
 
 Builds, tests and **commits** (the pre-commit hook runs cargo-hack's feature
 powerset and the full nextest suite, so committing *is* a large build) go
-through `heavy`. It bounds how many run at once, waits for real free memory,
-and runs each in its own transient systemd scope.
+through `ration run --scope`. rationd starts the command once the CPU, memory,
+I/O and GPU its earlier runs measured are free — the history is keyed by the
+command's family, e.g. `cargo build -p sl-client-bevy-viewer --profile
+release` — so there is no fixed count of builds at once and no memory cap per
+command.
 
-That last part is the one that matters most: `systemd-oomd` kills whole
-cgroups, so a build started straight from the agent's terminal takes the agent
-and every one of its subprocesses down with it when memory runs out. In its own
-scope, the build is the only casualty — it exits 137 and the session survives.
+`--scope` is the part that matters most: `systemd-oomd` kills whole cgroups, so
+a build started straight from the agent's terminal takes the agent and every
+one of its subprocesses down with it when memory runs out. In its own scope,
+the build is the only casualty — it exits 137 and the session survives. The
+scope's slice runs at a fifth of the default CPU weight, so the desktop wins.
 
-There is no `--exclusive` any more (it is accepted and ignored): taking every
-CPU for one command stalled everything else and asked rationd for more than it
-hands out next to its interactive reserve. rationd sizes a viewer build from the
-per-family cost in `coord.conf` and its measured history. A `PreToolUse` hook in
-`.claude/settings.json` denies an unwrapped heavy command and tells you the
-wrapped form, so this cannot be forgotten; `ROADMAP_COORD_BYPASS=1` is the
-escape hatch. `git push` is not gated — it is network-bound and costs nothing
-worth serialising. Tuning lives in `roadmap/coord.conf`.
+A `PreToolUse` hook (`roadmap/ration-hook.sh`, registered in
+`.claude/settings.json`) denies an unwrapped heavy command, and a
+`ration run` without `--scope`, and tells you the wrapped form, so this cannot
+be forgotten; `RATION_HOOK_BYPASS=1` is the escape hatch. It approves a
+wrapped build without a prompt; a wrapped `git commit` still prompts. What
+counts as heavy is in `roadmap/ration-hook.conf`. `git push` is not gated — it
+is network-bound and costs nothing worth serialising.
 
-`heavy` exits with the wrapped command's status and prints
-`coord: '<label>' exited N` when it is non-zero. Watch out for the shape that
-loses it: appending `| tail -40` or `; grep -E '^error' build.log` to a wrapped
-build makes the filter the shell's last command, so a failed compile comes back
-as success. Keep the filtering *inside* the wrapper —
-`heavy -- sh -c 'set -o pipefail; cargo clippy … 2>&1 | tail -40'` — or read
-the `coord:` line.
+`ration run` exits with the command's status. Watch out for the shape that
+loses it: appending `| tail -40` or `; grep -E '^error' build.log` makes the
+filter the shell's last command, so a failed compile comes back as success.
+Redirect to a file inside `sh -c` and read the file afterwards.
 
 Before adding a worktree, `export CEF_PATH=$HOME/.cache/cef` —
 `.cargo/config.toml` pins `CEF_PATH` relative, so a fresh worktree otherwise
@@ -193,5 +197,5 @@ build lock, putting a quick check behind a full release build.
   `blocked_by` partial order holds (see above). Use it as a gate before
   committing roadmap changes.
 - `python3 roadmap/index.py --locate <id>` prints `<status>` and the file's
-  path for one id (exit 1 if unknown). `coord.sh` uses it to reject a claim on
-  a finished task and to work out the `git mv` to suggest.
+  path for one id (exit 1 if unknown), for tooling that needs a task's status
+  without a second front-matter parser.
