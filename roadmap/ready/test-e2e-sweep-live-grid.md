@@ -17,7 +17,11 @@ failures. Each becomes a stage test that declares what it needs
 
 OpenSim, as the estate owner:
 
-- [[viewer-region-options-estate]]: the write paths.
+- [[test-e2e-live-opensim-estate-tab]] took [[viewer-region-options-estate]]'s
+  write paths: the estate's flags, the access lists and the messages. Still
+  open live: the covenant (the estate owner needs a notecard), the allowed
+  groups (it needs a group), and kick and send-home, which log the second
+  avatar out.
 - [[test-e2e-live-opensim-estate-owner]] took the terrain and parcel ones:
   [[viewer-region-options-terrain]]'s RAW and bake,
   [[viewer-terrain-edit-brushes]] and [[viewer-terrain-edit-bake-revert]]

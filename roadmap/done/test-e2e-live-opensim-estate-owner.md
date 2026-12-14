@@ -29,8 +29,8 @@ The automation could only click, hover and drop on the ground, so the drag is
 a new ground action: a press on one point of the ground, dragged to another
 and released there.
 
-The estate tab's write paths ([[viewer-region-options-estate]]) stay in the
-umbrella task.
+The estate tab's write paths ([[viewer-region-options-estate]]) went to
+[[test-e2e-live-opensim-estate-tab]].
 
 ## Done
 

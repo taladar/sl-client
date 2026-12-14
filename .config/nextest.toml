@@ -112,14 +112,23 @@ slow-timeout = { period = "300s" }
 # another type. `account:opensim-object-free` holds the one that must own
 # nothing (the parcel-object-owners census), for a viewer that rezzes
 # nothing; `account:opensim-estate-owner` the estate owner, which the land
-# owner's tests log in as (the land is its); `account:opensim-god` the grid
-# god, which no test claims yet. The whole ordinary pool is enough to run
+# and estate owner's tests log in as (the land and the estate are its); `account:opensim-god` the grid
+# god, which only the estate owner's access-list test claims, as a second
+# avatar to put on the lists. The whole ordinary pool is enough to run
 # alone, since every test claims from it.
 [profile.live-opensim]
 inherits = "live"
 
+# The access lists' second avatar is the grid god, whose key sorts after the
+# estate owner's, so the estate owner stays the stage's first viewer.
 [[profile.live-opensim.overrides]]
-filter = "binary(e2e) & test(/^land_owner::/)"
+filter = "binary(e2e) & test(/^estate_owner::test::a_live_estate_owner_adds_and_removes_a_resident_on_the_access_lists::/)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:opensim-estate-owner", "account:opensim-god"]
+
+[[profile.live-opensim.overrides]]
+filter = "binary(e2e) & test(/^(land_owner|estate_owner)::/)"
 test-group = "live-e2e-accounts"
 # tombi: lint.rules.key-not-allowed.disabled = true
 ration-claims = ["account:opensim-estate-owner"]

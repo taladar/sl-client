@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 5 |
-| done | 1725 |
+| done | 1726 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2226** |
+| **total** | **2227** |
 
 ## ideas (134)
 
@@ -1108,7 +1108,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
-## done (1725)
+## done (1726)
 
 ### protocol
 
@@ -4044,6 +4044,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-live-opensim-estate-owner`](done/test-e2e-live-opensim-estate-owner.md)
   — Live end-to-end tests on the local OpenSim as the estate owner — terrain and
   parcel write paths
+- [`test-e2e-live-opensim-estate-tab`](done/test-e2e-live-opensim-estate-tab.md)
+  — Live end-to-end tests on the local OpenSim as the estate owner — the Estate
+  and Access tabs' write paths
 - [`test-e2e-live-verify-sweep`](done/test-e2e-live-verify-sweep.md) — Turn
   pending live-verify checks into end-to-end tests (blocked by
   `test-e2e-pilot-suite` (done))

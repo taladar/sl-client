@@ -2372,7 +2372,13 @@ fn build_terrain_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> 
 fn build_estate_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> EstateHandles {
     let mut handles = EstateHandles::default();
     let name_row = spawn_labeled_row(commands, panel, "about-region-estate", font_size);
-    handles.name = Some(spawn_value_node(commands, name_row, font_size));
+    let name = spawn_value_node(commands, name_row, font_size);
+    // Empty until the grid's estate reply: what says the flags below are the
+    // estate's, not the window's defaults.
+    commands
+        .entity(name)
+        .insert(Name::new("about-region-estate-name"));
+    handles.name = Some(name);
     let owner_row = spawn_labeled_row(commands, panel, "about-region-estate-owner", font_size);
     handles.owner = Some(spawn_name_link(
         commands,

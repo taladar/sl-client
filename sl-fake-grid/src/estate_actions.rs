@@ -553,6 +553,10 @@ async fn estate_command(core: &Arc<GridCore>, shared: &SharedSim, method: &str, 
             let Some(target) = named(2) else {
                 return;
             };
+            // A change about the estate owner is ignored ([`crate::estate`]).
+            if target == core.estate_owner {
+                return;
+            }
             if delta.list() == EstateAccessKind::Managers {
                 manage(core, target, asker.region, delta.is_add()).await;
                 return;

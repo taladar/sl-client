@@ -674,6 +674,14 @@ pub(crate) fn answer_estate_request(
                 tracing::debug!("an estateaccessdelta named an unparsable target");
                 return Some(Vec::new());
             };
+            // OpenSim never changes a list about the estate owner, and says
+            // nothing, not even the lists (`HandleEstateAccessDeltaRequest`,
+            // "never process EO"). Second Life is unmeasured and answers as
+            // OpenSim does.
+            if target == identity.sim_owner {
+                tracing::debug!("an estateaccessdelta about the estate owner, ignored");
+                return Some(Vec::new());
+            }
             let kind = delta.list();
             let list = world.estate.list_mut(kind);
             list.retain(|held| *held != target);

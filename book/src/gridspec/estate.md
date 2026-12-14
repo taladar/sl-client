@@ -100,6 +100,7 @@ A changes the lists about B, while B is in the region.
 | … where B has no home set | B is told "Home set not" (a teleport failure), then kicked: "Your access to the region was revoked and TP home failed - you have been logged out." | kicked with the same words; an account with no home of its own goes to its start region, so only one whose home is nowhere is |
 | unbans B | the two lists | the same |
 | removes B from a list it is not on | an alert "User is not on the region ban list" (for the ban list) and the lists | the lists |
+| adds or removes the estate owner, on any list | nothing at all: the change is dropped and no list is sent (`HandleEstateAccessDeltaRequest`, "never process EO") | the same |
 
 Second Life is unmeasured; its fake flavour answers as OpenSim does.
 
