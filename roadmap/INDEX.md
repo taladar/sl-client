@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 268 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 6 |
-| done | 1732 |
+| bugs | 7 |
+| done | 1733 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2235** |
+| **total** | **2237** |
 
 ## ideas (135)
 
@@ -1094,7 +1094,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (6)
+## bugs (7)
 
 ### viewer
 
@@ -1112,10 +1112,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
-- [`test-e2e-land-owner-ground-probe-silent-after-raw-upload`](bugs/test-e2e-land-owner-ground-probe-silent-after-raw-upload.md)
-  — The ground probe can stay silent for a minute after a RAW upload under load
+- [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
+  — The offline link case once misread which cubes were linked on fake-sl
+- [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
+  — A land drag once selected twice the rectangle it was aimed at
 
-## done (1732)
+## done (1733)
 
 ### protocol
 
@@ -4048,6 +4050,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-ground-double-click-fails-under-suite-load`](done/test-e2e-ground-double-click-fails-under-suite-load.md)
   — The ground double-click e2e test flies its camera by frames and failed once
   in the full suite
+- [`test-e2e-land-owner-ground-probe-silent-after-raw-upload`](done/test-e2e-land-owner-ground-probe-silent-after-raw-upload.md)
+  — The ground probe can stay silent for a minute after a RAW upload under load
 - [`test-e2e-live-aditi-conference`](done/test-e2e-live-aditi-conference.md) —
   Live end-to-end test of an ad-hoc conference started from the radar
 - [`test-e2e-live-grids`](done/test-e2e-live-grids.md) — Run end-to-end tests

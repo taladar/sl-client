@@ -4,8 +4,10 @@
 // nearest-wins exactly like the visible pass.
 //
 // Two variants share this module: the static one places vertices by the
-// per-draw `clip_from_local` (the cropped clip_from_world folded with the
-// entity's world transform on the CPU); the SKINNED one reproduces Bevy's
+// entity's `world_from_local` and then the cropped `clip_from_world`, world
+// position first as Bevy's mesh pipeline does — so a vertex two meshes share
+// (a terrain patch seam) lands at one clip position from both and the pick
+// is as watertight as the visible pass; the SKINNED one reproduces Bevy's
 // skinning by blending the palette matrices out of the very
 // `SkinUniforms.current_buffer` the visible pass consumes (world-space
 // `joint_world * inverse_bind` rows, weights used raw exactly as rendered),
@@ -13,9 +15,11 @@
 
 /// The per-draw parameters (a dynamic-offset uniform row per candidate).
 struct PickUniform {
-    /// Static: cropped clip_from_world * world_from_local.
-    /// Skinned: the cropped clip_from_world (the palette supplies the rest).
-    clip_from_local: mat4x4<f32>,
+    /// Static: the entity's world transform. Skinned: unused (the palette
+    /// supplies it).
+    world_from_local: mat4x4<f32>,
+    /// The cropped clip_from_world, shared by every draw of a submission.
+    clip_from_world: mat4x4<f32>,
     /// The encoded pick tag (class:4 | index:28).
     tag: u32,
     /// The submission sequence, for readback correlation.
@@ -54,9 +58,9 @@ fn vertex(in: VertexIn) -> VertexOut {
         + in.joint_weights.z * pick_joints[pick.skin_base + in.joint_indices.z]
         + in.joint_weights.w * pick_joints[pick.skin_base + in.joint_indices.w];
     @if(SKINNED)
-    out.clip_position = pick.clip_from_local * (model * vec4<f32>(in.position, 1.0));
+    out.clip_position = pick.clip_from_world * (model * vec4<f32>(in.position, 1.0));
     @if(!SKINNED)
-    out.clip_position = pick.clip_from_local * vec4<f32>(in.position, 1.0);
+    out.clip_position = pick.clip_from_world * (pick.world_from_local * vec4<f32>(in.position, 1.0));
     return out;
 }
 

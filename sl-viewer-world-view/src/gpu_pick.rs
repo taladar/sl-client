@@ -951,10 +951,17 @@ pub(crate) struct GpuPickItem {
     pub(crate) mesh: AssetId<Mesh>,
     /// The encoded pick tag the fragment writes.
     pub(crate) tag: u32,
-    /// For a static mesh the full `crop_clip_from_world * world_from_local`;
-    /// for a skinned mesh just `crop_clip_from_world` (the palette supplies
-    /// the world transform).
-    pub(crate) clip_from_local: Mat4,
+    /// For a static mesh its world transform; for a skinned mesh the identity
+    /// (the palette supplies the world transform).
+    ///
+    /// Kept apart from the submission's [`GpuPickSubmission::clip_from_world`]
+    /// and composed with it vertex by vertex on the GPU, world position first,
+    /// as Bevy's own mesh pipeline does. Folding the two into one matrix here
+    /// rounds the product differently for every entity, so the vertex two
+    /// terrain patches share lands a hair apart in clip space from each of
+    /// them, and a pick sampled exactly on it — an aim at a grid point on a
+    /// patch seam — fell through the crack to the water behind.
+    pub(crate) world_from_local: Mat4,
     /// Whether to draw through the skinned pipeline variant.
     pub(crate) skinned: bool,
 }
@@ -967,6 +974,8 @@ pub(crate) struct GpuPickSubmission {
     pub(crate) sequence: u32,
     /// Whether this frame renders the pick view at all.
     pub(crate) active: bool,
+    /// The cropped `clip_from_world` every draw is projected through.
+    pub(crate) clip_from_world: Mat4,
     /// The candidate draws under the crop.
     pub(crate) items: Vec<GpuPickItem>,
 }
@@ -1181,16 +1190,16 @@ pub(crate) fn submit_gpu_picks(
                 warn!("gpu-pick: candidate cap {PICK_ITEM_CAP} reached; pick may be incomplete");
                 break;
             }
-            let clip_from_local = if skinned {
-                clip_from_world
+            let world_from_local = if skinned {
+                Mat4::IDENTITY
             } else {
-                clip_from_world.mul_mat4(&Mat4::from(global.affine()))
+                Mat4::from(global.affine())
             };
             submission.items.push(GpuPickItem {
                 entity,
                 mesh: mesh3d.0.id(),
                 tag: pick_id.0,
-                clip_from_local,
+                world_from_local,
                 skinned,
             });
         }
@@ -1198,6 +1207,7 @@ pub(crate) fn submit_gpu_picks(
         picker.sequence = picker.sequence.wrapping_add(1).max(1);
         submission.sequence = picker.sequence;
         submission.active = true;
+        submission.clip_from_world = clip_from_world;
         if picker.pending.len() >= PICK_PENDING_CAP {
             let dropped = picker.pending.remove(0);
             for purpose in dropped.purposes {
@@ -2259,6 +2269,113 @@ mod tests {
             "unproject must invert the crop projection, got {back:?} for {world_point:?}"
         );
         Ok(())
+    }
+
+    /// A submission hands each static draw its entity's own world transform
+    /// and the cropped `clip_from_world` apart, for the shader to apply in
+    /// turn — never their product, which rounds differently per entity (see
+    /// [`a_seam_vertex_lands_at_one_clip_position_from_both_patches`]).
+    #[test]
+    fn a_submission_keeps_the_world_transform_apart_from_the_crop() -> Result<(), TestError> {
+        use bevy::camera::visibility::ViewVisibility;
+
+        let mut app = App::new();
+        app.init_resource::<PickRegistry>()
+            .init_resource::<super::GpuPicker>()
+            .init_resource::<super::GpuPickSubmission>()
+            .init_resource::<Assets<Mesh>>()
+            .add_message::<super::GpuPickResolved>()
+            .add_systems(Update, super::submit_gpu_picks);
+        spawn_pick_camera(&mut app);
+        let at = Vec3::new(0.25, -0.5, 1.0);
+        let cube = spawn_cuboid(&mut app, at)?;
+        tag_object_face(&mut app, cube, 7)?;
+        app.world_mut()
+            .entity_mut(cube)
+            .insert(ViewVisibility::VISIBLE);
+        let cursor = Vec2::new(100.0, 100.0);
+        app.world_mut()
+            .resource_mut::<super::GpuPicker>()
+            .request(cursor, super::PickPurpose::Touch);
+        app.update();
+
+        let submission = app.world().resource::<super::GpuPickSubmission>();
+        let item = submission.items.first().ok_or("the cube is drawn")?;
+        assert_eq!(item.world_from_local, Mat4::from_translation(at));
+        let camera = Transform::from_xyz(0.0, 0.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y);
+        let expected = crop_clip_from_world(
+            bevy::math::proj::perspective_infinite_reverse(core::f32::consts::FRAC_PI_2, 1.0, 0.1),
+            Mat4::from(GlobalTransform::from(camera).affine()).inverse(),
+            cursor,
+            Vec2::new(200.0, 200.0),
+        );
+        assert_eq!(submission.clip_from_world, expected);
+        Ok(())
+    }
+
+    /// **The pick is watertight along a terrain patch seam**
+    /// ([[test-e2e-land-owner-ground-probe-silent-after-raw-upload]]).
+    ///
+    /// Two neighbouring patches share the vertices of their common edge, each
+    /// in its own local frame. Taken to the world first, a shared vertex is
+    /// the same exact point from both (whole metres add exactly), so the
+    /// cropped `clip_from_world` puts it at one clip position — what the
+    /// visible pass does too, and what keeps a pick sampled exactly on it
+    /// from falling between the two. Folding the two matrices into one per
+    /// entity first, as the pick did, rounds the product differently for each
+    /// patch: from some camera poses the vertex lands a hair apart from each,
+    /// and an aim at a grid point on the seam looked through the crack to the
+    /// water behind for as long as the camera held that pose.
+    #[test]
+    fn a_seam_vertex_lands_at_one_clip_position_from_both_patches() {
+        let viewport = Vec2::new(1920.0, 1080.0);
+        let clip_from_view = bevy::math::proj::perspective_infinite_reverse(
+            60_f32.to_radians(),
+            viewport.x / viewport.y,
+            0.1,
+        );
+        // Patch rows 7 and 8 at column 8 of the region at the scene origin
+        // (Bevy `z` is minus the region's `y`), and the grid point (136, 128)
+        // on their seam, 25 m up, in each patch's own frame.
+        let south = Mat4::from_translation(Vec3::new(128.0, 0.0, -112.0));
+        let north = Mat4::from_translation(Vec3::new(128.0, 0.0, -128.0));
+        let from_south = Vec4::new(8.0, 25.0, -16.0, 1.0);
+        let from_north = Vec4::new(8.0, 25.0, 0.0, 1.0);
+        let point = Vec3::new(136.0, 25.0, -128.0);
+        let mut folded_apart = 0_u32;
+        for step in 0_u8..64 {
+            let turn = f32::from(step) * 0.1;
+            let eye = point + Vec3::new(-7.0 * turn.cos(), 0.9 + 0.05 * turn, 7.0 * turn.sin());
+            let view_from_world = Mat4::from(
+                GlobalTransform::from(Transform::from_translation(eye).looking_at(point, Vec3::Y))
+                    .affine(),
+            )
+            .inverse();
+            let plain = clip_from_view
+                .mul_mat4(&view_from_world)
+                .mul_vec4(point.extend(1.0));
+            let cursor = Vec2::new(
+                f32::midpoint(plain.x / plain.w, 1.0) * viewport.x,
+                (1.0 - plain.y / plain.w) * 0.5 * viewport.y,
+            );
+            let clip_from_world =
+                crop_clip_from_world(clip_from_view, view_from_world, cursor, viewport);
+            assert_eq!(
+                clip_from_world.mul_vec4(south.mul_vec4(from_south)),
+                clip_from_world.mul_vec4(north.mul_vec4(from_north)),
+                "world first, the seam vertex must land at one clip position (eye {eye:?})"
+            );
+            if clip_from_world.mul_mat4(&south).mul_vec4(from_south)
+                != clip_from_world.mul_mat4(&north).mul_vec4(from_north)
+            {
+                folded_apart = folded_apart.saturating_add(1);
+            }
+        }
+        assert!(
+            folded_apart > 0,
+            "folded per patch, the seam vertex lands apart from some pose — the crack this rules \
+             out"
+        );
     }
 
     /// The centre-pixel parse reads the tag / depth / sequence words from a

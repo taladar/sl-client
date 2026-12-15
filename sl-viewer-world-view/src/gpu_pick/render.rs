@@ -44,9 +44,15 @@ const DEPTH_FORMAT: TextureFormat = TextureFormat::Depth32Float;
 /// One per-draw uniform row (dynamic offsets into one buffer).
 #[derive(Clone, Copy, ShaderType)]
 struct GpuPickUniform {
-    /// Static: cropped `clip_from_world * world_from_local`; skinned: the
-    /// cropped `clip_from_world` alone.
-    clip_from_local: Mat4,
+    /// Static: the entity's world transform; skinned: unused (the palette
+    /// supplies it).
+    world_from_local: Mat4,
+    /// The submission's cropped `clip_from_world`, applied to the world
+    /// position on the GPU rather than folded into one matrix with
+    /// `world_from_local` here: see [`GpuPickItem::world_from_local`].
+    ///
+    /// [`GpuPickItem::world_from_local`]: super::GpuPickItem::world_from_local
+    clip_from_world: Mat4,
     /// The encoded pick tag.
     tag: u32,
     /// The submission sequence.
@@ -346,7 +352,8 @@ fn prepare_gpu_pick(
             continue;
         };
         let uniform_offset = buffers.uniforms.push(&GpuPickUniform {
-            clip_from_local: item.clip_from_local,
+            world_from_local: item.world_from_local,
+            clip_from_world: submission.clip_from_world,
             tag: item.tag,
             sequence: submission.sequence,
             skin_base,
@@ -365,7 +372,8 @@ fn prepare_gpu_pick(
         // (and thus the bind group) exists — the pass still needs to render
         // the sequence-carrying clear for the miss readback.
         buffers.uniforms.push(&GpuPickUniform {
-            clip_from_local: Mat4::IDENTITY,
+            world_from_local: Mat4::IDENTITY,
+            clip_from_world: Mat4::IDENTITY,
             tag: 0,
             sequence: submission.sequence,
             skin_base: 0,

@@ -1159,6 +1159,7 @@ fn handle_land_pointer(
         let click = start.abs_diff_eq(end, f32::EPSILON);
         let rect =
             LandRect::snapped_from_corners(start, end).clamped_to_region(region.width_metres());
+        debug!(?start, ?end, ?rect, click, "land drag released");
         if rect.is_empty() {
             selection.clear();
             return;

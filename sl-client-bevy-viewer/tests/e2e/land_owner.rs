@@ -37,6 +37,11 @@ mod test {
     /// How long something the grid has to answer may take.
     const WAIT: Duration = Duration::from_secs(60);
 
+    /// How long one read of the ground's height may take: shorter than
+    /// [`WAIT`], so a read that never answers fails with the viewer's own
+    /// account of what it waited on rather than the outer wait's timeout.
+    const PROBE_WAIT: Duration = Duration::from_secs(20);
+
     /// How often a wait on the viewer's state looks again.
     const POLL: Duration = Duration::from_millis(500);
 
@@ -247,7 +252,7 @@ mod test {
         let [_east, _north, height] = alpha
             .world()
             .ground(&site.region, east, north)
-            .timeout(WAIT)
+            .timeout(PROBE_WAIT)
             .hover()
             .await?;
         Ok(height)
