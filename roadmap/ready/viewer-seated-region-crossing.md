@@ -90,6 +90,35 @@ have moved and are outside the 0..256 m region bounds — so smooth
 vehicles extrapolate longer through a crossing and erratic ones stop
 sooner.
 
+### Implemented (2026-12-15)
+
+`sl-viewer-world-view/src/physics.rs` now does what `fsregioncross.cpp` does.
+A `CrossingExtrapolator` lives on a physical object's `PhysicsInterp` while an
+avatar sits on it (`AvatarState::seated` resolves to it; a seated avatar's
+parent is the linkset root, which is the only entity with `PhysicalObject`).
+Once the
+object has been seen to move, each moving update folds its velocity and angular
+velocity, in the object's own frame, into a low-pass filter (smoothing 10 s).
+
+At a predicted crossing, the cap is the smaller of 1 s and the time the current
+motion takes to stray 0.25 m (or the angle budget) from the filtered motion.
+When that cap runs out, a ridden vehicle stops spinning as well as moving.
+
+The reference's angle limit is labelled degrees (20) but compared against a
+deviation in rad/s, so it acts as 20 rad and in practice never shortens a
+crossing. It is kept as the reference computes it, so a crossing lasts as long
+here as there.
+
+Unit tests cover the filter, the limit (steady, erratic, frame-relative) and the
+spin stop. The fixture-world test
+`a_ridden_vehicle_s_crossing_is_bounded_by_its_steadiness` (`world_test.rs`)
+runs the real driver. A physical vehicle braking from 8 to 2 m/s at 255 m stops
+about 0.1 m into the known eastern neighbour when ridden. Empty, it runs the
+fixed second (about 2.2 m).
+
+Left: the placement across a live hand-over on aditi, with the viewer itself
+seated on a scripted vehicle (the conformance case drives only the protocol).
+
 ## From gridspec-seated-crossing (2026-10-28)
 
 Measured on both grids (`book/src/gridspec/teleport.md` § A seated crossing;

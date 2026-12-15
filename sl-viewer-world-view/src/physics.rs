@@ -284,6 +284,188 @@ const MAX_INTERP_SECS: f64 = 3.0;
 /// across the region" source is bounded to a second.
 const REGION_CROSSING_CAP_SECS: f64 = 1.0;
 
+/// The position error, in metres, a ridden vehicle's crossing extrapolation
+/// should stay within (`FSRegionCrossingPositionErrorLimit`, default 0.25).
+const CROSSING_POSITION_ERROR_LIMIT_M: f32 = 0.25;
+
+/// The angle error budget of a ridden vehicle's crossing extrapolation
+/// (`FSRegionCrossingAngleErrorLimit`, default 20). The reference labels it
+/// degrees but divides it by an angular-velocity deviation in **radians** per
+/// second, so it acts as 20 rad and only shortens a crossing whose spin
+/// deviates by more than 20 rad/s. Kept as the reference computes it, so a
+/// crossing lasts as long here as there.
+const CROSSING_ANGLE_ERROR_LIMIT: f32 = 20.0;
+
+/// The low-pass filter's smoothing time, in seconds, for a ridden vehicle's
+/// velocity and angular velocity (`FSRegionCrossingSmoothingTime`, default 10).
+const CROSSING_SMOOTHING_SECS: f32 = 10.0;
+
+/// The interval assumed for the first sample of a ridden vehicle's motion: one
+/// simulator physics frame, as the reference assumes.
+const CROSSING_FIRST_SAMPLE_SECS: f64 = 1.0 / 45.0;
+
+/// The low-pass filter of `fsregioncross.cpp`'s `LowPassFilter`, over a vector
+/// sampled at uneven intervals: a sample covering more time weighs more.
+#[derive(Debug, Default, Clone, Copy)]
+struct LowPassFilter {
+    /// The filtered value, or [`None`] before the first sample.
+    filtered: Option<[f32; 3]>,
+}
+
+impl LowPassFilter {
+    /// Fold in `value`, which held for `secs` seconds. The weight of the new
+    /// sample is `1 - 1/(1 + 1/T)^secs` for the smoothing time `T`; the first
+    /// sample is taken as is.
+    fn update(&mut self, value: [f32; 3], secs: f32) {
+        let Some(filtered) = self.filtered else {
+            self.filtered = Some(value);
+            return;
+        };
+        let weight = 1.0 - 1.0 / (1.0 + 1.0 / CROSSING_SMOOTHING_SECS).powf(secs);
+        let [vx, vy, vz] = value;
+        let [fx, fy, fz] = filtered;
+        self.filtered = Some([
+            vx * weight + fx * (1.0 - weight),
+            vy * weight + fy * (1.0 - weight),
+            vz * weight + fz * (1.0 - weight),
+        ]);
+    }
+
+    /// The filtered value, zero before the first sample.
+    fn get(&self) -> [f32; 3] {
+        self.filtered.unwrap_or([0.0; 3])
+    }
+}
+
+/// The adaptive crossing limit of a ridden vehicle, reproducing Firestorm's
+/// `RegionCrossExtrapolateImpl` (`fsregioncross.cpp`). It exists while an avatar
+/// sits on the object, and starts filtering once the object has been seen to
+/// move. At a predicted border crossing the extrapolation is then bounded by
+/// the time its current motion would take to stray from the filtered motion by
+/// the error budgets: a vehicle moving steadily keeps gliding through the
+/// hand-over, an erratic one stops sooner. [`REGION_CROSSING_CAP_SECS`] still
+/// bounds it.
+#[derive(Debug, Default, Clone, Copy)]
+struct CrossingExtrapolator {
+    /// The object has moved since it was sat on, so it is a vehicle.
+    moved: bool,
+    /// Elapsed seconds of the last sample, or [`None`] before the first.
+    previous_sample_secs: Option<f64>,
+    /// The filtered velocity, in the object's own frame.
+    velocity: LowPassFilter,
+    /// The filtered angular velocity, in the object's own frame.
+    angular_velocity: LowPassFilter,
+}
+
+/// A region-frame vector expressed in an object's own frame (the reference's
+/// `vector * rotation.conjugate()`).
+fn to_object_frame(rotation: Quat, vector: [f32; 3]) -> [f32; 3] {
+    let [x, y, z] = vector;
+    rotation.conjugate().mul_vec3(Vec3::new(x, y, z)).to_array()
+}
+
+/// The length of the difference of two vectors.
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let [ax, ay, az] = a;
+    let [bx, by, bz] = b;
+    Vec3::new(ax - bx, ay - by, az - bz).length()
+}
+
+/// `numerator / denominator`, or infinity for a denominator near zero (the
+/// reference's `dividesafe`).
+fn divide_safe(numerator: f32, denominator: f32) -> f32 {
+    if denominator.abs() > f32::EPSILON {
+        numerator / denominator
+    } else {
+        f32::INFINITY
+    }
+}
+
+impl CrossingExtrapolator {
+    /// Fold in an authoritative update of the ridden object at `now`: nothing
+    /// until it has been seen to move, then its velocity and angular velocity
+    /// in its own frame, weighted by the time since the previous sample. An
+    /// update with neither velocity nor acceleration is skipped, as the
+    /// reference only folds in updates that move the object.
+    fn observe(&mut self, motion: &MotionState, now: f64) {
+        let still = |vector: &[f32; 3]| vector.iter().all(|c| c.abs() <= f32::EPSILON);
+        if !self.moved {
+            if still(&motion.velocity) {
+                return;
+            }
+            self.moved = true;
+        }
+        if still(&motion.velocity) && still(&motion.acceleration) {
+            return;
+        }
+        let secs = self
+            .previous_sample_secs
+            .map_or(CROSSING_FIRST_SAMPLE_SECS, |previous| now - previous);
+        self.previous_sample_secs = Some(now);
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            reason = "seconds between two object updates; f32 precision is ample"
+        )]
+        let secs = secs as f32;
+        self.velocity
+            .update(to_object_frame(motion.rotation, motion.velocity), secs);
+        self.angular_velocity.update(
+            to_object_frame(motion.rotation, motion.angular_velocity),
+            secs,
+        );
+    }
+
+    /// The seconds this vehicle's motion can be extrapolated through a crossing
+    /// before its position or angle error exceeds the budget: the smaller of
+    /// the two, infinite for motion that matches the filtered motion exactly.
+    fn time_limit(&self, motion: &MotionState) -> f64 {
+        let velocity_deviation = distance(
+            to_object_frame(motion.rotation, motion.velocity),
+            self.velocity.get(),
+        );
+        let angular_deviation = distance(
+            to_object_frame(motion.rotation, motion.angular_velocity),
+            self.angular_velocity.get(),
+        );
+        f64::from(
+            divide_safe(CROSSING_POSITION_ERROR_LIMIT_M, velocity_deviation)
+                .min(divide_safe(CROSSING_ANGLE_ERROR_LIMIT, angular_deviation)),
+        )
+    }
+}
+
+/// How a predicted border crossing is bounded for one body.
+#[derive(Debug, Clone, Copy)]
+struct CrossingPolicy {
+    /// The seconds the crossing may be extrapolated before motion stops.
+    cap_secs: f64,
+    /// Also stop spin and acceleration when the cap runs out: true for a
+    /// vehicle carrying an avatar, which the reference stops entirely.
+    stop_spin: bool,
+}
+
+impl CrossingPolicy {
+    /// The reference's fixed bound for an object nobody rides, and for avatars.
+    const FIXED: Self = Self {
+        cap_secs: REGION_CROSSING_CAP_SECS,
+        stop_spin: false,
+    };
+
+    /// The bound for a body, from its crossing extrapolator if it has one.
+    fn for_motion(extrapolator: Option<&CrossingExtrapolator>, motion: &MotionState) -> Self {
+        match extrapolator {
+            Some(extrapolator) if extrapolator.moved => Self {
+                cap_secs: extrapolator
+                    .time_limit(motion)
+                    .min(REGION_CROSSING_CAP_SECS),
+                stop_spin: true,
+            },
+            _ => Self::FIXED,
+        }
+    }
+}
+
 /// A standard region's edge length, in metres. Variable-region sizes are out of
 /// scope here; the off-region-edge clip below assumes the 256 m grid the local
 /// test grid and Second Life mainland use.
@@ -326,13 +508,15 @@ const OBJECT_SNAP_DISTANCE_M: f32 = 32.0;
 /// `!accel.isExactlyZero() || !vel.isExactlyZero()` gate), apply the geometric
 /// clamps, then spin the orientation by the angular velocity. `floor_at` resolves
 /// the ground floor for the *predicted* horizontal position — the object and
-/// avatar paths differ only in this floor, so the caller supplies it.
+/// avatar paths differ only in this floor, so the caller supplies it. `crossing`
+/// bounds a predicted border crossing.
 fn advance_motion<F>(
     motion: &mut MotionState,
     neighbours: [bool; 4],
     dt: f32,
     phase_out: f32,
     now: f64,
+    crossing: CrossingPolicy,
     floor_at: F,
 ) where
     F: FnOnce(f32, f32) -> Option<f32>,
@@ -359,11 +543,15 @@ fn advance_motion<F>(
             neighbours,
             region_cross_expire: motion.region_cross_expire,
             now,
+            crossing,
         });
         motion.position = clamped.position;
         motion.velocity = clamped.velocity;
         motion.acceleration = clamped.acceleration;
         motion.region_cross_expire = clamped.region_cross_expire;
+        if clamped.stop_spin {
+            motion.angular_velocity = [0.0; 3];
+        }
     }
     // Angular velocity is applied even for a purely spinning body.
     motion.rotation = angular_step(motion.rotation, motion.angular_velocity, dt);
@@ -406,6 +594,8 @@ pub(crate) struct PhysicsInterp {
     /// write *is* the re-baser across an origin move: a latched prim wakes when
     /// the offset changes (and on any fresh server update via [`Self::reseed`]).
     rest: Option<Vec3>,
+    /// The adaptive crossing limit, while an avatar sits on this object.
+    crossing: Option<CrossingExtrapolator>,
 }
 
 impl PhysicsInterp {
@@ -427,6 +617,18 @@ impl PhysicsInterp {
             render_offset: Vec3::ZERO,
             render_rot_offset: Quat::IDENTITY,
             rest: None,
+            crossing: None,
+        }
+    }
+
+    /// Keep the crossing extrapolator in step with whether an avatar sits on
+    /// this object: start one when the first rider arrives, drop it when the
+    /// last one leaves (the reference's `changedlink`).
+    fn track_riders(&mut self, ridden: bool) {
+        match (ridden, self.crossing.is_some()) {
+            (true, false) => self.crossing = Some(CrossingExtrapolator::default()),
+            (false, true) => self.crossing = None,
+            _ => {}
         }
     }
 
@@ -448,6 +650,9 @@ impl PhysicsInterp {
         self.collider_scale = collider_extents(&phys.scale);
         // Fresh server truth wakes a latched prim: the update may set it moving.
         self.rest = None;
+        if let Some(crossing) = &mut self.crossing {
+            crossing.observe(&self.motion, now);
+        }
     }
 }
 
@@ -783,6 +988,8 @@ struct ClampInput {
     region_cross_expire: Option<f64>,
     /// The current time (elapsed seconds).
     now: f64,
+    /// How a crossing that starts now is bounded.
+    crossing: CrossingPolicy,
 }
 
 /// The result of [`clamp_prediction`]: the clamped pose and the (possibly zeroed)
@@ -796,6 +1003,8 @@ struct ClampOutput {
     acceleration: [f32; 3],
     /// The updated region-cross deadline.
     region_cross_expire: Option<f64>,
+    /// The crossing ran out on a ridden vehicle: stop its spin too.
+    stop_spin: bool,
 }
 
 /// The clamp result for one horizontal axis: its clamped coordinate, whether it
@@ -859,7 +1068,8 @@ fn clip_axis(coordinate: f32, lower_known: bool, upper_known: bool) -> AxisClip 
 /// - Leaving the region into a **void** (no known neighbour): clip to the edge and
 ///   zero velocity + acceleration, waiting for a server update.
 /// - Leaving into a **known neighbour**: a border crossing — zero acceleration and
-///   bound the crossing to [`REGION_CROSSING_CAP_SECS`], stopping motion past it.
+///   bound the crossing to the policy's cap (at most [`REGION_CROSSING_CAP_SECS`]),
+///   stopping motion past it; a ridden vehicle stops spinning as well.
 fn clamp_prediction(input: ClampInput) -> ClampOutput {
     let [x, y, z] = input.position;
     let mut velocity = input.velocity;
@@ -880,6 +1090,7 @@ fn clamp_prediction(input: ClampInput) -> ClampOutput {
     let crossing = clip_x.crossing || clip_y.crossing;
 
     let mut region_cross_expire = input.region_cross_expire;
+    let mut stop_spin = false;
     if into_void {
         // Hit an empty region edge: stop motion and wait for a server update.
         velocity = [0.0; 3];
@@ -887,12 +1098,14 @@ fn clamp_prediction(input: ClampInput) -> ClampOutput {
         region_cross_expire = None;
     } else if crossing {
         // A predicted border crossing: no acceleration while crossing, and bound
-        // the extrapolation to a second so a laggy crossing does not shoot off.
+        // the extrapolation (a second at most) so a laggy crossing does not
+        // shoot off.
         acceleration = [0.0; 3];
         match region_cross_expire {
-            None => region_cross_expire = Some(input.now + REGION_CROSSING_CAP_SECS),
+            None => region_cross_expire = Some(input.now + input.crossing.cap_secs),
             Some(expire) if input.now > expire => {
                 velocity = [0.0; 3];
+                stop_spin = input.crossing.stop_spin;
                 region_cross_expire = None;
             }
             Some(_) => {}
@@ -906,6 +1119,7 @@ fn clamp_prediction(input: ClampInput) -> ClampOutput {
         velocity,
         acceleration,
         region_cross_expire,
+        stop_spin,
     }
 }
 
@@ -915,12 +1129,19 @@ fn clamp_prediction(input: ClampInput) -> ClampOutput {
 /// with the phase-out taper and the geometric clamps, exactly as the reference
 /// viewer's `interpolateLinearMotion` does. The body stays **kinematic** (the sim
 /// is authoritative) — it is never free-run under world gravity, so a settled
-/// object the sim has gone silent about cannot drift.
+/// object the sim has gone silent about cannot drift. A vehicle an avatar sits
+/// on gets the adaptive crossing limit of [`CrossingExtrapolator`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system's parameters are its data access"
+)]
 pub(crate) fn drive_physical_objects(
     time: Res<Time>,
     liveness: Res<CircuitLiveness>,
     dilations: Res<RegionTimeDilation>,
     terrain: Res<TerrainState>,
+    avatars: Res<AvatarState>,
+    object_state: Res<ObjectState>,
     mut objects: Query<(
         Entity,
         Ref<PhysicalObject>,
@@ -930,6 +1151,14 @@ pub(crate) fn drive_physical_objects(
     mut commands: Commands,
 ) {
     let now = time.elapsed_secs_f64();
+    // The objects an avatar sits on. A seated avatar's parent is its linkset's
+    // root, and only a root carries `PhysicalObject`, so a ridden vehicle is
+    // matched directly.
+    let ridden: HashSet<Entity> = avatars
+        .seated
+        .values()
+        .filter_map(|target| object_state.entity_by_scoped(&target.seat))
+        .collect();
     let dt_raw = time.delta_secs();
     // The scene origin, so a physical prim in a neighbour region is placed onto the
     // right terrain and re-based across a crossing (like avatars and static objects).
@@ -959,6 +1188,7 @@ pub(crate) fn drive_physical_objects(
                 .insert(PhysicsInterp::seeded(&phys, now));
             continue;
         };
+        interp.track_riders(ridden.contains(&entity));
 
         // A fresh server update: reseed the prediction to truth and restart the
         // timers. Rather than *snapping* the rendered pose to truth (the visible
@@ -1024,12 +1254,14 @@ pub(crate) fn drive_physical_objects(
         let phase_out_f32 = phase_out as f32;
         let neighbours = neighbours_known(&dilations, region);
         let [scale_x, scale_y, scale_z] = interp.collider_scale;
+        let crossing = CrossingPolicy::for_motion(interp.crossing.as_ref(), &interp.motion);
         advance_motion(
             &mut interp.motion,
             neighbours,
             dt,
             phase_out_f32,
             now,
+            crossing,
             // Objects use the permissive ground floor (they may sink underground);
             // only a laggy prediction running arbitrarily far below is stopped.
             |predicted_x, predicted_y| {
@@ -1338,6 +1570,7 @@ pub(crate) fn drive_avatar_motion(
                     dt,
                     phase_out_f32,
                     now,
+                    CrossingPolicy::FIXED,
                     // Avatars use the stricter ground floor so a laggy avatar does
                     // not sink under the terrain (the one guard the object path
                     // leaves permissive).
@@ -2635,8 +2868,9 @@ fn on_avatar_ground_floor(z: f32, land_height: Option<f32>, height: f32, margin:
 #[cfg(test)]
 mod tests {
     use super::{
-        ClampInput, MAX_INTERP_SECS, MotionState, OBJECT_SMOOTHING_TAU_SECS, PHASE_OUT_START_SECS,
-        PhysicsInterp, REGION_MAX_HEIGHT_M, REGION_WIDTH_M, ROTATION_SMOOTHING_TAU_SECS,
+        ClampInput, CrossingExtrapolator, CrossingPolicy, LowPassFilter, MAX_INTERP_SECS,
+        MotionState, OBJECT_SMOOTHING_TAU_SECS, PHASE_OUT_START_SECS, PhysicsInterp,
+        REGION_CROSSING_CAP_SECS, REGION_MAX_HEIGHT_M, REGION_WIDTH_M, ROTATION_SMOOTHING_TAU_SECS,
         TRANSLATION_SNAP_DISTANCE_M, advance_motion, angular_step, append_triangles,
         avatar_collision_floor, avatar_facing_target, avatar_ground_floor, bevy_position_of,
         bevy_rotation_of, category_gets_collider, clamp_dilation, clamp_prediction, clip_axis,
@@ -2774,6 +3008,7 @@ mod tests {
             neighbours: [true; 4],
             region_cross_expire: None,
             now: 0.0,
+            crossing: CrossingPolicy::FIXED,
         });
         let [_, _, z] = ceilinged.position;
         near(z, REGION_MAX_HEIGHT_M);
@@ -2786,6 +3021,7 @@ mod tests {
             neighbours: [true; 4],
             region_cross_expire: None,
             now: 0.0,
+            crossing: CrossingPolicy::FIXED,
         });
         let [_, _, z] = floored.position;
         near(z, 20.0);
@@ -2804,6 +3040,7 @@ mod tests {
             neighbours: [false, false, false, false],
             region_cross_expire: None,
             now: 0.0,
+            crossing: CrossingPolicy::FIXED,
         });
         let [x, _, _] = out.position;
         near(x, 0.0);
@@ -2824,11 +3061,15 @@ mod tests {
             neighbours: [false, true, false, false],
             region_cross_expire: None,
             now: 10.0,
+            crossing: CrossingPolicy::FIXED,
         });
         let [x, _, _] = entering.position;
         near(x, REGION_WIDTH_M + 5.0);
         near3(entering.acceleration, [0.0; 3]);
-        assert!(entering.region_cross_expire.is_some());
+        assert_eq!(
+            entering.region_cross_expire,
+            Some(10.0 + REGION_CROSSING_CAP_SECS)
+        );
 
         let expired = clamp_prediction(ClampInput {
             position: [REGION_WIDTH_M + 5.0, 100.0, 30.0],
@@ -2838,9 +3079,184 @@ mod tests {
             neighbours: [false, true, false, false],
             region_cross_expire: Some(10.5),
             now: 12.0,
+            crossing: CrossingPolicy::FIXED,
         });
         near3(expired.velocity, [0.0; 3]);
         assert!(expired.region_cross_expire.is_none());
+        assert!(!expired.stop_spin, "an unridden object keeps spinning");
+    }
+
+    /// A motion state at the origin of region coordinates with the given
+    /// velocity, angular velocity and rotation, for the crossing tests.
+    fn moving(velocity: [f32; 3], angular_velocity: [f32; 3], rotation: Quat) -> MotionState {
+        MotionState {
+            position: [128.0, 128.0, 30.0],
+            rotation,
+            velocity,
+            acceleration: [0.0; 3],
+            angular_velocity,
+            region_handle: test_region(),
+            region_cross_expire: None,
+        }
+    }
+
+    /// The low-pass filter takes its first sample as is, then weighs a new
+    /// sample by `1 - 1/(1 + 1/T)^secs`: one second at the 10 s smoothing time
+    /// moves it 1/11 of the way, and a longer sample moves it further.
+    #[test]
+    fn crossing_filter_weighs_samples_by_their_time() {
+        let mut filter = LowPassFilter::default();
+        near3(filter.get(), [0.0; 3]);
+        filter.update([10.0, 0.0, 0.0], 0.1);
+        near3(filter.get(), [10.0, 0.0, 0.0]);
+        filter.update([21.0, 0.0, 0.0], 1.0);
+        near3(filter.get(), [11.0, 0.0, 0.0]);
+
+        let mut longer = LowPassFilter::default();
+        longer.update([10.0, 0.0, 0.0], 0.1);
+        longer.update([21.0, 0.0, 0.0], 5.0);
+        let [x, _, _] = longer.get();
+        assert!(x > 14.0, "a 5 s sample weighs more than a 1 s one: {x}");
+    }
+
+    /// A seat that never moves is not a vehicle: it gets the fixed crossing
+    /// bound, and none of its updates are folded in.
+    #[test]
+    fn crossing_extrapolator_ignores_a_seat_that_never_moves() {
+        let mut extrapolator = CrossingExtrapolator::default();
+        let parked = moving([0.0; 3], [0.0; 3], Quat::IDENTITY);
+        extrapolator.observe(&parked, 1.0);
+        extrapolator.observe(&parked, 2.0);
+        assert!(!extrapolator.moved);
+        assert!(extrapolator.previous_sample_secs.is_none());
+        let policy = CrossingPolicy::for_motion(Some(&extrapolator), &parked);
+        assert!(!policy.stop_spin);
+        assert!((policy.cap_secs - REGION_CROSSING_CAP_SECS).abs() < 1.0e-9);
+    }
+
+    /// A vehicle that keeps its course keeps the full second through a
+    /// crossing, whatever direction it faces: its motion matches the filtered
+    /// motion in its own frame, so the error budget allows any time.
+    #[test]
+    fn a_steady_vehicle_keeps_the_full_crossing() {
+        let heading = Quat::from_rotation_z(1.0);
+        let mut extrapolator = CrossingExtrapolator::default();
+        let cruising = moving(
+            heading.mul_vec3(Vec3::new(8.0, 0.0, 0.0)).to_array(),
+            [0.0; 3],
+            heading,
+        );
+        for step in 0..20_u8 {
+            extrapolator.observe(&cruising, f64::from(step) * 0.1);
+        }
+        assert!(extrapolator.moved);
+        assert!(extrapolator.time_limit(&cruising) > 100.0);
+        let policy = CrossingPolicy::for_motion(Some(&extrapolator), &cruising);
+        assert!(policy.stop_spin);
+        assert!((policy.cap_secs - REGION_CROSSING_CAP_SECS).abs() < 1.0e-9);
+    }
+
+    /// A vehicle whose speed jumps away from its filtered speed gets a shorter
+    /// crossing: the position budget over the deviation. At 4 m/s after a
+    /// steady 8 m/s, the deviation is about 4 m/s, so 0.25 m lasts ~1/16 s.
+    #[test]
+    fn an_erratic_vehicle_gets_a_shorter_crossing() {
+        let mut extrapolator = CrossingExtrapolator::default();
+        let cruising = moving([8.0, 0.0, 0.0], [0.0; 3], Quat::IDENTITY);
+        for step in 0..20_u8 {
+            extrapolator.observe(&cruising, f64::from(step) * 0.1);
+        }
+        let braking = moving([4.0, 0.0, 0.0], [0.0; 3], Quat::IDENTITY);
+        let limit = extrapolator.time_limit(&braking);
+        assert!((limit - 0.0625).abs() < 1.0e-3, "limit {limit}");
+        let policy = CrossingPolicy::for_motion(Some(&extrapolator), &braking);
+        assert!((policy.cap_secs - limit).abs() < 1.0e-9);
+    }
+
+    /// The deviation is measured in the vehicle's own frame: a vehicle that
+    /// turned with its velocity (still straight ahead at the same speed) has
+    /// not deviated, but one whose velocity swung sideways has.
+    #[test]
+    fn the_crossing_deviation_is_measured_in_the_vehicle_frame() {
+        let mut extrapolator = CrossingExtrapolator::default();
+        let ahead = moving([8.0, 0.0, 0.0], [0.0; 3], Quat::IDENTITY);
+        for step in 0..20_u8 {
+            extrapolator.observe(&ahead, f64::from(step) * 0.1);
+        }
+        let turned = Quat::from_rotation_z(core::f32::consts::FRAC_PI_2);
+        let turned_with_it = moving([0.0, 8.0, 0.0], [0.0; 3], turned);
+        assert!(extrapolator.time_limit(&turned_with_it) > 100.0);
+        let skidding = moving([0.0, 8.0, 0.0], [0.0; 3], Quat::IDENTITY);
+        assert!(extrapolator.time_limit(&skidding) < 0.1);
+    }
+
+    /// A ridden vehicle's crossing opens with its own cap, and when the cap
+    /// runs out the vehicle stops spinning as well as moving.
+    #[test]
+    fn a_ridden_vehicle_stops_spinning_when_its_crossing_runs_out() {
+        let policy = CrossingPolicy {
+            cap_secs: 0.25,
+            stop_spin: true,
+        };
+        let entering = clamp_prediction(ClampInput {
+            position: [REGION_WIDTH_M + 1.0, 100.0, 30.0],
+            velocity: [3.0, 0.0, 0.0],
+            acceleration: [0.0; 3],
+            floor: None,
+            neighbours: [false, true, false, false],
+            region_cross_expire: None,
+            now: 10.0,
+            crossing: policy,
+        });
+        assert_eq!(entering.region_cross_expire, Some(10.25));
+        assert!(!entering.stop_spin);
+
+        let expired = clamp_prediction(ClampInput {
+            position: [REGION_WIDTH_M + 1.0, 100.0, 30.0],
+            velocity: [3.0, 0.0, 0.0],
+            acceleration: [0.0; 3],
+            floor: None,
+            neighbours: [false, true, false, false],
+            region_cross_expire: entering.region_cross_expire,
+            now: 10.3,
+            crossing: policy,
+        });
+        near3(expired.velocity, [0.0; 3]);
+        assert!(expired.stop_spin);
+
+        let mut motion = moving([3.0, 0.0, 0.0], [0.0, 0.0, 1.5], Quat::IDENTITY);
+        motion.position = [REGION_WIDTH_M - 0.1, 100.0, 30.0];
+        motion.region_cross_expire = Some(10.25);
+        advance_motion(
+            &mut motion,
+            [false, true, false, false],
+            0.1,
+            1.0,
+            10.3,
+            policy,
+            |_x, _y| None,
+        );
+        near3(motion.velocity, [0.0; 3]);
+        near3(motion.angular_velocity, [0.0; 3]);
+    }
+
+    /// The extrapolator follows the riders: it starts with the first, drops
+    /// with the last, and folds in each update while it exists.
+    #[test]
+    fn the_crossing_extrapolator_follows_the_riders() {
+        let mut interp = interp_at([128.0, 128.0, 30.0]);
+        interp.track_riders(false);
+        assert!(interp.crossing.is_none());
+        interp.track_riders(true);
+        assert!(interp.crossing.is_some());
+        interp.motion = moving([5.0, 0.0, 0.0], [0.0; 3], Quat::IDENTITY);
+        if let Some(crossing) = &mut interp.crossing {
+            crossing.observe(&interp.motion, 1.0);
+        }
+        interp.track_riders(true);
+        assert!(interp.crossing.is_some_and(|crossing| crossing.moved));
+        interp.track_riders(false);
+        assert!(interp.crossing.is_none());
     }
 
     /// The ground floor is the land height minus the object's bounding radius
@@ -3378,7 +3794,15 @@ mod tests {
         );
         // One second at full phase-out, all neighbours known (no edge clip). The
         // floor closure lifts the body to a high floor to prove the clamp runs.
-        advance_motion(&mut motion, [true; 4], 1.0, 1.0, 0.0, |_x, _y| Some(100.0));
+        advance_motion(
+            &mut motion,
+            [true; 4],
+            1.0,
+            1.0,
+            0.0,
+            CrossingPolicy::FIXED,
+            |_x, _y| Some(100.0),
+        );
         let [x, _y, z] = motion.position;
         near(x, 12.0);
         near(z, 100.0);
@@ -3405,7 +3829,15 @@ mod tests {
             &zero,
             RegionHandle::from_global(1000 * 256, 1000 * 256),
         );
-        advance_motion(&mut motion, [true; 4], 1.0, 1.0, 0.0, |_x, _y| None);
+        advance_motion(
+            &mut motion,
+            [true; 4],
+            1.0,
+            1.0,
+            0.0,
+            CrossingPolicy::FIXED,
+            |_x, _y| None,
+        );
         near3(motion.position, [5.0, 6.0, 7.0]);
     }
 
@@ -3528,6 +3960,7 @@ mod tests {
             render_offset: Vec3::ZERO,
             render_rot_offset: Quat::IDENTITY,
             rest: None,
+            crossing: None,
         }
     }
 

@@ -7992,3 +7992,146 @@ mod pbr_face_tests {
             .collect()
     }
 }
+
+/// A **ridden vehicle's border crossing** through the real physics driver
+/// ([[viewer-seated-region-crossing]]): the adaptive extrapolation limit of
+/// Firestorm's `fsregioncross.cpp` applies to a physical object an avatar sits
+/// on, and to nothing else.
+#[cfg(test)]
+mod vehicle_crossing_tests {
+    use bevy::prelude::*;
+    use pretty_assertions::assert_eq;
+
+    use sl_client_bevy::{
+        AgentKey, Object, ObjectKey, RegionHandle, RegionLocalObjectId, SlEvent,
+        SlSessionEvent as SessionEvent, Uuid, Vector, pcode,
+    };
+
+    use super::{scene_position_of, seed_object, settle, world_app};
+    use crate::world_api::{AvatarState, FLAGS_USE_PHYSICS};
+
+    /// A boxed error so tests can use `?`.
+    type TestError = Box<dyn core::error::Error>;
+
+    /// The vehicle's region-local id.
+    const VEHICLE_LOCAL: u32 = 20;
+
+    /// The rider's region-local id and agent.
+    const RIDER_LOCAL: u32 = 21;
+
+    /// The rider's agent id.
+    const RIDER: u128 = 0x5EA7_ED00;
+
+    /// The frames between two of the vehicle's updates while it cruises: 80 ms
+    /// at the fixture world's 16 ms a frame.
+    const UPDATE_FRAMES: u32 = 5;
+
+    /// The physical vehicle at `x` (region metres, on the fixture region's
+    /// east-west line) moving east at `speed` metres a second.
+    fn vehicle(x: f32, speed: f32) -> Object {
+        let mut object: Object = crate::objects::fixture_object(pcode::PRIMITIVE);
+        object.local_id = RegionLocalObjectId(VEHICLE_LOCAL);
+        object.full_id = ObjectKey::from(Uuid::from_u128(u128::from(VEHICLE_LOCAL)));
+        object.motion.position = Vector {
+            x,
+            y: 128.0,
+            z: 30.0,
+        };
+        object.motion.velocity = Vector {
+            x: speed,
+            y: 0.0,
+            z: 0.0,
+        };
+        object.update_flags = FLAGS_USE_PHYSICS;
+        object
+    }
+
+    /// The rider, seated on the vehicle (parent-relative, as on the wire).
+    fn rider() -> Object {
+        let mut object: Object = crate::objects::fixture_object(pcode::AVATAR);
+        object.local_id = RegionLocalObjectId(RIDER_LOCAL);
+        object.full_id = ObjectKey::from(Uuid::from_u128(RIDER));
+        object.motion.position = Vector {
+            x: 0.0,
+            y: 0.0,
+            z: 0.6,
+        };
+        object.parent_id = RegionLocalObjectId(VEHICLE_LOCAL);
+        object
+    }
+
+    /// How far, in metres, the vehicle coasts east after its last update: it
+    /// cruises at 8 m/s, then its last update has it at 255 m slowing to 2 m/s,
+    /// so it reaches the known eastern neighbour half a second later and is
+    /// extrapolated into it until the crossing bound stops it.
+    fn coast_after_braking(ridden: bool) -> Result<f32, TestError> {
+        let mut app = world_app();
+        // The eastern neighbour is known (its time dilation was seen), so
+        // leaving the region east is a crossing, not an edge.
+        let home = RegionHandle(0);
+        let (x, y) = home.global_coordinates();
+        app.world_mut()
+            .write_message(SlEvent(SessionEvent::TimeDilation {
+                region_handle: RegionHandle::from_global(x.saturating_add(256), y),
+                dilation: 1.0,
+            }));
+        // Each update lands where the last one's 8 m/s puts the vehicle 80 ms
+        // later, so no correction is being eased in when it brakes at 255 m.
+        let cruise_step = 8.0 * 0.016 * 5.0;
+        let start = 255.0 - 11.0 * cruise_step;
+        let scoped = seed_object(&mut app, vehicle(start, 8.0));
+        if ridden {
+            seed_object(&mut app, rider());
+        }
+        settle(&mut app, UPDATE_FRAMES);
+        assert_eq!(
+            app.world()
+                .resource::<AvatarState>()
+                .is_seated(AgentKey::from(Uuid::from_u128(RIDER))),
+            ridden,
+            "the fixture's rider sits on the vehicle exactly when the case says so"
+        );
+
+        // Cruise: steady updates, so the filtered velocity is 8 m/s.
+        for step in 1..=10_u8 {
+            seed_object(
+                &mut app,
+                vehicle(start + cruise_step * f32::from(step), 8.0),
+            );
+            settle(&mut app, UPDATE_FRAMES);
+        }
+
+        // Brake just short of the border, then go silent.
+        seed_object(&mut app, vehicle(255.0, 2.0));
+        settle(&mut app, 1);
+        let braked =
+            scene_position_of(&mut app, scoped).ok_or("the vehicle is not in the scene")?;
+        // Two seconds: well past the half second to the border plus the
+        // reference's one-second cap.
+        settle(&mut app, 125);
+        let stopped = scene_position_of(&mut app, scoped).ok_or("the vehicle left the scene")?;
+        Ok(stopped.x - braked.x)
+    }
+
+    /// **A ridden vehicle whose speed just changed stops early in a crossing.**
+    /// Its last speed (2 m/s) is 6 m/s off the 8 m/s it cruised at, so the
+    /// reference's 0.25 m position budget allows 1/24 s of extrapolation past
+    /// the border: it stops about 0.1 m into the neighbour. The same vehicle
+    /// with nobody aboard keeps the fixed second and runs about 2 m in.
+    #[test]
+    fn a_ridden_vehicle_s_crossing_is_bounded_by_its_steadiness() -> Result<(), TestError> {
+        let ridden = coast_after_braking(true)?;
+        let empty = coast_after_braking(false)?;
+        assert!(
+            (0.9..1.4).contains(&ridden),
+            "the ridden vehicle coasts to the border (1 m) and stops just past it, got {ridden} m"
+        );
+        // A second and a few frames: the deadline is checked once a frame.
+        assert!(
+            (2.8..3.4).contains(&empty),
+            "the empty vehicle coasts to the border (1 m) and a further second at 2 m/s, got \
+             {empty} m"
+        );
+        Ok(())
+    }
+}
