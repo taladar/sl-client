@@ -654,6 +654,9 @@ impl StageBuilder {
                 if self.setup.vulkan_validation {
                     self.check_vulkan_validation(dir)?;
                 }
+                // Only now may the next run replace this one ([`fresh_dir`]).
+                let passed = dir.join(PASSED);
+                fs_err::write(&passed, b"").map_err(artifacts(&passed))?;
                 Ok(())
             }
         }
@@ -751,16 +754,151 @@ impl StageBuilder {
     }
 }
 
-/// `dir`, emptied if it was there.
+/// The file a run leaves in its directory once its body and teardown both
+/// passed: the next run of the same stage may then replace the directory.
+const PASSED: &str = "passed";
+
+/// How many runs that did not pass are kept per stage, grid and backend.
+const KEPT_FAILURES: usize = 5;
+
+/// The infix of a kept run's directory name, between the backend and the
+/// time the run last wrote its log.
+const FAILED_INFIX: &str = ".failed-";
+
+/// `dir`, empty, for a new run.
+///
+/// The run that was there before is removed only if it passed. One that
+/// failed, panicked, timed out or was killed is the only evidence of what
+/// went wrong, and the next run (often the one run to look into it) would
+/// otherwise delete it: its directory is renamed to
+/// `<backend>.failed-<when>` beside `dir` instead ([`keep_failed_run`]).
 fn fresh_dir(dir: &Path) -> Result<(), StageError> {
-    let fail = |source| StageError::Artifacts {
-        path: dir.to_path_buf(),
-        source,
-    };
     if fs_err::metadata(dir).is_ok() {
-        fs_err::remove_dir_all(dir).map_err(fail)?;
+        if dir.join(PASSED).is_file() {
+            fs_err::remove_dir_all(dir).map_err(artifacts(dir))?;
+        } else {
+            keep_failed_run(dir)?;
+        }
     }
-    fs_err::create_dir_all(dir).map_err(fail)
+    fs_err::create_dir_all(dir).map_err(artifacts(dir))
+}
+
+/// Set aside the run in `dir`, which did not pass, as
+/// `<backend>.failed-<when>` beside it, and keep only the newest
+/// [`KEPT_FAILURES`] such runs of this stage, grid and backend.
+///
+/// `<when>` is the UTC time the run last wrote its `grid.log` (the
+/// directory's own time when it has none), so the names sort by age. The
+/// viewers' own caches (`<label>/state/cache`) and asset copies are dropped
+/// from it: they are most of a run's size and none of its evidence, which is
+/// the logs, the driver's failure artifacts and the viewers' settings.
+fn keep_failed_run(dir: &Path) -> Result<(), StageError> {
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return Err(artifacts(dir)(std::io::Error::other(
+            "a run directory has a parent and a name",
+        )));
+    };
+    let name = name.to_string_lossy();
+    let written = fs_err::metadata(dir.join("grid.log"))
+        .or_else(|_missing| fs_err::metadata(dir))
+        .and_then(|meta| meta.modified())
+        .map_err(artifacts(dir))?;
+    let base = format!("{name}{FAILED_INFIX}{}", utc_stamp(written));
+    let kept = parent.join(kept_name(parent, &base)?);
+    fs_err::rename(dir, &kept).map_err(artifacts(dir))?;
+    drop_bulk(&kept)?;
+    tracing::info!(
+        "the last run in {} did not pass; it is kept as {}",
+        dir.display(),
+        kept.display()
+    );
+    prune_failed_runs(parent, &name)
+}
+
+/// A name for a kept run whose stamped name is `base`, unused in `parent`
+/// and sorting after every kept run of the same stamp: `base` itself, or
+/// `base-NNN` one past the highest such suffix there.
+///
+/// Not the first free suffix: pruning frees the oldest names, and a run
+/// given one of those would sort as the oldest and be pruned at once.
+fn kept_name(parent: &Path, base: &str) -> Result<String, StageError> {
+    let mut highest: Option<u32> = None;
+    for entry in fs_err::read_dir(parent).map_err(artifacts(parent))? {
+        let file = entry.map_err(artifacts(parent))?.file_name();
+        let file = file.to_string_lossy();
+        let Some(rest) = file.strip_prefix(base) else {
+            continue;
+        };
+        let suffix = if rest.is_empty() {
+            Some(0)
+        } else {
+            rest.strip_prefix('-')
+                .and_then(|digits| digits.parse().ok())
+        };
+        if let Some(suffix) = suffix {
+            highest = Some(highest.map_or(suffix, |seen: u32| seen.max(suffix)));
+        }
+    }
+    Ok(match highest {
+        None => base.to_owned(),
+        Some(seen) => format!("{base}-{:03}", seen.saturating_add(1)),
+    })
+}
+
+/// Remove the viewers' caches and asset copies from the kept run `kept`.
+fn drop_bulk(kept: &Path) -> Result<(), StageError> {
+    for entry in fs_err::read_dir(kept).map_err(artifacts(kept))? {
+        let viewer = entry.map_err(artifacts(kept))?.path();
+        if !viewer.is_dir() {
+            continue;
+        }
+        for bulk in [viewer.join("state").join("cache"), asset_base(&viewer)] {
+            if fs_err::symlink_metadata(&bulk).is_ok() {
+                fs_err::remove_dir_all(&bulk).map_err(artifacts(&bulk))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Remove all but the newest [`KEPT_FAILURES`] kept runs of `name` in
+/// `parent`.
+fn prune_failed_runs(parent: &Path, name: &str) -> Result<(), StageError> {
+    let prefix = format!("{name}{FAILED_INFIX}");
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for entry in fs_err::read_dir(parent).map_err(artifacts(parent))? {
+        let path = entry.map_err(artifacts(parent))?.path();
+        let is_kept_run = path
+            .file_name()
+            .is_some_and(|file| file.to_string_lossy().starts_with(&prefix));
+        if is_kept_run && path.is_dir() {
+            kept.push(path);
+        }
+    }
+    // The stamps sort by age, and runs of one stamp by their suffix
+    // ([`kept_name`]).
+    kept.sort();
+    let surplus = kept.len().saturating_sub(KEPT_FAILURES);
+    for old in kept.iter().take(surplus) {
+        fs_err::remove_dir_all(old).map_err(artifacts(old))?;
+    }
+    Ok(())
+}
+
+/// `when` as a UTC stamp that sorts by time, to the microsecond:
+/// `20261215T164109.123456Z`.
+fn utc_stamp(when: std::time::SystemTime) -> String {
+    let at = time::OffsetDateTime::from(when);
+    format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}.{:06}Z",
+        at.year(),
+        u8::from(at.month()),
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+        at.microsecond()
+    )
 }
 
 /// The directory a viewer's own copy of the asset tree sits in — what
@@ -2546,6 +2684,161 @@ mod tests {
     use crate::error::{BodyError, StageError};
     use crate::grid::Grid;
     use crate::need::Need;
+
+    /// An empty scratch directory for one artifact test, named for it.
+    fn scratch(test: &str) -> Result<std::path::PathBuf, Box<dyn core::error::Error>> {
+        let dir = std::env::temp_dir().join(format!("sl-e2e-{test}-{}", std::process::id()));
+        if dir.exists() {
+            fs_err::remove_dir_all(&dir)?;
+        }
+        fs_err::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    /// The names in `dir` that start with `prefix`, sorted.
+    fn names_in(
+        dir: &std::path::Path,
+        prefix: &str,
+    ) -> Result<Vec<String>, Box<dyn core::error::Error>> {
+        let mut names = Vec::new();
+        for entry in fs_err::read_dir(dir)? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if name.starts_with(prefix) {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    /// A run that passed is replaced by the next one, and nothing of it is
+    /// kept.
+    #[test]
+    fn a_passed_run_is_replaced() -> Result<(), Box<dyn core::error::Error>> {
+        let root = scratch("passed-run")?;
+        let dir = root.join("process");
+        fs_err::create_dir_all(&dir)?;
+        fs_err::write(dir.join("grid.log"), "the last run")?;
+        fs_err::write(dir.join(super::PASSED), "")?;
+
+        super::fresh_dir(&dir)?;
+
+        assert_eq!(
+            names_in(&dir, "")?,
+            Vec::<String>::new(),
+            "the run dir is empty"
+        );
+        assert_eq!(names_in(&root, "")?, vec!["process".to_owned()]);
+        fs_err::remove_dir_all(&root)?;
+        Ok(())
+    }
+
+    /// A run that did not pass is kept beside the new one, named for when it
+    /// last wrote its log, with its logs and the viewer's settings but not
+    /// the viewer's caches or asset copy.
+    #[test]
+    fn a_failed_run_is_kept_without_its_caches() -> Result<(), Box<dyn core::error::Error>> {
+        let root = scratch("failed-run")?;
+        let dir = root.join("process");
+        let alpha = dir.join("Alpha");
+        for made in [
+            alpha.join("state").join("cache").join("textures"),
+            alpha.join("state").join("config"),
+            alpha.join("failures"),
+            super::asset_base(&alpha).join("assets"),
+        ] {
+            fs_err::create_dir_all(made)?;
+        }
+        fs_err::write(dir.join("grid.log"), "what went wrong")?;
+        fs_err::write(alpha.join("viewer.log"), "the viewer's side")?;
+        fs_err::write(alpha.join("failures").join("tree.json"), "{}")?;
+        fs_err::write(alpha.join("state").join("config").join("settings.toml"), "")?;
+        fs_err::write(
+            alpha.join("state").join("cache").join("textures").join("t"),
+            "",
+        )?;
+
+        super::fresh_dir(&dir)?;
+
+        assert_eq!(
+            names_in(&dir, "")?,
+            Vec::<String>::new(),
+            "the run dir is empty"
+        );
+        let kept_names = names_in(&root, "process.failed-")?;
+        let [kept_name] = kept_names.as_slice() else {
+            return Err(format!("one kept run, not {kept_names:?}").into());
+        };
+        let kept = root.join(kept_name);
+        let kept_alpha = kept.join("Alpha");
+        assert_eq!(
+            fs_err::read_to_string(kept.join("grid.log"))?,
+            "what went wrong"
+        );
+        assert_eq!(
+            fs_err::read_to_string(kept_alpha.join("viewer.log"))?,
+            "the viewer's side"
+        );
+        assert!(kept_alpha.join("failures").join("tree.json").is_file());
+        assert!(
+            kept_alpha
+                .join("state")
+                .join("config")
+                .join("settings.toml")
+                .is_file()
+        );
+        assert!(!kept_alpha.join("state").join("cache").exists(), "no cache");
+        assert!(!super::asset_base(&kept_alpha).exists(), "no asset copy");
+        fs_err::remove_dir_all(&root)?;
+        Ok(())
+    }
+
+    /// Two kept runs of one stamp are told apart by a suffix past the
+    /// highest one there, not the first free one: pruning removes the
+    /// oldest, and a run named into the gap would sort before the runs it
+    /// came after.
+    #[test]
+    fn a_kept_run_sorts_after_those_of_its_stamp() -> Result<(), Box<dyn core::error::Error>> {
+        let root = scratch("kept-name")?;
+        let base = "process.failed-20261215T164109.123456Z";
+        assert_eq!(super::kept_name(&root, base)?, base);
+        fs_err::create_dir_all(root.join(base))?;
+        assert_eq!(super::kept_name(&root, base)?, format!("{base}-001"));
+        fs_err::create_dir_all(root.join(format!("{base}-003")))?;
+        fs_err::remove_dir_all(root.join(base))?;
+        assert_eq!(
+            super::kept_name(&root, base)?,
+            format!("{base}-004"),
+            "past -003, though the bare name is free again"
+        );
+        fs_err::remove_dir_all(&root)?;
+        Ok(())
+    }
+
+    /// Of the runs that did not pass, only the newest few are kept, so a
+    /// test that fails run after run cannot fill the disk.
+    #[test]
+    fn only_the_newest_failed_runs_are_kept() -> Result<(), Box<dyn core::error::Error>> {
+        let root = scratch("failed-runs")?;
+        let dir = root.join("in-process");
+        let runs = super::KEPT_FAILURES + 2;
+        for run in 0..runs {
+            super::fresh_dir(&dir)?;
+            fs_err::write(dir.join("grid.log"), run.to_string())?;
+        }
+        super::fresh_dir(&dir)?;
+
+        let mut kept = Vec::new();
+        for name in names_in(&root, "in-process.failed-")? {
+            kept.push(fs_err::read_to_string(root.join(name).join("grid.log"))?);
+        }
+        let newest: Vec<String> = (runs - super::KEPT_FAILURES..runs)
+            .map(|run| run.to_string())
+            .collect();
+        assert_eq!(kept, newest, "the newest runs, oldest first");
+        fs_err::remove_dir_all(&root)?;
+        Ok(())
+    }
 
     /// A test that needs grid control skips on a live grid, saying why,
     /// before it reads a credentials file or logs anything in: its body never

@@ -39,6 +39,8 @@ next run of the stage overwrote that directory.
 
 ## To do
 
-When it recurs, keep the stage directory and run with
-`RUST_LOG=info,sl_viewer_automation=debug,sl_viewer_world_view::camera=debug`
-to see whether the camera or the located point kept moving.
+A stage's next run no longer deletes a failed run's directory: since
+2026-12-15 it is kept beside it as `<backend>.failed-<UTC time>`, so the
+`grid.log` of the next occurrence survives. To see whether the camera or the
+located point kept moving, run the live stages with
+`RUST_LOG=info,sl_viewer_automation=debug,sl_viewer_world_view::camera=debug`.

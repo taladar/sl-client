@@ -46,7 +46,10 @@
 //! `<label>/failures/` (the driver's failure artifacts) and `<label>/state/`.
 //! A relogged viewer process writes its next session's output to
 //! `<label>/viewer.<n>.log`; an in-process viewer's sessions share
-//! `viewer.log`.
+//! `viewer.log`. A run that passed leaves a `passed` file there, and the
+//! next run replaces it. One that did not (a failure, a panic, a timeout, a
+//! kill) is kept beside it as `<backend>.failed-<UTC time of its last log
+//! line>`, without the viewers' caches; the newest five are kept.
 //! A machine with no GPU adapter skips a stage loudly.
 
 pub mod backend;

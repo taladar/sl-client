@@ -9337,6 +9337,7 @@ dependencies = [
  "sl-viewer-world-scene",
  "sl-viewer-world-view",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "tracing-subscriber",

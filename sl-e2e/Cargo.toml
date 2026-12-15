@@ -46,6 +46,8 @@ sl-viewer-world-scene = { workspace = true }
 # The termination flag an in-process viewer is asked to log out by.
 sl-viewer-world-view = { workspace = true }
 thiserror = { workspace = true }
+# The UTC stamp a failed run's kept directory is named by.
+time = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "registry"] }
