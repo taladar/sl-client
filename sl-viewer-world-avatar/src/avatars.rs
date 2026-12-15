@@ -1723,8 +1723,10 @@ fn apply_object(
             // The seat owns the anchor's world pose; just tag it so
             // `place_seated_avatars` drives it and the dead-reckoner leaves it
             // be. The transform is written each frame from the seat, so none is
-            // set here.
-            anchor.insert(Seated);
+            // set here. Sitting again ends a lost seat's hold.
+            anchor
+                .insert(Seated)
+                .remove::<sl_viewer_world_api::SeatLost>();
         } else {
             // Move the existing anchor: a body root gets the full position +
             // orientation transform, a sphere just its translation. Standing up

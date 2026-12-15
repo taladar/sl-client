@@ -28,15 +28,35 @@ pub type PatchKey = (RegionHandle, u32, u32);
 /// The edge of a standard land patch, metres: 16 one-metre cells.
 const STANDARD_PATCH_METRES: f32 = 16.0;
 
-/// The height `patch` holds at region-local `(x, y)`, or `None` when the
-/// patch is not land or does not cover the point.
-fn patch_height(patch: &TerrainPatch, x: f32, y: f32) -> Option<f32> {
+/// The region edge length in metres, for the patch and region grid
+/// arithmetic: a standard Second Life / OpenSim region is 256 m (16×16
+/// patches of 16×16 cells).
+const REGION_SIZE_METRES_U32: u32 = 256;
+
+/// The height of the drawn ground at region-local `(x, y)` over the patch
+/// `key` of `patches`, or `None` when that patch is not land or does not
+/// cover the point.
+///
+/// The scene draws a patch as one vertex per sample, a metre apart, with each
+/// one-metre cell split into two triangles along its south-west to
+/// north-east diagonal ([`sample_height`] gives the vertices, the far edge
+/// from the neighbouring patches). This interpolates over the same triangle,
+/// so a point at this height lies on the ground as drawn: the nearest sample
+/// alone is up to a cell's slope off it, which on a steep shore is a metre.
+fn patch_height(
+    patches: &HashMap<PatchKey, TerrainPatch>,
+    key: PatchKey,
+    patch: &TerrainPatch,
+    x: f32,
+    y: f32,
+) -> Option<f32> {
     if !patch.layer.is_land() {
         return None;
     }
+    let (region, patch_x, patch_y) = key;
     let span = f32::from(u16::try_from(patch.size).unwrap_or(u16::MAX));
-    let x0 = f32::from(u16::try_from(patch.patch_x).unwrap_or(u16::MAX)) * span;
-    let y0 = f32::from(u16::try_from(patch.patch_y).unwrap_or(u16::MAX)) * span;
+    let x0 = f32::from(u16::try_from(patch_x).unwrap_or(u16::MAX)) * span;
+    let y0 = f32::from(u16::try_from(patch_y).unwrap_or(u16::MAX)) * span;
     if x < x0 || y < y0 || x >= x0 + span || y >= y0 + span {
         return None;
     }
@@ -51,7 +71,134 @@ fn patch_height(patch: &TerrainPatch, x: f32, y: f32) -> Option<f32> {
     )]
     let (cell_x, cell_y) = ((x - x0).floor() as u32, (y - y0).floor() as u32);
     let last = patch.size.saturating_sub(1);
-    patch.value(cell_x.min(last), cell_y.min(last))
+    let (cell_x, cell_y) = (cell_x.min(last), cell_y.min(last));
+    let along_x = (x - x0 - f32::from(u16::try_from(cell_x).unwrap_or(u16::MAX))).clamp(0.0, 1.0);
+    let along_y = (y - y0 - f32::from(u16::try_from(cell_y).unwrap_or(u16::MAX))).clamp(0.0, 1.0);
+    let corner = |dx: u32, dy: u32| {
+        sample_height(
+            patches,
+            region,
+            patch_x,
+            patch_y,
+            patch.size,
+            cell_x.saturating_add(dx),
+            cell_y.saturating_add(dy),
+        )
+    };
+    let south_west = corner(0, 0);
+    let north_east = corner(1, 1);
+    Some(if along_x >= along_y {
+        // The south-east triangle: south-west, south-east, north-east.
+        let south_east = corner(1, 0);
+        south_west + along_x * (south_east - south_west) + along_y * (north_east - south_east)
+    } else {
+        // The north-west triangle: south-west, north-east, north-west.
+        let north_west = corner(0, 1);
+        south_west + along_y * (north_west - south_west) + along_x * (north_east - north_west)
+    })
+}
+
+/// The ground height at extended grid cell (`x`, `y`) of patch (`patch_x`,
+/// `patch_y`) in `region`: an own sample for `x`/`y` in `0..size`, or the shared
+/// boundary sample (the extra `size` index) from the east / north / north-east
+/// neighbour patch — which may be **another region's** patch when this patch sits
+/// on its region's own far edge, so a sloped region border stitches to the
+/// neighbouring region's real edge instead of stepping.
+///
+/// When the neighbour patch is not loaded yet (or there is genuinely no neighbour
+/// — the outermost edge of the loaded world), the far edge **flat-extends** the
+/// nearest real line along *only* the missing axis, keeping the other axis's real
+/// value. That is what avoids the visible corner **fold**: an interior north-edge
+/// patch's east far edge follows the (in-region) east neighbour's rising slope,
+/// so its north-east corner must extend that same height northward, not collapse
+/// to the patch's own clamped `(size-1, size-1)` cell. A truly void far edge is
+/// then a flat 1 m lip; a border that later loads its neighbour rebuilds
+/// seamlessly.
+///
+/// The scene's patch meshes take their vertices from here, and
+/// [`TerrainState::land_height`] interpolates between them, so the two agree.
+#[must_use]
+pub fn sample_height(
+    raw: &HashMap<PatchKey, TerrainPatch>,
+    region: RegionHandle,
+    patch_x: u32,
+    patch_y: u32,
+    size: u32,
+    x: u32,
+    y: u32,
+) -> f32 {
+    // The exact sample, crossing into the neighbouring region if this patch is on
+    // its region's far edge.
+    if let Some(height) = resolved_height(raw, region, patch_x, patch_y, size, x, y) {
+        return height;
+    }
+    // No neighbour there. Flat-extend along the missing axis only, preferring to
+    // keep whichever far edge *does* resolve (so the corner tracks the sloped
+    // edge instead of folding down).
+    let x_back = x.min(size.saturating_sub(1));
+    let y_back = y.min(size.saturating_sub(1));
+    if y == size
+        && let Some(height) = resolved_height(raw, region, patch_x, patch_y, size, x, y_back)
+    {
+        return height;
+    }
+    if x == size
+        && let Some(height) = resolved_height(raw, region, patch_x, patch_y, size, x_back, y)
+    {
+        return height;
+    }
+    // Both far edges void (or the diagonal corner): this patch's own clamped cell.
+    resolved_height(raw, region, patch_x, patch_y, size, x_back, y_back).unwrap_or(0.0)
+}
+
+/// The stored height for extended grid cell (`x`, `y`) of patch (`patch_x`,
+/// `patch_y`) in `region`, resolving the extra `size` far-edge index to the
+/// neighbour patch — crossing into the adjacent **region**'s first patch when this
+/// patch is on its region's far edge — or `None` when that patch is not loaded.
+///
+/// This is the exact (no-fallback) lookup [`sample_height`] tries first; the
+/// per-axis flat-extension fallback lives in `sample_height` so this stays a pure
+/// "is the real neighbour sample available?" query, reused for each flat-extend
+/// step.
+fn resolved_height(
+    raw: &HashMap<PatchKey, TerrainPatch>,
+    region: RegionHandle,
+    patch_x: u32,
+    patch_y: u32,
+    size: u32,
+    x: u32,
+    y: u32,
+) -> Option<f32> {
+    let (shift_x, neighbour_x, local_x) = resolve_axis(patch_x, size, x);
+    let (shift_y, neighbour_y, local_y) = resolve_axis(patch_y, size, y);
+    let (global_x, global_y) = region.global_coordinates();
+    let target = RegionHandle::from_global(
+        global_x.saturating_add(shift_x),
+        global_y.saturating_add(shift_y),
+    );
+    raw.get(&(target, neighbour_x, neighbour_y))
+        .and_then(|patch| patch.value(local_x, local_y))
+}
+
+/// Resolve one axis of the extended `0..=size` sample grid to a
+/// `(region_metre_shift, patch_index, local_offset)`: an owned sample (`shift 0`,
+/// this patch) for `index` in `0..size`; the shared far-edge sample (`index ==
+/// size`) borrows the next patch's first sample, staying in this region for an
+/// interior patch or crossing into the next region (`shift == 256`, that
+/// region's patch `0`) when this patch is the region's far-edge patch.
+#[must_use]
+pub const fn resolve_axis(patch: u32, size: u32, index: u32) -> (u32, u32, u32) {
+    if index < size {
+        return (0, patch, index);
+    }
+    let next = patch.saturating_add(1);
+    // The region-local metre of the next patch's first sample; at (or past) the
+    // region edge it belongs to the adjacent region's patch 0.
+    if next.saturating_mul(size) < REGION_SIZE_METRES_U32 {
+        (0, next, 0)
+    } else {
+        (REGION_SIZE_METRES_U32, 0, 0)
+    }
 }
 
 /// The key of the standard 16 m patch that would cover region-local
@@ -85,16 +232,17 @@ fn land_height_in(
     x: f32,
     y: f32,
 ) -> Option<f32> {
-    if let Some(height) = standard_patch_key(region, x, y)
-        .and_then(|key| patches.get(&key))
-        .and_then(|patch| patch_height(patch, x, y))
-    {
+    if let Some(height) = standard_patch_key(region, x, y).and_then(|key| {
+        patches
+            .get(&key)
+            .and_then(|patch| patch_height(patches, key, patch, x, y))
+    }) {
         return Some(height);
     }
     patches
         .iter()
         .filter(|&(&(patch_region, _, _), _patch)| patch_region == region)
-        .find_map(|(_key, patch)| patch_height(patch, x, y))
+        .find_map(|(key, patch)| patch_height(patches, *key, patch, x, y))
 }
 
 /// Per-region terrain-compositing state: the elevation bands and the
@@ -465,8 +613,11 @@ mod tests {
             raw_patches: one_patch_map(32, |x, _y| f32::from(u16::try_from(x).unwrap_or(0))),
             ..TerrainState::default()
         };
-        // Patch (1, 2) of 32 m spans x 32..64, y 64..96.
-        assert_eq!(state.land_height(RegionHandle(0), 40.5, 70.5), Some(8.0));
+        // Patch (1, 2) of 32 m spans x 32..64, y 64..96; sample (8, 6) is at
+        // (40, 70).
+        assert_eq!(state.land_height(RegionHandle(0), 40.0, 70.0), Some(8.0));
+        // Between samples the height is interpolated along the ramp.
+        assert_eq!(state.land_height(RegionHandle(0), 40.5, 70.0), Some(8.5));
     }
 
     #[test]
@@ -479,9 +630,9 @@ mod tests {
         // Only in the retained cache — the live patches are gone (a region mid-
         // rebuild, or not yet streamed after login), so `raw_patches` misses.
         state.land_cache = map;
-        // Point (20.5, 35.5) is cell (4, 3) of the patch at grid (1, 2): height
+        // Point (20, 35) is sample (4, 3) of the patch at grid (1, 2): height
         // 100 + (4 + 3) = 107. The cache answers even with no live patch.
-        let height = state.land_height(RegionHandle(0), 20.5, 35.5);
+        let height = state.land_height(RegionHandle(0), 20.0, 35.0);
         assert!(
             height.is_some_and(|height| (height - 107.0).abs() <= 1.0e-4),
             "land_height should fall back to the retained cache, got {height:?}"

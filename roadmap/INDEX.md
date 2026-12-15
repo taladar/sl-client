@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 9 |
-| done | 1734 |
+| done | 1736 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2239** |
+| **total** | **2241** |
 
 ## ideas (135)
 
@@ -1096,8 +1096,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### viewer
 
-- [`viewer-deleted-seat-rider-snaps-back`](bugs/viewer-deleted-seat-rider-snaps-back.md)
-  — A rider whose seat vanishes is drawn where it stood before it sat
+- [`viewer-crossed-vehicle-delete-disabled`](bugs/viewer-crossed-vehicle-delete-disabled.md)
+  — An own vehicle's pie greyed out Delete after it crossed a border on aditi
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1114,12 +1114,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
-- [`test-e2e-ground-aim-never-settles-on-aditi`](bugs/test-e2e-ground-aim-never-settles-on-aditi.md)
-  — A live ground placement on aditi never settled on any of twelve spots
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
+- [`test-radv-failed-command-buffer-segfault`](bugs/test-radv-failed-command-buffer-segfault.md)
+  — A command buffer RADV fails to allocate crashes the test in Mesa's cleanup
 
-## done (1734)
+## done (1736)
 
 ### protocol
 
@@ -1986,6 +1986,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Offload the debug screenshot PNG encode off the main thread
 - [`viewer-default-next-owner-mask-diverges`](done/viewer-default-next-owner-mask-diverges.md)
   — Three different default next-owner masks, two without PERM_MOVE
+- [`viewer-deleted-seat-rider-snaps-back`](done/viewer-deleted-seat-rider-snaps-back.md)
+  — A rider whose seat vanishes is drawn where it stood before it sat
 - [`viewer-derender-blacklist`](done/viewer-derender-blacklist.md) — Derender +
   asset blacklist (blocked by `viewer-object-context-menu` (done))
 - [`viewer-dialog-lldialog`](done/viewer-dialog-lldialog.md) — llDialog script
@@ -4051,6 +4053,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — End-to-end test of the parcel environment layer when walking between parcels
   (blocked by `server-fake-grid-parcel-on-movement` (done),
   `server-world-agent-movement` (done))
+- [`test-e2e-ground-aim-never-settles-on-aditi`](done/test-e2e-ground-aim-never-settles-on-aditi.md)
+  — A live ground placement on aditi never settled on any of twelve spots
 - [`test-e2e-ground-double-click-fails-under-suite-load`](done/test-e2e-ground-double-click-fails-under-suite-load.md)
   — The ground double-click e2e test flies its camera by frames and failed once
   in the full suite

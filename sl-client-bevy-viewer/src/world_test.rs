@@ -5426,6 +5426,108 @@ mod movement_tests {
         Ok(())
     }
 
+    /// **A rider whose seat goes away stays where the seat left it**
+    /// (viewer-deleted-seat-rider-snaps-back) until the simulator says where it
+    /// stands.
+    ///
+    /// A seat deleted or culled before its riders' stand update unseats them on
+    /// its `ObjectRemoved`. The dead-reckoner then owns the anchor again, and
+    /// it resumed from the prediction it last made before the sit: the rider
+    /// was drawn back where it stood before sitting down, metres away, until
+    /// the stand update came. The reference keeps it at its render position
+    /// (`LLVOAvatar::getOffObject`). Here the avatar stands at (8, 8), sits on
+    /// a seat at (20, 20), loses the seat without a word, and is then stood
+    /// up at (21, 20) by the simulator.
+    #[test]
+    fn a_rider_whose_seat_goes_away_stays_where_the_seat_left_it() -> Result<(), TestError> {
+        let mut app = movement_app(true);
+        let own = AgentKey::from(Uuid::from_u128(OWN));
+        let mut seat = crate::objects::fixture_object(pcode::PRIMITIVE);
+        seat.local_id = RegionLocalObjectId(SEAT_LOCAL);
+        seat.motion.position = Vector {
+            x: 20.0,
+            y: 20.0,
+            z: GROUND_M + 3.0,
+        };
+        let seat_id = super::seed_object(&mut app, seat);
+        let own_at = |app: &mut App, parent: u32, position: Vector| {
+            let mut object = crate::objects::fixture_object(pcode::AVATAR);
+            object.local_id = RegionLocalObjectId(OWN_LOCAL);
+            object.full_id = ObjectKey::from(own.uuid());
+            object.motion.position = position;
+            object.parent_id = RegionLocalObjectId(parent);
+            super::seed_object(app, object);
+        };
+        let anchor_at = |app: &App| -> Result<Vec3, TestError> {
+            let anchor = app
+                .world()
+                .resource::<AvatarState>()
+                .body_root_of(own)
+                .ok_or("the fixture avatar has no anchor")?;
+            Ok(app
+                .world()
+                .get::<Transform>(anchor)
+                .ok_or("the anchor has no transform")?
+                .translation)
+        };
+        let stood = anchor_at(&app)?;
+
+        own_at(
+            &mut app,
+            SEAT_LOCAL,
+            Vector {
+                x: 0.0,
+                y: 0.0,
+                z: 1.0,
+            },
+        );
+        settle(&mut app, 3);
+        assert!(
+            app.world().resource::<AvatarState>().is_seated(own),
+            "the fixture avatar is riding the seat"
+        );
+        let seated = anchor_at(&app)?;
+        assert!(
+            seated.distance(stood) > 10.0,
+            "the seat is well away from where the avatar stood ({stood} → {seated})"
+        );
+
+        app.world_mut()
+            .write_message(SlEvent(SessionEvent::ObjectRemoved {
+                region_handle: RegionHandle(0),
+                local_id: seat_id,
+            }));
+        settle(&mut app, 60);
+        assert!(
+            !app.world().resource::<AvatarState>().is_seated(own),
+            "the seat's removal unseated it"
+        );
+        let held = anchor_at(&app)?;
+        assert!(
+            held.distance(seated) < 0.05,
+            "a second later it is still where the seat left it, not back where it \
+             stood ({seated} → {held}, stood at {stood})"
+        );
+
+        own_at(
+            &mut app,
+            0,
+            Vector {
+                x: 21.0,
+                y: 20.0,
+                z: GROUND_M,
+            },
+        );
+        settle(&mut app, 60);
+        let up = anchor_at(&app)?;
+        assert!(
+            (up.x - stood.x - 13.0).abs() < 0.05 && (up.z - stood.z + 12.0).abs() < 0.05,
+            "the stand update stands it where the simulator says ({stood} stood at \
+             (8, 8); now {up}, wanted 13 m east and 12 m north of it)"
+        );
+        Ok(())
+    }
+
     /// **Only a server-steered report turns the held heading.** An ordinary
     /// update reporting a different facing — the simulator parking a turned body
     /// short of the heading it was sent — leaves the heading, and so the drawn

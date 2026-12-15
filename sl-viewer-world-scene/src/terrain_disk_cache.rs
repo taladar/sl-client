@@ -791,8 +791,9 @@ mod tests {
         let mut second = TerrainState::default();
         let loaded = load_region(&dir, REGION).expect("the file is there");
         assert_eq!(merge_cached_land(&mut second, REGION, loaded), 2);
-        // Cell (4, 3) of the patch at grid (1, 0): 31 + (3·16 + 4)·0.25 = 44.
-        let height = second.land_height(REGION, 20.5, 3.5);
+        // Sample (4, 3) of the patch at grid (1, 0), read at its own vertex
+        // (between samples the height is interpolated): 31 + (3·16 + 4)·0.25 = 44.
+        let height = second.land_height(REGION, 20.0, 3.0);
         assert!(
             height.is_some_and(|height| (height - 44.0).abs() <= 1.0e-4),
             "the floor answers from the disk cache, got {height:?}"

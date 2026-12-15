@@ -2,7 +2,7 @@
 id: viewer-deleted-seat-rider-snaps-back
 title: A rider whose seat vanishes is drawn where it stood before it sat
 topic: viewer
-status: bugs
+status: done
 origin: viewer-seated-region-crossing, the live seated-crossing stage (2026-12-15)
 refs: [viewer-seated-region-crossing]
 ---
@@ -41,3 +41,17 @@ still until the next authoritative update.
 
 A unit test can hold it: a seated anchor, an unseat, frames of
 `drive_avatar_motion`, and the anchor where the seat left it.
+
+## Resolution (2026-12-15)
+
+Fixed by holding the anchor still, the second option above, as the
+reference's `LLVOAvatar::getOffObject` keeps the avatar at its render
+position. `unseat_from_seat` now tags the anchor `SeatLost` as it drops
+`Seated`; while the tag is on and `AvatarMotion` has not changed,
+`drive_avatar_motion` leaves the anchor where the seat left it and pulls its
+`AvatarInterp` along, so the next update glides from there. That update drops
+the tag, and so does sitting again. The fixture-world test
+`a_rider_whose_seat_goes_away_stays_where_the_seat_left_it` sits the avatar
+on a seat 17 m from where it stood, removes the seat, and finds it still at
+the seat a second later (before the fix: back where it stood), then stood
+where the simulator's stand update says.

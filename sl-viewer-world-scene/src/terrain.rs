@@ -55,6 +55,7 @@ use sl_viewer_kit::coords::{metres_to_f32, sl_to_bevy_rotation, sl_to_bevy_vec};
 use sl_viewer_kit::probe_layers::environment_render_layers;
 use sl_viewer_world_api::{
     DETAIL_COUNT, DecodedTextures, PatchKey, TerrainState, TerrainSurface, ViewerCamera,
+    resolve_axis, sample_height,
 };
 use sl_viewer_world_objects::asset_budget::MeshUploadBudget;
 use sl_viewer_world_objects::textures::{TextureDecoded, TextureManager};
@@ -186,7 +187,7 @@ pub fn rebuild_retired_seams(
 }
 
 /// Whether the patch at `key` (of edge `size`) borrows any of its far-edge
-/// samples from a patch of `region` — the same resolution [`resolved_height`]
+/// samples from a patch of `region` — the same resolution [`sample_height`]
 /// makes when it builds the mesh.
 fn stitched_to(key: PatchKey, size: u32, region: RegionHandle) -> bool {
     let (patch_region, patch_x, patch_y) = key;
@@ -797,7 +798,8 @@ pub fn placeholder_image() -> Image {
 /// height samples but spans `size` metres, so its far (north / east /
 /// north-east) edge is the *shared* boundary with the neighbouring patches. That
 /// extra edge is sampled from the neighbour patches in `raw` (see
-/// `sample_height`) — including the **adjacent region's** patches at a region
+/// [`sample_height`], which [`TerrainState::land_height`] interpolates
+/// between over the same triangles) — including the **adjacent region's** patches at a region
 /// border — so adjacent patch meshes meet exactly and leave no seam, even where
 /// the ground is sloped across a region boundary.
 /// Each vertex carries computed normals, tiled detail UVs, and a four-component
@@ -876,105 +878,6 @@ pub fn build_patch_mesh(
     .with_inserted_attribute(ATTRIBUTE_TERRAIN_WEIGHTS, weights);
     mesh.insert_indices(Indices::U32(indices));
     Some(mesh)
-}
-
-/// The ground height for extended grid cell (`x`, `y`) of patch (`patch_x`,
-/// `patch_y`) in `region`: an own sample for `x`/`y` in `0..size`, or the shared
-/// boundary sample (the extra `size` index) from the east / north / north-east
-/// neighbour patch — which may be **another region's** patch when this patch sits
-/// on its region's own far edge, so a sloped region border stitches to the
-/// neighbouring region's real edge instead of stepping.
-///
-/// When the neighbour patch is not loaded yet (or there is genuinely no neighbour
-/// — the outermost edge of the loaded world), the far edge **flat-extends** the
-/// nearest real line along *only* the missing axis, keeping the other axis's real
-/// value. That is what avoids the visible corner **fold**: an interior north-edge
-/// patch's east far edge follows the (in-region) east neighbour's rising slope,
-/// so its north-east corner must extend that same height northward, not collapse
-/// to the patch's own clamped `(size-1, size-1)` cell. A truly void far edge is
-/// then a flat 1 m lip; a border that later loads its neighbour rebuilds
-/// seamlessly ([`rebuild_neighbours`]).
-fn sample_height(
-    raw: &HashMap<PatchKey, TerrainPatch>,
-    region: RegionHandle,
-    patch_x: u32,
-    patch_y: u32,
-    size: u32,
-    x: u32,
-    y: u32,
-) -> f32 {
-    // The exact sample, crossing into the neighbouring region if this patch is on
-    // its region's far edge.
-    if let Some(height) = resolved_height(raw, region, patch_x, patch_y, size, x, y) {
-        return height;
-    }
-    // No neighbour there. Flat-extend along the missing axis only, preferring to
-    // keep whichever far edge *does* resolve (so the corner tracks the sloped
-    // edge instead of folding down).
-    let x_back = x.min(size.saturating_sub(1));
-    let y_back = y.min(size.saturating_sub(1));
-    if y == size
-        && let Some(height) = resolved_height(raw, region, patch_x, patch_y, size, x, y_back)
-    {
-        return height;
-    }
-    if x == size
-        && let Some(height) = resolved_height(raw, region, patch_x, patch_y, size, x_back, y)
-    {
-        return height;
-    }
-    // Both far edges void (or the diagonal corner): this patch's own clamped cell.
-    resolved_height(raw, region, patch_x, patch_y, size, x_back, y_back).unwrap_or(0.0)
-}
-
-/// The stored height for extended grid cell (`x`, `y`) of patch (`patch_x`,
-/// `patch_y`) in `region`, resolving the extra `size` far-edge index to the
-/// neighbour patch — crossing into the adjacent **region**'s first patch when this
-/// patch is on its region's far edge — or `None` when that patch is not loaded.
-///
-/// This is the exact (no-fallback) lookup [`sample_height`] tries first; the
-/// per-axis flat-extension fallback lives in `sample_height` so this stays a pure
-/// "is the real neighbour sample available?" query, reused for each flat-extend
-/// step.
-fn resolved_height(
-    raw: &HashMap<PatchKey, TerrainPatch>,
-    region: RegionHandle,
-    patch_x: u32,
-    patch_y: u32,
-    size: u32,
-    x: u32,
-    y: u32,
-) -> Option<f32> {
-    let (shift_x, neighbour_x, local_x) = resolve_axis(patch_x, size, x);
-    let (shift_y, neighbour_y, local_y) = resolve_axis(patch_y, size, y);
-    let (global_x, global_y) = region.global_coordinates();
-    let target = RegionHandle::from_global(
-        global_x.saturating_add(shift_x),
-        global_y.saturating_add(shift_y),
-    );
-    raw.get(&(target, neighbour_x, neighbour_y))
-        .and_then(|patch| patch.value(local_x, local_y))
-}
-
-/// Resolve one axis of the extended `0..=size` sample grid to a
-/// `(region_metre_shift, patch_index, local_offset)`: an owned sample (`shift 0`,
-/// this patch) for `index` in `0..size`; the shared far-edge sample (`index ==
-/// size`) borrows the next patch's first sample, staying in this region for an
-/// interior patch or crossing into the next region (`shift ==
-/// REGION_SIZE_METRES_U32`, that region's patch `0`) when this patch is the
-/// region's far-edge patch.
-const fn resolve_axis(patch: u32, size: u32, index: u32) -> (u32, u32, u32) {
-    if index < size {
-        return (0, patch, index);
-    }
-    let next = patch.saturating_add(1);
-    // The region-local metre of the next patch's first sample; at (or past) the
-    // region edge it belongs to the adjacent region's patch 0.
-    if next.saturating_mul(size) < REGION_SIZE_METRES_U32 {
-        (0, next, 0)
-    } else {
-        (REGION_SIZE_METRES_U32, 0, 0)
-    }
 }
 
 /// The patch one step west/south of `(region_metre, patch)` on one axis, in
@@ -1268,6 +1171,88 @@ mod tests {
             Some(VertexAttributeValues::Float32x3(values)) => values.clone(),
             _other => Vec::new(),
         }
+    }
+
+    /// **The land height lies on the ground as drawn**
+    /// (test-e2e-ground-aim-never-settles-on-aditi): at points inside every
+    /// triangle of the built patch meshes, `TerrainState::land_height` is the
+    /// triangle's own height — over rough ground, across a region border, and
+    /// along a far edge whose neighbour is not loaded.
+    ///
+    /// It used to answer the floored sample's height, a step a cell's slope off
+    /// the drawn surface: the automation aimed at a point up to 0.9 m above or
+    /// below the ground on aditi's shore, the pick probe found the drawn
+    /// ground further along the ray, and no framing of the camera closed that
+    /// gap.
+    #[test]
+    fn land_height_lies_on_the_drawn_triangles() -> Result<(), String> {
+        let west = RegionHandle::from_global(256_000, 256_000);
+        let east = RegionHandle::from_global(256_256, 256_000);
+        // Rough ground: metre-scale bumps on a slope, continuous across the
+        // border (global metres), so a wrong cell or neighbour shows.
+        let ground = |global_x: f32, global_y: f32| {
+            (global_x * 0.9).sin() * 1.7 + (global_y * 1.3).cos() * 1.1 + global_x * 0.4
+        };
+        let mut map = HashMap::new();
+        // West region's east-edge patches (its north neighbour (15, 2) is not
+        // loaded, so that edge flat-extends) and one further in; the east
+        // region's west-edge patches beside them.
+        for (region, patch_x, patch_y, base_x) in [
+            (west, 15, 0, 240.0),
+            (west, 15, 1, 240.0),
+            (west, 14, 0, 224.0),
+            (east, 0, 0, 256.0),
+            (east, 0, 1, 256.0),
+        ] {
+            let base_y = super::patch_coord_f32(patch_y * 16);
+            insert_patch(&mut map, region, patch_x, patch_y, 16, |x, y| {
+                ground(
+                    base_x + super::patch_coord_f32(x),
+                    base_y + super::patch_coord_f32(y),
+                )
+            });
+        }
+        let mut terrain = sl_viewer_world_api::TerrainState::default();
+        terrain.raw_patches.clone_from(&map);
+        let mut checked = 0_u32;
+        for key in [(west, 15, 0), (west, 15, 1), (west, 14, 0), (east, 0, 0)] {
+            let (region, patch_x, patch_y) = key;
+            let mesh = mesh_at(&map, None, key);
+            let positions = positions_of(&mesh);
+            let indices: Vec<usize> = mesh.indices().map_or_else(Vec::new, |i| i.iter().collect());
+            for triangle in indices.as_chunks::<3>().0 {
+                let corner = |index: usize| {
+                    positions
+                        .get(index)
+                        .map(|&position| bevy::math::Vec3::from(position))
+                        .ok_or_else(|| {
+                            format!("triangle {triangle:?} of {key:?} has no vertex {index}")
+                        })
+                };
+                let [a, b, c] = *triangle;
+                let (a, b, c) = (corner(a)?, corner(b)?, corner(c)?);
+                for [wa, wb, wc] in [
+                    [0.34, 0.33, 0.33],
+                    [0.7, 0.2, 0.1],
+                    [0.1, 0.7, 0.2],
+                    [0.2, 0.1, 0.7],
+                ] {
+                    let at = wa * a + wb * b + wc * c;
+                    let x = super::patch_coord_f32(patch_x * 16) + at.x;
+                    let y = super::patch_coord_f32(patch_y * 16) + at.y;
+                    let drawn = at.z;
+                    let read = terrain.land_height(region, x, y);
+                    assert!(
+                        read.is_some_and(|read| (read - drawn).abs() < 1.0e-3),
+                        "at ({x}, {y}) of {key:?} the drawn ground is {drawn}, land_height \
+                         read {read:?}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 4 * 16 * 16 * 2 * 4, "every triangle was checked");
+        Ok(())
     }
 
     /// The far east far-edge column (`x == size`) of a `size`-patch mesh reaches

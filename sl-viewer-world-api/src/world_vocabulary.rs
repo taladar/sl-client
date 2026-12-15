@@ -548,6 +548,18 @@ pub struct SeatedTarget {
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Seated;
 
+/// Marker on the anchor of an avatar whose seat went away before the
+/// simulator stood it up ([`AvatarState::unseat_from_seat`]): it stays where
+/// the seat left it until its next update says where it is.
+///
+/// Its last motion is the seated one, a pose relative to a seat that is
+/// gone, and the dead-reckoner's own state is where it stood before it sat,
+/// so neither can place it. The reference keeps it at its render position
+/// (`LLVOAvatar::getOffObject`). `drive_avatar_motion` holds it there and
+/// drops this marker when the next update lands.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct SeatLost;
+
 /// The maximum attachment/linkset depth chased when attributing an object's
 /// `IMG_USE_BAKED_*` hide to its avatar, a guard against a malformed parent cycle.
 const MAX_ATTACHMENT_DEPTH: usize = 32;
@@ -940,12 +952,11 @@ impl AvatarState {
 
     /// Unseat any avatars seated on the object `seat` that was just removed
     /// (`ObjectRemoved`) — drop their seated state and the [`Seated`] tag so the
-    /// dead-reckoner resumes owning their anchor. It resumes from its own last
-    /// prediction, which is where the avatar stood before it sat, so until the
-    /// simulator's stand update lands the rider is drawn there
-    /// (`viewer-deleted-seat-rider-snaps-back`). A seat handed over to a
-    /// neighbour region is not removed from under its riders: they move to the
-    /// new copy as it arrives ([`track_object`](Self::track_object)).
+    /// dead-reckoner owns their anchor again, and tag it [`SeatLost`] so the
+    /// dead-reckoner holds it where the seat left it until the simulator's next
+    /// update says where it is. A seat handed over to a neighbour region is not
+    /// removed from under its riders: they move to the new copy as it arrives
+    /// ([`track_object`](Self::track_object)).
     ///
     /// The simulator normally unseats a rider before (or as) it kills the seat, so
     /// the avatar's own `ObjectUpdate` (with `ParentID` zero) already cleared the
@@ -963,7 +974,10 @@ impl AvatarState {
         for agent in riders {
             let _unseated = self.seated.remove(&agent);
             if let Some(entities) = self.objects.get(&agent) {
-                commands.entity(entities.anchor).remove::<Seated>();
+                commands
+                    .entity(entities.anchor)
+                    .remove::<Seated>()
+                    .insert(SeatLost);
             }
         }
     }

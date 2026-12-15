@@ -1480,8 +1480,9 @@ fn avatar_collision_floor(
 /// predicted orientation), leaving the root-drop render offset intact.
 #[expect(
     clippy::type_complexity,
-    reason = "the dead-reckoner's avatar query — motion, interpolation state and anchor transform \
-              — with a `Without<Seated>` filter so a seat-driven avatar is left alone"
+    reason = "the dead-reckoner's avatar query — motion, interpolation state, anchor transform \
+              and whether its seat went away — with a `Without<Seated>` filter so a \
+              seat-driven avatar is left alone"
 )]
 pub(crate) fn drive_avatar_motion(
     time: Res<Time>,
@@ -1494,6 +1495,7 @@ pub(crate) fn drive_avatar_motion(
             Ref<AvatarMotion>,
             Option<&mut AvatarInterp>,
             &mut Transform,
+            Has<sl_viewer_world_api::SeatLost>,
         ),
         // A seated avatar rides its seat, not the region: `place_seated_avatars`
         // drives its anchor, so the region-space dead-reckoner must leave it be.
@@ -1514,7 +1516,25 @@ pub(crate) fn drive_avatar_motion(
         .last_event_secs
         .is_some_and(|seen| now - seen > PHASE_OUT_START_SECS);
 
-    for (entity, motion, interp, mut transform) in &mut avatars {
+    for (entity, motion, interp, mut transform, seat_lost) in &mut avatars {
+        if seat_lost {
+            if !motion.is_changed() {
+                // Its seat went away before the simulator stood it up: its
+                // motion is relative to that seat and its interpolation is
+                // where it stood before it sat, so it stays where the seat
+                // left it. The eased pose follows the anchor, so the glide
+                // after the next update starts from here.
+                if let Some(mut interp) = interp {
+                    interp.rendered_translation = transform.translation;
+                    interp.target_translation = transform.translation;
+                    interp.rendered_rotation = transform.rotation;
+                }
+                continue;
+            }
+            commands
+                .entity(entity)
+                .remove::<sl_viewer_world_api::SeatLost>();
+        }
         let Some(mut interp) = interp else {
             // Newly tracked: seed the interpolation. The anchor is already at the
             // authoritative pose (placed by `apply_object`), so nothing to move.
