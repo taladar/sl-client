@@ -40,7 +40,9 @@ aditi:
   and a line crosses.
 - [[chat-group-history-server-side]]: the history fetch, and whether
   conferences return one.
-- [[viewer-seated-region-crossing]]: a scripted vehicle over a border.
+- [[viewer-seated-region-crossing]] took a scripted vehicle over a border,
+  ridden by the viewer itself
+  (`a_seated_avatar_rides_its_vehicle_over_a_border`, OpenSim and aditi).
 - [[viewer-experience-permission-dialog]] and
   [[protocol-27]]: an experience `ScriptQuestion`.
 - [[viewer-inventory-new-wearables]]: `NewFileAgentInventory` for a

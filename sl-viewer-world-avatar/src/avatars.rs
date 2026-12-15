@@ -4556,6 +4556,102 @@ mod tests {
         Ok(())
     }
 
+    /// A vehicle handed over to a neighbour region carries its rider with it:
+    /// the session announces the region entered's copy (same key, a new scoped
+    /// id) before it retires the copy left behind, and the rider — re-sent
+    /// seated on the new copy only a moment later — must already be riding it
+    /// when the old copy's removal comes, not be unseated by it and drawn where
+    /// it stood before it sat. Another object arriving, and a rider of another
+    /// seat, are left alone.
+    #[test]
+    fn a_seat_handed_over_carries_its_rider_to_the_new_copy()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use bevy::ecs::world::CommandQueue;
+        use bevy::prelude::{App, Commands, Transform};
+
+        let mut app = App::new();
+        let rider_anchor = app.world_mut().spawn(Seated).id();
+        let rider_label = app.world_mut().spawn_empty().id();
+        let rider = AgentKey::from(Uuid::from_u128(7));
+        let other = AgentKey::from(Uuid::from_u128(8));
+
+        // The vehicle as the region left streamed it, and a bystander prim.
+        let vehicle_key = 0xBEA7_u128;
+        let mut left = avatar_object_at(zero());
+        left.pcode = sl_client_bevy::pcode::PRIMITIVE;
+        left.full_id = Uuid::from_u128(vehicle_key).into();
+        left.local_id = RegionLocalObjectId(42);
+        let mut bystander = left.clone();
+        bystander.full_id = Uuid::from_u128(0x0B5E).into();
+        bystander.local_id = RegionLocalObjectId(99);
+
+        let mut state = AvatarState::default();
+        state.track_object(&left);
+        state.track_object(&bystander);
+        state.seated.insert(
+            rider,
+            SeatedTarget {
+                seat: left.scoped_id(),
+                offset: Transform::IDENTITY,
+            },
+        );
+        state.seated.insert(
+            other,
+            SeatedTarget {
+                seat: bystander.scoped_id(),
+                offset: Transform::IDENTITY,
+            },
+        );
+        state.objects.insert(
+            rider,
+            AvatarEntities {
+                anchor: rider_anchor,
+                label: rider_label,
+            },
+        );
+
+        // Another prim arriving next door moves nobody.
+        let mut stranger = left.clone();
+        stranger.circuit = CircuitId::new(2);
+        stranger.full_id = Uuid::from_u128(0x5A1D).into();
+        stranger.local_id = RegionLocalObjectId(7);
+        state.track_object(&stranger);
+        assert_eq!(
+            state.seated.get(&rider).map(|target| target.seat),
+            Some(left.scoped_id()),
+            "an unrelated arrival leaves the rider where it sat"
+        );
+
+        // The region entered's copy arrives, then the old copy is removed.
+        let mut entered = left.clone();
+        entered.circuit = CircuitId::new(2);
+        entered.local_id = RegionLocalObjectId(1042);
+        state.track_object(&entered);
+        let mut queue = CommandQueue::default();
+        {
+            let mut commands = Commands::new(&mut queue, app.world());
+            state.forget_object(left.scoped_id());
+            state.unseat_from_seat(left.scoped_id(), &mut commands);
+        }
+        queue.apply(app.world_mut());
+
+        assert_eq!(
+            state.seated.get(&rider).map(|target| target.seat),
+            Some(entered.scoped_id()),
+            "the rider rides the region entered's copy"
+        );
+        assert!(
+            app.world().get::<Seated>(rider_anchor).is_some(),
+            "the rider keeps its Seated tag through the removal of the old copy",
+        );
+        assert_eq!(
+            state.seated.get(&other).map(|target| target.seat),
+            Some(bystander.scoped_id()),
+            "a rider of another seat is untouched"
+        );
+        Ok(())
+    }
+
     /// The seated pose drops by the pelvis height along the **sit orientation's
     /// up**, so the hips land on the sit target. Upright (identity sit rotation),
     /// the drop is straight down Second Life Z; the sit rotation is preserved. A

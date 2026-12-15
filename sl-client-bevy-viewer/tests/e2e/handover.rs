@@ -182,6 +182,51 @@ pub(crate) mod test {
         Ok(())
     }
 
+    /// Ask `alpha`'s world map for a teleport to the spot `at` (whole metres,
+    /// region-local) in `region`: the region searched for and picked as
+    /// [`ask_teleport`] picks it, then the map's X, Y and Z fields set to the
+    /// spot. Picking a region writes its own spot into the fields a frame
+    /// later, so each is typed only once it reads as written by that.
+    pub(crate) async fn ask_teleport_to(
+        alpha: &Viewer,
+        region: &str,
+        at: [u16; 3],
+    ) -> Result<(), BodyError> {
+        let _opened = alpha
+            .menu_path(&["menu-bar-world", "menu-bar-world-map"])
+            .await?;
+        let map = alpha.ui().window("worldmap");
+        let search = map.test_id("worldmap:search").role(Role::Textbox);
+        let _typed = search.fill(region).await?;
+        search.press("Enter").await?;
+        let _picked = map
+            .get(Locator::role(Role::ListItem).named(region))
+            .timeout(SEARCH)
+            .click()
+            .await?;
+        let location = map.test_id("worldmap-location");
+        let _named = alpha
+            .expect(&location)
+            .timeout(SEARCH)
+            .to_contain_text(region)
+            .await?;
+        for (axis, value) in ["X", "Y", "Z"].into_iter().zip(at) {
+            let field = map.get(Locator::test_id("worldmap:field").named(axis));
+            let value = value.to_string();
+            let _typed = field.fill(&value).await?;
+            let _kept = alpha
+                .expect(&field)
+                .timeout(SEARCH)
+                .to_have_text(&value)
+                .await?;
+        }
+        let _asked = map
+            .test_id("worldmap-button:teleport-selected")
+            .click()
+            .await?;
+        Ok(())
+    }
+
     /// The first readout of the agent in a region other than `from`; an error
     /// when the teleport fails or does not arrive within [`TELEPORT`].
     async fn first_elsewhere(alpha: &Viewer, from: u64) -> Result<AgentReadout, BodyError> {

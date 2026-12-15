@@ -428,6 +428,9 @@ impl ObjectState {
     /// all from the map. Bevy's hierarchy despawns the entity's parented children
     /// with it; any tracked-but-not-yet-parented descendants are despawned
     /// explicitly so a lingering child update can never touch a dead entity.
+    /// When another copy of the same object is tracked (an object handed over
+    /// to a neighbour region), its children go to that copy instead, and only
+    /// `scoped` itself is dropped (`hand_children_to_another_copy`).
     ///
     /// Returns every region-scoped id it dropped (the root first, then its
     /// descendants) — the removal's full extent, which the caller both records as
@@ -441,6 +444,7 @@ impl ObjectState {
         scoped: ScopedObjectId,
         commands: &mut Commands,
     ) -> Vec<ScopedObjectId> {
+        self.hand_children_to_another_copy(scoped, commands);
         let Some(removed) = self.take_tracked(scoped) else {
             return Vec::new();
         };
@@ -472,6 +476,56 @@ impl ObjectState {
             }
         }
         dropped
+    }
+
+    /// Before the copy `scoped` goes, move what hangs off it to another tracked
+    /// copy of the same object, if there is one: one another region streams
+    /// (a circuit holds one object per key).
+    ///
+    /// An object handed over to a neighbour region — a vehicle crossing a
+    /// border — is announced under the region entered's id before the copy
+    /// left behind is retired, while what hangs off it (the riders, and what
+    /// they wear) is re-sent under the new ids only a moment later, on OpenSim
+    /// after the crossing itself. Taken down with the old copy, the riders'
+    /// attachments would vanish for that moment. The reference viewer keeps
+    /// one object per key and moves it to the region entered
+    /// (`LLViewerObjectList::processObjectUpdate`), so its children never
+    /// leave it; this does the same for the children. Each keeps its own id,
+    /// and its parent-relative pose is as good under the new copy, which is
+    /// the same object, until its own re-send retires it.
+    ///
+    /// A child parented to the old copy's entity is parented to the new
+    /// one's; a worn attachment hangs off its wearer's skeleton, not the
+    /// avatar's object entity, so it is only re-filed.
+    fn hand_children_to_another_copy(&mut self, scoped: ScopedObjectId, commands: &mut Commands) {
+        let children = self.children_of(&scoped).to_vec();
+        if children.is_empty() {
+            return;
+        }
+        let Some(key) = self.objects.get(&scoped).map(|tracked| tracked.full_key) else {
+            return;
+        };
+        let Some((heir, heir_entity)) = self
+            .objects
+            .iter()
+            .find(|(other, tracked)| other.circuit != scoped.circuit && tracked.full_key == key)
+            .map(|(other, tracked)| (*other, tracked.entity))
+        else {
+            return;
+        };
+        debug!(
+            "{key} handed over from {scoped} to {heir}: {} child object(s) go with it",
+            children.len()
+        );
+        for child in children {
+            let Some(mut tracked) = self.tracked_mut(&child) else {
+                continue;
+            };
+            tracked.parent = heir;
+            if tracked.parented && tracked.attachment_point.is_none() {
+                commands.entity(tracked.entity).insert(ChildOf(heir_entity));
+            }
+        }
     }
 
     /// The scoped ids of every tracked transitive descendant of `root`
@@ -1529,7 +1583,7 @@ mod tests {
         fixture_object,
     };
     use bevy::ecs::world::CommandQueue;
-    use bevy::prelude::{Commands, Entity, Vec3, World};
+    use bevy::prelude::{ChildOf, Commands, Entity, Vec3, World};
     use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_bevy::{
         AgentKey, CircuitId, FlexibleData, LightData, ObjectExtraParams, ObjectKey, PrimLod,
@@ -1577,6 +1631,19 @@ mod tests {
             parent: u32,
             attachment_point: Option<u8>,
         ) -> ScopedObjectId {
+            self.track_on(CIRCUIT, local, parent, attachment_point)
+        }
+
+        /// [`track`](Self::track) on the circuit `circuit`, which `parent`
+        /// is on too.
+        fn track_on(
+            &mut self,
+            circuit: CircuitId,
+            local: u32,
+            parent: u32,
+            attachment_point: Option<u8>,
+        ) -> ScopedObjectId {
+            let scoped = |local: u32| ScopedObjectId::new(circuit, RegionLocalObjectId::new(local));
             let entity = self.world.spawn_empty().id();
             let id = scoped(local);
             let tracked = TrackedObject {
@@ -1855,6 +1922,74 @@ mod tests {
 
         assert_eq!(dropped, vec![avatar, worn_root, worn_child]);
         assert!(fixture.state.objects().is_empty());
+    }
+
+    /// A vehicle handed over to a neighbour region keeps its rider and what
+    /// the rider wears: the region entered's copy is tracked before the copy
+    /// left behind is removed, and that removal hands the rider over to the
+    /// new copy — re-filed and re-parented to its entity — instead of taking
+    /// it, and its attachment, down with the old one.
+    #[test]
+    fn removing_a_handed_over_copy_hands_its_children_to_the_other()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let mut fixture = Fixture::new();
+        let left = fixture.track(10, 10, None);
+        let rider = fixture.track(11, 10, None);
+        let worn = fixture.track(12, 11, Some(6));
+        let entered = fixture.track_on(CircuitId::new(2), 110, 110, None);
+        let joint = fixture.world.spawn_empty().id();
+        let entity_of = |scoped| {
+            fixture
+                .entity(scoped)
+                .ok_or("a fixture object has an entity")
+        };
+        let left_entity = entity_of(left)?;
+        let rider_entity = entity_of(rider)?;
+        let worn_entity = entity_of(worn)?;
+        let entered_entity = entity_of(entered)?;
+        fixture
+            .world
+            .entity_mut(rider_entity)
+            .insert(ChildOf(left_entity));
+        fixture.world.entity_mut(worn_entity).insert(ChildOf(joint));
+        for (scoped, key_of) in [(rider, rider), (worn, worn), (entered, left)] {
+            if let Some(mut tracked) = fixture.state.tracked_mut(&scoped) {
+                tracked.parented = true;
+                tracked.full_key = ObjectKey::from(Uuid::from_u128(u128::from(key_of.id.0)));
+            }
+        }
+
+        let dropped = fixture.with_commands(|state, commands| state.remove_object(left, commands));
+
+        assert_eq!(dropped, vec![left], "only the old copy is dropped");
+        assert!(fixture.world.get_entity(left_entity).is_err());
+        assert_eq!(fixture.state.children_of(&entered), &[rider]);
+        assert_eq!(
+            fixture
+                .state
+                .objects()
+                .get(&rider)
+                .map(|tracked| tracked.parent),
+            Some(entered)
+        );
+        assert_eq!(
+            fixture
+                .world
+                .get::<ChildOf>(rider_entity)
+                .map(ChildOf::parent),
+            Some(entered_entity),
+            "the rider hangs off the new copy's entity"
+        );
+        assert_eq!(fixture.state.children_of(&rider), &[worn]);
+        assert_eq!(
+            fixture
+                .world
+                .get::<ChildOf>(worn_entity)
+                .map(ChildOf::parent),
+            Some(joint),
+            "an attachment stays on its wearer's joint"
+        );
+        Ok(())
     }
 
     /// A `KillObject` for something this viewer never tracked drops nothing and

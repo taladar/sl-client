@@ -27,6 +27,15 @@ error should not reach the next step, let alone two.
 It did not recur in the 150 iterations of both land_owner stages that verified
 the seam fix, which included this test on both backends.
 
+## Seen again (2026-12-15)
+
+The commit hook's full suite for viewer-seated-region-crossing failed on this
+test's `::process` backend on the fake grid: after 64 s of body, the Land panel
+read "Area: 224 m²" for the dragged rectangle. That is three and a half times
+the 64 m² aimed at: on the 4 m grid an 8 m × 28 m rectangle, one side five
+steps longer than aimed rather than two. The run had no
+`sl_viewer_edit::edit_land=debug`, so its drag corners are unknown.
+
 ## To find out
 
 `handle_land_pointer` (`sl-viewer-edit/src/edit_land.rs`) now logs the drag's

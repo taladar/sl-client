@@ -446,6 +446,11 @@ pub struct AvatarState {
     /// attachments), so an attachment's chain can be chased up to its avatar root
     /// (P13.5 `IMG_USE_BAKED_*` region hide).
     pub object_parents: HashMap<ScopedObjectId, ScopedObjectId>,
+    /// The grid-wide key of every tracked root object that is not an avatar —
+    /// anything an avatar can sit on — so a seat handed over to a neighbour
+    /// region can be recognised under its new scoped id
+    /// ([`track_object`](Self::track_object)).
+    pub root_keys: HashMap<ScopedObjectId, ObjectKey>,
     /// For every tracked non-root object whose texture entry carries
     /// `IMG_USE_BAKED_*` sentinels, the baked slots it replaces — aggregated up the
     /// attachment chain to hide the matching base-avatar mesh regions.
@@ -935,8 +940,12 @@ impl AvatarState {
 
     /// Unseat any avatars seated on the object `seat` that was just removed
     /// (`ObjectRemoved`) — drop their seated state and the [`Seated`] tag so the
-    /// dead-reckoner resumes owning their anchor. Their anchor stays at its last
-    /// seat-driven world pose until the simulator's own stand / motion update lands.
+    /// dead-reckoner resumes owning their anchor. It resumes from its own last
+    /// prediction, which is where the avatar stood before it sat, so until the
+    /// simulator's stand update lands the rider is drawn there
+    /// (`viewer-deleted-seat-rider-snaps-back`). A seat handed over to a
+    /// neighbour region is not removed from under its riders: they move to the
+    /// new copy as it arrives ([`track_object`](Self::track_object)).
     ///
     /// The simulator normally unseats a rider before (or as) it kills the seat, so
     /// the avatar's own `ObjectUpdate` (with `ParentID` zero) already cleared the
@@ -1285,6 +1294,7 @@ impl AvatarState {
         // / hide maps by `track_object`.
         self.by_scoped.clear();
         self.object_parents.clear();
+        self.root_keys.clear();
         self.baked_hides.clear();
         self.scanned_objects.clear();
         self.origin = None;
@@ -1302,9 +1312,14 @@ impl AvatarState {
     /// Record the parenting of an in-world object and, once, scan its texture
     /// entry for the `IMG_USE_BAKED_*` sentinels a worn attachment uses to hide a
     /// base-avatar region. Called for every object; a *root* object (no parent)
-    /// can never be an attachment, so it is ignored.
+    /// can never be an attachment, so only its key is noted, unless it is an
+    /// avatar: a root other than an avatar may be a seat, and a seat handed over
+    /// carries its riders with it (`track_root`).
     pub fn track_object(&mut self, object: &Object) {
         if object.parent_id.get() == 0 {
+            if object.pcode != sl_client_bevy::pcode::AVATAR {
+                self.track_root(object);
+            }
             return;
         }
         let scoped = object.scoped_id();
@@ -1320,8 +1335,39 @@ impl AvatarState {
         }
     }
 
+    /// Note a root object's key, and carry the riders of its copy elsewhere
+    /// over to it.
+    ///
+    /// A vehicle crossing a border is handed over: the region entered sends it
+    /// under an id of its own, and the session announces that arrival before
+    /// it retires the copy left behind (`ObjectRemoved`). Its riders are only
+    /// re-sent seated on the new copy a moment later — on OpenSim after the
+    /// crossing itself (`book/src/gridspec/teleport.md`, *A seated crossing*).
+    /// Left seated on the old copy, its removal would unseat them for that
+    /// moment, and the rider would be drawn wherever it last stood. Moving them
+    /// to the new copy the moment it arrives keeps them riding: their pose is
+    /// relative to the seat, which is the same object.
+    fn track_root(&mut self, object: &Object) {
+        let scoped = object.scoped_id();
+        let key = object.full_id;
+        if self.root_keys.insert(scoped, key).is_some() {
+            return;
+        }
+        let root_keys = &self.root_keys;
+        for target in self.seated.values_mut() {
+            if target.seat != scoped && root_keys.get(&target.seat) == Some(&key) {
+                debug!(
+                    "seat {key} handed over from {} to {scoped}: its rider moves with it",
+                    target.seat
+                );
+                target.seat = scoped;
+            }
+        }
+    }
+
     /// Forget a departed object's attachment bookkeeping.
     pub fn forget_object(&mut self, scoped: ScopedObjectId) {
+        self.root_keys.remove(&scoped);
         self.object_parents.remove(&scoped);
         self.baked_hides.remove(&scoped);
         self.scanned_objects.remove(&scoped);

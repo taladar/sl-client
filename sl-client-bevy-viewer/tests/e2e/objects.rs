@@ -72,8 +72,8 @@ pub(crate) mod test {
     use pretty_assertions::assert_eq;
     use serde_json::json;
     use sl_automation_proto::{
-        Locator, LogStream, NodeValue, ObjectBehaviour, Probe, Role, WorldKind, WorldLocator,
-        WorldNode,
+        Anchor, Locator, LogStream, NodeValue, ObjectBehaviour, Probe, Role, WorldKind,
+        WorldLocator, WorldNode,
     };
     use sl_e2e::{BodyError, Grid, Need, Stage, StageBuilder};
     use sl_fake_grid::{ImitatedGrid, RegionConfig};
@@ -533,9 +533,18 @@ pub(crate) mod test {
         let (Some(me), Some(at)) = (readout.agent_id, readout.position) else {
             return Ok(());
         };
+        // Only what is near: an owner is a property the grid is asked for,
+        // object by object, and asking it of every root in view (on aditi,
+        // after a distant teleport, hundreds across the neighbours) outlasted
+        // the query's deadline. The locator's range is a distance in three
+        // dimensions, so it is wider than the ground range checked after.
         let mut candidates = alpha
             .world()
-            .locator(WorldLocator::kind(WorldKind::Object).owned_by(me))
+            .locator(
+                WorldLocator::kind(WorldKind::Object)
+                    .owned_by(me)
+                    .near(Anchor::OwnAvatar, Some(2.0 * LEFTOVER_RANGE_M)),
+            )
             .nodes()
             .await?;
         candidates.retain(|node| could_be_a_leftover(node, at));
@@ -663,6 +672,13 @@ pub(crate) mod test {
             let readout = alpha.agent().await?;
             let spot = readout.position.ok_or("Alpha has no position")?;
             let eye = readout.camera_eye.ok_or("Alpha has no camera")?;
+            // The ground of the region the avatar stands in now, which a
+            // teleport since the login may have changed.
+            let region = readout
+                .region
+                .as_ref()
+                .and_then(|region| region.name.as_deref())
+                .unwrap_or_else(|| stage.home_region());
             let (ahead_x, ahead_y) = (spot[0] - eye[0], spot[1] - eye[1]);
             let length = ahead_x.hypot(ahead_y).max(0.001);
             let (ahead_x, ahead_y) = (ahead_x / length, ahead_y / length);
@@ -679,7 +695,7 @@ pub(crate) mod test {
                 );
                 match alpha
                     .world()
-                    .ground(stage.home_region(), east, north)
+                    .ground(region, east, north)
                     .timeout(GROUND_SPOT_WAIT)
                     .place()
                     .await
@@ -1619,11 +1635,11 @@ pub(crate) mod test {
     const TAKE: [&str; 2] = ["pie-object-take", "pie-object-take"];
 
     /// The slices that delete it: More, then Delete.
-    const DELETE: [&str; 2] = ["pie-object-more", "pie-object-delete"];
+    pub(crate) const DELETE: [&str; 2] = ["pie-object-more", "pie-object-delete"];
 
     /// Open the pie of the one object `object` names and follow `slices`
     /// through it.
-    async fn pie(
+    pub(crate) async fn pie(
         alpha: &Viewer,
         object: &sl_viewer_driver::WorldHandle,
         slices: &[&str],
@@ -2464,6 +2480,47 @@ pub(crate) mod test {
         Ok(())
     }
 
+    /// With the Build window open on the selected prim, make a new script in
+    /// it from the Content tab, open it, replace its text with `source` in
+    /// the script editor and save it. The editor is left open on it, its
+    /// window named [`NEW_SCRIPT`]; the save's outcome is not waited for.
+    pub(crate) async fn write_a_script(
+        alpha: &Viewer,
+        build: &UiLocator,
+        source: &str,
+    ) -> Result<(), BodyError> {
+        let _content = build
+            .get(Locator::role(Role::Tab).name_key("build-tab-content"))
+            .click()
+            .await?;
+        let row = build.get(Locator::role(Role::ListItem).name_containing(NEW_SCRIPT));
+        let _made = build
+            .test_id("contents-button:build-content-new-script")
+            .click()
+            .await?;
+        let _listed = alpha.expect(&row).timeout(WAIT).to_be_visible().await?;
+        // A row whose script is still on its way opens nothing.
+        let adding = build.get(Locator::role(Role::ListItem).name_containing(ADDING));
+        let _settled = alpha.expect(&adding).timeout(WAIT).to_be_hidden().await?;
+        let _opened = row.double_click().await?;
+        let body = alpha.ui().test_id("script-body:field");
+        let _shown = alpha.expect(&body).timeout(WAIT).to_be_visible().await?;
+        // Typed two frames to a character, so a long script takes a while.
+        let _typed = body.timeout(TYPING).fill(source).await?;
+        let _saved = alpha.ui().button_key("script-save").click().await?;
+        Ok(())
+    }
+
+    /// How long [`write_a_script`] gives the typing of a script.
+    const TYPING: Duration = Duration::from_secs(600);
+
+    /// The script editor [`write_a_script`] leaves open.
+    pub(crate) fn the_new_script_editor(alpha: &Viewer) -> UiLocator {
+        alpha
+            .ui()
+            .locator(Locator::role(Role::Window).named(NEW_SCRIPT))
+    }
+
     /// The name the run-time error test gives its prim.
     const FAULTY: &str = "Divides By Zero";
 
@@ -2494,24 +2551,7 @@ pub(crate) mod test {
                 alpha.press("Ctrl+B").await?;
                 let build = alpha.ui().window("build-tools");
                 let prim_id = rez_named(stage, alpha, &build, None, FAULTY).await?;
-                let _content = build
-                    .get(Locator::role(Role::Tab).name_key("build-tab-content"))
-                    .click()
-                    .await?;
-                let row = build.get(Locator::role(Role::ListItem).name_containing(NEW_SCRIPT));
-                let _made = build
-                    .test_id("contents-button:build-content-new-script")
-                    .click()
-                    .await?;
-                let _listed = alpha.expect(&row).timeout(WAIT).to_be_visible().await?;
-                // A row whose script is still on its way opens nothing.
-                let adding = build.get(Locator::role(Role::ListItem).name_containing(ADDING));
-                let _settled = alpha.expect(&adding).timeout(WAIT).to_be_hidden().await?;
-                let _opened = row.double_click().await?;
-                let body = alpha.ui().test_id("script-body:field");
-                let _shown = alpha.expect(&body).timeout(WAIT).to_be_visible().await?;
-                let _typed = body.fill(DIVIDES_BY_ZERO).await?;
-                let _saved = alpha.ui().button_key("script-save").click().await?;
+                write_a_script(alpha, &build, DIVIDES_BY_ZERO).await?;
 
                 let words = if stage.on_grid() == Grid::Aditi {
                     "Math Error"
@@ -2528,9 +2568,7 @@ pub(crate) mod test {
 
                 // Both windows stand between the camera and the prim.
                 let _closed = window.button_key("floater-chrome-close").click().await?;
-                let editor = alpha
-                    .ui()
-                    .locator(Locator::role(Role::Window).named(NEW_SCRIPT));
+                let editor = the_new_script_editor(alpha);
                 let _closed = editor.button_key("floater-chrome-close").click().await?;
                 let _gone = alpha.expect(&editor).timeout(WAIT).to_be_hidden().await?;
                 alpha.press("Escape").await?;

@@ -22,6 +22,10 @@
 //! puts an avatar and come to rest on the ground beneath it; then sit on an
 //! object the grid has dropped without a word, and be told so on the one grid
 //! that says it.
+//!
+//! On a live grid, whose scripts run, the avatar also rides a scripted cube
+//! over a region border, and the viewer is held to keeping it seated and drawn
+//! on its seat through the hand-over ([[viewer-seated-region-crossing]]).
 
 #[cfg(test)]
 mod test {
@@ -29,10 +33,14 @@ mod test {
 
     use pretty_assertions::assert_eq;
     use serde_json::json;
-    use sl_automation_proto::{Locator, Probe};
-    use sl_e2e::{BodyError, Stage, StageBuilder};
+    use sl_automation_proto::{Anchor, Locator, Probe, Role, WorldKind, WorldLocator, WorldNode};
+    use sl_e2e::{Backend, BodyError, Grid, Need, Stage, StageBuilder};
     use sl_fake_grid::{AVATAR_CENTRE_ABOVE_GROUND_M, ImitatedGrid, TerrainFixture};
     use sl_proto::{AgentKey, ObjectKey, RegionLocalObjectId, Uuid, Vector};
+    use sl_viewer_driver::Viewer;
+
+    use crate::handover::test as handover;
+    use crate::objects::test as objects;
 
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
@@ -272,6 +280,411 @@ mod test {
                     "a sit on nothing seats nobody"
                 );
                 Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// Where the ride starts on the local OpenSim: twelve metres from the
+    /// eastern border `Default Region` shares with `East Region`, where
+    /// `seated-crossing` rides from.
+    const OPENSIM_RIDE_FROM: (&str, [u16; 3]) = ("Default Region", [244, 128, 25]);
+
+    /// Where the ride starts on aditi: the sandbox parcel in Morris that
+    /// `seated-crossing` rides from, fourteen metres from its western border
+    /// (rather than the case's ten, so that no spot the rez tries lies over
+    /// it). Which of its borders the vehicle takes depends on which
+    /// neighbours the region has today; the script picks the nearest it has.
+    const ADITI_RIDE_FROM: (&str, [u16; 3]) = ("Morris", [14, 100, 35]);
+
+    /// How far north of the other backend's spot the process backend's
+    /// ride starts, in metres. The two backends run at once on their own
+    /// avatars, and at one spot the second rez lands on the first's cube and
+    /// selects it.
+    const PROCESS_SPOT_NORTH_M: u16 = 16;
+
+    /// How far from the spot asked for a teleport may land, horizontally, in
+    /// metres.
+    const LANDED_WITHIN: f32 = 4.0;
+
+    /// How long a teleport is given to arrive.
+    const TELEPORTED_WITHIN: Duration = Duration::from_secs(120);
+
+    /// The vehicle's name (with the run's stamp on a live grid).
+    const VEHICLE: &str = "Ridden Over";
+
+    /// The vehicle's script, one line, as the editor is typed into key by
+    /// key: an `Enter` with the completion list open accepts the completion.
+    ///
+    /// It gives the cube a sit target a metre above it and asks its rider for
+    /// the two permissions a sit grants without a dialog, taking two controls
+    /// once granted. Then it waits five seconds (ten ticks) and steps the
+    /// cube 1.9 m every half second with `llSetPos` towards the nearest
+    /// border that has a region behind it (`llEdgeOfWorld`), five steps past
+    /// it. If that leaves it in the region it started in, it is made physical
+    /// and weightless and pushed with `llSetVelocity` instead, as
+    /// `seated-crossing` does; aditi has carried it each way. Everything it
+    /// says to its owner starts `SC|`, then what happened, its region and
+    /// position.
+    const VEHICLE_SCRIPT: &str = "float STEP = 1.9; vector dir; integer steps; \
+        integer hold = 10; integer pushing; integer started; string from; key rider; \
+        say(string what) { llOwnerSay(\"SC|\" + what + \"|\" + llGetRegionName() + \"|\" + \
+        (string)llGetPos()); } \
+        integer ahead() { vector p = llGetPos(); list ways = [256.0 - p.x, <1.0, 0.0, 0.0>, \
+        p.x, <-1.0, 0.0, 0.0>, 256.0 - p.y, <0.0, 1.0, 0.0>, p.y, <0.0, -1.0, 0.0>]; \
+        float best = 1000.0; integer i; for (i = 0; i < 8; i += 2) { \
+        float far = llList2Float(ways, i); vector way = llList2Vector(ways, i + 1); \
+        if (far < best && !llEdgeOfWorld(p, way)) { best = far; dir = way; } } \
+        if (best > 999.0) return 0; return (integer)(best / STEP) + 5; } \
+        default { state_entry() { llSitTarget(<0.0, 0.0, 1.0>, ZERO_ROTATION); say(\"ready\"); } \
+        changed(integer change) { if (change & CHANGED_LINK) { key sitter = llAvatarOnSitTarget(); \
+        if (sitter != NULL_KEY && sitter != rider) { rider = sitter; \
+        llRequestPermissions(sitter, PERMISSION_TAKE_CONTROLS | PERMISSION_TRIGGER_ANIMATION); } } \
+        if (change & CHANGED_REGION) say(\"region \" + (string)llGetPermissions()); } \
+        run_time_permissions(integer granted) { say(\"granted \" + (string)granted); \
+        if (granted & PERMISSION_TAKE_CONTROLS) llTakeControls(CONTROL_FWD | CONTROL_BACK, TRUE, TRUE); \
+        if (started) return; started = TRUE; from = llGetRegionName(); steps = ahead(); \
+        if (steps == 0) { say(\"nowhere\"); return; } \
+        say(\"go \" + (string)dir + \" \" + (string)steps); llSetTimerEvent(0.5); } \
+        timer() { if (hold > 0) { hold = hold - 1; return; } \
+        if (steps > 0) { steps = steps - 1; if (pushing) llSetVelocity(dir * STEP * 2.0, FALSE); \
+        else llSetPos(llGetPos() + dir * STEP); return; } \
+        if (!pushing && llGetRegionName() == from) { pushing = TRUE; steps = ahead(); \
+        llSetPos(llGetPos() + <0.0, 0.0, 1.0>); llSetBuoyancy(1.0); llSetStatus(STATUS_PHYSICS, TRUE); \
+        say(\"push \" + (string)steps); return; } \
+        llSetTimerEvent(0.0); if (pushing) { llSetVelocity(ZERO_VECTOR, FALSE); \
+        llSetStatus(STATUS_PHYSICS, FALSE); } say(\"done \" + (string)llGetPermissions()); } }";
+
+    /// What every line the vehicle's script says starts with.
+    const SAID: &str = "SC|";
+
+    /// How long the script is given to compile once saved.
+    const COMPILED_WITHIN: Duration = Duration::from_secs(120);
+
+    /// How long the ride is given to cross: two rides of up to 160 m at
+    /// 3.8 m/s, the five seconds' hold, and room for a slow region.
+    const CROSSED_WITHIN: Duration = Duration::from_secs(180);
+
+    /// How long the ride is watched once the avatar is in the region
+    /// entered: past the five steps the vehicle goes on, and the grid's
+    /// re-sends of the riders.
+    const WATCHED_AFTER: Duration = Duration::from_secs(10);
+
+    /// How far the avatar may be drawn from where it sat on the vehicle, in
+    /// metres, relative to the vehicle: a step moves both in one frame, so
+    /// anything near this is the seat lost, not a lag.
+    const KEPT_WITHIN: f32 = 0.5;
+
+    /// How far around the own avatar the vehicle is looked for, in metres.
+    const AROUND_M: f32 = 6.0;
+
+    /// The dialog a script's request for permissions raises.
+    const QUESTION: &str = "ScriptQuestion";
+
+    /// The straight-line distance between two points.
+    fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+        let [ax, ay, az] = a;
+        let [bx, by, bz] = b;
+        ((ax - bx).powi(2) + (ay - by).powi(2) + (az - bz).powi(2)).sqrt()
+    }
+
+    /// `a` less `b`.
+    fn less(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+        let [ax, ay, az] = a;
+        let [bx, by, bz] = b;
+        [ax - bx, ay - by, az - bz]
+    }
+
+    /// The name of the region `alpha` stands in, if it knows it.
+    async fn region_of(alpha: &Viewer) -> Result<Option<String>, BodyError> {
+        Ok(alpha.agent().await?.region.and_then(|region| region.name))
+    }
+
+    /// Teleport `alpha` by the world map to `at` in `region`, and wait until
+    /// it stands within [`LANDED_WITHIN`] of it.
+    async fn teleport_to(alpha: &Viewer, (region, at): (&str, [u16; 3])) -> Result<(), BodyError> {
+        handover::ask_teleport_to(alpha, region, at).await?;
+        let [x, y, _z] = at.map(f32::from);
+        let started = tokio::time::Instant::now();
+        loop {
+            let agent = alpha.agent().await?;
+            let here = agent
+                .region
+                .as_ref()
+                .and_then(|region| region.name.as_deref());
+            if here == Some(region)
+                && let Some([px, py, _pz]) = agent.position
+                && (px - x).hypot(py - y) <= LANDED_WITHIN
+            {
+                break;
+            }
+            if started.elapsed() >= TELEPORTED_WITHIN {
+                return Err(format!(
+                    "the teleport to {region} {at:?} has not landed there: {agent:?}"
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let _closed = alpha
+            .menu_path(&["menu-bar-world", "menu-bar-world-map"])
+            .await?;
+        objects::arrived(alpha).await
+    }
+
+    /// Everything the vehicle's script has said to its owner so far.
+    async fn script_said(alpha: &Viewer) -> Result<Vec<String>, BodyError> {
+        Ok(alpha
+            .conversations()
+            .await?
+            .into_iter()
+            .flat_map(|conversation| conversation.lines)
+            .filter(|line| line.text.contains(SAID))
+            .map(|line| line.text)
+            .collect())
+    }
+
+    /// One look at the ride: the own avatar and the vehicle as `alpha` drew
+    /// them in one frame, and what it says the avatar is seated on.
+    #[derive(Debug)]
+    struct Look {
+        /// When it was taken, from the start of the ride.
+        at: Duration,
+        /// The region the agent was in.
+        region: Option<String>,
+        /// What the viewer had the avatar seated on.
+        seated_on: Option<Uuid>,
+        /// Where the own avatar was drawn.
+        avatar: Option<[f32; 3]>,
+        /// The region-local id of the seat the drawn scene has the own avatar
+        /// on: the session saying it is seated is not the scene placing it so.
+        drawn_seat: Option<u32>,
+        /// Where each copy of the vehicle was drawn.
+        vehicle: Vec<[f32; 3]>,
+    }
+
+    impl Look {
+        /// The avatar's offset from the vehicle copy nearest it.
+        fn offset(&self) -> Option<[f32; 3]> {
+            let avatar = self.avatar?;
+            self.vehicle
+                .iter()
+                .min_by(|a, b| distance(avatar, **a).total_cmp(&distance(avatar, **b)))
+                .map(|vehicle| less(avatar, *vehicle))
+        }
+    }
+
+    /// Take a [`Look`] at the ride of `alpha`'s avatar on `vehicle`.
+    async fn look(alpha: &Viewer, vehicle: Uuid, at: Duration) -> Result<Look, BodyError> {
+        let agent = alpha.agent().await?;
+        let around: Vec<WorldNode> = alpha
+            .world()
+            .locator(WorldLocator::default().near(Anchor::OwnAvatar, Some(AROUND_M)))
+            .nodes()
+            .await?;
+        let me = around
+            .iter()
+            .find(|node| node.kind == WorldKind::Avatar && node.own);
+        Ok(Look {
+            at,
+            region: agent.region.and_then(|region| region.name),
+            seated_on: agent.seated_on,
+            avatar: me.and_then(|node| node.position),
+            drawn_seat: me.and_then(|node| node.sitting_on),
+            vehicle: around
+                .iter()
+                .filter(|node| node.full_id == vehicle)
+                .filter_map(|node| node.position)
+                .collect(),
+        })
+    }
+
+    /// Ride the vehicle `vehicle`, on which `alpha`'s avatar sits, over the
+    /// border its script heads for, looking at it all the while; returns
+    /// the looks, from the first with the avatar drawn on the vehicle to
+    /// [`WATCHED_AFTER`] after the region changed.
+    async fn ride(alpha: &Viewer, vehicle: Uuid, from: &str) -> Result<Vec<Look>, BodyError> {
+        let started = tokio::time::Instant::now();
+        let mut looks = Vec::new();
+        let mut crossed: Option<tokio::time::Instant> = None;
+        loop {
+            let seen = look(alpha, vehicle, started.elapsed()).await?;
+            if crossed.is_none() && seen.region.as_deref().is_some_and(|region| region != from) {
+                tracing::info!(?seen, "the ride crossed");
+                crossed = Some(tokio::time::Instant::now());
+            }
+            looks.push(seen);
+            if crossed.is_some_and(|crossed| crossed.elapsed() >= WATCHED_AFTER) {
+                return Ok(looks);
+            }
+            if started.elapsed() >= CROSSED_WITHIN {
+                return Err(format!(
+                    "the vehicle did not carry the avatar out of {from} within \
+                     {CROSSED_WITHIN:?}; its script said {:?}; the last look: {:?}",
+                    script_said(alpha).await?,
+                    looks.last()
+                )
+                .into());
+            }
+        }
+    }
+
+    /// What was wrong with a ride, look by look, against the avatar's offset
+    /// from its vehicle `seated` as it sat down: the viewer had it on
+    /// another seat or none, its scene placed it on no seat, it drew no avatar
+    /// or no vehicle, or it drew the avatar off its seat.
+    fn faults(looks: &[Look], vehicle: Uuid, seated: [f32; 3]) -> Vec<String> {
+        looks
+            .iter()
+            .filter_map(|seen| {
+                let at = seen.at;
+                if seen.seated_on != Some(vehicle) {
+                    return Some(format!("{at:?} in: not seated on the vehicle: {seen:?}"));
+                }
+                if seen.drawn_seat.is_none() {
+                    return Some(format!(
+                        "{at:?} in: the scene has the avatar on no seat: {seen:?}"
+                    ));
+                }
+                let Some(offset) = seen.offset() else {
+                    return Some(format!(
+                        "{at:?} in: the avatar or the vehicle is not drawn: {seen:?}"
+                    ));
+                };
+                let off = distance(offset, seated);
+                (off > KEPT_WITHIN)
+                    .then(|| format!("{at:?} in: the avatar drawn {off} m off its seat: {seen:?}"))
+            })
+            .collect()
+    }
+
+    /// **A seated crossing, live** ([[viewer-seated-region-crossing]]): the
+    /// avatar sits on a scripted cube that carries it over a region border
+    /// (`SL_E2E_GRID=opensim|aditi`; the fake grid runs no scripts, and its
+    /// hand-over is held by `a_rider_stays_on_its_vehicle_across_a_border`).
+    /// The avatar teleports to a spot by a border it may build at, rezzes the
+    /// cube there, writes the vehicle's script into it and sits on it; the
+    /// script takes the sit-implied permissions and rides over the nearest
+    /// border with a region behind it. From the sit until ten seconds into
+    /// the region entered, every look at the viewer has the avatar seated on
+    /// the vehicle and drawn where it sat on it, through the hand-over that
+    /// gives the vehicle and the avatar new region-local ids; and no dialog
+    /// asks for permissions again. The avatar stands up and the cube is
+    /// deleted, also when the ride failed.
+    #[sl_e2e::stage_test]
+    fn a_seated_avatar_rides_its_vehicle_over_a_border() -> Result<(), TestError> {
+        StageBuilder::new("seated_crossing")
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::LiveGrid(
+                "a script that carries its rider over a border (the fake grid runs none)",
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                objects::arrived(alpha).await?;
+                let (region, [x, y, z]) = if stage.on_grid() == Grid::Aditi {
+                    ADITI_RIDE_FROM
+                } else {
+                    OPENSIM_RIDE_FROM
+                };
+                let y = if stage.backend() == Backend::Process {
+                    y.saturating_add(PROCESS_SPOT_NORTH_M)
+                } else {
+                    y
+                };
+                let spot = (region, [x, y, z]);
+                teleport_to(alpha, spot).await?;
+                let (build, _spot) = objects::rez_a_prim(stage, alpha).await?;
+                let vehicle = objects::the_selected_prim(alpha).await?;
+                let _name = objects::name_it(stage, alpha, &build, VEHICLE).await?;
+                objects::write_a_script(alpha, &build, VEHICLE_SCRIPT).await?;
+                let editor = objects::the_new_script_editor(alpha);
+                let saved = editor.get(Locator::role(Role::Text).name_key("script-status-saved"));
+                let _compiled = alpha
+                    .expect(&saved)
+                    .timeout(COMPILED_WITHIN)
+                    .to_be_visible()
+                    .await?;
+                let _closed = editor.button_key("floater-chrome-close").click().await?;
+                let _gone = alpha.expect(&editor).timeout(WAIT).to_be_hidden().await?;
+                alpha.press("Escape").await?;
+                alpha.press("Escape").await?;
+                alpha.press("Ctrl+B").await?;
+                let _hidden = alpha.expect(&build).timeout(WAIT).to_be_hidden().await?;
+
+                let seat = alpha
+                    .world()
+                    .locator(WorldLocator::full_id(vehicle))
+                    .timeout(WAIT);
+                let rode: Result<(), BodyError> = async {
+                    let from = region_of(alpha)
+                        .await?
+                        .ok_or("the viewer names no region to ride from")?;
+                    let _sat = seat.sit().await?;
+                    let _seated = alpha
+                        .expect_state(Probe::Agent)
+                        .at("/seated_on")
+                        .timeout(WAIT)
+                        .to_equal(json!(vehicle.to_string()))
+                        .await?;
+                    // On the seat, not on the walk to it: the script holds
+                    // the vehicle still for five seconds after the sit.
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    let sat = look(alpha, vehicle, Duration::ZERO).await?;
+                    let seated = sat
+                        .offset()
+                        .ok_or_else(|| format!("the seated avatar is not drawn: {sat:?}"))?;
+                    let looks = ride(alpha, vehicle, &from).await?;
+                    let said = script_said(alpha).await?;
+                    let faults = faults(&looks, vehicle, seated);
+                    tracing::info!(
+                        looks = looks.len(),
+                        faults = faults.len(),
+                        ?said,
+                        "the ride is over"
+                    );
+                    assert!(
+                        faults.is_empty(),
+                        "{} of {} looks at the ride out of {from} were wrong (the script \
+                         said {said:?}): {:#?}",
+                        faults.len(),
+                        looks.len(),
+                        faults
+                    );
+                    let asked: Vec<_> = alpha
+                        .notifications()
+                        .await?
+                        .into_iter()
+                        .filter(|notification| notification.template == QUESTION)
+                        .collect();
+                    assert!(
+                        asked.is_empty(),
+                        "the crossing asked for permissions again: {asked:?}"
+                    );
+                    Ok(())
+                }
+                .await;
+
+                // Stood up and the vehicle deleted, however the ride went, so
+                // that nothing is left standing for the next run.
+                if alpha.agent().await?.seated_on.is_some() {
+                    let _pie = seat.open_pie().await?;
+                    let _stood = alpha
+                        .pie_slice(Locator::default().name_key(STAND_UP))
+                        .await?;
+                    let _standing = alpha
+                        .expect_state(Probe::Agent)
+                        .at("/seated_on")
+                        .timeout(WAIT)
+                        .to_be_absent()
+                        .await?;
+                }
+                objects::pie(alpha, &seat, &objects::DELETE).await?;
+                let _deleted = alpha
+                    .expect_world(&seat)
+                    .timeout(WAIT)
+                    .to_be_detached()
+                    .await?;
+                rode
             })?;
         Ok(())
     }

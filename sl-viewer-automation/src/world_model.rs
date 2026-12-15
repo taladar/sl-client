@@ -224,10 +224,21 @@ impl WorldModel<'_, '_> {
                 // carries the region basis every object does; the anchor (a
                 // sphere or a body root) is drawn in its own. A coarse dot has
                 // only its anchor, and no rotation anyone sent.
+                //
+                // The avatar layer takes a re-sent avatar at once, the object
+                // layer within its per-frame build budget: after a crossing
+                // into a busy region, the new copy reaches the object layer
+                // hundreds of milliseconds after the avatar layer has it. Until
+                // then the copy left behind still stands for it (on the vehicle
+                // it rides, which the object layer handed over too), so it is
+                // read in its place rather than the anchor, which is drawn
+                // elsewhere (a seated body sits its pelvis drop lower).
                 let tracked_entity = scoped.and_then(|scoped| {
-                    self.objects
-                        .as_deref()
-                        .and_then(|objects| objects.entity_by_scoped(&scoped))
+                    self.objects.as_deref().and_then(|objects| {
+                        objects
+                            .entity_by_scoped(&scoped)
+                            .or_else(|| objects.entity_of(ObjectKey::from(agent.uuid())))
+                    })
                 });
                 let placement = match tracked_entity {
                     Some(entity) => self
@@ -392,5 +403,103 @@ fn region_rotation(world: Quat) -> [f32; 4] {
         [-sl.x, -sl.y, -sl.z, -sl.w]
     } else {
         [sl.x, sl.y, sl.z, sl.w]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::world_snapshot;
+    use bevy::prelude::{Entity, GlobalTransform, Transform, Vec3, World};
+    use pretty_assertions::assert_eq;
+    use sl_automation_proto::WorldKind;
+    use sl_client_bevy::{
+        AgentKey, CircuitId, ObjectExtraParams, ObjectKey, PrimLod, RegionLocalObjectId,
+        ScopedObjectId, Uuid, pcode,
+    };
+    use sl_viewer_kit::coords::bevy_to_sl_vec;
+    use sl_viewer_world_api::{
+        AvatarEntities, AvatarState, INITIAL_TREE_TIER, ObjectState, ShapeFingerprint,
+        TrackedObject, fixture_object,
+    };
+
+    /// An entity drawn at `translation` (Bevy space).
+    fn drawn_at(world: &mut World, translation: Vec3) -> Entity {
+        world
+            .spawn(GlobalTransform::from(Transform::from_translation(
+                translation,
+            )))
+            .id()
+    }
+
+    /// `agent`'s avatar object, tracked under `scoped` and drawn by `entity`.
+    fn avatar_object(agent: AgentKey, entity: Entity) -> TrackedObject {
+        TrackedObject {
+            entity,
+            full_key: ObjectKey::from(agent.uuid()),
+            geometry: entity,
+            shape: ShapeFingerprint::of(&fixture_object(pcode::AVATAR)),
+            parent: ScopedObjectId::new(CircuitId::new(2), RegionLocalObjectId::new(1)),
+            is_root: false,
+            parented: true,
+            attachment_point: None,
+            attachment_item: None,
+            owner_id: AgentKey::from(Uuid::nil()),
+            update_flags: 0,
+            click_action: 0,
+            material: 0,
+            extra: ObjectExtraParams::default(),
+            texture_animation: None,
+            text: String::new(),
+            text_color: [0; 4],
+            face_entities: Vec::new(),
+            prim_lod: PrimLod::Low,
+            tree_tier: INITIAL_TREE_TIER,
+            animated: false,
+            texture_entry: Vec::new(),
+            media_url: None,
+            scale: Vec3::ONE,
+            local_echo: false,
+        }
+    }
+
+    /// An avatar the avatar layer has already re-keyed to a copy the object
+    /// layer has not taken yet (it works within a per-frame budget) is read
+    /// at the copy the object layer still tracks for it — not at its anchor,
+    /// which a seated body draws its pelvis drop lower.
+    #[test]
+    fn an_avatar_not_yet_re_keyed_by_the_object_layer_is_read_at_its_old_copy()
+    -> Result<(), Box<dyn core::error::Error>> {
+        let mut world = World::new();
+        let agent = AgentKey::from(Uuid::from_u128(0xA9));
+        let old_copy_at = Vec3::new(16.0, 41.0, -1.0);
+        let old_copy = drawn_at(&mut world, old_copy_at);
+        let anchor = drawn_at(&mut world, Vec3::new(16.0, 40.0, -1.0));
+        let label = world.spawn_empty().id();
+
+        let mut objects = ObjectState::default();
+        let _none = objects.insert_tracked(
+            ScopedObjectId::new(CircuitId::new(2), RegionLocalObjectId::new(108)),
+            avatar_object(agent, old_copy),
+        );
+        let mut avatars = AvatarState::default();
+        let _none = avatars
+            .objects
+            .insert(agent, AvatarEntities { anchor, label });
+        let _none = avatars.by_scoped.insert(
+            ScopedObjectId::new(CircuitId::new(3), RegionLocalObjectId::new(94)),
+            agent,
+        );
+        world.insert_resource(objects);
+        world.insert_resource(avatars);
+
+        let nodes = world_snapshot(&mut world)?;
+        let avatar = nodes
+            .iter()
+            .find(|node| node.kind == WorldKind::Avatar)
+            .ok_or("the avatar is in the snapshot")?;
+        let expected = bevy_to_sl_vec(old_copy_at);
+        assert_eq!(avatar.position, Some([expected.x, expected.y, expected.z]));
+        assert_eq!(avatar.local_id, Some(94), "it is named by its new id");
+        Ok(())
     }
 }

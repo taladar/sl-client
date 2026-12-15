@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 268 |
+| ready | 267 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1733 |
+| bugs | 9 |
+| done | 1734 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2237** |
+| **total** | **2239** |
 
 ## ideas (135)
 
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (268)
+## ready (267)
 
 ### viewer
 
@@ -857,8 +857,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   recovery (blocked by `viewer-lsl-editor-widget` (done))
 - [`viewer-scripted-followcam-llsetcameraparams`](ready/viewer-scripted-followcam-llsetcameraparams.md)
   — Apply scripted follow-camera parameters (llSetCameraParams)
-- [`viewer-seated-region-crossing`](ready/viewer-seated-region-crossing.md) —
-  Seamless seated region crossing (keep sit-implied permissions)
 - [`viewer-settings-backup`](ready/viewer-settings-backup.md) — Settings backup
   — export / import (blocked by `viewer-preferences-floater` (done))
 - [`viewer-simulator-features-unread-keys`](ready/viewer-simulator-features-unread-keys.md)
@@ -1094,10 +1092,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (9)
 
 ### viewer
 
+- [`viewer-deleted-seat-rider-snaps-back`](bugs/viewer-deleted-seat-rider-snaps-back.md)
+  — A rider whose seat vanishes is drawn where it stood before it sat
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1114,10 +1114,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
+- [`test-e2e-ground-aim-never-settles-on-aditi`](bugs/test-e2e-ground-aim-never-settles-on-aditi.md)
+  — A live ground placement on aditi never settled on any of twelve spots
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1733)
+## done (1734)
 
 ### protocol
 
@@ -3200,6 +3202,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-seated-avatar-vehicle-rubberband`](done/viewer-seated-avatar-vehicle-rubberband.md)
   — Seated avatar rubber-bands behind the vehicle it sits on instead of rigidly
   parenting
+- [`viewer-seated-region-crossing`](done/viewer-seated-region-crossing.md) —
+  Seamless seated region crossing (keep sit-implied permissions)
 - [`viewer-secret-store`](done/viewer-secret-store.md) — Secret store for the
   viewer (OS keychain, keyed secrets)
 - [`viewer-self-closing-widget-leaks-its-press`](done/viewer-self-closing-widget-leaks-its-press.md)
