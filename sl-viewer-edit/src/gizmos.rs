@@ -1767,6 +1767,10 @@ pub(crate) struct GizmoPointer<'w, 's> {
     pickables: Query<'w, 's, &'static Pickable>,
     /// Node sizes, for the UI-occlusion guard.
     node_sizes: Query<'w, 's, &'static ComputedNode>,
+    /// Whether a UI node took this frame's press while it was still alive,
+    /// for the UI-occlusion guard: a node its own press despawns leaves a
+    /// hover entry the hover-map test reads as no UI at all.
+    ui_claim: Option<Res<'w, crate::ui::UiPointerClaim>>,
     /// The window, for the cursor position.
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     /// The world camera, to build the pick ray (the overlay camera shares its
@@ -1902,7 +1906,11 @@ pub(crate) fn drive_gizmo_interaction(
     // ---- Hover. -------------------------------------------------------------
     let alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
     let over_ui =
-        pointer_over_blocking_ui(&pointer.hover_map, &pointer.pickables, &pointer.node_sizes);
+        pointer_over_blocking_ui(&pointer.hover_map, &pointer.pickables, &pointer.node_sizes)
+            || pointer
+                .ui_claim
+                .as_ref()
+                .is_some_and(|claim| claim.is_claimed());
     interaction.hovered = None;
     let Some(cursor) = cursor else {
         return;

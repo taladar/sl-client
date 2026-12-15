@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 268 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1731 |
+| bugs | 6 |
+| done | 1732 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2235** |
@@ -1094,7 +1094,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (6)
 
 ### viewer
 
@@ -1109,15 +1109,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
-- [`viewer-ui-click-also-touches-the-world`](bugs/viewer-ui-click-also-touches-the-world.md)
-  — A left click on a window can also touch the world object behind it
 
 ### test
 
 - [`test-e2e-land-owner-ground-probe-silent-after-raw-upload`](bugs/test-e2e-land-owner-ground-probe-silent-after-raw-upload.md)
   — The ground probe can stay silent for a minute after a RAW upload under load
 
-## done (1731)
+## done (1732)
 
 ### protocol
 
@@ -3429,6 +3427,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   toolbar (button bar) (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-ui-button-widget`](done/viewer-ui-button-widget.md) — The button is
   the one control that never became a widget
+- [`viewer-ui-click-also-touches-the-world`](done/viewer-ui-click-also-touches-the-world.md)
+  — A left click on a window can also touch the world object behind it
 - [`viewer-ui-color-picker`](done/viewer-ui-color-picker.md) — Color picker
   floater + swatch widget (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-ui-color-picker-advanced`](done/viewer-ui-color-picker-advanced.md) —

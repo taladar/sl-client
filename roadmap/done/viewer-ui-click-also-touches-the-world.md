@@ -2,12 +2,35 @@
 id: viewer-ui-click-also-touches-the-world
 title: A left click on a window can also touch the world object behind it
 topic: viewer
-status: bugs
+status: done
 origin: test-e2e-live-aditi-conference, aditi runs of the process backend (2026-12-14)
 refs: [test-e2e-live-aditi-conference]
 ---
 
 Context: [context/viewer.md](../context/viewer.md).
+
+## Cause and fix
+
+The world touch read only the hover map, which fails open for a press whose
+own handling despawns the node it landed on. `pick_and_touch` runs in
+`Update`; by then a node the press's observer removed (a menu item closing its
+menu, a row the selection rebuilds) is still the hover map's entry but has no
+`ComputedNode`, and `pointer_over_blocking_ui` reads an entry without one as
+"not a UI node". `UiPointerClaim`, set by a picking observer at the press while
+the node is alive, exists for exactly this and the edit tools already honoured
+it; the touch did not. It does now (`TouchPointer::over_blocking_ui`), and so
+do the two other world picks that act on a left press: the double-click
+teleport (`UiOcclusion::blocks`) and the build gizmo's drag.
+
+Reproduced on the fake grid by the new e2e test
+`a_click_on_a_window_never_touches_the_world_behind_it` (`two_avatars.rs`):
+a 64 m touch-handling box fills Alpha's view, and the conference test's window
+clicks are made in front of it. Before the fix three of the six clicks touched
+the box on both backends; a logged hover map showed each of them holding only
+an entity with neither `Pickable` nor `ComputedNode` while the claim was set.
+After it, none does, and a control click on the box itself still touches it.
+The radar conference stage then passed on aditi on the process backend (222 s)
+with no `touch (world)` line in any of the three viewers' logs.
 
 ## Observation
 

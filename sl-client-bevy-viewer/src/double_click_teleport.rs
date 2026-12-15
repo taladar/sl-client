@@ -223,6 +223,18 @@ struct UiOcclusion<'w, 's> {
     pickables: Query<'w, 's, &'static Pickable>,
     /// Their laid-out sizes (to ignore zero-area hover entries).
     sizes: Query<'w, 's, &'static ComputedNode>,
+    /// Whether a UI node took this frame's press while it was still alive:
+    /// a node its own press despawns leaves a hover entry the test above
+    /// reads as no UI at all.
+    claim: Option<Res<'w, sl_viewer_ui_core::ui::UiPointerClaim>>,
+}
+
+impl UiOcclusion<'_, '_> {
+    /// Whether this frame's press belongs to the UI.
+    fn blocks(&self) -> bool {
+        pointer_over_blocking_ui(&self.hover_map, &self.pickables, &self.sizes)
+            || self.claim.as_ref().is_some_and(|claim| claim.is_claimed())
+    }
 }
 
 /// What gates a double-click teleport, bundled as one
@@ -307,7 +319,7 @@ fn world_double_click_teleport(
 
     // Respect UI and HUD occlusion (this pick casts its own ray, bypassing
     // bevy_picking, so it must honour occlusion by hand).
-    if pointer_over_blocking_ui(&occlusion.hover_map, &occlusion.pickables, &occlusion.sizes) {
+    if occlusion.blocks() {
         return;
     }
     if hud.over(cursor) {

@@ -59,6 +59,7 @@ use sl_client_bevy::{
     Command, ObjectKey, ScopedObjectId, SlAgentParcel, SlCommand, SurfaceInfo, Vector,
 };
 use sl_viewer_settings::ViewerSettings;
+use sl_viewer_ui_core::ui::UiPointerClaim;
 
 use crate::hud::{HudCamera, HudScreen};
 use sl_viewer_world_api::targeted_ray_cast::{TargetVisibility, TargetedRayCast};
@@ -150,6 +151,9 @@ pub struct TouchPointer<'w, 's> {
     node_sizes: Query<'w, 's, &'static ComputedNode>,
     /// The window the cursor position is read from.
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    /// Whether a UI node took this frame's press; absent in an app without
+    /// the UI.
+    ui_claim: Option<Res<'w, UiPointerClaim>>,
 }
 
 impl TouchPointer<'_, '_> {
@@ -170,8 +174,18 @@ impl TouchPointer<'_, '_> {
     /// (or world object) behind it. Only `bevy_ui` nodes are in the
     /// [`HoverMap`] (no mesh-picking backend is installed), so a hovered
     /// block-lower `Pickable` means the cursor is over a solid UI element.
+    ///
+    /// The hover map alone fails open for a press whose own handling despawns
+    /// the node it landed on (a menu item closing its menu, a row rebuilt by
+    /// its own selection): by `Update` the entry has no `ComputedNode` left
+    /// and reads as "no UI here". So a press the UI claimed while the node was
+    /// alive ([`UiPointerClaim`]) occludes too.
     fn over_blocking_ui(&self) -> bool {
         pointer_over_blocking_ui(&self.hover_map, &self.pickables, &self.node_sizes)
+            || self
+                .ui_claim
+                .as_ref()
+                .is_some_and(|claim| claim.is_claimed())
     }
 
     /// The free cursor's position, or the screen centre when it is captured

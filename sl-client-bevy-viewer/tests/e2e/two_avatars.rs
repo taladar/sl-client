@@ -43,7 +43,9 @@
 //! - a profile shows its avatar online with its groups (live);
 //! - a group tab draws a line recalled from the viewer's transcript, one
 //!   fetched from the grid's history and a live one each in its own colour;
-//!   a third viewer keeps the group session populated (live).
+//!   a third viewer keeps the group session populated (live);
+//! - a click on a window — a radar row, its menu, a conversation's tab and
+//!   field, a close button — never touches the world object behind it.
 
 #[cfg(test)]
 mod test {
@@ -3244,6 +3246,177 @@ mod test {
                 say_in_conference(beta, session, &answer).await?;
                 hears_in_conference(alpha, session, &answer).await?;
                 hears_in_conference(gamma, session, &answer).await?;
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// The touch-handling wall the window-click test stands behind Alpha's
+    /// windows.
+    const TOUCH_WALL: &str = "E2E Touch Wall";
+
+    /// Its region-local id, clear of the stock scene's.
+    const TOUCH_WALL_LOCAL_ID: u32 = 0x7E58;
+
+    /// The wall's edge, in metres: the largest prim either grid builds.
+    const TOUCH_WALL_SIZE: f32 = 64.0;
+
+    /// How far ahead of the avatar the wall's near face stands.
+    const TOUCH_WALL_AHEAD: f32 = 5.0;
+
+    /// Stand a box of [`TOUCH_WALL_SIZE`] a side ahead of Alpha, on the axis
+    /// its camera looks along, so the box fills Alpha's view: whatever a
+    /// window covers, the box is behind it. Owned by somebody else and
+    /// flagged as a prim whose script takes touches, so a click that reaches
+    /// it is an `ObjectGrab` the grid hears.
+    async fn stand_touch_wall(stage: &Stage, alpha: &Viewer) -> Result<(), BodyError> {
+        let readout = alpha.agent().await?;
+        let spot = readout.position.ok_or("Alpha has no position")?;
+        let eye = readout.camera_eye.ok_or("Alpha has no camera")?;
+        let (ahead_x, ahead_y) = (spot[0] - eye[0], spot[1] - eye[1]);
+        // An axis-aligned box covers the view only when the camera looks
+        // along one of its axes; the stage's camera does, looking along the
+        // avatar's heading.
+        let length = ahead_x.hypot(ahead_y);
+        let (along, sign) = if ahead_x.abs() >= ahead_y.abs() {
+            (0_usize, ahead_x.signum())
+        } else {
+            (1_usize, ahead_y.signum())
+        };
+        let dominant = ahead_x.abs().max(ahead_y.abs());
+        if length < 0.5 || dominant < 0.9 * length {
+            return Err(format!(
+                "Alpha's camera at {eye:?} does not look along an axis at {spot:?}: \
+                 the wall would not fill its view"
+            )
+            .into());
+        }
+        let mut centre = spot;
+        let offset = sign * (TOUCH_WALL_AHEAD + TOUCH_WALL_SIZE * 0.5);
+        if let Some(coordinate) = centre.get_mut(along) {
+            *coordinate += offset;
+        }
+        let agent = stage.agent("Alpha").await?;
+        let now = agent.now();
+        let [x, y, z] = centre;
+        let mut wall = sl_fake_grid::world::box_prim(
+            RegionLocalObjectId(TOUCH_WALL_LOCAL_ID),
+            sl_proto::ObjectKey::from(Uuid::from_u128(0x7E58_0B1E)),
+            AgentKey::from(Uuid::from_u128(0x7E58_0A11)),
+            Vector { x, y, z },
+            Vector {
+                x: TOUCH_WALL_SIZE,
+                y: TOUCH_WALL_SIZE,
+                z: TOUCH_WALL_SIZE,
+            },
+        );
+        wall.update_flags = sl_proto::prim_flags::SCRIPTED | sl_proto::prim_flags::HANDLE_TOUCH;
+        let mut properties = sl_fake_grid::world::default_object_properties(&wall);
+        properties.name = TOUCH_WALL.to_owned();
+        wall.properties = Some(properties);
+        agent
+            .with_world(|world, sim| {
+                world.objects.push(wall.clone());
+                sl_fake_grid::world::send_objects(sim, &[wall], now)
+            })
+            .await
+            .map_err(|error| format!("standing the touch wall: {error}"))?;
+        let _drawn = alpha
+            .world()
+            .object_named(TOUCH_WALL)
+            .timeout(WAIT)
+            .node()
+            .await?;
+        Ok(())
+    }
+
+    /// The grabs of the touch wall the grid has heard since `heard` was
+    /// last drained.
+    fn wall_grabs(heard: &mut broadcast::Receiver<ServerEvent>) -> Result<usize, BodyError> {
+        let mut grabs = 0_usize;
+        loop {
+            match heard.try_recv() {
+                Ok(ServerEvent::ObjectGrabbed(grab))
+                    if grab.local_id == RegionLocalObjectId(TOUCH_WALL_LOCAL_ID) =>
+                {
+                    grabs = grabs.saturating_add(1);
+                }
+                Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(broadcast::error::TryRecvError::Empty) => return Ok(grabs),
+                Err(error) => return Err(format!("the grid's event stream: {error}").into()),
+            }
+        }
+    }
+
+    /// **A click on a window is the window's alone**
+    /// ([[viewer-ui-click-also-touches-the-world]]): with a touch-handling
+    /// wall filling the view behind Alpha's windows, the clicks the radar
+    /// conference test makes — a radar row, a `Ctrl`-click on it, the row
+    /// menu's IM, the conversation's tab and its input field, a window's
+    /// close button — each work their window and none of them touches the
+    /// wall. A click on the wall itself, where no window covers it, does:
+    /// the wall was there to be touched.
+    #[sl_e2e::stage_test]
+    fn a_click_on_a_window_never_touches_the_world_behind_it() -> Result<(), TestError> {
+        stage("window_click_touch", &["Alpha", "Beta"])
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let beta = &stage.viewer("Beta")?;
+                gather(stage, alpha, beta).await?;
+                let beta_name = shown_name(stage, alpha, "Beta").await?;
+                stand_touch_wall(stage, alpha).await?;
+                let mut heard = stage.agent("Alpha").await?.events();
+
+                open_radar(alpha).await?;
+                let _listed = alpha
+                    .expect(&radar_row(alpha, &beta_name))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+                let _selected = radar_row(alpha, &beta_name).click().await?;
+                let _toggled = radar_row(alpha, &beta_name)
+                    .click_holding(HeldModifiers::Ctrl)
+                    .await?;
+                radar_menu(alpha, &beta_name, "menu-radar-im").await?;
+                let _closed = alpha
+                    .ui()
+                    .window(RADAR)
+                    .test_id("floater-button:close")
+                    .click()
+                    .await?;
+                let window = alpha.open_floater("conversations").await?;
+                let beta_id = stage.agent_id("Beta")?;
+                let _shown = window
+                    .test_id(&format!("conversations-tab:direct:{}", beta_id.uuid()))
+                    .timeout(WAIT)
+                    .click()
+                    .await?;
+                let field =
+                    drawn_one(alpha, &window.test_id("conversations-im-input:field")).await?;
+                let _focused = field.click().await?;
+                let _conversations_closed = window.test_id("floater-button:close").click().await?;
+                // A world pick answers a frame or two after its press: give
+                // the last click's time to reach the grid.
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let leaked = wall_grabs(&mut heard)?;
+
+                let _touched = alpha
+                    .world()
+                    .object_named(TOUCH_WALL)
+                    .timeout(WAIT)
+                    .touch()
+                    .await?;
+                let reached = grid_hears(&mut heard, "touch of the wall", |event| {
+                    matches!(
+                        event,
+                        ServerEvent::ObjectGrabbed(grab)
+                            if grab.local_id == RegionLocalObjectId(TOUCH_WALL_LOCAL_ID)
+                    )
+                })
+                .await;
+                assert_eq!(leaked, 0, "the window clicks touched the wall behind them");
+                let _reached = reached?;
                 Ok(())
             })?;
         Ok(())
