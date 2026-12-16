@@ -2543,7 +2543,13 @@ fn close_active_floater_shortcut(
 /// units. Found by the floater registry sweep
 /// (`every_floater_survives_both_directions_at_every_ui_scale`).
 fn clamp_floaters_on_screen(
-    mut floaters: Query<(&mut Floater, &ComputedNode, &UiPanelShown)>,
+    mut floaters: Query<(
+        &mut Floater,
+        &ComputedNode,
+        &UiPanelShown,
+        Option<&FloaterParts>,
+    )>,
+    contents: Query<&ComputedNode, Without<Floater>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     chrome: Query<(&ComputedNode, &UiGlobalTransform), With<sl_viewer_ui_core::ui::ScreenChrome>>,
     ui_scale: Res<UiScale>,
@@ -2565,7 +2571,7 @@ fn clamp_floaters_on_screen(
         .map(|(computed, transform)| logical_rect(computed, transform))
         .collect();
     let snap = snap_rect_of(&bands, viewport);
-    for (mut floater, computed, shown) in &mut floaters {
+    for (mut floater, computed, shown, parts) in &mut floaters {
         if !shown.0 || floater.docked_in.is_some() {
             continue;
         }
@@ -2576,7 +2582,10 @@ fn clamp_floaters_on_screen(
         if size.x <= 0.0 || size.y <= 0.0 {
             continue;
         }
-        if floater.fit_pending {
+        let content = parts
+            .and_then(|parts| contents.get(parts.content).ok())
+            .map(logical_size);
+        if floater.fit_pending && content_laid_out(&floater, content) {
             floater.fit_pending = false;
             fit_floater(&mut floater, size, snap);
             continue;
@@ -2589,6 +2598,38 @@ fn clamp_floaters_on_screen(
             floater.position = clamped;
         }
     }
+}
+
+/// How far a content slot's measured size may stray from the size it was
+/// given and still count as laid out at it, in logical pixels: layout rounds
+/// to physical pixels, which at a fractional scale factor is most of one.
+const CONTENT_SIZE_SLACK: f32 = 1.0;
+
+/// Whether `floater`'s content slot, measured `content` big (logical pixels),
+/// has been laid out at the size it asks for, so the window's measured size is
+/// the one it opens at.
+///
+/// A window spawned and shown in one frame is laid out once before
+/// `apply_floater_content` has sized its slot, at whatever its content
+/// happens to need then — a group profile's loading line, say. Fitting it
+/// to the screen at that size moved nothing, and the next frame it grew to its
+/// real height with its bottom under the chat bar and the toolbar, where a
+/// notice's message field could not be clicked. So the fit waits for the slot.
+/// A content-driven window (no `content_size`) and a minimized one, whose
+/// slot is hidden, have nothing to wait for.
+fn content_laid_out(floater: &Floater, content: Option<Vec2>) -> bool {
+    let Some(asked) = floater.content_size.filter(|_| !floater.minimized) else {
+        return true;
+    };
+    let Some(content) = content else {
+        return true;
+    };
+    let wanted = Vec2::new(
+        asked.x.max(floater.min_size.x),
+        asked.y.max(floater.min_size.y),
+    );
+    (content.x - wanted.x).abs() <= CONTENT_SIZE_SLACK
+        && (content.y - wanted.y).abs() <= CONTENT_SIZE_SLACK
 }
 
 /// Apply [`fit_on_open`] to one floater `size` big (logical pixels): its
@@ -3527,6 +3568,110 @@ mod tests {
             "the clamp did not fire at UiScale 2: the window is still at \
              {clamped:?}, {OFF_SCREEN_X} UI-logical pixels along a screen only \
              500 wide in those units"
+        );
+        Ok(())
+    }
+
+    /// A window spawned and shown in one frame is first laid out before its
+    /// content slot has its size; the fit on open waits for the slot rather
+    /// than fit that first, smaller box and leave the window's bottom off the
+    /// screen once it grows (the group profile, found live: its notice's
+    /// message field ended up under the chat bar).
+    #[test]
+    fn the_fit_on_open_waits_for_the_content_size() -> Result<(), TestError> {
+        /// The screen's height, which the window's real height does not fit
+        /// below its opening position.
+        const SCREEN_HEIGHT: u32 = 800;
+        /// The content height the window asks for.
+        const CONTENT_HEIGHT: f32 = 700.0;
+        /// The title bar's height above it.
+        const TITLE_HEIGHT: f32 = 31.0;
+
+        let mut app = App::new();
+        app.insert_resource(UiScale(1.0))
+            .add_systems(Update, clamp_floaters_on_screen);
+        app.world_mut().spawn((
+            Window {
+                resolution: bevy::window::WindowResolution::new(1000, SCREEN_HEIGHT),
+                ..Window::default()
+            },
+            PrimaryWindow,
+        ));
+        let measured = |height: f32| ComputedNode {
+            size: Vec2::new(400.0, height),
+            inverse_scale_factor: 1.0,
+            ..ComputedNode::default()
+        };
+        let parts_entity = |world: &mut World| world.spawn(measured(0.0)).id();
+        let content = parts_entity(app.world_mut());
+        let title_bar = parts_entity(app.world_mut());
+        let title_text = parts_entity(app.world_mut());
+        let floater = app
+            .world_mut()
+            .spawn((
+                Floater {
+                    id: "fitted",
+                    key: None,
+                    stack_seq: 0,
+                    position: Vec2::new(100.0, 200.0),
+                    content_size: Some(Vec2::new(400.0, CONTENT_HEIGHT)),
+                    minimized: false,
+                    docked_in: None,
+                    last_host: None,
+                    preferred_host: None,
+                    min_size: RESIZE_FLOOR,
+                    caps: FloaterCaps {
+                        resizable: false,
+                        minimizable: true,
+                        closable: true,
+                        dockable: true,
+                    },
+                    fit_pending: true,
+                },
+                FloaterParts {
+                    title_bar,
+                    title_text,
+                    content,
+                    close_button: None,
+                    resize_handle: None,
+                    minimize_button: None,
+                    minimize_glyph: None,
+                    dock_button: None,
+                    dock_glyph: None,
+                },
+                // The first layout: the slot holds a loading line.
+                measured(TITLE_HEIGHT + 20.0),
+                UiPanelShown(true),
+            ))
+            .id();
+        app.world_mut().entity_mut(content).insert(measured(20.0));
+        app.update();
+        let first = app
+            .world()
+            .get::<Floater>(floater)
+            .ok_or("the floater lost its state")?;
+        assert!(
+            first.fit_pending,
+            "the window was fitted at its loading size"
+        );
+
+        // The next layout, with the slot at the size it asked for.
+        app.world_mut()
+            .entity_mut(content)
+            .insert(measured(CONTENT_HEIGHT));
+        app.world_mut()
+            .entity_mut(floater)
+            .insert(measured(TITLE_HEIGHT + CONTENT_HEIGHT));
+        app.update();
+        let fitted = app
+            .world()
+            .get::<Floater>(floater)
+            .ok_or("the floater lost its state")?;
+        assert!(!fitted.fit_pending, "the window was never fitted");
+        let bottom = fitted.position.y + TITLE_HEIGHT + CONTENT_HEIGHT;
+        assert!(
+            bottom <= f32::from(u16::try_from(SCREEN_HEIGHT)?),
+            "the window's bottom is off the screen at {bottom}"
         );
         Ok(())
     }

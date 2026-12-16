@@ -203,6 +203,12 @@ seen there. A deed without the power is in [Building](building.md).
 
 - **The Groups list asks for the memberships again** each time it comes
   into view: Second Life tells an ejected member nothing it could act on.
+- **The group profile offers what the membership grants**: its notice
+  compose area and its role and identity edits follow the powers the
+  agent's own `AgentGroupDataUpdate` states, as the reference's
+  `LLAgent::hasPowerInGroup` does, never the profile's `PowersMask`. Second
+  Life's profile names everyone's powers even to the founder (above), so
+  until 2026-12-16 a founder there was offered no notice to post.
 - **A re-requested notice** (dialog 37) fills the notice panel and raises no
   toast, on both grids.
 - **Empty answers** — a roster, a role list or a notice list of one entry

@@ -738,15 +738,18 @@ mod test {
                     .to_have_text(&format!("{base}first"))
                     .await?;
 
-                let _closed = second.button_key("floater-chrome-close").click().await?;
-                let _gone = alpha.expect(&second).timeout(WAIT).to_be_detached().await?;
+                // The front window, the popup: each window opens fitted onto
+                // the screen, so at 1280×720 the later ones lie over the
+                // earlier ones' title bars.
+                let _closed = popup.button_key("floater-chrome-close").click().await?;
+                let _gone = alpha.expect(&popup).timeout(WAIT).to_be_detached().await?;
                 let _first_still = alpha
                     .expect(&page(&first))
                     .to_have_text(&format!("{base}first"))
                     .await?;
-                let _popup_still = alpha
-                    .expect(&page(&popup))
-                    .to_have_text(&format!("{base}{POPPED_PATH}"))
+                let _second_still = alpha
+                    .expect(&page(&second))
+                    .to_have_text(&format!("{base}{OPENER_PATH}"))
                     .await?;
                 Ok(())
             })?;

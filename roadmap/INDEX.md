@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1739 |
+| done | 1740 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2242** |
+| **total** | **2243** |
 
 ## ideas (135)
 
@@ -1115,7 +1115,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1739)
+## done (1740)
 
 ### protocol
 
@@ -4060,6 +4060,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The ground probe can stay silent for a minute after a RAW upload under load
 - [`test-e2e-live-aditi-conference`](done/test-e2e-live-aditi-conference.md) —
   Live end-to-end test of an ad-hoc conference started from the radar
+- [`test-e2e-live-aditi-group-notice`](done/test-e2e-live-aditi-group-notice.md)
+  — End-to-end test of a group notice between two avatars
 - [`test-e2e-live-aditi-library-environments`](done/test-e2e-live-aditi-library-environments.md)
   — Live end-to-end test of library environment presets by name
 - [`test-e2e-live-grids`](done/test-e2e-live-grids.md) — Run end-to-end tests

@@ -472,8 +472,14 @@ pub(crate) struct GroupProfileState {
     /// is opened *on* a group and closing it ends the window, so this is only
     /// `None` in the [`Default`] the component is built through.
     target: Option<GroupKey>,
-    /// The group's profile (general facts + the requesting agent's powers).
+    /// The group's profile (general facts). Its `powers` is not read: Second
+    /// Life leaves `PowersMask` empty even for the founder, and the reference
+    /// never reads it either.
     profile: Option<GroupProfile>,
+    /// The agent's powers in the group, from its membership
+    /// (`AgentGroupDataUpdate`, kept in [`GroupsModel`]) — the reference's
+    /// `LLAgent::hasPowerInGroup`. Kept in step by [`sync_agent_powers`].
+    agent_powers: u64,
     /// The accumulated member roster.
     roster: MemberRoster,
     /// The group's roles, once received.
@@ -514,10 +520,8 @@ pub(crate) struct GroupProfileState {
 
 impl GroupProfileState {
     /// Whether the requesting agent holds `power` in this group.
-    fn has_power(&self, power: u64) -> bool {
-        self.profile
-            .as_ref()
-            .is_some_and(|profile| has_power(profile.powers, power))
+    const fn has_power(&self, power: u64) -> bool {
+        self.profile.is_some() && has_power(self.agent_powers, power)
     }
 
     /// The roles a member holds, from the accumulated role↔member pairs (the
@@ -708,12 +712,12 @@ struct GeneralSig {
 
 impl GeneralSig {
     /// The structure `profile` calls for, for an agent who is (`is_member`) or
-    /// is not a member of the group.
-    const fn for_profile(profile: &GroupProfile, is_member: bool) -> Self {
+    /// is not a member of the group and holds `powers` in it.
+    const fn for_profile(profile: &GroupProfile, is_member: bool, powers: u64) -> Self {
         Self {
             is_member,
-            can_edit_identity: has_power(profile.powers, group_powers::GROUP_CHANGE_IDENTITY),
-            can_edit_options: has_power(profile.powers, group_powers::MEMBER_OPTIONS),
+            can_edit_identity: has_power(powers, group_powers::GROUP_CHANGE_IDENTITY),
+            can_edit_options: has_power(powers, group_powers::MEMBER_OPTIONS),
             join_shown: !is_member && profile.open_enrollment,
         }
     }
@@ -900,6 +904,7 @@ impl Plugin for GroupProfilePlugin {
                     open_group_profile.after(FloaterSystems::Commands),
                     (
                         ingest_group_profile_events,
+                        sync_agent_powers,
                         sync_members_view,
                         sync_notices_view,
                         sync_roles_view,
@@ -1185,10 +1190,11 @@ pub fn spawn_group_profile_specimen(
         ),
         show_in_list: true,
         member_title: cx.text("Owner"),
-        // Its owner's powers as far as the window reads them: the identity and
-        // options edits of the General tab, and the role and notice powers
-        // that put a New Role button and the notice compose area in the other
-        // two.
+        // Its owner's powers, which the specimen hands the window as the
+        // agent's own (a live window reads them from the membership): the
+        // identity and options edits of the General tab, and the role and
+        // notice powers that put a New Role button and the notice compose
+        // area in the other two.
         powers: group_powers::GROUP_CHANGE_IDENTITY
             | group_powers::MEMBER_OPTIONS
             | group_powers::ROLE_CREATE
@@ -1300,6 +1306,7 @@ pub fn spawn_group_profile_specimen(
         roles,
         notices,
         general_draft: GeneralDraft::from_profile(&profile),
+        agent_powers: profile.powers,
         titles: vec![GroupTitle {
             title: cx.text("Owner"),
             role_id: None,
@@ -1314,7 +1321,7 @@ pub fn spawn_group_profile_specimen(
         scaffold.general_panel,
         target,
         &profile,
-        GeneralSig::for_profile(&profile, true),
+        GeneralSig::for_profile(&profile, true, state.agent_powers),
         &state,
         &mut ui,
     );
@@ -1657,6 +1664,26 @@ fn ingest_group_profile_events(
     }
 }
 
+/// Keep each window's [`GroupProfileState::agent_powers`] at the agent's
+/// powers in its group, as its membership states them, and re-lay out every
+/// sub-panel the powers gate when they change: on open, and when a role
+/// change re-sends the membership.
+fn sync_agent_powers(
+    groups: Res<GroupsModel>,
+    mut windows: Query<(&mut GroupProfileState, &mut GroupProfileDirty)>,
+) {
+    for (mut state, mut dirty) in &mut windows {
+        let Some(target) = state.target else {
+            continue;
+        };
+        let powers = groups.powers_in(target);
+        if state.agent_powers != powers {
+            state.agent_powers = powers;
+            dirty.mark_all();
+        }
+    }
+}
+
 /// Fold this frame's events into one window's state (see
 /// [`ingest_group_profile_events`]).
 fn ingest_for_window(
@@ -1745,6 +1772,18 @@ fn ingest_for_window(
                     state.notice_bodies.insert(notice_id, body);
                     dirty.notice_body = true;
                 }
+            }
+            // A notice posted to the group while its window is open: the list
+            // is asked for again, as the reference's notice toast does
+            // (`LLGroupActions::refresh_notices`), so a member the notice was
+            // sent to lists it, and so does its poster, who is sent it too.
+            SlSessionEvent::InstantMessageReceived(im)
+                if matches!(im.dialog, ImDialog::GroupNotice)
+                    && im
+                        .group_notice()
+                        .is_some_and(|notice| notice.group_id == target) =>
+            {
+                sl_commands.write(SlCommand(Command::RequestGroupNotices(target)));
             }
             _other => {}
         }
@@ -2007,7 +2046,7 @@ fn build_general_tab(
             }
             continue;
         };
-        let sig = GeneralSig::for_profile(&profile, groups.is_member(target));
+        let sig = GeneralSig::for_profile(&profile, groups.is_member(target), state.agent_powers);
         // (Re)build the structure only when the layout could differ — first profile,
         // or a powers/membership change on a re-fetch (both rare and user-paced).
         if ui.general_sig != Some(sig) {
@@ -3328,7 +3367,7 @@ fn on_group_profile_action(
     mut windows: Query<(
         &mut GroupProfileState,
         &mut GroupProfileDirty,
-        &GroupProfileUi,
+        &mut GroupProfileUi,
     )>,
     fields: Query<&EditableText>,
     mut clipboard: ResMut<bevy::clipboard::Clipboard>,
@@ -3345,7 +3384,7 @@ fn on_group_profile_action(
     let Some(window) = host_floater(press.entity, &host.parents, &host.floaters) else {
         return;
     };
-    let Ok((mut state, mut dirty, ui)) = windows.get_mut(window) else {
+    let Ok((mut state, mut dirty, mut ui)) = windows.get_mut(window) else {
         return;
     };
     let Some(target) = state.target else {
@@ -3523,6 +3562,9 @@ fn on_group_profile_action(
             }));
             // Re-request the notice list so the new notice appears.
             sl_commands.write(SlCommand(Command::RequestGroupNotices(target)));
+            // Rebuilt, so the sent notice leaves empty editors behind, as the
+            // reference clears its own (`LLPanelGroupNotices::onClickSendMessage`).
+            ui.compose_can_send = None;
             dirty.compose = true;
         }
     }
@@ -3954,6 +3996,175 @@ mod tests {
     use crate::world_api::{AvatarState, NameAlias};
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{AgentKey, GroupNoticeKey, GroupRoleKey, LandArea, Uuid, group_powers};
+
+    /// A boxed error so tests can use `?` rather than the disallowed
+    /// `unwrap` / `expect`.
+    type TestError = Box<dyn core::error::Error>;
+
+    /// The powers a group profile window offers are the agent's membership
+    /// powers, not the profile's `PowersMask`, which Second Life leaves empty
+    /// even for the group's founder: a window whose profile states none offers
+    /// to compose a notice once the membership grants it, re-laid out on the
+    /// change, and stops offering when a new membership list takes it away.
+    #[test]
+    fn a_windows_powers_come_from_the_membership() -> Result<(), TestError> {
+        use super::{GroupProfileDirty, GroupProfileState, sync_agent_powers};
+        use crate::social::GroupsModel;
+        use bevy::prelude::*;
+        use sl_client_bevy::{GroupKey, GroupMembership, GroupProfile, LindenAmount, TextureKey};
+
+        let group = GroupKey::from(Uuid::from_u128(0x6E0_7001));
+        let membership = |powers: u64| GroupMembership {
+            group_id: group,
+            group_powers: powers,
+            accept_notices: true,
+            group_insignia_id: TextureKey::from(Uuid::nil()),
+            contribution: LandArea::ZERO,
+            group_name: "gs census sample".to_owned(),
+        };
+        let profile = GroupProfile {
+            group_id: group,
+            name: "gs census sample".to_owned(),
+            charter: String::new(),
+            show_in_list: true,
+            member_title: String::new(),
+            // What Second Life sends its founder.
+            powers: group_powers::NONE,
+            insignia_id: None,
+            founder_id: AgentKey::from(Uuid::from_u128(0x6E0_7002)),
+            membership_fee: LindenAmount(0),
+            open_enrollment: false,
+            money: 0,
+            member_count: 2,
+            role_count: 2,
+            allow_publish: false,
+            mature_publish: false,
+            owner_role: GroupRoleKey::from(Uuid::from_u128(0x6E0_7003)),
+        };
+        let mut app = App::new();
+        app.init_resource::<GroupsModel>()
+            .add_systems(Update, sync_agent_powers);
+        app.world_mut()
+            .resource_mut::<GroupsModel>()
+            .apply_memberships(&[membership(
+                group_powers::NOTICES_SEND | group_powers::NOTICES_RECEIVE,
+            )]);
+        let window = app
+            .world_mut()
+            .spawn((
+                GroupProfileState {
+                    target: Some(group),
+                    profile: Some(profile),
+                    ..GroupProfileState::default()
+                },
+                GroupProfileDirty::default(),
+            ))
+            .id();
+        app.update();
+
+        let state = app
+            .world()
+            .get::<GroupProfileState>(window)
+            .ok_or("the window has no state")?;
+        assert!(
+            state.has_power(group_powers::NOTICES_SEND),
+            "the membership's send power is not offered"
+        );
+        let dirty = app
+            .world()
+            .get::<GroupProfileDirty>(window)
+            .ok_or("the window has no dirty flags")?;
+        assert!(dirty.compose, "the compose area was not re-laid out");
+
+        app.world_mut()
+            .get_mut::<GroupProfileDirty>(window)
+            .ok_or("no flags")?
+            .compose = false;
+        app.world_mut()
+            .resource_mut::<GroupsModel>()
+            .apply_memberships(&[membership(group_powers::NOTICES_RECEIVE)]);
+        app.update();
+        let state = app
+            .world()
+            .get::<GroupProfileState>(window)
+            .ok_or("the window has no state")?;
+        assert!(
+            !state.has_power(group_powers::NOTICES_SEND),
+            "a send power the membership took away is still offered"
+        );
+        let dirty = app
+            .world()
+            .get::<GroupProfileDirty>(window)
+            .ok_or("the window has no dirty flags")?;
+        assert!(
+            dirty.compose,
+            "losing the power did not re-lay out the compose area"
+        );
+        Ok(())
+    }
+
+    /// A notice posted to a group whose window is open asks for that group's
+    /// notice list again, so the window lists it; one posted to another group
+    /// asks for nothing.
+    #[test]
+    fn a_notice_to_the_group_asks_for_its_list_again() -> Result<(), TestError> {
+        use super::{GroupProfileDirty, GroupProfileState, ingest_group_profile_events};
+        use bevy::prelude::*;
+        use sl_client_bevy::{
+            Command, GroupKey, GroupNoticeReceived, SlCommand, SlEvent, SlSessionEvent,
+        };
+
+        let shown = GroupKey::from(Uuid::from_u128(0x6E0_7101));
+        let other = GroupKey::from(Uuid::from_u128(0x6E0_7102));
+        let me = AgentKey::from(Uuid::from_u128(0x6E0_7103));
+        let posted = |group: GroupKey, id: u128| {
+            GroupNoticeReceived {
+                group_id: group,
+                sender_name: "Notice Poster".to_owned(),
+                subject: "Meeting".to_owned(),
+                body: "At noon.".to_owned(),
+                timestamp: Some(1_790_000_000),
+                attachment: None,
+            }
+            .instant_message(Uuid::from_u128(id), me)
+        };
+        let mut app = App::new();
+        app.add_message::<SlEvent>()
+            .add_message::<SlCommand>()
+            .add_systems(Update, ingest_group_profile_events);
+        app.world_mut().spawn((
+            GroupProfileState {
+                target: Some(shown),
+                ..GroupProfileState::default()
+            },
+            GroupProfileDirty::default(),
+        ));
+        let asked = |app: &mut App| -> Vec<GroupKey> {
+            app.world_mut()
+                .resource_mut::<Messages<SlCommand>>()
+                .drain()
+                .filter_map(|command| match command.0 {
+                    Command::RequestGroupNotices(group) => Some(group),
+                    _other => None,
+                })
+                .collect()
+        };
+
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::InstantMessageReceived(Box::new(
+                posted(other, 1)?,
+            ))));
+        app.update();
+        assert_eq!(asked(&mut app), Vec::<GroupKey>::new());
+
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::InstantMessageReceived(Box::new(
+                posted(shown, 2)?,
+            ))));
+        app.update();
+        assert_eq!(asked(&mut app), vec![shown]);
+        Ok(())
+    }
 
     /// A test notice header with the given id and subject.
     fn notice(id: u128, subject: &str) -> GroupNotice {

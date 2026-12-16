@@ -38,25 +38,29 @@ aditi:
 - [[test-e2e-live-aditi-conference]] took [[viewer-conference-start-ui]]: an
   ad-hoc conference started from the radar, whose peers get the invitation
   and a line crosses.
-- [[chat-group-history-server-side]]: the history fetch, and whether
-  conferences return one.
+- [[chat-group-history-server-side]] took the history fetch
+  (`a_live_group_tab_draws_recalled_fetched_and_live_lines_apart`).
 - [[viewer-seated-region-crossing]] took a scripted vehicle over a border,
   ridden by the viewer itself
   (`a_seated_avatar_rides_its_vehicle_over_a_border`, OpenSim and aditi).
 - [[viewer-experience-permission-dialog]] and
-  [[protocol-27]]: an experience `ScriptQuestion`.
-- [[viewer-inventory-new-wearables]]: `NewFileAgentInventory` for a
-  wearable.
+  [[protocol-27]]: an experience `ScriptQuestion`. Not on aditi: none of the
+  test avatars owns or contributes to an experience.
+- [[viewer-inventory-new-wearables]] took a wearable made the reference's way,
+  over `AssetUploadRequest` (`a_new_shirt_and_its_copy_are_made_on_second_life`;
+  `NewFileAgentInventory` charges L$ 10 for one).
 - [[test-e2e-live-aditi-library-environments]] took
   [[viewer-environment-settings-index]]: library presets by name, each
   command searching its own kind (aditi has a Sunrise sky but no Sunrise
   day cycle; Default is both, two assets).
-- [[viewer-region-environment-panel]]: the per-track `trackno` path.
-- [[viewer-teleport-never-resets-the-world]]: a distant teleport purges, a
-  neighbour step keeps.
+- [[viewer-region-environment-panel]]: the per-track `trackno` path. Not on
+  aditi, where the test avatars have no estate powers.
+- [[viewer-teleport-never-resets-the-world]] took a distant teleport that
+  purges and a neighbour step that keeps
+  (`distant_teleports_reset_the_world_and_a_neighbour_keeps_it`).
 - [[protocol-7]]: the SL-only capability events.
-- [[test-group-notice]]: a group notice
-  between two aditi avatars.
+- [[test-e2e-live-aditi-group-notice]] took [[test-group-notice]]: a notice
+  posted from the group profile between two aditi avatars.
 - [[test-e2e-live-grids]]: the MFA challenge path, when one is issued.
 - [[gridspec-login-refusals]]: a `tos` or `critical` login refusal cannot be
   provoked. When aditi answers a login with one, keep the whole response (the

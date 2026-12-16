@@ -105,6 +105,14 @@ impl GroupsModel {
             .is_some_and(|powers| powers & power != 0)
     }
 
+    /// The agent's whole powers bitfield in `group`, from its membership;
+    /// none in a group it is not in. A group profile window keeps the value
+    /// so a change of role re-lays it out.
+    #[must_use]
+    pub fn powers_in(&self, group: GroupKey) -> u64 {
+        self.powers.get(&group).copied().unwrap_or(0)
+    }
+
     /// The insignia texture of a member `group`, if known — the group-notice toast
     /// (`group_notice`) reads it to show the notice's group image. A nil
     /// texture (a group with no insignia) is reported as `None`.

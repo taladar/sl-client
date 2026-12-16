@@ -44,6 +44,8 @@
 //! - a group tab draws a line recalled from the viewer's transcript, one
 //!   fetched from the grid's history and a live one each in its own colour;
 //!   a third viewer keeps the group session populated (live);
+//! - a group notice posted from the group profile reaches the other member's
+//!   card and both notice lists, and is read back from the grid;
 //! - a click on a window — a radar row, its menu, a conversation's tab and
 //!   field, a close button — never touches the world object behind it.
 
@@ -57,15 +59,17 @@ mod test {
     use pretty_assertions::assert_eq;
     use serde_json::json;
     use sl_automation_proto::{
-        ConversationRef, HeldModifiers, Locator, LogStream, NodeVisibility, Probe, Role,
+        ConversationRef, HeldModifiers, Locator, LogStream, NodeValue, NodeVisibility, Probe, Role,
     };
     use sl_e2e::{BodyError, FIRST_NAME, Grid, Need, Stage, StageBuilder};
     use sl_fake_grid::fixtures::scenarios;
     use sl_fake_grid::scenario::{STOCK_PARCEL_LOCAL_ID, STOCK_PARCEL_NAME};
-    use sl_fake_grid::{AccountConfig, AvatarIdentity, ImitatedGrid, NpcFixture, RegionConfig};
+    use sl_fake_grid::{
+        AccountConfig, AvatarIdentity, GroupConfig, ImitatedGrid, NpcFixture, RegionConfig,
+    };
     use sl_proto::{
-        AgentKey, ChatSource, ChatType, CoarseLocation, FriendKey, FriendRights, ImDialog,
-        InstantMessage, OwnerKey, RegionCoordinates, RegionLocalObjectId, ServerEvent,
+        AgentKey, ChatSource, ChatType, CoarseLocation, FriendKey, FriendRights, GroupKey,
+        ImDialog, InstantMessage, OwnerKey, RegionCoordinates, RegionLocalObjectId, ServerEvent,
         UserRightsEntry, Uuid, Vector,
     };
     use sl_viewer_driver::{UiLocator, Viewer};
@@ -2888,61 +2892,62 @@ mod test {
     /// skins' `--chat-server-history`).
     const SERVER_HISTORY_INK: &str = "#5e8261";
 
-    /// The label of the Groups tab's "no group" row, in the stage's English.
-    const NO_GROUP_ROW: &str = "(none)";
-
-    /// The groups `viewer` lists on its Groups tab, once it lists one.
+    /// The rows `viewer`'s Groups tab lists now, the "no group" row among
+    /// them.
     async fn listed_groups(viewer: &Viewer) -> Result<BTreeSet<String>, BodyError> {
         let window = people_tab(viewer, "people-groups-tab").await?;
-        let rows = window.test_id("groups-row-name");
-        tokio::time::timeout(LIVE_WAIT, async {
-            loop {
-                let names: BTreeSet<String> = rows
-                    .nodes()
-                    .await?
-                    .into_iter()
-                    .filter_map(|node| node.name)
-                    .filter(|name| !name.is_empty() && name != NO_GROUP_ROW)
-                    .collect();
-                if !names.is_empty() {
-                    return Ok::<_, BodyError>(names);
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
-        })
-        .await
-        .map_err(|_elapsed| "the Groups tab never listed a group")?
+        Ok(window
+            .test_id("groups-row-name")
+            .nodes()
+            .await?
+            .into_iter()
+            .filter_map(|node| node.name)
+            .filter(|name| !name.is_empty())
+            .collect())
     }
 
     /// What the groups census names the group it founds and measures in
     /// (`gs census <word>`), on every grid the test avatars log in to.
     const CENSUS_GROUP_PREFIX: &str = "gs census ";
 
-    /// The census group, which every one of `viewers`' avatars is in. The
-    /// avatars share leftover groups of earlier runs too, so the stage picks
-    /// the census group by name, and refuses when there is not exactly one,
-    /// so it never speaks in a group nobody chose for it.
+    /// The census group, which every one of `viewers`' avatars is in, once
+    /// each lists it: a list read before the memberships arrive holds only
+    /// the "no group" row. The avatars share leftover groups of earlier runs
+    /// too, so the stage picks the census group by name, and refuses when
+    /// there is not exactly one, so it never speaks in a group nobody chose
+    /// for it.
     async fn shared_group(viewers: &[&Viewer]) -> Result<String, BodyError> {
-        let mut shared: Option<BTreeSet<String>> = None;
-        for viewer in viewers {
-            let listed = listed_groups(viewer).await?;
-            shared = Some(match shared {
-                Some(so_far) => so_far.intersection(&listed).cloned().collect(),
-                None => listed,
-            });
-        }
-        let shared: Vec<String> = shared
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|name| name.starts_with(CENSUS_GROUP_PREFIX))
-            .collect();
-        match shared.as_slice() {
-            [one] => Ok(one.clone()),
-            _ => Err(format!(
-                "the two avatars must share exactly one census group \
-                 (\"{CENSUS_GROUP_PREFIX}…\"); they share {shared:?}"
-            )
-            .into()),
+        let deadline = Instant::now()
+            .checked_add(LIVE_WAIT)
+            .ok_or("the wait overflows the clock")?;
+        loop {
+            let mut shared: Option<BTreeSet<String>> = None;
+            let mut each = Vec::new();
+            for viewer in viewers {
+                let listed = listed_groups(viewer).await?;
+                each.push(listed.clone());
+                shared = Some(match shared {
+                    Some(so_far) => so_far.intersection(&listed).cloned().collect(),
+                    None => listed,
+                });
+            }
+            let shared: Vec<String> = shared
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|name| name.starts_with(CENSUS_GROUP_PREFIX))
+                .collect();
+            if let [one] = shared.as_slice() {
+                return Ok(one.clone());
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "the avatars must share exactly one census group \
+                     (\"{CENSUS_GROUP_PREFIX}…\"); they share {shared:?}, \
+                     each listing {each:?}"
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
 
@@ -3097,6 +3102,248 @@ mod test {
                 }
                 Ok(())
             })?;
+        Ok(())
+    }
+
+    /// The template a group notice's card reports as.
+    const GROUP_NOTICE: &str = "GroupNotice";
+
+    /// `viewer` opens `group`'s profile from its Groups tab, as a person
+    /// does (the row, then Info), and shows its Notices tab; the profile's
+    /// window.
+    async fn open_group_notices(viewer: &Viewer, group: &str) -> Result<UiLocator, BodyError> {
+        let window = people_tab(viewer, "people-groups-tab").await?;
+        let _picked = window
+            .get(Locator::test_id("groups-row-name").named(group))
+            .click()
+            .await?;
+        let _info = window.button_key("groups-action-info").click().await?;
+        let floater = tokio::time::timeout(LIVE_WAIT, async {
+            loop {
+                let opened = viewer
+                    .ui()
+                    .role(Role::Window)
+                    .nodes()
+                    .await?
+                    .into_iter()
+                    .find_map(|node| {
+                        node.test_id.and_then(|id| {
+                            id.strip_prefix("floater:")
+                                .filter(|floater| floater.starts_with("group-profile#"))
+                                .map(str::to_owned)
+                        })
+                    });
+                if let Some(floater) = opened {
+                    return Ok::<_, BodyError>(floater);
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        })
+        .await
+        .map_err(|_elapsed| format!("{group:?}'s profile never opened"))??;
+        let profile = viewer.ui().window(&floater);
+        let _shown = profile
+            .get(Locator::role(Role::Tab).name_key("group-profile-tab-notices"))
+            .timeout(LIVE_WAIT)
+            .click()
+            .await?;
+        Ok(profile)
+    }
+
+    /// Whether `first`'s profile window, rather than `second`'s, offers to
+    /// compose a notice, once either does: only a member with the power to
+    /// send notices gets the subject field. Which of the two test avatars
+    /// founded the census group depends on the units a run was given.
+    async fn first_posts_notices(first: &UiLocator, second: &UiLocator) -> Result<bool, BodyError> {
+        let field = |profile: &UiLocator| profile.test_id("group-notice-subject:field");
+        tokio::time::timeout(LIVE_WAIT, async {
+            loop {
+                if field(first).count().await? > 0 {
+                    return Ok::<_, BodyError>(true);
+                }
+                if field(second).count().await? > 0 {
+                    return Ok(false);
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        })
+        .await
+        .map_err(|_elapsed| "neither avatar may send notices to the census group")?
+    }
+
+    /// The group notices `viewer` shows a card for.
+    async fn shown_group_notices(viewer: &Viewer) -> Result<Vec<String>, BodyError> {
+        Ok(viewer
+            .notifications()
+            .await?
+            .into_iter()
+            .filter(|notification| notification.live && notification.template == GROUP_NOTICE)
+            .map(|notification| notification.text)
+            .collect())
+    }
+
+    /// Answer every group notice card `viewer` shows, a run's leftovers
+    /// among them, so the next card is the only one.
+    async fn answer_group_notices(viewer: &Viewer) -> Result<(), BodyError> {
+        let ok = viewer.ui().test_id("group-notice-button:OK");
+        for _card in 0..20 {
+            if shown_group_notices(viewer).await?.is_empty() {
+                return Ok(());
+            }
+            let _answered = ok.nth(0).click().await?;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        Err("the group notice cards kept coming".into())
+    }
+
+    /// **A group notice** ([[test-group-notice]]): in the census group,
+    /// whichever of Alpha and Beta may send notices posts one from the group
+    /// profile's Notices tab. The other gets its card, both notice lists name
+    /// it, and the other reads its message by selecting it there, which asks
+    /// the grid for the stored notice rather than the card it was shown. The
+    /// compose fields are emptied once it is sent, as the reference empties
+    /// them.
+    async fn a_group_notice_goes_round(stage: &Stage) -> Result<(), BodyError> {
+        let alpha = &stage.viewer("Alpha")?;
+        let beta = &stage.viewer("Beta")?;
+        let group = shared_group(&[alpha, beta]).await?;
+        // A run's own notice: an earlier run's are in the lists.
+        let run = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs();
+        let subject = format!("notice {run}");
+        let message = format!("Posted by the notice stage, run {run}.");
+
+        let alpha_profile = open_group_notices(alpha, &group).await?;
+        let beta_profile = open_group_notices(beta, &group).await?;
+        let (poster, posted_from, member, member_profile) =
+            if first_posts_notices(&alpha_profile, &beta_profile).await? {
+                (alpha, &alpha_profile, beta, &beta_profile)
+            } else {
+                (beta, &beta_profile, alpha, &alpha_profile)
+            };
+        answer_group_notices(member).await?;
+
+        let subject_field = posted_from.test_id("group-notice-subject:field");
+        let message_field = posted_from.test_id("group-notice-message:field");
+        let _typed = subject_field.fill(&subject).await?;
+        let _written = message_field.fill(&message).await?;
+        let _sent = posted_from.button_key("group-notice-send").click().await?;
+
+        let card = tokio::time::timeout(LIVE_WAIT, async {
+            loop {
+                if let Some(text) = shown_group_notices(member)
+                    .await?
+                    .into_iter()
+                    .find(|text| text.contains(&subject))
+                {
+                    return Ok::<_, BodyError>(text);
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        })
+        .await
+        .map_err(|_elapsed| format!("the notice {subject:?} never reached the member"))??;
+        let _shown = member
+            .expect(
+                &member
+                    .ui()
+                    .locator(Locator::role(Role::Text).name_containing(&message)),
+            )
+            .timeout(WAIT)
+            .to_be_visible()
+            .await
+            .map_err(|error| format!("the card {card:?} does not show its message: {error}"))?;
+        let ok = member.ui().test_id("group-notice-button:OK");
+        let _answered = ok.click().await?;
+        let _closed = member.expect(&ok).to_be_detached().await?;
+
+        for field in [&subject_field, &message_field] {
+            let emptied = tokio::time::timeout(WAIT, async {
+                loop {
+                    let values: Vec<_> = field
+                        .nodes()
+                        .await?
+                        .into_iter()
+                        .map(|node| node.value)
+                        .collect();
+                    if values.iter().all(|value| {
+                        value
+                            .as_ref()
+                            .is_none_or(|value| *value == NodeValue::Text(String::new()))
+                    }) {
+                        return Ok::<_, BodyError>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            })
+            .await;
+            emptied.map_err(|_elapsed| "a compose field kept the sent notice")??;
+        }
+
+        let listed = |profile: &UiLocator| {
+            profile
+                .test_id("group-notices:table")
+                .get(Locator::role(Role::ListItem).name_containing(&subject))
+        };
+        let _posted = poster
+            .expect(&listed(posted_from))
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        let row = listed(member_profile);
+        let _received = member
+            .expect(&row)
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        let _selected = row.click().await?;
+        let _read = member
+            .expect(
+                &member_profile
+                    .test_id("group-notice-body")
+                    .get(Locator::role(Role::Text).name_containing(&message)),
+            )
+            .timeout(LIVE_WAIT)
+            .to_be_visible()
+            .await?;
+        // Reading a stored notice raises no card of its own.
+        assert!(
+            shown_group_notices(member).await?.is_empty(),
+            "reading the stored notice raised a card"
+        );
+        Ok(())
+    }
+
+    /// The fake grid's stand-in for the census group, which Alpha founded and
+    /// Beta is in.
+    const FAKE_CENSUS_GROUP: u128 = 0x6E0_0000_0000_0000_0000_0000_0000_CE45;
+
+    /// **A group notice, on the fake grid**, in a census group Alpha founded.
+    #[sl_e2e::stage_test]
+    fn a_group_notice_reaches_the_other_member_and_both_lists() -> Result<(), TestError> {
+        stage("group_notice", &["Alpha", "Beta"])
+            .configure_grid(|grid| {
+                grid.group(GroupConfig {
+                    group_id: GroupKey::from(Uuid::from_u128(FAKE_CENSUS_GROUP)),
+                    name: format!("{CENSUS_GROUP_PREFIX}fake"),
+                    charter: String::new(),
+                    founder: (FIRST_NAME.to_owned(), "Alpha".to_owned()),
+                    members: vec![(FIRST_NAME.to_owned(), "Beta".to_owned())],
+                })
+            })
+            .run(a_group_notice_goes_round)?;
+        Ok(())
+    }
+
+    /// **A group notice, live**, in the census group of the test avatars.
+    #[sl_e2e::stage_test]
+    fn a_live_group_notice_reaches_the_other_member_and_both_lists() -> Result<(), TestError> {
+        stage("live_group_notice", &["Alpha", "Beta"])
+            .needs(Need::LiveGrid(
+                "a census group both avatars are in (the groups census founds it)",
+            ))
+            .run(a_group_notice_goes_round)?;
         Ok(())
     }
 
