@@ -288,3 +288,8 @@ yet.
 The two live checks worth doing are a collar's `@version` handshake being
 answered on aditi, and a rezzed prim's restriction being released by the expiry
 pass after it is derezzed.
+
+Since 2026-12-16 a rezzed prim's script speaks `@` to it live
+([[test-e2e-live-rlv-rezzed-object]]): its `@version` is answered on the
+channel, its `@fly=n` is listed under its key, and deleting it lifts that. A
+worn object has still not spoken to it on a real grid.

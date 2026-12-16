@@ -17,7 +17,11 @@
 //!   refuses the next one while `@setenv_*` still applies;
 //! - on Second Life, `@setenv_preset:<name>` and `@setenv_daycycle:<name>`
 //!   search the Library's `Environments` folder each for its own kind: a sky
-//!   name is no day cycle, and one name (Default) is two assets.
+//!   name is no day cycle, and one name (Default) is two assets;
+//! - on a live grid, a rezzed prim's script says `@version=<channel>` and
+//!   `@fly=n` to its owner: it hears the viewer's reply on the channel, the
+//!   Restrictions window lists `@fly` under its key, and once the prim is
+//!   deleted the expiry pass lifts it.
 
 #[cfg(test)]
 mod test {
@@ -25,9 +29,13 @@ mod test {
 
     use pretty_assertions::{assert_eq, assert_ne};
     use serde_json::json;
-    use sl_automation_proto::{Locator, Probe, Role};
+    use sl_automation_proto::{Locator, Probe, Role, WorldLocator};
     use sl_e2e::{BodyError, Need, Stage, StageBuilder};
+    use sl_proto::Uuid;
     use sl_viewer_driver::{UiLocator, Viewer};
+
+    use crate::objects::test as objects;
+    use crate::sit::test as sit;
 
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
@@ -653,6 +661,211 @@ mod test {
             );
             Ok(())
         })?;
+        Ok(())
+    }
+
+    // ---- A rezzed object's commands, live ---------------------------------
+
+    /// The name of the prim that speaks RLV (with the run's stamp).
+    const SPEAKER: &str = "Speaks RLV";
+
+    /// The channel the speaker's `@version` asks the reply on.
+    const VERSION_CHANNEL: i32 = 7357;
+
+    /// The speaker's script, one line, as the editor is typed into key by
+    /// key. It listens on [`VERSION_CHANNEL`] to its owner alone, says
+    /// `@version` on it and `@fly=n` to its owner, and says back to its owner
+    /// whatever it hears there, after [`HEARD`].
+    const SPEAKER_SCRIPT: &str = "integer CH = 7357; default { state_entry() { \
+        llListen(CH, \"\", llGetOwner(), \"\"); llOwnerSay(\"@version=\" + (string)CH); \
+        llOwnerSay(\"@fly=n\"); } listen(integer channel, string name, key id, string said) { \
+        llOwnerSay(\"RV|\" + said); } }";
+
+    /// What every line the speaker says back starts with.
+    const HEARD: &str = "RV|";
+
+    /// What the legacy `@version` reply starts with: the viewer's name for
+    /// itself, before the version numbers.
+    const VERSION_REPLY: &str = "RestrainedLife viewer v";
+
+    /// How long the speaker's script is given to compile once saved.
+    const COMPILED_WITHIN: Duration = Duration::from_secs(120);
+
+    /// How long the handshake is given to come round: the owner-say to the
+    /// viewer, its reply on the channel, the script's owner-say back.
+    const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
+
+    /// The Restrictions window's count with `restrictions` held by `objects`.
+    fn held(restrictions: u32, objects: u32) -> String {
+        /// `noun`, or its plural with `s` unless `count` is one.
+        fn noun(count: u32, noun: &str) -> String {
+            if count == 1 {
+                noun.to_owned()
+            } else {
+                format!("{noun}s")
+            }
+        }
+        format!(
+            "{}, {}, from {}",
+            counted(restrictions, &noun(restrictions, "restriction")),
+            counted(0, "exceptions"),
+            counted(objects, &noun(objects, "object"))
+        )
+    }
+
+    /// Everything the speaker has said back to its owner so far.
+    async fn speaker_said(alpha: &Viewer) -> Result<Vec<String>, BodyError> {
+        Ok(alpha
+            .conversations()
+            .await?
+            .into_iter()
+            .flat_map(|conversation| conversation.lines)
+            .filter(|line| line.text.contains(HEARD))
+            .map(|line| line.text)
+            .collect())
+    }
+
+    /// Wait until the speaker has said back the viewer's `@version` reply,
+    /// and return that line.
+    async fn version_heard(alpha: &Viewer) -> Result<String, BodyError> {
+        let started = tokio::time::Instant::now();
+        loop {
+            let said = speaker_said(alpha).await?;
+            if let Some(line) = said.iter().find(|line| line.contains(VERSION_REPLY)) {
+                return Ok(line.clone());
+            }
+            if started.elapsed() >= ANSWERED_WITHIN {
+                return Err(format!(
+                    "the speaker heard no @version reply on channel {VERSION_CHANNEL} within \
+                     {ANSWERED_WITHIN:?}; it said {said:?}"
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// The Restrictions window's row held by `object`, whose issuer column
+    /// names its key.
+    fn held_by(alpha: &Viewer, object: Uuid) -> UiLocator {
+        alpha
+            .ui()
+            .window(BEHAVIOURS)
+            .get(Locator::role(Role::ListItem).name_containing(object.to_string()))
+    }
+
+    /// **A rezzed object's commands, live** ([[viewer-rlv-command-intake]]):
+    /// with RLV on, the avatar rezzes a prim at the spot a map teleport
+    /// reaches on its grid, and writes a script into it that says
+    /// `@version=<channel>` and `@fly=n` to its owner
+    /// (`SL_E2E_GRID=opensim|aditi`; the fake grid runs no scripts, and
+    /// `fake_grid_rlv_commands` holds the intake over its UDP). The viewer's
+    /// reply is chatted on the channel, where the script hears it and says it
+    /// back; the Restrictions window lists `@fly` held by the prim's key. Then
+    /// the prim is deleted, which no object announces, and the expiry pass
+    /// lifts what it held: the window counts nothing. The prim is deleted also
+    /// when a check failed.
+    #[sl_e2e::stage_test]
+    fn a_rezzed_objects_handshake_is_answered_and_its_restriction_expires_with_it()
+    -> Result<(), TestError> {
+        stage("rlv_rezzed_object")
+            .needs(Need::LiveGrid(
+                "a script that speaks RLV to its owner (the fake grid runs none)",
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                objects::arrived(alpha).await?;
+                enable_rlv(alpha).await?;
+                sit::teleport_to(alpha, sit::build_spot(stage)).await?;
+                let (build, _spot) = objects::rez_a_prim(stage, alpha).await?;
+                let speaker = objects::the_selected_prim(alpha).await?;
+                let prim = alpha
+                    .world()
+                    .locator(WorldLocator::full_id(speaker))
+                    .timeout(WAIT);
+                let spoke: Result<(), BodyError> = async {
+                    let _name = objects::name_it(stage, alpha, &build, SPEAKER).await?;
+                    objects::write_a_script(alpha, &build, SPEAKER_SCRIPT).await?;
+                    let editor = objects::the_new_script_editor(alpha);
+                    let saved =
+                        editor.get(Locator::role(Role::Text).name_key("script-status-saved"));
+                    let _compiled = alpha
+                        .expect(&saved)
+                        .timeout(COMPILED_WITHIN)
+                        .to_be_visible()
+                        .await?;
+                    let _closed = editor.button_key("floater-chrome-close").click().await?;
+                    let _gone = alpha.expect(&editor).timeout(WAIT).to_be_hidden().await?;
+                    alpha.press("Escape").await?;
+                    alpha.press("Escape").await?;
+                    alpha.press("Ctrl+B").await?;
+                    let _hidden = alpha.expect(&build).timeout(WAIT).to_be_hidden().await?;
+
+                    let heard = version_heard(alpha).await?;
+                    tracing::info!(heard, "the speaker heard the @version reply");
+                    assert!(
+                        heard.contains("(RLVa "),
+                        "the @version reply names no RLVa version: {heard:?}"
+                    );
+                    open_rlva_window(
+                        alpha,
+                        &["menu-bar-rlva", "menu-bar-restrictions"],
+                        BEHAVIOURS,
+                    )
+                    .await?;
+                    let _listed = alpha
+                        .expect(&held_by(alpha, speaker))
+                        .timeout(WAIT)
+                        .to_contain_text("fly")
+                        .await?;
+                    let _counted = alpha
+                        .expect(
+                            &alpha
+                                .ui()
+                                .window(BEHAVIOURS)
+                                .test_id("rlv-behaviours-count"),
+                        )
+                        .to_have_text(&held(1, 1))
+                        .await?;
+                    close_window(alpha, BEHAVIOURS).await
+                }
+                .await;
+
+                // Deleted however the checks went, so that nothing is left
+                // standing for the next run.
+                if alpha.ui().window(BEHAVIOURS).is_visible().await? {
+                    close_window(alpha, BEHAVIOURS).await?;
+                }
+                objects::pie(alpha, &prim, &objects::DELETE).await?;
+                let _deleted = alpha
+                    .expect_world(&prim)
+                    .timeout(WAIT)
+                    .to_be_detached()
+                    .await?;
+                spoke?;
+
+                open_rlva_window(
+                    alpha,
+                    &["menu-bar-rlva", "menu-bar-restrictions"],
+                    BEHAVIOURS,
+                )
+                .await?;
+                let _lifted = alpha
+                    .expect(
+                        &alpha
+                            .ui()
+                            .window(BEHAVIOURS)
+                            .test_id("rlv-behaviours-count"),
+                    )
+                    .timeout(WAIT)
+                    .to_have_text(&held(0, 0))
+                    .await?;
+                let _gone = alpha
+                    .expect(&held_by(alpha, speaker))
+                    .to_be_detached()
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 }

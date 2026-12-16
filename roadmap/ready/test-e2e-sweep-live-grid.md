@@ -73,9 +73,11 @@ aditi:
 
 Either grid, from real objects and real failures:
 
-- [[viewer-rlv-command-intake]] and the RLV family: a worn object's `@`
-  commands, a collar's `@version` handshake, the expiry pass on a derezzed
-  prim.
+- [[viewer-rlv-command-intake]] and the RLV family:
+  [[test-e2e-live-rlv-rezzed-object]] took a rezzed prim's `@version`
+  handshake and `@fly=n`, and the expiry pass once it is deleted. Left: a
+  worn object's `@` commands (a collar's), once the object pie's Wear exists
+  ([[viewer-object-wear-attach]]).
 - [[viewer-p27-1]]: real PBR content.
 - [[viewer-ecs-idiom-audit]]: particle emitters that must not flicker.
 - [[viewer-perf-custom-static-raycast-index]]: two colliding physical
