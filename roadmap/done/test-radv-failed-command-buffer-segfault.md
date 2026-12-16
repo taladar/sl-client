@@ -2,7 +2,7 @@
 id: test-radv-failed-command-buffer-segfault
 title: A command buffer RADV fails to allocate crashes the test in Mesa's cleanup
 topic: test
-status: bugs
+status: done
 origin: a commit hook's suite run, 2026-12-15
 refs: []
 ---
@@ -40,7 +40,28 @@ not a second crash.
   crash, so the Mesa fix alone would make this a test failure that names the
   cause.
 
-## To do
+## Upstream fix
 
-Check Mesa upstream for the fix; if there is none, report it. Watch for a
-recurrence without a live stage running beside the suite.
+Mesa fixed the error path on 2026-10-27 in d98a0a21, "radv: Avoid crashes
+during command buffer allocation failure" (merge request 45581): it
+initialises `msrtss_transients` before the command stream is created and
+guards `accel_struct_buffers`. It is on `main` only and was not nominated for
+stable, so no 26.3.x release carries it; 26.3.1 is the newest Mesa in the
+Gentoo tree. A backport to 26.3.1 applies cleanly to its sources; installed
+as a Gentoo user patch (`/etc/portage/patches/media-libs/mesa-26.3.1/`) and
+Mesa rebuilt, a failed allocation becomes a Vulkan out-of-memory error that
+wgpu reports, rather than a crash.
+
+The backport is installed on the test machine since 2026-12-15 23:39 (in
+`/etc/portage/patches/media-libs/mesa-26.3.1/`, rebuilt with
+`emerge -1 --selective=n media-libs/mesa`; plain `-1` merges nothing for an
+installed version). Drop the patch once a Mesa release carries d98a0a21; a
+newer version's directory name will not match it anyway.
+
+## Closed
+
+The crash is fixed on the test machine. Why the allocation failed is left
+to a recurrence, which now shows as an out-of-memory error from wgpu naming
+the cause instead of a SIGSEGV; file that as its own item then, with the
+memory pressure of the moment (a live stage beside the suite, or the suite
+alone).

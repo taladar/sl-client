@@ -4,13 +4,14 @@
 
 use std::collections::BTreeSet;
 
+use bevy::input::keyboard::Key;
 use bevy::prelude::*;
 use sl_automation_proto::{
     AutomationError, Deadline, DragAmount, GroundPoint, HeldModifiers, Locator, ResponseBody,
     SnapSide, WorldAction, WorldLocator, WorldNode, WorldWaitCondition,
 };
 use sl_client_bevy::Uuid;
-use sl_viewer_ui_core::synthetic_input::InputActionId;
+use sl_viewer_ui_core::synthetic_input::{InputAction, InputActionId, InputStep};
 use sl_viewer_world_api::{
     ManipulatorAmount, ManipulatorAxis, ManipulatorHandle, ManipulatorQuery, SelectionSet,
     SnapRegime,
@@ -82,6 +83,7 @@ pub(super) fn act(
         reveal,
         deadline,
         stage,
+        reaims: 0,
     })))
 }
 
@@ -369,6 +371,9 @@ enum ActStage {
     Recheck(Box<Pursuit>, Box<WorldTarget>),
     /// Playing the gesture on the thing.
     Play(InputActionId, Box<WorldTarget>),
+    /// Closing, with `Escape`, the pie a right click opened while its target
+    /// moved on screen, before aiming again.
+    Dismiss(InputActionId),
 }
 
 /// An action on the one thing a world locator names.
@@ -383,6 +388,8 @@ pub(super) struct WorldAct {
     deadline: Deadline,
     /// Where it stands.
     stage: ActStage,
+    /// How many right clicks were dismissed and aimed again.
+    reaims: u32,
 }
 
 impl WorldAct {
@@ -439,14 +446,62 @@ impl WorldAct {
                 if !finished(world, *id) {
                     return Step::Pending;
                 }
+                if target.intent() == WorldIntent::RightClick
+                    && self.reaims < MAX_REAIMS
+                    && !target.held(world)
+                {
+                    // The pie that opened may be another object's: close it
+                    // and aim again.
+                    self.reaims = self.reaims.saturating_add(1);
+                    info!(
+                        target = %target.node.full_id,
+                        reaims = self.reaims,
+                        "a right click's target moved on screen as it was played; closing the \
+                         pie and aiming again"
+                    );
+                    let dismiss = InputAction::from_steps(vec![InputStep::Idle; DISMISS_AFTER])
+                        .then(InputAction::tap(KeyCode::Escape, Key::Escape));
+                    return match enqueue(world, dismiss) {
+                        Ok(id) => {
+                            self.stage = ActStage::Dismiss(id);
+                            Step::Pending
+                        }
+                        Err(error) => Step::fail(error),
+                    };
+                }
                 Step::done(ResponseBody::WorldDone {
                     node: target.node.clone(),
                     hit_point: target.hit_point,
                 })
             }
+            ActStage::Dismiss(id) => {
+                if !finished(world, *id) {
+                    return Step::Pending;
+                }
+                let aim = WorldAim::new(self.locator.clone(), WorldIntent::RightClick)
+                    .with_deadline(self.deadline);
+                self.stage = ActStage::Aim(Box::new(if self.reveal {
+                    aim
+                } else {
+                    aim.without_reveal()
+                }));
+                Step::Pending
+            }
         }
     }
 }
+
+/// How many times a right click whose target moved on screen while it was
+/// played ([`WorldTarget::held`]) is dismissed and aimed again before the pie
+/// it opened is taken as it is.
+const MAX_REAIMS: u32 = 3;
+
+/// The frames a dismissal rests before its `Escape`, so that the pie the right
+/// click opens is there to close: the click's pick resolves a frame or two
+/// after the press, and the pie opens on it and settles over two more. An
+/// `Escape` before it left the pie open (seen on aditi), for the next aim to
+/// work around.
+const DISMISS_AFTER: usize = 8;
 
 /// Where a ground action stands.
 enum GroundStage {

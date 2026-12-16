@@ -843,6 +843,13 @@ fn open_object_menu(
         target.name = None;
         let mut conditions = Vec::new();
         let flags = request.hit.summary.flags;
+        debug!(
+            picked = ?request.hit.summary.picked_scoped,
+            root = ?request.hit.summary.root_scoped,
+            root_full = %request.hit.summary.root_full.uuid(),
+            flags = format_args!("{flags:#010x}"),
+            "object pie opened"
+        );
         if flags & FLAGS_HANDLE_TOUCH != 0 {
             conditions.push(TARGET_TOUCHABLE);
         }

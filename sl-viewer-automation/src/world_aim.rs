@@ -84,6 +84,15 @@ const PIXEL_TOLERANCE: f32 = 0.5;
 /// keeps a probed point well inside the target.
 const EDGE_FRACTION: f32 = 0.05;
 
+/// How far a corner of the target's box may have moved on screen between the
+/// probe that landed on it and the end of the click aimed there, as a
+/// fraction of the smaller side of its projected box, and the click still be
+/// taken to have landed on it: three quarters of the fifth of a face that
+/// keeps every candidate point from the face's edges ([`LATTICE`]). The
+/// idle sway of the head the follow camera holds stays well under it; a
+/// camera gliding off stays well over it.
+const CLICK_DRIFT_FRACTION: f32 = 0.15;
+
 /// How far, logical pixels, a point a pursuit acts on may move on screen
 /// between two polls with the camera still counted as holding: a click lands
 /// within it, and a ground pick is accepted anywhere in a footprint three
@@ -215,6 +224,52 @@ impl WorldTarget {
     pub fn input(&self) -> InputAction {
         gesture(self.intent, self.aim)
     }
+
+    /// What will be done to it.
+    #[must_use]
+    pub(crate) const fn intent(&self) -> WorldIntent {
+        self.intent
+    }
+
+    /// Whether the target still lies on screen where it did when a probe
+    /// landed on it: no corner of its projected box moved by more than
+    /// [`CLICK_DRIFT_FRACTION`] of the box's smaller side (at least
+    /// [`PIXEL_TOLERANCE`]), so the click played since landed on it too. The
+    /// aim checks that the camera holds still before it probes and while the
+    /// probes are read, not after: a camera that starts to move once they
+    /// have landed carries the click off the target, onto whatever stood
+    /// behind it, and nothing else says so. The own avatar standing up does
+    /// that: the follow camera glides after it, and on aditi a right click
+    /// 0.6 s after a Stand Up opened the pie of the Linden prim beyond the
+    /// cube it aimed at.
+    #[must_use]
+    pub(crate) fn held(&self, world: &mut World) -> bool {
+        let Some(now) = screen_projection(world, &self.node) else {
+            debug!(target = %self.node.full_id, "world aim: the target is off screen since the click");
+            return false;
+        };
+        let (moved, tolerance) = click_drift(self.bounds, now.bounds);
+        if moved >= tolerance {
+            debug!(
+                target = %self.node.full_id,
+                moved,
+                tolerance,
+                "world aim: the target moved on screen since the click was aimed"
+            );
+        }
+        moved < tolerance
+    }
+}
+
+/// How far, logical pixels, the projected box `aimed` (where the target was
+/// when a probe landed on it) has moved to `now`, its farthest corner, and how
+/// far it may for a click aimed into it to have landed on it
+/// ([`CLICK_DRIFT_FRACTION`] of `aimed`'s smaller side, at least
+/// [`PIXEL_TOLERANCE`]).
+fn click_drift(aimed: Rect, now: Rect) -> (f32, f32) {
+    let tolerance = (aimed.width().min(aimed.height()) * CLICK_DRIFT_FRACTION).max(PIXEL_TOLERANCE);
+    let moved = now.min.distance(aimed.min).max(now.max.distance(aimed.max));
+    (moved, tolerance)
 }
 
 /// The gesture `intent` is, aimed at `aim` (logical pixels).
@@ -893,6 +948,13 @@ impl WorldAim {
             let _read = probing.pending.pop_front();
             match verdict {
                 Verdict::OnTarget(world_point) => {
+                    debug!(
+                        target = %node.full_id,
+                        ?point,
+                        eye = ?sight.eye,
+                        ?world_point,
+                        "world aim: a probe lands on the target"
+                    );
                     abandon_all(world, &mut probing);
                     return Ok(self.ready(world, node, point, world_point, probing.bounds));
                 }

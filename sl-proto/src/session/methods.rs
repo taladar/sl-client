@@ -3595,12 +3595,25 @@ impl Session {
                     .and_then(|circuit_id| self.world.objects_in(circuit_id));
                 let mut entries = Vec::with_capacity(update.object_data.len());
                 let mut misses = Vec::new();
+                let mut reflagged = Vec::new();
                 for block in &update.object_data {
                     let local_id = RegionLocalObjectId(block.id);
                     let held = cached.and_then(|sim| sim.get(&local_id));
                     let hit = held.is_some_and(|object| object.crc == block.crc);
                     if !hit {
                         misses.push(local_id);
+                    }
+                    // A hit still carries the object's update flags, which
+                    // the CRC does not cover: the agent-relative bits (you
+                    // own it, may modify, copy) can change while the object
+                    // does not, and the reference loads them on every hit
+                    // (`LLViewerRegion::probeCache` → `loadFlags`). All ones
+                    // is its "invalid" marker and is ignored, as there.
+                    if hit
+                        && block.update_flags != u32::MAX
+                        && held.is_some_and(|object| object.update_flags != block.update_flags)
+                    {
+                        reflagged.push((local_id, block.update_flags));
                     }
                     entries.push(ObjectStreamEntry {
                         local_id,
@@ -3615,6 +3628,27 @@ impl Session {
                     RegionHandle(update.region_data.region_handle),
                 );
                 batch.entries = entries;
+                if let Some(circuit_id) = self.circuit_id_for(from) {
+                    for (local_id, flags) in reflagged {
+                        let Some(object) = self
+                            .world
+                            .objects_in_mut(circuit_id)
+                            .and_then(|sim| sim.get_mut(&local_id))
+                        else {
+                            continue;
+                        };
+                        tracing::debug!(
+                            local_id = local_id.0,
+                            full_id = %object.full_id.uuid(),
+                            was = format_args!("{:#010x}", object.update_flags),
+                            now = format_args!("{flags:#010x}"),
+                            "a cache hit changed an object's update flags"
+                        );
+                        object.update_flags = flags;
+                        let changed = Box::new(object.clone());
+                        self.events.push_back(Event::ObjectUpdated(changed));
+                    }
+                }
                 batch.close(self);
                 // A probe sent before the object's kill must not fetch it back.
                 misses

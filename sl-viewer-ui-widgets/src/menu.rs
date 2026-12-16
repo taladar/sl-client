@@ -625,7 +625,7 @@ const ENTRY_FONT: f32 = 12.0;
 const CHECK_FONT: f32 = ENTRY_FONT - 3.0;
 
 /// The z-index a menu popup renders at — above every floater and panel.
-const MENU_Z_INDEX: i32 = 10_000;
+const MENU_Z_INDEX: i32 = sl_viewer_ui_core::ui::MENU_Z;
 
 // ---------------------------------------------------------------------------
 // Components tying the widget together.

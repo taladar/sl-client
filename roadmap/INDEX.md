@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 267 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 9 |
-| done | 1736 |
+| bugs | 7 |
+| done | 1738 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2241** |
@@ -1092,12 +1092,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (9)
+## bugs (7)
 
 ### viewer
 
-- [`viewer-crossed-vehicle-delete-disabled`](bugs/viewer-crossed-vehicle-delete-disabled.md)
-  — An own vehicle's pie greyed out Delete after it crossed a border on aditi
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1116,10 +1114,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — The offline link case once misread which cubes were linked on fake-sl
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
-- [`test-radv-failed-command-buffer-segfault`](bugs/test-radv-failed-command-buffer-segfault.md)
-  — A command buffer RADV fails to allocate crashes the test in Mesa's cleanup
 
-## done (1736)
+## done (1738)
 
 ### protocol
 
@@ -1967,6 +1963,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-plugin-groups` (done))
 - [`viewer-create-shift-drag-duplicate`](done/viewer-create-shift-drag-duplicate.md)
   — Create tool — Shift-drag to duplicate an object into a new one
+- [`viewer-crossed-vehicle-delete-disabled`](done/viewer-crossed-vehicle-delete-disabled.md)
+  — An own vehicle's pie greyed out Delete after it crossed a border on aditi
 - [`viewer-crossing-movement-locks-up`](done/viewer-crossing-movement-locks-up.md)
   — Movement locks up after a region crossing (stand-up anim, esp. onto lower
   terrain)
@@ -4404,6 +4402,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Presence online/offline — [aditi] variant
 - [`test-profile-edit-roundtrip`](done/test-profile-edit-roundtrip-update-profile-interests-read-back.md)
   — update profile / interests; read back
+- [`test-radv-failed-command-buffer-segfault`](done/test-radv-failed-command-buffer-segfault.md)
+  — A command buffer RADV fails to allocate crashes the test in Mesa's cleanup
 - [`test-reliable-retransmit`](done/test-reliable-retransmit-exercise-reliable-resend-under-loss.md)
   — exercise reliable resend under loss
 - [`test-script-dialog`](done/test-script-dialog-receive-a-scriptdialog-reply.md)

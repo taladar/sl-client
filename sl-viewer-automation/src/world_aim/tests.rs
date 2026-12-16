@@ -2,7 +2,7 @@ use bevy::math::Affine3A;
 use bevy::prelude::*;
 use pretty_assertions::assert_eq;
 
-use super::{Candidates, candidates};
+use super::{Candidates, candidates, click_drift};
 
 /// The viewport of the pinhole camera, logical pixels.
 const VIEWPORT: Vec2 = Vec2::new(800.0, 600.0);
@@ -210,4 +210,28 @@ fn a_pose_is_still_while_the_box_holds_still_on_screen() {
         !speck_here.same(&speck_moved),
         "a target a pixel or two across must hold to the pixel tolerance"
     );
+}
+
+#[test]
+fn a_click_holds_through_a_sway_and_not_through_a_glide() -> Result<(), &'static str> {
+    // A 0.5 m cube 3.8 m ahead, as the crossed vehicle stood from the
+    // follow camera on aditi.
+    let target = cube(Vec3::new(0.0, 0.0, -3.8), 0.5);
+    let seen_from = |eye: Vec3| {
+        candidates(&target, eye, VIEWPORT, |point| pinhole(point - eye))
+            .bounds
+            .ok_or("the cube is ahead")
+    };
+    let aimed = seen_from(Vec3::ZERO)?;
+    let (swayed, tolerance) = click_drift(aimed, seen_from(Vec3::new(0.02, 0.0, 0.0))?);
+    assert!(
+        swayed < tolerance,
+        "two centimetres of head sway between probe and click ({swayed} px) keeps the click on it"
+    );
+    let (glided, tolerance) = click_drift(aimed, seen_from(Vec3::new(0.3, 0.0, 0.5))?);
+    assert!(
+        glided >= tolerance,
+        "a camera gliding off after a stand-up ({glided} px) carries the click away"
+    );
+    Ok(())
 }

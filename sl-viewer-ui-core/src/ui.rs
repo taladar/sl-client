@@ -1181,6 +1181,12 @@ pub fn focus_within(focused: Entity, viewport: Entity, child_of: &Query<&ChildOf
 /// dead — the bar would win the pick at `9000` over a docked floater at `0`).
 pub const BOTTOM_BAR_Z: i32 = 9_000;
 
+/// The z-index menus render at, the reference's menu holder: a menu popup and
+/// a live pie menu, above every floater, panel and both bars. A pie opened
+/// low on the screen reaches over the bottom bar and the chat bar, and its
+/// south slices must still be drawn there and take the click.
+pub const MENU_Z: i32 = 10_000;
+
 #[cfg(test)]
 mod tests {
     use super::{

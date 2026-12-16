@@ -21239,6 +21239,86 @@ mod test {
         Ok(())
     }
 
+    /// **A cache hit loads the update flags it carries**
+    /// (viewer-crossed-vehicle-delete-disabled): the agent-relative flags are
+    /// not part of the CRC, so a simulator can change them with an
+    /// `ObjectUpdateCached` for an object the viewer already holds, as the
+    /// reference's `probeCache` → `loadFlags` expects. Dropping them left an
+    /// own object without `FLAGS_OBJECT_YOU_OWNER`, and its pie without
+    /// Delete. The hit fetches nothing; all ones is the reference's
+    /// "invalid" marker and changes nothing.
+    #[test]
+    fn a_cache_hit_loads_its_update_flags() -> Result<(), TestError> {
+        const YOU_OWNER: u32 = 0x0000_0004;
+        let now = Instant::now();
+        let mut session = established(now)?;
+        let circuit = session.root_circuit_id().ok_or("no circuit")?;
+        drain(&mut session)?;
+        let update = object_update(400, 0x5678, zero_vec());
+        session.handle_datagram(sim_addr(), &server_message(&update, 5, true)?, now)?;
+        drain(&mut session)?;
+        drain_events(&mut session);
+        let scoped = ScopedObjectId::new(circuit, sl_proto::RegionLocalObjectId(400));
+        let flags_of = |session: &sl_proto::Session| session.object(scoped).map(|o| o.update_flags);
+        assert_eq!(
+            flags_of(&session),
+            Some(0),
+            "the full update carried no flags"
+        );
+
+        let probe = |sequence, update_flags| -> Result<Vec<u8>, TestError> {
+            let cached = AnyMessage::ObjectUpdateCached(ObjectUpdateCached {
+                region_data: ObjectUpdateCachedRegionDataBlock {
+                    region_handle: OBJ_REGION,
+                    time_dilation: 0xFFFF,
+                },
+                object_data: vec![ObjectUpdateCachedObjectDataBlock {
+                    id: 400,
+                    crc: 42,
+                    update_flags,
+                }],
+            });
+            server_message(&cached, sequence, true)
+        };
+        session.handle_datagram(sim_addr(), &probe(6, YOU_OWNER)?, now)?;
+        assert_eq!(
+            flags_of(&session),
+            Some(YOU_OWNER),
+            "the hit loaded its flags"
+        );
+        let events = drain_events(&mut session);
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                Event::ObjectUpdated(object)
+                    if object.local_id.0 == 400 && object.update_flags == YOU_OWNER
+            )),
+            "…and the change is announced, got {events:?}"
+        );
+        let sent = drain(&mut session)?;
+        assert!(
+            !sent
+                .iter()
+                .any(|message| matches!(message, AnyMessage::RequestMultipleObjects(_))),
+            "…and a hit fetches nothing"
+        );
+
+        session.handle_datagram(sim_addr(), &probe(7, u32::MAX)?, now)?;
+        assert_eq!(
+            flags_of(&session),
+            Some(YOU_OWNER),
+            "all ones changes nothing"
+        );
+        let events = drain_events(&mut session);
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::ObjectUpdated(_))),
+            "…and announces nothing, got {events:?}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn kill_object_removes_from_cache() -> Result<(), TestError> {
         let now = Instant::now();

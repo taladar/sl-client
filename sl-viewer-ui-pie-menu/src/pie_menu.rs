@@ -243,7 +243,7 @@ use sl_viewer_ui_core::i18n::Translator;
 use sl_viewer_ui_core::semantic::{Role, Semantic};
 use sl_viewer_ui_core::skin::text_role;
 use sl_viewer_ui_core::skin_palette::{SkinColors, SkinPalette};
-use sl_viewer_ui_core::ui::{UiRoot, column};
+use sl_viewer_ui_core::ui::{MENU_Z, UiRoot, column};
 use sl_viewer_ui_core::ui_element::{ElementCx, RadialCentre, RadialPlacement, UiAction};
 use sl_viewer_ui_core::ui_font::UiFont;
 
@@ -1626,6 +1626,11 @@ fn open_pie_menus(
             // and the measurement is what the clamp needs. One frame of a menu in
             // the wrong place is a flicker; hiding it costs nothing.
             Visibility::Hidden,
+            // In the menu layer, as the reference's pies live in its menu
+            // holder: above the floaters and both bars. Under them, a pie
+            // opened low on the screen had its south slices drawn beneath
+            // the chat bar, which took their clicks (More, on aditi).
+            GlobalZIndex(MENU_Z),
             PiePlacement {
                 requested: request.at,
                 placed: false,
@@ -3268,6 +3273,58 @@ mod tests {
                 point.name()
             );
         }
+        Ok(())
+    }
+
+    /// **A live pie is drawn over the bars.** A pie opened low on the screen
+    /// reaches over the bottom bar and the chat bar in it; on aditi its south
+    /// slice (More) lay under the chat bar, drawn beneath it and covered. Here
+    /// a bar at the bottom bar's z-index covers the whole pie: the pie stacks
+    /// above it (the order Bevy draws and picks UI in), and a click on a
+    /// label still commits that slice.
+    #[test]
+    fn a_live_pie_takes_a_click_over_the_bottom_bar() -> Result<(), TestError> {
+        let mut app = pointer_pie_app()?;
+        let bar = app
+            .world_mut()
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+                GlobalZIndex(sl_viewer_ui_core::ui::BOTTOM_BAR_Z),
+                Pickable::default(),
+                Name::new("bottom-bar"),
+            ))
+            .id();
+        settle(&mut app);
+        let pie = find_by_name(&mut app, "pie-menu").ok_or("the pie closed")?;
+        let label = find_by_name(&mut app, &format!("pie-label:{}", Compass::North.name()))
+            .ok_or("the pie has no north label")?;
+        let stack = &app.world().resource::<bevy::ui::UiStack>().uinodes;
+        let place = |entity: Entity| stack.iter().position(|node| *node == entity);
+        let bar_at = place(bar).ok_or("the bar is not in the UI stack")?;
+        for (what, entity) in [("the pie", pie), ("its label", label)] {
+            let at = place(entity).ok_or("the pie is not in the UI stack")?;
+            assert!(
+                at > bar_at,
+                "{what} stacks at {at}, under the bar at {bar_at}: it is drawn beneath it"
+            );
+        }
+        let at = label_centre(&mut app, Compass::North)?;
+        pointer_click(&mut app, at);
+        assert_eq!(
+            drain_actions(&mut app),
+            vec![UiAction {
+                element: "radial-menu",
+                action: "touch",
+            }],
+            "the pie is in the menu layer, above the bar"
+        );
         Ok(())
     }
 

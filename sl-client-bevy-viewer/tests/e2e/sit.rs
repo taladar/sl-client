@@ -319,8 +319,11 @@ mod test {
     /// the two permissions a sit grants without a dialog, taking two controls
     /// once granted. Then it waits five seconds (ten ticks) and steps the
     /// cube 1.9 m every half second with `llSetPos` towards the nearest
-    /// border that has a region behind it (`llEdgeOfWorld`), five steps past
-    /// it. If that leaves it in the region it started in, it is made physical
+    /// border that has a region behind it (`llEdgeOfWorld`), two steps past
+    /// it: still moving in the region entered, but short of what stands
+    /// beyond the border (five steps carried it into a pavilion in Ahern,
+    /// and against a building there, where the stand-up and the delete
+    /// could not click it). If that leaves it in the region it started in, it is made physical
     /// and weightless and pushed with `llSetVelocity` instead, as
     /// `seated-crossing` does; aditi has carried it each way. Everything it
     /// says to its owner starts `SC|`, then what happened, its region and
@@ -334,7 +337,7 @@ mod test {
         float best = 1000.0; integer i; for (i = 0; i < 8; i += 2) { \
         float far = llList2Float(ways, i); vector way = llList2Vector(ways, i + 1); \
         if (far < best && !llEdgeOfWorld(p, way)) { best = far; dir = way; } } \
-        if (best > 999.0) return 0; return (integer)(best / STEP) + 5; } \
+        if (best > 999.0) return 0; return (integer)(best / STEP) + 2; } \
         default { state_entry() { llSitTarget(<0.0, 0.0, 1.0>, ZERO_ROTATION); say(\"ready\"); } \
         changed(integer change) { if (change & CHANGED_LINK) { key sitter = llAvatarOnSitTarget(); \
         if (sitter != NULL_KEY && sitter != rider) { rider = sitter; \
@@ -365,7 +368,7 @@ mod test {
     const CROSSED_WITHIN: Duration = Duration::from_secs(180);
 
     /// How long the ride is watched once the avatar is in the region
-    /// entered: past the five steps the vehicle goes on, and the grid's
+    /// entered: past the two steps the vehicle goes on, and the grid's
     /// re-sends of the riders.
     const WATCHED_AFTER: Duration = Duration::from_secs(10);
 

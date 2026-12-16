@@ -1177,8 +1177,8 @@ pub fn resolve_right_click_pick(
             continue;
         };
         debug!(
-            "right click at {cursor:?}: the pick struck {:?}",
-            hit.resolution
+            "right click at {cursor:?}: the pick struck {:?} at {:?} along a ray from {:?}",
+            hit.resolution, hit.world_point, pick.ray.origin
         );
         match hit.resolution {
             PickResolution::Avatar { agent, worn: None } => {
