@@ -43,6 +43,7 @@
 pub(crate) mod test {
     use core::time::Duration;
 
+    use bevy::math::Quat;
     use pretty_assertions::assert_eq;
     use serde_json::json;
     use sl_automation_proto::{
@@ -53,9 +54,12 @@ pub(crate) mod test {
     use sl_fake_grid::{Heightfield, RegionConfig, TerrainFixture};
     use sl_proto::RegionCoordinates;
     use sl_viewer_driver::Viewer;
+    use sl_viewer_edit::edit_math::{
+        euler_deg_to_rotation, quat_to_rotation, rotation_to_euler_deg,
+    };
 
-    use crate::handover::test as handover;
     use crate::objects::test as objects;
+    use crate::sit::test as sit;
 
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
@@ -620,6 +624,62 @@ pub(crate) mod test {
         Ok(())
     }
 
+    /// The Build window's rotation fields (degrees about X, Y, Z) for the
+    /// ramp: pitched [`RAMP_PITCH_DEG`] about its own Y, which tips its +X
+    /// end up, then turned to `heading` (radians from east). The fields
+    /// compose as the reference's `LLQuaternion::setQuat(roll, pitch, yaw)`,
+    /// the yaw applied first and the pitch then about the region's Y, so
+    /// `[0, -pitch, heading]` tilts the ramp sideways for any heading but
+    /// east; the triple is read off the wanted rotation instead.
+    fn ramp_turn_deg(heading: f32) -> [f32; 3] {
+        let turn = Quat::from_rotation_z(heading)
+            .mul_quat(Quat::from_rotation_y(-RAMP_PITCH_DEG.to_radians()));
+        rotation_to_euler_deg(&quat_to_rotation(turn))
+    }
+
+    /// Where the rotation the Build window makes of `fields` (degrees about
+    /// X, Y, Z) carries a prim's +X and +Y axes.
+    fn axes_of(fields: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+        let rotation = euler_deg_to_rotation(fields);
+        let quat = [rotation.x, rotation.y, rotation.z, rotation.s];
+        (turned(quat, [1.0, 0.0, 0.0]), turned(quat, [0.0, 1.0, 0.0]))
+    }
+
+    /// The ramp's rotation fields tip its +X end up along every heading and
+    /// keep its sides level, read through the Build window's own Euler
+    /// composition; the plain `[0, -pitch, heading]` the stage typed before
+    /// tilted a ramp built south sideways, as aditi showed.
+    #[test]
+    fn the_ramp_rises_along_every_heading_and_keeps_its_sides_level() {
+        let pitch = RAMP_PITCH_DEG.to_radians();
+        for heading_deg in [0.0_f32, 45.0, 90.0, 180.0, -90.0, -135.0] {
+            let heading = heading_deg.to_radians();
+            let (up_the_ramp, across) = axes_of(ramp_turn_deg(heading));
+            let wanted = [
+                heading.cos() * pitch.cos(),
+                heading.sin() * pitch.cos(),
+                pitch.sin(),
+            ];
+            for (got, want) in up_the_ramp.into_iter().zip(wanted) {
+                assert!(
+                    (got - want).abs() < 1.0e-4,
+                    "heading {heading_deg}°: +X goes to {up_the_ramp:?}, not {wanted:?}"
+                );
+            }
+            let [_x, _y, side_rise] = across;
+            assert!(
+                side_rise.abs() < 1.0e-4,
+                "heading {heading_deg}°: the ramp's side rises {side_rise}"
+            );
+        }
+        let (_up, across) = axes_of([0.0, -RAMP_PITCH_DEG, -90.0]);
+        let [_x, _y, side_rise] = across;
+        assert!(
+            side_rise.abs() > 0.2,
+            "the plain triple tilts a ramp built south sideways: {across:?}"
+        );
+    }
+
     /// The prims the floor stage builds, by full id: the ramp and the floor.
     struct Built {
         /// The ramp.
@@ -664,15 +724,7 @@ pub(crate) mod test {
         let (build, _spot) = objects::rez_a_prim(stage, alpha).await?;
         let ramp = objects::the_selected_prim(alpha).await?;
         let _ramp_name = objects::name_it(stage, alpha, &build, "Ramp").await?;
-        // Pitched about its own Y, which tips its +X end up, then turned to
-        // the heading.
-        objects::shape_and_place(
-            &build,
-            RAMP_SIZE,
-            [0.0, -RAMP_PITCH_DEG, heading_deg],
-            ramp_at,
-        )
-        .await?;
+        objects::shape_and_place(&build, RAMP_SIZE, ramp_turn_deg(heading), ramp_at).await?;
         let _spot = objects::place_a_prim(stage, alpha, &build, Some(ramp)).await?;
         let floor = objects::the_selected_prim(alpha).await?;
         let _floor_name = objects::name_it(stage, alpha, &build, "Floor").await?;
@@ -856,30 +908,17 @@ pub(crate) mod test {
         Ok(())
     }
 
-    /// The aditi region the prim-floor stage builds in: the sandbox, whose
-    /// teleports and `uri:` starts all arrive at its landing point, where
-    /// nobody may build.
-    const ADITI_BUILD_REGION: &str = "Mauve";
-
-    /// Where in [`ADITI_BUILD_REGION`] the stage builds, region metres: the
-    /// parcel `fixtures.aditi.toml`'s `build_location` names, which lets the
-    /// pool's avatars build for tens of metres east of it.
-    const ADITI_BUILD_SPOT: [f32; 2] = [52.0, 62.0];
-
-    /// The heading the stage builds along there, radians from east: east,
-    /// onto the land that may be built on.
-    const BUILD_HEADING: f32 = 0.0;
-
-    /// How close to a spot the avatar has to stand to be there, metres.
-    const AT_THE_SPOT: f32 = 1.5;
+    /// The heading the stage builds along on aditi, radians from east:
+    /// south, down the land. At [`sit::build_spot`] the land rises some 6°
+    /// to the east and as much to the north, so a ramp built east rose no
+    /// faster than the land (the foot plane 0.03 and 0.1 m over it two
+    /// metres up). The process backend's spot, 16 m north of the other's,
+    /// ends its ramp and floor some 4 m short of where the other stands.
+    const BUILD_HEADING: f32 = -core::f32::consts::FRAC_PI_2;
 
     /// How far from a heading the avatar may face once turned to it,
     /// radians.
     const FACING_WITHIN: f32 = 0.08;
-
-    /// How far from its bearing to a spot the avatar may face and still walk
-    /// on towards it, radians.
-    const AIM_WITHIN: f32 = 0.2;
 
     /// How many frames a turn key is held at most: halved after each turn
     /// past the heading.
@@ -887,20 +926,6 @@ pub(crate) mod test {
 
     /// How long a turn to a heading may take.
     const TURN_WITHIN: Duration = Duration::from_secs(60);
-
-    /// How far from a spot the walk there holds the forward key for
-    /// [`WALK_FRAMES`] rather than a [`STEP_FRAMES`] tap, metres.
-    const FAR_FROM_THE_SPOT: f32 = 8.0;
-
-    /// How many walks in a row may leave the avatar no closer to a spot
-    /// before it counts as stuck.
-    const STUCK_AFTER: u32 = 8;
-
-    /// How long a walk to a spot may take.
-    const GO_WITHIN: Duration = Duration::from_secs(300);
-
-    /// How long a teleport into the build region may take.
-    const ARRIVE_WITHIN: Duration = Duration::from_secs(120);
 
     /// `heading` less `target`, wrapped to `-π..=π`.
     fn heading_off(heading: f32, target: f32) -> f32 {
@@ -948,81 +973,11 @@ pub(crate) mod test {
         }
     }
 
-    /// Walk the avatar to within [`AT_THE_SPOT`] of `spot` (region metres),
-    /// turning it towards the spot whenever it faces more than
-    /// [`AIM_WITHIN`] off, and letting it come to rest after each hold of
-    /// the forward key, as [`step_from`] does.
-    async fn go_to(alpha: &Viewer, spot: [f32; 2]) -> Result<(), BodyError> {
-        let started = std::time::Instant::now();
-        let [spot_x, spot_y] = spot;
-        let mut closest = f32::INFINITY;
-        let mut no_closer: u32 = 0;
-        loop {
-            let [x, y, z] = at_rest(alpha).await?;
-            let left = (spot_x - x).hypot(spot_y - y);
-            if closest.is_infinite() {
-                tracing::info!(at = ?[x, y, z], left, ?spot, "walking to the spot");
-            } else {
-                tracing::debug!(at = ?[x, y, z], left, closest, "a step towards the spot");
-            }
-            if left <= AT_THE_SPOT {
-                tracing::info!(left, ?spot, "walked to the spot");
-                return Ok(());
-            }
-            if left < closest - AT_REST {
-                closest = left;
-                no_closer = 0;
-            } else {
-                no_closer = no_closer.saturating_add(1);
-            }
-            if no_closer >= STUCK_AFTER || started.elapsed() >= GO_WITHIN {
-                return Err(format!(
-                    "the walk to {spot:?} came no closer than {closest} m: {:?}",
-                    alpha.agent().await?
-                )
-                .into());
-            }
-            let bearing = (spot_y - y).atan2(spot_x - x);
-            if heading_off(heading_known(alpha).await?, bearing).abs() > AIM_WITHIN {
-                turn_to(alpha, bearing, AIM_WITHIN / 2.0).await?;
-            }
-            let frames = if left > FAR_FROM_THE_SPOT {
-                WALK_FRAMES
-            } else {
-                STEP_FRAMES
-            };
-            alpha.hold("ArrowUp", frames).await?;
-        }
-    }
-
-    /// On aditi, bring the avatar to the build spot, facing [`BUILD_HEADING`]:
-    /// by the world map into [`ADITI_BUILD_REGION`] if it stands elsewhere,
-    /// which lands it at the landing point, and on foot from there, as no
-    /// teleport may end anywhere else in that region.
-    async fn to_the_aditi_build_spot(alpha: &Viewer) -> Result<(), BodyError> {
-        let agent = alpha.agent().await?;
-        let region = agent
-            .region
-            .as_ref()
-            .and_then(|region| region.name.as_deref());
-        if region != Some(ADITI_BUILD_REGION) {
-            tracing::info!(
-                ?region,
-                "teleporting to {ADITI_BUILD_REGION} to build there"
-            );
-            handover::ask_teleport(alpha, ADITI_BUILD_REGION).await?;
-            let _there = alpha
-                .expect_state(Probe::Agent)
-                .at("/region/name")
-                .timeout(ARRIVE_WITHIN)
-                .to_equal(json!(ADITI_BUILD_REGION))
-                .await?;
-            let _closed = alpha
-                .menu_path(&["menu-bar-world", "menu-bar-world-map"])
-                .await?;
-            objects::arrived(alpha).await?;
-        }
-        go_to(alpha, ADITI_BUILD_SPOT).await?;
+    /// On aditi, bring the avatar to the Morris sandbox spot the seated
+    /// crossing rezzes at ([`sit::build_spot`]), which a map teleport reaches
+    /// directly, and turn it to [`BUILD_HEADING`].
+    async fn to_the_aditi_build_spot(stage: &Stage, alpha: &Viewer) -> Result<(), BodyError> {
+        sit::teleport_to(alpha, sit::build_spot(stage)).await?;
         turn_to(alpha, BUILD_HEADING, FACING_WITHIN).await
     }
 
@@ -1036,10 +991,10 @@ pub(crate) mod test {
     /// overrider's stand keeps its own legs. The prims are deleted again.
     ///
     /// It needs a dozen metres of empty land the avatar may build on ahead
-    /// of it: on the local OpenSim each start is on such ground. On aditi
-    /// the avatar walks to Mauve 52/62 and turns east first (teleporting
-    /// into Mauve if it stands elsewhere): a `uri:` start or a teleport into
-    /// Mauve is routed to its landing point, where nobody may build.
+    /// of it: on the local OpenSim each start is on such ground. On aditi,
+    /// which logs the avatar in wherever the last stage left it, the avatar
+    /// first teleports to the Morris sandbox the seated crossing rezzes in
+    /// and turns south, down the land.
     #[sl_e2e::stage_test]
     fn the_own_avatar_walks_up_a_prim_ramp_onto_a_prim_floor() -> Result<(), TestError> {
         StageBuilder::new("movement_prim_floor")
@@ -1052,7 +1007,7 @@ pub(crate) mod test {
                 let alpha = &stage.viewer("Alpha")?;
                 objects::arrived(alpha).await?;
                 if stage.on_grid() == Grid::Aditi {
-                    to_the_aditi_build_spot(alpha).await?;
+                    to_the_aditi_build_spot(stage, alpha).await?;
                 }
                 stands_on_a_foot_plane(alpha).await?;
                 let from = position_known(alpha).await?;

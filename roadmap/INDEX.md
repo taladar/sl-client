@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 267 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1740 |
+| bugs | 7 |
+| done | 1741 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2244** |
@@ -1092,7 +1092,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -1112,13 +1112,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
-- [`test-e2e-aditi-mauve-walk-blocked`](bugs/test-e2e-aditi-mauve-walk-blocked.md)
-  — The walk to the aditi build spot in Mauve meets walls since the landing
-  point moved
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1740)
+## done (1741)
 
 ### protocol
 
@@ -4050,6 +4047,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   GetDisplayNames
 - [`test-draw-distance`](done/test-draw-distance-set-draw-distance-confirm-no-error-and-any-echoed-state.md)
   — set draw distance; confirm no error and any echoed state
+- [`test-e2e-aditi-mauve-walk-blocked`](done/test-e2e-aditi-mauve-walk-blocked.md)
+  — The walk to the aditi build spot in Mauve meets walls since the landing
+  point moved
 - [`test-e2e-environment-parcel-layer`](done/test-e2e-environment-parcel-layer.md)
   — End-to-end test of the parcel environment layer when walking between parcels
   (blocked by `server-fake-grid-parcel-on-movement` (done),

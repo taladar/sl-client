@@ -2,9 +2,9 @@
 id: test-e2e-aditi-mauve-walk-blocked
 title: The walk to the aditi build spot in Mauve meets walls since the landing point moved
 topic: test
-status: bugs
+status: done
 origin: test-e2e-sweep-live-grid, the friendship stage's contested prim on aditi (2026-12-16)
-refs: [test-e2e-live-prim-floor-ramp, test-e2e-sweep-live-grid]
+refs: [test-e2e-live-prim-floor-ramp, test-e2e-sweep-live-grid, viewer-memory-after-aditi-login]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -41,3 +41,30 @@ directly. The ramp stage still walks to Mauve and will fail the same way.
 
 `go_to` now logs where each walk starts (info) and every step (debug,
 `RUST_LOG=e2e::movement=debug`), which is how the readings above were taken.
+
+## Done (2026-12-16)
+
+The ramp stage moved to Morris: on aditi it teleports to `sit.rs`'s
+`build_spot` (14/100, or 14/116 on the process backend) and no longer walks,
+so `go_to` and its constants went. Two more things came up there:
+
+- **East was uphill.** Built east, the ramp rose no faster than the land
+  (about 6° east and as much north at the spot): two metres up it the foot
+  plane lay 0.03 and 0.1 m over the land, under the stage's 0.2 m. The
+  stage now builds south, down the land. The process backend's ramp and
+  floor end some 4 m short of where the in-process avatar stands.
+- **The ramp's rotation was only right facing east.** The stage typed
+  `[0, -12, heading]` into the Build window, taking it as "pitch, then turn".
+  The fields compose as the reference's `LLQuaternion::setQuat(roll, pitch,
+  yaw)` (`LLPanelObject::sendRotation`), which applies the yaw first and
+  then the pitch about the region's Y. Our viewer does the same, so built
+  south the ramp tipped sideways and the stage refused it. It now types the
+  Euler triple of the rotation it wants (`ramp_turn_deg`, through the
+  viewer's own `edit_math`). The unit test
+  `the_ramp_rises_along_every_heading_and_keeps_its_sides_level` checks six
+  headings and that the old triple tips a southward ramp sideways.
+
+Both backends passed on aditi and on the local OpenSim, where the ramp is built
+along whatever heading the login gives. One aditi run lost the process viewer to
+the kernel's global OOM killer at 13.7 GB anon
+([[viewer-memory-after-aditi-login]]) and passed when rerun alone.

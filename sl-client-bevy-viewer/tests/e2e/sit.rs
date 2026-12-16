@@ -299,8 +299,9 @@ pub(crate) mod test {
     /// Where on a live grid `stage`'s avatar may rez beside a border, a map
     /// teleport away: [`ADITI_RIDE_FROM`] or [`OPENSIM_RIDE_FROM`], moved
     /// [`PROCESS_SPOT_NORTH_M`] north on the process backend. The friendship
-    /// stage's contested prim is rezzed there on aditi too, where a login
-    /// lands wherever the last stage left the avatar.
+    /// stage's contested prim and the prim-floor stage's ramp are built there
+    /// on aditi too, where a login lands wherever the last stage left the
+    /// avatar.
     pub(crate) fn build_spot(stage: &Stage) -> (&'static str, [u16; 3]) {
         let (region, [x, y, z]) = if stage.on_grid() == Grid::Aditi {
             ADITI_RIDE_FROM
