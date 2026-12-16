@@ -275,6 +275,11 @@ A selection is therefore a subscription on Second Life alone, and to one
 thing: what is in the prim. An avatar looking at a prim somebody else
 renames, prices or re-permissions is not told on either grid, and shows the
 old record until it selects the prim again. Nothing arbitrates two editors.
+Two avatars that rename one prim at once (the e2e stage
+`two_residents_befriend_trade_rights_and_contest_one_prim`) are each sent one
+record on Second Life, the answer to their own edit, and nothing on OpenSim;
+on both a fresh selection in either viewer then reads the one name the grid
+kept, whichever write it handled last.
 
 ### A child prim's record
 

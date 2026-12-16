@@ -66,10 +66,10 @@ aditi:
   provoked. When aditi answers a login with one, keep the whole response (the
   `login-refusals` metrics list what a refusal's shape is) and write it into
   `book/src/gridspec/login.md` § Refusals.
-- [[test-fake-grid-concurrent-edits]]: what Second Life does when two
-  editors rename one prim — `two_residents_befriend_trade_rights_and_contest_
-  one_prim` in `tests/e2e/two_avatars.rs` gets as far as the rez on aditi, at a
-  region quiet enough for the ground aim to hold.
+- [[test-fake-grid-concurrent-edits]] took what Second Life does when two
+  editors rename one prim (`two_residents_befriend_trade_rights_and_contest_
+  one_prim`, rezzing in the Morris sandbox): nothing arbitrates, and each
+  editor is sent the record its own rename is answered with.
 
 Either grid, from real objects and real failures:
 

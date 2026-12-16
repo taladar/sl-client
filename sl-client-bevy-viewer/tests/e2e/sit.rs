@@ -28,7 +28,7 @@
 //! on its seat through the hand-over ([[viewer-seated-region-crossing]]).
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::time::Duration;
 
     use pretty_assertions::assert_eq;
@@ -296,6 +296,25 @@ mod test {
     /// neighbours the region has today; the script picks the nearest it has.
     const ADITI_RIDE_FROM: (&str, [u16; 3]) = ("Morris", [14, 100, 35]);
 
+    /// Where on a live grid `stage`'s avatar may rez beside a border, a map
+    /// teleport away: [`ADITI_RIDE_FROM`] or [`OPENSIM_RIDE_FROM`], moved
+    /// [`PROCESS_SPOT_NORTH_M`] north on the process backend. The friendship
+    /// stage's contested prim is rezzed there on aditi too, where a login
+    /// lands wherever the last stage left the avatar.
+    pub(crate) fn build_spot(stage: &Stage) -> (&'static str, [u16; 3]) {
+        let (region, [x, y, z]) = if stage.on_grid() == Grid::Aditi {
+            ADITI_RIDE_FROM
+        } else {
+            OPENSIM_RIDE_FROM
+        };
+        let y = if stage.backend() == Backend::Process {
+            y.saturating_add(PROCESS_SPOT_NORTH_M)
+        } else {
+            y
+        };
+        (region, [x, y, z])
+    }
+
     /// How far north of the other backend's spot the process backend's
     /// ride starts, in metres. The two backends run at once on their own
     /// avatars, and at one spot the second rez lands on the first's cube and
@@ -404,7 +423,10 @@ mod test {
 
     /// Teleport `alpha` by the world map to `at` in `region`, and wait until
     /// it stands within [`LANDED_WITHIN`] of it.
-    async fn teleport_to(alpha: &Viewer, (region, at): (&str, [u16; 3])) -> Result<(), BodyError> {
+    pub(crate) async fn teleport_to(
+        alpha: &Viewer,
+        (region, at): (&str, [u16; 3]),
+    ) -> Result<(), BodyError> {
         handover::ask_teleport_to(alpha, region, at).await?;
         let [x, y, _z] = at.map(f32::from);
         let started = tokio::time::Instant::now();
@@ -584,18 +606,7 @@ mod test {
             .run(async |stage: &Stage| {
                 let alpha = &stage.viewer("Alpha")?;
                 objects::arrived(alpha).await?;
-                let (region, [x, y, z]) = if stage.on_grid() == Grid::Aditi {
-                    ADITI_RIDE_FROM
-                } else {
-                    OPENSIM_RIDE_FROM
-                };
-                let y = if stage.backend() == Backend::Process {
-                    y.saturating_add(PROCESS_SPOT_NORTH_M)
-                } else {
-                    y
-                };
-                let spot = (region, [x, y, z]);
-                teleport_to(alpha, spot).await?;
+                teleport_to(alpha, build_spot(stage)).await?;
                 let (build, _spot) = objects::rez_a_prim(stage, alpha).await?;
                 let vehicle = objects::the_selected_prim(alpha).await?;
                 let _name = objects::name_it(stage, alpha, &build, VEHICLE).await?;

@@ -958,8 +958,13 @@ pub(crate) mod test {
         let mut closest = f32::INFINITY;
         let mut no_closer: u32 = 0;
         loop {
-            let [x, y, _z] = at_rest(alpha).await?;
+            let [x, y, z] = at_rest(alpha).await?;
             let left = (spot_x - x).hypot(spot_y - y);
+            if closest.is_infinite() {
+                tracing::info!(at = ?[x, y, z], left, ?spot, "walking to the spot");
+            } else {
+                tracing::debug!(at = ?[x, y, z], left, closest, "a step towards the spot");
+            }
             if left <= AT_THE_SPOT {
                 tracing::info!(left, ?spot, "walked to the spot");
                 return Ok(());

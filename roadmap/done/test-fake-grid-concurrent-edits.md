@@ -131,3 +131,18 @@ The live-grid half ran (`tests/e2e/two_avatars.rs`,
 told: `PrimName` sets the name and sends no properties to anyone, the writer
 included, so the grid keeps whichever rename it handled last (both outcomes
 were seen) and each editor shows its own write until it reads again.
+
+On Second Life (aditi, 2026-12-16, both backends) the stage runs through as
+well, and the grid answers differently: within 5 s of the two renames each
+editor was sent one `ObjectProperties` for the prim, the record its own edit
+is answered with (the editor and nobody else, as
+`book/src/gridspec/objects.md` § Who is told of a change has it), not the
+other's. Nothing arbitrates there either: both runs kept Alpha's rename, and
+a fresh selection in each viewer read it. The stage logs both
+(`object properties each editor was sent`, `the grid kept one rename`).
+Aditi logs an avatar in where it last stood, so on aditi Alpha first
+teleports to the Morris sandbox spot the seated crossing rezzes at
+(`sit.rs`'s `build_spot`). The rez there goes through `objects.rs`'s
+`place_a_prim`, whose dozen spots now each stay inside the region
+(`ground_spot`): an avatar by a border had them aimed into the neighbour,
+which the automation refuses.

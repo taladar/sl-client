@@ -75,6 +75,9 @@ mod test {
     use sl_viewer_driver::{UiLocator, Viewer};
     use tokio::sync::broadcast;
 
+    use crate::objects::test as objects;
+    use crate::sit::test as sit;
+
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
 
@@ -3672,6 +3675,13 @@ mod test {
     /// The prim the two editors fight over.
     const CONTESTED: &str = "E2E Contested Prim";
 
+    /// The event a selected prim's record arrives as.
+    const PROPERTIES: &str = "ObjectProperties";
+
+    /// How long after the two renames the contest stage counts the records
+    /// each editor is sent unasked.
+    const TOLD_WITHIN: Duration = Duration::from_secs(5);
+
     /// **Two residents, live**: Alpha offers Beta friendship with a message
     /// from the radar, Beta sees the message and accepts, and each lists the
     /// other. Alpha's edit-objects grant (confirmed) ticks Beta's "You can
@@ -3681,6 +3691,10 @@ mod test {
     /// Beta's toggling the map right turns Alpha's box with it; Alpha's
     /// revoke clears Beta's; and parting leaves neither list naming the
     /// other.
+    ///
+    /// On aditi Alpha first teleports to the Morris sandbox the seated
+    /// crossing builds in, as aditi logs it in wherever the last stage left
+    /// it, often on land where nobody may build, and Beta is brought to it.
     #[sl_e2e::stage_test]
     fn two_residents_befriend_trade_rights_and_contest_one_prim() -> Result<(), TestError> {
         stage("live_friendship", &["Alpha", "Beta"])
@@ -3691,6 +3705,10 @@ mod test {
             .run(async |stage: &Stage| {
                 let alpha = &stage.viewer("Alpha")?;
                 let beta = &stage.viewer("Beta")?;
+                if stage.on_grid() == Grid::Aditi {
+                    objects::arrived(alpha).await?;
+                    sit::teleport_to(alpha, sit::build_spot(stage)).await?;
+                }
                 gather(stage, alpha, beta).await?;
                 let beta_name = shown_name(stage, alpha, "Beta").await?;
                 let alpha_name = shown_name(stage, beta, "Alpha").await?;
@@ -3849,40 +3867,16 @@ mod test {
         alpha.press("Escape").await?;
         alpha.press("Ctrl+B").await?;
         let build = alpha.ui().window("build-tools");
-        let _create = build
-            .get(Locator::role(Role::Radio).name_key("build-tool-create"))
-            .click()
-            .await?;
-        // A name of this run's own, and a spot: a run that failed half-way
-        // leaves its prim on the grid, where the next would aim.
+        // A name of this run's own: a run that failed half-way leaves its
+        // prim on the grid.
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|error| format!("the clock: {error}"))?
             .as_secs();
         let contested = format!("{CONTESTED} {stamp}");
-        let aside = 3.0 + f32::from(u8::try_from(stamp % 6).unwrap_or(0));
-        // The Build window takes the left of the screen: rez a few metres to
-        // the camera's right of the avatar, and a little ahead of it.
-        let readout = alpha.agent().await?;
-        let spot = readout.position.ok_or("Alpha has no position")?;
-        let eye = readout.camera_eye.ok_or("Alpha has no camera")?;
-        let (ahead_x, ahead_y) = (spot[0] - eye[0], spot[1] - eye[1]);
-        let length = ahead_x.hypot(ahead_y).max(0.001);
-        let (ahead_x, ahead_y) = (ahead_x / length, ahead_y / length);
-        let _placed = alpha
-            .world()
-            .ground(
-                stage.home_region(),
-                spot[0] + aside * ahead_y + 3.0 * ahead_x,
-                spot[1] - aside * ahead_x + 3.0 * ahead_y,
-            )
-            .timeout(LIVE_WAIT)
-            .place()
-            .await?;
-        let _general = build
-            .get(Locator::role(Role::Tab).name_key("build-tab-general"))
-            .click()
-            .await?;
+        // On the ground beside Alpha, in the region it stands in, which on
+        // aditi is wherever the last run left it, by a border at times.
+        let _spot = objects::place_a_prim(stage, alpha, &build, None).await?;
         let alpha_field = build.test_id("build-name:field");
         let _named = alpha_field.fill(&contested).await?;
         alpha_field.press("Enter").await?;
@@ -3924,10 +3918,30 @@ mod test {
         let beta_says = format!("{contested} (Beta)");
         let _typed = alpha_field.fill(&alpha_says).await?;
         let _beta_typed = beta_field.fill(&beta_says).await?;
+        let told_before = (
+            logged(alpha, LogStream::Event, PROPERTIES).await?,
+            logged(beta, LogStream::Event, PROPERTIES).await?,
+        );
         let (alpha_sent, beta_sent) =
             tokio::join!(alpha_field.press("Enter"), beta_field.press("Enter"));
         alpha_sent?;
         beta_sent?;
+        // Who the grid tells of the renames, unasked: recorded, not checked,
+        // as the grids differ (OpenSim tells nobody).
+        tokio::time::sleep(TOLD_WITHIN).await;
+        let told = (
+            logged(alpha, LogStream::Event, PROPERTIES)
+                .await?
+                .saturating_sub(told_before.0),
+            logged(beta, LogStream::Event, PROPERTIES)
+                .await?
+                .saturating_sub(told_before.1),
+        );
+        tracing::info!(
+            alpha = told.0,
+            beta = told.1,
+            "object properties each editor was sent within {TOLD_WITHIN:?} of the renames"
+        );
 
         // Nothing tells either window what the grid kept (OpenSim's rename
         // tells nobody, not even the writer): each re-reads by selecting the
@@ -3971,6 +3985,7 @@ mod test {
             survivor == alpha_says || survivor == beta_says,
             "the survivor is one of the two writes: {survivor:?}"
         );
+        tracing::info!(survivor, "the grid kept one rename");
 
         beta.press("Ctrl+B").await?;
         // Alpha has the prim selected again, and the world the keyboard.

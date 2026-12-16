@@ -453,6 +453,58 @@ pub(crate) mod test {
     /// seconds where a click reaches it at all.
     const GROUND_SPOT_WAIT: Duration = Duration::from_secs(20);
 
+    /// The width of a region, as the automation's ground locator bounds it.
+    const REGION_WIDTH: f32 = 256.0;
+
+    /// How far inside the region's edges a spot of the ground stays.
+    const EDGE_MARGIN: f32 = 2.0;
+
+    /// Spot `index` of a live placement's dozen, for an avatar standing at
+    /// `at` and facing `ahead` (a unit vector on the ground): six across to
+    /// the camera's right, in two rows ahead. An axis of the offset that
+    /// would carry the spot over the region's edge points the other way, so
+    /// an avatar standing by a border (where the last stage left it, and a
+    /// live grid logs it in) still rezs in its own region.
+    pub(crate) fn ground_spot(at: [f32; 3], ahead: (f32, f32), index: u8) -> (f32, f32) {
+        let (ahead_x, ahead_y) = ahead;
+        let aside = 3.0 + f32::from(index % 6);
+        let forward = 3.0 + 2.0 * f32::from(index / 6);
+        let offset = (
+            aside * ahead_y + forward * ahead_x,
+            -aside * ahead_x + forward * ahead_y,
+        );
+        let inside = |from: f32, by: f32| {
+            let there = from + by;
+            if (EDGE_MARGIN..REGION_WIDTH - EDGE_MARGIN).contains(&there) {
+                there
+            } else {
+                from - by
+            }
+        };
+        (inside(at[0], offset.0), inside(at[1], offset.1))
+    }
+
+    /// A spot beyond the region's south edge turns north, and the east
+    /// offset stays as it was.
+    #[test]
+    fn a_ground_spot_by_the_border_stays_in_the_region() {
+        // Facing south, 1.5 m north of the edge, as on aditi.
+        let at = [20.0, 1.5, 30.0];
+        for index in 0..GROUND_SPOTS_U8 {
+            let (east, north) = ground_spot(at, (0.0, -1.0), index);
+            let far = ground_spot([20.0, 128.0, 30.0], (0.0, -1.0), index);
+            assert!(
+                (EDGE_MARGIN..REGION_WIDTH - EDGE_MARGIN).contains(&north),
+                "spot {index} lies at north {north}"
+            );
+            assert!((east - far.0).abs() < 1e-4, "spot {index} moved east");
+            assert!(
+                (north - at[1] + (far.1 - 128.0)).abs() < 1e-4,
+                "spot {index} is not the mirror of its offset"
+            );
+        }
+    }
+
     /// The name a prim nobody has named has on both grids.
     const UNNAMED: &str = "Object";
 
@@ -686,13 +738,7 @@ pub(crate) mod test {
             let mut refused = None;
             for turn in 0..GROUND_SPOTS_U8 {
                 let index = first.wrapping_add(turn) % GROUND_SPOTS_U8;
-                // Six across, in two rows.
-                let aside = 3.0 + f32::from(index % 6);
-                let ahead = 3.0 + 2.0 * f32::from(index / 6);
-                let (east, north) = (
-                    spot[0] + aside * ahead_y + ahead * ahead_x,
-                    spot[1] - aside * ahead_x + ahead * ahead_y,
-                );
+                let (east, north) = ground_spot(spot, (ahead_x, ahead_y), index);
                 match alpha
                     .world()
                     .ground(region, east, north)

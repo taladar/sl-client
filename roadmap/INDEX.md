@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 267 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 7 |
+| bugs | 8 |
 | done | 1740 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2243** |
+| **total** | **2244** |
 
 ## ideas (135)
 
@@ -1092,7 +1092,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
@@ -1112,6 +1112,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
+- [`test-e2e-aditi-mauve-walk-blocked`](bugs/test-e2e-aditi-mauve-walk-blocked.md)
+  — The walk to the aditi build spot in Mauve meets walls since the landing
+  point moved
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
