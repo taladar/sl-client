@@ -148,7 +148,11 @@ nothing runs while none are queued.
   `sl-viewer-ctl inventory [--library] [--wait-loaded SECS]` prints; the
   viewer's model holds a folder's items once the UI has paged it, so a whole
   tree is read after a search query has swept every folder), `quiescence`
-  (outstanding work, bucket by bucket), `environment` and `world_map` (the
+  (outstanding work, bucket by bucket), `environment` (the sky and water
+  drawn, a cross-fade under way, the editors previewing, and the local
+  layer's day, sky and water tracks, each named with the settings asset it
+  was loaded from, so a test can tell two assets of one name apart) and
+  `world_map` (the
   regions the map was told of, each item layer with its counts and whether
   an item is drawn, and the tiles ready, pending and absent — what
   `sl-viewer-ctl world-map` prints; the map is one composited image, so

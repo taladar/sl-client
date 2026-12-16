@@ -173,8 +173,8 @@ first-wins. Over the RLV slot: that an id still wins over a name, that a name
 resolves within its own kind only, and that water is indexed but no command
 searches it.
 
-Not verified live: no grid session drove it. The interactive check is the RLVa
-console against aditi (whose library has a populated `Environments` folder,
-unlike the local OpenSim) — type `@setenv_preset:Sunrise=force` and watch the
-sky change, then `@setenv_daycycle:Sunrise=force` and confirm it answers a
-*different* asset.
+Verified live on aditi (2026-12-16) by
+[[test-e2e-live-aditi-library-environments]]. aditi's library has a Sunrise
+sky but no Sunrise day cycle, so `@setenv_daycycle:Sunrise=force` is refused;
+`Default` is both a sky and a day cycle, and the two commands resolve it to
+different assets.

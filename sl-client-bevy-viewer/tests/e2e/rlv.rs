@@ -14,15 +14,19 @@
 //!   turns the avatar;
 //! - `@setenv=n` greys the user's environment menu, and turning
 //!   `RestrainedLoveNoSetEnv` on in the debug-settings editor releases it and
-//!   refuses the next one while `@setenv_*` still applies.
+//!   refuses the next one while `@setenv_*` still applies;
+//! - on Second Life, `@setenv_preset:<name>` and `@setenv_daycycle:<name>`
+//!   search the Library's `Environments` folder each for its own kind: a sky
+//!   name is no day cycle, and one name (Default) is two assets.
 
 #[cfg(test)]
 mod test {
     use core::time::Duration;
 
+    use pretty_assertions::{assert_eq, assert_ne};
     use serde_json::json;
     use sl_automation_proto::{Locator, Probe, Role};
-    use sl_e2e::{BodyError, Stage, StageBuilder};
+    use sl_e2e::{BodyError, Need, Stage, StageBuilder};
     use sl_viewer_driver::{UiLocator, Viewer};
 
     /// A failed stage, or a test that could not set one up.
@@ -413,6 +417,151 @@ mod test {
             );
             Ok(())
         })?;
+        Ok(())
+    }
+
+    // ---- Library presets by name -----------------------------------------
+
+    /// How long the Library's `Environments` folder may take to be fetched
+    /// and indexed after login, before a name in it resolves.
+    const LIBRARY_WAIT: Duration = Duration::from_secs(120);
+
+    /// Type `command` into the console until it is accepted, and return when
+    /// it is. A library name is refused (`bad option`) until the Library's
+    /// `Environments` folder has been fetched, which the viewer starts at
+    /// login and which takes a live grid a while. The console reports a
+    /// command lower-cased, as the reference parses it.
+    async fn run_until_accepted(alpha: &Viewer, command: &str) -> Result<(), BodyError> {
+        let accepted = alpha.ui().window(CONSOLE).get(
+            Locator::test_id("rlv-console-line").named(format!("INFO: {}", command.to_lowercase())),
+        );
+        let started = std::time::Instant::now();
+        loop {
+            run(alpha, command).await?;
+            if alpha
+                .expect(&accepted)
+                .timeout(Duration::from_secs(5))
+                .to_be_visible()
+                .await
+                .is_ok()
+            {
+                return Ok(());
+            }
+            if started.elapsed() >= LIBRARY_WAIT {
+                return Err(format!(
+                    "{command} was never accepted in {LIBRARY_WAIT:?}: the Library's \
+                     Environments folder holds no such name"
+                )
+                .into());
+            }
+        }
+    }
+
+    /// **Library presets by name**, on Second Life, whose Library holds an
+    /// `Environments` folder (skies, day cycles and water in sub-folders):
+    ///
+    /// - `@setenv_preset:Sunrise` finds the *sky* called Sunrise and pins it;
+    /// - `@setenv_daycycle:Sunrise` is refused, because the Library has no
+    ///   *day cycle* of that name and the search never falls back to the sky;
+    /// - `@setenv_daycycle:Default` installs the day cycle called Default and
+    ///   drops the pinned sky, and `@setenv_preset:Default` then pins the sky
+    ///   called Default over it — two different assets of one name;
+    /// - Use Shared Environment empties the local layer.
+    ///
+    /// OpenSim's library has no such folder, and the fake grid's none either.
+    #[sl_e2e::stage_test]
+    fn library_presets_resolve_by_name_within_their_own_kind() -> Result<(), TestError> {
+        stage("rlv_library_environments")
+            .needs(Need::SecondLife(
+                "the Library's Environments folder: a Sunrise sky, a Default sky and day cycle",
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                enable_rlv(alpha).await?;
+                open_console(alpha).await?;
+                let environment = alpha.expect_state(Probe::Environment);
+
+                run_until_accepted(alpha, "@setenv_preset:Sunrise=force").await?;
+                let _pinned = environment
+                    .clone()
+                    .at("/local/sky/asset")
+                    .timeout(WAIT)
+                    .to_be_present()
+                    .await?;
+                let sunrise = alpha.environment().await?;
+                assert!(sunrise.local_sky, "the preset is a fixed local sky");
+                assert_eq!(
+                    sunrise.local.day, None,
+                    "a preset pins a sky, not a day cycle"
+                );
+                let sunrise_sky = sunrise
+                    .local
+                    .sky
+                    .as_ref()
+                    .and_then(|track| track.asset)
+                    .ok_or("the pinned sky names its asset")?;
+
+                run(alpha, "@setenv_daycycle:Sunrise=force").await?;
+                expect_line(alpha, "ERR: @setenv_daycycle:sunrise=force (bad option)").await?;
+                assert_eq!(
+                    alpha.environment().await?.local,
+                    sunrise.local,
+                    "a refused day cycle leaves the pinned sky alone"
+                );
+
+                run_until_accepted(alpha, "@setenv_daycycle:Default=force").await?;
+                let _day = environment
+                    .clone()
+                    .at("/local/day/asset")
+                    .timeout(WAIT)
+                    .to_be_present()
+                    .await?;
+                let day = alpha.environment().await?;
+                let default_day = day
+                    .local
+                    .day
+                    .as_ref()
+                    .and_then(|track| track.asset)
+                    .ok_or("the day cycle names its asset")?;
+                assert_eq!(
+                    day.local.sky, None,
+                    "the day cycle replaces the pinned sky: {:?}",
+                    day.local
+                );
+                assert!(!day.local_sky, "a running day cycle is no fixed sky");
+
+                run_until_accepted(alpha, "@setenv_preset:Default=force").await?;
+                let _sky = environment
+                    .clone()
+                    .at("/local/sky/asset")
+                    .timeout(WAIT)
+                    .to_be_present()
+                    .await?;
+                let both = alpha.environment().await?.local;
+                let default_sky = both
+                    .sky
+                    .as_ref()
+                    .and_then(|track| track.asset)
+                    .ok_or("the pinned sky names its asset")?;
+                assert_ne!(
+                    default_sky, default_day,
+                    "the sky called Default is not the day cycle called Default"
+                );
+                assert_ne!(default_sky, sunrise_sky, "Default is not Sunrise");
+                assert_eq!(
+                    both.day.as_ref().and_then(|track| track.asset),
+                    Some(default_day),
+                    "a sky pinned over the day cycle leaves the cycle in place"
+                );
+
+                let _shared = alpha.menu_path(&USE_SHARED_ENVIRONMENT).await?;
+                let _dropped = environment
+                    .at("/local")
+                    .timeout(WAIT)
+                    .to_be_absent()
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 

@@ -190,7 +190,8 @@ pub use crate::world_sweep::{SweepProgress, SweepTarget, WorldSweep};
 /// What a [`ProbeSources::parcel_media`] reader answers — re-exported so a
 /// viewer can supply one without naming the protocol crate.
 pub use sl_automation_proto::{
-    FeetReadout, FootReadout, MirrorReadout, MirrorsReadout, ParcelMediaReadout,
+    FeetReadout, FootReadout, LocalLayerReadout, LocalTrackReadout, MirrorReadout, MirrorsReadout,
+    ParcelMediaReadout,
 };
 
 /// Installs what the state probes record as the app runs: the [`EventLog`],

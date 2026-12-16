@@ -22,8 +22,8 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use sl_automation_proto::{
-    ConversationReadout, FeetReadout, MirrorsReadout, ParcelMediaReadout, TeleportReadout,
-    WorldMapReadout,
+    ConversationReadout, FeetReadout, LocalLayerReadout, MirrorsReadout, ParcelMediaReadout,
+    TeleportReadout, WorldMapReadout,
 };
 use sl_client_bevy::Uuid;
 use sl_viewer_notifications::{NotificationId, ToastButton};
@@ -77,6 +77,8 @@ pub struct SceneEnvironment {
     pub water: Option<SceneWater>,
     /// The windows previewing through the edit layer, the one on top last.
     pub previewing: Vec<String>,
+    /// The local environment layer's tracks and the assets they came from.
+    pub local: LocalLayerReadout,
 }
 
 /// The water the scene draws.

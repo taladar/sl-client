@@ -399,7 +399,8 @@ async fn a_tree_prints_indented_and_cut_to_its_depth() -> Result<(), TestError> 
 
 #[tokio::test]
 async fn environment_reads_the_probe_and_prints_the_sky() -> Result<(), TestError> {
-    let script: Arc<Script> = Arc::new(|_body| {
+    let day_asset = serde_json::from_value(json!("00000000-0000-0000-0000-000000000001"))?;
+    let script: Arc<Script> = Arc::new(move |_body| {
         Ok(ResponseBody::Readout {
             readout: ProbeReadout::Environment(EnvironmentReadout {
                 sky: Some(SkyReadout {
@@ -415,6 +416,17 @@ async fn environment_reads_the_probe_and_prints_the_sky() -> Result<(), TestErro
                     fog_density: 4.0,
                 }),
                 previewing: vec!["settings-editor-sky".to_owned()],
+                local: sl_automation_proto::LocalLayerReadout {
+                    day: Some(sl_automation_proto::LocalTrackReadout {
+                        name: "Sunrise".to_owned(),
+                        asset: Some(day_asset),
+                    }),
+                    sky: None,
+                    water: Some(sl_automation_proto::LocalTrackReadout {
+                        name: "Edited".to_owned(),
+                        asset: None,
+                    }),
+                },
             }),
         })
     });
@@ -423,7 +435,8 @@ async fn environment_reads_the_probe_and_prints_the_sky() -> Result<(), TestErro
         printed,
         "sky      Midday\nambient  1.000000, 0.000000, 0.000000\nhaze     0.700000\nsun      \
          azimuth 0.0°, elevation 45.0°\nwater    Default, fog density 4.000000\nlayer    \
-         local\nfading   50%\npreview  settings-editor-sky\n"
+         local\nlocal    day Sunrise (00000000-0000-0000-0000-000000000001)\nlocal    water \
+         Edited (no asset)\nfading   50%\npreview  settings-editor-sky\n"
     );
     match asked.as_slice() {
         [

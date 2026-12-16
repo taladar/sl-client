@@ -14,7 +14,8 @@ mod tests {
     use pretty_assertions::assert_eq;
     use sl_automation_proto::{
         CameraView, EnvironmentReadout, InventoryEntry, InventoryFolderReadout, InventoryRoot,
-        LogStream, NotificationReadout, OfferedButton, RegionReadout, SelectedObject, SkyReadout,
+        LocalLayerReadout, LocalTrackReadout, LogStream, NotificationReadout, OfferedButton,
+        RegionReadout, SelectedObject, SkyReadout,
     };
     use sl_client_bevy::{
         AgentKey, AssetType, Command, FolderInfo, FolderState, FolderType, InventoryFolderKey,
@@ -179,6 +180,7 @@ mod tests {
                 transition: None,
                 water: None,
                 previewing: Vec::new(),
+                local: LocalLayerReadout::default(),
             },
             "no environment scene, no sky"
         );
@@ -204,6 +206,7 @@ mod tests {
                 transition: None,
                 water: None,
                 previewing: Vec::new(),
+                local: LocalLayerReadout::default(),
             },
             "no scene: the slot's sky alone"
         );
@@ -226,6 +229,56 @@ mod tests {
             "the water drawn is the one the editor previews"
         );
         assert_eq!(readout.previewing, vec!["settings-editor-water".to_owned()]);
+        assert!(readout.local.is_empty(), "nothing in the local layer yet");
+
+        // A day cycle from one asset, then a sky from another over it: the
+        // layer names each track and the asset it came from.
+        let day_asset = Uuid::from_u128(0xDA7);
+        let sky_asset = Uuid::from_u128(0x5C7);
+        let day = sl_client_bevy::DayCycle {
+            name: "Sunrise".to_owned(),
+            water_track: Vec::new(),
+            sky_tracks: Vec::new(),
+            sky_frames: std::collections::BTreeMap::new(),
+            water_frames: std::collections::BTreeMap::new(),
+        };
+        let mut scene = app
+            .world_mut()
+            .resource_mut::<sl_viewer_world_scene::environment::EnvironmentState>();
+        scene.set_local(
+            sl_client_bevy::EnvironmentAsset::DayCycle(Box::new(day)),
+            Some(day_asset),
+        );
+        let local = read_environment(app.world_mut()).local;
+        assert_eq!(
+            local,
+            LocalLayerReadout {
+                day: Some(LocalTrackReadout {
+                    name: "Sunrise".to_owned(),
+                    asset: Some(day_asset),
+                }),
+                sky: None,
+                water: None,
+            },
+            "the day cycle and its asset"
+        );
+        app.world_mut()
+            .resource_mut::<sl_viewer_world_scene::environment::EnvironmentState>()
+            .set_local(
+                sl_client_bevy::EnvironmentAsset::Sky(Box::new(
+                    SkySettings::legacy_windlight_default("Sunrise"),
+                )),
+                Some(sky_asset),
+            );
+        let local = read_environment(app.world_mut()).local;
+        assert_eq!(
+            local.sky,
+            Some(LocalTrackReadout {
+                name: "Sunrise".to_owned(),
+                asset: Some(sky_asset),
+            }),
+            "a sky of the same name is told apart by its asset"
+        );
     }
 
     #[test]

@@ -680,6 +680,19 @@ fn environment_lines(out: &mut impl Write, environment: &EnvironmentReadout) -> 
         "shared"
     };
     writeln!(out, "layer    {layer}")?;
+    let tracks = [
+        ("day", &environment.local.day),
+        ("sky", &environment.local.sky),
+        ("water", &environment.local.water),
+    ];
+    for (track, held) in tracks {
+        if let Some(held) = held {
+            match held.asset {
+                Some(asset) => writeln!(out, "local    {track} {} ({asset})", held.name)?,
+                None => writeln!(out, "local    {track} {} (no asset)", held.name)?,
+            }
+        }
+    }
     if let Some(fraction) = environment.transition {
         writeln!(out, "fading   {:.0}%", fraction * 100.0)?;
     }

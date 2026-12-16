@@ -440,6 +440,46 @@ pub struct EnvironmentReadout {
     /// named by its floater id, the one drawn on top last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub previewing: Vec<String>,
+    /// The viewer's own local environment layer, track by track: what a
+    /// script's `@setenv_*` or a preset picked from the menus installed over
+    /// the shared environment, and which settings asset each track came from.
+    #[serde(default, skip_serializing_if = "LocalLayerReadout::is_empty")]
+    pub local: LocalLayerReadout,
+}
+
+/// The local environment layer, which holds a day cycle, a fixed sky and a
+/// fixed water frame independently of each other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalLayerReadout {
+    /// The day cycle in force over the shared one, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<LocalTrackReadout>,
+    /// The fixed sky pinned over whichever cycle is in force, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<LocalTrackReadout>,
+    /// The fixed water frame pinned over whichever cycle is in force, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water: Option<LocalTrackReadout>,
+}
+
+impl LocalLayerReadout {
+    /// Whether the layer holds no track: the shared environment is drawn.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.day.is_none() && self.sky.is_none() && self.water.is_none()
+    }
+}
+
+/// One track of the local environment layer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalTrackReadout {
+    /// The settings' own name: the day cycle's, the sky frame's, the water
+    /// frame's.
+    pub name: String,
+    /// The settings asset the track was loaded from, absent for settings no
+    /// asset holds (a script's per-value edit, a sampled frame).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<Uuid>,
 }
 
 /// The water being drawn, in the settings' own units.
@@ -688,6 +728,7 @@ mod tests {
         TeleportState, TranscriptLine, WaterReadout, WorldMapReadout,
     };
     use super::{FeetReadout, FootReadout};
+    use super::{LocalLayerReadout, LocalTrackReadout, Uuid};
     use super::{MirrorReadout, MirrorsReadout, ParcelMediaReadout};
 
     /// Serializes `value`, reads it back and checks nothing was lost.
@@ -858,10 +899,21 @@ mod tests {
                 fog_density: 4.0,
             }),
             previewing: vec!["settings-editor-sky".to_owned()],
+            local: LocalLayerReadout {
+                day: Some(LocalTrackReadout {
+                    name: "Sunrise".to_owned(),
+                    asset: Some(Uuid::from_u128(1)),
+                }),
+                sky: None,
+                water: Some(LocalTrackReadout {
+                    name: "Edited".to_owned(),
+                    asset: None,
+                }),
+            },
         })?;
         assert_eq!(
             json,
-            r#"{"sky":{"name":"Midday","ambient":[1.0,0.0,0.0],"haze_density":0.5,"sun":[0.0,1.5]},"local_sky":true,"transition":0.25,"water":{"name":"Default","fog_density":4.0},"previewing":["settings-editor-sky"]}"#
+            r#"{"sky":{"name":"Midday","ambient":[1.0,0.0,0.0],"haze_density":0.5,"sun":[0.0,1.5]},"local_sky":true,"transition":0.25,"water":{"name":"Default","fog_density":4.0},"previewing":["settings-editor-sky"],"local":{"day":{"name":"Sunrise","asset":"00000000-0000-0000-0000-000000000001"},"water":{"name":"Edited"}}}"#
         );
         let none = round_trip(&EnvironmentReadout {
             sky: None,
@@ -869,6 +921,7 @@ mod tests {
             transition: None,
             water: None,
             previewing: Vec::new(),
+            local: LocalLayerReadout::default(),
         })?;
         assert_eq!(none, r#"{"local_sky":false}"#);
         Ok(())

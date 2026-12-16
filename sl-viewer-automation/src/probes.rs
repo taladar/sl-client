@@ -259,8 +259,8 @@ fn camera_eye(world: &mut World) -> Option<[f32; 3]> {
 /// The environment being drawn: the sky the scene publishes for RLV's
 /// `@getenv_*` — which is the one it renders — and whether the viewer's own
 /// local sky stands in for the shared one, and — from the scene, through
-/// [`ProbeSources::environment_scene`] — the water, a cross-fade under way and
-/// the windows previewing. An app without the environment scene has drawn no
+/// [`ProbeSources::environment_scene`] — the water, a cross-fade under way, the
+/// windows previewing and the local layer's tracks. An app without the environment scene has drawn no
 /// sky and has no local one.
 #[must_use]
 pub fn read_environment(world: &mut World) -> EnvironmentReadout {
@@ -286,6 +286,7 @@ pub fn read_environment(world: &mut World) -> EnvironmentReadout {
             fog_density: water.fog_density,
         }),
         previewing: scene.previewing,
+        local: scene.local,
     }
 }
 

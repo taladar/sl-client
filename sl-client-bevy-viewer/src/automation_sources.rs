@@ -10,11 +10,14 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
-use sl_viewer_automation::{FileDialogAnswer, ProbeSources, SceneEnvironment, SceneWater};
+use sl_viewer_automation::{
+    FileDialogAnswer, LocalLayerReadout, LocalTrackReadout, ProbeSources, SceneEnvironment,
+    SceneWater,
+};
 use sl_viewer_platform::file_dialog::{
     FileDialogBackend, FileDialogSelection, answer_pending_dialog,
 };
-use sl_viewer_world_scene::environment::EnvironmentState;
+use sl_viewer_world_scene::environment::{EnvironmentState, LocalEnvironment};
 use sl_viewer_world_view::quiescence::SceneQuiescence;
 
 use crate::status_bar::AgentBalance;
@@ -158,6 +161,26 @@ fn environment_scene(world: &mut World) -> SceneEnvironment {
             .previewers()
             .map(|previewer| previewer.0.to_owned())
             .collect(),
+        local: local_layer(state.local()),
+    }
+}
+
+/// The local environment layer's tracks, each by its settings' own name and
+/// the asset it was loaded from.
+fn local_layer(local: &LocalEnvironment) -> LocalLayerReadout {
+    LocalLayerReadout {
+        day: local.day().map(|track| LocalTrackReadout {
+            name: track.settings.name.clone(),
+            asset: track.asset,
+        }),
+        sky: local.sky().map(|track| LocalTrackReadout {
+            name: track.settings.name.clone(),
+            asset: track.asset,
+        }),
+        water: local.water().map(|track| LocalTrackReadout {
+            name: track.settings.name.clone(),
+            asset: track.asset,
+        }),
     }
 }
 

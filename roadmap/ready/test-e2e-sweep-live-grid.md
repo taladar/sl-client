@@ -47,8 +47,10 @@ aditi:
   [[protocol-27]]: an experience `ScriptQuestion`.
 - [[viewer-inventory-new-wearables]]: `NewFileAgentInventory` for a
   wearable.
-- [[viewer-environment-settings-index]]: the library's Sunrise preset and
-  day cycle resolve different assets.
+- [[test-e2e-live-aditi-library-environments]] took
+  [[viewer-environment-settings-index]]: library presets by name, each
+  command searching its own kind (aditi has a Sunrise sky but no Sunrise
+  day cycle; Default is both, two assets).
 - [[viewer-region-environment-panel]]: the per-track `trackno` path.
 - [[viewer-teleport-never-resets-the-world]]: a distant teleport purges, a
   neighbour step keeps.
