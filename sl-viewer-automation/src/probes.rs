@@ -13,8 +13,8 @@ use bevy::prelude::*;
 use sl_automation_proto::{
     AgentReadout, CameraView, ClockTime, ConversationReadout, EnvironmentReadout, InventoryEntry,
     InventoryFolderReadout, InventoryRoot, MirrorsReadout, NotificationReadout, OfferedButton,
-    ParcelMediaReadout, QuiescenceReadout, RegionReadout, SelectedObject, SkyReadout,
-    StatusReadout, WaterReadout, WorldMapReadout,
+    ParcelMediaReadout, ParticlesReadout, QuiescenceReadout, RegionReadout, SelectedObject,
+    SkyReadout, StatusReadout, WaterReadout, WorldMapReadout,
 };
 use sl_client_bevy::{
     FolderState, InventoryFolderKey, SlAgentParcel, SlCurrentRegion, SlIdentity, SlRegion,
@@ -316,6 +316,17 @@ pub fn read_parcel_media(world: &mut World) -> ParcelMediaReadout {
 pub fn read_mirrors(world: &mut World) -> MirrorsReadout {
     ProbeSources::of(world)
         .mirrors
+        .map(|reader| reader(world))
+        .unwrap_or_default()
+}
+
+/// The particle sources the scene simulates, each with what its cloud has
+/// drawn since it was seeded, through [`ProbeSources::particles`]. An app
+/// without the particle simulation simulates none.
+#[must_use]
+pub fn read_particles(world: &mut World) -> ParticlesReadout {
+    ProbeSources::of(world)
+        .particles
         .map(|reader| reader(world))
         .unwrap_or_default()
 }

@@ -37,7 +37,34 @@ pub(crate) fn probe_sources() -> ProbeSources {
         parcel_media: Some(parcel_media),
         own_feet: Some(own_feet),
         mirrors: Some(mirrors),
+        particles: Some(particles),
     }
+}
+
+/// The particle sources the scene simulates, each by its object's full id
+/// with what its cloud has drawn since it was seeded.
+fn particles(world: &mut World) -> sl_viewer_automation::ParticlesReadout {
+    let live = sl_viewer_world_scene::particles::live_clouds(world);
+    let objects = world.get_resource::<sl_viewer_world_api::ObjectState>();
+    let clouds = live
+        .into_iter()
+        .filter_map(|cloud| {
+            let scoped = world
+                .get::<sl_viewer_world_api::SceneObject>(cloud.source)?
+                .scoped_id;
+            let full = objects?.full_key(&scoped)?;
+            Some(sl_viewer_automation::ParticleCloudReadout {
+                full_id: full.uuid(),
+                cloud: cloud.render.to_bits(),
+                live: cloud.live,
+                shown: cloud.shown,
+                shown_frames: cloud.history.shown_frames,
+                emptied: cloud.history.emptied,
+                restarts: cloud.history.restarts,
+            })
+        })
+        .collect();
+    sl_viewer_automation::ParticlesReadout { clouds }
 }
 
 /// The realtime mirrors the hero probes capture, each by its prim's full id.

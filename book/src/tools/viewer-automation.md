@@ -156,10 +156,16 @@ nothing runs while none are queued.
   regions the map was told of, each item layer with its counts and whether
   an item is drawn, and the tiles ready, pending and absent — what
   `sl-viewer-ctl world-map` prints; the map is one composited image, so
-  none of this is a widget), `parcel_media`, and `mirrors` (whether
+  none of this is a widget), `parcel_media`, `mirrors` (whether
   realtime mirrors are on, and each mirror prim captured live with how
   often its reflection was re-rendered since it was bound — what
-  `sl-viewer-ctl mirrors` prints; a reflection is a render, no widget).
+  `sl-viewer-ctl mirrors` prints; a reflection is a render, no widget) and
+  `particles` (each particle source's cloud by its object's full id: its
+  render entity, its live particles, whether it is drawn, the frames it
+  drew particles in, and how often it went empty or a re-tuned system
+  restarted it — a steady stream keeps one cloud and never empties, so a
+  climb in either count is a flicker; what `sl-viewer-ctl particles`
+  prints).
 - **Settings** are read and written by the key the settings store keeps
   them under (`ReadSetting` / `WriteSetting`, `Viewer::setting` /
   `set_setting`, `sl-viewer-ctl setting <KEY> [VALUE]`): a value is the bare

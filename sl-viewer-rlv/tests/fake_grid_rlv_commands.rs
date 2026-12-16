@@ -133,6 +133,7 @@ mod test {
                     material: object.material,
                     extra: object.extra.clone(),
                     texture_animation: object.texture_animation,
+                    particles: object.particles.clone(),
                     text: object.text.clone(),
                     text_color: object.text_color,
                     face_entities: Vec::new(),

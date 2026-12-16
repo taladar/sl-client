@@ -384,6 +384,40 @@ pub struct MirrorReadout {
     pub captures: u64,
 }
 
+/// The particle sources the viewer simulates, each with what its cloud has
+/// drawn since it was seeded.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParticlesReadout {
+    /// One per source object the viewer knows by its full id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clouds: Vec<ParticleCloudReadout>,
+}
+
+/// One particle source's cloud.
+///
+/// A steady stream, whose particles outlive the gap between its bursts, keeps
+/// one `cloud`, never `emptied` and never `restarts` while its system stays the
+/// same, however many object updates repeat it: a climb in either count, or a
+/// new `cloud` for the same source, is the stream flickering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParticleCloudReadout {
+    /// The source object's full id.
+    pub full_id: Uuid,
+    /// The cloud's render entity, as an opaque number: a source whose cloud
+    /// was retired and seeded again has a new one.
+    pub cloud: u64,
+    /// The live particles it holds now.
+    pub live: usize,
+    /// Whether it is drawn now.
+    pub shown: bool,
+    /// The frames it has drawn live particles in.
+    pub shown_frames: u64,
+    /// How often it went from live particles to none.
+    pub emptied: u32,
+    /// How often a re-tuned particle system restarted its emitter.
+    pub restarts: u32,
+}
+
 /// A region the world map knows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapRegionReadout {
@@ -730,6 +764,7 @@ mod tests {
     use super::{FeetReadout, FootReadout};
     use super::{LocalLayerReadout, LocalTrackReadout, Uuid};
     use super::{MirrorReadout, MirrorsReadout, ParcelMediaReadout};
+    use super::{ParticleCloudReadout, ParticlesReadout};
 
     /// Serializes `value`, reads it back and checks nothing was lost.
     fn round_trip<T>(value: &T) -> Result<String, serde_json::Error>
@@ -994,6 +1029,28 @@ mod tests {
         );
         let nothing = round_trip(&MirrorsReadout::default())?;
         assert_eq!(nothing, r#"{"enabled":false}"#);
+        Ok(())
+    }
+
+    #[test]
+    fn particles_round_trip() -> Result<(), serde_json::Error> {
+        let json = round_trip(&ParticlesReadout {
+            clouds: vec![ParticleCloudReadout {
+                full_id: uuid::Uuid::from_u128(0x9a),
+                cloud: 77,
+                live: 25,
+                shown: true,
+                shown_frames: 300,
+                emptied: 0,
+                restarts: 0,
+            }],
+        })?;
+        assert_eq!(
+            json,
+            r#"{"clouds":[{"full_id":"00000000-0000-0000-0000-00000000009a","cloud":77,"live":25,"shown":true,"shown_frames":300,"emptied":0,"restarts":0}]}"#
+        );
+        let nothing = round_trip(&ParticlesReadout::default())?;
+        assert_eq!(nothing, "{}");
         Ok(())
     }
 

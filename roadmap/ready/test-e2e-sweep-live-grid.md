@@ -79,7 +79,11 @@ Either grid, from real objects and real failures:
   worn object's `@` commands (a collar's), once the object pie's Wear exists
   ([[viewer-object-wear-attach]]).
 - [[viewer-p27-1]]: real PBR content.
-- [[viewer-ecs-idiom-audit]]: particle emitters that must not flicker.
+- [[test-e2e-live-particle-emitters]] took [[viewer-ecs-idiom-audit]]'s
+  particle emitters that must not flicker: a scripted stream keeps one cloud
+  through a dozen object updates, and a bare `llParticleSystem([])` retires
+  it (which it did not, until the object refresh compared the particle
+  block).
 - [[viewer-perf-custom-static-raycast-index]]: two colliding physical
   prims' sound.
 - [[viewer-asset-retry-counter-stuck]]: a fetch that fails transiently,

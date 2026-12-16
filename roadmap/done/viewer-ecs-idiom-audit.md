@@ -209,12 +209,14 @@ re-tessellate, floating text shows and clears, prim lights hold steady without
 the per-frame flicker the keep-alive reconcile exists to prevent, and the `F3`
 panel's five published store lines carry live figures.
 
-**The particle conversion is committed but not live-verified** — the local grid
-carries no particle emitters, so `drive_particles` / `retire_orphaned_clouds`
-were exercised only by their unit test. What to watch for when a grid with
-emitters is next to hand: a stream that flickers on and off every frame would
-mean the sync point between the driver and the reaper is not landing where this
-assumes it does.
+**The particle conversion was committed without a live check** — the local
+grid carries no particle emitters, so `drive_particles` /
+`retire_orphaned_clouds` were exercised only by their unit test. What to watch
+for when a grid with emitters is next to hand: a stream that flickers on and off
+every frame would mean the sync point between the driver and the reaper is not
+landing where this assumes it does. [[test-e2e-live-particle-emitters]] has
+since checked it live: a scripted stream keeps one cloud, never emptied, through
+a dozen object updates, and a stopped one is reaped.
 
 The `F3` panel also made an existing bug newly visible rather than causing it —
 the stuck asset-retry counter, [viewer-asset-retry-counter-stuck][retry]. The

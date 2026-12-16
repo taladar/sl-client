@@ -3585,6 +3585,7 @@ fn apply_object(
         // compares with what it brought.
         existing.local_echo = false;
         existing.texture_animation = object.texture_animation;
+        existing.particles.clone_from(&object.particles);
         existing.text.clone_from(&object.text);
         existing.text_color = object.text_color;
         existing.scale = Vec3::new(object.scale.x, object.scale.y, object.scale.z);
@@ -3719,6 +3720,7 @@ fn apply_object(
             texture_entry: object.texture_entry.clone(),
             media_url: object.media_url.as_ref().map(url::Url::to_string),
             texture_animation: object.texture_animation,
+            particles: object.particles.clone(),
             text: object.text.clone(),
             text_color: object.text_color,
             scale: Vec3::new(object.scale.x, object.scale.y, object.scale.z),
@@ -4942,6 +4944,7 @@ mod tests {
             material: object.material,
             extra: object.extra.clone(),
             texture_animation: object.texture_animation,
+            particles: object.particles.clone(),
             text: object.text.clone(),
             text_color: object.text_color,
             face_entities: Vec::new(),

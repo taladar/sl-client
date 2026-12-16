@@ -10,10 +10,10 @@ use std::time::Duration;
 use sl_automation_proto::{
     AgentReadout, AutomationError, ConversationReadout, Deadline, DiagnosticsReadout,
     EnvironmentReadout, InventoryFolderReadout, InventoryRoot, Locator, LogEntry, LogPage,
-    LogStream, MirrorsReadout, NotificationReadout, PROTOCOL_VERSION, ParcelMediaReadout, Probe,
-    ProbeReadout, QuiescenceReadout, Request, RequestBody, Response, ResponseBody, SelectedObject,
-    StateCondition, StateObservation, StatusReadout, UiNode, ViewerIdentity, ViewerMessage,
-    WorldMapReadout,
+    LogStream, MirrorsReadout, NotificationReadout, PROTOCOL_VERSION, ParcelMediaReadout,
+    ParticlesReadout, Probe, ProbeReadout, QuiescenceReadout, Request, RequestBody, Response,
+    ResponseBody, SelectedObject, StateCondition, StateObservation, StatusReadout, UiNode,
+    ViewerIdentity, ViewerMessage, WorldMapReadout,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
@@ -691,6 +691,22 @@ impl Viewer {
             ProbeReadout::Mirrors(mirrors) => Ok(mirrors),
             other => {
                 Err(self.unexpected("read mirrors", &ResponseBody::Readout { readout: other }))
+            }
+        }
+    }
+
+    /// The particle sources the viewer simulates, each with what its cloud
+    /// has drawn since it was seeded: its live particles, the frames it
+    /// showed some in, and how often it emptied or restarted.
+    ///
+    /// # Errors
+    ///
+    /// As [`read`](Self::read).
+    pub async fn particles(&self) -> Result<ParticlesReadout, DriverError> {
+        match self.read(Probe::Particles).await? {
+            ProbeReadout::Particles(particles) => Ok(particles),
+            other => {
+                Err(self.unexpected("read particles", &ResponseBody::Readout { readout: other }))
             }
         }
     }

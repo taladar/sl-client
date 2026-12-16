@@ -468,6 +468,15 @@ impl Emitter {
         }
     }
 
+    /// Start the source's life over: its age and the time of its last burst go
+    /// back to zero (`mLastUpdateTime` / `mLastPartTime`), and a source that had
+    /// outlived its max age emits again.
+    const fn start_over(&mut self) {
+        self.last_update_time = 0.0;
+        self.last_part_time = 0.0;
+        self.dead = false;
+    }
+
     /// Emit any particles due this frame, appending them to `particles` and
     /// bumping the shared live count `total` (never past `cap`). A port of
     /// `LLViewerPartSourceScript::update`'s burst loop.
@@ -677,6 +686,80 @@ pub struct Cloud {
     /// unlit. Tracked so a source whose HUD classification arrives a frame late (the
     /// layer propagates in `PostUpdate`) is re-layered when it flips.
     is_hud: bool,
+    /// What the cloud has drawn since it was seeded, for the automation's
+    /// particle probe ([`live_clouds`]).
+    history: CloudHistory,
+}
+
+/// What a particle cloud has drawn since its source was seeded: the frames it
+/// showed live particles in, how often it went empty again after showing some,
+/// and how often a re-tuned system restarted it.
+///
+/// A steady stream — one whose particles outlive the gap between its bursts —
+/// never empties and never restarts while its system stays the same, however
+/// many object updates repeat that system. Either count climbing on such a
+/// stream is the cloud flickering. The counts belong to the cloud, so a source
+/// whose cloud was retired and seeded afresh starts from nothing, under a new
+/// render entity.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CloudHistory {
+    /// The frames the cloud drew live particles in.
+    pub shown_frames: u64,
+    /// How often the cloud went from live particles to none.
+    pub emptied: u32,
+    /// How often a re-tuned particle system restarted the cloud's emitter.
+    pub restarts: u32,
+}
+
+impl CloudHistory {
+    /// Count one frame of the cloud: whether it drew particles the frame
+    /// before (`was_shown`) and whether it draws any now (`shown`).
+    const fn note_frame(&mut self, was_shown: bool, shown: bool) {
+        if shown {
+            self.shown_frames = self.shown_frames.saturating_add(1);
+        } else if was_shown {
+            self.emptied = self.emptied.saturating_add(1);
+        }
+    }
+
+    /// Count a restart of the cloud's emitter by a re-tuned system.
+    const fn note_restart(&mut self) {
+        self.restarts = self.restarts.saturating_add(1);
+    }
+}
+
+/// One particle source's cloud as the simulation holds it now, for the
+/// automation's particle probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveCloud {
+    /// The source object's entity.
+    pub source: Entity,
+    /// The cloud's render entity. A source whose cloud was retired and seeded
+    /// again has a new one.
+    pub render: Entity,
+    /// The live particles the cloud holds this frame.
+    pub live: usize,
+    /// Whether the cloud is drawn this frame.
+    pub shown: bool,
+    /// What the cloud has drawn since it was seeded.
+    pub history: CloudHistory,
+}
+
+/// Every particle source's cloud `world` simulates — the automation's particle
+/// probe reads it. Empty in an app without the particle simulation.
+#[must_use]
+pub fn live_clouds(world: &mut World) -> Vec<LiveCloud> {
+    let mut clouds = world.query::<(Entity, &Cloud)>();
+    clouds
+        .iter(world)
+        .map(|(source, cloud)| LiveCloud {
+            source,
+            render: cloud.entity,
+            live: cloud.particles.len(),
+            shown: cloud.visible,
+            history: cloud.history,
+        })
+        .collect()
 }
 
 /// Points a particle **render** entity back at the source object whose [`Cloud`]
@@ -1047,6 +1130,7 @@ pub fn drive_particles(
                 texture_applied: false,
                 visible: false,
                 is_hud,
+                history: CloudHistory::default(),
             }),
         };
 
@@ -1065,14 +1149,9 @@ pub fn drive_particles(
             }
         }
 
-        // A re-tuned source (a fresh `llParticleSystem`) restarts the emitter and
-        // re-resolves the texture.
+        // A re-tuned source (a fresh `llParticleSystem`) is taken in place.
         if cloud.system != *system {
-            cloud.system = system.clone();
-            cloud.emitter = Emitter::new(entity.to_bits());
-            cloud.particles.clear();
-            cloud.texture_applied = false;
-            cloud.texture = default_image.0.clone();
+            retune(cloud, system, &default_image);
         }
 
         // Advance the existing particles (dropping the dead), then emit this
@@ -1135,6 +1214,7 @@ pub fn drive_particles(
         // rather than drawn with a zero-length instance buffer. Visibility is only
         // rewritten on a change.
         let want_visible = !cloud.particles.is_empty();
+        cloud.history.note_frame(cloud.visible, want_visible);
         if cloud.visible != want_visible {
             cloud.visible = want_visible;
             let visibility = if want_visible {
@@ -1158,6 +1238,38 @@ pub fn drive_particles(
         *log_timer = 0.0;
         debug!("particle sim: {simulating} source cloud(s), {total} live particle(s)");
     }
+}
+
+/// Take a re-tuned particle system into a source's cloud in place, as the
+/// reference's `LLViewerPartSourceScript::unpackPSS` re-unpacks an existing
+/// source: the particles already out keep flying (each carries its own
+/// parameters), the emitter's timing starts over only when a source with a
+/// finite life had its max age or start age changed (so a new life begins), and
+/// the sprite is resolved again only when the system names another one.
+///
+/// Every object update carries the particle block again, and Second Life's
+/// can differ from the last without the script having called
+/// `llParticleSystem`: clearing the particles and restarting the emitter on any
+/// difference, as this did, drained a steady stream to a few particles at each
+/// update there.
+fn retune(cloud: &mut Cloud, system: &ParticleSystem, default_image: &DefaultParticleImage) {
+    debug!(
+        "particle source re-tuned: was {:?}, now {:?}",
+        cloud.system, system
+    );
+    // The reference's exact `!=` on the two ages, as bit patterns.
+    let new_life = system.max_age != 0.0
+        && (cloud.system.max_age.to_bits() != system.max_age.to_bits()
+            || cloud.system.start_age.to_bits() != system.start_age.to_bits());
+    if new_life {
+        cloud.emitter.start_over();
+        cloud.history.note_restart();
+    }
+    if cloud.system.texture_id != system.texture_id {
+        cloud.texture_applied = false;
+        cloud.texture = default_image.0.clone();
+    }
+    cloud.system = system.clone();
 }
 
 /// Spawn the world-space render entity for a particle source's cloud, returning
@@ -1284,7 +1396,8 @@ fn apply_cloud_texture(
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_PARTICLES, ObjectParticleSystem, SETTING_MAX_PARTICLES, particle_cap, register_settings,
+        CloudHistory, MAX_PARTICLES, ObjectParticleSystem, SETTING_MAX_PARTICLES, particle_cap,
+        register_settings,
     };
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{Object, ParticleSystem, Vector};
@@ -2003,6 +2116,7 @@ mod tests {
             texture_applied: false,
             visible: false,
             is_hud: false,
+            history: CloudHistory::default(),
         };
         let despawned = app
             .world_mut()
@@ -2079,6 +2193,7 @@ mod tests {
             texture_applied: false,
             visible: false,
             is_hud: false,
+            history: CloudHistory::default(),
         };
         app.world_mut().entity_mut(source).insert(cloud);
 
@@ -2106,11 +2221,168 @@ mod tests {
             texture_applied: false,
             visible: false,
             is_hud: false,
+            history: CloudHistory::default(),
         });
         app.update();
         assert!(
             app.world().entity(source).contains::<Cloud>(),
             "a live source keeps the cloud it was seeded"
+        );
+    }
+
+    /// A cloud's history counts the frames it showed particles in, each time
+    /// it went empty after showing some, and each restart — and an empty
+    /// cloud that never showed anything has not emptied.
+    #[test]
+    fn a_cloud_history_counts_shown_frames_emptyings_and_restarts() {
+        let mut history = CloudHistory::default();
+        // Seeded empty: nothing shown, nothing emptied.
+        history.note_frame(false, false);
+        assert_eq!(history, CloudHistory::default());
+        // A steady stream: shown frame after frame.
+        history.note_frame(false, true);
+        history.note_frame(true, true);
+        history.note_frame(true, true);
+        assert_eq!(
+            history,
+            CloudHistory {
+                shown_frames: 3,
+                emptied: 0,
+                restarts: 0,
+            }
+        );
+        // A flicker: one frame empty, then shown again.
+        history.note_frame(true, false);
+        history.note_frame(false, false);
+        history.note_frame(false, true);
+        history.note_restart();
+        assert_eq!(
+            history,
+            CloudHistory {
+                shown_frames: 4,
+                emptied: 1,
+                restarts: 1,
+            }
+        );
+    }
+
+    /// A re-tuned system is taken in place, as the reference re-unpacks an
+    /// existing source: the particles out keep flying and the emitter keeps
+    /// its timing, unless a source with a finite life had that life changed;
+    /// the sprite is resolved again only for a new texture.
+    #[test]
+    fn a_retuned_system_keeps_the_stream_unless_its_life_changed() {
+        use super::{Cloud, DefaultParticleImage, EmitInto, Emitter, retune};
+        use bevy::math::{Quat, Vec3};
+        use bevy::prelude::{Entity, Handle};
+
+        let mut cloud = Cloud {
+            emitter: Emitter::new(0),
+            particles: Vec::new(),
+            entity: Entity::PLACEHOLDER,
+            system: live_system(),
+            texture: Handle::default(),
+            texture_applied: true,
+            visible: true,
+            is_hud: false,
+            history: CloudHistory::default(),
+        };
+        let mut total = 0;
+        let system = live_system();
+        cloud.emitter.emit(
+            &system,
+            0.5,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            EmitInto {
+                particles: &mut cloud.particles,
+                total: &mut total,
+                cap: MAX_PARTICLES,
+            },
+        );
+        let out = cloud.particles.len();
+        assert!(out > 0, "the stream emitted");
+        let default_image = DefaultParticleImage(Handle::default());
+
+        // The same stream under another CRC, as an update may carry it.
+        let mut recrc = live_system();
+        recrc.crc = 0x1234;
+        retune(&mut cloud, &recrc, &default_image);
+        assert_eq!(cloud.particles.len(), out, "the particles out keep flying");
+        assert_eq!(cloud.history.restarts, 0);
+        assert!(cloud.texture_applied, "the same sprite is kept");
+        assert_eq!(cloud.system, recrc);
+
+        // A source that lives forever keeps its timing whatever its start age.
+        let mut aged = recrc.clone();
+        aged.start_age = 1.0;
+        retune(&mut cloud, &aged, &default_image);
+        assert_eq!(cloud.history.restarts, 0);
+
+        // A finite life set anew starts the source over.
+        let mut finite = aged.clone();
+        finite.max_age = 5.0;
+        retune(&mut cloud, &finite, &default_image);
+        assert_eq!(cloud.history.restarts, 1);
+        assert_eq!(
+            cloud.particles.len(),
+            out,
+            "a new life keeps the particles out"
+        );
+
+        // Another sprite is resolved again.
+        let mut sprite = finite.clone();
+        sprite.texture_id = Some(sl_client_bevy::TextureKey::from(
+            sl_client_bevy::Uuid::from_u128(7),
+        ));
+        retune(&mut cloud, &sprite, &default_image);
+        assert!(!cloud.texture_applied);
+        assert_eq!(cloud.history.restarts, 1);
+    }
+
+    /// The probe's reader lists each simulated source's cloud with its render
+    /// entity, live count, visibility and history.
+    #[test]
+    fn live_clouds_lists_each_sources_cloud() {
+        use super::{Cloud, Emitter, LiveCloud, live_clouds};
+        use bevy::prelude::World;
+
+        let mut world = World::new();
+        let render = world.spawn_empty().id();
+        let history = CloudHistory {
+            shown_frames: 42,
+            emptied: 0,
+            restarts: 0,
+        };
+        let source = world
+            .spawn((
+                ObjectParticleSystem {
+                    system: live_system(),
+                },
+                Cloud {
+                    emitter: Emitter::new(0),
+                    particles: Vec::new(),
+                    entity: render,
+                    system: live_system(),
+                    texture: bevy::prelude::Handle::default(),
+                    texture_applied: false,
+                    visible: true,
+                    is_hud: false,
+                    history,
+                },
+            ))
+            .id();
+        // An object that is no particle source is not listed.
+        let _prim = world.spawn_empty();
+        assert_eq!(
+            live_clouds(&mut world),
+            vec![LiveCloud {
+                source,
+                render,
+                live: 0,
+                shown: true,
+                history,
+            }]
         );
     }
 }

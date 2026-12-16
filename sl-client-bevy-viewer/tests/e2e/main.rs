@@ -20,6 +20,7 @@ mod login_screen;
 mod movement;
 mod objects;
 mod parcel_media;
+mod particles;
 mod pilot;
 mod preferences;
 mod prim_media;

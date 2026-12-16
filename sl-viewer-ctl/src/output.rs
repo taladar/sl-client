@@ -9,7 +9,8 @@ use serde_json::{Value as JsonValue, json};
 use sl_automation_proto::{
     AgentReadout, ConversationReadout, ConversationRef, EnvironmentReadout, GroundPoint,
     InventoryFolderReadout, LogEntry, MirrorsReadout, NodeState, NodeValue, NodeVisibility,
-    NotificationReadout, ParcelMediaReadout, UiNode, ViewerIdentity, WorldMapReadout, WorldNode,
+    NotificationReadout, ParcelMediaReadout, ParticlesReadout, UiNode, ViewerIdentity,
+    WorldMapReadout, WorldNode,
 };
 use sl_viewer_driver::{AnsweredFileDialog, Screenshot};
 
@@ -70,6 +71,8 @@ pub enum Outcome {
     ParcelMedia(ParcelMediaReadout),
     /// The realtime mirrors.
     Mirrors(MirrorsReadout),
+    /// The particle sources' clouds.
+    Particles(ParticlesReadout),
     /// A setting as it now stands.
     Setting {
         /// The setting's key.
@@ -227,6 +230,7 @@ fn json_of(outcome: &Outcome) -> io::Result<JsonValue> {
         Outcome::WorldMap(map) => to_json(map)?,
         Outcome::ParcelMedia(media) => to_json(media)?,
         Outcome::Mirrors(mirrors) => to_json(mirrors)?,
+        Outcome::Particles(particles) => to_json(particles)?,
         Outcome::Setting { key, value } => json!({ "setting": key, "value": value }),
         Outcome::FileDialog { answered, picked } => json!({
             "done": if picked.is_some() { "answered" } else { "cancelled" },
@@ -323,6 +327,7 @@ fn text_of(out: &mut impl Write, outcome: &Outcome) -> io::Result<()> {
         Outcome::WorldMap(map) => world_map_lines(out, map)?,
         Outcome::ParcelMedia(media) => parcel_media_lines(out, media)?,
         Outcome::Mirrors(mirrors) => mirror_lines(out, mirrors)?,
+        Outcome::Particles(particles) => particle_lines(out, particles)?,
         Outcome::Setting { key, value } => writeln!(out, "{key} = {value}")?,
         Outcome::FileDialog { answered, picked } => match picked {
             Some(path) => writeln!(
@@ -616,6 +621,28 @@ fn mirror_lines(out: &mut impl Write, mirrors: &MirrorsReadout) -> io::Result<()
             out,
             "mirror   {} captured {} time(s)",
             mirror.full_id, mirror.captures
+        )?;
+    }
+    Ok(())
+}
+
+/// The particles readout: a source's cloud a line, or that there is none.
+fn particle_lines(out: &mut impl Write, particles: &ParticlesReadout) -> io::Result<()> {
+    if particles.clouds.is_empty() {
+        return writeln!(out, "particles none");
+    }
+    for cloud in &particles.clouds {
+        writeln!(
+            out,
+            "source   {} cloud {}: {} live, {}, shown {} frame(s), emptied {} time(s), \
+             restarted {} time(s)",
+            cloud.full_id,
+            cloud.cloud,
+            cloud.live,
+            if cloud.shown { "drawn" } else { "hidden" },
+            cloud.shown_frames,
+            cloud.emptied,
+            cloud.restarts,
         )?;
     }
     Ok(())

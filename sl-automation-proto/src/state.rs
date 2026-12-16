@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::probe::{
     AgentReadout, ConversationReadout, EnvironmentReadout, InventoryFolderReadout, InventoryRoot,
-    LogEntry, LogStream, MirrorsReadout, NotificationReadout, ParcelMediaReadout,
+    LogEntry, LogStream, MirrorsReadout, NotificationReadout, ParcelMediaReadout, ParticlesReadout,
     QuiescenceReadout, SelectedObject, StatusReadout, WorldMapReadout,
 };
 
@@ -63,6 +63,9 @@ pub enum Probe {
     ParcelMedia,
     /// The realtime mirrors captured live ([`MirrorsReadout`]).
     Mirrors,
+    /// The particle sources simulated and what each cloud has drawn
+    /// ([`ParticlesReadout`]).
+    Particles,
 }
 
 impl fmt::Display for Probe {
@@ -89,6 +92,7 @@ impl fmt::Display for Probe {
             Self::WorldMap => f.write_str("world map"),
             Self::ParcelMedia => f.write_str("parcel media"),
             Self::Mirrors => f.write_str("mirrors"),
+            Self::Particles => f.write_str("particles"),
         }
     }
 }
@@ -125,6 +129,8 @@ pub enum ProbeReadout {
     ParcelMedia(ParcelMediaReadout),
     /// The realtime mirrors.
     Mirrors(MirrorsReadout),
+    /// The particle sources' clouds.
+    Particles(ParticlesReadout),
 }
 
 /// A test of the JSON value a [`StateCondition::Probe`]'s pointer selects in a

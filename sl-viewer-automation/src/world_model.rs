@@ -449,6 +449,7 @@ mod tests {
             material: 0,
             extra: ObjectExtraParams::default(),
             texture_animation: None,
+            particles: None,
             text: String::new(),
             text_color: [0; 4],
             face_entities: Vec::new(),

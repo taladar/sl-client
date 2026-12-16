@@ -147,6 +147,30 @@ kill names when an object is deleted or taken is in
 [Building](building.md#what-a-derez-is-answered-with): every prim on Second
 Life, the root alone and twice on OpenSim.
 
+### A particle source in its updates
+
+Every full update of a prim carries its particle system again, whatever
+else changed. Measured with a script that set a steady stream once and then
+changed the prim's floating text twice a second (`e2e`'s
+`a_steady_particle_stream_holds_through_its_updates_and_stops_when_told`,
+2026-12-16):
+
+| behaviour | Second Life | OpenSim |
+| --- | --- | --- |
+| the block's `start_age` in each update | the source's age then: 0.02, 0.53, 1.04, 1.53 s… | what the script set, unchanged |
+| the rest of the block | unchanged, `crc` 1 | unchanged, `crc` 1 |
+| `llParticleSystem([])` | an update with an empty block | an update with an empty block, nothing else changed |
+
+The reference viewer re-reads an existing source in place and starts its
+timing over only when a source with a finite life (`max_age` not zero) has
+its `max_age` or `start_age` changed (`LLViewerPartSourceScript::unpackPSS`).
+Ours used to clear the particles and restart the emitter on any difference,
+so on Second Life a steady stream was drained back to a few particles at
+every update; it now takes a changed system in place as the reference does.
+And an update whose only change was the particle block was taken for motion
+alone and never reached the emitter, so a script that only stopped its
+stream left it drawing on both grids; the refresh now compares the block.
+
 ## Properties
 
 An object update says where an object is and what it looks like. Who made

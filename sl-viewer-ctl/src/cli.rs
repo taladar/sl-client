@@ -259,6 +259,10 @@ pub enum Verb {
     /// Print the realtime mirrors: whether they are on, and each mirror prim
     /// captured live with how often its reflection was re-rendered.
     Mirrors,
+    /// Print the particle sources the viewer simulates: each source's cloud
+    /// with its live particles, the frames it showed some in, and how often
+    /// it emptied or restarted.
+    Particles,
     /// Answer the file dialog the viewer waits on — an Import's, a bulk
     /// import's — with a file or a folder, or cancel it; waits for one to be
     /// asked for. Only a `--headless` viewer waits; a windowed one shows the

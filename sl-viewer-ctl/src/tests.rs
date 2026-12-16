@@ -453,6 +453,52 @@ async fn environment_reads_the_probe_and_prints_the_sky() -> Result<(), TestErro
 }
 
 #[tokio::test]
+async fn particles_reads_the_probe_and_prints_a_cloud_a_line() -> Result<(), TestError> {
+    let source = serde_json::from_value(json!("00000000-0000-0000-0000-00000000009a"))?;
+    let script: Arc<Script> = Arc::new(move |_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Particles(sl_automation_proto::ParticlesReadout {
+                clouds: vec![sl_automation_proto::ParticleCloudReadout {
+                    full_id: source,
+                    cloud: 77,
+                    live: 25,
+                    shown: true,
+                    shown_frames: 300,
+                    emptied: 0,
+                    restarts: 1,
+                }],
+            }),
+        })
+    });
+    let (printed, asked) = run_verb(Arc::clone(&script), &["particles"], false).await?;
+    assert_eq!(
+        printed,
+        "source   00000000-0000-0000-0000-00000000009a cloud 77: 25 live, drawn, shown 300 \
+         frame(s), emptied 0 time(s), restarted 1 time(s)\n"
+    );
+    match asked.as_slice() {
+        [
+            RequestBody::Read {
+                probe: Probe::Particles,
+            },
+        ] => {}
+        other => return Err(format!("asked {other:?}").into()),
+    }
+    let (json, _asked) = run_verb(script, &["--json", "particles"], true).await?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
+    assert_eq!(parsed.pointer("/clouds/0/live"), Some(&json!(25)), "{json}");
+
+    let none: Arc<Script> = Arc::new(|_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Particles(sl_automation_proto::ParticlesReadout::default()),
+        })
+    });
+    let (printed, _asked) = run_verb(none, &["particles"], false).await?;
+    assert_eq!(printed, "particles none\n");
+    Ok(())
+}
+
+#[tokio::test]
 async fn world_map_reads_the_probe_and_prints_what_the_map_knows() -> Result<(), TestError> {
     let script: Arc<Script> = Arc::new(|_body| {
         Ok(ResponseBody::Readout {

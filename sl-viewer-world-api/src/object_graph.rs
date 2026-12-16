@@ -15,9 +15,9 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AgentKey, MeshKey, Object, ObjectExtraParams, ObjectKey, PrimLod, PrimShapeParams,
-    RegionHandle, ScopedObjectId, SculptOrMeshKey, TextureAnimation, TextureKey, TreeLod, Uuid,
-    pcode,
+    AgentKey, MeshKey, Object, ObjectExtraParams, ObjectKey, ParticleSystem, PrimLod,
+    PrimShapeParams, RegionHandle, ScopedObjectId, SculptOrMeshKey, TextureAnimation, TextureKey,
+    TreeLod, Uuid, pcode,
 };
 
 /// The shape-defining parameters of an object, compared between updates so a
@@ -175,6 +175,11 @@ pub struct TrackedObject {
     /// [`non_motion_blocks_changed`](Self::non_motion_blocks_changed) input,
     /// so a motion-only update skips the texture-animation refresh.
     pub texture_animation: Option<TextureAnimation>,
+    /// The last-applied particle system (`llParticleSystem`) — a
+    /// [`non_motion_blocks_changed`](Self::non_motion_blocks_changed) input,
+    /// so an update that only starts, re-tunes or stops the emitter reaches
+    /// the particle component.
+    pub particles: Option<ParticleSystem>,
     /// The last-applied floating text (`llSetText`) — a
     /// [`non_motion_blocks_changed`](Self::non_motion_blocks_changed) input.
     pub text: String,
@@ -241,10 +246,11 @@ impl TrackedObject {
     /// motion update (whose merged snapshot changes only the motion fields)
     /// skip the per-block component helpers and their no-op removes entirely.
     /// Compares exactly what those helpers read: the extra params (light /
-    /// particles / flexi / reflection probe / render materials), the texture
-    /// animation, the floating text, the update flags (the physics toggle
-    /// among them), the material byte, and the linkset / attachment identity
-    /// (which decides the HUD routing and root marker).
+    /// flexi / reflection probe / render materials), the particle system
+    /// (a block of its own, not an extra param), the texture animation, the
+    /// floating text, the update flags (the physics toggle among them), the
+    /// material byte, and the linkset / attachment identity (which decides the
+    /// HUD routing and root marker).
     #[must_use]
     pub fn non_motion_blocks_changed(
         &self,
@@ -262,6 +268,7 @@ impl TrackedObject {
             || self.text != object.text
             || self.text_color != object.text_color
             || self.texture_animation != object.texture_animation
+            || self.particles != object.particles
             || self.extra != object.extra
     }
 }
@@ -1670,6 +1677,7 @@ mod tests {
                 material: 0,
                 extra: ObjectExtraParams::default(),
                 texture_animation: None,
+                particles: None,
                 text: String::new(),
                 text_color: [0; 4],
                 face_entities: Vec::new(),
@@ -2314,6 +2322,7 @@ mod tests {
             material: object.material,
             extra: object.extra.clone(),
             texture_animation: object.texture_animation,
+            particles: object.particles.clone(),
             text: object.text.clone(),
             text_color: object.text_color,
             face_entities: Vec::new(),
@@ -2325,6 +2334,81 @@ mod tests {
             scale: Vec3::ONE,
             local_echo: false,
         }
+    }
+
+    /// A steady particle stream, as `llParticleSystem` sets one.
+    fn steady_stream() -> sl_client_bevy::ParticleSystem {
+        /// The zero vector.
+        const fn zero() -> Vector {
+            Vector {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            }
+        }
+        sl_client_bevy::ParticleSystem {
+            crc: 1,
+            flags: 0,
+            pattern: sl_client_bevy::particle_pattern::EXPLODE,
+            max_age: 0.0,
+            start_age: 0.0,
+            inner_angle: 0.0,
+            outer_angle: 0.0,
+            burst_rate: 0.1,
+            burst_radius: 0.0,
+            burst_speed_min: 0.3,
+            burst_speed_max: 0.5,
+            burst_part_count: 2,
+            angular_velocity: zero(),
+            acceleration: zero(),
+            texture_id: None,
+            target_id: None,
+            part_flags: 0,
+            part_max_age: 3.0,
+            part_start_color: [255; 4],
+            part_end_color: [255; 4],
+            part_start_scale: [0.1, 0.1],
+            part_end_scale: [0.1, 0.1],
+            part_start_glow: 0.0,
+            part_end_glow: 0.0,
+            part_blend_func_source: 7,
+            part_blend_func_dest: 9,
+        }
+    }
+
+    /// An update that stops an emitter (`llParticleSystem([])`, an empty
+    /// block) or re-tunes it changes nothing else the gate compares, and is a
+    /// change all the same: the particle component must hear of it. Found on
+    /// the live OpenSim, where a script that only stopped its stream left the
+    /// cloud drawing.
+    #[test]
+    fn starting_retuning_or_stopping_an_emitter_is_a_change() {
+        let mut emitting = fixture_object(pcode::PRIMITIVE);
+        emitting.particles = Some(steady_stream());
+        let tracked = tracked_from(&emitting);
+        assert!(!tracked.non_motion_blocks_changed(&emitting, true, scoped(1), None));
+
+        let mut stopped = emitting.clone();
+        stopped.particles = None;
+        assert!(
+            tracked.non_motion_blocks_changed(&stopped, true, scoped(1), None),
+            "a stopped emitter"
+        );
+
+        let mut retuned = emitting.clone();
+        if let Some(system) = retuned.particles.as_mut() {
+            system.burst_rate = 0.5;
+        }
+        assert!(
+            tracked.non_motion_blocks_changed(&retuned, true, scoped(1), None),
+            "a re-tuned emitter"
+        );
+
+        let still = tracked_from(&stopped);
+        assert!(
+            still.non_motion_blocks_changed(&emitting, true, scoped(1), None),
+            "a started emitter"
+        );
     }
 
     /// An update that only moves the object changes no non-motion block, so
@@ -2359,13 +2443,16 @@ mod tests {
 
     /// Every input the component helpers read is a change on its own: the
     /// flags, the material, the floating text and its colour, the texture
-    /// animation, the extra parameters, and the object's place in a linkset or
-    /// on an avatar.
+    /// animation, the particle system, the extra parameters, and the object's
+    /// place in a linkset or on an avatar.
     #[test]
     fn each_non_motion_input_is_a_change_on_its_own() {
         let applied = fixture_object(pcode::PRIMITIVE);
         let tracked = tracked_from(&applied);
-        let edits: [Edit; 6] = [
+        let edits: [Edit; 7] = [
+            ("particle system", |object| {
+                object.particles = Some(steady_stream());
+            }),
             ("flags", |object| object.update_flags = 0x10),
             ("material", |object| object.material = 3),
             ("text", |object| object.text = "for sale".to_owned()),
