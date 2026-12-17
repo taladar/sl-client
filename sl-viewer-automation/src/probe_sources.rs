@@ -22,8 +22,8 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use sl_automation_proto::{
-    ConversationReadout, FeetReadout, LocalLayerReadout, MirrorsReadout, ParcelMediaReadout,
-    ParticlesReadout, TeleportReadout, WorldMapReadout,
+    ConversationReadout, FeetReadout, LocalLayerReadout, MaterialsReadout, MirrorsReadout,
+    ParcelMediaReadout, ParticlesReadout, TeleportReadout, WorldMapReadout,
 };
 use sl_client_bevy::Uuid;
 use sl_viewer_notifications::{NotificationId, ToastButton};
@@ -68,6 +68,8 @@ pub struct ProbeSources {
     pub mirrors: Option<fn(&mut World) -> MirrorsReadout>,
     /// The particle sources the scene simulates, and what each cloud drew.
     pub particles: Option<fn(&mut World) -> ParticlesReadout>,
+    /// The faces wearing a glTF render material, and what each draws.
+    pub materials: Option<fn(&mut World) -> MaterialsReadout>,
 }
 
 /// What the scene's environment holds beyond the sky the RLV slot publishes.

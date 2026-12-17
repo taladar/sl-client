@@ -141,7 +141,14 @@ pub(crate) async fn material_params_call(
     call: &Result<Vec<sl_wire::MaterialOverrideUpdate>, sl_proto::MaterialParamsFault>,
 ) -> sl_proto::MaterialParamsAnswer {
     materials_call(shared, |world, rights| {
-        crate::object_materials::answer_material_params(world, rights, call)
+        let outcome = crate::object_materials::answer_material_params(world, rights, call);
+        tracing::debug!(
+            ?call,
+            answer = ?outcome.answer,
+            told = outcome.told.len(),
+            "ModifyMaterialParams"
+        );
+        outcome
     })
     .await
 }

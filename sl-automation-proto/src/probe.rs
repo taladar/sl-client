@@ -418,6 +418,78 @@ pub struct ParticleCloudReadout {
     pub restarts: u32,
 }
 
+/// The faces that wear a glTF render material, each with where its material
+/// asset stands and what the face draws.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MaterialsReadout {
+    /// One per face, on objects the viewer knows by their full id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<MaterialFaceReadout>,
+}
+
+/// One face's glTF render material.
+///
+/// A material that arrived and is drawn reads `decoded` with `loaded` and a
+/// `drawn` that is `pbr` with the factors of `decoded` (or of `decoded` with
+/// the face's override folded on, when it is `overridden`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MaterialFaceReadout {
+    /// The object's full id.
+    pub full_id: Uuid,
+    /// The face's index.
+    pub face: u8,
+    /// The material asset the face names.
+    pub material: Uuid,
+    /// Where that asset's fetch and decode stand.
+    pub load: MaterialLoad,
+    /// Whether the grid layered an override on the material for this face.
+    pub overridden: bool,
+    /// Whether the face shows its Blinn-Phong layer instead, as it does in
+    /// the Build window's Material mode.
+    pub hidden: bool,
+    /// The asset's own factors, once it is decoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoded: Option<PbrFactors>,
+    /// What the face's material draws, while it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<DrawnMaterial>,
+}
+
+/// Where a material asset's fetch and decode stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialLoad {
+    /// Fetched and decoded.
+    Loaded,
+    /// Being fetched or decoded, or waiting for the grid's asset service.
+    Loading,
+    /// The fetch or the decode failed.
+    Unavailable,
+    /// Nobody asked for it.
+    Unrequested,
+}
+
+/// A glTF material's scalar factors.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PbrFactors {
+    /// The base colour, linear RGBA.
+    pub base_color: [f32; 4],
+    /// The metallic factor.
+    pub metallic: f32,
+    /// The roughness factor.
+    pub roughness: f32,
+}
+
+/// What a face's material draws.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DrawnMaterial {
+    /// Whether the face shader draws it as a PBR material, not a Blinn-Phong
+    /// one.
+    pub pbr: bool,
+    /// The factors it draws with.
+    pub factors: PbrFactors,
+}
+
 /// A region the world map knows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapRegionReadout {
@@ -761,6 +833,7 @@ mod tests {
         RegionReadout, SelectedObject, SkyReadout, SpeakerKind, StatusReadout, TeleportReadout,
         TeleportState, TranscriptLine, WaterReadout, WorldMapReadout,
     };
+    use super::{DrawnMaterial, MaterialFaceReadout, MaterialLoad, MaterialsReadout, PbrFactors};
     use super::{FeetReadout, FootReadout};
     use super::{LocalLayerReadout, LocalTrackReadout, Uuid};
     use super::{MirrorReadout, MirrorsReadout, ParcelMediaReadout};
@@ -1050,6 +1123,46 @@ mod tests {
             r#"{"clouds":[{"full_id":"00000000-0000-0000-0000-00000000009a","cloud":77,"live":25,"shown":true,"shown_frames":300,"emptied":0,"restarts":0}]}"#
         );
         let nothing = round_trip(&ParticlesReadout::default())?;
+        assert_eq!(nothing, "{}");
+        Ok(())
+    }
+
+    #[test]
+    fn materials_round_trip() -> Result<(), serde_json::Error> {
+        let factors = PbrFactors {
+            base_color: [1.0, 0.5, 0.25, 1.0],
+            metallic: 1.0,
+            roughness: 0.0,
+        };
+        let json = round_trip(&MaterialsReadout {
+            faces: vec![
+                MaterialFaceReadout {
+                    full_id: uuid::Uuid::from_u128(0x9a),
+                    face: 2,
+                    material: uuid::Uuid::from_u128(0x3a),
+                    load: MaterialLoad::Loaded,
+                    overridden: false,
+                    hidden: false,
+                    decoded: Some(factors),
+                    drawn: Some(DrawnMaterial { pbr: true, factors }),
+                },
+                MaterialFaceReadout {
+                    full_id: uuid::Uuid::from_u128(0x9a),
+                    face: 3,
+                    material: uuid::Uuid::from_u128(0x3b),
+                    load: MaterialLoad::Loading,
+                    overridden: true,
+                    hidden: false,
+                    decoded: None,
+                    drawn: None,
+                },
+            ],
+        })?;
+        assert_eq!(
+            json,
+            r#"{"faces":[{"full_id":"00000000-0000-0000-0000-00000000009a","face":2,"material":"00000000-0000-0000-0000-00000000003a","load":"loaded","overridden":false,"hidden":false,"decoded":{"base_color":[1.0,0.5,0.25,1.0],"metallic":1.0,"roughness":0.0},"drawn":{"pbr":true,"factors":{"base_color":[1.0,0.5,0.25,1.0],"metallic":1.0,"roughness":0.0}}},{"full_id":"00000000-0000-0000-0000-00000000009a","face":3,"material":"00000000-0000-0000-0000-00000000003b","load":"loading","overridden":true,"hidden":false}]}"#
+        );
+        let nothing = round_trip(&MaterialsReadout::default())?;
         assert_eq!(nothing, "{}");
         Ok(())
     }

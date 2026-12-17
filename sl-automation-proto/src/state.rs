@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::probe::{
     AgentReadout, ConversationReadout, EnvironmentReadout, InventoryFolderReadout, InventoryRoot,
-    LogEntry, LogStream, MirrorsReadout, NotificationReadout, ParcelMediaReadout, ParticlesReadout,
-    QuiescenceReadout, SelectedObject, StatusReadout, WorldMapReadout,
+    LogEntry, LogStream, MaterialsReadout, MirrorsReadout, NotificationReadout, ParcelMediaReadout,
+    ParticlesReadout, QuiescenceReadout, SelectedObject, StatusReadout, WorldMapReadout,
 };
 
 /// One of the viewer's state readouts.
@@ -66,6 +66,9 @@ pub enum Probe {
     /// The particle sources simulated and what each cloud has drawn
     /// ([`ParticlesReadout`]).
     Particles,
+    /// The faces wearing a glTF render material, where each material asset
+    /// stands and what the face draws ([`MaterialsReadout`]).
+    Materials,
 }
 
 impl fmt::Display for Probe {
@@ -93,6 +96,7 @@ impl fmt::Display for Probe {
             Self::ParcelMedia => f.write_str("parcel media"),
             Self::Mirrors => f.write_str("mirrors"),
             Self::Particles => f.write_str("particles"),
+            Self::Materials => f.write_str("materials"),
         }
     }
 }
@@ -131,6 +135,8 @@ pub enum ProbeReadout {
     Mirrors(MirrorsReadout),
     /// The particle sources' clouds.
     Particles(ParticlesReadout),
+    /// The faces wearing a glTF render material.
+    Materials(MaterialsReadout),
 }
 
 /// A test of the JSON value a [`StateCondition::Probe`]'s pointer selects in a

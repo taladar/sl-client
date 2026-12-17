@@ -78,7 +78,9 @@ Either grid, from real objects and real failures:
   handshake and `@fly=n`, and the expiry pass once it is deleted. Left: a
   worn object's `@` commands (a collar's), once the object pie's Wear exists
   ([[viewer-object-wear-attach]]).
-- [[viewer-p27-1]]: real PBR content.
+- [[test-e2e-live-pbr-material]] took [[viewer-p27-1]]'s real PBR content:
+  a material the grid stores, picked onto a prim's faces, fetched, decoded
+  and drawn from its asset with no override on it.
 - [[test-e2e-live-particle-emitters]] took [[viewer-ecs-idiom-audit]]'s
   particle emitters that must not flicker: a scripted stream keeps one cloud
   through a dozen object updates, and a bare `llParticleSystem([])` retires

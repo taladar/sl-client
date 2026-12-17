@@ -159,13 +159,19 @@ nothing runs while none are queued.
   none of this is a widget), `parcel_media`, `mirrors` (whether
   realtime mirrors are on, and each mirror prim captured live with how
   often its reflection was re-rendered since it was bound — what
-  `sl-viewer-ctl mirrors` prints; a reflection is a render, no widget) and
+  `sl-viewer-ctl mirrors` prints; a reflection is a render, no widget),
   `particles` (each particle source's cloud by its object's full id: its
   render entity, its live particles, whether it is drawn, the frames it
   drew particles in, and how often it went empty or a re-tuned system
   restarted it — a steady stream keeps one cloud and never empties, so a
   climb in either count is a flicker; what `sl-viewer-ctl particles`
-  prints).
+  prints) and `materials` (each face wearing a glTF render material, by its
+  object's full id and face index: the material asset it names, whether that
+  asset is loaded, loading, unavailable or never asked for, whether the grid
+  layered an override on it, whether the Build window's Material mode hides
+  it, the asset's own factors and what the face's material draws — so "the
+  asset never arrived" and "it arrived and was not drawn" read apart; what
+  `sl-viewer-ctl materials` prints).
 - **Settings** are read and written by the key the settings store keeps
   them under (`ReadSetting` / `WriteSetting`, `Viewer::setting` /
   `set_setting`, `sl-viewer-ctl setting <KEY> [VALUE]`): a value is the bare

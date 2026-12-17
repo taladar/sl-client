@@ -38,7 +38,63 @@ pub(crate) fn probe_sources() -> ProbeSources {
         own_feet: Some(own_feet),
         mirrors: Some(mirrors),
         particles: Some(particles),
+        materials: Some(materials),
     }
+}
+
+/// The faces wearing a glTF render material, each by its object's full id
+/// with where its material asset stands and what the face's material draws,
+/// sorted by object and face.
+fn materials(world: &mut World) -> sl_viewer_automation::MaterialsReadout {
+    use sl_viewer_automation::{DrawnMaterial, MaterialFaceReadout, MaterialLoad, PbrFactors};
+    use sl_viewer_world_objects::materials::{MaterialManager, MaterialStatus};
+
+    let (Some(manager), Some(objects), Some(assets)) = (
+        world.get_resource::<MaterialManager>(),
+        world.get_resource::<sl_viewer_world_api::ObjectState>(),
+        world.get_resource::<Assets<sl_viewer_kit::face_material::FaceMaterial>>(),
+    ) else {
+        return sl_viewer_automation::MaterialsReadout::default();
+    };
+    let mut faces: Vec<MaterialFaceReadout> = manager
+        .pbr_faces()
+        .filter_map(|view| {
+            let full = objects.full_key(&view.scoped)?;
+            let drawn = assets.get(&view.handle).map(|material| {
+                let [red, green, blue, alpha] = material.base.base_color.to_linear().to_f32_array();
+                DrawnMaterial {
+                    pbr: material.extension.params.mode
+                        == sl_viewer_kit::face_material::SL_FACE_MODE_PBR,
+                    factors: PbrFactors {
+                        base_color: [red, green, blue, alpha],
+                        metallic: material.base.metallic,
+                        roughness: material.base.perceptual_roughness,
+                    },
+                }
+            });
+            Some(MaterialFaceReadout {
+                full_id: full.uuid(),
+                face: view.face,
+                material: view.material.uuid(),
+                load: match view.status {
+                    MaterialStatus::Decoded => MaterialLoad::Loaded,
+                    MaterialStatus::Loading => MaterialLoad::Loading,
+                    MaterialStatus::Unavailable => MaterialLoad::Unavailable,
+                    MaterialStatus::Unrequested => MaterialLoad::Unrequested,
+                },
+                overridden: view.overridden,
+                hidden: view.hidden,
+                decoded: view.decoded.map(|decoded| PbrFactors {
+                    base_color: decoded.base_color,
+                    metallic: decoded.metallic_factor,
+                    roughness: decoded.roughness_factor,
+                }),
+                drawn,
+            })
+        })
+        .collect();
+    faces.sort_by_key(|face| (face.full_id, face.face));
+    sl_viewer_automation::MaterialsReadout { faces }
 }
 
 /// The particle sources the scene simulates, each by its object's full id

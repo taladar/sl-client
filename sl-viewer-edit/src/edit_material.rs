@@ -615,7 +615,10 @@ impl Plugin for EditMaterialPlugin {
             .init_resource::<MatShownSnapshot>()
             .init_resource::<LegacyPreview>()
             .init_resource::<PendingMaterialCreations>()
-            .add_systems(Update, finish_material_creations)
+            .add_systems(
+                Update,
+                (finish_material_creations, report_refused_material_edits),
+            )
             .add_systems(
                 Update,
                 (
@@ -646,6 +649,37 @@ impl Plugin for EditMaterialPlugin {
                 )
                     .chain(),
             );
+    }
+}
+
+/// Report a `ModifyMaterialParams` call the grid refused (its answer's
+/// `success` false) in the log and as a local-chat notice, rather than letting
+/// the edit, which the faces already show, look taken. The reference only
+/// logs it (`LLGLTFMaterialList::modifyMaterialCoro`, "Failed to modify
+/// material").
+fn report_refused_material_edits(
+    mut events: MessageReader<SlEvent>,
+    mut notices: MessageWriter<LocalChatNotice>,
+) {
+    for SlEvent(event) in events.read() {
+        let SlSessionEvent::MaterialParamsResult {
+            success: false,
+            message,
+        } = event
+        else {
+            continue;
+        };
+        warn!(message, "the grid refused a material edit");
+        notices.write(LocalChatNotice::new(refused_material_notice(message)));
+    }
+}
+
+/// The local-chat line for a material edit the grid refused with `message`.
+fn refused_material_notice(message: &str) -> String {
+    if message.is_empty() {
+        "Build Tools: the region refused the material change.".to_owned()
+    } else {
+        format!("Build Tools: the region refused the material change ({message}).")
     }
 }
 
@@ -2252,6 +2286,7 @@ fn apply_pbr_material_picked(
     ui: Option<Res<BuildMaterialUi>>,
     selection: Res<SelectionSet>,
     objects: Res<ObjectState>,
+    (material_manager, faces): (Res<MaterialManager>, RenderFaceLookup),
     mut notices: MessageWriter<LocalChatNotice>,
     mut commands: MessageWriter<SlCommand>,
 ) {
@@ -2268,7 +2303,7 @@ fn apply_pbr_material_picked(
         let asset_id = pick.texture.uuid();
         let updates: Vec<MaterialOverrideUpdate> = selection
             .iter()
-            .flat_map(|node| pbr_updates_for_node(node, asset_id))
+            .flat_map(|node| pbr_updates_for_node(node, asset_id, &material_manager, &faces))
             .collect();
         if !updates.is_empty() {
             commands.write(SlCommand(Command::ModifyMaterialParams { updates }));
@@ -2498,28 +2533,67 @@ const fn full_transform_override(transform: GltfTextureTransform) -> TextureTran
     }
 }
 
+/// The `gltf_json` that goes with a material assigned over a face whose
+/// override is `current`: the override cleared down to its texture transforms,
+/// which the reference keeps (`LLGLTFMaterial::setBaseMaterial`), or `""`,
+/// which clears every override, when nothing of it is kept.
+///
+/// Never absent: Second Life keeps a face's override when `gltf_json` is left
+/// out, so the new material would be drawn under the old one's tints, factors
+/// and textures. The reference always sends one (`LLGLTFMaterialList::
+/// flushUpdatesOnce`, "Clear all overrides").
+fn override_kept_under_new_material(current: Option<&MaterialOverride>) -> String {
+    let kept = MaterialOverride {
+        transforms: current.map(|over| over.transforms).unwrap_or_default(),
+        ..MaterialOverride::default()
+    };
+    if kept.is_empty() {
+        String::new()
+    } else {
+        encode_override_gltf_json(&kept)
+    }
+}
+
 /// The `ModifyMaterialParams` updates that assign material `asset_id` to a
-/// selection node's faces (one per chosen face, or `-1` for the whole object).
+/// selection node's faces, each with what of its override is kept
+/// ([`override_kept_under_new_material`]), as the reference's
+/// `LLGLTFMaterialList::queueApply` sends them: one per chosen face, or for the
+/// whole object `-1` with every override cleared, followed by the faces whose
+/// texture transforms are kept.
 fn pbr_updates_for_node(
     node: &crate::world_api::SelectedNode,
     asset_id: Uuid,
+    material_manager: &MaterialManager,
+    faces: &RenderFaceLookup,
 ) -> Vec<MaterialOverrideUpdate> {
     let object_id: ObjectKey = node.full;
+    let update = |side: i32, gltf_json: String| MaterialOverrideUpdate {
+        object_id,
+        side,
+        gltf_json: Some(gltf_json),
+        asset_id: Some(asset_id),
+    };
     match &node.faces {
-        None => vec![MaterialOverrideUpdate {
-            object_id,
-            side: -1,
-            gltf_json: None,
-            asset_id: Some(asset_id),
-        }],
+        None => {
+            let mut updates = vec![update(-1, String::new())];
+            for face in faces.pbr_faces_of(node) {
+                let kept = override_kept_under_new_material(
+                    material_manager.face_override(node.scoped, face).as_ref(),
+                );
+                if !kept.is_empty() {
+                    updates.push(update(i32::from(face), kept));
+                }
+            }
+            updates
+        }
         Some(set) => set
             .iter()
-            .map(|face| i32::from(face.get()))
-            .map(|side| MaterialOverrideUpdate {
-                object_id,
-                side,
-                gltf_json: None,
-                asset_id: Some(asset_id),
+            .map(|face| {
+                let current = u8::try_from(face.get())
+                    .ok()
+                    .and_then(|face| material_manager.face_override(node.scoped, face));
+                let kept = override_kept_under_new_material(current.as_ref());
+                update(i32::from(face.get()), kept)
             })
             .collect(),
     }
@@ -2705,9 +2779,11 @@ fn handle_double_sided_press(
 
 /// What the New button reads and where it reports — optional in
 /// [`handle_pbr_new_press`], absent only in the gallery / `ui_test` hosts.
-type PbrNewSession<'w> = (
+type PbrNewSession<'w, 's> = (
     Res<'w, SelectionSet>,
     Res<'w, ObjectState>,
+    Res<'w, MaterialManager>,
+    RenderFaceLookup<'w, 's>,
     MessageWriter<'w, LocalChatNotice>,
     MessageWriter<'w, SlCommand>,
 );
@@ -2728,13 +2804,14 @@ type PbrSaveSession<'w> = (
 fn handle_pbr_new_press(
     press: On<PointerPress>,
     buttons: Query<(), With<PbrNewButton>>,
-    session: Option<PbrNewSession<'_>>,
+    session: Option<PbrNewSession<'_, '_>>,
 ) {
     if press.button != PointerButton::Primary || !buttons.contains(press.entity) {
         return;
     }
     // Absent only in the gallery / `ui_test` hosts.
-    let Some((selection, objects, mut notices, mut commands)) = session else {
+    let Some((selection, objects, material_manager, faces, mut notices, mut commands)) = session
+    else {
         return;
     };
     if !material_edit_allowed(&selection, &objects, &mut notices) {
@@ -2742,7 +2819,9 @@ fn handle_pbr_new_press(
     }
     let updates: Vec<MaterialOverrideUpdate> = selection
         .iter()
-        .flat_map(|node| pbr_updates_for_node(node, BLANK_MATERIAL_ASSET_ID))
+        .flat_map(|node| {
+            pbr_updates_for_node(node, BLANK_MATERIAL_ASSET_ID, &material_manager, &faces)
+        })
         .collect();
     if !updates.is_empty() {
         commands.write(SlCommand(Command::ModifyMaterialParams { updates }));
@@ -3006,8 +3085,53 @@ mod tests {
 
     use super::{
         LegacyField, NEW_MATERIAL_NAME, PendingMaterialCreations, default_legacy_material,
-        finish_material_creations, new_material_item, round_to_byte,
+        finish_material_creations, new_material_item, override_kept_under_new_material,
+        round_to_byte,
     };
+
+    /// A material assigned over a face clears its override, keeping only the
+    /// texture transforms, as the reference's `queueApply` does — and the
+    /// `gltf_json` is never left out, which Second Life takes as "keep the
+    /// override". Found on aditi, where a picked material stayed under the
+    /// face's old override.
+    #[test]
+    fn a_new_material_clears_the_override_but_its_transforms() {
+        use sl_client_bevy::{
+            MaterialOverride, TextureTransformOverride, encode_override_gltf_json,
+        };
+
+        assert_eq!(override_kept_under_new_material(None), "", "no override");
+        let tinted = MaterialOverride {
+            base_color: Some([1.0, 0.0, 0.0, 1.0]),
+            metallic_factor: Some(1.0),
+            roughness_factor: Some(0.0),
+            ..MaterialOverride::default()
+        };
+        assert_eq!(
+            override_kept_under_new_material(Some(&tinted)),
+            "",
+            "tints and factors go with the old material"
+        );
+        let mut placed = tinted;
+        let transform = TextureTransformOverride {
+            offset: Some([0.25, 0.5]),
+            scale: Some([2.0, 2.0]),
+            rotation: Some(0.5),
+        };
+        if let Some(slot) = placed.transforms.get_mut(0) {
+            *slot = transform;
+        }
+        let kept = override_kept_under_new_material(Some(&placed));
+        let expected = encode_override_gltf_json(&MaterialOverride {
+            transforms: placed.transforms,
+            ..MaterialOverride::default()
+        });
+        assert_eq!(kept, expected, "only the texture transforms stay");
+        assert!(
+            !kept.contains("baseColorFactor") && !kept.contains("metallicFactor"),
+            "{kept}"
+        );
+    }
 
     /// A legacy transform field round-trips degrees ⇔ radians.
     #[test]
@@ -3135,6 +3259,40 @@ mod tests {
                 _other => None,
             })
             .collect()
+    }
+
+    /// A material edit the grid refuses is told in local chat with the grid's
+    /// reason; one it takes is not.
+    #[test]
+    fn a_refused_material_edit_is_told() {
+        use crate::intents::LocalChatNotice;
+
+        let mut app = App::new();
+        app.add_message::<SlEvent>()
+            .add_message::<LocalChatNotice>()
+            .add_systems(Update, super::report_refused_material_edits);
+        for (success, message) in [(true, ""), (false, "permission denied")] {
+            let _id =
+                app.world_mut()
+                    .write_message(SlEvent(SlSessionEvent::MaterialParamsResult {
+                        success,
+                        message: message.to_owned(),
+                    }));
+        }
+        app.update();
+        let told: Vec<String> = app
+            .world()
+            .resource::<Messages<LocalChatNotice>>()
+            .iter_current_update_messages()
+            .map(|notice| notice.text.clone())
+            .collect();
+        assert_eq!(
+            told,
+            vec![
+                "Build Tools: the region refused the material change (permission denied)."
+                    .to_owned()
+            ]
+        );
     }
 
     /// **Each announced material item gets the body of the Save that asked for

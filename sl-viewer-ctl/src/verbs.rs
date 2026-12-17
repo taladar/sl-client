@@ -181,6 +181,7 @@ pub(crate) async fn run<W: Write>(
         Verb::ParcelMedia => Outcome::ParcelMedia(viewer.parcel_media().await?),
         Verb::Mirrors => Outcome::Mirrors(viewer.mirrors().await?),
         Verb::Particles => Outcome::Particles(viewer.particles().await?),
+        Verb::Materials => Outcome::Materials(viewer.materials().await?),
         Verb::Setting { key, value } => {
             let value = match value {
                 Some(text) => {

@@ -158,6 +158,15 @@ and is sent with the object to whoever asks for it — so a viewer may hold an
 override for a face it has nothing to apply it to, and must keep it for the
 material that may come.
 
+So a viewer that puts a material on a face clears the face's override in the
+same update, or the new material is drawn under the old one's tints and
+factors. The reference sends the asset with a `gltf_json` beside it, every
+time (`LLGLTFMaterialList::queueApply`): `""` for a face with no override, and
+for one with an override that override cleared down to its texture
+transforms (`LLGLTFMaterial::setBaseMaterial`). Our viewer sent the asset
+alone until 2026-12-17, and on aditi a material picked onto a polished box
+stayed under its polish (`test-e2e-live-pbr-material`).
+
 ## What the fake grid does
 
 What each grid does, by flavour (`sl_fake_grid::object_materials`, the

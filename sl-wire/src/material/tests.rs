@@ -286,6 +286,22 @@ fn gltf_override_round_trip() -> Result<(), String> {
     Ok(())
 }
 
+/// A prim whose last override was cleared is told so by a message naming no
+/// face, which reads back as such (the viewer then drops every override the
+/// prim's faces had).
+#[test]
+fn gltf_override_round_trip_of_no_faces() -> Result<(), String> {
+    let original = GltfMaterialOverride {
+        local_id: crate::RegionLocalObjectId(42),
+        faces: Vec::new(),
+        overrides: Vec::new(),
+    };
+    let payload = build_gltf_material_override(&original);
+    let decoded = parse_gltf_material_override(&payload).map_err(|error| error.to_string())?;
+    assert_eq!(decoded, original);
+    Ok(())
+}
+
 /// A `ModifyMaterialParams` body built by the client parses back to the same
 /// updates on the server side.
 #[test]

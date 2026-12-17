@@ -66,7 +66,7 @@ use sl_client_bevy::{
 };
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::scrollbar::{ScrollTarget, spawn_scrollbar};
-use sl_viewer_ui_core::semantic::LabelledBy;
+use sl_viewer_ui_core::semantic::{Expanded, LabelledBy, Role, Semantic};
 use sl_viewer_ui_core::skin::{SELECTED_CLASS, TEXT_CLASS, set_state_class, text_role};
 use std::hash::{Hash, Hasher as _};
 
@@ -450,11 +450,24 @@ pub fn texture_picker_floater_spec() -> FloaterSpec {
 ///
 /// Called by [`handle_open_texture_picker`] the moment an instance is spawned —
 /// a keyed window exists only because a field is being picked for.
+///
+/// The window is adapted to the open's [`PickerKind`] here, as it is spawned:
+/// the title, and the texture-only quick choices hidden in material mode. The
+/// re-pointing pass in [`handle_open_texture_picker`] cannot reach a window
+/// spawned in the same pass (its state is only queued), so a first open of a
+/// material picker used to read *Pick: Texture* and offer Blank / Default.
 fn build_picker_content(commands: &mut Commands, handle: FloaterHandle, open: &OpenTexturePicker) {
     commands
         .entity(handle.title_text)
-        .insert(Translated::new("texture-picker-title"));
+        .insert(Translated::new(title_key(open.kind)));
     let parts = spawn_picker_content(commands, handle.content, PICKER_FONT);
+    let quick_display = quick_choice_display(open.kind);
+    for button in [parts.blank_button, parts.default_button] {
+        commands
+            .entity(button)
+            .entry::<Node>()
+            .and_modify(move |mut node| node.display = quick_display);
+    }
     commands.entity(handle.root).insert((
         TexturePickerState {
             requester: Some(open.requester),
@@ -837,6 +850,14 @@ const fn quick_choice_display(kind: PickerKind) -> Display {
     }
 }
 
+/// The title a picker of `kind` carries: *Pick: Texture* or *Pick: Material*.
+const fn title_key(kind: PickerKind) -> &'static str {
+    match kind {
+        PickerKind::Texture => "texture-picker-title",
+        PickerKind::Material => "texture-picker-title-material",
+    }
+}
+
 /// Spawn a picker button, returning its entity.
 fn spawn_picker_button(
     commands: &mut Commands,
@@ -892,10 +913,7 @@ fn handle_open_texture_picker(
         // Retitle for the active kind. Blank / Default are texture UUIDs —
         // meaningless as a material — so they are hidden in material mode
         // (None still clears).
-        let title_key = match open.kind {
-            PickerKind::Texture => "texture-picker-title",
-            PickerKind::Material => "texture-picker-title-material",
-        };
+        let title_key = title_key(open.kind);
         let quick_display = quick_choice_display(open.kind);
         spec.title = String::from(match open.kind {
             PickerKind::Texture => "Pick: Texture",
@@ -1136,6 +1154,7 @@ fn rebuild_tree(
             continue;
         }
         state.last_rows_sig = sig;
+        debug!(rows = rows.len(), "texture picker: rebuilding its tree");
         if let Ok(children) = trees.get(ui.tree) {
             for child in children.iter() {
                 commands.entity(child).despawn();
@@ -1301,6 +1320,9 @@ fn spawn_tree_row(
             ChildOf(tree),
         ))
         .id();
+    if arrow == Some(true) {
+        commands.entity(row_entity).insert(Expanded);
+    }
     match row_data {
         TreeRow::Folder { key, .. } => {
             commands.entity(row_entity).insert(TreeFolderRow(*key));
@@ -1332,13 +1354,23 @@ fn spawn_tree_row(
         Pickable::IGNORE,
         ChildOf(row_entity),
     ));
-    commands.spawn((
-        Text::new(label),
-        UiFont::Sans.at(font_size),
-        text_role(TEXT_COLOR),
-        Pickable::IGNORE,
-        ChildOf(row_entity),
-    ));
+    let label = commands
+        .spawn((
+            Text::new(label),
+            UiFont::Sans.at(font_size),
+            text_role(TEXT_COLOR),
+            Pickable::IGNORE,
+            ChildOf(row_entity),
+        ))
+        .id();
+    // A tree row, named by its label rather than by everything it draws (the
+    // icon is a glyph), so a screen reader — and the automation — reads the
+    // item's name.
+    commands.entity(row_entity).insert(
+        Semantic::new(Role::TreeItem)
+            .labelled_by(label)
+            .level(u32::try_from(depth).unwrap_or(u32::MAX).saturating_add(1)),
+    );
     row_entity
 }
 
@@ -1691,10 +1723,12 @@ mod tests {
         use pretty_assertions::assert_eq;
 
         use super::super::{
-            IMG_BLANK, TexturePickerPlugin, TexturePickerState, spawn_texture_swatch,
+            IMG_BLANK, TexturePickerPlugin, TexturePickerState, TexturePickerUi,
+            spawn_material_swatch, spawn_texture_swatch,
         };
         use crate::floater::Floater;
-        use crate::intents::TexturePicked;
+        use crate::i18n::Translated;
+        use crate::intents::{PickerKind, TexturePicked};
         use crate::inventory::InventoryModel;
         use crate::ui::{UiRoot, UiScaffoldSystems};
         use crate::world_api::{BoostTexture, DecodedTextures};
@@ -1752,6 +1786,14 @@ mod tests {
                 (|mut commands: Commands, root: Res<UiRoot>| {
                     spawn_texture_swatch(&mut commands, root.0, "test", 1, opened_on());
                     spawn_texture_swatch(&mut commands, root.0, "other", 2, other_texture());
+                    spawn_material_swatch(
+                        &mut commands,
+                        root.0,
+                        "material",
+                        3,
+                        other_texture(),
+                        Uuid::from_u128(0x3a7e_41a1),
+                    );
                 })
                 .after(UiScaffoldSystems::SpawnRoot),
             );
@@ -1821,6 +1863,142 @@ mod tests {
                 .ok_or("OK committed nothing")?;
             assert_eq!(commit.texture, TextureKey::from(IMG_BLANK));
             assert!(!picker_open(&mut app), "OK closes the picker");
+            Ok(())
+        }
+
+        /// **A material swatch's first open is a material picker**: titled
+        /// *Pick: Material*, without the texture-only Blank / Default. The
+        /// window is spawned in the pass that handles the open, before its
+        /// state lands, so the kind has to be applied as it is built — found
+        /// by the live PBR stage, whose picker read *Pick: Texture*.
+        #[test]
+        fn a_material_swatch_opens_a_material_picker() -> Result<(), TestError> {
+            let mut app = picker_app();
+            interact::click_node(&mut app, "material:texture-swatch")?;
+            settle(&mut app);
+            let window = picker_window(&mut app).ok_or("the swatch opened no picker")?;
+            let world = app.world();
+            let state = world
+                .get::<TexturePickerState>(window)
+                .ok_or("the picker has no state")?;
+            assert_eq!(state.kind, PickerKind::Material);
+            let ui = world
+                .get::<TexturePickerUi>(window)
+                .ok_or("the picker has no parts")?;
+            let title = world
+                .get::<Translated>(ui.title_text)
+                .map(|label| label.key().to_owned());
+            assert_eq!(title.as_deref(), Some("texture-picker-title-material"));
+            for button in [ui.blank_button, ui.default_button] {
+                let display = world.get::<Node>(button).map(|node| node.display);
+                assert_eq!(
+                    display,
+                    Some(Display::None),
+                    "a material picker offers no texture quick choice"
+                );
+            }
+            Ok(())
+        }
+
+        /// **A material picker lists the material items as tree rows that
+        /// stay put**: one row a material item, laid out, a tree item, and the
+        /// same entity frame after frame — a row respawned every frame is never
+        /// laid out when a click (or the automation) looks for it.
+        #[test]
+        fn a_material_item_is_a_steady_tree_row() -> Result<(), TestError> {
+            use sl_client_bevy::{
+                AgentKey, AssetType, FolderInfo, FolderState, FolderType, InventoryFolderKey,
+                InventoryKey, InventoryType, ItemInfo, OwnerKey, Permissions5, SaleInfo,
+            };
+            use sl_viewer_ui_core::semantic::{Role, Semantic, SemanticName};
+
+            let mut app = picker_app();
+            let root = InventoryFolderKey::from(Uuid::from_u128(0x100));
+            let materials = InventoryFolderKey::from(Uuid::from_u128(0x101));
+            let folder = |key, parent, name: &str, folder_type| FolderInfo {
+                folder_id: key,
+                parent_id: parent,
+                name: name.to_owned(),
+                folder_type,
+                version: 1,
+                state: FolderState::Loaded { version: 1 },
+            };
+            let owner = AgentKey::from(Uuid::from_u128(0x5a));
+            {
+                let mut inventory = app.world_mut().resource_mut::<InventoryModel>();
+                inventory.merge_folders(
+                    &[
+                        folder(root, None, "My Inventory", FolderType::RootInventory),
+                        folder(materials, Some(root), "Materials", FolderType::Material),
+                    ],
+                    false,
+                );
+                inventory.set_items(
+                    materials,
+                    &[ItemInfo {
+                        item_id: InventoryKey::from(Uuid::from_u128(0x301)),
+                        folder_id: materials,
+                        name: "New Material".to_owned(),
+                        description: String::new(),
+                        asset_id: Uuid::from_u128(0x1301),
+                        asset_type: AssetType::Material,
+                        inv_type: InventoryType::Material,
+                        flags: 0,
+                        sale: SaleInfo::default(),
+                        creation_date: 1_710_000_000,
+                        owner: OwnerKey::Agent(owner),
+                        last_owner_id: Uuid::nil(),
+                        creator_id: owner,
+                        group: None,
+                        permissions: Permissions5::default(),
+                    }],
+                );
+            }
+            interact::click_node(&mut app, "material:texture-swatch")?;
+            settle(&mut app);
+            let _window = picker_window(&mut app).ok_or("the swatch opened no picker")?;
+            interact::click_node(&mut app, "texture-picker-search:field")?;
+            interact::type_str(&mut app, "New Material");
+            settle(&mut app);
+            let rows = |app: &mut App| -> Vec<(Entity, bool, Option<Role>)> {
+                app.world_mut()
+                    .query::<(Entity, &Name, Option<&ComputedNode>, Option<&Semantic>)>()
+                    .iter(app.world())
+                    .filter(|(_entity, name, _computed, _semantic)| {
+                        name.as_str() == "texture-picker-row"
+                    })
+                    .map(|(entity, _name, computed, semantic)| {
+                        (
+                            entity,
+                            computed.is_some_and(|computed| computed.size().y > 0.0),
+                            semantic.map(Semantic::role),
+                        )
+                    })
+                    .collect()
+            };
+            let first = rows(&mut app);
+            settle(&mut app);
+            settle(&mut app);
+            let later = rows(&mut app);
+            assert_eq!(first.len(), 1, "one row for the one material: {first:?}");
+            assert_eq!(first, later, "the row stays the same laid-out entity");
+            assert!(
+                first
+                    .iter()
+                    .all(|(_row, laid_out, role)| *laid_out && *role == Some(Role::TreeItem)),
+                "a laid-out tree item: {first:?}"
+            );
+            // Named by its label alone, not by the icon glyph beside it.
+            let (row, _laid_out, _role) = first.first().copied().ok_or("no row")?;
+            let world = app.world();
+            let label = match world.get::<Semantic>(row).map(Semantic::name) {
+                Some(SemanticName::LabelledBy(label)) => *label,
+                other => return Err(format!("the row is named by {other:?}").into()),
+            };
+            assert_eq!(
+                world.get::<Text>(label).map(|text| text.0.as_str()),
+                Some("New Material")
+            );
             Ok(())
         }
 

@@ -499,6 +499,81 @@ async fn particles_reads_the_probe_and_prints_a_cloud_a_line() -> Result<(), Tes
 }
 
 #[tokio::test]
+async fn materials_reads_the_probe_and_prints_a_face_a_line() -> Result<(), TestError> {
+    use sl_automation_proto::{
+        DrawnMaterial, MaterialFaceReadout, MaterialLoad, MaterialsReadout, PbrFactors,
+    };
+    let object = serde_json::from_value(json!("00000000-0000-0000-0000-00000000009a"))?;
+    let material = serde_json::from_value(json!("00000000-0000-0000-0000-00000000003a"))?;
+    let factors = PbrFactors {
+        base_color: [1.0; 4],
+        metallic: 1.0,
+        roughness: 0.25,
+    };
+    let script: Arc<Script> = Arc::new(move |_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Materials(MaterialsReadout {
+                faces: vec![
+                    MaterialFaceReadout {
+                        full_id: object,
+                        face: 0,
+                        material,
+                        load: MaterialLoad::Loaded,
+                        overridden: true,
+                        hidden: false,
+                        decoded: Some(factors),
+                        drawn: Some(DrawnMaterial { pbr: true, factors }),
+                    },
+                    MaterialFaceReadout {
+                        full_id: object,
+                        face: 1,
+                        material,
+                        load: MaterialLoad::Loading,
+                        overridden: false,
+                        hidden: true,
+                        decoded: None,
+                        drawn: None,
+                    },
+                ],
+            }),
+        })
+    });
+    let (printed, asked) = run_verb(Arc::clone(&script), &["materials"], false).await?;
+    assert_eq!(
+        printed,
+        "object   00000000-0000-0000-0000-00000000009a face 0: material \
+         00000000-0000-0000-0000-00000000003a loaded, overridden, draws pbr metallic 1 \
+         roughness 0.25\n\
+         object   00000000-0000-0000-0000-00000000009a face 1: material \
+         00000000-0000-0000-0000-00000000003a loading, hidden, draws nothing\n"
+    );
+    match asked.as_slice() {
+        [
+            RequestBody::Read {
+                probe: Probe::Materials,
+            },
+        ] => {}
+        other => return Err(format!("asked {other:?}").into()),
+    }
+    let (json, _asked) = run_verb(script, &["--json", "materials"], true).await?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
+    assert_eq!(
+        parsed.pointer("/faces/0/drawn/factors/roughness"),
+        Some(&json!(0.25)),
+        "{json}"
+    );
+
+    let none: Arc<Script> = Arc::new(|_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Materials(MaterialsReadout::default()),
+        })
+    });
+    let (printed, _asked) = run_verb(none, &["materials"], false).await?;
+    assert_eq!(printed, "materials none\n");
+    Ok(())
+}
+
+#[tokio::test]
 async fn world_map_reads_the_probe_and_prints_what_the_map_knows() -> Result<(), TestError> {
     let script: Arc<Script> = Arc::new(|_body| {
         Ok(ResponseBody::Readout {

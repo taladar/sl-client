@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 267 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1744 |
+| bugs | 8 |
+| done | 1745 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2247** |
+| **total** | **2249** |
 
 ## ideas (135)
 
@@ -1092,7 +1092,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
@@ -1110,12 +1110,15 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
+- [`fake-grid-everyone-modify-flags-disagree-with-rights`](bugs/fake-grid-everyone-modify-flags-disagree-with-rights.md)
+  — The fake grid shows a stranger an everyone-modify prim as modifiable, then
+  refuses its material edits
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1744)
+## done (1745)
 
 ### protocol
 
@@ -4084,6 +4087,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   and Access tabs' write paths
 - [`test-e2e-live-particle-emitters`](done/test-e2e-live-particle-emitters.md) —
   Live end-to-end test of a particle stream through its updates
+- [`test-e2e-live-pbr-material`](done/test-e2e-live-pbr-material.md) — Live
+  end-to-end test of a saved PBR material drawn from its asset
 - [`test-e2e-live-prim-floor-ramp`](done/test-e2e-live-prim-floor-ramp.md) —
   Live end-to-end test of the foot plane on a prim ramp and a prim floor
 - [`test-e2e-live-rlv-rezzed-object`](done/test-e2e-live-rlv-rezzed-object.md) —

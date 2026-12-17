@@ -1241,17 +1241,45 @@ pub(crate) mod test {
             sl_proto::AssetKey::from(SAVED_MATERIAL),
             sl_test_assets::gltf_polished_metal_asset(),
         );
-        // Anyone may modify and copy it, so the Texture tab is live for the
-        // avatar, who does not own it.
+        // The avatar is made its owner once logged in
+        // ([`give_alpha_the_box`]): only an owner may modify a prim.
         let mut object = prim.build();
-        let mut properties = sl_fake_grid::world::default_object_properties(&object);
-        properties.permissions.everyone = sl_proto::Permissions::ALL;
-        object.properties = Some(properties);
+        object.properties = Some(sl_fake_grid::world::default_object_properties(&object));
         scenario.world.objects.push(object);
         RegionConfig {
             scenario: Some(scenario),
             ..RegionConfig::default()
         }
+    }
+
+    /// Make Alpha the owner of the saved-material scene's box, whose id is
+    /// not known before the stage logs in, and send it again, so the
+    /// avatar may modify it as it may a box of its own.
+    async fn give_alpha_the_box(stage: &Stage) -> Result<(), BodyError> {
+        let owner = sl_proto::OwnerKey::Agent(stage.agent_id("Alpha")?);
+        let agent = stage.agent("Alpha").await?;
+        let now = agent.now();
+        agent
+            .with_world(|world, sim| {
+                let box_key = sl_proto::ObjectKey::from(SAVED_MATERIAL_BOX);
+                let Some(local_id) = world.local_id_of(box_key) else {
+                    return Err("the scene has no box".to_owned());
+                };
+                let Some(mut object) = world.object_mut(local_id) else {
+                    return Err("the box is no prim".to_owned());
+                };
+                object.owner_id = owner.uuid();
+                if let Some(properties) = object.properties.as_mut() {
+                    properties.owner = owner;
+                }
+                let given = object.clone();
+                drop(object);
+                sl_fake_grid::world::send_objects(sim, &[given], now)
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|error| format!("giving Alpha the box: {error}"))?;
+        Ok(())
     }
 
     /// The name the Build window files a saved material under.
@@ -1285,29 +1313,6 @@ pub(crate) mod test {
             }
         }
         Ok(None)
-    }
-
-    /// The Texture tab's PBR page on the Metallic channel, with the selected
-    /// face's material decoded into it.
-    async fn show_metallic(alpha: &Viewer, build: &UiLocator) -> Result<(), BodyError> {
-        let _texture = build
-            .get(Locator::role(Role::Tab).name_key("build-tab-texture"))
-            .click()
-            .await?;
-        let _pbr = build
-            .get(Locator::role(Role::Tab).name_key("build-tex-matmedia-pbr"))
-            .click()
-            .await?;
-        let _channel = build
-            .get(Locator::role(Role::Radio).name_key("build-tex-pbrtype-metallic"))
-            .click()
-            .await?;
-        let _live = alpha
-            .expect(&build.test_id("build-pbr-metallic-factor:field"))
-            .timeout(WAIT)
-            .to_be_enabled()
-            .await?;
-        Ok(())
     }
 
     /// The inventory window, open and narrowed to the saved material's name.
@@ -1463,6 +1468,138 @@ pub(crate) mod test {
         }
     }
 
+    /// The faces a box has.
+    const BOX_FACES: usize = 6;
+
+    /// The faces of `prim` the materials probe lists.
+    async fn material_faces(
+        alpha: &Viewer,
+        prim: sl_proto::Uuid,
+    ) -> Result<Vec<sl_automation_proto::MaterialFaceReadout>, BodyError> {
+        Ok(alpha
+            .materials()
+            .await?
+            .faces
+            .into_iter()
+            .filter(|face| face.full_id == prim)
+            .collect())
+    }
+
+    /// Whether `face` names a material other than any of `before`, loaded, with
+    /// no override, and draws it as the saved polished metal: the asset's own
+    /// metallic 1 and roughness 0, on the PBR path.
+    fn draws_the_saved_material(
+        face: &sl_automation_proto::MaterialFaceReadout,
+        before: &[sl_proto::Uuid],
+    ) -> bool {
+        let close = |left: f32, right: f32| (left - right).abs() < 0.01;
+        !before.contains(&face.material)
+            && face.load == sl_automation_proto::MaterialLoad::Loaded
+            && !face.overridden
+            && face.decoded.is_some_and(|decoded| {
+                close(decoded.metallic, 1.0) && close(decoded.roughness, 0.0)
+            })
+            && face.drawn.is_some_and(|drawn| {
+                drawn.pbr
+                    && close(drawn.factors.metallic, 1.0)
+                    && close(drawn.factors.roughness, 0.0)
+            })
+    }
+
+    /// **The saved material, drawn from its asset**: pick the item the Build
+    /// window saved onto every face of `prim` through the material swatch's
+    /// picker, and wait until each face names a new material, which the viewer
+    /// fetched and decoded and draws with no override on it — the asset
+    /// itself, on Second Life one the grid stored, rather than an override
+    /// the viewer composed.
+    async fn the_saved_material_is_drawn(
+        alpha: &Viewer,
+        build: &UiLocator,
+        prim: sl_proto::Uuid,
+    ) -> Result<(), BodyError> {
+        let before: Vec<sl_proto::Uuid> = material_faces(alpha, prim)
+            .await?
+            .iter()
+            .map(|face| face.material)
+            .collect();
+        if before.is_empty() {
+            return Err("the box's faces wear no glTF material before the pick".into());
+        }
+        let selected = alpha.selection().await?;
+        if !selected.iter().any(|object| object.full_id == prim) {
+            let _selected = alpha
+                .world()
+                .locator(WorldLocator::full_id(prim))
+                .timeout(WAIT)
+                .select()
+                .await?;
+        }
+        let _material = build
+            .get(Locator::role(Role::Radio).name_key("build-tex-pbrtype-material"))
+            .click()
+            .await?;
+        let _opened = build
+            .test_id("build-tex-pbr-material:texture-swatch")
+            .click()
+            .await?;
+        let picker = alpha
+            .ui()
+            .window("texture-picker#build-tools/build-tex-pbr-material");
+        let _shown = alpha.expect(&picker).timeout(WAIT).to_be_visible().await?;
+        let _searched = picker
+            .test_id("texture-picker-search:field")
+            .fill(SAVED_MATERIAL_NAME)
+            .await?;
+        let _row = picker
+            .get(Locator::role(Role::TreeItem).named(SAVED_MATERIAL_NAME))
+            .timeout(WAIT)
+            .click()
+            .await?;
+        let cursor = alpha.read_log(0, &[LogStream::Command]).await?.next;
+        let _ok = picker
+            .test_id("texture-picker-button:texture-picker-ok")
+            .click()
+            .await?;
+        let _closed = alpha.expect(&picker).to_be_hidden().await?;
+
+        let drawn = tokio::time::timeout(SETTLE, async {
+            loop {
+                if let Ok(faces) = material_faces(alpha, prim).await
+                    && faces.len() == BOX_FACES
+                    && faces
+                        .iter()
+                        .all(|face| draws_the_saved_material(face, &before))
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        })
+        .await;
+        if drawn.is_err() {
+            let faces = material_faces(alpha, prim).await?;
+            let sent: Vec<String> = alpha
+                .read_log(cursor, &[LogStream::Command])
+                .await?
+                .entries
+                .into_iter()
+                .filter(|entry| entry.kind == "ModifyMaterialParams")
+                .map(|entry| entry.detail)
+                .collect();
+            return Err(format!(
+                "the box does not draw the saved material from its asset (it wore {before:?}; \
+                 the pick sent {sent:#?}): {faces:#?}"
+            )
+            .into());
+        }
+        let faces = material_faces(alpha, prim).await?;
+        tracing::info!(
+            material = ?faces.first().map(|face| face.material),
+            "the box draws the saved material from its asset"
+        );
+        Ok(())
+    }
+
     /// Wait until the viewer's log, from `cursor`, shows a material written
     /// into an item and the grid's answer that it took it — and no refusal.
     async fn material_filled(alpha: &Viewer, cursor: u64) -> Result<(), BodyError> {
@@ -1524,6 +1661,7 @@ pub(crate) mod test {
         let alpha = &stage.viewer("Alpha")?;
         arrived(alpha).await?;
         let (build, rezzed) = if stage.on_grid() == Grid::Fake {
+            give_alpha_the_box(stage).await?;
             alpha.press("Ctrl+B").await?;
             let build = alpha.ui().window("build-tools");
             let _open = alpha.expect(&build).timeout(WAIT).to_be_visible().await?;
@@ -1537,7 +1675,9 @@ pub(crate) mod test {
                 .timeout(WAIT)
                 .select()
                 .await?;
-            show_metallic(alpha, &build).await?;
+            // Polished as on a live grid, so its faces carry an override, which
+            // the material picked onto them later has to clear.
+            polish(alpha, &build).await?;
             (build, None)
         } else {
             let (build, _spot) = rez_a_prim(stage, alpha).await?;
@@ -1617,6 +1757,14 @@ pub(crate) mod test {
         .await?;
         let _closed = editor.test_id("floater-button:close").click().await?;
         let _gone = alpha.expect(&editor).to_be_hidden().await?;
+
+        // Drawn from its asset: the saved material picked onto the box, with
+        // the inventory, which opens over the Build window, closed meanwhile.
+        let _closed = inventory.test_id("floater-button:close").click().await?;
+        let _hidden = alpha.expect(&inventory).to_be_hidden().await?;
+        let box_id = rezzed.unwrap_or(SAVED_MATERIAL_BOX);
+        the_saved_material_is_drawn(alpha, &build, box_id).await?;
+        let inventory = saved_material_search(alpha).await?;
 
         // Taken away again: the item for good, the rezzed box deleted.
         clear_saved_materials(alpha, &inventory).await?;

@@ -10,10 +10,10 @@ use std::time::Duration;
 use sl_automation_proto::{
     AgentReadout, AutomationError, ConversationReadout, Deadline, DiagnosticsReadout,
     EnvironmentReadout, InventoryFolderReadout, InventoryRoot, Locator, LogEntry, LogPage,
-    LogStream, MirrorsReadout, NotificationReadout, PROTOCOL_VERSION, ParcelMediaReadout,
-    ParticlesReadout, Probe, ProbeReadout, QuiescenceReadout, Request, RequestBody, Response,
-    ResponseBody, SelectedObject, StateCondition, StateObservation, StatusReadout, UiNode,
-    ViewerIdentity, ViewerMessage, WorldMapReadout,
+    LogStream, MaterialsReadout, MirrorsReadout, NotificationReadout, PROTOCOL_VERSION,
+    ParcelMediaReadout, ParticlesReadout, Probe, ProbeReadout, QuiescenceReadout, Request,
+    RequestBody, Response, ResponseBody, SelectedObject, StateCondition, StateObservation,
+    StatusReadout, UiNode, ViewerIdentity, ViewerMessage, WorldMapReadout,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
@@ -707,6 +707,22 @@ impl Viewer {
             ProbeReadout::Particles(particles) => Ok(particles),
             other => {
                 Err(self.unexpected("read particles", &ResponseBody::Readout { readout: other }))
+            }
+        }
+    }
+
+    /// The faces wearing a glTF render material: each face's material asset,
+    /// where its fetch and decode stand, whether an override is layered on
+    /// it, and what the face's material draws.
+    ///
+    /// # Errors
+    ///
+    /// As [`read`](Self::read).
+    pub async fn materials(&self) -> Result<MaterialsReadout, DriverError> {
+        match self.read(Probe::Materials).await? {
+            ProbeReadout::Materials(materials) => Ok(materials),
+            other => {
+                Err(self.unexpected("read materials", &ResponseBody::Readout { readout: other }))
             }
         }
     }

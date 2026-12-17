@@ -159,9 +159,9 @@ pub use crate::probe_sources::{
     SceneWater, SceneWorkReader,
 };
 pub use crate::probes::{
-    ProbeError, read_agent, read_conversations, read_environment, read_inventory, read_mirrors,
-    read_notifications, read_parcel_media, read_particles, read_quiescence, read_selection,
-    read_status, read_world_map,
+    ProbeError, read_agent, read_conversations, read_environment, read_inventory, read_materials,
+    read_mirrors, read_notifications, read_parcel_media, read_particles, read_quiescence,
+    read_selection, read_status, read_world_map,
 };
 pub use crate::pursuit::{
     DEFAULT_DEADLINE, DEFAULT_DEADLINE_FRAMES, Intent, Progress, Pursuit, PursuitError, Target,
@@ -190,8 +190,9 @@ pub use crate::world_sweep::{SweepProgress, SweepTarget, WorldSweep};
 /// What a [`ProbeSources::parcel_media`] reader answers — re-exported so a
 /// viewer can supply one without naming the protocol crate.
 pub use sl_automation_proto::{
-    FeetReadout, FootReadout, LocalLayerReadout, LocalTrackReadout, MirrorReadout, MirrorsReadout,
-    ParcelMediaReadout, ParticleCloudReadout, ParticlesReadout,
+    DrawnMaterial, FeetReadout, FootReadout, LocalLayerReadout, LocalTrackReadout,
+    MaterialFaceReadout, MaterialLoad, MaterialsReadout, MirrorReadout, MirrorsReadout,
+    ParcelMediaReadout, ParticleCloudReadout, ParticlesReadout, PbrFactors,
 };
 
 /// Installs what the state probes record as the app runs: the [`EventLog`],

@@ -263,6 +263,10 @@ pub enum Verb {
     /// with its live particles, the frames it showed some in, and how often
     /// it emptied or restarted.
     Particles,
+    /// Print the faces wearing a glTF render material: each face's material
+    /// asset, whether it is loaded, whether an override is layered on it, and
+    /// the metallic and roughness the face draws with.
+    Materials,
     /// Answer the file dialog the viewer waits on — an Import's, a bulk
     /// import's — with a file or a folder, or cancel it; waits for one to be
     /// asked for. Only a `--headless` viewer waits; a windowed one shows the

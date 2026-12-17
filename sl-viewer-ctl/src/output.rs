@@ -8,9 +8,9 @@ use serde::Serialize;
 use serde_json::{Value as JsonValue, json};
 use sl_automation_proto::{
     AgentReadout, ConversationReadout, ConversationRef, EnvironmentReadout, GroundPoint,
-    InventoryFolderReadout, LogEntry, MirrorsReadout, NodeState, NodeValue, NodeVisibility,
-    NotificationReadout, ParcelMediaReadout, ParticlesReadout, UiNode, ViewerIdentity,
-    WorldMapReadout, WorldNode,
+    InventoryFolderReadout, LogEntry, MaterialLoad, MaterialsReadout, MirrorsReadout, NodeState,
+    NodeValue, NodeVisibility, NotificationReadout, ParcelMediaReadout, ParticlesReadout, UiNode,
+    ViewerIdentity, WorldMapReadout, WorldNode,
 };
 use sl_viewer_driver::{AnsweredFileDialog, Screenshot};
 
@@ -73,6 +73,8 @@ pub enum Outcome {
     Mirrors(MirrorsReadout),
     /// The particle sources' clouds.
     Particles(ParticlesReadout),
+    /// The faces wearing a glTF render material.
+    Materials(MaterialsReadout),
     /// A setting as it now stands.
     Setting {
         /// The setting's key.
@@ -231,6 +233,7 @@ fn json_of(outcome: &Outcome) -> io::Result<JsonValue> {
         Outcome::ParcelMedia(media) => to_json(media)?,
         Outcome::Mirrors(mirrors) => to_json(mirrors)?,
         Outcome::Particles(particles) => to_json(particles)?,
+        Outcome::Materials(materials) => to_json(materials)?,
         Outcome::Setting { key, value } => json!({ "setting": key, "value": value }),
         Outcome::FileDialog { answered, picked } => json!({
             "done": if picked.is_some() { "answered" } else { "cancelled" },
@@ -328,6 +331,7 @@ fn text_of(out: &mut impl Write, outcome: &Outcome) -> io::Result<()> {
         Outcome::ParcelMedia(media) => parcel_media_lines(out, media)?,
         Outcome::Mirrors(mirrors) => mirror_lines(out, mirrors)?,
         Outcome::Particles(particles) => particle_lines(out, particles)?,
+        Outcome::Materials(materials) => material_lines(out, materials)?,
         Outcome::Setting { key, value } => writeln!(out, "{key} = {value}")?,
         Outcome::FileDialog { answered, picked } => match picked {
             Some(path) => writeln!(
@@ -643,6 +647,43 @@ fn particle_lines(out: &mut impl Write, particles: &ParticlesReadout) -> io::Res
             cloud.shown_frames,
             cloud.emptied,
             cloud.restarts,
+        )?;
+    }
+    Ok(())
+}
+
+/// The materials readout: a face a line, or that there is none.
+fn material_lines(out: &mut impl Write, materials: &MaterialsReadout) -> io::Result<()> {
+    if materials.faces.is_empty() {
+        return writeln!(out, "materials none");
+    }
+    for face in &materials.faces {
+        let load = match face.load {
+            MaterialLoad::Loaded => "loaded",
+            MaterialLoad::Loading => "loading",
+            MaterialLoad::Unavailable => "unavailable",
+            MaterialLoad::Unrequested => "unrequested",
+        };
+        let mut notes = String::new();
+        if face.overridden {
+            notes.push_str(", overridden");
+        }
+        if face.hidden {
+            notes.push_str(", hidden");
+        }
+        let drawn = match face.drawn {
+            Some(drawn) => format!(
+                "draws {} metallic {} roughness {}",
+                if drawn.pbr { "pbr" } else { "non-pbr" },
+                drawn.factors.metallic,
+                drawn.factors.roughness,
+            ),
+            None => "draws nothing".to_owned(),
+        };
+        writeln!(
+            out,
+            "object   {} face {}: material {} {load}{notes}, {drawn}",
+            face.full_id, face.face, face.material,
         )?;
     }
     Ok(())

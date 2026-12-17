@@ -211,6 +211,28 @@ struct FaceIdentity {
     glow: f32,
 }
 
+/// One registered PBR face as [`MaterialManager::pbr_faces`] reports it.
+#[derive(Debug, Clone)]
+pub struct PbrFaceView {
+    /// The object the face belongs to.
+    pub scoped: ScopedObjectId,
+    /// The face's Linden face index.
+    pub face: u8,
+    /// The base GLTF material asset the face renders.
+    pub material: AssetKey,
+    /// Where that asset's fetch and decode stand.
+    pub status: MaterialStatus,
+    /// The asset decoded, once it is.
+    pub decoded: Option<GltfMaterial>,
+    /// Whether a per-face override is layered on the base material.
+    pub overridden: bool,
+    /// Whether the face shows its Blinn-Phong layer for the build tool's
+    /// Material mode instead of its PBR material (FIRE-35138).
+    pub hidden: bool,
+    /// The face's material, which the composition is written into.
+    pub handle: Handle<FaceMaterial>,
+}
+
 /// A registered PBR face material: which base material asset feeds it, the
 /// material handle to patch, and the face's own (texture-entry) UV placement to
 /// recompose each material's `KHR_texture_transform` onto.
@@ -635,6 +657,26 @@ impl MaterialManager {
     #[must_use]
     pub fn face_override(&self, scoped: ScopedObjectId, face: u8) -> Option<MaterialOverride> {
         self.overrides.get(&(scoped, face)).copied()
+    }
+
+    /// Every registered PBR face: which base material asset it renders, where
+    /// that asset's fetch and decode stand, whether an override is layered on
+    /// it, and the material handle its composition is written into — what the
+    /// automation's materials probe reports, so a test can tell "the asset never
+    /// arrived" from "it arrived and was not drawn".
+    pub fn pbr_faces(&self) -> impl Iterator<Item = PbrFaceView> + '_ {
+        self.face_slots
+            .iter()
+            .map(|(&(scoped, face), slot)| PbrFaceView {
+                scoped,
+                face,
+                material: slot.material_id,
+                status: self.material_status(slot.material_id),
+                decoded: self.decoded.get(&slot.material_id).copied(),
+                overridden: self.overrides.contains_key(&(scoped, face)),
+                hidden: self.hidden.contains(&(scoped, face)),
+                handle: slot.handle.clone(),
+            })
     }
 
     /// Spawn a background fetch+decode of material `id` if it is not already

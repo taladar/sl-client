@@ -12,9 +12,9 @@ use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use sl_automation_proto::{
     AgentReadout, CameraView, ClockTime, ConversationReadout, EnvironmentReadout, InventoryEntry,
-    InventoryFolderReadout, InventoryRoot, MirrorsReadout, NotificationReadout, OfferedButton,
-    ParcelMediaReadout, ParticlesReadout, QuiescenceReadout, RegionReadout, SelectedObject,
-    SkyReadout, StatusReadout, WaterReadout, WorldMapReadout,
+    InventoryFolderReadout, InventoryRoot, MaterialsReadout, MirrorsReadout, NotificationReadout,
+    OfferedButton, ParcelMediaReadout, ParticlesReadout, QuiescenceReadout, RegionReadout,
+    SelectedObject, SkyReadout, StatusReadout, WaterReadout, WorldMapReadout,
 };
 use sl_client_bevy::{
     FolderState, InventoryFolderKey, SlAgentParcel, SlCurrentRegion, SlIdentity, SlRegion,
@@ -327,6 +327,18 @@ pub fn read_mirrors(world: &mut World) -> MirrorsReadout {
 pub fn read_particles(world: &mut World) -> ParticlesReadout {
     ProbeSources::of(world)
         .particles
+        .map(|reader| reader(world))
+        .unwrap_or_default()
+}
+
+/// The faces wearing a glTF render material, each with where its material
+/// asset stands and what the face draws, through
+/// [`ProbeSources::materials`]. An app without the material pipeline has
+/// none.
+#[must_use]
+pub fn read_materials(world: &mut World) -> MaterialsReadout {
+    ProbeSources::of(world)
+        .materials
         .map(|reader| reader(world))
         .unwrap_or_default()
 }
