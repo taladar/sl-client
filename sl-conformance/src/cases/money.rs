@@ -1218,6 +1218,7 @@ impl Census<'_> {
     /// A purchase by B of `item`, into B's objects folder.
     fn buy(&self, item: ObjectBuyItem) -> Command {
         Command::BuyObject {
+            scope: None,
             group_id: GroupKey::from(Uuid::nil()),
             category_id: self
                 .scene

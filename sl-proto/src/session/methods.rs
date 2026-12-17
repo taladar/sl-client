@@ -11571,18 +11571,28 @@ impl Session {
     /// advertises (see [`Session::request_object_properties_family`]); a derezed
     /// purchase is placed in `category_id`.
     ///
+    /// The local ids are valid on one region's circuit: `scope`, or the root
+    /// circuit (the agent's region) when `None`. The reference sends a purchase
+    /// to the region the object is in (`LLSelectMgr::sendBuy`), which need not
+    /// be the agent's.
+    ///
     /// # Errors
     ///
-    /// Returns [`Error::NoCircuit`] if no circuit is established yet, or
-    /// [`Error::Wire`] if the request fails to encode.
+    /// Returns [`Error::NoCircuit`] if no circuit is established yet,
+    /// [`Error::UnknownCircuit`] if `scope` names a circuit the session does
+    /// not hold, or [`Error::Wire`] if the request fails to encode.
     pub fn buy_object(
         &mut self,
+        scope: Option<CircuitId>,
         group_id: GroupKey,
         category_id: Uuid,
         objects: &[ObjectBuyItem],
         now: Instant,
     ) -> Result<(), Error> {
-        let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
+        let circuit = match scope {
+            Some(scope) => self.circuit_for_scope(scope)?,
+            None => self.circuit.as_mut().ok_or(Error::NoCircuit)?,
+        };
         circuit.send_object_buy(group_id, category_id, objects, now)?;
         Ok(())
     }

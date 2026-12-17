@@ -52,6 +52,7 @@
               rule this codebase does not follow"
 )]
 
+pub mod agent_balance;
 pub mod avatar_assets;
 pub mod coords;
 pub mod face_material;

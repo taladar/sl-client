@@ -492,6 +492,15 @@ impl InventoryModel {
         None
     }
 
+    /// Every held folder named `name`, wherever it is.
+    pub(crate) fn folders_named(&self, name: &str) -> HashSet<InventoryFolderKey> {
+        self.folders
+            .iter()
+            .filter(|(_, info)| info.name == name)
+            .map(|(key, _)| *key)
+            .collect()
+    }
+
     /// The legacy worn-wearables set, for the wear / take-off wiring.
     pub(crate) fn worn_wearables(&self) -> &[Wearable] {
         &self.wearables
@@ -2630,7 +2639,17 @@ fn ingest_inventory(
                     query_folder_page(*folder_id, &mut commands);
                 }
             }
-            SlSessionEvent::InventoryBulkUpdate { items, .. } => {
+            SlSessionEvent::InventoryBulkUpdate { folders, items, .. } => {
+                // A folder a bulk update brings (a contents purchase, a given
+                // folder) is news to its parent's page: re-query the parent so
+                // the tree lists it.
+                for folder in folders {
+                    if let Some(parent) = folder.parent_id
+                        && model.requested.contains(&parent)
+                    {
+                        query_folder_page(parent, &mut commands);
+                    }
+                }
                 for item in items {
                     model.push_recent(
                         item.item_id,
@@ -5700,6 +5719,36 @@ mod tests {
             .remove_resource::<InventoryModel>()
             .ok_or_else(|| "the model resource survives the run".to_owned())?;
         Ok((model, queried))
+    }
+
+    /// **A folder a bulk update brings re-reads its parent**: Second Life files
+    /// a contents purchase as a `BulkUpdateInventory` naming only the new
+    /// folder, so a tree that waited for items never listed it.
+    #[test]
+    fn a_bulk_updated_folder_requeries_its_parent() -> Result<(), String> {
+        let key = |id: u128| {
+            sl_client_bevy::InventoryFolderKey::from(sl_client_bevy::Uuid::from_u128(id))
+        };
+        let bought = |parent: u128| sl_client_bevy::InventoryFolder {
+            folder_id: key(0x71),
+            parent_id: Some(key(parent)),
+            name: "Contents Box".to_owned(),
+            folder_type: -1,
+            version: 0,
+        };
+        let bulk = |parent: u128| SlSessionEvent::InventoryBulkUpdate {
+            transaction_id: sl_client_bevy::Uuid::nil(),
+            folders: vec![bought(parent)],
+            items: Vec::new(),
+            item_callbacks: Vec::new(),
+        };
+        let mut model = InventoryModel::default();
+        model.requested.insert(key(0x70));
+        let (model, queried) = ingest_one(model, bulk(0x70))?;
+        assert_eq!(queried, vec![key(0x70)], "the held parent is re-read");
+        let (_, queried) = ingest_one(model, bulk(0x7f))?;
+        assert_eq!(queried, Vec::new(), "a parent never opened is left alone");
+        Ok(())
     }
 
     /// **A page carries the paged folder's own state into the mirror**: the

@@ -130,6 +130,22 @@ OpenSim (`ObjectPropertiesFamily`).
   as every agent alert does (see [Land § Transactions](land.md#transactions)).
 - Second Life's keyed alerts (`NowOwnObject`, `InventoryNotForSale`) raise
   their catalogue notices through the alert host.
+- **Buying.** The object pie's west slot is the reference's autohide chain:
+  `Buy` while the right-clicked object is for sale (the reference's
+  `enable_buy_object`, read off the `ObjectPropertiesFamily` reply to the
+  right-click), the `Take >` sub-pie otherwise; the More pie's `Buy` and a
+  left click on an object whose click action is Buy start the same purchase.
+  The purchase asks the object's properties afresh and decides as the
+  reference's `handle_buy` does: a price above the stated balance raises
+  `NotEnoughCurrency` (the reference opens its Buy L$ floater, which this
+  viewer does not have yet), a contents sale opens **Buy Contents**, any other
+  sale **Buy**, and an object not for sale or not transferable raises
+  `ObjectNotForSale`. Both windows list the object's contents with what a
+  next owner may not do; Buy sends `ObjectBuy` to the object's own region
+  into the *Objects* folder, Buy Contents into the root folder. Buy Contents'
+  *Wear clothing now* wears the bought wearables once the purchase's folder
+  arrives — neither grid sends them in the bulk update the reference waits
+  for. (`sl-viewer-edit` `buy_object`, `sl-viewer-inventory` `wear_bought`.)
 
 ## Marketplace
 

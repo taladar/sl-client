@@ -2854,18 +2854,4 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         form: NO_FORM,
         input: None,
     },
-    NotificationTemplate {
-        name: "ClickActionBuyUnavailable",
-        kind: NotificationKind::Tip,
-        message_key: "notification-click-action-buy-unavailable",
-        title_key: None,
-        priority: NotificationPriority::Normal,
-        persist: false,
-        log_to_chat: false,
-        unique: true,
-        ignore: NotificationIgnore::None,
-        ignore_key: None,
-        form: NO_FORM,
-        input: None,
-    },
 ];

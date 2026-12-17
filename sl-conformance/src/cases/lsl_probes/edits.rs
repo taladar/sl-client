@@ -546,6 +546,7 @@ pub(super) async fn buy(
     avatars
         .other
         .send(Command::BuyObject {
+            scope: None,
             group_id: GroupKey::from(Uuid::nil()),
             category_id: Uuid::nil(),
             objects: vec![ObjectBuyItem {

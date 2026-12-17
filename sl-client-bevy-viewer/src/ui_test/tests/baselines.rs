@@ -242,7 +242,7 @@ fn root_conditions(menu: &PieMenuDef) -> Vec<&'static str> {
     for entry in menu.entries {
         let candidates: &[crate::pie_menu::PieAction] = match &entry.content {
             PieContent::Action(action) => core::slice::from_ref(action),
-            PieContent::Chain(members) => members,
+            PieContent::Chain(members) | PieContent::ChainThenSubPie { members, .. } => members,
             PieContent::SubPie(_) => &[],
         };
         for when in candidates.iter().filter_map(|action| action.when) {

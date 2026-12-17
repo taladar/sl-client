@@ -69,6 +69,11 @@
 //! resolves to **at most one** of its members, and a chain with no winner leaves
 //! its slot empty. Position is declared, never derived.
 //!
+//! A chain may also end in a sub-pie ([`PieContent::ChainThenSubPie`]): the
+//! reference's object pie puts `Buy` and `Take >` at one position. Only one
+//! sub-pie per chain, by construction, so a path stepping onto the position
+//! names the same pie whichever member is showing.
+//!
 //! The reference is also right that an ordinary hidden slice keeps its slot
 //! (*"pie slices never really disappear"*), and we keep that too.
 //!
@@ -522,6 +527,25 @@ pub enum PieContent {
     /// enabled. Both readings leave the position untouched, which is the only
     /// thing that has to be true of it.
     Chain(&'static [PieAction]),
+    /// An autohide chain whose **last** member is a sub-pie — the reference's
+    /// object pie puts `Buy` and the `Take >` sub-pie at one position, `Buy`
+    /// showing while the object is for sale and `Take >` otherwise.
+    ///
+    /// The first of `members` whose `when` holds takes the slot, exactly as in
+    /// [`PieContent::Chain`]; when none does, the sub-pie does, which is why a
+    /// slot like this is never empty.
+    ///
+    /// The sub-pie is a separate field rather than a chain member so that a
+    /// chain holds **at most one**, by construction: a path through the menu
+    /// is a list of compass points ([`PieAddress`]), and a step onto a
+    /// position must name one pie, whichever member happens to be showing.
+    /// With one sub-pie there is only one it can name.
+    ChainThenSubPie {
+        /// The candidates tried first, in order.
+        members: &'static [PieAction],
+        /// What the slot holds when no member's condition holds.
+        sub_pie: &'static PieMenuDef,
+    },
 }
 
 /// One entry: a declared position, and what sits there.
@@ -566,7 +590,9 @@ impl PieMenuDef {
     /// The sub-pie at `at`, if that position holds one.
     fn sub_pie_at(&self, at: Compass) -> Option<&'static Self> {
         match self.entry_at(at).map(|entry| entry.content) {
-            Some(PieContent::SubPie(menu)) => Some(menu),
+            Some(PieContent::SubPie(menu) | PieContent::ChainThenSubPie { sub_pie: menu, .. }) => {
+                Some(menu)
+            }
             Some(PieContent::Action(_) | PieContent::Chain(_)) | None => None,
         }
     }
@@ -639,6 +665,14 @@ fn collect_addresses(
                 }
             }
             PieContent::SubPie(sub) => collect_addresses(sub, path, found),
+            // The members share the position, and the sub-pie's actions sit one
+            // step further along it: the same addresses whichever is showing.
+            PieContent::ChainThenSubPie { members, sub_pie } => {
+                for member in members {
+                    found.push((member.action, PieAddress(path.clone())));
+                }
+                collect_addresses(sub_pie, path, found);
+            }
         }
         path.pop();
     }
@@ -657,6 +691,14 @@ impl PieConditions {
     /// A set of conditions.
     pub fn new(conditions: impl IntoIterator<Item = &'static str>) -> Self {
         Self(conditions.into_iter().collect())
+    }
+
+    /// Whether the named condition is in the set — what an opener amending an
+    /// open pie asks first, so a set it would not change is not marked changed
+    /// (see [`OpenPieMenu::conditions`]).
+    #[must_use]
+    pub fn contains(&self, condition: &str) -> bool {
+        self.0.contains(&condition)
     }
 
     /// Whether `condition` holds. `None` — an entry with no condition — always
@@ -761,6 +803,24 @@ pub fn resolve_slots(
                     outcome: SlotOutcome::Action(member.action),
                     enabled: true,
                 }),
+            // The same, with the sub-pie standing in for a winner: never empty.
+            PieContent::ChainThenSubPie { members, sub_pie } => Some(
+                members
+                    .iter()
+                    .find(|member| conditions.holds(member.when))
+                    .map_or(
+                        ResolvedSlot {
+                            label_key: sub_pie.label_key,
+                            outcome: SlotOutcome::SubPie(sub_pie),
+                            enabled: !sub_pie.entries.is_empty(),
+                        },
+                        |member| ResolvedSlot {
+                            label_key: member.label_key,
+                            outcome: SlotOutcome::Action(member.action),
+                            enabled: true,
+                        },
+                    ),
+            ),
         };
         if let Some(slot) = slots.get_mut(entry.at.slot()) {
             *slot = resolved;
@@ -1150,6 +1210,13 @@ pub struct OpenPieMenu {
     /// The conditions that hold right now. Snapshotted at open: a menu whose
     /// entries changed availability *while it was open* would be re-teaching the
     /// user's hand mid-gesture.
+    ///
+    /// The one exception is a fact the opener had to ask the grid for and that
+    /// had not arrived when the menu opened — the object pie's "for sale", which
+    /// only the properties reply to the right-click says. The opener may add it
+    /// to the open pie's [`PieConditions`] when it lands, and the labels follow.
+    /// It moves nothing: a condition only decides what shows at a position, and
+    /// the reference's pie evaluates the same callbacks every frame it draws.
     pub conditions: Vec<&'static str>,
 }
 
@@ -1969,11 +2036,23 @@ fn abort_pie_on_escape(
     }
 }
 
-/// Rebuild the labels when the pie descends a level.
+/// A pie whose labels may need rebuilding: its state or its conditions changed.
+type RelabelledPie<'a> = (
+    Entity,
+    &'a PieMenu,
+    Ref<'a, PieConditions>,
+    &'a mut DisplayedPiePath,
+);
+
+/// What makes a pie's labels worth a look: its state or its conditions changed.
+type RelabelFilter = Or<(Changed<PieMenu>, Changed<PieConditions>)>;
+
+/// Rebuild the labels when the pie descends a level, or when what holds was
+/// amended while it is open.
 fn update_pie_labels(
     mut commands: Commands,
     translator: Translator,
-    mut pies: Query<(Entity, &PieMenu, &PieConditions, &mut DisplayedPiePath), Changed<PieMenu>>,
+    mut pies: Query<RelabelledPie<'_>, RelabelFilter>,
     labels: Query<Entity, With<PieLabel>>,
     children: Query<&Children>,
 ) {
@@ -1986,7 +2065,14 @@ fn update_pie_labels(
         // origin, laid out from scratch every frame. The labels' *content* depends
         // only on which pie is showing, which is the path; the cursor moves the
         // highlight, not the menu.
-        if displayed.0 == pie.path {
+        //
+        // The one other thing the content depends on is what holds, which the
+        // opener amends when a fact it asked for at open arrives (see
+        // [`OpenPieMenu::conditions`]). Nothing writes the conditions every
+        // frame, so a change there is a real one; the spawn already drew them,
+        // so their first frame is not.
+        let amended = conditions.is_changed() && !conditions.is_added();
+        if displayed.0 == pie.path && !amended {
             continue;
         }
         let Some(current) = pie.current() else {
@@ -2007,7 +2093,7 @@ fn update_pie_labels(
             ElementCx::new(),
             &translator,
             current,
-            conditions,
+            &conditions,
         );
         displayed.0.clone_from(&pie.path);
     }
@@ -2452,7 +2538,9 @@ mod tests {
         for step in path {
             let entry = current.entries.iter().find(|entry| entry.at == *step)?;
             match entry.content {
-                PieContent::SubPie(sub) => current = sub,
+                PieContent::SubPie(sub) | PieContent::ChainThenSubPie { sub_pie: sub, .. } => {
+                    current = sub;
+                }
                 PieContent::Action(_) | PieContent::Chain(_) => return None,
             }
         }
@@ -2480,7 +2568,9 @@ mod tests {
                 }
             }
             for entry in menu.entries {
-                if let PieContent::SubPie(sub) = entry.content {
+                if let PieContent::SubPie(sub) | PieContent::ChainThenSubPie { sub_pie: sub, .. } =
+                    entry.content
+                {
                     check(sub, failures);
                 }
             }
@@ -2600,6 +2690,140 @@ mod tests {
             Some(SlotOutcome::Action("always")),
             "the entry after an empty chain must not move into it"
         );
+    }
+
+    /// The condition the chain-then-sub-pie test pie's member waits for.
+    const FOR_SALE: &str = "for-sale";
+
+    /// A sub-pie standing behind a chain, as `Take >` stands behind `Buy`.
+    static BEHIND_PIE: PieMenuDef = PieMenuDef {
+        label_key: "pie-fixture-take",
+        entries: &[super::PieEntry {
+            at: Compass::West,
+            content: PieContent::Action(super::PieAction {
+                label_key: "pie-fixture-take",
+                action: "take",
+                when: None,
+            }),
+        }],
+    };
+
+    /// The reference object pie's west slot, reduced to itself: `Buy` while
+    /// for sale, otherwise the `Take >` sub-pie, and an entry beside it.
+    static CHAIN_THEN_SUB_PIE: PieMenuDef = PieMenuDef {
+        label_key: "pie-fixture-test",
+        entries: &[
+            super::PieEntry {
+                at: Compass::West,
+                content: PieContent::ChainThenSubPie {
+                    members: &[super::PieAction {
+                        label_key: "pie-fixture-buy",
+                        action: "buy",
+                        when: Some(FOR_SALE),
+                    }],
+                    sub_pie: &BEHIND_PIE,
+                },
+            },
+            super::PieEntry {
+                at: Compass::North,
+                content: PieContent::Action(super::PieAction {
+                    label_key: "pie-fixture-always",
+                    action: "always",
+                    when: None,
+                }),
+            },
+        ],
+    };
+
+    /// A chain whose last member is a sub-pie shows the member while its
+    /// condition holds and the sub-pie otherwise — at one position either
+    /// way, the sub-pie's own entries one step along it.
+    #[test]
+    fn a_chain_then_sub_pie_shows_its_member_or_else_its_sub_pie() -> Result<(), TestError> {
+        let for_sale = resolve_slots(&CHAIN_THEN_SUB_PIE, &PieConditions::new([FOR_SALE]));
+        let west = for_sale
+            .get(Compass::West.slot())
+            .copied()
+            .flatten()
+            .ok_or("west lost its chain")?;
+        assert_eq!(west.outcome, SlotOutcome::Action("buy"));
+        assert!(west.enabled, "the member that wins is live");
+
+        let not_for_sale = resolve_slots(&CHAIN_THEN_SUB_PIE, &PieConditions::default());
+        let west = not_for_sale
+            .get(Compass::West.slot())
+            .copied()
+            .flatten()
+            .ok_or("a chain with a sub-pie behind it is never empty")?;
+        assert_eq!(west.outcome, SlotOutcome::SubPie(&BEHIND_PIE));
+        assert!(west.enabled, "a sub-pie with entries is live");
+        for slots in [&for_sale, &not_for_sale] {
+            assert_eq!(
+                slots
+                    .get(Compass::North.slot())
+                    .copied()
+                    .flatten()
+                    .map(|slot| slot.outcome),
+                Some(SlotOutcome::Action("always")),
+                "the entry beside the chain must not move"
+            );
+        }
+
+        let actual: Vec<(&str, Vec<Compass>)> = addresses(&CHAIN_THEN_SUB_PIE)
+            .into_iter()
+            .map(|(action, PieAddress(path))| (action, path))
+            .collect();
+        assert_eq!(
+            actual,
+            vec![
+                ("always", vec![Compass::North]),
+                ("buy", vec![Compass::West]),
+                ("take", vec![Compass::West, Compass::West]),
+            ]
+        );
+        assert_eq!(
+            CHAIN_THEN_SUB_PIE.follow(&[Compass::West]),
+            Some(&BEHIND_PIE),
+            "a step onto the chain's position names its one sub-pie"
+        );
+        Ok(())
+    }
+
+    /// **A condition added to an open pie relabels it.** The opener may amend
+    /// what holds when a fact it asked for arrives; the slice that fact
+    /// enables must then read enabled, not keep the label drawn at open.
+    #[test]
+    fn amending_an_open_pies_conditions_relabels_it() -> Result<(), TestError> {
+        let mut app = pie_app(UiDirection::Ltr)?;
+        app.add_systems(Update, super::update_pie_labels);
+        settle(&mut app);
+        let west = find_by_name(&mut app, "pie-label:west").ok_or("`Edit` drew no label")?;
+        assert!(
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(west)
+                .is_some(),
+            "`Edit` opens disabled: nothing holds"
+        );
+
+        let pie = find_by_name(&mut app, "pie-menu").ok_or("the pie did not spawn")?;
+        {
+            let mut conditions = app
+                .world_mut()
+                .get_mut::<PieConditions>(pie)
+                .ok_or("the pie lost its conditions")?;
+            assert!(!conditions.contains(FIXTURE_CAN_EDIT));
+            conditions.0.push(FIXTURE_CAN_EDIT);
+        }
+        settle(&mut app);
+
+        let west = find_by_name(&mut app, "pie-label:west").ok_or("`Edit` lost its label")?;
+        assert!(
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(west)
+                .is_none(),
+            "`Edit` must read enabled once the condition it waits for holds"
+        );
+        Ok(())
     }
 
     /// A disabled entry keeps its slot and its label. It is *here*, and it is not

@@ -3795,6 +3795,7 @@ default
         scene
             .send(
                 Command::BuyObject {
+                    scope: None,
                     group_id: sl_types::key::GroupKey::from(uuid::Uuid::nil()),
                     category_id: uuid::Uuid::nil(),
                     objects: vec![sl_proto::ObjectBuyItem {

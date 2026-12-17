@@ -180,6 +180,29 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: "buy-contents",
+        summary: "Buy Contents: what an object whose contents are for sale hands over, the \
+                  price and the seller, Wear clothing now and the Buy / Cancel row.",
+        spec: sl_viewer_edit::buy_object::buy_contents_floater_spec,
+        content: sl_viewer_edit::buy_object::spawn_buy_contents_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_buy_contents.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
+        id: "buy-object",
+        summary: "Buy: an object for sale, original or a copy, with what its next owner may \
+                  not do, the contents that come with it, the price and the seller, and the \
+                  Buy / Cancel row.",
+        spec: sl_viewer_edit::buy_object::buy_object_floater_spec,
+        content: sl_viewer_edit::buy_object::spawn_buy_object_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_buy_object.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: "color-picker",
         summary: "Color Picker: the shared swatch-driven picker — the hue × saturation field and \
                   luminance strip, the R/G/B and H/S/L sliders, the hex field, the saved palette \

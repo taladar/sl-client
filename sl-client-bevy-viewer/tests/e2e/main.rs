@@ -9,6 +9,7 @@
 //! `cargo nextest run -p sl-client-bevy-viewer --test e2e -E 'test(/^objects::/)'`.
 
 mod arrival;
+mod buying;
 mod collisions;
 mod double_click;
 mod environment;

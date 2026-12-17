@@ -2543,8 +2543,8 @@ impl Client {
                             Some(Command::EventNotificationRemoveRequest { event_id }) => {
                                 self.session.event_notification_remove_request(event_id, Instant::now())?;
                             }
-                            Some(Command::BuyObject { group_id, category_id, objects }) => {
-                                self.session.buy_object(group_id, category_id, &objects, Instant::now())?;
+                            Some(Command::BuyObject { scope, group_id, category_id, objects }) => {
+                                self.session.buy_object(scope, group_id, category_id, &objects, Instant::now())?;
                             }
                             Some(Command::BuyObjectInventory { object_id, item_id, folder_id }) => {
                                 self.session.buy_object_inventory(object_id, item_id, folder_id, Instant::now())?;

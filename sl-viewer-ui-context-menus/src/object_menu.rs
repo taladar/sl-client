@@ -13,7 +13,7 @@
 //! # What is wired, and what is a disabled placeholder
 //!
 //! Most of the reference's object actions belong to features this viewer does
-//! not have yet (buy / pay, wear / attach, the script and pathfinding tools).
+//! not have yet (pay, wear / attach, the script and pathfinding tools).
 //! Those sit **in their reference
 //! compass positions but disabled**, gated on the never-supplied
 //! [`UNIMPLEMENTED`] sentinel, so the menu's shape (the muscle memory) is laid
@@ -57,17 +57,18 @@
 //!   object's name rides the same properties-family reply the Mute slice waits
 //!   for.
 //!
+//! - **Buy** → [`sl_viewer_edit::buy_object::OpenBuyObject`] for the linkset
+//!   root, which opens the Buy or Buy Contents floater. As in the reference
+//!   it sits at two addresses: the west slot's autohide chain with the
+//!   `Take >` sub-pie ([`PieContent::ChainThenSubPie`]), showing while the
+//!   object is for sale, and the More pie's south-east slice. Whether it is
+//!   for sale ([`TARGET_FOR_SALE`]) is only in the properties-family reply, so
+//!   the west slot reads `Take >` until that reply lands and `Buy` after it,
+//!   which is what the reference's pie shows too: it re-evaluates its chains
+//!   every frame it draws.
+//!
 //! # Where we depart from the reference, on purpose
 //!
-//! - **No Buy / Take autohide chain at west (yet).** The reference chains a
-//!   `Buy` slice with the `Take >` sub-pie at the west slot — Buy shows when
-//!   the object is for sale. Buying is unimplemented, and a chain member that
-//!   is a *sub-pie* is not (yet) expressible in [`crate::pie_menu`]; rather
-//!   than grow the widget for a slice that would always be greyed, the west
-//!   slot holds `Take >` plainly, and `Buy` keeps its *other* reference
-//!   address (the More pie's south-east slice) as a greyed placeholder. When
-//!   buying lands, the chain — and the sub-pie chain-member support it needs —
-//!   is the deliberate follow-up edit.
 //! - **Take's multi-selection slices are placeholders.** The reference take
 //!   sub-pie switches its slices on single vs multi selection; there is no
 //!   multi-object selection yet (`viewer-object-selection-core`), so the
@@ -117,7 +118,10 @@ use crate::intents::RequestBlock;
 use crate::inventory::InventoryModel;
 use crate::menu::UNIMPLEMENTED;
 use crate::objects::ObjectRayHit;
-use crate::pie_menu::{Compass, OpenPieMenu, PieAction, PieContent, PieEntry, PieMenuDef};
+use crate::pie_menu::{
+    Compass, OpenPieMenu, PieAction, PieConditions, PieContent, PieEntry, PieMenu, PieMenuDef,
+    PiePlacement,
+};
 use crate::ui_element::UiAction;
 use crate::world_api::DerenderKind;
 use crate::world_api::EditTool;
@@ -153,9 +157,16 @@ pub const TARGET_OWNED: &str = "target-owned";
 /// `Tools.EnableTakeCopy`.
 pub const TARGET_COPYABLE: &str = "target-copyable";
 
+/// Holds when the picked object may be **bought** — the reference's
+/// `Object.EnableBuy` ([`sl_viewer_edit::buy_object::for_sale`]). Its sale is
+/// only in the properties-family reply to the right-click, so it is added to
+/// the open pie when that reply lands, and `Buy` takes the west slot from
+/// `Take >` then, as the reference's pie re-evaluates its chain every frame.
+pub const TARGET_FOR_SALE: &str = "target-for-sale";
+
 // ---------------------------------------------------------------------------
 // The take sub-pie (the reference's "Take Submenu", chained after Buy at the
-// root's west slot — see the module doc for why ours is a plain sub-pie).
+// root's west slot).
 // Reference slots: Copies-Separately, two separators, Take Copy, Take, then
 // the three multi-selection combined/separate slices.
 // ---------------------------------------------------------------------------
@@ -673,7 +684,7 @@ static OBJECT_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-buy",
                 action: "buy",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_FOR_SALE),
             }),
         },
     ],
@@ -735,9 +746,19 @@ pub static OBJECT_PIE: PieMenuDef = PieMenuDef {
                 },
             ]),
         },
+        // The reference's Buy / Take autohide chain: Buy while the object is
+        // for sale, the Take sub-pie otherwise. The Buy slice of the More pie
+        // dispatches the same action.
         PieEntry {
             at: Compass::West,
-            content: PieContent::SubPie(&TAKE_PIE),
+            content: PieContent::ChainThenSubPie {
+                members: &[PieAction {
+                    label_key: "pie-object-buy",
+                    action: "buy",
+                    when: Some(TARGET_FOR_SALE),
+                }],
+                sub_pie: &TAKE_PIE,
+            },
         },
         PieEntry {
             at: Compass::SouthWest,
@@ -881,22 +902,35 @@ fn open_object_menu(
 }
 
 /// Hold the open target's name once the properties-family reply lands, so a
-/// Mute records the object under its real name.
+/// Mute records the object under its real name, and light `Buy` on the open
+/// pie when the reply says the object may be bought.
 fn capture_object_menu_name(
     mut events: MessageReader<SlEvent>,
     mut target: ResMut<ObjectMenuTarget>,
+    mut pies: Query<(&PieMenu, &mut PieConditions), With<PiePlacement>>,
 ) {
     for event in events.read() {
         let SlSessionEvent::ObjectPropertiesFamily { properties } = &event.0 else {
             continue;
         };
-        let Some(hit) = &target.hit else {
+        let Some((root, picked)) = target
+            .hit
+            .as_ref()
+            .map(|hit| (hit.summary.root_full, hit.summary.picked_full))
+        else {
             continue;
         };
-        if properties.object_id == hit.summary.root_full
-            || properties.object_id == hit.summary.picked_full
-        {
+        if properties.object_id == root || properties.object_id == picked {
             target.name = Some(properties.name.clone());
+        }
+        // The sale is the root's: the reference buys the selection's root.
+        if properties.object_id != root || !sl_viewer_edit::buy_object::for_sale(properties) {
+            continue;
+        }
+        for (pie, mut conditions) in &mut pies {
+            if pie.element == OBJECT_MENU_ELEMENT && !conditions.contains(TARGET_FOR_SALE) {
+                conditions.0.push(TARGET_FOR_SALE);
+            }
         }
     }
 }
@@ -966,6 +1000,8 @@ struct ObjectMenuOut<'w> {
     derenders: MessageWriter<'w, RequestDerender>,
     /// The Contents floater an Open opens.
     open_contents: MessageWriter<'w, crate::edit_contents::OpenObjectContents>,
+    /// The purchase a Buy starts.
+    buy: MessageWriter<'w, sl_viewer_edit::buy_object::OpenBuyObject>,
 }
 
 /// Where a Sit lands, bundled as one
@@ -1015,6 +1051,7 @@ fn handle_object_menu_actions(
         mut blocks,
         mut derenders,
         mut open_contents,
+        mut buy,
     } = out;
     for action in actions.read() {
         if action.element != OBJECT_MENU_ELEMENT {
@@ -1028,6 +1065,15 @@ fn handle_object_menu_actions(
         // whole object (its root), matching the reference's root-object selection.
         if action.action == "open" {
             open_contents.write(crate::edit_contents::OpenObjectContents {
+                scoped: hit.summary.root_scoped,
+                full: hit.summary.root_full,
+            });
+            continue;
+        }
+        // Buy (the reference's `handle_buy`): buy the object's root, as the
+        // reference's selection of it does; the buy flow asks its sale afresh.
+        if action.action == "buy" {
+            buy.write(sl_viewer_edit::buy_object::OpenBuyObject {
                 scoped: hit.summary.root_scoped,
                 full: hit.summary.root_full,
             });
@@ -1184,7 +1230,9 @@ const fn bevy_delta_to_sl(v: Vec3) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
-    use super::{OBJECT_PIE, TAKE_PIE, TARGET_COPYABLE, TARGET_OWNED, TARGET_TOUCHABLE};
+    use super::{
+        OBJECT_PIE, TAKE_PIE, TARGET_COPYABLE, TARGET_FOR_SALE, TARGET_OWNED, TARGET_TOUCHABLE,
+    };
     use crate::avatar_menu::{SELF_SITTING, SELF_STANDING};
     use crate::menu::UNIMPLEMENTED;
     use crate::pie_menu::{
@@ -1233,6 +1281,9 @@ mod tests {
             // The Sit Here / Stand Up autohide chain: one address, two actions.
             ("sit-here", vec![NorthWest]),
             ("stand", vec![NorthWest]),
+            // The Buy / Take autohide chain: Buy at west itself, the Take
+            // sub-pie's actions one step along it.
+            ("buy", vec![West]),
             ("take-copies-separately", vec![West, East]),
             ("take-copy", vec![West, NorthWest]),
             ("take", vec![West, West]),
@@ -1324,7 +1375,9 @@ mod tests {
                 }
             }
             for entry in menu.entries {
-                if let PieContent::SubPie(sub) = entry.content {
+                if let PieContent::SubPie(sub) | PieContent::ChainThenSubPie { sub_pie: sub, .. } =
+                    entry.content
+                {
                     check(sub, failures);
                 }
             }
@@ -1332,6 +1385,33 @@ mod tests {
         let mut failures = Vec::new();
         check(&OBJECT_PIE, &mut failures);
         assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    /// The west slot is `Buy` while the object is for sale and the `Take >`
+    /// sub-pie otherwise; the More pie's Buy follows the same condition.
+    #[test]
+    fn buy_and_take_share_the_west_slot() -> Result<(), TestError> {
+        let for_sale = resolve_slots(&OBJECT_PIE, &PieConditions::new([TARGET_FOR_SALE]));
+        let buy = slot_at(&for_sale, Compass::West)?;
+        assert_eq!(buy.outcome, SlotOutcome::Action("buy"));
+        assert!(buy.enabled, "Buy must be live on an object for sale");
+
+        let plain = resolve_slots(&OBJECT_PIE, &PieConditions::default());
+        let take = slot_at(&plain, Compass::West)?;
+        assert_eq!(take.outcome, SlotOutcome::SubPie(&TAKE_PIE));
+        assert!(take.enabled, "Take > must be live when nothing is for sale");
+
+        let more_for_sale = resolve_slots(
+            &super::OBJECT_MORE_PIE,
+            &PieConditions::new([TARGET_FOR_SALE]),
+        );
+        assert!(slot_at(&more_for_sale, Compass::SouthEast)?.enabled);
+        let more_plain = resolve_slots(&super::OBJECT_MORE_PIE, &PieConditions::default());
+        assert!(
+            !slot_at(&more_plain, Compass::SouthEast)?.enabled,
+            "the More pie's Buy reads disabled on an object not for sale"
+        );
+        Ok(())
     }
 
     /// The Sit Here / Stand Up chain resolves to exactly the member matching the

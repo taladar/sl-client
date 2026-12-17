@@ -58,7 +58,8 @@ Already in place: the **L$ balance** read-out in the status bar
 avatar profile (`sl-viewer-people/src/avatar_profile.rs`, sending
 `Command::SendMoneyTransfer`). Nothing else listed here exists yet: no pay
 dialog (and no viewer consumer of `PayPriceReply`), no buy-object /
-buy-contents / buy-land / buy-currency floaters, no transaction history or
+buy-contents (since done, see below) / buy-land / buy-currency floaters, no
+transaction history or
 money tracker, and the OpenSim `currency` symbol is decoded but no viewer
 label reads it.
 
@@ -111,8 +112,18 @@ money and payment.
 
 ## From viewer-left-click-click-actions (2026-11-03)
 
-A left click on a prim whose click action is *pay* (and which takes money) or
-*buy* raises `ClickActionPayUnavailable` / `ClickActionBuyUnavailable`
-(`sl_viewer_ui_context_menus::left_click_actions`). When the pay dialog and the
-buy floater land, answer `ClickedAction::Pay` (the picked prim) and
-`ClickedAction::Buy` (the root) there instead, and drop the two templates.
+A left click on a prim whose click action is *pay* (and which takes money)
+raises `ClickActionPayUnavailable`
+(`sl_viewer_ui_context_menus::left_click_actions`). When the pay dialog lands,
+answer `ClickedAction::Pay` (the picked prim) there instead, and drop the
+template. (*Buy* is answered: see below.)
+
+## From viewer-object-pie-buy-take-chain (2026-12-17)
+
+The **Buy** and **Buy Contents** floaters exist (`sl-viewer-edit`
+`buy_object`), opened from the object pie and a Buy click action. What is left
+for this task there: a price above the balance raises `NotEnoughCurrency`
+where the reference opens the Buy L$ floater (`LLBuyCurrencyHTML`,
+`this_object_costs`); answer it there once that floater exists. The status
+bar's `AgentBalance` moved to `sl-viewer-kit` `agent_balance` so the purchase
+can read it.

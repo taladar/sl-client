@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 267 |
+| ready | 266 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1747 |
+| done | 1748 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2250** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (267)
+## ready (266)
 
 ### viewer
 
@@ -664,8 +664,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Custom touch/sit text + click-action default verb
 - [`viewer-object-moved-region-reuse`](ready/viewer-object-moved-region-reuse.md)
   — Reuse an object that arrives from another region under a new id
-- [`viewer-object-pie-buy-take-chain`](ready/viewer-object-pie-buy-take-chain.md)
-  — Object pie Buy slices + the reference Buy/Take autohide chain
 - [`viewer-object-pie-enable-fidelity`](ready/viewer-object-pie-enable-fidelity.md)
   — Reference-faithful object pie enable predicates + mute naming
 - [`viewer-object-pie-multi-select-take`](ready/viewer-object-pie-multi-select-take.md)
@@ -1115,7 +1113,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1747)
+## done (1748)
 
 ### protocol
 
@@ -2548,6 +2546,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-object-face-entity-respawn-churn`](done/viewer-object-face-entity-respawn-churn.md)
   — Object face entities are despawned + respawned same-frame (despawn-race
   churn)
+- [`viewer-object-pie-buy-take-chain`](done/viewer-object-pie-buy-take-chain.md)
+  — Object pie Buy slices + the reference Buy/Take autohide chain
 - [`viewer-object-rezzing`](done/viewer-object-rezzing.md) — Object rezzing from
   inventory (blocked by `viewer-object-selection-core` (done),
   `viewer-inventory-context-actions` (done))

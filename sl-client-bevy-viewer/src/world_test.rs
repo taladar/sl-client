@@ -4704,6 +4704,8 @@ mod hud_click_tests {
         parcel_media: Vec<crate::world_api::ParcelMediaControl>,
         /// The notifications raised.
         notices: Vec<&'static str>,
+        /// Purchases started.
+        buys: usize,
     }
 
     impl Clicked {
@@ -4714,6 +4716,7 @@ mod hud_click_tests {
             frames: 0,
             parcel_media: Vec::new(),
             notices: Vec::new(),
+            buys: 0,
         };
 
         /// Only `commands` on the wire.
@@ -4747,6 +4750,7 @@ mod hud_click_tests {
     ) -> Result<Clicked, TestError> {
         use crate::edit_contents::OpenObjectContents;
         use crate::world_api::FrameObject;
+        use sl_viewer_edit::buy_object::OpenBuyObject;
         use sl_viewer_notifications::ShowNotification;
 
         let mut app = world_app_with_hud()?;
@@ -4754,6 +4758,7 @@ mod hud_click_tests {
         record::<FrameObject>(&mut app);
         record::<ShowNotification>(&mut app);
         record::<crate::world_api::ParcelMediaControl>(&mut app);
+        record::<OpenBuyObject>(&mut app);
         app.world_mut()
             .resource_mut::<crate::settings::ViewerSettings>()
             .set(
@@ -4785,6 +4790,7 @@ mod hud_click_tests {
         let _stale = drain::<FrameObject>(&mut app);
         let _stale = drain::<ShowNotification>(&mut app);
         let _stale = drain::<crate::world_api::ParcelMediaControl>(&mut app);
+        let _stale = drain::<OpenBuyObject>(&mut app);
 
         interact::click(&mut app, at, MouseButton::Left);
         settle(&mut app, 6);
@@ -4797,6 +4803,7 @@ mod hud_click_tests {
                 .iter()
                 .map(|notice| notice.template)
                 .collect(),
+            buys: drain::<OpenBuyObject>(&mut app).len(),
         })
     }
 
@@ -4810,7 +4817,7 @@ mod hud_click_tests {
     fn a_left_click_on_a_prim_does_what_the_prim_says() -> Result<(), TestError> {
         use crate::world_api::{FLAGS_INVENTORY_EMPTY, FLAGS_TAKES_MONEY};
         use sl_client_bevy::ClickAction;
-        use sl_viewer_ui_context_menus::left_click_actions::{BUY_UNAVAILABLE, PAY_UNAVAILABLE};
+        use sl_viewer_ui_context_menus::left_click_actions::PAY_UNAVAILABLE;
 
         for (action, flags, blocked, expected, what) in [
             (
@@ -4893,8 +4900,11 @@ mod hud_click_tests {
                 ClickAction::Buy,
                 TOUCH_SCRIPT,
                 false,
-                Clicked::noticed(BUY_UNAVAILABLE),
-                "a buy prim",
+                Clicked {
+                    buys: 1,
+                    ..Clicked::NOTHING
+                },
+                "a buy prim starts its purchase, and is not touched",
             ),
             (
                 ClickAction::Play,

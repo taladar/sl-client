@@ -19,10 +19,13 @@
 //! - **Open media** — on a face showing the parcel's media, the same as *play*;
 //!   anywhere else, the parcel's media URL in the web browser — the reference's
 //!   `handle_click_action_open_media`.
-//! - **Pay** and **buy** have nothing behind them yet — no pay dialog, no buy
-//!   floater (`viewer-money-economy-ui`) — so each says so in a notification
-//!   rather than doing nothing or touching, which is what the reference would
-//!   not do either.
+//! - **Buy** — the object's (root's) purchase, the pie's *Buy*
+//!   ([`OpenBuyObject`]): the reference selects the object, waits for its
+//!   properties and calls `handle_buy`, which is what the buy flow does.
+//! - **Pay** has nothing behind it yet — no pay dialog
+//!   (`viewer-money-economy-ui`) — so it says so in a notification rather than
+//!   doing nothing or touching, which is what the reference would not do
+//!   either.
 
 use bevy::prelude::*;
 use sl_client_bevy::{Command, SlAgentParcel, SlCommand};
@@ -36,12 +39,10 @@ use crate::world_api::{
     ClickActionRequest, ClickedAction, FrameObject, ObjectState, ParcelMediaControl,
     ParcelMediaShown,
 };
+use sl_viewer_edit::buy_object::OpenBuyObject;
 
 /// The notification a pay click action raises while there is no pay dialog.
 pub const PAY_UNAVAILABLE: &str = "ClickActionPayUnavailable";
-
-/// The notification a buy click action raises while there is no buy floater.
-pub const BUY_UNAVAILABLE: &str = "ClickActionBuyUnavailable";
 
 /// Register the click-action answer (called from the object menu's plugin).
 pub(crate) fn build(app: &mut App) {
@@ -51,6 +52,7 @@ pub(crate) fn build(app: &mut App) {
         .add_message::<OpenObjectContents>()
         .add_message::<ShowNotification>()
         .add_message::<ParcelMediaControl>()
+        .add_message::<OpenBuyObject>()
         .add_systems(Update, carry_out_click_actions);
 }
 
@@ -70,6 +72,8 @@ struct ClickActionOut<'w> {
     notify: MessageWriter<'w, ShowNotification>,
     /// The parcel media player a play click drives.
     parcel_media: MessageWriter<'w, ParcelMediaControl>,
+    /// The purchase a buy click starts.
+    buy: MessageWriter<'w, OpenBuyObject>,
 }
 
 /// Whether the face a click struck is showing the parcel's media, bundled as one
@@ -172,7 +176,10 @@ fn carry_out_click_actions(
                 out.notify.write(ShowNotification::new(PAY_UNAVAILABLE));
             }
             ClickedAction::Buy => {
-                out.notify.write(ShowNotification::new(BUY_UNAVAILABLE));
+                out.buy.write(OpenBuyObject {
+                    scoped: summary.root_scoped,
+                    full: summary.root_full,
+                });
             }
             ClickedAction::Play => {
                 out.parcel_media.write(ParcelMediaControl::Toggle);

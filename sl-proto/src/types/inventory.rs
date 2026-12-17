@@ -647,7 +647,8 @@ pub struct ItemInfo {
 impl ItemInfo {
     /// Builds a snapshot from a held [`InventoryItem`], resolving its raw type
     /// bytes and pairing the sale type with the price (`None` when not for sale).
-    pub(crate) fn from_item(item: &InventoryItem) -> Self {
+    #[must_use]
+    pub fn from_item(item: &InventoryItem) -> Self {
         Self {
             item_id: item.item_id,
             folder_id: item.folder_id,

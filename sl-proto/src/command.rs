@@ -5,7 +5,7 @@
 //! copies.
 
 use crate::j2c::DiscardLevel;
-use crate::scoped_id::{ScopedObjectId, ScopedParcelId};
+use crate::scoped_id::{CircuitId, ScopedObjectId, ScopedParcelId};
 use crate::{
     AbuseReport, AgentKey, AgentPreferences, AnimationKey, AnyMessage, AssetKey, AssetType,
     AssetUpdateLocation, AssociateInventory, AttachmentMode, AttachmentPoint, AvatarRenderReport,
@@ -1829,6 +1829,9 @@ pub enum Command {
     /// rejects a mismatch. A successful purchase (when derezed) places the object
     /// in `category_id`.
     BuyObject {
+        /// The circuit the objects' local ids are valid on — the region they
+        /// are in — or `None` for the agent's region.
+        scope: Option<CircuitId>,
         /// The active group ([`Uuid::nil`] for none).
         group_id: GroupKey,
         /// The inventory folder a derezed purchase is placed in.

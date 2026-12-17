@@ -2243,7 +2243,7 @@ pub(crate) fn paste_commands(
 
 /// Write a COF-link batch and refresh the COF page (a no-op for an empty
 /// batch or a grid without a located COF).
-fn write_cof_commands(
+pub(crate) fn write_cof_commands(
     model: &InventoryModel,
     batch: Vec<Command>,
     commands: &mut MessageWriter<SlCommand>,
@@ -3896,6 +3896,16 @@ impl Plugin for InventoryActionsPlugin {
             .init_resource::<SettingsInventorySupport>()
             .init_resource::<RegionIsOpenSim>()
             .add_message::<sl_viewer_notifications::ShowNotification>()
+            .init_resource::<crate::wear_bought::PendingWearBought>()
+            .add_message::<crate::wear_bought::WearBoughtContents>()
+            .add_systems(
+                Update,
+                (
+                    crate::wear_bought::arm_wear_bought,
+                    crate::wear_bought::wear_bought_contents,
+                )
+                    .chain(),
+            )
             .add_systems(
                 Update,
                 (

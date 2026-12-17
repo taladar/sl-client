@@ -2,7 +2,7 @@
 id: viewer-object-pie-buy-take-chain
 title: Object pie Buy slices + the reference Buy/Take autohide chain
 topic: viewer
-status: ready
+status: done
 origin: follow-up from viewer-object-context-menu (2026-07-21)
 refs: [viewer-object-context-menu, viewer-ui-radial-menu, viewer-object-menu-reorder-when-implemented, api-g6]
 ---
@@ -49,3 +49,31 @@ refuses a stale price or sale type with an alert; OpenSim refuses any price
 but L$ 0 with an `IM_MESSAGEBOX` (now shown as the `SystemMessageTip`). Both
 grids sell a copy whose next owner may not copy, so the confirmation should
 show the next-owner rights the properties family carries.
+
+## Done (2026-12-17)
+
+- `PieContent::ChainThenSubPie { members, sub_pie }` puts a chain of actions
+  before one sub-pie, so a chain cannot hold two sub-pies by construction; the
+  west slot is `Buy` (on the new `target-for-sale` condition) or `Take >`. A
+  pie relabels when its conditions are amended while open, as the
+  properties-family reply arrives after the pie is open.
+- Beyond the plan: the confirmation is the reference's two floaters, Buy
+  (`buy-object`: the object with its next-owner rights and what it contains)
+  and Buy Contents (`buy-contents`: what the owner may hand over, with
+  "Wear clothing now"), in `sl-viewer-edit/src/buy_object.rs`. The left-click
+  Buy action opens them too. A purchase above the balance shows a
+  `NotEnoughCurrency` notice in place of the reference's Buy L$ floater,
+  which belongs to [[viewer-money-economy-ui]]. Wearing bought clothing is
+  `sl-viewer-inventory/src/wear_bought.rs`.
+- `Command::BuyObject` takes the circuit of the object's region, as the
+  object may stand in a neighbour; `AgentBalance` moved to `sl-viewer-kit` so
+  the floaters can read it.
+- The stage `an_object_and_its_contents_are_bought_from_the_pie`
+  (`tests/e2e/buying.rs`) found that a folder a `BulkUpdateInventory` brings
+  never reached the inventory tree; the parent folder is now re-read.
+
+## Verified
+
+The stage passed on both backends on the fake grid (Second Life flavour,
+which charges); unit tests cover the reference's decision order, the floaters'
+lists, the chain, the relabel and the bulk-updated folder.

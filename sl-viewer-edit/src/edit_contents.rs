@@ -258,6 +258,33 @@ impl TaskInventoryCache {
         self.entries.get(task)
     }
 
+    /// The listing held for `task`, once one has arrived (an empty slice for
+    /// a prim known to hold nothing), for a surface outside this module that
+    /// shows a prim's contents read-only (the Buy floaters).
+    pub(crate) fn listing(&self, task: &ObjectKey) -> Option<&[TaskInventoryItem]> {
+        self.get(task)
+            .filter(|entry| entry.loaded)
+            .map(|entry| entry.items.as_slice())
+    }
+
+    /// Ask for `task`'s listing afresh unless an answer is already on its way
+    /// — what the reference's `requestVOInventory` does each time a floater
+    /// showing a prim's contents opens. What was listed stays listed until the
+    /// answer lands.
+    pub(crate) fn request_listing(
+        &mut self,
+        commands: &mut MessageWriter<SlCommand>,
+        scoped: ScopedObjectId,
+        full: ObjectKey,
+    ) {
+        if self.begin_fetch(full) {
+            commands.write(SlCommand(Command::FetchTaskInventory {
+                target: scoped,
+                held_serial: None,
+            }));
+        }
+    }
+
     /// Mark `task` as having a fetch in flight, creating its entry if new.
     /// Returns whether a fetch should actually be sent (`false` if one is
     /// already in flight).

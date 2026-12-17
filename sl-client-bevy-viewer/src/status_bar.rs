@@ -236,23 +236,7 @@ impl ParcelIcons {
     }
 }
 
-/// The agent's last-known L$ balance, folded from the money read-model
-/// ([`SlSessionEvent::MoneyBalance`]). `None` until the first reply arrives; the
-/// balance is requested on region entry and pushed by the simulator after a
-/// transaction. On OpenSim the grid reports a hardcoded `0`; aditi / Second Life
-/// is where it reads real.
-#[derive(Resource, Debug, Clone, Default)]
-pub(crate) struct AgentBalance {
-    /// The current balance, or `None` before the first reply.
-    balance: Option<LindenBalance>,
-}
-
-impl AgentBalance {
-    /// The balance in L$, once the grid said it (and when it fits an `i64`).
-    pub(crate) fn linden_dollars(&self) -> Option<i64> {
-        self.balance.as_ref().and_then(LindenBalance::to_i64)
-    }
-}
+pub(crate) use sl_viewer_kit::agent_balance::AgentBalance;
 
 /// Which read-out a status text node carries, so one update system can rewrite
 /// every text node from a single `Query<(&StatusReadout, &mut Text)>` (several
@@ -623,15 +607,10 @@ pub(crate) fn track_balance(
 ) {
     for event in events.read() {
         if let SlSessionEvent::MoneyBalance(money) = &event.0 {
-            let next = Some(LindenBalance::from(money.balance.clone()));
-            if agent_balance.balance != next {
-                if let (Some(before), Some(after)) = (
-                    agent_balance
-                        .balance
-                        .as_ref()
-                        .and_then(LindenBalance::to_i64),
-                    next.as_ref().and_then(LindenBalance::to_i64),
-                ) {
+            let next = LindenBalance::from(money.balance.clone());
+            if agent_balance.get() != Some(&next) {
+                if let (Some(before), Some(after)) = (agent_balance.linden_dollars(), next.to_i64())
+                {
                     use crate::ui_sounds::{PlayUiSound, UiSound};
                     if after > before {
                         ui_sound.write(PlayUiSound(UiSound::MoneyUp));
@@ -639,7 +618,7 @@ pub(crate) fn track_balance(
                         ui_sound.write(PlayUiSound(UiSound::MoneyDown));
                     }
                 }
-                agent_balance.balance = next;
+                agent_balance.set(next);
             }
         }
     }
@@ -752,9 +731,7 @@ fn update_status_readouts(
             }),
             StatusReadout::Coords => coords_text(&translator, position.position(), show_coords),
             StatusReadout::ParcelName => parcel_name.clone().unwrap_or_default(),
-            StatusReadout::Balance => {
-                balance_text(&translator, currency.symbol(), balance.balance.as_ref())
-            }
+            StatusReadout::Balance => balance_text(&translator, currency.symbol(), balance.get()),
             StatusReadout::Time => time_text(&translator),
             StatusReadout::Fps => fps_text(&translator, &diagnostics),
         };

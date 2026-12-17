@@ -522,6 +522,10 @@ impl Plugin for ViewerEditPlugins {
         // (viewer-prim-inventory-editing): the prim task-inventory list, its
         // per-object cache, and the add / remove / rename / copy-out actions.
         app.add_plugins(crate::edit_contents::EditContentsPlugin);
+        // Buying an object or its contents (viewer-object-pie-buy-take-chain):
+        // the pie's Buy and a Buy click action, and the Buy / Buy Contents
+        // floaters.
+        app.add_plugins(sl_viewer_edit::buy_object::BuyObjectPlugin);
         // The scaffold the asset editors share: the chrome their windows are
         // made of, and the guard that asks before a close throws unsaved work
         // away (viewer-audit-asset-editor-scaffold).

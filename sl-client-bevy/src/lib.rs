@@ -3908,11 +3908,12 @@ fn apply_command(
             session.event_notification_remove_request(*event_id, now)?;
         }
         Command::BuyObject {
+            scope,
             group_id,
             category_id,
             objects,
         } => {
-            session.buy_object(*group_id, *category_id, objects, now)?;
+            session.buy_object(*scope, *group_id, *category_id, objects, now)?;
         }
         Command::BuyObjectInventory {
             object_id,

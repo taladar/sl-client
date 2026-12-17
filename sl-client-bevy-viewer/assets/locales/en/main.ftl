@@ -1616,6 +1616,27 @@ build-content-state-adding = …adding
 build-content-state-deleting = …deleting
 build-content-state-refreshing = …refreshing
 object-contents-floater-title = Object Contents
+
+## Buy and Buy Contents (viewer-object-pie-buy-take-chain): the floaters a
+## purchase opens (floater_buy_object.xml, floater_buy_contents.xml).
+buy-object-title = Buy { $name }
+buy-object-copy-title = Buy a copy of { $name }
+buy-object-list = Object for sale
+buy-object-contains = Contains:
+buy-item-list = Contents
+buy-object-price = Buy for { $currency }{ $amount } from:
+buy-object-owner = { $name }?
+buy-contents-title = Buy Contents
+buy-contents-contains = { $name } contains:
+buy-contents-price = Buy for { $currency }{ $amount } from { $name }?
+buy-contents-wear = Wear clothing now
+buy-no-copy = {" "}(no copy)
+buy-no-modify = {" "}(no modify)
+buy-no-transfer = {" "}(no transfer)
+buy-owner-loading = (loading…)
+buy-loading = Loading…
+buy-button-buy = Buy
+buy-button-cancel = Cancel
 object-contents-none = Nothing to show
 object-contents-copy = Copy To Inventory
 object-contents-copy-wear = Copy And Wear
@@ -3095,7 +3116,6 @@ notification-water-exclusion-no-material = Unable to apply material to the water
 notification-image-upload-resized = The texture you are uploading has been resized from [ORIGINAL_WIDTH]x[ORIGINAL_HEIGHT] to [NEW_WIDTH]x[NEW_HEIGHT] in order to to fit the maximum size of [MAX_WIDTH]x[MAX_HEIGHT] pixels.
 notification-image-empty-alpha-layer = The image you are trying to upload contains an empty, or almost empty alpha channel (transparency information). This is almost always not desired and should be stripped off. Adding an alpha channel to an image will lead to textures flipping on top of each other at different camera angles, and it makes rendering slower. So, unless you really need this texture to have an empty / almost empty alpha channel, consider stripping it out.
 notification-click-action-pay-unavailable = Clicking this object pays it, and this viewer has no pay dialog yet. Nothing was paid.
-notification-click-action-buy-unavailable = Clicking this object buys it, and this viewer cannot buy objects yet. Nothing was bought.
 
 ## IM & chat (viewer-notification-catalogue-im-chat). Bodies follow
 ## the reference notifications.xml with the standard trims (KB URLs,

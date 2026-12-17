@@ -1260,6 +1260,7 @@ mod test {
 
         // Client -> sim: the full commerce/spin/rez command surface.
         client.buy_object(
+            None,
             GroupKey::from(uuid::Uuid::nil()),
             uuid::Uuid::from_u128(0xCA7),
             &[ObjectBuyItem {

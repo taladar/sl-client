@@ -9372,6 +9372,7 @@ mod test {
 
         let object = uuid::Uuid::from_u128(0xB0B);
         session.buy_object(
+            None,
             GroupKey::from(uuid::Uuid::nil()),
             uuid::Uuid::from_u128(0xCA7),
             &[ObjectBuyItem {
@@ -9381,6 +9382,30 @@ mod test {
             }],
             now,
         )?;
+        // A purchase scoped to the region's own circuit is sent there too; one
+        // scoped to a circuit the session does not hold is refused, not sent
+        // to the agent's region where its local ids mean other objects.
+        session.buy_object(
+            Some(circuit),
+            GroupKey::from(uuid::Uuid::nil()),
+            uuid::Uuid::from_u128(0xCA7),
+            &[ObjectBuyItem {
+                local_id: sl_proto::RegionLocalObjectId(99),
+                sale_type: SaleType::Copy,
+                sale_price: LindenAmount(250),
+            }],
+            now,
+        )?;
+        assert!(matches!(
+            session.buy_object(
+                Some(sl_proto::CircuitId(u64::MAX)),
+                GroupKey::from(uuid::Uuid::nil()),
+                uuid::Uuid::nil(),
+                &[],
+                now,
+            ),
+            Err(sl_proto::Error::UnknownCircuit)
+        ));
         session.buy_object_inventory(
             ObjectKey::from(object),
             InventoryKey::from(uuid::Uuid::from_u128(0x17E)),

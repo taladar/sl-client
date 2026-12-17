@@ -8,7 +8,8 @@
 //! texture and material tabs, both the Blinn-Phong maps and the PBR ones
 //! ([`edit_texture`], [`edit_material`],
 //! [`edit_texture_align`], [`edit_material_asset`]); an object's contents
-//! ([`edit_contents`]); rez ([`edit_create`]); link and unlink
+//! ([`edit_contents`]); buying an object or its contents ([`buy_object`]);
+//! rez ([`edit_create`]); link and unlink
 //! ([`edit_link`]); the land tool -- the ground drag-select, the terraform
 //! brushes and the parcel subdivide / join ([`edit_land`]); and the undo stack
 //! the whole floater writes through ([`edit_undo`]).
@@ -61,6 +62,7 @@ pub(crate) use sl_viewer_world_objects::textures;
 pub(crate) use sl_viewer_world_scene::viewer_camera;
 pub(crate) use sl_viewer_world_view::camera;
 
+pub mod buy_object;
 pub mod edit_contents;
 pub mod edit_create;
 pub mod edit_land;

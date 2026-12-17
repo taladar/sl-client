@@ -4916,6 +4916,7 @@ fn all_specs() -> Vec<CommandSpec> {
                     });
                 }
                 Ok(Command::BuyObject {
+                    scope: None,
                     group_id,
                     category_id,
                     objects,
