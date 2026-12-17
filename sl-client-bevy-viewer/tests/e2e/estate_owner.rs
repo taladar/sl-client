@@ -33,7 +33,7 @@
 //! leaves the estate's flags and lists as it found them.
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::time::Duration;
 
     use pretty_assertions::assert_eq;
@@ -113,7 +113,7 @@ mod test {
     };
 
     /// The id of the region `alpha` stands in, once it stands in one.
-    async fn region_id(alpha: &Viewer) -> Result<Uuid, BodyError> {
+    pub(crate) async fn region_id(alpha: &Viewer) -> Result<Uuid, BodyError> {
         let _placed = alpha
             .expect_state(Probe::Agent)
             .at("/position")
@@ -127,7 +127,11 @@ mod test {
 
     /// Open the Region / Estate window on `region`, on the tab `tab`
     /// (`about-region-tab-estate`, …). A window opened asks the grid afresh.
-    async fn open_tab(alpha: &Viewer, region: Uuid, tab: &str) -> Result<UiLocator, BodyError> {
+    pub(crate) async fn open_tab(
+        alpha: &Viewer,
+        region: Uuid,
+        tab: &str,
+    ) -> Result<UiLocator, BodyError> {
         let _opened = alpha.menu_path(&REGION_ESTATE).await?;
         let window = alpha.ui().window(&format!("about-region#{region}"));
         let _shown = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;
@@ -139,7 +143,7 @@ mod test {
     }
 
     /// Close `window` with its ✕.
-    async fn close_window(alpha: &Viewer, window: &UiLocator) -> Result<(), BodyError> {
+    pub(crate) async fn close_window(alpha: &Viewer, window: &UiLocator) -> Result<(), BodyError> {
         let _closed = window.test_id("floater-button:close").click().await?;
         let _gone = alpha.expect(window).to_be_hidden().await?;
         Ok(())
@@ -711,7 +715,7 @@ mod test {
     /// opened before it, such as About Region — and searched for `term`. It
     /// opens from the toolbar button rather than Ctrl+I, which a focused text
     /// field keeps.
-    async fn inventory(alpha: &Viewer, term: &str) -> Result<UiLocator, BodyError> {
+    pub(crate) async fn inventory(alpha: &Viewer, term: &str) -> Result<UiLocator, BodyError> {
         let inventory = alpha.ui().window("inventory");
         if inventory.is_visible().await? {
             close_window(alpha, &inventory).await?;
@@ -731,7 +735,7 @@ mod test {
     }
 
     /// The inventory row naming the item `name`.
-    fn item_row(inventory: &UiLocator, name: &str) -> UiLocator {
+    pub(crate) fn item_row(inventory: &UiLocator, name: &str) -> UiLocator {
         inventory
             .get(Locator::role(Role::TreeItem).named(name))
             .timeout(WAIT)

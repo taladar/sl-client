@@ -189,6 +189,27 @@ beginning "Region restart cancelled.". `FakeSl` sends the keyed form, and takes
 three times in the region's life. A script's `osRegionRestart` is counted down
 the same way, its own notices sent as alerts at its own times.
 
+## Top objects
+
+Measured on 2026-12-17 on the local OpenSim by the end-to-end stage
+`top_objects` (`tests/e2e/top_objects.rs`), as the estate owner. Second Life is
+not measured: no test avatar holds estate powers there.
+
+| behaviour | OpenSim |
+| --- | --- |
+| `LandStatRequest` top scripts | answered over the event queue (`LandStatReply` with `DataExtended`); a script's time summed over XEngine's measuring window, its memory sent as `0`; scripts under 0.001 ms left out |
+| `LandStatRequest` top colliders | answered the same way, scored by the contacts the object made in the **last physics step**; under ubODE only bodies that are awake are counted, so a physical prim at rest, asleep, is on no report |
+| a filter by object name (flag 4) | narrows either report to the objects whose name contains it, case ignored |
+| `ParcelReturnObjects`, `LocalID` −1, `RT_NONE`, naming objects | each named object is returned to its owner's inventory and leaves the world; any other return type with `LocalID` −1 is refused with a log line |
+| `ParcelDisableObjects` | ignored: OpenSim has no handler, and the object's scripts keep running |
+
+A torque or spin a script sets while its prim is selected in a viewer's editor
+does not reach ubODE (`changeSetTorque` drops it), so the stage's spinning prim
+sets its torque again every second. OpenSim's collider report also ignores an
+owner filter (flag 2), by reading the code rather than measured: it tests the
+flags against `0x0c`, so with the owner flag alone the filter is never armed
+and the whole report comes back.
+
 ## Region info
 
 Measured on 2026-10-17 by the census `region-info` (two avatars, the same

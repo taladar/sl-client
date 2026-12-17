@@ -5,7 +5,7 @@ topic: test
 status: ready
 origin: test-e2e-live-verify-sweep (2026-09-30)
 points: 13
-refs: [test-e2e-live-verify-sweep, test-e2e-live-grids]
+refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -32,6 +32,9 @@ OpenSim, as the estate owner:
 - The `api-g*` batches ([[api-g6]] and
   their siblings) — each "not live-tested", most testable on OpenSim with
   XEngine, Groups V2 and a money module.
+  [[test-e2e-live-opensim-top-objects]] took [[api-g15]]'s
+  `LandStatRequest`: the estate's Top Scripts and Top Colliders, their
+  filter and Return Selected, and OpenSim ignoring Disable Selected.
 
 aditi:
 

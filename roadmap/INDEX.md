@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1746 |
+| done | 1747 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2249** |
+| **total** | **2250** |
 
 ## ideas (135)
 
@@ -1115,7 +1115,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1746)
+## done (1747)
 
 ### protocol
 
@@ -4085,6 +4085,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-live-opensim-estate-tab`](done/test-e2e-live-opensim-estate-tab.md)
   — Live end-to-end tests on the local OpenSim as the estate owner — the Estate
   and Access tabs' write paths
+- [`test-e2e-live-opensim-top-objects`](done/test-e2e-live-opensim-top-objects.md)
+  — Live end-to-end test of the estate's Top Scripts and Top Colliders
 - [`test-e2e-live-particle-emitters`](done/test-e2e-live-particle-emitters.md) —
   Live end-to-end test of a particle stream through its updates
 - [`test-e2e-live-pbr-material`](done/test-e2e-live-pbr-material.md) — Live

@@ -146,6 +146,11 @@ left-region freeze, plus four scheduled-app tests: opening asks for the named
 report, two reports × two regions are four windows, a reply reaches only its own
 report, and leaving a region freezes its window.
 
+Since 2026-12-17 an end-to-end stage drives both windows against the local
+OpenSim, Return Selected and the object filter included
+([[test-e2e-live-opensim-top-objects]]); it found Disable Selected ignored by
+OpenSim, which has no handler for it.
+
 ## Follow-ups
 
 - `sl-fake-grid` answers with an **empty** report. A scenario that carries a
