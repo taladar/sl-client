@@ -21,7 +21,6 @@
 // Lower crates re-aliased under their original module names, so these
 // modules keep addressing them as `crate::settings` and `crate::ui`.
 pub(crate) use sl_viewer_kit::coords;
-pub(crate) use sl_viewer_kit::raycast_index;
 pub(crate) use sl_viewer_media::media_audio;
 pub(crate) use sl_viewer_media::media_diagnostics;
 pub(crate) use sl_viewer_platform::sound_cache;

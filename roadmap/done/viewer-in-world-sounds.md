@@ -90,6 +90,11 @@ loops follow and re-gain without a restart.
   cooldown. `physics.rs` now puts `CollisionEventsEnabled` on every physical
   prim. Coverage is prim–prim (avatars/terrain carry no collider); no
   impact-scaled gain (kinematic bodies give avian no reliable contact velocity).
+  **Removed** by [[test-e2e-live-collision-sounds]] (2026-12-17): the
+  reference makes no collision sound of its own. The simulator triggers each
+  as a `SoundTrigger` naming a material-pair sound, and this layer played a
+  second sound for each impact and one at each bounce. `EnableCollisionSounds`
+  now gates the grid's material-pair triggers, as in the reference.
 
 Deferred (own follow-ups): sample-accurate **sync-master/slave & queue**
 phase-locking across objects, and the **phase-2 occlusion / HRTF** pass (Steam

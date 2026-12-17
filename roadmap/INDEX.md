@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1743 |
+| done | 1744 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2246** |
+| **total** | **2247** |
 
 ## ideas (135)
 
@@ -1115,7 +1115,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1743)
+## done (1744)
 
 ### protocol
 
@@ -4067,6 +4067,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — End-to-end test of a group notice between two avatars
 - [`test-e2e-live-aditi-library-environments`](done/test-e2e-live-aditi-library-environments.md)
   — Live end-to-end test of library environment presets by name
+- [`test-e2e-live-collision-sounds`](done/test-e2e-live-collision-sounds.md) —
+  Live end-to-end test of two physical prims' collision sound
 - [`test-e2e-live-grids`](done/test-e2e-live-grids.md) — Run end-to-end tests
   against the local OpenSim and aditi (blocked by `test-e2e-stage` (done))
 - [`test-e2e-live-opensim-estate-covenant`](done/test-e2e-live-opensim-estate-covenant.md)

@@ -46,8 +46,8 @@
 //! are excluded): **none** → no collider; **convex hull** → a convex hull of the
 //! prim / mesh vertices; **prim** → a trimesh of that geometry. These shapes are
 //! published each frame into the moving-collider set
-//! ([`sl_viewer_kit::raycast_index::DynamicColliders`]) so camera collision and the
-//! prim–prim collision sounds see them.
+//! ([`sl_viewer_kit::raycast_index::DynamicColliders`]) so camera collision
+//! sees them.
 //!
 //! **P31.4 — avatar dead-reckoning.** The same `interpolateLinearMotion` port is
 //! extended to the own and other full-object avatars (the [`sl_viewer_world_avatar::avatars`] path,
@@ -236,7 +236,7 @@ impl Plugin for PhysicsPlugin {
                         .after(apply_static_colliders)
                         .after(detach_static_colliders),
                     // Refill the moving-collider set from the physical prims' current
-                    // poses each frame (camera collision + collision sounds see them),
+                    // poses each frame (camera collision sees them),
                     // after their collider shapes and world poses are up to date.
                     sync_dynamic_colliders
                         .after(refine_physical_colliders)
@@ -2013,7 +2013,7 @@ pub(crate) struct ColliderSources<'w, 's> {
 /// The [`SharedShape`] is recorded in [`RefinedCollider`] (rebuilt only on a real
 /// change — new shape data, a resize, or geometry finally arriving) and published
 /// each frame into the moving-collider set by [`sync_dynamic_colliders`], so
-/// camera collision and the prim–prim collision sounds see the physical prims.
+/// camera collision sees the physical prims.
 pub(crate) fn refine_physical_colliders(
     mut sources: ColliderSources,
     objects: Query<
@@ -2716,7 +2716,7 @@ pub(crate) fn sync_raycast_index(
 /// the static BVH — they are kept in a small linear set that never triggers an
 /// off-thread rebuild. A prim contributes only once its [`RefinedCollider`] holds
 /// a shape (a `PhysicsShapeType::None` prim has no collider and is skipped, so it
-/// neither blocks the camera nor makes collision sounds).
+/// does not block the camera).
 ///
 /// Reads each prim's **`Transform`**, not its `GlobalTransform`: this system is
 /// `.after(drive_physical_objects)`, but that driver writes the local `Transform`
@@ -4468,8 +4468,7 @@ mod tests {
     /// pose: `sync_dynamic_colliders` runs after `drive_physical_objects`, but that
     /// driver writes the local `Transform` and propagation only refreshes the
     /// `GlobalTransform` in `PostUpdate` — so reading the latter would leave camera
-    /// collision and the collision sounds chasing the pose a frame behind what the
-    /// same frame draws.
+    /// collision chasing the pose a frame behind what the same frame draws.
     ///
     /// Stage a physical prim whose two poses disagree and probe the published set
     /// with a ray: it hits at the `Transform` pose and misses at the stale one.

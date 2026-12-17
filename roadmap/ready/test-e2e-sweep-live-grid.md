@@ -84,8 +84,10 @@ Either grid, from real objects and real failures:
   through a dozen object updates, and a bare `llParticleSystem([])` retires
   it (which it did not, until the object refresh compared the particle
   block).
-- [[viewer-perf-custom-static-raycast-index]]: two colliding physical
-  prims' sound.
+- [[test-e2e-live-collision-sounds]] took
+  [[viewer-perf-custom-static-raycast-index]]'s two colliding physical prims'
+  sound: the grid triggers it, and the viewer's own synthesized collision
+  sounds, a second one for each impact and one at every bounce, are gone.
 - [[viewer-asset-retry-counter-stuck]]: a fetch that fails transiently,
   retries and then succeeds — needs a real 503; watch any aditi run's log for
   `scheduling retry` without a `gave up` for that id.

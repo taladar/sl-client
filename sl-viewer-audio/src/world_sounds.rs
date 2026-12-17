@@ -35,8 +35,8 @@
 //! has to cap voices itself.
 //!
 //! Muting is honoured up front: a sound whose owner **or** object is on the mute
-//! list ([`MuteModel`]) is never started. Every sound path — trigger, attached
-//! and synthesized collision — goes through the one `muted` predicate, so the
+//! list ([`MuteModel`]) is never started. Every sound path — trigger and
+//! attached — goes through the one `muted` predicate, so the
 //! per-entry **object-sounds exception** (the reference's
 //! `LLMute::flagObjectSounds`: a mute whose "Block Object Sounds" toggle is off
 //! still lets that source be heard) applies uniformly.
@@ -47,14 +47,16 @@
 //! and an inaudible attached sound is driven to silence (kept time-coherent, it
 //! returns when the agent re-enters the parcel).
 //!
-//! **Collision sounds** (`ingest_collisions`): a scripted `llCollisionSound`
-//! already arrives as an ordinary [`SoundTrigger`](SlSessionEvent::SoundTrigger)
-//! and needs nothing extra, so this module adds the viewer-*synthesized* layer —
-//! a material-default sound when two physical prims meet, detected each frame by
-//! parry-narrowphase contact tests over the moving-collider set
-//! ([`DynamicColliders`], fired on the contact *edge*). Coverage is prim–prim only
-//! (avatars and terrain carry no collider); impact-scaled gain is not attempted
-//! because server-driven kinematic movers give no reliable contact velocity.
+//! **Collision sounds** are the grid's: a simulator triggers one as an
+//! ordinary [`SoundTrigger`](SlSessionEvent::SoundTrigger) naming one of the
+//! material-pair sounds ([`COLLISION_SOUNDS`]) when physical objects meet, at
+//! a gain it scales by the impact, and the viewer only drops those while
+//! [`SETTING_COLLISION_SOUNDS`] is off, as the reference's
+//! `process_sound_trigger` does. The viewer makes none of its own: it used to
+//! play a material sound wherever it found two physical prims touching among
+//! the positions it was sent, which on top of the grid's own was a second
+//! sound for one impact and a sound at each bounce
+//! (`test-e2e-live-collision-sounds`).
 //!
 //! Not yet done here, tracked on the roadmap task: sample-accurate **sync master
 //! / slave** and **queue** semantics (looped attached sounds play, but not
@@ -62,33 +64,117 @@
 //! one-shot / attached sound plays pan + distance + rolloff today, which is the
 //! reference's floor.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sl_audio::{AudioMixer as _, Bus, Importance, Mixer, SpatialParams, VoiceId};
 use sl_client_bevy::{
-    AgentKey, AssetKey, MuteFlags, ObjectKey, ParcelFlags, RegionHandle, SlAgentParcel, SlEvent,
-    SlIdentity, SlParcelOverlay, SlSessionEvent, Uuid,
+    AssetKey, MuteFlags, ObjectKey, ParcelFlags, RegionHandle, SlAgentParcel, SlEvent, SlIdentity,
+    SlParcelOverlay, SlSessionEvent, Uuid,
 };
 
 use crate::coords::{bevy_to_sl_vec, region_offset_bevy, sl_to_bevy_vec};
-use crate::raycast_index::DynamicColliders;
 use crate::settings::ViewerSettings;
 use crate::social::MuteModel;
 use crate::sound_cache::SoundCache;
 use crate::world_api::DerenderKind;
 use crate::world_api::ObjectState;
-use crate::world_api::SceneObject;
 
 /// The persisted-settings section [`SETTING_COLLISION_SOUNDS`] lives under.
 const AUDIO_SECTION: &[&str] = &["audio"];
 
-/// The reference `EnableCollisionSounds` setting name: whether the
-/// viewer-synthesized material collision sounds (`ingest_collisions`) play.
-/// On by default, like the reference. Scripted `llCollisionSound`s arrive as
-/// ordinary `SoundTrigger`s and are deliberately not gated by this.
+/// The reference `EnableCollisionSounds` setting name: whether the grid's
+/// material collision sounds play. On by default, like the reference.
+/// Scripted `llCollisionSound`s arrive as ordinary `SoundTrigger`s and are
+/// not gated by this, as they are not in the reference.
 pub const SETTING_COLLISION_SOUNDS: &str = "EnableCollisionSounds";
+
+/// The material collision sounds a simulator triggers when physical objects
+/// meet: Second Life's (Firestorm's `sound_ids.cpp`, `SND_<A>_<B>`) and
+/// OpenSim's (`OPENSIM_SND_<A>_<B>`, OpenSim's `CollisionSounds`). A
+/// `SoundTrigger` naming one of these is a collision sound, and the
+/// reference's `process_sound_trigger` drops it when `EnableCollisionSounds`
+/// is off (`LLMaterialTable::isCollisionSound`). The reference recognises the
+/// table of the grid it is on; recognising both is the same on either grid,
+/// since neither sends the other's.
+///
+/// Neither table holds OpenSim's one prim-on-terrain sound
+/// (`be7295c0-a158-11e1-b3dd-0807200c9a66`), so, as in the reference, that
+/// one plays whatever the setting says.
+pub const COLLISION_SOUNDS: [Uuid; 56] = [
+    // Second Life: stone, metal, glass, wood, flesh, rubber, plastic.
+    uuid::uuid!("9538f37c-456e-4047-81be-6435045608d4"),
+    uuid::uuid!("aca261d8-e145-4610-9e20-9eff990f2c12"),
+    uuid::uuid!("24babf58-7156-4841-9a3f-761bdbb8e237"),
+    uuid::uuid!("8c0f84c3-9afd-4396-b5f5-9bca2c911c20"),
+    uuid::uuid!("55c3e0ce-275a-46fa-82ff-e0465f5e8703"),
+    uuid::uuid!("0642fba6-5dcf-4d62-8e7b-94dbb529d117"),
+    uuid::uuid!("25a863e8-dc42-4e8a-a357-e76422ace9b5"),
+    uuid::uuid!("9e5c1297-6eed-40c0-825a-d9bcd86e3193"),
+    uuid::uuid!("bc4a4348-cfcc-4e5e-908e-8a52a8915fe6"),
+    uuid::uuid!("874a26fd-142f-4173-8c5b-890cd846c74d"),
+    uuid::uuid!("14209133-4961-4acc-9649-53fc38ee1667"),
+    uuid::uuid!("e534761c-1894-4b61-b20c-658a6fb68157"),
+    uuid::uuid!("8761f73f-6cf9-4186-8aaa-0948ed002db1"),
+    uuid::uuid!("6a45ba0b-5775-4ea8-8513-26008a17f873"),
+    uuid::uuid!("6e3fb0f7-6d9c-42ca-b86b-1122ff562d7d"),
+    uuid::uuid!("75872e8c-bc39-451b-9b0b-042d7ba36cba"),
+    uuid::uuid!("992a6d1b-8c77-40e0-9495-4098ce539694"),
+    uuid::uuid!("2de4da5a-faf8-46be-bac6-c4d74f1e5767"),
+    uuid::uuid!("063c97d3-033a-4e9b-98d8-05c8074922cb"),
+    uuid::uuid!("be582e5d-b123-41a2-a150-454c39e961c8"),
+    uuid::uuid!("c70141d4-ba06-41ea-bcbc-35ea81cb8335"),
+    uuid::uuid!("7d1826f4-24c4-4aac-8c2e-eff45df37783"),
+    uuid::uuid!("dce5fdd4-afe4-4ea1-822f-dd52cac46b08"),
+    uuid::uuid!("51011582-fbca-4580-ae9e-1a5593f094ec"),
+    uuid::uuid!("68d62208-e257-4d0c-bbe2-20c9ea9760bb"),
+    uuid::uuid!("153c8bf7-fb89-4d89-b263-47e58b1b4774"),
+    uuid::uuid!("75cf3ade-9a5b-4c4d-bb35-f9799bda7fb2"),
+    uuid::uuid!("0e24a717-b97e-4b77-9c94-b59a5a88b2da"),
+    // OpenSim: `08<a>20<b>c9a66` for materials a <= b, in the order stone 0,
+    // metal 1, glass 2, wood 3, flesh 4, plastic 5, rubber 6.
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0800200c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0800201c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0800202c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0800203c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0800204c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0800205c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0800206c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0801201c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0801202c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0801203c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0801204c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0801205c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0801206c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0802202c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0802203c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0802204c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0802205c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0802206c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0803203c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0803204c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0803205c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0803206c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0804204c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0804205c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0804206c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0805205c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0805206c9a66"),
+    uuid::uuid!("be7295c0-a158-11e1-b3dd-0806206c9a66"),
+];
+
+/// Whether `sound` is one of the grids' material collision sounds
+/// ([`COLLISION_SOUNDS`]).
+#[must_use]
+pub fn is_collision_sound(sound: Uuid) -> bool {
+    COLLISION_SOUNDS.contains(&sound)
+}
+
+/// A collision sound was queued to play: written once for each, so that a
+/// test can count what the viewer plays against what the grid triggered.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollisionSoundQueued;
 
 /// The parcel-local (`SOUND_LOCAL`) audibility check, grouped so the sound
 /// systems take one param rather than three. Mirrors the reference viewer's
@@ -110,10 +196,6 @@ pub(crate) struct ParcelAudibility<'w> {
 /// stamped from, the clip cache a decode is requested in, the sound state the
 /// intent is recorded on, the object mirror a position is looked up in, and the
 /// two gates every sound passes (the mute list and parcel audibility).
-///
-/// Both sound sources — the grid's `SoundTrigger` / attached sounds and the
-/// viewer's own collision layer — start a sound the same way, so both take
-/// this rather than repeating the list.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct SoundStage<'w> {
     /// The clock a sound's start time is stamped from.
@@ -245,14 +327,6 @@ pub(crate) struct WorldSounds {
     /// explicitly stopped); the mixer is not available in the event-ingest
     /// system, so the stop is deferred to [`drive_world_sounds`].
     stopping: Vec<VoiceId>,
-    /// The last time (seconds) a collision sound played for an unordered pair of
-    /// collider entities (keyed by their sorted bit ids), so a jittering resting
-    /// contact does not machine-gun. Pruned each pass to stay bounded.
-    collision_cooldowns: HashMap<(u64, u64), f32>,
-    /// The unordered prim pairs that were touching last frame, so a sound fires
-    /// only on the *start* of a contact (the edge), matching avian's
-    /// `CollisionStart` — a continuously-resting pair stays silent.
-    touching_pairs: HashSet<(u64, u64)>,
 }
 
 /// Ingest the four sound events into `WorldSounds` and prefetch their clips.
@@ -264,6 +338,8 @@ pub(crate) fn ingest_world_sound_events(
     mut events: MessageReader<SlEvent>,
     stage: SoundStage,
     derender: Res<crate::world_api::DerenderList>,
+    settings: Option<Res<ViewerSettings>>,
+    mut collisions: MessageWriter<CollisionSoundQueued>,
 ) {
     let SoundStage {
         time,
@@ -300,6 +376,13 @@ pub(crate) fn ingest_world_sound_events(
                 if derender.blacklists(*sound_id, DerenderKind::Sound) {
                     continue;
                 }
+                // A material collision sound the grid triggered is heard only
+                // while collision sounds are on, as the reference's
+                // `process_sound_trigger` has it.
+                let collision = is_collision_sound(*sound_id);
+                if collision && !collision_sounds_enabled(settings.as_deref()) {
+                    continue;
+                }
                 // Parcel-local (`SOUND_LOCAL`) clamp: a one-shot the agent cannot
                 // hear from where they stand is dropped outright (it is
                 // instantaneous, so re-evaluation never matters).
@@ -319,6 +402,9 @@ pub(crate) fn ingest_world_sound_events(
                     gain: *gain,
                     enqueued: now,
                 });
+                if collision {
+                    collisions.write(CollisionSoundQueued);
+                }
             }
             SlSessionEvent::AttachedSound {
                 sound_id,
@@ -688,152 +774,6 @@ fn muted(mutes: &MuteModel, owner: Uuid, object: Uuid) -> bool {
         || mutes.is_muted_aspect(object, MuteFlags::ALLOW_OBJECT_SOUNDS)
 }
 
-/// Whether a synthesized collision sound between two prims is muted: [`muted`]
-/// applied to each side's (owner, object) pair, so a collision obeys exactly the
-/// mute rule — object-sounds exception included — that a trigger or an attached
-/// sound from the same object obeys. An untracked side (no ids resolved) mutes
-/// nothing: it is not on any list we can check.
-fn collision_muted(mutes: &MuteModel, pair: [Option<(AgentKey, ObjectKey)>; 2]) -> bool {
-    pair.into_iter()
-        .flatten()
-        .any(|(owner, object)| muted(mutes, owner.uuid(), object.uuid()))
-}
-
-/// The minimum time (seconds) between collision sounds for the same pair of
-/// objects, so a jittering resting contact does not machine-gun.
-const COLLISION_COOLDOWN_SECONDS: f32 = 0.15;
-
-/// The gain a synthesized collision sound plays at (the Sfx bus volume applies on
-/// top). Impact-scaled gain is not attempted: our physical prims are kinematic
-/// (server-driven), so there is no reliable contact velocity to scale by.
-const COLLISION_GAIN: f32 = 1.0;
-
-/// The material byte (`LL_MCODE_*`) a collision falls back to when the object
-/// is not tracked, so its real material cannot be read: `LL_MCODE_WOOD`, the
-/// material a new prim is created with.
-const DEFAULT_COLLISION_MATERIAL: u8 = 3;
-
-/// The reference viewer's default **same-material** collision sound for a prim of
-/// material byte `material` (`LL_MCODE_*`), from Firestorm's `sound_ids.cpp`.
-/// `LIGHT` (7) and any byte outside the table map to plastic, as the reference
-/// does. (An *untracked object* is a different case: it has no material byte to
-/// look up at all, and falls back to [`DEFAULT_COLLISION_MATERIAL`] — wood.)
-///
-/// This is a deliberate reduction of the reference's full material-**pair**
-/// matrix to the primary object's own material, which covers the common
-/// like-on-like case (wood on wood, stone on stone) and keeps the table small;
-/// the cross-material entries are a known simplification.
-///
-/// A const table of parsed [`Uuid`]s rather than strings: a collision edge must
-/// not pay for `Uuid::parse_str` (and cannot fail it).
-const fn collision_sound(material: u8) -> Uuid {
-    match material {
-        0 => uuid::uuid!("9538f37c-456e-4047-81be-6435045608d4"), // stone
-        1 => uuid::uuid!("9e5c1297-6eed-40c0-825a-d9bcd86e3193"), // metal
-        2 => uuid::uuid!("6a45ba0b-5775-4ea8-8513-26008a17f873"), // glass
-        3 => uuid::uuid!("063c97d3-033a-4e9b-98d8-05c8074922cb"), // wood
-        4 => uuid::uuid!("dce5fdd4-afe4-4ea1-822f-dd52cac46b08"), // flesh
-        6 => uuid::uuid!("153c8bf7-fb89-4d89-b263-47e58b1b4774"), // rubber
-        _ => uuid::uuid!("0e24a717-b97e-4b77-9c94-b59a5a88b2da"), // plastic / light / unknown
-    }
-}
-
-/// A canonical (order-independent) key for a pair of collider entities.
-const fn pair_key(a: Entity, b: Entity) -> (u64, u64) {
-    let (a, b) = (a.to_bits(), b.to_bits());
-    if a <= b { (a, b) } else { (b, a) }
-}
-
-/// Play a material-default collision sound when two physical prims begin
-/// touching (`viewer-in-world-sounds`): each frame, [`DynamicColliders`] reports
-/// the prim pairs currently in contact (parry narrowphase); for each pair that
-/// was *not* touching last frame — the contact edge — map the colliders back to
-/// their objects, pick the primary object's material default, and enqueue a
-/// one-shot at the contact point, honouring mute, the parcel-local clamp and a
-/// per-pair cooldown. Only prim–prim collisions fire (avatars and terrain carry no
-/// collider), and scripted `llCollisionSound`s already arrive separately as
-/// `SoundTrigger`s, so this is purely the viewer-synthesised default layer.
-pub(crate) fn ingest_collisions(
-    dynamic: Res<DynamicColliders>,
-    scene_objects: Query<&SceneObject>,
-    stage: SoundStage,
-    settings: Option<Res<ViewerSettings>>,
-) {
-    let SoundStage {
-        time,
-        mut cache,
-        mut sounds,
-        state,
-        mutes,
-        parcel,
-    } = stage;
-    if !collision_sounds_enabled(settings.as_deref()) {
-        // Forget any tracked contacts while disabled, so re-enabling does not fire
-        // a burst of stale impacts (every still-touching pair reads as a new edge).
-        sounds.touching_pairs.clear();
-        return;
-    }
-    let now = time.elapsed_secs();
-    let mut touching_now = HashSet::new();
-    for (entity1, entity2, point) in dynamic.contact_pairs() {
-        let key = pair_key(entity1, entity2);
-        touching_now.insert(key);
-        // Only fire on the *start* of a contact (the edge), and honour the per-pair
-        // cooldown so a bouncing / re-touching pair does not machine-gun.
-        if sounds.touching_pairs.contains(&key)
-            || sounds
-                .collision_cooldowns
-                .get(&key)
-                .is_some_and(|&last| now - last < COLLISION_COOLDOWN_SECONDS)
-        {
-            continue;
-        }
-        // Only prim–prim collisions: both colliders must map to scene objects.
-        let (Ok(object1), Ok(object2)) = (scene_objects.get(entity1), scene_objects.get(entity2))
-        else {
-            continue;
-        };
-        // Mute: skip if either object is on the mute list — through the same
-        // `muted` predicate the trigger and attached-sound paths use, so a mute
-        // entry that *allows* object sounds does not silence that object's
-        // collisions either.
-        if collision_muted(
-            &mutes,
-            [
-                state.owner_and_key_by_scoped(&object1.scoped_id),
-                state.owner_and_key_by_scoped(&object2.scoped_id),
-            ],
-        ) {
-            continue;
-        }
-        // Parcel-local clamp at the contact point.
-        if !scene_audible(&parcel, &state, point) {
-            continue;
-        }
-        // Primary object's material default sound. An object we do not track has
-        // no material byte to read, so it falls back to wood — the material a
-        // prim is created with; an *unrecognised* byte maps to plastic inside
-        // `collision_sound`, as the reference does.
-        let material = state
-            .material_by_scoped(&object1.scoped_id)
-            .unwrap_or(DEFAULT_COLLISION_MATERIAL);
-        let sound = AssetKey::from(collision_sound(material));
-        cache.request(sound);
-        let _previous = sounds.collision_cooldowns.insert(key, now);
-        sounds.pending_oneshots.push(PendingOneShot {
-            sound,
-            position: point,
-            gain: COLLISION_GAIN,
-            enqueued: now,
-        });
-    }
-    sounds.touching_pairs = touching_now;
-    // Prune stale cooldown entries so the map cannot grow without bound.
-    sounds
-        .collision_cooldowns
-        .retain(|_, last| now - *last < COLLISION_COOLDOWN_SECONDS * 8.0);
-}
-
 /// The in-world-sounds plugin: the `WorldSounds` state, the event ingest, and
 /// the per-frame drive that plays / follows / reaps the voices. The drive runs
 /// after the ingest so a sound triggered this frame is considered the same frame.
@@ -843,15 +783,11 @@ pub struct WorldSoundsPlugin;
 impl Plugin for WorldSoundsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WorldSounds>()
+            .add_message::<CollisionSoundQueued>()
             .add_systems(Startup, register_world_sound_settings)
             .add_systems(
                 Update,
-                (
-                    ingest_world_sound_events,
-                    ingest_collisions,
-                    drive_world_sounds,
-                )
-                    .chain(),
+                (ingest_world_sound_events, drive_world_sounds).chain(),
             );
     }
 }
@@ -875,7 +811,7 @@ fn register_settings(settings: &mut ViewerSettings) {
     );
 }
 
-/// Whether the synthesized collision sounds are enabled (a missing settings
+/// Whether the grid's material collision sounds play (a missing settings
 /// resource or entry reads as the on default).
 fn collision_sounds_enabled(settings: Option<&ViewerSettings>) -> bool {
     settings.is_none_or(|settings| {
@@ -889,7 +825,7 @@ fn collision_sounds_enabled(settings: Option<&ViewerSettings>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pretty_assertions::{assert_eq, assert_ne};
+    use pretty_assertions::assert_eq;
     use sl_audio::MixerConfig;
 
     /// The error a test bubbles a missing fixture entry out through.
@@ -946,65 +882,96 @@ mod tests {
         assert!(!muted(&mutes, owner, object), "object-sounds exception");
     }
 
-    /// A collision is muted by the *same* predicate a trigger or attached sound
-    /// is: either side's owner-or-object mute silences it, and a mute entry that
-    /// **allows** object sounds silences neither. (Before the fix the collision
-    /// path used a bare `is_muted`, which ignored that exception and silenced an
-    /// object whose sounds the user had chosen to keep hearing.) An untracked
-    /// side contributes nothing.
-    #[test]
-    fn collision_mute_honours_the_object_sounds_exception() {
-        /// A mute of `id` carrying `flags`.
-        fn entry(id: Uuid, flags: MuteFlags) -> sl_client_bevy::MuteEntry {
-            sl_client_bevy::MuteEntry {
-                id,
-                name: String::new(),
-                mute_type: sl_client_bevy::MuteType::Object,
-                flags,
-            }
+    /// An app that runs the trigger intake alone, with collision sounds
+    /// switched as `enabled` says, and counts the collision sounds it queues.
+    fn intake(enabled: bool) -> App {
+        let mut settings =
+            crate::settings::ViewerSettings::from_store_for_test(sl_settings::SettingsStore::new());
+        register_settings(&mut settings);
+        settings.set(
+            sl_settings::Scope::Global,
+            SETTING_COLLISION_SOUNDS,
+            sl_settings::SettingValue::Bool(enabled),
+        );
+        let mut app = App::new();
+        app.add_message::<SlEvent>()
+            .add_message::<CollisionSoundQueued>()
+            .init_resource::<Time>()
+            .init_resource::<WorldSounds>()
+            .insert_resource(SoundCache::new(
+                sl_viewer_platform::paths::ViewerPaths::none().asset_cache("soundcache"),
+            ))
+            .init_resource::<ObjectState>()
+            .init_resource::<MuteModel>()
+            .init_resource::<SlParcelOverlay>()
+            .init_resource::<SlAgentParcel>()
+            .init_resource::<SlIdentity>()
+            .init_resource::<crate::world_api::DerenderList>()
+            .insert_resource(settings)
+            .add_systems(Update, ingest_world_sound_events);
+        app
+    }
+
+    /// A `SoundTrigger` of `sound` from an object in region 0.
+    fn trigger(sound: Uuid) -> SlEvent {
+        SlEvent(SlSessionEvent::SoundTrigger {
+            sound_id: sound,
+            owner_id: Uuid::from_u128(1),
+            object_id: ObjectKey::from(Uuid::from_u128(2)),
+            parent_id: None,
+            region_handle: RegionHandle::default(),
+            position: sl_client_bevy::Vector {
+                x: 128.0,
+                y: 128.0,
+                z: 30.0,
+            },
+            gain: 1.0,
+        })
+    }
+
+    /// Run one frame of `app` over `sounds` triggered, and return how many
+    /// one-shots it queued and how many of those it counted as collisions.
+    fn triggered(app: &mut App, sounds: &[Uuid]) -> (usize, usize) {
+        for sound in sounds {
+            let _written = app.world_mut().write_message(trigger(*sound));
         }
+        app.update();
+        let queued = app.world().resource::<WorldSounds>().pending_oneshots.len();
+        let collisions = app
+            .world()
+            .resource::<Messages<CollisionSoundQueued>>()
+            .iter_current_update_messages()
+            .count();
+        (queued, collisions)
+    }
 
-        let owner = AgentKey::from(Uuid::from_u128(1));
-        let object = ObjectKey::from(Uuid::from_u128(2));
-        let other_owner = AgentKey::from(Uuid::from_u128(3));
-        let other_object = ObjectKey::from(Uuid::from_u128(4));
-        let side = Some((owner, object));
-        let other_side = Some((other_owner, other_object));
+    /// A material collision sound the grid triggers is played while
+    /// collision sounds are on and dropped while they are off, on either
+    /// grid's table; any other sound — a script's, or OpenSim's one
+    /// prim-on-terrain sound, which the reference's tables leave out — plays
+    /// either way.
+    #[test]
+    fn the_grids_collision_sounds_follow_the_setting() {
+        let second_life_wood = uuid::uuid!("063c97d3-033a-4e9b-98d8-05c8074922cb");
+        let opensim_wood = uuid::uuid!("be7295c0-a158-11e1-b3dd-0803203c9a66");
+        let opensim_terrain = uuid::uuid!("be7295c0-a158-11e1-b3dd-0807200c9a66");
+        let scripted = Uuid::from_u128(0x5c);
+        assert!(is_collision_sound(second_life_wood));
+        assert!(is_collision_sound(opensim_wood));
+        assert!(!is_collision_sound(opensim_terrain));
+        assert!(!is_collision_sound(scripted));
 
-        let mut mutes = MuteModel::default();
-        assert!(
-            !collision_muted(&mutes, [side, other_side]),
-            "nothing muted"
-        );
-        assert!(!collision_muted(&mutes, [None, None]), "untracked pair");
+        let sounds = [second_life_wood, opensim_wood, opensim_terrain, scripted];
+        assert_eq!(triggered(&mut intake(true), &sounds), (4, 2), "on");
+        assert_eq!(triggered(&mut intake(false), &sounds), (2, 0), "off");
+    }
 
-        // A blanket mute of the *second* object still silences the pair.
-        mutes.note_mute(entry(other_object.uuid(), MuteFlags::default()));
-        assert!(
-            collision_muted(&mutes, [side, other_side]),
-            "either side's mute silences the collision"
-        );
-        assert!(
-            !collision_muted(&mutes, [side, None]),
-            "an untracked side is not muted by the other's entry"
-        );
-
-        // The same entry with the object-sounds exception lets it be heard again.
-        mutes.note_mute(entry(
-            other_object.uuid(),
-            MuteFlags(MuteFlags::ALLOW_OBJECT_SOUNDS),
-        ));
-        assert!(
-            !collision_muted(&mutes, [side, other_side]),
-            "the object-sounds exception un-mutes the collision too"
-        );
-
-        // The mute may equally name the owner rather than the object.
-        mutes.note_mute(entry(owner.uuid(), MuteFlags::default()));
-        assert!(
-            collision_muted(&mutes, [side, other_side]),
-            "an owner mute silences that owner's collisions"
-        );
+    /// The table holds each grid's 28 material pairs once.
+    #[test]
+    fn the_collision_table_holds_each_pair_once() {
+        let distinct: std::collections::HashSet<Uuid> = COLLISION_SOUNDS.into_iter().collect();
+        assert_eq!(distinct.len(), COLLISION_SOUNDS.len());
+        assert!(!distinct.contains(&Uuid::nil()));
     }
 
     /// `realize_oneshots` drops a one-shot older than the cutoff (its moment has
@@ -1037,34 +1004,6 @@ mod tests {
             sounds.pending_oneshots.len(),
             1,
             "the fresh one-shot survives, the stale one is dropped"
-        );
-    }
-
-    /// Every material byte maps to a non-nil default collision-sound UUID, the
-    /// six named materials are all distinct, and LIGHT (7) / unknown codes share
-    /// plastic's sound (as the reference does). An untracked object — no material
-    /// byte at all — falls back to wood, not to the unknown-byte plastic.
-    #[test]
-    fn collision_sound_table() {
-        let mut seen = HashSet::new();
-        for material in [0u8, 1, 2, 3, 4, 5, 6] {
-            let sound = collision_sound(material);
-            assert!(!sound.is_nil(), "material {material} has a collision sound");
-            assert!(seen.insert(sound), "material {material} has its own sound");
-        }
-        assert_eq!(collision_sound(7), collision_sound(5), "LIGHT is plastic");
-        assert_eq!(
-            collision_sound(99),
-            collision_sound(5),
-            "unknown is plastic"
-        );
-        // The two "we do not know" cases are deliberately different: an
-        // unrecognised *byte* is the reference's plastic, an untracked *object*
-        // (no byte at all) is wood, the material a prim is created with.
-        assert_ne!(
-            collision_sound(DEFAULT_COLLISION_MATERIAL),
-            collision_sound(99),
-            "an untracked object is wood, not the unknown-byte plastic"
         );
     }
 

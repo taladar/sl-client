@@ -209,10 +209,36 @@ its sound fields.
 Neither grid sends an arriving viewer a `PreloadSound` or an
 `AttachedSound`: a loop that is already running is on the prim.
 
+Collision sounds are the simulator's. A physical prim dropped from three
+metres onto a physical 4×4 m slab and bouncing off it onto the ground
+(`e2e`'s `two_physical_prims_meeting_sound_as_the_grid_triggers_it`,
+2026-12-17):
+
+| a physical prim's collision | Second Life | OpenSim |
+| --- | --- | --- |
+| on a wooden prim | `SoundTrigger` `063c97d3…` (`SND_WOOD_WOOD`), gain 0.84–1.12 | `SoundTrigger` `be7295c0-…-0803203c9a66` (OpenSim's wood on wood), gain 1.0 |
+| on the ground | `SoundTrigger` `cbe75eb2…` (`SND_STONE_DIRT_02`), gain 1.11–2.79 | `SoundTrigger` `be7295c0-…-0807200c9a66`, gain by impact speed (0.03–1.0) |
+| how many for one impact | one, from one of the two prims | one, from one of the two prims |
+
+Second Life's gain goes past 1; the reference clamps a source's gain to
+1 (`LLAudioSource::setGain`), and so does our mixer. OpenSim plays a sound
+only for a contact that starts (`SceneObjectPart.PhysicsCollision`), so a
+prim whose physics is switched off and on while it lies on another keeps
+that one among what it touches and lands on it again in silence.
+
+The reference makes no collision sound of its own and drops a trigger
+naming one of its grid's material-pair sounds while `EnableCollisionSounds`
+is off (`LLMaterialTable::isCollisionSound` in `process_sound_trigger`).
+Neither ground sound is in those tables, so the setting leaves them be, on
+both grids. Our viewer does the same. It used to play a material sound of
+its own wherever it found two physical prims touching, on top of the grid's:
+four sounds for the one OpenSim triggered on a drop, the rest at the
+bounces.
+
 **Not measured:** a sound in a neighbouring region (whether a `SoundTrigger`
 goes down a child circuit); what a parcel's *group only* switch lets through
-for a member; `llSetSoundRadius` and a listener beyond it; collision sounds;
-a script's sound from a child prim of a linkset.
+for a member; `llSetSoundRadius` and a listener beyond it; a script's sound
+from a child prim of a linkset; an avatar's collision sounds.
 
 ### What the fake grid does about them
 

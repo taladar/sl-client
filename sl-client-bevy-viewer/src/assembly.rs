@@ -1004,7 +1004,13 @@ impl ViewerAppBuilder {
         if automated {
             // The event log's sound stream: the sounds' crate carries the audio
             // backend, which the automation crate must not depend on.
-            app.add_systems(Update, crate::automation_sources::log_ui_sounds);
+            app.add_systems(
+                Update,
+                (
+                    crate::automation_sources::log_ui_sounds,
+                    crate::automation_sources::log_collision_sounds,
+                ),
+            );
         }
         // (Worn rigid attachments no longer need a hand re-propagation: their
         // attachment-point node is an avatar-root child whose local `Transform` the

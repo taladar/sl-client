@@ -170,6 +170,17 @@ pub(crate) fn log_ui_sounds(
     }
 }
 
+/// Forward each collision sound the viewer queues to the automation event
+/// log's sound stream, as `collision_sound`.
+pub(crate) fn log_collision_sounds(
+    mut queued: MessageReader<crate::world_sounds::CollisionSoundQueued>,
+    mut logged: MessageWriter<sl_viewer_automation::SoundRaised>,
+) {
+    for _sound in queued.read() {
+        logged.write(sl_viewer_automation::SoundRaised("collision_sound"));
+    }
+}
+
 /// The scene's environment beyond the sky the RLV slot publishes: the water
 /// drawn, a cross-fade under way, the windows previewing.
 fn environment_scene(world: &mut World) -> SceneEnvironment {

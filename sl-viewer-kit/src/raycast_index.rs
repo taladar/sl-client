@@ -36,7 +36,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use parry3d::bounding_volume::Aabb;
 use parry3d::math::{Pose, Rotation as ParryRot, Vector as ParryVec};
 use parry3d::partitioning::{Bvh, BvhBuildStrategy};
-use parry3d::query::{Ray, contact};
+use parry3d::query::Ray;
 use parry3d::shape::SharedShape;
 
 /// Convert a Bevy [`Vec3`] into the [`parry3d`] vector type (a `glam` vector,
@@ -45,12 +45,6 @@ use parry3d::shape::SharedShape;
 #[must_use]
 const fn to_parry_vec(v: Vec3) -> ParryVec {
     ParryVec::from_array(v.to_array())
-}
-
-/// Convert a [`parry3d`] vector back into a Bevy [`Vec3`] (see [`to_parry_vec`]).
-#[must_use]
-const fn to_bevy_vec(v: ParryVec) -> Vec3 {
-    Vec3::from_array(v.to_array())
 }
 
 /// Build the [`parry3d`] pose (isometry) for a collider from a Bevy translation
@@ -278,9 +272,8 @@ struct DynamicCollider {
 /// The small set of **moving** physical-prim colliders, refilled each frame (see
 /// `physics::sync_dynamic_colliders`). Kept out of the static BVH — which is
 /// change-rebuilt off-thread — because these move continuously; there are only
-/// ever a handful, so a linear scan is cheaper than churning the BVH. Serves both
-/// camera collision (cast alongside the static index) and the collision-sound
-/// contact test.
+/// ever a handful, so a linear scan is cheaper than churning the BVH. Serves
+/// camera collision, cast alongside the static index.
 #[derive(Debug, Resource, Default)]
 pub struct DynamicColliders {
     /// The current frame's moving colliders.
@@ -334,35 +327,6 @@ impl DynamicColliders {
             }
         }
         best
-    }
-
-    /// Every pair of **solid** moving colliders currently touching (parry contact
-    /// distance ≤ 0), with a world-space contact point — the input to the
-    /// viewer-synthesised prim–prim collision sounds. O(n²) over a handful.
-    #[must_use]
-    pub fn contact_pairs(&self) -> Vec<(Entity, Entity, Vec3)> {
-        let mut pairs = Vec::new();
-        for (index, first) in self.colliders.iter().enumerate() {
-            if !first.solid {
-                continue;
-            }
-            for second in self.colliders.iter().skip(index.saturating_add(1)) {
-                if !second.solid {
-                    continue;
-                }
-                if let Ok(Some(hit)) = contact(
-                    &first.pose,
-                    &*first.shape,
-                    &second.pose,
-                    &*second.shape,
-                    0.0,
-                ) && hit.dist <= 0.0
-                {
-                    pairs.push((first.entity, second.entity, to_bevy_vec(hit.point1)));
-                }
-            }
-        }
-        pairs
     }
 }
 

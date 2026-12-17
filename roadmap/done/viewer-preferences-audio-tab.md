@@ -49,7 +49,8 @@ row binds a key owned and applied by its feature module:
     viewer-synthesized material collision one-shots in
     `ingest_collisions` (backlog drained while off, so re-enable does not
     burst); scripted `llCollisionSound` triggers are deliberately not
-    gated.
+    gated. Since [[test-e2e-live-collision-sounds]] it gates the grid's
+    material-pair `SoundTrigger`s instead, the layer it gated being gone.
 - **Streaming**: the existing `MusicStreamEnabled` (parcel-music autoplay)
   and `MediaAutoPlayEnabled` (media-on-a-prim autoplay) surfaced as
   checkboxes (constants made `pub(crate)`).

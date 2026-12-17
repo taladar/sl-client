@@ -156,7 +156,10 @@ per-leaf `primitive_check` closure and returns the nearest `(leaf, distance)`.
 - **Pending (env-limited):** collision sounds are unit-tested (contact-edge
   logic) but not live-verified — needs two colliding server-physical prims,
   which a random aditi spot does not provide. Exercise when a physical-prim
-  scene is available.
+  scene is available. [[test-e2e-live-collision-sounds]] did, and found the
+  sounds were the grid's to send: the contact test and `contact_pairs` are
+  gone, and collision sounds come from the server's triggers (decision 1
+  below, its second answer).
 - **Measured (2026-08-16 re-capture,
   `tracy-captures/aditi-2026-08-16-postavian.tracy`):** avian's
   `PhysicsSchedule` / `SubstepSchedule` / `collider_tree` /
