@@ -26,10 +26,14 @@
 //!   link message when touched and says which link answered;
 //! - the **broken script prim** ([`BROKEN`]) holds a script that does not
 //!   compile, so a script editor's error path has a specimen. The props
-//!   belong to an owner nobody logs in as, so this one prim and its script
-//!   grant everyone modify: anyone's editor can save the script and be shown
-//!   why it does not compile. That is an affordance of the fixture. OpenSim
-//!   honours such a mask; Second Life never lets an owner grant it.
+//!   belong to an owner nobody logs in as, and neither grid lets anyone but
+//!   an object's owner (or a member of its group, or a friend given the
+//!   right) save a script in it, whatever its everyone mask says: OpenSim's
+//!   `AggregatePerms` takes modify out of everyone's share, and Second Life
+//!   never lets an owner grant it. So a viewer that is to save it is given
+//!   the prim first ([`SceneFixtures::give_object`]).
+//!
+//! [`SceneFixtures::give_object`]: crate::world::SceneFixtures::give_object
 //!
 //! The scripts are LSL files beside this module (`scripts_scene/`), not
 //! strings in Rust, so each can be opened in a viewer's editor, saved back, and
@@ -398,13 +402,7 @@ pub fn region() -> RegionFixture {
         });
         let mut object = named_box(prop.local_id, prop.name, owner, at, cube(prop.edge));
         object.click_action = prop.click.to_code();
-        let mut script = script_item(prop.local_id, 0x7, prop.script, owner);
-        if prop.name == BROKEN {
-            if let Some(properties) = object.properties.as_mut() {
-                properties.permissions.everyone |= sl_proto::Permissions::MODIFY;
-            }
-            script.permissions.everyone |= sl_proto::Permissions::MODIFY;
-        }
+        let script = script_item(prop.local_id, 0x7, prop.script, owner);
         fixture.world.objects.push(object);
         stock(&mut fixture, prop.local_id, vec![(script, prop.source)]);
     }

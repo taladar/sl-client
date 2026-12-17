@@ -301,6 +301,33 @@ pub(crate) async fn dispatch_caps(
                 let answer = script_answer.unwrap_or_else(|| upload.compiled_unchecked());
                 return SimCaps::script_upload_response(&answer);
             }
+            // Who may save into a prim is the region's to say, before the
+            // save is handed an uploader.
+            CapsDispatch::TaskItemUpload(ask) => {
+                let mut guard = shared.state.lock().await;
+                let state = &mut *guard;
+                let rights = crate::object_edits::GroupRights {
+                    agent: state.avatar.agent_id,
+                    groups: &state.groups,
+                    policy: &state.groups_policy,
+                    estate_manager: state.policy.estate_manager,
+                    god: state.god_mode.is_administrator(),
+                };
+                let refusal =
+                    crate::task_contents::upload_refusal(&state.world.lock(), &rights, &ask);
+                if let Some(refusal) = refusal {
+                    tracing::debug!(
+                        task = %ask.task(),
+                        item = %ask.item(),
+                        "a save into a prim was refused: {refusal}"
+                    );
+                }
+                let response = state
+                    .caps
+                    .task_item_upload_response(&mut state.sim, ask, refusal);
+                drop(guard);
+                return response;
+            }
             CapsDispatch::ScriptMetadata { task, item } => {
                 let world = Arc::clone(&shared.state.lock().await.world);
                 let script = world.lock().script_experience(task, item);

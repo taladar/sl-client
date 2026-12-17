@@ -1262,18 +1262,9 @@ pub(crate) mod test {
         agent
             .with_world(|world, sim| {
                 let box_key = sl_proto::ObjectKey::from(SAVED_MATERIAL_BOX);
-                let Some(local_id) = world.local_id_of(box_key) else {
+                let Some(given) = world.give_object(box_key, owner) else {
                     return Err("the scene has no box".to_owned());
                 };
-                let Some(mut object) = world.object_mut(local_id) else {
-                    return Err("the box is no prim".to_owned());
-                };
-                object.owner_id = owner.uuid();
-                if let Some(properties) = object.properties.as_mut() {
-                    properties.owner = owner;
-                }
-                let given = object.clone();
-                drop(object);
                 sl_fake_grid::world::send_objects(sim, &[given], now)
                     .map_err(|error| error.to_string())
             })

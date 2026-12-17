@@ -1519,7 +1519,8 @@ region's own lock:
   object: every update leaves the grid through `world::send_objects`, which
   works them out for that session's agent (`as_seen_by`, OpenSim's
   `GenerateClientFlags`) from the object's owner and masks. The owner gets what
-  the owner mask grants; anyone else what the everyone mask grants. Group
+  the owner mask grants; anyone else what the everyone mask grants, never
+  modify (OpenSim's `AggregatePerms`), as the rights checks read it. Group
   sharing is not modelled in the flags; it is in what an edit is let do
   (`object_rights.rs`). A prim nobody has changed carries OpenSim's new-prim
   masks — everything to the owner, nothing to anyone else — so a prim one viewer
@@ -2656,9 +2657,11 @@ colours and heights once a second), a `physical-box` (falls on to its
 `plinth`, says what it hit; touched, lifted three metres and dropped again),
 a `linkset-root` with two scripted children (touched, it pings them by link
 message and says which link answered) and a `broken-script-prim` whose script
-does not compile, the editor's error specimen. That prim and its script
-grant everyone modify, so whoever logs in can save the script and be shown its
-errors; the other props are not theirs to change. Every answer is local chat.
+does not compile, the editor's error specimen. Like every prop it is an owner's
+nobody logs in as, and neither grid lets anyone else save a script in a prim,
+whatever its everyone mask says, so a viewer that is to save it is given the
+prim first (`SceneFixtures::give_object`, as the e2e stage does). Every answer
+is local chat.
 
 The scripts are LSL files beside the module (`fixtures/scripts_scene/*.lsl`,
 and the notecard's text in `greetings.txt`), so each can be opened in a

@@ -592,3 +592,256 @@ pub(crate) fn agent_item_from(
         permissions: held.permissions,
     }
 }
+
+/// Why the agent of `rights` may not be handed an uploader for the save
+/// `ask` names, in OpenSim's words, or `None` where it may
+/// (`UpdateItemAsset.cs`, `UpdateScriptTaskInventory` and the notecard
+/// family's handler):
+///
+/// - a prim the region does not have: `object not found`;
+/// - one the agent may not modify ([`crate::object_rights`], OpenSim's
+///   `CanEditObjectInventory`): `No permissions to edit objec`, truncated as
+///   OpenSim truncates it;
+/// - for a script, one the prim does not hold or the agent may not both
+///   modify and copy (OpenSim's `CanEditScript`, through `CanViewScript`):
+///   `No permissions to edit script`.
+///
+/// Second Life refuses the same saves, as a viewer that may not modify a
+/// prim is never offered its contents to save; its words for a refusal have
+/// not been measured, so both flavours say OpenSim's.
+pub(crate) fn upload_refusal(
+    world: &SceneFixtures,
+    rights: &crate::object_edits::GroupRights<'_>,
+    ask: &sl_proto::TaskItemUploadAsk,
+) -> Option<&'static str> {
+    let Some(local_id) = world.local_id_of(ask.task()) else {
+        return Some("object not found");
+    };
+    if !crate::object_rights::may(world, local_id, rights, sl_wire::Permissions::MODIFY) {
+        return Some("No permissions to edit objec");
+    }
+    if !ask.is_script() {
+        return None;
+    }
+    let editable = world.objects.contents(local_id).is_some_and(|contents| {
+        contents
+            .items
+            .iter()
+            .find(|held| held.item_id == ask.item())
+            .is_some_and(|held| {
+                item_rights(held, rights)
+                    .contains(sl_wire::Permissions::MODIFY.union(sl_wire::Permissions::COPY))
+            })
+    });
+    (!editable).then_some("No permissions to edit script")
+}
+
+/// What the agent of `rights` may do with the item `held` in a prim: OpenSim's
+/// `GetObjectItemPermissions`. Its owner holds the item's owner mask; a member
+/// of its group the group mask, or the owner mask where the group owns it and
+/// the member may manipulate its objects; anybody else nothing, whatever the
+/// everyone mask says.
+fn item_rights(
+    held: &TaskInventoryItem,
+    rights: &crate::object_edits::GroupRights<'_>,
+) -> sl_wire::Permissions {
+    if held.owner == OwnerKey::Agent(rights.agent) {
+        return held.permissions.owner;
+    }
+    let Some(group) = held.group.filter(|group| rights.groups.is_member(*group)) else {
+        return sl_wire::Permissions::NONE;
+    };
+    if held.owner == OwnerKey::Group(group)
+        && rights
+            .groups
+            .may(group, crate::groups::POWER_OBJECT_MANIPULATE)
+    {
+        return held.permissions.owner;
+    }
+    held.permissions.group
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use sl_proto::{CapsDispatch, CapsRequest, SimCaps};
+    use sl_types::lsl::Vector;
+
+    use super::*;
+    use crate::imitates::ImitatedGrid;
+    use crate::object_edits::GroupRights;
+
+    /// The owner of the prim and its script.
+    const OWNER: u128 = 0x1;
+
+    /// An avatar who owns nothing in the region.
+    const STRANGER: u128 = 0x2;
+
+    /// The prim's id.
+    fn prim_id() -> ObjectKey {
+        ObjectKey::from(uuid::Uuid::from_u128(0x10))
+    }
+
+    /// The script's id.
+    fn script_id() -> InventoryKey {
+        InventoryKey::from(uuid::Uuid::from_u128(0x11))
+    }
+
+    /// A region holding one prim of [`OWNER`]'s whose owner, everyone and
+    /// script masks are all of them, holding one script of [`OWNER`]'s.
+    fn world() -> SceneFixtures {
+        let origin = Vector {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let owner = AgentKey::from(uuid::Uuid::from_u128(OWNER));
+        let mut prim = crate::world::box_prim(
+            RegionLocalObjectId(1),
+            prim_id(),
+            owner,
+            origin.clone(),
+            origin,
+        );
+        let mut properties = crate::world::default_object_properties(&prim);
+        properties.permissions.everyone = sl_wire::Permissions::ALL;
+        prim.properties = Some(properties);
+        let script = TaskInventoryItem {
+            item_id: script_id(),
+            parent_task: prim_id(),
+            permissions: sl_wire::Permissions5 {
+                base: sl_wire::Permissions::ALL,
+                owner: sl_wire::Permissions::ALL,
+                group: sl_wire::Permissions::ALL,
+                everyone: sl_wire::Permissions::ALL,
+                next_owner: sl_wire::Permissions::ALL,
+            },
+            creator_id: owner,
+            last_owner_id: owner,
+            owner: OwnerKey::Agent(owner),
+            group: None,
+            group_owned: false,
+            asset_id: None,
+            asset_type: AssetType::ScriptText,
+            inv_type: InventoryType::Script,
+            flags: 0,
+            sale_type: SaleType::NotForSale,
+            sale_price: LindenAmount(0),
+            name: "script".to_owned(),
+            description: String::new(),
+            creation_date: 0,
+        };
+        let mut world = SceneFixtures::new();
+        world.objects.push(prim);
+        let held = world.add_task_inventory(
+            RegionLocalObjectId(1),
+            crate::world::TaskInventory::stated(1, vec![script]),
+        );
+        assert!(held.is_ok(), "the prim took no contents");
+        world
+    }
+
+    /// The ask a viewer's request on `cap` makes, for `body`.
+    fn ask(cap: &str, body: &str) -> Result<sl_proto::TaskItemUploadAsk, String> {
+        let mut next: u128 = 0;
+        let mut caps = SimCaps::new(
+            "http://127.0.0.1:9000/"
+                .parse()
+                .map_err(|error| format!("{error}"))?,
+            uuid::Uuid::from_u128(0x5eed),
+            move || {
+                next = next.wrapping_add(1);
+                uuid::Uuid::from_u128(next)
+            },
+        );
+        let mut sim = SimSession::new(sl_proto::RegionHandle(0), Instant::now());
+        let granted = caps.grant(&[cap.to_owned()]);
+        let url: url::Url = granted
+            .get(cap)
+            .ok_or_else(|| format!("{cap} was not granted"))?
+            .parse()
+            .map_err(|error| format!("{error}"))?;
+        let request = CapsRequest {
+            method: "POST",
+            path: url.path(),
+            query: None,
+            range: None,
+            if_modified_since: None,
+            destination: None,
+            body: body.as_bytes(),
+        };
+        match caps.dispatch(&mut sim, &request) {
+            CapsDispatch::TaskItemUpload(ask) => Ok(ask),
+            other => Err(format!("a save on {cap} was answered {other:?}")),
+        }
+    }
+
+    /// Runs `body` with the rights of the avatar `agent`, a member of no
+    /// group.
+    fn as_agent<R>(agent: u128, body: impl FnOnce(&GroupRights<'_>) -> R) -> R {
+        let groups = crate::groups::AgentGroups::default();
+        let policy = ImitatedGrid::SecondLife.groups_policy();
+        let rights = GroupRights {
+            agent: AgentKey::from(uuid::Uuid::from_u128(agent)),
+            groups: &groups,
+            policy: &policy,
+            estate_manager: false,
+            god: false,
+        };
+        body(&rights)
+    }
+
+    /// A script or notecard save into a prim is let through for its owner
+    /// and refused for a stranger, as OpenSim refuses it, even where the prim
+    /// and the script grant everyone every right; a script the prim does not
+    /// hold is refused even its owner, and a prim the region does not have
+    /// anybody.
+    #[test]
+    fn only_who_may_modify_a_prim_saves_into_it() -> Result<(), String> {
+        let world = world();
+        let script =
+            sl_wire::build_update_script_task_request(prim_id(), script_id(), true, "mono", None);
+        let notecard = sl_wire::build_update_task_item_asset_request(prim_id(), script_id());
+        let script = ask(sl_proto::CAP_UPDATE_SCRIPT_TASK, &script)?;
+        let notecard = ask("UpdateNotecardTaskInventory", &notecard)?;
+        for save in [&script, &notecard] {
+            assert_eq!(
+                as_agent(OWNER, |rights| upload_refusal(&world, rights, save)),
+                None
+            );
+            assert_eq!(
+                as_agent(STRANGER, |rights| upload_refusal(&world, rights, save)),
+                Some("No permissions to edit objec")
+            );
+        }
+        let elsewhere = ask(
+            sl_proto::CAP_UPDATE_SCRIPT_TASK,
+            &sl_wire::build_update_script_task_request(
+                ObjectKey::from(uuid::Uuid::from_u128(0x99)),
+                script_id(),
+                true,
+                "mono",
+                None,
+            ),
+        )?;
+        assert_eq!(
+            as_agent(OWNER, |rights| upload_refusal(&world, rights, &elsewhere)),
+            Some("object not found")
+        );
+        let unheld = ask(
+            sl_proto::CAP_UPDATE_SCRIPT_TASK,
+            &sl_wire::build_update_script_task_request(
+                prim_id(),
+                InventoryKey::from(uuid::Uuid::from_u128(0x98)),
+                true,
+                "mono",
+                None,
+            ),
+        )?;
+        assert_eq!(
+            as_agent(OWNER, |rights| upload_refusal(&world, rights, &unheld)),
+            Some("No permissions to edit script")
+        );
+        Ok(())
+    }
+}

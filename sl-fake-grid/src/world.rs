@@ -1317,6 +1317,35 @@ impl SceneFixtures {
         self.objects.get_mut(local_id)
     }
 
+    /// Makes `owner` the owner of the prim `full_id` and of everything in it,
+    /// as a change of owner makes the new owner the owner of an object's
+    /// contents on both grids, and returns the prim as it now stands, for the
+    /// caller to send ([`send_objects`]). `None` when the region has no such
+    /// prim.
+    ///
+    /// For a test that needs an avatar to edit a fixture's prim: only an
+    /// object's owner may modify it, whatever its everyone mask says
+    /// ([`as_seen_by`]), and a prim's contents are written only by somebody
+    /// who may modify it and holds the item (`task_contents`).
+    pub fn give_object(&mut self, full_id: ObjectKey, owner: OwnerKey) -> Option<Object> {
+        let local_id = self.local_id_of(full_id)?;
+        let given = {
+            let mut object = self.object_mut(local_id)?;
+            object.owner_id = owner.uuid();
+            if let Some(properties) = object.properties.as_mut() {
+                properties.owner = owner;
+            }
+            object.clone()
+        };
+        if let Some(contents) = self.objects.contents_mut(local_id) {
+            for item in &mut contents.items {
+                item.owner = owner;
+            }
+            contents.touch();
+        }
+        Some(given)
+    }
+
     /// The region-local id of the object with the given full id — the lookup
     /// the `Undo` / `Redo` messages need, being the only client messages in the
     /// object family that name an object by its full id.
@@ -4013,9 +4042,13 @@ const AGENT_RELATIVE_FLAGS: u32 = prim_flags::OBJECT_MODIFY
 
 /// `object` as the viewer of `agent` is sent it: its `update_flags` carrying
 /// that agent's own permission bits — OpenSim's `GenerateClientFlags`, owner
-/// and everyone half. The owner gets what the owner mask grants and is told it
-/// owns the object; anyone else gets what the everyone mask grants. Move and
-/// modify need the owner mask to allow moving at all (OpenSim's "unlocked").
+/// and everyone half. The owner gets what its share of the masks grants and is
+/// told it owns the object; anyone else gets everyone's share, which never
+/// holds modify, whatever the everyone mask says (OpenSim's `AggregatePerms`;
+/// Second Life never lets an owner grant it). Both shares are the ones every
+/// rights check reads (`object_rights::Shares`), so a viewer is never
+/// told it may make an edit the grid refuses. Move and modify need the owner
+/// mask to allow moving at all (OpenSim's "unlocked").
 ///
 /// Group sharing is not modelled: the fake grid has no group roles to ask, so a
 /// member of the object's group is judged as everyone. An avatar is not a prim
@@ -4040,11 +4073,8 @@ pub fn as_seen_by(
         |properties| (properties.owner.uuid(), properties.permissions),
     );
     let owns = agent.is_some_and(|agent| agent.uuid() == owner && !owner.is_nil());
-    let granted = if owns {
-        permissions.owner
-    } else {
-        permissions.everyone
-    };
+    let shares = crate::object_rights::Shares::of(permissions);
+    let granted = if owns { shares.owner } else { shares.everyone };
     let unlocked = permissions.owner.contains(sl_wire::Permissions::MOVE);
     let mut flags = object.update_flags & !AGENT_RELATIVE_FLAGS;
     if permissions.owner.contains(sl_wire::Permissions::TRANSFER) {
@@ -5547,8 +5577,9 @@ mod test {
         );
     }
 
-    /// What the everyone mask grants, anyone else is told; a locked object
-    /// (its owner may not move it) is moved and modified by nobody.
+    /// What the everyone mask grants, anyone else is told, but for modify,
+    /// which no grid lets everyone hold; a locked object (its owner may not
+    /// move it) is moved and modified by nobody.
     #[test]
     fn the_everyone_mask_decides_what_anyone_else_may_do() {
         let mut object = owned_box();
@@ -5561,7 +5592,6 @@ mod test {
             prim_flags::USE_PHYSICS
                 | prim_flags::OBJECT_ANY_OWNER
                 | prim_flags::OBJECT_MOVE
-                | prim_flags::OBJECT_MODIFY
                 | prim_flags::OBJECT_TRANSFER
         );
         properties.permissions.owner =

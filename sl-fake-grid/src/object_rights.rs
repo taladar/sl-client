@@ -122,18 +122,22 @@ pub(crate) fn effective(
 /// everyone mask states copy alone — and nothing the owner does not hold. The
 /// group the same, modify kept. Where the base mask lacks transfer nobody but
 /// the owner may copy.
-struct Shares {
+///
+/// The update flags each viewer is sent are read from the same shares
+/// ([`crate::world::as_seen_by`]), so a viewer is never told it may do what
+/// the checks here refuse.
+pub(crate) struct Shares {
     /// The owner's.
-    owner: Permissions,
+    pub(crate) owner: Permissions,
     /// Everyone's.
-    everyone: Permissions,
+    pub(crate) everyone: Permissions,
     /// A member's of the object's group: the group's and everyone's.
     group_or_everyone: Permissions,
 }
 
 impl Shares {
     /// What `masks` give each.
-    fn of(masks: sl_wire::Permissions5) -> Self {
+    pub(crate) fn of(masks: sl_wire::Permissions5) -> Self {
         let base = masks.base | Permissions::MOVE;
         let mut owner = masks.owner;
         if !owner.contains(Permissions::COPY) && !owner.contains(Permissions::TRANSFER) {
@@ -710,4 +714,104 @@ pub(crate) fn listed_to(
             ..item.clone()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use sl_proto::{Object, prim_flags};
+    use sl_types::key::{AgentKey, ObjectKey};
+    use sl_types::lsl::Vector;
+
+    use super::*;
+    use crate::imitates::ImitatedGrid;
+
+    /// The owner of the prim.
+    const OWNER: u128 = 0x1;
+
+    /// An avatar who owns nothing in the region.
+    const STRANGER: u128 = 0x2;
+
+    /// A cube owned by [`OWNER`] whose owner mask is `owner` and everyone
+    /// mask `everyone`.
+    fn cube(owner: Permissions, everyone: Permissions) -> Object {
+        let origin = Vector {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let mut object = crate::world::box_prim(
+            RegionLocalObjectId(1),
+            ObjectKey::from(uuid::Uuid::from_u128(0x10)),
+            AgentKey::from(uuid::Uuid::from_u128(OWNER)),
+            origin.clone(),
+            origin,
+        );
+        let mut properties = crate::world::default_object_properties(&object);
+        properties.permissions.owner = owner;
+        properties.permissions.everyone = everyone;
+        object.properties = Some(properties);
+        object
+    }
+
+    /// Every combination of the four rights a mask holds.
+    fn masks() -> Vec<Permissions> {
+        let rights = [
+            Permissions::MODIFY,
+            Permissions::COPY,
+            Permissions::MOVE,
+            Permissions::TRANSFER,
+        ];
+        (0_u8..16)
+            .map(|bits| {
+                rights
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _right)| bits & (1 << index) != 0)
+                    .fold(Permissions::NONE, |mask, (_index, right)| mask | *right)
+            })
+            .collect()
+    }
+
+    /// The flags a viewer is sent and the rights the grid checks agree, for
+    /// the owner and a stranger, whatever the owner and everyone masks: a
+    /// viewer is told it may modify, move or copy exactly what the grid lets
+    /// it. An everyone mask holding modify gives a stranger no modify on
+    /// either side (`fake-grid-everyone-modify-flags-disagree-with-rights`).
+    #[test]
+    fn the_flags_a_viewer_is_sent_agree_with_the_rights_checked() {
+        let groups = crate::groups::AgentGroups::default();
+        let policy = ImitatedGrid::SecondLife.groups_policy();
+        for owner_mask in masks() {
+            for everyone_mask in masks() {
+                let object = cube(owner_mask, everyone_mask);
+                let mut world = SceneFixtures::new();
+                world.objects.push(object.clone());
+                for agent in [OWNER, STRANGER] {
+                    let rights = GroupRights {
+                        agent: AgentKey::from(uuid::Uuid::from_u128(agent)),
+                        groups: &groups,
+                        policy: &policy,
+                        estate_manager: false,
+                        god: false,
+                    };
+                    let flags =
+                        crate::world::as_seen_by(&object, Some(rights.agent), false).update_flags;
+                    let granted = effective(&world, RegionLocalObjectId(1), &rights, true);
+                    for (right, flag) in [
+                        (Permissions::MODIFY, prim_flags::OBJECT_MODIFY),
+                        (Permissions::MOVE, prim_flags::OBJECT_MOVE),
+                        (Permissions::COPY, prim_flags::OBJECT_COPY),
+                    ] {
+                        assert_eq!(
+                            flags & flag != 0,
+                            granted.contains(right),
+                            "{right:?} for agent {agent} with owner mask {owner_mask:?} and \
+                             everyone mask {everyone_mask:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

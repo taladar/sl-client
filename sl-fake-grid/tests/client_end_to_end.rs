@@ -1361,6 +1361,27 @@ mod test {
         ),
         TestError,
     > {
+        send_task_script(running, item, source).await?;
+        running
+            .wait_for(|event| match event {
+                Event::ScriptUploaded {
+                    compiled,
+                    errors,
+                    new_asset,
+                    ..
+                } => Some((*compiled, errors.clone(), *new_asset)),
+                _ => None,
+            })
+            .await
+    }
+
+    /// Asks the client to save `source` over `UpdateScriptTask` into the
+    /// stock scripted object's `item`, running.
+    async fn send_task_script(
+        running: &Running,
+        item: sl_types::key::InventoryKey,
+        source: &[u8],
+    ) -> Result<(), TestError> {
         running
             .commands
             .send(Command::UploadScript {
@@ -1374,17 +1395,48 @@ mod test {
                 source: source.to_vec(),
             })
             .await?;
-        running
+        Ok(())
+    }
+
+    /// Saves `source` into the stock scripted object's `item` while the
+    /// object is still its fixture creator's, and is refused before it is
+    /// handed an uploader, as OpenSim refuses an agent that may not modify
+    /// the object.
+    async fn refused_as_a_stranger(
+        running: &mut Running,
+        item: sl_types::key::InventoryKey,
+        source: &[u8],
+    ) -> Result<(), TestError> {
+        send_task_script(running, item, source).await?;
+        let reason = running
             .wait_for(|event| match event {
-                Event::ScriptUploaded {
-                    compiled,
-                    errors,
-                    new_asset,
-                    ..
-                } => Some((*compiled, errors.clone(), *new_asset)),
+                Event::AssetUploadFailed { reason } => Some(reason.clone()),
                 _ => None,
             })
+            .await?;
+        assert_eq!(reason, "No permissions to edit objec");
+        Ok(())
+    }
+
+    /// Makes the logged-in agent the owner of the stock scripted object and
+    /// what it holds: only who may modify a prim may save a script in it.
+    async fn give_the_scripted_object(running: &Running) -> Result<(), TestError> {
+        let agent = running
+            .agent
+            .with_sim(|sim| sim.agent_id())
             .await
+            .ok_or("the session has no agent")?;
+        let given = running
+            .agent
+            .with_world(|world, _sim| {
+                world.give_object(
+                    sl_fake_grid::scenario::stock_scripted_object(),
+                    sl_proto::OwnerKey::Agent(agent),
+                )
+            })
+            .await;
+        given.ok_or("the region has no stock scripted object")?;
+        Ok(())
     }
 
     /// Asks whether the stock scripted object's `item` runs, and returns the
@@ -1453,6 +1505,8 @@ mod test {
             (ImitatedGrid::OpenSim, (5, 21), "(4,20) Error: ", None),
         ] {
             let mut running = start_configured(vec![RegionConfig::default()], None, grid).await?;
+            refused_as_a_stranger(&mut running, item, clean).await?;
+            give_the_scripted_object(&running).await?;
             let (compiled, errors, new_asset) =
                 upload_task_script(&mut running, item, broken).await?;
             assert!(!compiled, "{grid:?}: a missing expression compiled");

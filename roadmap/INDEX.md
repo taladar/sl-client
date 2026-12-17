@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 267 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1745 |
+| bugs | 7 |
+| done | 1746 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2249** |
@@ -1092,7 +1092,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -1110,15 +1110,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### test
 
-- [`fake-grid-everyone-modify-flags-disagree-with-rights`](bugs/fake-grid-everyone-modify-flags-disagree-with-rights.md)
-  — The fake grid shows a stranger an everyone-modify prim as modifiable, then
-  refuses its material edits
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1745)
+## done (1746)
 
 ### protocol
 
@@ -3936,6 +3933,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`bug-e2e-live-script-fault-fill-indents`](done/bug-e2e-live-script-fault-fill-indents.md)
   — The live script-fault test's script text comes out re-indented
+- [`fake-grid-everyone-modify-flags-disagree-with-rights`](done/fake-grid-everyone-modify-flags-disagree-with-rights.md)
+  — The fake grid shows a stranger an everyone-modify prim as modifiable, then
+  refuses its material edits
 - [`fake-grid-own-attachments-and-region-moves`](done/fake-grid-own-attachments-and-region-moves.md)
   — Fake grid — the agent's own attachments, the COF, and region moves (blocked
   by `gridspec-outfits-wearables` (done), `gridspec-attachments` (done))

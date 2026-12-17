@@ -872,6 +872,13 @@ pub enum CapsDispatch {
     /// driver compiles it, applies what a compile does to the script, and
     /// answers with [`SimCaps::script_upload_response`].
     ScriptUpload(UploadedScript),
+    /// Step 1 of a save into a prim's contents (`UpdateScriptTask`, or an
+    /// `UpdateTaskItem` capability such as `UpdateNotecardTaskInventory`),
+    /// asking for an uploader. Who may write into a prim is the region's
+    /// business — both grids refuse an agent that may not modify it — so the
+    /// driver decides and answers with
+    /// [`SimCaps::task_item_upload_response`].
+    TaskItemUpload(TaskItemUploadAsk),
     /// A `ChatSessionRequest` about a group or conference session, on a
     /// session whose driver keeps them
     /// ([`SimSession::set_chat_sessions_kept_by_driver`]): a grid's session
@@ -1095,6 +1102,59 @@ impl UploadedScript {
             compiled: true,
             errors: Vec::new(),
             inventory_flags: None,
+        }
+    }
+}
+
+/// A request for an uploader to save into a prim's contents
+/// ([`CapsDispatch::TaskItemUpload`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskItemUploadAsk {
+    /// The capability it came in on.
+    cap_name: &'static str,
+    /// What the request said: an [`UpdateScriptTask`] or [`UpdateTaskItem`]
+    /// upload.
+    ///
+    /// [`UpdateScriptTask`]: CapsUploadMetadata::UpdateScriptTask
+    /// [`UpdateTaskItem`]: CapsUploadMetadata::UpdateTaskItem
+    metadata: CapsUploadMetadata,
+    /// The prim whose contents the save writes into.
+    task: ObjectKey,
+    /// The item in it the save replaces.
+    item: InventoryKey,
+}
+
+impl TaskItemUploadAsk {
+    /// The prim whose contents the save writes into.
+    #[must_use]
+    pub const fn task(&self) -> ObjectKey {
+        self.task
+    }
+
+    /// The item in it the save replaces.
+    #[must_use]
+    pub const fn item(&self) -> InventoryKey {
+        self.item
+    }
+
+    /// Whether the save is of a script, which both grids check as an edit of
+    /// the script (OpenSim's `CanEditScript`) rather than of a notecard.
+    #[must_use]
+    pub const fn is_script(&self) -> bool {
+        matches!(self.metadata, CapsUploadMetadata::UpdateScriptTask(_))
+    }
+
+    /// The prim and item `metadata` saves into, if it is a save into a prim's
+    /// contents.
+    const fn target(metadata: &CapsUploadMetadata) -> Option<(ObjectKey, InventoryKey)> {
+        match metadata {
+            CapsUploadMetadata::UpdateScriptTask(request) => {
+                Some((request.task_id, request.item_id))
+            }
+            CapsUploadMetadata::UpdateTaskItem {
+                task_id, item_id, ..
+            } => Some((*task_id, *item_id)),
+            _other => None,
         }
     }
 }
@@ -2985,15 +3045,15 @@ impl SimCaps {
                 let Some(metadata) = Self::parse_upload_metadata(cap_name, request.body) else {
                     return CapsDispatch::Response(CapsResponse::bad_request());
                 };
-                let ticket = sim.park_caps_upload(cap_name, metadata);
-                let uploader = self.upload_uploader_url(cap_name, ticket);
-                CapsDispatch::Response(CapsResponse::llsd_xml(build_asset_upload_response(
-                    &AssetUploadResponse {
-                        state: "upload".to_owned(),
-                        uploader: Some(uploader.to_string()),
-                        ..AssetUploadResponse::default()
-                    },
-                )))
+                match TaskItemUploadAsk::target(&metadata) {
+                    Some((task, item)) => CapsDispatch::TaskItemUpload(TaskItemUploadAsk {
+                        cap_name,
+                        metadata,
+                        task,
+                        item,
+                    }),
+                    None => CapsDispatch::Response(self.admit_upload(sim, cap_name, metadata)),
+                }
             }
             Some(sub_path) if upload_ticket(sub_path).is_some() => {
                 let Some(metadata) = upload_ticket(sub_path)
@@ -3005,6 +3065,48 @@ impl SimCaps {
             }
             Some(_) => CapsDispatch::Response(CapsResponse::not_found()),
         }
+    }
+
+    /// Step 1 of [`dispatch_caps_upload`](Self::dispatch_caps_upload), let
+    /// through: parks `metadata` under `cap_name` and a fresh ticket and
+    /// answers `{ state: "upload", uploader }`.
+    fn admit_upload(
+        &self,
+        sim: &mut SimSession,
+        cap_name: &'static str,
+        metadata: CapsUploadMetadata,
+    ) -> CapsResponse {
+        let ticket = sim.park_caps_upload(cap_name, metadata);
+        let uploader = self.upload_uploader_url(cap_name, ticket);
+        CapsResponse::llsd_xml(build_asset_upload_response(&AssetUploadResponse {
+            state: "upload".to_owned(),
+            uploader: Some(uploader.to_string()),
+            ..AssetUploadResponse::default()
+        }))
+    }
+
+    /// The answer to a [`CapsDispatch::TaskItemUpload`]: an uploader, parked
+    /// as any upload's is, where `refusal` is `None`; otherwise nothing parked
+    /// and the refusal in OpenSim's words and form, an `LLSDAssetUploadError`
+    /// (`{ message, identifier }` with a nil identifier and no state), which a
+    /// viewer reads as a failed upload since it names no uploader.
+    #[must_use]
+    pub fn task_item_upload_response(
+        &self,
+        sim: &mut SimSession,
+        ask: TaskItemUploadAsk,
+        refusal: Option<&str>,
+    ) -> CapsResponse {
+        let Some(message) = refusal else {
+            return self.admit_upload(sim, ask.cap_name, ask.metadata);
+        };
+        CapsResponse::llsd_xml(
+            Llsd::Map(HashMap::from([
+                ("message".to_owned(), Llsd::String(message.to_owned())),
+                ("identifier".to_owned(), Llsd::Uuid(Uuid::nil())),
+            ]))
+            .to_llsd_xml(),
+        )
     }
 
     /// Step 2 of [`dispatch_caps_upload`](Self::dispatch_caps_upload): stores

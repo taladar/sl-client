@@ -185,7 +185,8 @@ pub use sim_caps::{
     LLSD_XML_CONTENT_TYPE, LlsdLabel, MaterialParamsAnswer, MaterialParamsFault,
     ModifyRegionOutcome, ObjectMediaAnswer, ObjectMediaCall, ObjectMediaFault, PreferencesStyle,
     RenderMaterialsAnswer, RenderMaterialsCall, RenderMaterialsUnreadable, ScriptUploadAnswer,
-    SimCaps, UntrustedMessageOutcome, UntrustedMessageStyle, UploadedScript, UploadedScriptItem,
+    SimCaps, TaskItemUploadAsk, UntrustedMessageOutcome, UntrustedMessageStyle, UploadedScript,
+    UploadedScriptItem,
 };
 pub use sim_experiences::SimExperiences;
 pub use sim_groups::{

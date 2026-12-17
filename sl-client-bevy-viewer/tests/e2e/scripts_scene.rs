@@ -87,9 +87,34 @@ mod test {
         Ok(())
     }
 
+    /// Makes Alpha the owner of the broken script prim and its script, and
+    /// sends the prim again: only who may modify a prim may save a script in
+    /// it, whatever its everyone mask says, on both grids.
+    async fn give_alpha_the_broken_prim(stage: &Stage) -> Result<(), BodyError> {
+        let owner = sl_proto::OwnerKey::Agent(stage.agent_id("Alpha")?);
+        let prim = key(BROKEN).ok_or("no broken prim")?;
+        let agent = stage.agent("Alpha").await?;
+        let now = agent.now();
+        agent
+            .with_world(|world, sim| {
+                let Some(given) = world.give_object(prim, owner) else {
+                    return Err("the scene has no broken prim".to_owned());
+                };
+                sl_fake_grid::world::send_objects(sim, &[given], now)
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|error| format!("giving Alpha the broken prim: {error}"))?;
+        Ok(())
+    }
+
     /// Opens the broken script from the Build window's Content tab, saves it
     /// and is shown that it did not compile, and where.
-    async fn the_broken_script_is_shown_its_errors(viewer: &Viewer) -> Result<(), BodyError> {
+    async fn the_broken_script_is_shown_its_errors(
+        stage: &Stage,
+        viewer: &Viewer,
+    ) -> Result<(), BodyError> {
+        give_alpha_the_broken_prim(stage).await?;
         let prim = key(BROKEN).ok_or("no broken prim")?;
         let item = script_item_key(BROKEN).ok_or("no broken script")?;
         viewer.press("Ctrl+B").await?;
@@ -223,7 +248,7 @@ mod test {
                     .to_be_detached()
                     .await?;
 
-                the_broken_script_is_shown_its_errors(alpha).await?;
+                the_broken_script_is_shown_its_errors(stage, alpha).await?;
 
                 let ball = key(POSE_BALL).ok_or("no pose ball")?;
                 let _clicked = world.object_named(POSE_BALL).timeout(WAIT).touch().await?;

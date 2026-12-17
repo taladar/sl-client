@@ -64,6 +64,10 @@ extend-ignore-re = [
   # (`ModelCost.MeshModelCost`), which the OpenSim-flavoured fake grid sends
   # verbatim (sl-proto/src/sim_model_cost.rs); theirs to spell.
   "Please ajust scale",
+  # OpenSim's refusal of a save into a prim the agent may not modify
+  # (`UpdateItemAsset.cs`, "No permissions to edit objec"), truncated by
+  # OpenSim and sent so by the fake grid (sl-fake-grid/src/task_contents.rs).
+  'edit\s+objec\b',
   # A percent-encoded string (an `llUnescapeURL` argument in a probe, built
   # so the source stays ASCII: `caf%C3%A9` is `café`) is one word to a
   # reader; the tokenizer would cut a fragment such as `caf` out of it.

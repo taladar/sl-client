@@ -415,6 +415,25 @@ and answer a refusal as their grid does (`sl-fake-grid`'s `object_rights`,
   carries them too, folded on OpenSim.
 - The listing of a prim the agent may not modify, over UDP and over the
   capability, names no asset.
+- A save into a prim's contents over a capability (`UpdateScriptTask`, or a
+  notecard's or a setting's `Update…TaskInventory`) is refused at its first
+  step, before an uploader is handed out, as OpenSim's `UpdateItemAsset.cs`
+  refuses it: `object not found` for a prim the region does not have,
+  `No permissions to edit objec` (sic) for one the agent may not modify, and,
+  for a script, `No permissions to edit script` where the prim does not hold
+  it or the agent may not both modify and copy it (OpenSim's `CanEditScript`:
+  the item's owner holds its owner mask, a member of its group the group
+  mask, anybody else nothing, whatever the everyone mask says). The answer is
+  OpenSim's `LLSDAssetUploadError`, `{ message, identifier }` with no state
+  and no uploader. Second Life's words for it are not measured, so both
+  flavours say OpenSim's.
+- The `PrimFlags` each viewer is sent for an object (`world::as_seen_by`) are
+  read from the same shares, so a viewer is never offered an edit the grid
+  then refuses. Until 2026-12-17 the flags gave a stranger whatever the
+  everyone mask said, modify included, while every check withheld it: a
+  stranger's viewer offered the edit of a prim whose everyone mask held
+  modify, and every such edit was refused
+  (`fake-grid-everyone-modify-flags-disagree-with-rights`).
 
 A return asks for more than a take, by OpenSim's `CanReturnObjects`: an
 estate manager may return anybody's object, the land's owner what stands on

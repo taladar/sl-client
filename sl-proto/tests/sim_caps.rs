@@ -160,6 +160,12 @@ mod test {
                 let response = SimCaps::script_upload_response(&upload.compiled_unchecked());
                 Ok((response.status, String::from_utf8(response.body)?))
             }
+            // Who may write into a prim is the driver's to say; these tests
+            // keep no region, so every save is let through.
+            CapsDispatch::TaskItemUpload(ask) => {
+                let response = caps.task_item_upload_response(sim, ask, None);
+                Ok((response.status, String::from_utf8(response.body)?))
+            }
             other => Err(format!("unexpected {other:?}").into()),
         }
     }
@@ -2331,6 +2337,56 @@ mod test {
             sim.poll_event(),
             Some(ServerEvent::CapsAssetUploaded { .. })
         ));
+        Ok(())
+    }
+
+    /// A save into a prim's contents asks the driver before it is handed an
+    /// uploader, naming the prim, the item and whether it is a script; let
+    /// through it is answered with an uploader, and refused with the refusal
+    /// as OpenSim words it and no uploader, which the client's own parser
+    /// reads as a failed upload.
+    #[test]
+    fn a_save_into_a_prim_asks_the_driver_first() -> Result<(), TestError> {
+        let mut caps = new_caps()?;
+        let mut sim = new_sim();
+        let task = ObjectKey::from(uuid::Uuid::from_u128(0x5c14));
+        let item = InventoryKey::from(uuid::Uuid::from_u128(0x5c15));
+        let script = granted_cap_path(&caps, CAP_UPDATE_SCRIPT_TASK)?;
+        let notecard = granted_cap_path(&caps, CAP_UPDATE_NOTECARD_TASK_INVENTORY)?;
+        let script_body = build_update_script_task_request(task, item, true, "mono", None);
+        let notecard_body = build_update_task_item_asset_request(task, item);
+        for (path, body, is_script) in [
+            (&script, &script_body, true),
+            (&notecard, &notecard_body, false),
+        ] {
+            let CapsDispatch::TaskItemUpload(ask) = caps.dispatch(&mut sim, &post(path, body))
+            else {
+                return Err(format!("a save on {path} was not asked about").into());
+            };
+            assert_eq!(ask.task(), task);
+            assert_eq!(ask.item(), item);
+            assert_eq!(ask.is_script(), is_script);
+            let refused = caps.task_item_upload_response(
+                &mut sim,
+                ask.clone(),
+                Some("No permissions to edit script"),
+            );
+            assert_eq!(refused.status, 200);
+            let refused = parse_asset_upload_response(&String::from_utf8(refused.body)?)?;
+            assert_eq!(refused.uploader, None);
+            assert_eq!(
+                refused.error.as_deref(),
+                Some("No permissions to edit script")
+            );
+            assert_ne!(refused.state, "upload");
+            let admitted = caps.task_item_upload_response(&mut sim, ask, None);
+            let admitted = parse_asset_upload_response(&String::from_utf8(admitted.body)?)?;
+            assert_eq!(admitted.state, "upload");
+            assert!(
+                admitted.uploader.is_some(),
+                "no uploader for an admitted save"
+            );
+        }
         Ok(())
     }
 
