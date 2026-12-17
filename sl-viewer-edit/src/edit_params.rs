@@ -1184,7 +1184,7 @@ fn spawn_toggle_section(
 }
 
 /// Spawn a labelled row container under `parent` and return it.
-fn spawn_param_row(
+pub(crate) fn spawn_param_row(
     commands: &mut Commands,
     parent: Entity,
     label_key: &'static str,
@@ -1434,8 +1434,8 @@ pub(crate) fn spawn_param_tabs_into(
 
     // ---- General tab ------------------------------------------------------
     // Name / description sit on the reference's General tab
-    // (`llpanelpermissions`); its permission / sale surfaces are their own
-    // tasks.
+    // (`llpanelpermissions`), above the permissions and, last, the click
+    // action, sale and search controls of `crate::edit_commerce`.
     let general = pages.general;
 
     let name_row = spawn_param_row(commands, general, "build-object-name-label", font_size);
@@ -1529,6 +1529,9 @@ pub(crate) fn spawn_param_tabs_into(
         spawn_param_toggle(commands, anyone_row, toggle, key, &mut tab_index, font_size);
     }
 
+    // Click to:, For Sale and Show in search.
+    crate::edit_commerce::spawn_general_commerce(commands, general, &mut tab_index, font_size);
+
     // ---- Object tab -------------------------------------------------------
     let object = pages.object;
 
@@ -1551,6 +1554,7 @@ pub(crate) fn spawn_param_tabs_into(
     ] {
         spawn_param_toggle(commands, flags_row, toggle, key, &mut tab_index, font_size);
     }
+    crate::edit_commerce::spawn_object_lock(commands, flags_row, &mut tab_index, font_size);
 
     // The prim-type row.
     let kind_row = spawn_param_row(commands, object, "build-type-label", font_size);
@@ -2530,6 +2534,9 @@ impl Plugin for EditParamsPlugin {
     /// Register the snapshot / focus state and the sync + commit systems.
     fn build(&self, app: &mut App) {
         crate::ui_spinner::ensure_spinner_widget(app);
+        // The General tab's sale, click action and search controls and the
+        // Object tab's lock, which these tabs spawn.
+        app.add_plugins(crate::edit_commerce::EditCommercePlugin);
         app.init_resource::<ShownSnapshot>()
             .init_resource::<AnimeshLimits>()
             .init_resource::<PendingProbeConfirm>()
@@ -3302,6 +3309,7 @@ pub(crate) fn fill_param_tabs_specimen(commands: &mut Commands, cx: crate::ui_el
             warn!("build tools specimen: the sample prim's parameters were not drawn: {error}");
         }
     });
+    crate::edit_commerce::fill_commerce_specimen(commands);
 }
 
 /// The specimen's one-shot: draw `sample` into the parameter widgets, as

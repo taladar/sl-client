@@ -5164,9 +5164,9 @@ impl EditPolicy {
     /// Neither grid lets an owner change the base mask, and both keep
     /// transfer on a next-owner mask without copy. Second Life lets an owner
     /// take bits off its own owner mask and sets any bit but modify for
-    /// everyone; OpenSim leaves the owner mask alone, keeps move on the
-    /// next-owner mask, and sets export for everyone only where the owner,
-    /// base and next-owner masks all have it.
+    /// everyone; OpenSim lets an owner change only the owner mask's move bit
+    /// (the lock), keeps move on the next-owner mask, and sets export for
+    /// everyone only where the owner, base and next-owner masks all have it.
     pub const fn edit_masks(
         &self,
         masks: &mut sl_wire::Permissions5,
@@ -5194,6 +5194,18 @@ impl EditPolicy {
         match (self.masks, field) {
             (MaskRules::SecondLife, Field::Owner) => {
                 masks.owner = applied(masks.owner, set, bits, base);
+            }
+            // OpenSim rebuilds the owner mask from the base mask after every
+            // edit but for move, the lock (`AdjustChildPrimPermissions`): an
+            // owner may lock and unlock, and nothing else it sends sticks.
+            (MaskRules::OpenSim, Field::Owner) => {
+                if bits.contains(Permissions::MOVE) {
+                    if !set {
+                        masks.owner = masks.owner.difference(Permissions::MOVE);
+                    } else if base.contains(Permissions::MOVE) {
+                        masks.owner = masks.owner.union(Permissions::MOVE);
+                    }
+                }
             }
             (MaskRules::SecondLife | MaskRules::OpenSim, Field::Group) => {
                 masks.group = applied(masks.group, set, bits, base);
@@ -5224,8 +5236,8 @@ impl EditPolicy {
                 }
                 masks.next_owner = next;
             }
-            // A base mask is nobody's to edit, nor is the owner mask on
-            // OpenSim, nor a mask this crate does not know of.
+            // A base mask is nobody's to edit, nor a mask this crate does not
+            // know of.
             _ => {}
         }
     }
@@ -6110,6 +6122,22 @@ mod test {
                 Field::Owner,
                 false,
                 Permissions::TRANSFER,
+                0x7fff_dfff,
+                0x0009_e000,
+            ),
+            // The lock: both grids take move off the owner mask and put it
+            // back.
+            (
+                Field::Owner,
+                false,
+                Permissions::MOVE,
+                0x7ff7_dfff,
+                0x0001_e000,
+            ),
+            (
+                Field::Owner,
+                true,
+                Permissions::MOVE,
                 0x7fff_dfff,
                 0x0009_e000,
             ),

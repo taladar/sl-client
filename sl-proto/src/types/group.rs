@@ -660,6 +660,9 @@ pub mod group_powers {
     /// Terraform group land even where the parcel forbids it (the reference's
     /// `GP_LAND_ALLOW_EDIT_LAND`, "Bypass Edit Land Restriction").
     pub const LAND_ALLOW_EDIT_LAND: u64 = 1 << 23;
+    /// Put group-owned objects up for sale (the reference's
+    /// `GP_OBJECT_SET_SALE`, "Set Group Owned Object for Sale").
+    pub const OBJECT_SET_SALE: u64 = 1 << 39;
     /// Send group notices.
     pub const NOTICES_SEND: u64 = 1 << 42;
     /// Receive group notices and view notice history.

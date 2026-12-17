@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 266 |
+| ready | 265 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1748 |
+| done | 1749 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2250** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (266)
+## ready (265)
 
 ### viewer
 
@@ -386,8 +386,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-build-display-options`](ready/viewer-build-display-options.md) —
   Build-mode display/overlay toggles (blocked by `viewer-object-selection-core`
   (done))
-- [`viewer-build-general-sale-clickaction`](ready/viewer-build-general-sale-clickaction.md)
-  — General tab — for-sale, click action, show in search, locked
 - [`viewer-build-grid-options`](ready/viewer-build-grid-options.md) —
   Grid-options floater + snap-XY / selection-grid (blocked by
   `viewer-transform-gizmos` (done))
@@ -1113,7 +1111,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1748)
+## done (1749)
 
 ### protocol
 
@@ -1848,6 +1846,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-build-floater-interaction-tests`](done/viewer-build-floater-interaction-tests.md)
   — The build floater — reflect, edit, commit (blocked by
   `viewer-ui-keyboard-text-harness` (done), `viewer-world-test-harness` (done))
+- [`viewer-build-general-sale-clickaction`](done/viewer-build-general-sale-clickaction.md)
+  — General tab — for-sale, click action, show in search, locked
 - [`viewer-build-material-tab-permission-gate`](done/viewer-build-material-tab-permission-gate.md)
   — Build tools — gate the Material tab on modify permission (grey + notice)
 - [`viewer-build-numeric-field-spinners`](done/viewer-build-numeric-field-spinners.md)

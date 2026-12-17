@@ -493,6 +493,12 @@ pub(crate) const CONTRACTS: &[ElementContract] = &[
             NodeContract::inert("build-perm-copy:checkbox"),
             NodeContract::inert("build-perm-transfer:checkbox"),
             NodeContract::inert("build-perm-move:checkbox"),
+            NodeContract::inert("build-click-action:combo"),
+            NodeContract::inert("build-for-sale:checkbox"),
+            NodeContract::inert("build-sale-type:combo"),
+            NodeContract::inert("build-sale-price:field"),
+            NodeContract::inert("build-sale-apply"),
+            NodeContract::inert("build-include-in-search:checkbox"),
             NodeContract::new(
                 "build-tabs:tab-strip",
                 &[

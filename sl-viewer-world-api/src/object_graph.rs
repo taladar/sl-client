@@ -984,6 +984,18 @@ impl ObjectState {
         }
     }
 
+    /// Locally echo an edited click action (the build floater's "Click to:"
+    /// combo). Second Life answers the edit with a full `ObjectUpdate` that
+    /// carries the same value, but OpenSim stores it and tells nobody, so
+    /// without the echo the floater and a left click would read the old action
+    /// until something else made the region send the object again. No renderer
+    /// reads the action, so the update that does come needs no re-sync.
+    pub fn apply_local_click_action_edit(&mut self, scoped: &ScopedObjectId, click_action: u8) {
+        if let Some(tracked) = self.objects.get_mut(scoped) {
+            tracked.click_action = click_action;
+        }
+    }
+
     /// Locally echo an edited extra-parameter set (the build floater's flexi /
     /// light editors) so the Features tab reflects the send immediately;
     /// display-only — the renderers' components re-sync from the simulator's
@@ -1008,6 +1020,7 @@ impl ObjectState {
             shape: tracked.shape.shape,
             material: tracked.material,
             update_flags: tracked.update_flags,
+            click_action: tracked.click_action,
             extra: &tracked.extra,
             scale: tracked.scale,
         })
@@ -1438,6 +1451,9 @@ pub struct ObjectEditData<'state> {
     /// The object's `PrimFlags` bits (physical / temporary / phantom live
     /// here).
     pub update_flags: u32,
+    /// The object's click action byte (`ClickAction`), for the General tab's
+    /// "Click to:" combo.
+    pub click_action: u8,
     /// The object's complete extra parameters (flexi, light, sculpt, …).
     pub extra: &'state ObjectExtraParams,
     /// The object's size in Second Life metres, as the simulator last sent it.

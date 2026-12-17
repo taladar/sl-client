@@ -17,6 +17,10 @@ objects' UUIDs to the clipboard with a configurable separator
 whether marking lives in the selection layer or as a render overlay, and
 where the copy-keys entry sits in our context/pie menus.
 
+The Build window's General tab has the same action as a button, **Copy
+Keys** (`btnCopyKeys`, `floater_tools.xml`), left out of
+[[viewer-build-general-sale-clickaction]]; it belongs with this one.
+
 Reference (Firestorm, read-only): `FSMarkObjects`,
 `FSCopyObjKeySeparator` settings; the mark/copy actions in
 `fsareasearch.cpp` and the object menu.

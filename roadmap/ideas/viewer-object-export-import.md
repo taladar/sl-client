@@ -26,5 +26,12 @@ Idea-stage questions: texture export rights UX (creator-only textures
 silently substituted vs blocked), and whether OpenSim's laxer OAR/IAR
 world should get a grid-gated wider mode.
 
+OpenSim also has an **export** permission bit (`PermissionMask.Export`),
+which Firestorm shows on OpenSim grids as the General tab's "Allow export"
+checkbox (`checkbox allow export`); OpenSim sets it for everyone only where
+the owner, base and next-owner masks all carry it. It was left out of
+[[viewer-build-general-sale-clickaction]], and belongs with this task's
+OpenSim mode.
+
 Reference (Firestorm, read-only): `fsexport` / `floater_fs_export.xml`
 (the permission model; its OXP format is not the target).

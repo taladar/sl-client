@@ -1677,6 +1677,27 @@ build-object-desc-label = Description
 build-flag-physical = Physical
 build-flag-temporary = Temporary
 build-flag-phantom = Phantom
+# The Object tab's lock: the owner may not move or modify the object.
+build-flag-locked = Locked
+# The General tab's click action, sale and search controls
+# (viewer-build-general-sale-clickaction).
+build-click-action-label = Click to
+build-click-touch = Touch (default)
+build-click-sit = Sit on object
+build-click-buy = Buy object
+build-click-pay = Pay object
+build-click-open = Open
+build-click-zoom = Zoom
+build-click-ignore = Ignore object
+build-click-none = None
+build-for-sale = For Sale
+build-sale-copy = Copy
+build-sale-contents = Contents
+build-sale-original = Original
+build-sale-price-label = Price
+# Puts the ticked sale, its type and its price on the object.
+build-sale-apply = Apply
+build-include-in-search = Show in search
 build-type-label = Type
 build-type-box = Box
 build-type-cylinder = Cylinder

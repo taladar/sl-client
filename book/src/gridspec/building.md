@@ -221,12 +221,17 @@ OpenSim before any of it. Each row follows the one above it.
 | group: set move, copy, modify and transfer | `0x0008e000` | the same | the same |
 | group: clear every bit | `0` | `0` | `0` |
 | owner: clear transfer | the owner mask reads `0x7fffdfff`: an owner may take a bit off its own mask | unchanged | each flavour as its grid |
+| owner: clear move, then set it (the Build window's **Locked**) | `0x7ff7dfff`, then `0x7fffdfff` | `0x0001e000`, then `0x0009e000`: move is the one bit an owner may change | each flavour as its grid |
 | base: clear transfer | unchanged | unchanged | unchanged |
 
 OpenSim's rules are its `SceneObjectPart.UpdatePermissions`: every mask is
 kept within the base mask, export is set for everyone only where the owner,
 base and next-owner masks all have it, a next-owner mask without copy is
-given transfer, and move is always put back on it. Second Life's are read
+given transfer, and move is always put back on it. The owner mask is then
+rebuilt from the linkset's base masks with only its move bit kept
+(`SceneObjectGroup.AdjustChildPrimPermissions`), so the lock is all an
+owner's own edit changes; the local OpenSim stored `0x0001e000` for a
+locked prim. Second Life's are read
 off the table: a next-owner mask without copy keeps transfer and nothing
 else is forced onto it, and modify is the one bit everyone cannot be given.
 
