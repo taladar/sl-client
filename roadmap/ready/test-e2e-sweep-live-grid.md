@@ -5,7 +5,7 @@ topic: test
 status: ready
 origin: test-e2e-live-verify-sweep (2026-09-30)
 points: 13
-refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control, test-e2e-live-object-buy]
+refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control, test-e2e-live-object-buy, test-e2e-live-opensim-telehub]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -40,6 +40,9 @@ OpenSim, as the estate owner:
   grids. [[test-e2e-live-object-buy]] took [[api-g6]]'s `ObjectBuy` and
   `RequestObjectPropertiesFamily`: a copy and an object's contents bought
   from the pie by one viewer from another.
+  [[test-e2e-live-opensim-telehub]] took [[api-g8]]'s telehub methods: the
+  Telehub window's Connect, Add Spawn, Remove Spawn and Disconnect, on the
+  local OpenSim's `East Region`.
 
 aditi:
 

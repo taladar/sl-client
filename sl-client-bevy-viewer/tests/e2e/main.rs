@@ -38,6 +38,7 @@ mod scripts_scene;
 mod sit;
 mod stage;
 mod stop_animations;
+mod telehub;
 mod teleport_back;
 mod terrain;
 mod top_objects;

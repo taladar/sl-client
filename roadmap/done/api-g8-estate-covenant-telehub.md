@@ -36,3 +36,8 @@ OpenSim-testable (estate owner avatar).
   OpenSim-testable (estate-owner avatar) but NOT live-tested this session
   (loopback + lifecycle tests cover both directions). **NEXT = G9** (task-script
   run/stop/reset/sensor).
+
+The telehub methods (`RequestTelehubInfo`, `ConnectTelehub`,
+`AddTelehubSpawnPoint`, `RemoveTelehubSpawnPoint`, `DisconnectTelehub`) were
+driven on the local OpenSim from the Telehub window on 2026-12-18, by
+[[test-e2e-live-opensim-telehub]].

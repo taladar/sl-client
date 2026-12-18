@@ -648,8 +648,14 @@ fn open_telehub(
 /// Ask the region for its telehub configuration each time the window opens, and
 /// forget what it said when the window closes — the next opening asks again
 /// rather than showing a configuration from before a teleport.
+///
+/// Compares the window's shown state with whether this opening has asked,
+/// every frame, rather than reacting to a change of the shown state: the
+/// content (and with it [`TelehubUi`]) is built on the first opening, after
+/// the frame the window was shown in, so a change seen that frame went by
+/// with nothing to ask for, and the window never asked at all.
 fn request_on_open(
-    panels: Query<(Entity, &UiPanelShown), Changed<UiPanelShown>>,
+    panels: Query<&UiPanelShown>,
     ui: Option<Res<TelehubUi>>,
     mut state: ResMut<TelehubState>,
     mut commands: MessageWriter<SlCommand>,
@@ -657,18 +663,20 @@ fn request_on_open(
     let Some(ui) = ui.as_deref() else {
         return;
     };
-    let Some((_entity, shown)) = panels.iter().find(|(entity, _shown)| *entity == ui.panel) else {
-        return;
-    };
-    if shown.0 {
-        if !state.requested {
+    let shown = panels.get(ui.panel).is_ok_and(|shown| shown.0);
+    match (shown, state.requested) {
+        (true, false) => {
             state.requested = true;
+            // Paint the "asking" status line until the answer comes.
+            state.dirty = true;
             commands.write(SlCommand(Command::RequestTelehubInfo));
         }
-    } else {
-        state.requested = false;
-        state.info = None;
-        state.dirty = true;
+        (false, true) => {
+            state.requested = false;
+            state.info = None;
+            state.dirty = true;
+        }
+        _unchanged => {}
     }
 }
 
@@ -1231,5 +1239,59 @@ mod tests {
         );
         // A selection past the end of the list marks only the hub.
         pretty_assertions::assert_eq!(telehub_beacons(&connected, region, Some(9)).len(), 1);
+    }
+
+    /// How many telehub reads the app has sent so far, draining them.
+    fn reads_sent(app: &mut bevy::prelude::App) -> usize {
+        app.world_mut()
+            .resource_mut::<bevy::ecs::message::Messages<sl_client_bevy::SlCommand>>()
+            .drain()
+            .filter(|command| matches!(command.0, sl_client_bevy::Command::RequestTelehubInfo))
+            .count()
+    }
+
+    /// The window asks the region once per opening, even on the first, whose
+    /// content (and the handles this system needs) is built only after the
+    /// frame the window was shown in; closing it forgets the answer, and the
+    /// next opening asks again.
+    #[test]
+    fn each_opening_asks_once_the_first_included() {
+        use bevy::prelude::{App, Update};
+
+        use crate::ui::UiPanelShown;
+
+        let mut app = App::new();
+        app.add_message::<sl_client_bevy::SlCommand>()
+            .init_resource::<TelehubState>()
+            .add_systems(Update, super::request_on_open);
+        let panel = app.world_mut().spawn(UiPanelShown(true)).id();
+        // The frame the window is shown in, before its content exists.
+        app.update();
+        pretty_assertions::assert_eq!(reads_sent(&mut app), 0);
+        let placeholder = app.world_mut().spawn_empty().id();
+        app.insert_resource(super::TelehubUi {
+            panel,
+            status: placeholder,
+            help: placeholder,
+            table: placeholder,
+            viewport: placeholder,
+        });
+        app.update();
+        pretty_assertions::assert_eq!(reads_sent(&mut app), 1, "the first opening asks");
+        app.update();
+        pretty_assertions::assert_eq!(reads_sent(&mut app), 0, "and only once");
+
+        app.world_mut().resource_mut::<TelehubState>().info = Some(info(true, 1));
+        app.world_mut()
+            .entity_mut(panel)
+            .insert(UiPanelShown(false));
+        app.update();
+        assert!(
+            app.world().resource::<TelehubState>().info.is_none(),
+            "closing forgets the answer"
+        );
+        app.world_mut().entity_mut(panel).insert(UiPanelShown(true));
+        app.update();
+        pretty_assertions::assert_eq!(reads_sent(&mut app), 1, "the next opening asks again");
     }
 }

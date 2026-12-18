@@ -157,6 +157,14 @@ distance from the telehub in the telehub's own frame, so it turns and moves
 with the object, and a `TelehubInfo` lists each as its offset in that frame;
 the telehub is named by its linkset's root and is gone with it.
 
+The viewer's Telehub window is driven against both grids by the stage
+`the_owner_connects_a_telehub_and_records_a_spawn_point`
+(`tests/e2e/telehub.rs`; on the local OpenSim in East Region, which has no
+telehub of its own): Connect names the prim, Add Spawn on a second prim lists
+it at the offset between the two, the spawn point outlives that prim's
+deletion, and Remove Spawn and Disconnect leave the region with neither. Both
+grids answered alike (2026-12-18).
+
 The live Default Region's telehub is a half-metre box at 129.9, 128.7 with one
 spawn point, on the region's one parcel. The estate allows direct teleport, so
 it routes nobody: OpenSim lands a login, a teleport to a location and a
