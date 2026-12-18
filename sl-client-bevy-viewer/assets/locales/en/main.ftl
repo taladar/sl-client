@@ -1187,6 +1187,7 @@ notecard-status-drop-restricted = That item's next-owner permissions are restric
 script-save = Save & Compile
 script-readonly-note = You do not have permission to modify this script.
 script-running = Running
+script-reset = Reset
 script-experience = Experience: { $name }
 script-status-loading = Loading…
 # The grid refused to send the script's source.

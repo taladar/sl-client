@@ -84,6 +84,15 @@ script by the task's id (`object_id`) and the script inventory item inside it
   initial state, as if it had just been (re)compiled — globals back to their
   defaults, `state_entry` re-run.
 
+The viewer's script editor, for a script inside a prim, sends the last two the
+moment they are asked for, as the reference's live script editor does: its
+**Running** toggle sends `SetScriptRunning` (and the next save carries the same
+state, since a save recompiles), and its **Reset** button `ScriptReset`. With
+the prim not in the viewer's scene, neither is sent and the resident is shown
+`CouldNotStartStopScript`. Both grids answer both: a stopped script's timer
+stands still, and a reset one starts over from `state_entry` and keeps running
+(the `script_control` stage, measured on the local OpenSim and on aditi).
+
 > **Scope note — script sensors.** `ScriptSensorRequest`/`ScriptSensorReply`
 > (the `llSensor` family) are `Trusted` simulator↔dataserver messages: the
 > viewer never sends or receives them, and neither the Firestorm viewer nor

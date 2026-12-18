@@ -30,6 +30,7 @@ mod prim_media;
 mod relog;
 mod rlv;
 mod running_scripts;
+mod script_control;
 mod script_dialog;
 mod script_errors;
 mod script_permissions;

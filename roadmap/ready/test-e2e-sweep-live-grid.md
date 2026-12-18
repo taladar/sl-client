@@ -5,7 +5,7 @@ topic: test
 status: ready
 origin: test-e2e-live-verify-sweep (2026-09-30)
 points: 13
-refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects]
+refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -35,6 +35,9 @@ OpenSim, as the estate owner:
   [[test-e2e-live-opensim-top-objects]] took [[api-g15]]'s
   `LandStatRequest`: the estate's Top Scripts and Top Colliders, their
   filter and Return Selected, and OpenSim ignoring Disable Selected.
+  [[test-e2e-live-script-control]] took [[api-g9]]'s `SetScriptRunning` and
+  `ScriptReset`: the script editor's Running toggle and Reset, on both live
+  grids.
 
 aditi:
 

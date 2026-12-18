@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1749 |
+| done | 1750 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2250** |
+| **total** | **2251** |
 
 ## ideas (135)
 
@@ -1111,7 +1111,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1749)
+## done (1750)
 
 ### protocol
 
@@ -4095,6 +4095,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Live end-to-end test of the foot plane on a prim ramp and a prim floor
 - [`test-e2e-live-rlv-rezzed-object`](done/test-e2e-live-rlv-rezzed-object.md) —
   Live end-to-end test of a rezzed object's RLV handshake and expiry
+- [`test-e2e-live-script-control`](done/test-e2e-live-script-control.md) — Live
+  end-to-end test of the script editor's Running toggle and Reset
 - [`test-e2e-live-verify-sweep`](done/test-e2e-live-verify-sweep.md) — Turn
   pending live-verify checks into end-to-end tests (blocked by
   `test-e2e-pilot-suite` (done))

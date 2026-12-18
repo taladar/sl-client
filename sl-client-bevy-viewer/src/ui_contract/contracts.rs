@@ -1344,6 +1344,9 @@ pub(crate) const CONTRACTS: &[ElementContract] = &[
             // The Running box is the live window's: it ticks and clears (the
             // run state it feeds is the window's, and a specimen sits in none).
             NodeContract::new(SCRIPT_RUNNING, &SCRIPT_RUNNING_ROWS),
+            // Reset sends `ScriptReset` for the live window's script; a
+            // specimen sits in no window, so it has nothing to reset.
+            NodeContract::inert("script-reset"),
         ],
     },
     ElementContract {

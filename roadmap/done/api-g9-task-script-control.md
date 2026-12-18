@@ -38,3 +38,7 @@ OpenSim-testable (XEngine + scripted object).
   (XEngine + scripted object) but NOT live-tested this session (loopback +
   lifecycle tests cover both directions). **NEXT = G10** (group finance,
   proposals, voting).
+
+`SetScriptRunning` and `ScriptReset` were driven on the local OpenSim and on
+aditi from the script editor on 2026-12-18, by
+[[test-e2e-live-script-control]].

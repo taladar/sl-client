@@ -75,8 +75,10 @@ Done:
 - **Run state preserved.** A task script's **Running** checkbox is seeded from a
   `RequestScriptRunning` query on open and its value is carried through the
   upload's `is_script_running`, so a save does not silently start or stop the
-  script. The checkbox is save-coupled (it does not send a separate
-  `SetScriptRunning` on toggle — a save *is* the recompile that applies it).
+  script. A toggle also sends `SetScriptRunning` at once, and a **Reset**
+  button beside it `ScriptReset`, as the reference's live editor does
+  ([[test-e2e-live-script-control]], 2026-12-18; the checkbox was
+  save-coupled until then).
 - **Permissions.** Agent editability is the item's own `MODIFY` bit; task
   editability is the two-level rule (object modify **and** item modify; a
   redacted nil task `asset_id` can't be opened). Four-locale Fluent keys

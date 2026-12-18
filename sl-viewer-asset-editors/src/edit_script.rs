@@ -68,6 +68,13 @@
 //! (`RequestScriptRunning`) on open and shows a **Running** checkbox reflecting
 //! it, whose value the Save carries through — the reference's Running toggle.
 //!
+//! Toggling Running starts or stops the script **at once**
+//! (`SetScriptRunning`), and the **Reset** button beside it starts it over
+//! (`ScriptReset`), both as the reference's live script editor does
+//! (`LLLiveLSLEditor::onRunningCheckboxClicked`, `onReset`). With the object
+//! out of the scene neither is sent: the tick goes back and the resident is
+//! shown `CouldNotStartStopScript`.
+//!
 //! # Not silently taking a script out of its experience
 //!
 //! A task script may be compiled under an **experience**, and the save names
@@ -94,7 +101,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use bevy::ui::Checked;
+use bevy::ui::{Checked, InteractionDisabled};
 use bevy::ui_widgets::ValueChange;
 use sl_highlight::{OutlineItem, OutlineKind};
 use sl_lsl::LslSyntax;
@@ -118,9 +125,12 @@ use crate::floater::{
 };
 use crate::i18n::{TransArgs, Translator};
 use crate::intents::{OpenScript, ScriptSource};
+use crate::notifications::ShowNotification;
 use crate::ui::{column, row};
 use crate::ui_element::ElementCx;
 use crate::ui_font::UiFont;
+use crate::world_api::ObjectState;
+use bevy::ecs::system::SystemParam;
 use sl_viewer_ui_core::scrollbar::{ScrollTarget, spawn_scrollbar};
 use sl_viewer_ui_core::skin::{ERROR_TEXT_CLASS, text_meaning, text_role};
 use sl_viewer_ui_core::ui_spawn::{self, ButtonSpec, UiLabel};
@@ -188,6 +198,7 @@ impl Plugin for EditScriptPlugin {
                     report_script_experience,
                     save_script,
                     report_script_save,
+                    hold_running_while_saving,
                 )
                     .chain()
                     .run_if(any_with_component::<ScriptEditorState>),
@@ -784,7 +795,7 @@ fn populate_editor(
     });
 
     let running_check = (editable && source.is_task())
-        .then(|| spawn_running_toggle(commands, content, running, font_size));
+        .then(|| spawn_run_controls(commands, content, running, font_size));
     // Hidden until the grid says the script is under an experience.
     let experience_line = (editable && source.is_task()).then(|| {
         commands
@@ -1159,19 +1170,131 @@ fn report_script_save(
 // Content builders.
 // ---------------------------------------------------------------------------
 
-/// Spawn the Running toggle for a task script — the shared checkbox widget.
-/// Toggling it flips the run state carried into the next Save of the window it
-/// sits in (a specimen sits in none, so there it only ticks). Returns the
-/// checkbox, whose `Checked` the run-state query moves.
-fn spawn_running_toggle(
+/// The notice a run control raises when the script's object is not in the
+/// scene — the reference's `CouldNotStartStopScript`, which its Running toggle
+/// and its Reset both raise.
+const COULD_NOT_START_STOP: &str = "CouldNotStartStopScript";
+
+/// What a task script's run controls ask of the grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunControl {
+    /// The Running toggle: run the script (`true`) or stop it.
+    Run(bool),
+    /// The Reset button: start the script over from its `state_entry`.
+    Reset,
+}
+
+/// What becomes of a run control pressed in a script's window.
+#[derive(Debug, Clone)]
+enum RunControlOutcome {
+    /// Send this to the grid.
+    Send(Box<Command>),
+    /// The script's object is not in the scene (out of range, or deleted):
+    /// say so, and send nothing.
+    ObjectMissing,
+    /// The script is in the agent's inventory, which runs nothing.
+    NotTask,
+}
+
+/// What a run control pressed on the script at `source` comes to, given
+/// whether its object is in the scene — the reference's
+/// `LLLiveLSLEditor::onRunningCheckboxClicked` and `onReset`, which send at
+/// once rather than waiting for a save, and only for an object they can find.
+fn run_control_outcome(
+    source: ScriptSource,
+    control: RunControl,
+    in_scene: impl FnOnce(ObjectKey) -> bool,
+) -> RunControlOutcome {
+    let ScriptSource::Task { task_id, item_id } = source else {
+        return RunControlOutcome::NotTask;
+    };
+    if !in_scene(task_id) {
+        return RunControlOutcome::ObjectMissing;
+    }
+    RunControlOutcome::Send(Box::new(match control {
+        RunControl::Run(running) => Command::SetScriptRunning {
+            object_id: task_id,
+            item_id,
+            running,
+        },
+        RunControl::Reset => Command::ResetScript {
+            object_id: task_id,
+            item_id,
+        },
+    }))
+}
+
+/// What a run control reads and writes: the scene it finds the script's
+/// object in (none in the gallery's specimen, where nothing is found), the
+/// session it asks, and the notices it raises.
+///
+/// The two queues are optional because the observers holding this are
+/// validated wherever their button is spawned, and an app that only lays
+/// the editor out (the gallery, the UI contract sweep) registers neither.
+#[derive(SystemParam)]
+struct RunControlCx<'w> {
+    /// The objects the viewer holds.
+    objects: Option<Res<'w, ObjectState>>,
+    /// The session's command queue.
+    sl_commands: Option<ResMut<'w, Messages<SlCommand>>>,
+    /// The notification queue.
+    notify: Option<ResMut<'w, Messages<ShowNotification>>>,
+}
+
+impl RunControlCx<'_> {
+    /// Carry out a run control on the script at `source`; whether it was
+    /// sent. When the object is not in the scene the resident is told so.
+    fn apply(&mut self, source: ScriptSource, control: RunControl) -> bool {
+        let objects = self.objects.as_deref();
+        let outcome = run_control_outcome(source, control, |task| {
+            objects.is_some_and(|objects| !objects.scoped_by_full_id(task.uuid()).is_empty())
+        });
+        match outcome {
+            RunControlOutcome::Send(command) => {
+                let Some(queue) = self.sl_commands.as_mut() else {
+                    warn!("no session to send {} to", command.name());
+                    return false;
+                };
+                queue.write(SlCommand(*command));
+                true
+            }
+            RunControlOutcome::ObjectMissing => {
+                match self.notify.as_mut() {
+                    Some(queue) => {
+                        queue.write(ShowNotification::new(COULD_NOT_START_STOP));
+                    }
+                    None => warn!("the script's object is not in the scene"),
+                }
+                false
+            }
+            RunControlOutcome::NotTask => false,
+        }
+    }
+}
+
+/// Spawn a task script's run controls on one row: the Running toggle (the
+/// shared checkbox widget) and the Reset button, as the reference sets them
+/// side by side under its live script editor. Returns the checkbox, whose
+/// `Checked` the run-state query moves.
+fn spawn_run_controls(
     commands: &mut Commands,
     parent: Entity,
     running: bool,
     font_size: f32,
 ) -> Entity {
+    let bar = commands
+        .spawn((
+            Node {
+                align_items: AlignItems::Center,
+                ..row(Val::Px(8.0))
+            },
+            Name::new("script-run-controls"),
+            ChildOf(parent),
+        ))
+        .id();
     let checkbox = spawn_checkbox(
         commands,
-        parent,
+        bar,
         &CheckboxSpec {
             element: "script-running",
             label: "script-running".to_owned(),
@@ -1185,17 +1308,32 @@ fn spawn_running_toggle(
         commands.entity(entity).insert(Checked);
     }
     commands.entity(entity).observe(on_running_toggle);
+    let reset = ui_spawn::spawn_button(
+        commands,
+        bar,
+        ButtonSpec::bordered(UiLabel::key("script-reset"), "script-reset")
+            .tab_index(0)
+            .colors(CONTROL_BACKGROUND, CONTROL_BORDER)
+            .label_color(LABEL_COLOR)
+            .font_size(font_size),
+    )
+    .button;
+    commands.entity(reset).observe(on_reset_press);
     entity
 }
 
-/// The Running toggle was toggled: flip the run state the next Save carries.
-/// The state is applied on Save (a save *is* a recompile), so this sends no
-/// separate `SetScriptRunning`.
+/// The Running toggle was toggled: start or stop the script **now**, as the
+/// reference does, and remember the state so the next Save carries it too (a
+/// save is a recompile, which must not silently start or stop the script).
+/// When the object is not in the scene the tick goes back and the resident is
+/// told why.
 fn on_running_toggle(
     change: On<ValueChange<bool>>,
     parents: Query<&ChildOf>,
     floaters: Query<(Entity, &Floater)>,
     mut windows: Query<&mut ScriptEditorState>,
+    mut control: RunControlCx,
+    mut commands: Commands,
 ) {
     // The toggle belongs to the window it sits in — with two scripts open,
     // this must not flip the other one's run state.
@@ -1205,7 +1343,60 @@ fn on_running_toggle(
     let Ok(mut state) = windows.get_mut(window) else {
         return;
     };
-    state.running = Some(change.value);
+    if control.apply(state.source, RunControl::Run(change.value)) {
+        state.running = Some(change.value);
+    } else {
+        set_running_tick(&mut commands, state.running_check, !change.value);
+    }
+}
+
+/// The Reset button was pressed: have the grid start the script over, as the
+/// reference's Reset does, or say why it cannot.
+fn on_reset_press(
+    press: On<PointerPress>,
+    parents: Query<&ChildOf>,
+    floaters: Query<(Entity, &Floater)>,
+    windows: Query<&ScriptEditorState>,
+    mut control: RunControlCx,
+) {
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    let Some(window) = host_floater(press.entity, &parents, &floaters) else {
+        return;
+    };
+    let Ok(state) = windows.get(window) else {
+        return;
+    };
+    let _sent = control.apply(state.source, RunControl::Reset);
+}
+
+/// Grey a window's Running toggle while its save is in flight, as the
+/// reference does (`LLLiveLSLEditor::draw`, `setEnabled(!mIsSaving)`): the save
+/// carries the run state the toggle showed when it went, and a toggle sent
+/// while the grid compiles would race the state the compile applies.
+fn hold_running_while_saving(
+    windows: Query<&ScriptEditorState>,
+    toggles: Query<Has<InteractionDisabled>>,
+    mut commands: Commands,
+) {
+    for state in &windows {
+        let Some(toggle) = state.running_check else {
+            continue;
+        };
+        let Ok(disabled) = toggles.get(toggle) else {
+            continue;
+        };
+        match (state.saving.is_some(), disabled) {
+            (true, false) => {
+                commands.entity(toggle).insert(InteractionDisabled);
+            }
+            (false, true) => {
+                commands.entity(toggle).remove::<InteractionDisabled>();
+            }
+            (true, true) | (false, false) => {}
+        }
+    }
 }
 
 /// Put the Running toggle's tick where the run state says — for the grid's own
@@ -1462,6 +1653,136 @@ mod tests {
                     running: false,
                     experience,
                 }
+            );
+        }
+    }
+
+    /// The run controls send at once, for a task script whose object is in
+    /// the scene: Running as `SetScriptRunning`, Reset as `ScriptReset`.
+    #[test]
+    fn run_controls_send_for_a_task_script_in_the_scene() -> Result<(), Box<dyn core::error::Error>>
+    {
+        use super::{RunControl, RunControlOutcome, run_control_outcome};
+        use sl_client_bevy::Command;
+        let object_id = ObjectKey::from(Uuid::from_u128(4));
+        let item_id = InventoryKey::from(Uuid::from_u128(5));
+        let task = ScriptSource::Task {
+            task_id: object_id,
+            item_id,
+        };
+        for running in [false, true] {
+            let outcome =
+                run_control_outcome(task, RunControl::Run(running), |asked| asked == object_id);
+            let RunControlOutcome::Send(ref command) = outcome else {
+                return Err(format!("Running {running} came to {outcome:?}").into());
+            };
+            assert!(
+                matches!(
+                    **command,
+                    Command::SetScriptRunning {
+                        object_id: sent_object,
+                        item_id: sent_item,
+                        running: sent_running,
+                    } if sent_object == object_id && sent_item == item_id && sent_running == running
+                ),
+                "Running {running} came to {outcome:?}"
+            );
+        }
+        let outcome = run_control_outcome(task, RunControl::Reset, |asked| asked == object_id);
+        let RunControlOutcome::Send(ref command) = outcome else {
+            return Err(format!("Reset came to {outcome:?}").into());
+        };
+        assert!(
+            matches!(
+                **command,
+                Command::ResetScript {
+                    object_id: sent_object,
+                    item_id: sent_item,
+                } if sent_object == object_id && sent_item == item_id
+            ),
+            "Reset came to {outcome:?}"
+        );
+        Ok(())
+    }
+
+    /// The Running toggle is greyed while a save is in flight and given back
+    /// when its reply has come.
+    #[test]
+    fn running_is_held_while_a_save_is_in_flight() {
+        use super::{ScriptEditorState, hold_running_while_saving};
+        use bevy::prelude::*;
+        use bevy::ui::InteractionDisabled;
+        use sl_client_bevy::ScriptTarget;
+
+        let mut app = App::new();
+        app.add_systems(Update, hold_running_while_saving);
+        let toggle = app.world_mut().spawn_empty().id();
+        let content = app.world_mut().spawn_empty().id();
+        let window = app
+            .world_mut()
+            .spawn(ScriptEditorState {
+                content,
+                source: ScriptSource::Task {
+                    task_id: ObjectKey::from(Uuid::from_u128(4)),
+                    item_id: InventoryKey::from(Uuid::from_u128(5)),
+                },
+                editable: true,
+                target: ScriptTarget::Mono,
+                pending_load: false,
+                saving: None,
+                body_field: None,
+                status: None,
+                errors: None,
+                running: Some(true),
+                running_check: Some(toggle),
+                pending_running: None,
+                experience: None,
+                experience_name: None,
+                experience_line: None,
+            })
+            .id();
+        let held = |app: &App| app.world().entity(toggle).contains::<InteractionDisabled>();
+
+        app.update();
+        assert!(!held(&app), "no save is in flight");
+        if let Some(mut state) = app.world_mut().get_mut::<ScriptEditorState>(window) {
+            state.saving = Some("default {}".to_owned());
+        }
+        app.update();
+        assert!(held(&app), "a save is in flight");
+        if let Some(mut state) = app.world_mut().get_mut::<ScriptEditorState>(window) {
+            state.saving = None;
+        }
+        app.update();
+        assert!(!held(&app), "the save has been answered");
+    }
+
+    /// With the object out of the scene nothing is sent and the resident is
+    /// told; an agent-inventory script has no run state to control.
+    #[test]
+    fn run_controls_send_nothing_without_the_object() {
+        use super::{RunControl, RunControlOutcome, run_control_outcome};
+        let task = ScriptSource::Task {
+            task_id: ObjectKey::from(Uuid::from_u128(4)),
+            item_id: InventoryKey::from(Uuid::from_u128(5)),
+        };
+        for control in [
+            RunControl::Run(true),
+            RunControl::Run(false),
+            RunControl::Reset,
+        ] {
+            let outcome = run_control_outcome(task, control, |_asked| false);
+            assert!(
+                matches!(outcome, RunControlOutcome::ObjectMissing),
+                "{control:?} without the object came to {outcome:?}"
+            );
+            let agent = ScriptSource::Agent {
+                item_id: InventoryKey::from(Uuid::from_u128(5)),
+            };
+            let outcome = run_control_outcome(agent, control, |_asked| true);
+            assert!(
+                matches!(outcome, RunControlOutcome::NotTask),
+                "{control:?} on an agent script came to {outcome:?}"
             );
         }
     }
