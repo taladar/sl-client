@@ -5,7 +5,7 @@ topic: test
 status: ready
 origin: test-e2e-live-verify-sweep (2026-09-30)
 points: 13
-refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control, test-e2e-live-object-buy, test-e2e-live-opensim-telehub]
+refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control, test-e2e-live-object-buy, test-e2e-live-opensim-telehub, test-e2e-live-gesture-relog]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -46,6 +46,10 @@ OpenSim, as the estate owner:
   [[api-g7]]'s `ParcelSelectObjects`, `ParcelSetOtherCleanTime` and the
   by-class `ParcelReturnObjects`: About Land's Show, autoreturn field and
   Return… on the owner's objects, in the same region.
+  [[test-e2e-live-gesture-relog]] took [[api-g11]]'s `ActivateGestures` and
+  `DeactivateGestures`: a gesture made with New Gesture, activated and then
+  deactivated from the inventory, each kept by the grid over a relog, on both
+  live grids.
 
 aditi:
 

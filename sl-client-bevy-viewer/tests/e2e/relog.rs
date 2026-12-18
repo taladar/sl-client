@@ -9,7 +9,10 @@
 //! - a contact set's settings — its checkboxes and its own reply — persist,
 //!   and its online-first order holds;
 //! - the alerts tab's choices hold: a suppressed confirmation answers itself,
-//!   group-notice toasts stay off, and an offer is accepted unasked.
+//!   group-notice toasts stay off, and an offer is accepted unasked;
+//! - an active gesture stays active, on the fake grid and, made with New
+//!   Gesture and deactivated after one relog, on a live grid
+//!   ([[test-e2e-live-gesture-relog]]).
 
 #[cfg(test)]
 mod test {
@@ -27,6 +30,8 @@ mod test {
     };
     use sl_viewer_driver::{UiLocator, Viewer};
     use tokio::sync::broadcast;
+
+    use crate::estate_owner::test as estate;
 
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
@@ -618,9 +623,9 @@ mod test {
     /// The gesture every fake account is seeded with, and its folder.
     const GESTURE: (&str, &str) = ("Gestures", "Fixture Gesture");
 
-    /// Open the gesture's context menu in the inventory window.
-    async fn gesture_menu(alpha: &Viewer) -> Result<(), BodyError> {
-        let (folder, name) = GESTURE;
+    /// Open the context menu of the gesture `name`, in the top-level folder
+    /// `folder`, in the inventory window.
+    async fn gesture_menu(alpha: &Viewer, (folder, name): (&str, &str)) -> Result<(), BodyError> {
         let inventory = alpha.ui().window("inventory");
         if !inventory.is_visible().await? {
             alpha.press("Ctrl+I").await?;
@@ -668,7 +673,7 @@ mod test {
             .run(async |stage: &Stage| {
                 let alpha = stage.viewer("Alpha")?;
                 let mut heard = stage.agent("Alpha").await?.events();
-                gesture_menu(&alpha).await?;
+                gesture_menu(&alpha, GESTURE).await?;
                 let _picked = gesture_entry(&alpha, "menu-inv-activate").click().await?;
                 grid_hears(&mut heard, "activation", |event| {
                     matches!(event, ServerEvent::ActivateGestures { .. })
@@ -676,18 +681,201 @@ mod test {
                 .await?;
 
                 let alpha = stage.relog("Alpha").await?;
-                gesture_menu(&alpha).await?;
-                let _active = alpha
-                    .expect(&gesture_entry(&alpha, "menu-inv-deactivate"))
-                    .timeout(WAIT)
-                    .to_be_enabled()
-                    .await?;
-                let _not_inactive = alpha
-                    .expect(&gesture_entry(&alpha, "menu-inv-activate"))
-                    .to_be_disabled()
-                    .await?;
-                alpha.press("Escape").await?;
-                Ok(())
+                gesture_is(&alpha, GESTURE, true).await
+            })?;
+        Ok(())
+    }
+
+    /// Require the gesture's menu to offer what an `active` gesture offers —
+    /// Deactivate and not Activate — or an inactive one's, the other way
+    /// round, then close the menu.
+    async fn gesture_is(
+        alpha: &Viewer,
+        gesture: (&str, &str),
+        active: bool,
+    ) -> Result<(), BodyError> {
+        let (offered, withheld) = if active {
+            ("menu-inv-deactivate", "menu-inv-activate")
+        } else {
+            ("menu-inv-activate", "menu-inv-deactivate")
+        };
+        gesture_menu(alpha, gesture).await?;
+        let _offered = alpha
+            .expect(&gesture_entry(alpha, offered))
+            .timeout(WAIT)
+            .to_be_enabled()
+            .await?;
+        let _withheld = alpha
+            .expect(&gesture_entry(alpha, withheld))
+            .to_be_disabled()
+            .await?;
+        alpha.press("Escape").await?;
+        Ok(())
+    }
+
+    // ---- Active gestures on a live grid -----------------------------------
+
+    /// The gesture the live stage makes: New Gesture's own name, in the
+    /// Gestures folder.
+    const NEW_GESTURE: (&str, &str) = ("Gestures", "New Gesture");
+
+    /// The most [`NEW_GESTURE`] rows [`clear_new_gestures`] takes away.
+    const GESTURE_SWEEP: usize = 8;
+
+    /// How often a folder is read again while waiting for it to change.
+    const POLL: Duration = Duration::from_millis(500);
+
+    /// The ids of the gestures named as [`NEW_GESTURE`] in the top-level folder
+    /// `folder`, once the viewer has the folder's contents.
+    async fn new_gestures_in(alpha: &Viewer, folder: &str) -> Result<Vec<Uuid>, BodyError> {
+        let (_gestures, name) = NEW_GESTURE;
+        let path = [folder];
+        let loaded = tokio::time::timeout(WAIT, async {
+            loop {
+                match alpha.inventory(InventoryRoot::Agent, &path).await {
+                    Ok(Some(listed)) if listed.loaded => return Ok(listed),
+                    Ok(_unloaded) => tokio::time::sleep(POLL).await,
+                    Err(error) => return Err(error),
+                }
+            }
+        })
+        .await
+        .map_err(|_elapsed| format!("the viewer never had the {folder} folder's contents"))??;
+        Ok(loaded
+            .items
+            .into_iter()
+            .filter(|item| item.kind == "gesture" && item.name == name)
+            .map(|item| item.id)
+            .collect())
+    }
+
+    /// How many [`NEW_GESTURE`] gestures the Gestures folder and the Trash
+    /// hold.
+    async fn new_gesture_rows(alpha: &Viewer) -> Result<(usize, usize), BodyError> {
+        let (folder, _name) = NEW_GESTURE;
+        Ok((
+            new_gestures_in(alpha, folder).await?.len(),
+            new_gestures_in(alpha, "Trash").await?.len(),
+        ))
+    }
+
+    /// Take every [`NEW_GESTURE`] gesture away for good — to the Trash, then
+    /// out of it — through the inventory window. On a live grid these are the
+    /// stage's own: the one it made, and any a run that stopped before its
+    /// cleanup left, which would make the row the stage works on ambiguous.
+    async fn clear_new_gestures(alpha: &Viewer) -> Result<(), BodyError> {
+        let (_folder, name) = NEW_GESTURE;
+        let inventory = estate::inventory(alpha, name).await?;
+        for _step in 0..GESTURE_SWEEP {
+            let was = new_gesture_rows(alpha).await?;
+            if was == (0, 0) {
+                return Ok(());
+            }
+            let _menu = estate::item_row(&inventory, name)
+                .nth(0)
+                .right_click()
+                .await?;
+            // A row in the Trash offers Purge, any other Delete; the menu
+            // holds only the entry it offers.
+            let purge = gesture_entry(alpha, "menu-inv-purge-item");
+            let delete = gesture_entry(alpha, "menu-inv-delete");
+            let entry = tokio::time::timeout(WAIT, async {
+                loop {
+                    if purge.count().await.unwrap_or(0) > 0 {
+                        return purge.clone();
+                    }
+                    if delete.count().await.unwrap_or(0) > 0 {
+                        return delete.clone();
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .map_err(|_elapsed| "the gesture's menu offered neither Delete nor Purge")?;
+            let _picked = entry.click().await?;
+            let changed = tokio::time::timeout(WAIT, async {
+                while new_gesture_rows(alpha).await.is_ok_and(|now| now == was) {
+                    tokio::time::sleep(POLL).await;
+                }
+            })
+            .await;
+            if changed.is_err() {
+                return Err(format!(
+                    "a gesture row stayed where it was ({was:?} in Gestures and the Trash)"
+                )
+                .into());
+            }
+        }
+        Err(format!("more than {GESTURE_SWEEP} gesture rows to clear").into())
+    }
+
+    /// Make a gesture through the Gestures folder row's New Gesture, and wait
+    /// until the viewer lists it there.
+    async fn make_a_gesture(alpha: &Viewer) -> Result<(), BodyError> {
+        let (folder, _name) = NEW_GESTURE;
+        let inventory = estate::inventory(alpha, folder).await?;
+        let _menu = estate::item_row(&inventory, folder)
+            .nth(0)
+            .right_click()
+            .await?;
+        let _picked = gesture_entry(alpha, "menu-inv-new-gesture")
+            .timeout(WAIT)
+            .click()
+            .await?;
+        let made = tokio::time::timeout(WAIT, async {
+            loop {
+                if !new_gestures_in(alpha, folder).await?.is_empty() {
+                    return Ok::<(), BodyError>(());
+                }
+                tokio::time::sleep(POLL).await;
+            }
+        })
+        .await;
+        match made {
+            Ok(result) => result,
+            Err(_elapsed) => Err(format!("no new gesture came to the {folder} folder").into()),
+        }
+    }
+
+    /// **A gesture's activation and its deactivation outlive a relog, on a
+    /// live grid** ([[test-e2e-live-gesture-relog]], [[api-g11]]'s
+    /// `ActivateGestures` and `DeactivateGestures`): the viewer makes a
+    /// gesture, activates it from the inventory, and after a relog finds it
+    /// active from the login's `gestures` array — what the grid keeps, not
+    /// what the viewer remembers; deactivated, it is inactive after the next.
+    /// The gesture is taken away however the checks went.
+    #[sl_e2e::stage_test]
+    fn a_live_gesture_stays_active_and_inactive_over_relogs() -> Result<(), TestError> {
+        stage("gesture_relog_live", &["Alpha"])
+            .needs(Need::LiveGrid(
+                "a gesture the grid keeps active between sessions (the fake grid's \
+                 own stage is an_active_gesture_is_active_after_a_relog)",
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = stage.viewer("Alpha")?;
+                clear_new_gestures(&alpha).await?;
+                make_a_gesture(&alpha).await?;
+                let checked: Result<(), BodyError> = async {
+                    gesture_is(&alpha, NEW_GESTURE, false).await?;
+                    gesture_menu(&alpha, NEW_GESTURE).await?;
+                    let _picked = gesture_entry(&alpha, "menu-inv-activate").click().await?;
+                    gesture_is(&alpha, NEW_GESTURE, true).await?;
+
+                    let alpha = stage.relog("Alpha").await?;
+                    gesture_is(&alpha, NEW_GESTURE, true).await?;
+                    gesture_menu(&alpha, NEW_GESTURE).await?;
+                    let _picked = gesture_entry(&alpha, "menu-inv-deactivate").click().await?;
+                    gesture_is(&alpha, NEW_GESTURE, false).await?;
+
+                    let alpha = stage.relog("Alpha").await?;
+                    gesture_is(&alpha, NEW_GESTURE, false).await
+                }
+                .await;
+
+                // Taken away however the checks went, through whichever
+                // session is the viewer's now.
+                clear_new_gestures(&stage.viewer("Alpha")?).await?;
+                checked
             })?;
         Ok(())
     }

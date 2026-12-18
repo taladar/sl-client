@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 264 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1753 |
+| bugs | 8 |
+| done | 1754 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2253** |
+| **total** | **2255** |
 
 ## ideas (135)
 
@@ -1086,7 +1086,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
@@ -1106,10 +1106,13 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
+- [`test-e2e-in-process-relog-keeps-memory`](bugs/test-e2e-in-process-relog-keeps-memory.md)
+  — An in-process stage's memory grows with each relog, even with the App
+  released
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1753)
+## done (1754)
 
 ### protocol
 
@@ -4072,6 +4075,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Live end-to-end test of library environment presets by name
 - [`test-e2e-live-collision-sounds`](done/test-e2e-live-collision-sounds.md) —
   Live end-to-end test of two physical prims' collision sound
+- [`test-e2e-live-gesture-relog`](done/test-e2e-live-gesture-relog.md) — Live
+  end-to-end test of a gesture's activation over a relog
 - [`test-e2e-live-grids`](done/test-e2e-live-grids.md) — Run end-to-end tests
   against the local OpenSim and aditi (blocked by `test-e2e-stage` (done))
 - [`test-e2e-live-object-buy`](done/test-e2e-live-object-buy.md) — Live

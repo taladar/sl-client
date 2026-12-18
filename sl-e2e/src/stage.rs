@@ -1789,6 +1789,7 @@ impl Stage {
             })
             .await?
             .unwrap_or_default();
+        host.release(handle).await?;
         Err(StageError::Login {
             viewer: label.clone(),
             reason: outcome.rejected.map_or_else(
@@ -2045,6 +2046,10 @@ impl Stage {
                         });
                     }
                 }
+                // Nothing is read from a session that logged out, and the
+                // next one of this viewer is a new App: this one's world,
+                // caches and GPU device go now, not when the stage ends.
+                host.release(handle).await?;
             }
             ViewerRun::Process(Some(running)) => {
                 let ran = tokio::task::spawn_blocking(move || running.stop(LOGOUT_GRACE))

@@ -28,3 +28,7 @@ via `UpdateInventoryAsset`; this toggles which are active). OpenSim-testable.
   registry. Book: `content/appearance.md` gained a "Gestures" section + "In this
   codebase" entry. OpenSim-testable but NOT live-tested this session (loopback +
   lifecycle cover both directions).
+
+`ActivateGestures` and `DeactivateGestures` were driven on the local OpenSim
+and on aditi from the inventory on 2026-12-18, each kept over a relog, by
+[[test-e2e-live-gesture-relog]].

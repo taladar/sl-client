@@ -463,3 +463,9 @@ not ask, and our viewer took a gesture activated in an earlier session for
 inactive; the client now asks for `gestures` as the reference does and hands
 the array over as `Event::ActiveGestures`, which the inventory's active set
 starts from.
+
+The viewer's own run agrees on both grids (2026-12-18, `tests/e2e/relog.rs`,
+`a_live_gesture_stays_active_and_inactive_over_relogs`): a gesture made with
+the inventory's New Gesture and activated from its menu is active after a
+relog, and once deactivated is inactive after the next — OpenSim's one zero
+byte of body included.

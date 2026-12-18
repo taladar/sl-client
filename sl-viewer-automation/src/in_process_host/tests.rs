@@ -136,6 +136,66 @@ async fn an_exited_viewer_closes_its_link_after_its_last_answer() -> Result<(), 
     Ok(())
 }
 
+/// A resource that says when the App holding it is dropped.
+#[derive(Resource)]
+struct DropSignal(Mutex<Option<Sender<()>>>);
+
+impl Drop for DropSignal {
+    fn drop(&mut self) {
+        if let Some(dropped) = self
+            .0
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            let _gone = dropped.send(());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_released_viewer_drops_its_app_and_the_others_run_on() -> Result<(), String> {
+    let host = InProcessHost::<App>::new();
+    let (dropped, was_dropped): (Sender<()>, Receiver<()>) = channel();
+    let (one, _link) = host
+        .host("one", move || {
+            let mut app = app("one");
+            app.insert_resource(DropSignal(Mutex::new(Some(dropped))));
+            Ok(app)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    let (_two, mut other) = host
+        .host("two", || Ok(app("two")))
+        .await
+        .map_err(|error| error.to_string())?;
+    host.with_app(one, |app| {
+        app.world_mut().write_message(AppExit::Success);
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    within("the exit", host.exited(one))
+        .await?
+        .map_err(|error| error.to_string())?;
+    assert!(
+        was_dropped.try_recv().is_err(),
+        "an exited App stays until it is released"
+    );
+
+    within("the release", host.release(one))
+        .await?
+        .map_err(|error| error.to_string())?;
+    assert!(was_dropped.try_recv().is_ok(), "a released App is dropped");
+    let reached = host.with_app(one, |_app| ()).await;
+    assert!(
+        matches!(reached, Err(HostError::Stopped)),
+        "a released viewer is reached no more: {reached:?}"
+    );
+    assert_eq!(hello(&mut other, 1).await?, "two", "the other runs on");
+    host.stop().map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_failed_build_and_an_app_without_the_executor_are_refused() -> Result<(), String> {
     let host = InProcessHost::<App>::new();

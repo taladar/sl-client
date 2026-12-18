@@ -17,7 +17,8 @@
 //!   of the code that hosted the viewer.
 //! - **An exited viewer closes its link** once everything it delivered is
 //!   sent, so what waits on it learns it will get no more; the App itself
-//!   stays until the host stops.
+//!   stays, for what is to be read from it, until the caller releases it
+//!   ([`InProcessHost::release`]) or the host stops.
 //! - **Stopping the host stops every viewer's thread**: each lets its
 //!   viewer's render pipelines finish compiling, as a dropped
 //!   [`InProcessTransport`] does, and a thread that panicked is reported.
@@ -143,6 +144,8 @@ enum Command<A> {
     With(AppTask<A>),
     /// Say when the viewer has exited and its link is closed.
     WhenExited(oneshot::Sender<()>),
+    /// Drop the viewer's App and end its thread, then say so.
+    Release(oneshot::Sender<()>),
 }
 
 /// The viewer's connection, as its thread keeps it.
@@ -155,6 +158,8 @@ struct Connection {
     messages: Option<UnboundedSender<ViewerMessage>>,
     /// Who waits for it to exit.
     exit_waiters: Vec<oneshot::Sender<()>>,
+    /// Who asked for its App to be dropped; the thread ends once it is set.
+    released: Option<oneshot::Sender<()>>,
 }
 
 /// One hosted viewer, as the host keeps it.
@@ -342,6 +347,39 @@ impl<A: HostedApp + 'static> InProcessHost<A> {
         answer.await.map_err(|_gone| HostError::Stopped)
     }
 
+    /// Drop `viewer`'s App on its thread and end the thread, letting its
+    /// render pipelines finish compiling first, as stopping the host does.
+    /// What a caller has finished with — an exited viewer whose outcome it
+    /// has read — would otherwise hold its world, its caches and its GPU
+    /// device until the host stops, so a test that logs one viewer in and out
+    /// several times would hold every session at once. A viewer still running
+    /// is dropped without logging out. The handle reaches nothing afterwards.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::Transport`] for a handle the host does not know,
+    /// [`HostError::Stopped`] when the viewer's thread is gone or panicked
+    /// while dropping, and [`HostError::TimedOut`] when the App has not been
+    /// dropped within the stop deadline ([`STOP_TIMEOUT`]); the thread is
+    /// left to finish by itself.
+    pub async fn release(&self, viewer: ViewerHandle) -> Result<(), HostError> {
+        let (commands, label) = self
+            .commands(viewer)
+            .ok_or(HostError::Transport(InProcessError::NoViewer(viewer)))?;
+        let (reply, answer) = oneshot::channel();
+        commands
+            .send(Command::Release(reply))
+            .map_err(|_gone| HostError::Stopped)?;
+        tokio::time::timeout(self.deadlines.stop, answer)
+            .await
+            .map_err(|_elapsed| HostError::TimedOut {
+                label,
+                what: "drop its App",
+                after: self.deadlines.stop,
+            })?
+            .map_err(|_gone| HostError::Stopped)
+    }
+
     /// Stop every viewer's thread and wait for them all, up to
     /// [`STOP_TIMEOUT`]: every link closes, and each viewer's render
     /// pipelines finish compiling first. This blocks; an async caller runs
@@ -483,6 +521,7 @@ fn run<A: HostedApp>(
         requests: requests_in,
         messages: Some(messages_out),
         exit_waiters: Vec::new(),
+        released: None,
     };
     loop {
         // An exited viewer is stepped no more: wait for a command rather
@@ -492,9 +531,14 @@ fn run<A: HostedApp>(
                 Ok(command) => obey(command, &mut transport, &mut connection),
                 Err(_disconnected) => break,
             }
+            if connection.released.is_some() {
+                break;
+            }
             continue;
         }
-        if drain(inbox, &mut transport, &mut connection) == Err(TryRecvError::Disconnected) {
+        if drain(inbox, &mut transport, &mut connection) == Err(TryRecvError::Disconnected)
+            || connection.released.is_some()
+        {
             break;
         }
         while let Ok(request) = connection.requests.try_recv() {
@@ -507,21 +551,26 @@ fn run<A: HostedApp>(
         std::thread::sleep(FRAME_PAUSE);
     }
     // Dropping the transport lets the viewer's pipelines finish.
+    let released = connection.released.take();
     drop(connection);
     drop(transport);
+    if let Some(released) = released {
+        let _gone = released.send(());
+    }
 }
 
-/// Obey every command waiting; `Disconnected` once the host has stopped the
-/// viewer.
+/// Obey every command waiting, up to a release; `Disconnected` once the host
+/// has stopped the viewer.
 fn drain<A: HostedApp>(
     inbox: &Receiver<Command<A>>,
     transport: &mut InProcessTransport<A>,
     connection: &mut Connection,
 ) -> Result<(), TryRecvError> {
-    loop {
+    while connection.released.is_none() {
         let command = inbox.try_recv()?;
         obey(command, transport, connection);
     }
+    Ok(())
 }
 
 /// Carry out one command.
@@ -544,6 +593,7 @@ fn obey<A: HostedApp>(
                 let _gone = reply.send(());
             }
         }
+        Command::Release(reply) => connection.released = Some(reply),
     }
 }
 

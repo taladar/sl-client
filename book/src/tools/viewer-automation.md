@@ -207,7 +207,12 @@ scrolled away or never built.
   thread from every viewer. The host therefore creates the compute pool with
   at least `MIN_COMPUTE_THREADS` (8) threads however few CPUs or how small a
   CPU quota the process has, and warns if something built a smaller pool
-  before the first viewer.
+  before the first viewer. An exited viewer's App stays on its thread, for
+  what is still to be read from it, until `InProcessHost::release` drops it
+  (bounded by `STOP_TIMEOUT`) or the host stops. A stage releases a session
+  as soon as it has logged out: a relog builds a new App, and a test that
+  kept every session it relogged held them all at once (three aditi sessions
+  in one test process reached 23 GiB and were killed for memory).
 - **Remote**: a viewer started with `--automation-socket [PATH]` serves one
   JSON request per line on a `0600` Unix socket; `Viewer::connect` talks to
   it. Requests that play input need `--headless`.
