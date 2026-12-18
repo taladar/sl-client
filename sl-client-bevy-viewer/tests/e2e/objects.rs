@@ -2410,7 +2410,7 @@ pub(crate) mod test {
     const HOLDER: &str = "Holds A Script";
 
     /// What both grids call a script made new in a prim, as the viewer asks.
-    const NEW_SCRIPT: &str = "New Script";
+    pub(crate) const NEW_SCRIPT: &str = "New Script";
 
     /// What both grids call the second of that name.
     const SECOND_SCRIPT: &str = "New Script 1";
@@ -2674,6 +2674,22 @@ pub(crate) mod test {
         build: &UiLocator,
         source: &str,
     ) -> Result<(), BodyError> {
+        let row = add_a_new_script(alpha, build).await?;
+        let _opened = row.double_click().await?;
+        let body = alpha.ui().test_id("script-body:field");
+        let _shown = alpha.expect(&body).timeout(WAIT).to_be_visible().await?;
+        // Typed two frames to a character, so a long script takes a while.
+        let _typed = body.timeout(TYPING).fill(source).await?;
+        let _saved = alpha.ui().button_key("script-save").click().await?;
+        Ok(())
+    }
+
+    /// With the Build window open on the selected prim, make a new script in
+    /// it from the Content tab, and return its row once the grid has it.
+    pub(crate) async fn add_a_new_script(
+        alpha: &Viewer,
+        build: &UiLocator,
+    ) -> Result<UiLocator, BodyError> {
         let _content = build
             .get(Locator::role(Role::Tab).name_key("build-tab-content"))
             .click()
@@ -2687,13 +2703,7 @@ pub(crate) mod test {
         // A row whose script is still on its way opens nothing.
         let adding = build.get(Locator::role(Role::ListItem).name_containing(ADDING));
         let _settled = alpha.expect(&adding).timeout(WAIT).to_be_hidden().await?;
-        let _opened = row.double_click().await?;
-        let body = alpha.ui().test_id("script-body:field");
-        let _shown = alpha.expect(&body).timeout(WAIT).to_be_visible().await?;
-        // Typed two frames to a character, so a long script takes a while.
-        let _typed = body.timeout(TYPING).fill(source).await?;
-        let _saved = alpha.ui().button_key("script-save").click().await?;
-        Ok(())
+        Ok(row)
     }
 
     /// How long [`write_a_script`] gives the typing of a script.

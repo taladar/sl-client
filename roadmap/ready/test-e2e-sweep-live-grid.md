@@ -5,7 +5,7 @@ topic: test
 status: ready
 origin: test-e2e-live-verify-sweep (2026-09-30)
 points: 13
-refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control]
+refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control, test-e2e-live-object-buy]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -37,7 +37,9 @@ OpenSim, as the estate owner:
   filter and Return Selected, and OpenSim ignoring Disable Selected.
   [[test-e2e-live-script-control]] took [[api-g9]]'s `SetScriptRunning` and
   `ScriptReset`: the script editor's Running toggle and Reset, on both live
-  grids.
+  grids. [[test-e2e-live-object-buy]] took [[api-g6]]'s `ObjectBuy` and
+  `RequestObjectPropertiesFamily`: a copy and an object's contents bought
+  from the pie by one viewer from another.
 
 aditi:
 

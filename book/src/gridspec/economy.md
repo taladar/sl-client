@@ -146,6 +146,10 @@ OpenSim (`ObjectPropertiesFamily`).
   *Wear clothing now* wears the bought wearables once the purchase's folder
   arrives — neither grid sends them in the bulk update the reference waits
   for. (`sl-viewer-edit` `buy_object`, `sl-viewer-inventory` `wear_bought`.)
+  Both purchases run live from a second viewer, on a prim the first sold from
+  the Build window: a copy at L$ 0 on the local OpenSim and L$ 1 on aditi, and
+  then its contents, filed in a folder at the top of the buyer's inventory on
+  both grids (`a_live_object_and_its_contents_are_bought_from_the_pie`).
 
 ## Marketplace
 

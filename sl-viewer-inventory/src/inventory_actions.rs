@@ -2342,6 +2342,48 @@ struct MenuActionContext<'w> {
     avatars: Res<'w, crate::world_api::AvatarState>,
 }
 
+/// What Purge sends for `targets`, rows in the Trash: one batch removal for
+/// the whole selection, and the folders to read again once the session has
+/// dropped what it removes — the folder of each purged item and the parent
+/// of each purged folder, each once. A complete page of a purged folder's
+/// parent is what prunes the folder from the tree, as a refreshed folder
+/// list only ever adds.
+fn purge_commands(targets: &[MenuTarget]) -> (Vec<Command>, Vec<InventoryFolderKey>) {
+    let mut item_ids = Vec::new();
+    let mut folder_ids = Vec::new();
+    let mut refresh = Vec::new();
+    for target_row in targets {
+        match target_row {
+            MenuTarget::Item(item) => {
+                item_ids.push(item.item_id);
+                refresh.push(item.folder_id);
+            }
+            MenuTarget::Folder(folder) => {
+                folder_ids.push(folder.folder_id);
+                refresh.extend(folder.parent_id);
+            }
+        }
+    }
+    refresh.sort_unstable();
+    refresh.dedup();
+    let removal = match (item_ids.is_empty(), folder_ids.is_empty()) {
+        (true, true) => Vec::new(),
+        (false, true) => vec![Command::RemoveInventoryItems(item_ids)],
+        (true, false) => vec![
+            Command::RemoveInventoryFolders(folder_ids),
+            Command::QueryInventoryFolders,
+        ],
+        (false, false) => vec![
+            Command::RemoveInventoryObjects {
+                folder_ids,
+                item_ids,
+            },
+            Command::QueryInventoryFolders,
+        ],
+    };
+    (removal, refresh)
+}
+
 /// Handle a picked inventory context-menu entry.
 fn handle_inventory_menu_actions(
     mut actions: MessageReader<UiAction>,
@@ -2597,30 +2639,9 @@ fn handle_inventory_menu_actions(
                 }
             }
             "purge" => {
-                // One batch removal for the whole selection.
-                let mut item_ids = Vec::new();
-                let mut folder_ids = Vec::new();
-                let mut refresh = Vec::new();
-                for target_row in &targets {
-                    match target_row {
-                        MenuTarget::Item(item) => {
-                            item_ids.push(item.item_id);
-                            refresh.push(item.folder_id);
-                        }
-                        MenuTarget::Folder(folder) => folder_ids.push(folder.folder_id),
-                    }
-                }
-                if !item_ids.is_empty() && folder_ids.is_empty() {
-                    commands.write(SlCommand(Command::RemoveInventoryItems(item_ids)));
-                } else if item_ids.is_empty() && !folder_ids.is_empty() {
-                    commands.write(SlCommand(Command::RemoveInventoryFolders(folder_ids)));
-                    commands.write(SlCommand(Command::QueryInventoryFolders));
-                } else if !item_ids.is_empty() || !folder_ids.is_empty() {
-                    commands.write(SlCommand(Command::RemoveInventoryObjects {
-                        folder_ids,
-                        item_ids,
-                    }));
-                    commands.write(SlCommand(Command::QueryInventoryFolders));
+                let (removal, refresh) = purge_commands(&targets);
+                for command in removal {
+                    commands.write(SlCommand(command));
                 }
                 for folder in refresh {
                     query_folder_page(folder, &mut commands);
@@ -4455,6 +4476,69 @@ mod tests {
             version: 1,
             state: FolderState::Unknown,
         }
+    }
+
+    /// **Purging a folder reads its parent again**: the folder list a
+    /// purge also asks for only ever adds, so it is the parent's complete
+    /// page that prunes the purged folder from the tree. Purging only re-read
+    /// an item's folder, and a folder purged from the Trash stayed listed
+    /// there although the grid had deleted it (found by
+    /// `test-e2e-live-object-buy` on OpenSim). Each folder is read once.
+    #[test]
+    fn a_purge_reads_again_the_folders_its_rows_sat_in() {
+        use super::{MenuTarget, purge_commands};
+        let trash = InventoryFolderKey::from(Uuid::from_u128(0x01));
+        let elsewhere = InventoryFolderKey::from(Uuid::from_u128(0xF0));
+        let bought = folder(0x30, FolderType::None);
+        let other = folder(0x31, FolderType::None);
+        let thing = item(0x40, InventoryType::Object, AssetType::Object, 0);
+
+        let (removal, refresh) = purge_commands(&[
+            MenuTarget::Folder(bought.clone()),
+            MenuTarget::Folder(other.clone()),
+        ]);
+        assert!(
+            matches!(
+                removal.as_slice(),
+                [
+                    Command::RemoveInventoryFolders(removed),
+                    Command::QueryInventoryFolders,
+                ] if *removed == [bought.folder_id, other.folder_id]
+            ),
+            "{removal:?}"
+        );
+        assert_eq!(refresh, vec![trash]);
+
+        let (removal, refresh) = purge_commands(&[MenuTarget::Item(thing.clone())]);
+        assert!(
+            matches!(
+                removal.as_slice(),
+                [Command::RemoveInventoryItems(removed)] if *removed == [thing.item_id]
+            ),
+            "{removal:?}"
+        );
+        assert_eq!(refresh, vec![elsewhere]);
+
+        let (removal, refresh) = purge_commands(&[
+            MenuTarget::Item(thing.clone()),
+            MenuTarget::Folder(bought.clone()),
+        ]);
+        assert!(
+            matches!(
+                removal.as_slice(),
+                [
+                    Command::RemoveInventoryObjects { folder_ids, item_ids },
+                    Command::QueryInventoryFolders,
+                ] if *folder_ids == [bought.folder_id] && *item_ids == [thing.item_id]
+            ),
+            "{removal:?}"
+        );
+        let mut both = vec![trash, elsewhere];
+        both.sort_unstable();
+        assert_eq!(refresh, both);
+
+        let (removal, refresh) = purge_commands(&[]);
+        assert!(removal.is_empty() && refresh.is_empty());
     }
 
     /// Every (label, action) pair of a menu, in order, submenus flattened.

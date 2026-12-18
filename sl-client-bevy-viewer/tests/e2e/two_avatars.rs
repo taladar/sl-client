@@ -50,7 +50,7 @@
 //!   field, a close button — never touches the world object behind it.
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::time::Duration;
     use std::collections::BTreeSet;
     use std::path::Path;
@@ -2273,7 +2273,11 @@ mod test {
     /// in where it last was): Alpha offers Beta a teleport from the radar, and
     /// Beta takes it. Two viewers within chat range of each other are left as
     /// they are.
-    async fn gather(stage: &Stage, alpha: &Viewer, beta: &Viewer) -> Result<(), BodyError> {
+    pub(crate) async fn gather(
+        stage: &Stage,
+        alpha: &Viewer,
+        beta: &Viewer,
+    ) -> Result<(), BodyError> {
         gather_one(stage, alpha, beta, "Beta").await
     }
 

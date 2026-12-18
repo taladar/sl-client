@@ -39,3 +39,7 @@ OpenSim-testable.
   precedent. OpenSim-testable but not live-tested this session (loopback
   round-trip covers the wire path both directions). **NEXT = G7** (parcel
   join/divide/object-owners/pass/disable/info).
+
+`ObjectBuy` and `RequestObjectPropertiesFamily` were driven on the local
+OpenSim and on aditi from the object pie on 2026-12-18, a copy and an
+object's contents, by [[test-e2e-live-object-buy]].
