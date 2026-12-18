@@ -4049,20 +4049,19 @@ impl Circuit {
         self.send(&message, Reliability::Reliable, now)
     }
 
-    /// Queues a `ParcelSelectObjects` reliably (select the parcel objects matching
-    /// `return_type`, or the explicit `object_ids` when using the list type).
+    /// Queues a `ParcelSelectObjects` reliably (highlight the parcel objects
+    /// matching `return_type`, or those of the owners `owner_ids` names when
+    /// using the list type).
     pub(crate) fn send_parcel_select_objects(
         &mut self,
         local_id: RegionLocalParcelId,
         return_type: u32,
-        object_ids: &[ObjectKey],
+        owner_ids: &[Uuid],
         now: Instant,
     ) -> Result<(), WireError> {
-        let blocks: Vec<_> = object_ids
+        let blocks: Vec<_> = owner_ids
             .iter()
-            .map(|id| ParcelSelectObjectsReturnIDsBlock {
-                return_id: id.uuid(),
-            })
+            .map(|id| ParcelSelectObjectsReturnIDsBlock { return_id: *id })
             .collect();
         for message in fill_messages_or_one_empty(blocks, MAX_VARIABLE_BLOCKS, |return_i_ds| {
             AnyMessage::ParcelSelectObjects(ParcelSelectObjects {

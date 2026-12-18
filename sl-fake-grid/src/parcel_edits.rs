@@ -341,27 +341,32 @@ pub(crate) fn answer_parcel_edit(
             return Some(Vec::new());
         }
         // "Show me what I would be returning": the simulator highlights the
-        // objects in the viewer rather than changing anything.
+        // objects a return of the same class would take, in the viewer, rather
+        // than changing anything — and says nothing when there are none, as
+        // OpenSim's `SendForceObjectSelect` sends no empty list.
         ServerEvent::ParcelObjectsSelected {
             local_id,
+            return_type,
             owner_ids,
-            ..
         } => {
+            let request = ReturnRequest {
+                local_id: *local_id,
+                return_type: *return_type,
+                task_ids: &[],
+                owner_ids,
+            };
             let highlighted: Vec<sl_proto::RegionLocalObjectId> = world
                 .objects
                 .iter()
                 .filter(|object| {
                     world.parcel_at_position(&object.motion.position) == Some(*local_id)
                 })
-                .filter(|object| {
-                    owner_ids.is_empty()
-                        || owner_ids
-                            .iter()
-                            .any(|owner| owner.uuid() == object.owner_id)
-                })
+                .filter(|object| returned(world, object, &request, policy))
                 .map(|object| object.local_id)
                 .collect();
-            if let Err(error) = sim.send_force_object_select(true, &highlighted, now) {
+            if !highlighted.is_empty()
+                && let Err(error) = sim.send_force_object_select(true, &highlighted, now)
+            {
                 tracing::warn!("highlighting a parcel's objects failed: {error}");
             }
         }

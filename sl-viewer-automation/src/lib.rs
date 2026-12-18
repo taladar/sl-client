@@ -72,7 +72,8 @@
 //! conversations ([`read_conversations`]), the notifications and the buttons
 //! they offer ([`read_notifications`]), the status bar ([`read_status`]), the
 //! own agent ([`read_agent`]), the environment drawn ([`read_environment`]),
-//! the selection ([`read_selection`]), an inventory folder by path
+//! the selection ([`read_selection`]) and what the simulator asked to have
+//! highlighted ([`read_highlights`]), an inventory folder by path
 //! ([`read_inventory`]) and whether the scene has settled
 //! ([`read_quiescence`], with [`PipelineStatus`] for the render half). The models that live in the viewer's heavy crates are read through
 //! [`ProbeSources`], which the viewer's assembly fills. What happened is read
@@ -159,9 +160,9 @@ pub use crate::probe_sources::{
     SceneWater, SceneWorkReader,
 };
 pub use crate::probes::{
-    ProbeError, read_agent, read_conversations, read_environment, read_inventory, read_materials,
-    read_mirrors, read_notifications, read_parcel_media, read_particles, read_quiescence,
-    read_selection, read_status, read_world_map,
+    ProbeError, read_agent, read_conversations, read_environment, read_highlights, read_inventory,
+    read_materials, read_mirrors, read_notifications, read_parcel_media, read_particles,
+    read_quiescence, read_selection, read_status, read_world_map,
 };
 pub use crate::pursuit::{
     DEFAULT_DEADLINE, DEFAULT_DEADLINE_FRAMES, Intent, Progress, Pursuit, PursuitError, Target,

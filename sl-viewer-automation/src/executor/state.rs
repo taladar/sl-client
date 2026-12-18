@@ -18,7 +18,7 @@ use crate::event_log::EventLog;
 use crate::locate::{find_all, shallow};
 use crate::probe_sources::{FileDialogAnswer, ProbeSources};
 use crate::probes::{
-    ProbeError, read_agent, read_conversations, read_environment, read_inventory,
+    ProbeError, read_agent, read_conversations, read_environment, read_highlights, read_inventory,
     read_inventory_tree, read_materials, read_mirrors, read_notifications, read_parcel_media,
     read_particles, read_quiescence, read_selection, read_status, read_world_map,
 };
@@ -41,6 +41,7 @@ pub(super) fn read(world: &mut World, probe: &Probe) -> Result<ProbeReadout, Box
         ),
         Probe::Notifications => ProbeReadout::Notifications(read_notifications(world)),
         Probe::Selection => ProbeReadout::Selection(read_selection(world)),
+        Probe::Highlights => ProbeReadout::Highlights(read_highlights(world)),
         Probe::Inventory { root, path } => ProbeReadout::Inventory(Some(
             read_inventory(world, *root, path).map_err(|error| probe_error(error, *root))?,
         )),

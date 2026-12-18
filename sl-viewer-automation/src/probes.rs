@@ -361,6 +361,30 @@ pub fn read_selection(world: &World) -> Vec<SelectedObject> {
         .collect()
 }
 
+/// The linkset roots the simulator asked to have highlighted, in the order
+/// they were highlighted — none of them selected, so none primary. A root the
+/// object model no longer knows the full id of is left out.
+#[must_use]
+pub fn read_highlights(world: &World) -> Vec<SelectedObject> {
+    let (Some(selection), Some(objects)) = (
+        world.get_resource::<SelectionSet>(),
+        world.get_resource::<ObjectState>(),
+    ) else {
+        return Vec::new();
+    };
+    selection
+        .highlighted()
+        .iter()
+        .filter_map(|(scoped, _entity)| {
+            Some(SelectedObject {
+                full_id: objects.full_key(scoped)?.uuid(),
+                local_id: scoped.id.0,
+                primary: false,
+            })
+        })
+        .collect()
+}
+
 /// The inventory folder at `path` under `root` — each segment a sub-folder's
 /// exact name, the first match where two share one — and what the viewer
 /// knows of its contents. The empty path is the root itself.
@@ -518,7 +542,77 @@ pub fn read_quiescence(world: &mut World) -> QuiescenceReadout {
 mod tests {
     use pretty_assertions::assert_eq;
 
-    use super::snake_case;
+    use bevy::prelude::{Entity, Vec3, World};
+    use sl_automation_proto::SelectedObject;
+    use sl_client_bevy::{
+        AgentKey, CircuitId, ObjectExtraParams, ObjectKey, PrimLod, RegionLocalObjectId,
+        ScopedObjectId, Uuid, pcode,
+    };
+    use sl_viewer_world_api::{
+        INITIAL_TREE_TIER, ObjectState, SelectionSet, ShapeFingerprint, TrackedObject,
+        fixture_object,
+    };
+
+    use super::{read_highlights, read_selection, snake_case};
+
+    /// A free-standing prim keyed `key`.
+    fn root_prim(key: u128) -> TrackedObject {
+        TrackedObject {
+            entity: Entity::PLACEHOLDER,
+            full_key: ObjectKey::from(Uuid::from_u128(key)),
+            geometry: Entity::PLACEHOLDER,
+            shape: ShapeFingerprint::of(&fixture_object(pcode::PRIMITIVE)),
+            parent: ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId::new(0)),
+            is_root: true,
+            parented: true,
+            attachment_point: None,
+            attachment_item: None,
+            owner_id: AgentKey::from(Uuid::nil()),
+            update_flags: 0,
+            click_action: 0,
+            material: 0,
+            extra: ObjectExtraParams::default(),
+            texture_animation: None,
+            particles: None,
+            text: String::new(),
+            text_color: [0; 4],
+            face_entities: Vec::new(),
+            prim_lod: PrimLod::Low,
+            tree_tier: INITIAL_TREE_TIER,
+            animated: false,
+            texture_entry: Vec::new(),
+            media_url: None,
+            scale: Vec3::ONE,
+            local_echo: false,
+        }
+    }
+
+    /// The highlights probe lists what the simulator asked to have
+    /// highlighted, by full id and none primary, leaves out a root the object
+    /// model no longer knows, and is not the selection.
+    #[test]
+    fn the_highlights_are_read_apart_from_the_selection() {
+        let mut world = World::new();
+        assert_eq!(read_highlights(&world), Vec::new());
+        let scoped =
+            |local| ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId::new(local));
+        let mut objects = ObjectState::default();
+        let _replaced = objects.insert_tracked(scoped(7), root_prim(0x77));
+        let mut selection = SelectionSet::default();
+        selection.highlight(scoped(7), Entity::PLACEHOLDER);
+        selection.highlight(scoped(8), Entity::PLACEHOLDER);
+        world.insert_resource(objects);
+        world.insert_resource(selection);
+        assert_eq!(
+            read_highlights(&world),
+            vec![SelectedObject {
+                full_id: Uuid::from_u128(0x77),
+                local_id: 7,
+                primary: false,
+            }]
+        );
+        assert_eq!(read_selection(&world), Vec::new());
+    }
 
     #[test]
     fn debug_spellings_become_snake_case() {

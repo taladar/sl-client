@@ -660,6 +660,15 @@ pub mod group_powers {
     /// Terraform group land even where the parcel forbids it (the reference's
     /// `GP_LAND_ALLOW_EDIT_LAND`, "Bypass Edit Land Restriction").
     pub const LAND_ALLOW_EDIT_LAND: u64 = 1 << 23;
+    /// Return objects set to the group from the group's land (the reference's
+    /// `GP_LAND_RETURN_GROUP_SET`).
+    pub const LAND_RETURN_GROUP_SET: u64 = 1 << 33;
+    /// Return objects not set to the group from the group's land (the
+    /// reference's `GP_LAND_RETURN_NON_GROUP`).
+    pub const LAND_RETURN_NON_GROUP: u64 = 1 << 34;
+    /// Return the group's own (deeded) objects from the group's land (the
+    /// reference's `GP_LAND_RETURN_GROUP_OWNED`).
+    pub const LAND_RETURN_GROUP_OWNED: u64 = 1 << 48;
     /// Put group-owned objects up for sale (the reference's
     /// `GP_OBJECT_SET_SALE`, "Set Group Owned Object for Sale").
     pub const OBJECT_SET_SALE: u64 = 1 << 39;

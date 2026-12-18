@@ -3426,9 +3426,9 @@ fn apply_command(
         Command::SelectParcelObjects {
             local_id,
             return_type,
-            object_ids,
+            owner_ids,
         } => {
-            session.select_parcel_objects(*local_id, *return_type, object_ids, now)?;
+            session.select_parcel_objects(*local_id, *return_type, owner_ids, now)?;
         }
         Command::DeedParcelToGroup { local_id, group_id } => {
             session.deed_parcel_to_group(*local_id, *group_id, now)?;

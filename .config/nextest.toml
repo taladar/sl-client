@@ -129,7 +129,7 @@ test-group = "live-e2e-accounts"
 ration-claims = ["account:opensim-estate-owner", "account:opensim-god"]
 
 [[profile.live-opensim.overrides]]
-filter = "binary(e2e) & test(/^(land_owner|estate_owner|top_objects|telehub)::/)"
+filter = "binary(e2e) & test(/^(land_owner|land_objects|estate_owner|top_objects|telehub)::/)"
 test-group = "live-e2e-accounts"
 # tombi: lint.rules.key-not-allowed.disabled = true
 ration-claims = ["account:opensim-estate-owner"]

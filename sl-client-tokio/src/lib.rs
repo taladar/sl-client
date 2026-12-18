@@ -2278,8 +2278,8 @@ impl Client {
                             Some(Command::ReturnParcelObjects { local_id, return_type, owner_ids, task_ids }) => {
                                 self.session.return_parcel_objects(local_id, return_type, &owner_ids, &task_ids, Instant::now())?;
                             }
-                            Some(Command::SelectParcelObjects { local_id, return_type, object_ids }) => {
-                                self.session.select_parcel_objects(local_id, return_type, &object_ids, Instant::now())?;
+                            Some(Command::SelectParcelObjects { local_id, return_type, owner_ids }) => {
+                                self.session.select_parcel_objects(local_id, return_type, &owner_ids, Instant::now())?;
                             }
                             Some(Command::DeedParcelToGroup { local_id, group_id }) => {
                                 self.session.deed_parcel_to_group(local_id, group_id, Instant::now())?;

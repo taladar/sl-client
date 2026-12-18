@@ -16,6 +16,7 @@ mod double_click;
 mod environment;
 mod estate_owner;
 mod handover;
+mod land_objects;
 mod land_owner;
 mod live_checks;
 mod login;

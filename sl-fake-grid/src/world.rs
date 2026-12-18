@@ -1747,6 +1747,51 @@ impl SceneFixtures {
             .map(|parcel| parcel.local_id)
     }
 
+    /// `record` with its prim counts taken from the prims standing on it now,
+    /// as a real grid's record carries them: every prim of a linkset whose
+    /// root stands on the parcel, as the parcel owner's, set to the parcel's
+    /// group, or somebody else's — OpenSim's `PrimCounts`, which counts what
+    /// About Land's Objects tab shows and Show and Return act on. Avatars and
+    /// what they wear are not counted.
+    #[must_use]
+    pub fn with_prim_counts(&self, mut record: ParcelInfo) -> ParcelInfo {
+        let (mut owner, mut group, mut other) = (0_i32, 0_i32, 0_i32);
+        for object in self.objects.iter() {
+            if object.pcode == pcode::AVATAR {
+                continue;
+            }
+            let root = self.root_of(object.local_id);
+            let Some(root_prim) = self.objects.get(root) else {
+                continue;
+            };
+            // A root with a parent is worn.
+            if root_prim.parent_id.0 != 0
+                || self.parcel_at_position(&root_prim.motion.position) != Some(record.local_id)
+            {
+                continue;
+            }
+            let properties = self.properties_of(root);
+            let owned_by = properties.as_ref().map_or_else(
+                || OwnerKey::Agent(AgentKey::from(root_prim.owner_id)),
+                |properties| properties.owner,
+            );
+            let set_to = properties.and_then(|properties| properties.group);
+            let count = if owned_by == record.owner {
+                &mut owner
+            } else if record.group.is_some() && set_to == record.group {
+                &mut group
+            } else {
+                &mut other
+            };
+            *count = count.saturating_add(1);
+        }
+        record.owner_prims = owner;
+        record.group_prims = group;
+        record.other_prims = other;
+        record.total_prims = owner.saturating_add(group).saturating_add(other);
+        record
+    }
+
     /// The parcel that does not let `agent` rez at `position`, if one covers
     /// it: one without "everyone may build" that the agent does not own.
     ///
@@ -3812,6 +3857,7 @@ pub(crate) fn answer_world_request(
                         let mut record = parcel.clone();
                         record.snap_selection = *snap_selection;
                         record.request_result = ParcelRequestResult::Multiple;
+                        let record = world.with_prim_counts(record);
                         sim.enqueue_parcel_properties(&record);
                     }
                 }
@@ -3830,6 +3876,7 @@ pub(crate) fn answer_world_request(
                     record.snap_selection = *snap_selection;
                     record
                 });
+                let record = record.map(|record| world.with_prim_counts(record));
                 send_parcel_or_no_data(sim, record, *sequence_id);
             }
         }
@@ -3849,6 +3896,7 @@ pub(crate) fn answer_world_request(
                 parcel.sequence_id = *sequence_id;
                 parcel.clone()
             });
+            let record = record.map(|record| world.with_prim_counts(record));
             send_parcel_or_no_data(sim, record, *sequence_id);
         }
         // The parcel's traffic score. A parcel with no grid-wide listing is
@@ -5665,6 +5713,46 @@ mod test {
             .parcels
             .push(region_wide_parcel(RegionLocalParcelId(1), owner, "Plot"));
         world
+    }
+
+    /// A parcel record answered to a viewer counts the prims standing on it
+    /// now, the owner's apart from everybody else's, as About Land's Objects
+    /// tab reads them.
+    #[test]
+    fn a_parcel_record_counts_its_prims() -> Result<(), String> {
+        let mut world = one_parcel(OwnerKey::Agent(agent(1)));
+        for (id, owner) in [(10_u32, 1_u128), (11, 1), (12, 2)] {
+            world.objects.push(box_prim(
+                RegionLocalObjectId(id),
+                ObjectKey::from(uuid::Uuid::from_u128(u128::from(id))),
+                agent(owner),
+                Vector {
+                    x: 20.0,
+                    y: 20.0,
+                    z: 25.0,
+                },
+                Vector {
+                    x: 1.0,
+                    y: 1.0,
+                    z: 1.0,
+                },
+            ));
+        }
+        let stored = world
+            .parcel_by_local_id(RegionLocalParcelId(1))
+            .cloned()
+            .ok_or("no parcel")?;
+        let record = world.with_prim_counts(stored);
+        assert_eq!(
+            (
+                record.owner_prims,
+                record.group_prims,
+                record.other_prims,
+                record.total_prims
+            ),
+            (2, 0, 1, 3)
+        );
+        Ok(())
     }
 
     /// The overlay's class numbers are the reference viewer's

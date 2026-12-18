@@ -591,6 +591,21 @@ impl Viewer {
         }
     }
 
+    /// The linkset roots the simulator asked to have highlighted (About
+    /// Land's Show), in the order they were highlighted. None is selected.
+    ///
+    /// # Errors
+    ///
+    /// As [`read`](Self::read).
+    pub async fn highlights(&self) -> Result<Vec<SelectedObject>, DriverError> {
+        match self.read(Probe::Highlights).await? {
+            ProbeReadout::Highlights(highlights) => Ok(highlights),
+            other => {
+                Err(self.unexpected("read highlights", &ResponseBody::Readout { readout: other }))
+            }
+        }
+    }
+
     /// One inventory folder by path — each segment a sub-folder's exact name
     /// — or nothing while no folder is there.
     ///

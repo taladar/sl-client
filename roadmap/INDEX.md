@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 265 |
+| ready | 264 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1752 |
+| done | 1753 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2253** |
@@ -325,12 +325,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (265)
+## ready (264)
 
 ### viewer
 
-- [`viewer-about-land-objects-return`](ready/viewer-about-land-objects-return.md)
-  — About Land — object return, editable autoreturn & small option gaps
 - [`viewer-about-release-notes`](ready/viewer-about-release-notes.md) — Link the
   simulator's release notes from the About floater
 - [`viewer-ambient-wind-sound`](ready/viewer-ambient-wind-sound.md) — Ambient
@@ -1111,7 +1109,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1752)
+## done (1753)
 
 ### protocol
 
@@ -1499,6 +1497,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-about-land-list-save-leaves-flags-stale`](done/viewer-about-land-list-save-leaves-flags-stale.md)
   — Saving an allow or ban list on OpenSim leaves About Land's access flags
   stale
+- [`viewer-about-land-objects-return`](done/viewer-about-land-objects-return.md)
+  — About Land — object return, editable autoreturn & small option gaps
 - [`viewer-about-land-options-tab`](done/viewer-about-land-options-tab.md) —
   About Land floater — Options tab
 - [`viewer-about-landmark-floater`](done/viewer-about-landmark-floater.md) —

@@ -26,9 +26,10 @@
 //! - The **wire side** (`sync_selection_wire`): every object added to the
 //!   set is sent in an `ObjectSelect` ([`Command::RequestObjectProperties`]),
 //!   whose `ObjectProperties` reply is folded back onto the node; every
-//!   object removed is sent in an `ObjectDeselect`. A simulator-forced
-//!   selection (`ForceObjectSelect`) replaces or extends the set, and an
-//!   object killed out of the scene is pruned.
+//!   object removed is sent in an `ObjectDeselect`. A simulator's
+//!   `ForceObjectSelect` (About Land's Show) deselects on a reset and then
+//!   only **highlights** its objects' linksets, as the reference does, and an
+//!   object killed out of the scene is pruned from both.
 //! - The **highlight** (`apply_selection_highlight`): every face mesh of a
 //!   selected object (and its linkset children) gets a translucent unlit
 //!   overlay child. Which overlay follows the reference's own split by object
@@ -351,13 +352,25 @@ impl Plugin for EditSelectionPlugin {
                     answer_selection_probes,
                     clear_selection_on_escape,
                     delete_selected_objects,
-                    ingest_selection_events,
                     sync_selection_wire,
-                    apply_selection_highlight,
                     apply_face_cursor_highlight,
                 )
                     .chain()
                     .run_if(crate::edit_tool::edit_tool_active_or_settling),
+            )
+            // Not gated: a simulator's highlight (About Land's Show) arrives and
+            // is drawn with the Build window closed, as the reference draws its
+            // highlighted objects whatever the tool. Out of build mode the
+            // selection is empty, so the intake has only the highlights to fold
+            // and the reconcile only them to draw — and nothing at all to walk
+            // when there are none.
+            .add_systems(
+                Update,
+                (ingest_selection_events, apply_selection_highlight)
+                    .chain()
+                    .after(delete_selected_objects)
+                    .before(sync_selection_wire)
+                    .before(apply_face_cursor_highlight),
             )
             // The inventory drag-drop hover outline is NOT build-mode work — you
             // can drop an item onto an in-world object without opening the Build
@@ -947,8 +960,8 @@ fn delete_selected_objects(
 }
 
 /// Fold the session's selection-related events into the set: `ObjectProperties`
-/// replies onto their nodes, a simulator-forced selection into the set, and a
-/// killed object out of it.
+/// replies onto their nodes, a simulator's `ForceObjectSelect` into the
+/// highlights, and a killed object out of both.
 fn ingest_selection_events(
     mut events: MessageReader<SlEvent>,
     state: Res<ObjectState>,
@@ -967,22 +980,25 @@ fn ingest_selection_events(
                     );
                 }
             }
+            // The simulator's answer to About Land's Show (`ParcelSelectObjects`):
+            // despite the name it **highlights** — the reference's
+            // `processForceObjectSelect` deselects everything on a reset, then
+            // `highlightObjectAndFamily`s each object ("Don't select, just
+            // highlight"). Selecting them instead opened them for editing and
+            // took the resident's own selection away. The deselect goes out on
+            // the wire as any deselect does (`sync_selection_wire`): nothing on
+            // the simulator's side was deselected by its message.
             SlSessionEvent::ForceObjectSelect {
                 reset_list,
                 objects,
             } => {
                 if *reset_list {
                     selection.clear();
-                    wire.synced.clear();
                 }
                 for scoped in objects {
-                    if let (Some(full), Some(entity)) =
-                        (state.full_key(scoped), state.entity_by_scoped(scoped))
-                    {
-                        selection.insert(*scoped, full, entity);
-                        // Simulator-initiated: already selected on the sim's
-                        // side, so do not echo an ObjectSelect back.
-                        wire.synced.insert(*scoped);
+                    let root = state.linkset_root_of(scoped).unwrap_or(*scoped);
+                    if let Some(entity) = state.entity_by_scoped(&root) {
+                        selection.highlight(root, entity);
                     }
                 }
             }
@@ -990,6 +1006,7 @@ fn ingest_selection_events(
                 if selection.is_selected(*local_id) {
                     selection.remove(*local_id);
                 }
+                selection.unhighlight(*local_id);
                 selection
                     .rect_pending_mut()
                     .retain(|(scoped, _entity)| scoped != local_id);
@@ -1038,8 +1055,9 @@ fn sync_selection_wire(
 }
 
 /// Keep the selection highlight overlays in step with the set: every face mesh
-/// under a selected object (or one tentatively swept by the rubber band) gets a
-/// translucent overlay child sharing its mesh; stale overlays are despawned.
+/// under a selected object (or one tentatively swept by the rubber band, or one
+/// the simulator asked to have highlighted) gets a translucent overlay child
+/// sharing its mesh; stale overlays are despawned.
 ///
 /// Runs its reconciliation every frame — the face sets are small and the walk
 /// is cheap — so a face rebuilt by an LOD swap (which despawns the old face
@@ -1094,8 +1112,20 @@ fn apply_selection_highlight(
                 &mut objects,
             );
         }
-        collect_worn_faces(&objects, &world.worn, &mut desired);
     }
+    // The simulator's highlight is drawn whatever the tool, in the tentative
+    // colour: the reference draws its highlighted objects in the same
+    // highlight colours a rubber band's sweep takes.
+    for (_scoped, entity) in selection.highlighted() {
+        world.collect_faces(
+            *entity,
+            HighlightKind::Pending,
+            HighlightKind::Pending,
+            &mut desired,
+            &mut objects,
+        );
+    }
+    collect_worn_faces(&objects, &world.worn, &mut desired);
     // Despawn stale overlays; an overlay whose face is still highlighted stays,
     // taking the new colour in place rather than being rebuilt. That matters for
     // a mesh face, whose overlay is a derived wireframe mesh: promoting one
@@ -2311,6 +2341,47 @@ mod tests {
                 .count(),
             0,
             "the outline goes when the drag leaves the object"
+        );
+    }
+
+    /// **A simulator's highlight is drawn with the Build window closed**, in the
+    /// tentative colour, and goes when it is dropped — About Land's Show is
+    /// pressed with no build tool up, and the reference draws its highlighted
+    /// objects whatever the tool.
+    #[test]
+    fn a_highlight_is_drawn_outside_build_mode() {
+        use bevy::prelude::*;
+
+        use super::HighlightKind;
+        use crate::world_api::EditToolState;
+
+        let (mut app, root, face) = face_app(false, ObjectCategory::Prim);
+        app.insert_resource(EditToolState::default());
+        app.add_systems(bevy::app::Update, super::apply_selection_highlight);
+        let mut selection = SelectionSet::default();
+        selection.highlight(scoped(1), root);
+        app.insert_resource(selection);
+        app.update();
+        let kinds: Vec<HighlightKind> = app
+            .world_mut()
+            .query::<(&ChildOf, &super::SelectionHighlightOverlay)>()
+            .iter(app.world())
+            .filter(|(child_of, _overlay)| child_of.parent() == face)
+            .map(|(_child_of, overlay)| overlay.kind)
+            .collect();
+        assert_eq!(kinds, vec![HighlightKind::Pending]);
+
+        app.world_mut()
+            .resource_mut::<SelectionSet>()
+            .unhighlight_all();
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<super::SelectionHighlightOverlay>>()
+                .iter(app.world())
+                .count(),
+            0,
+            "the outline stayed after the highlight was dropped"
         );
     }
 

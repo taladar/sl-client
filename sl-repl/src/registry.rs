@@ -3851,12 +3851,12 @@ fn all_specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             name: "select_parcel_objects",
-            usage: "<local_id> <return_type-u32> [object_ids=]",
+            usage: "<local_id> <return_type-u32> [owner_ids=]",
             build: |args, ctx| {
                 Ok(Command::SelectParcelObjects {
                     local_id: scoped_parcel(ctx, args.req_parse(ctx, "local_id", 0, "i32")?)?,
                     return_type: ParcelReturnType(args.req_parse(ctx, "return_type", 1, "u32")?),
-                    object_ids: args.vec_object(ctx, "object_ids", 2)?,
+                    owner_ids: args.vec_owner(ctx, "owner_ids", 2)?,
                 })
             },
         },

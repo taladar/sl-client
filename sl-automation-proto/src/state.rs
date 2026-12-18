@@ -35,6 +35,10 @@ pub enum Probe {
     Notifications,
     /// The edit selection ([`SelectedObject`]s).
     Selection,
+    /// The linksets the simulator asked the viewer to highlight — About
+    /// Land's Show — which are not selected ([`SelectedObject`]s, each a
+    /// root, none primary).
+    Highlights,
     /// One inventory folder by path ([`InventoryFolderReadout`]).
     Inventory {
         /// Which inventory the path starts in.
@@ -79,6 +83,7 @@ impl fmt::Display for Probe {
             Self::Conversations => f.write_str("conversations"),
             Self::Notifications => f.write_str("notifications"),
             Self::Selection => f.write_str("selection"),
+            Self::Highlights => f.write_str("highlights"),
             Self::Inventory { root, path } => {
                 let root = match root {
                     InventoryRoot::Agent => "agent",
@@ -118,6 +123,8 @@ pub enum ProbeReadout {
     Notifications(Vec<NotificationReadout>),
     /// The edit selection in selection order, the primary last.
     Selection(Vec<SelectedObject>),
+    /// The highlighted linkset roots, in the order they were highlighted.
+    Highlights(Vec<SelectedObject>),
     /// The inventory folder, or nothing while no folder is at the path.
     Inventory(Option<InventoryFolderReadout>),
     /// Every folder of the tree, the root first and each folder before its

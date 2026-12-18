@@ -42,7 +42,10 @@ OpenSim, as the estate owner:
   from the pie by one viewer from another.
   [[test-e2e-live-opensim-telehub]] took [[api-g8]]'s telehub methods: the
   Telehub window's Connect, Add Spawn, Remove Spawn and Disconnect, on the
-  local OpenSim's `East Region`.
+  local OpenSim's `East Region`. [[viewer-about-land-objects-return]] took
+  [[api-g7]]'s `ParcelSelectObjects`, `ParcelSetOtherCleanTime` and the
+  by-class `ParcelReturnObjects`: About Land's Show, autoreturn field and
+  Return… on the owner's objects, in the same region.
 
 aditi:
 

@@ -14189,9 +14189,12 @@ impl Session {
         Ok(())
     }
 
-    /// Selects (highlights) objects on a parcel via `ParcelSelectObjects`.
-    /// `return_type` selects which objects; pass [`ParcelReturnType::LIST`] with
-    /// `object_ids` to select specific objects.
+    /// Asks the simulator to highlight objects on a parcel via
+    /// `ParcelSelectObjects`; it answers with `ForceObjectSelect`.
+    /// `return_type` picks the class of objects; pass
+    /// [`ParcelReturnType::LIST`] with `owner_ids` to highlight those owners'
+    /// objects — the message's `ReturnIDs` are owner ids, as the reference's
+    /// owner list sends them and OpenSim's `SendForceObjectSelect` reads them.
     ///
     /// # Errors
     ///
@@ -14201,12 +14204,13 @@ impl Session {
         &mut self,
         local_id: ScopedParcelId,
         return_type: ParcelReturnType,
-        object_ids: &[ObjectKey],
+        owner_ids: &[OwnerKey],
         now: Instant,
     ) -> Result<(), Error> {
         let circuit = self.circuit_for_scope(local_id.circuit)?;
         let local_id = local_id.id;
-        circuit.send_parcel_select_objects(local_id, return_type.0, object_ids, now)?;
+        let owner_ids: Vec<Uuid> = owner_ids.iter().map(OwnerKey::uuid).collect();
+        circuit.send_parcel_select_objects(local_id, return_type.0, &owner_ids, now)?;
         Ok(())
     }
 

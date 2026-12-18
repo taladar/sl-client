@@ -2,7 +2,7 @@
 id: viewer-about-land-objects-return
 title: About Land — object return, editable autoreturn & small option gaps
 topic: viewer
-status: ready
+status: done
 origin: Firestorm full-parity audit (2026-08-19)
 refs: [viewer-parcel-options-general, viewer-parcel-options-access-media,
   viewer-about-land-options-tab]
@@ -33,3 +33,27 @@ command exists).
 Reference (Firestorm, read-only): `indra/newview/llfloaterland.cpp`
 (LLPanelLandObjects, LLPanelLandAccess),
 `indra/newview/skins/default/xui/en/floater_about_land.xml`.
+
+## Done (2026-12-18)
+
+The Objects tab has Show and Return… per class, Return objects… for the
+owner picked in the owner list (double-click opens the owner's profile) and
+an editable autoreturn field; the Access tab has "Sell passes to", the
+Options tab Teleport. Each control is gated as the reference gates it
+(`isParcelModifiableByAgent` with the three `LAND_RETURN_*` group powers,
+and a god let through everywhere).
+Show's highlight is kept apart from the edit selection
+(`SelectionSet::highlighted`) and drawn whether or not the Build tool is
+open, as `ForceObjectSelect` is in the reference; automation reads it as
+`Probe::Highlights`. `SelectParcelObjects` now names owners, as its
+`ReturnIDs` are on the wire.
+
+Found on the way: About Land bound the agent's cached parcel record and
+never asked again, so its counts were the ones at login; it now asks on
+open, as the reference does. The fake grid counted no prims in a parcel
+record and highlighted every object whatever the class; it now counts them
+when it answers and highlights by the return's class rule.
+
+The stage `land_objects` (fake grid and the local OpenSim's
+`East Region`) shows, sets the autoreturn time and returns; both backends
+passed on both.

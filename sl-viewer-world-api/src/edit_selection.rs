@@ -73,6 +73,10 @@ pub struct SelectionSet {
     /// The objects a live rubber-band drag currently sweeps (tentative,
     /// highlight-only until the drag commits).
     rect_pending: Vec<(ScopedObjectId, Entity)>,
+    /// The linkset roots the simulator asked the viewer to **highlight**
+    /// (`ForceObjectSelect`, the answer to About Land's Show) — drawn, never
+    /// selected, as the reference's `highlightObjectAndFamily` does.
+    highlighted: Vec<(ScopedObjectId, Entity)>,
 }
 
 impl SelectionSet {
@@ -279,6 +283,34 @@ impl SelectionSet {
     #[must_use]
     pub fn rect_pending(&self) -> &[(ScopedObjectId, Entity)] {
         &self.rect_pending
+    }
+
+    /// The linkset roots the simulator asked to have highlighted, for the
+    /// highlight pass and the automation probe.
+    #[must_use]
+    pub fn highlighted(&self) -> &[(ScopedObjectId, Entity)] {
+        &self.highlighted
+    }
+
+    /// Highlight a linkset by its root (a no-op if already highlighted) — the
+    /// reference's `highlightObjectAndFamily`, which ignores the "select owned
+    /// only" setting and never selects.
+    pub fn highlight(&mut self, root: ScopedObjectId, entity: Entity) {
+        if !self.highlighted.iter().any(|(held, _entity)| *held == root) {
+            self.highlighted.push((root, entity));
+        }
+    }
+
+    /// Drop every highlight — the reference's `unhighlightAll`, which About
+    /// Land calls before each Show, after each return and when it closes. The
+    /// selection itself is untouched.
+    pub fn unhighlight_all(&mut self) {
+        self.highlighted.clear();
+    }
+
+    /// Drop the highlight of one object that left the scene.
+    pub fn unhighlight(&mut self, scoped: ScopedObjectId) {
+        self.highlighted.retain(|(held, _entity)| *held != scoped);
     }
 
     /// Locally echo an edited name / description onto the **primary** node's
@@ -914,5 +946,33 @@ mod tests {
             .push((scoped(5), Entity::PLACEHOLDER));
         set.clear();
         assert!(set.is_empty() && set.rect_pending().is_empty());
+    }
+
+    /// A highlight is not a selection: it neither selects nor is dropped by a
+    /// deselect, highlighting a linkset twice lists it once, and only the
+    /// unhighlight calls take it away.
+    #[test]
+    fn a_highlight_is_kept_apart_from_the_selection() {
+        let mut set = SelectionSet::default();
+        set.highlight(scoped(3), Entity::PLACEHOLDER);
+        set.highlight(scoped(3), Entity::PLACEHOLDER);
+        set.highlight(scoped(4), Entity::PLACEHOLDER);
+        assert!(set.is_empty(), "a highlight selected something");
+        let listed = |set: &SelectionSet| -> Vec<u32> {
+            set.highlighted()
+                .iter()
+                .map(|(scoped, _entity)| scoped.id.0)
+                .collect()
+        };
+        assert_eq!(listed(&set), vec![3, 4]);
+
+        insert(&mut set, 1);
+        set.clear();
+        assert_eq!(listed(&set), vec![3, 4], "a deselect dropped a highlight");
+
+        set.unhighlight(scoped(3));
+        assert_eq!(listed(&set), vec![4]);
+        set.unhighlight_all();
+        assert!(set.highlighted().is_empty());
     }
 }

@@ -1169,8 +1169,10 @@ pub enum Command {
         local_id: ScopedParcelId,
         /// Which objects to select (combine `ParcelReturnType` constants).
         return_type: ParcelReturnType,
-        /// Explicit object ids (used with `ParcelReturnType::LIST`).
-        object_ids: Vec<ObjectKey>,
+        /// The owners whose objects to highlight, with
+        /// `ParcelReturnType::LIST` — the message's `ReturnIDs` are owner ids,
+        /// as the reference's owner list sends them and OpenSim reads them.
+        owner_ids: Vec<OwnerKey>,
     },
     /// Deed a parcel to a group (`ParcelDeedToGroup`).
     DeedParcelToGroup {

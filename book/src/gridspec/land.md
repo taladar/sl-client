@@ -255,11 +255,35 @@ and `osParcelJoin` reshape land through the same code (`land_shapes`).
 | `ParcelObjectOwnersReply` transport | event queue (`UDPDeprecated` in the template; not measured) | UDP | as its grid |
 | a return addressed to a parcel | not measured | by class (`RT_OWNER`, `RT_GROUP`, `RT_OTHER`) or by the owners named (`RT_LIST`, measured); the task list is **ignored** (`LandObject.ReturnLandObjects`) | `FakeOpensim` the same; `FakeSl` also takes the named tasks |
 | a return addressed to the whole region (`LocalID = -1`) | not measured | the named tasks only (the top-objects window's return; from the source, `ReturnObjectsInParcel`) | both flavours |
+| a highlight (`ParcelSelectObjects`) | not measured | by class, or the owners named (`RT_LIST`); answered with `ForceObjectSelect` and nothing when none match; needs the land-options right (`LandManagementModule.ClientOnParcelSelectObjects`) | both flavours, by the return's own class rule, nothing when none match |
+| the autoreturn time (`ParcelSetOtherCleanTime`) | not measured | stored, in minutes; no record pushed after it, the next request reads it (measured) | stored |
+| the prim counts in a parcel record | the parcel's | the parcel's | counted from the prims standing on it when a request is answered |
 
 A return on OpenSim cannot take one object: it takes everything its owner has
 on the parcel. `parcel-object-owners` therefore rezzes and returns the object
 of an account that owns nothing anywhere on the local grid, and tallies and
-returns it as the land owner.
+returns it as the land owner; the `land_objects` stage returns the estate
+owner's own objects in `East Region`, where it owns nothing else.
+
+About Land's Objects tab acts on these as the reference does
+(`LLPanelLandObjects`). Each class has **Show**, which asks for the
+highlight, and **Return…**, which asks for it too and then confirms with the
+reference's notification for the class and the parcel's owner
+(`ReturnObjectsOwnedBySelf`, `ReturnObjectsNotOwnedByGroup`, …); OK sends
+the return and the notice, and every answer drops the highlight. A class is
+open when the parcel holds some of it and the agent may return it: on its
+own land only while the land is leased, on a group's with the group's return
+power for the class (`LAND_RETURN_GROUP_OWNED`, `LAND_RETURN_GROUP_SET`,
+`LAND_RETURN_NON_GROUP`), and as a god anywhere. An owner picked in the
+owner list is highlighted (`RT_LIST`), and **Return objects…** returns that
+owner's objects; a double-click opens the owner's profile. The autoreturn
+field sends a changed time on Enter or when focus leaves it. The highlight is
+drawn whether or not the Build tool is open, and is dropped when the window
+closes. After a return the viewer asks for the owner tally again; it re-sends
+the grid's own last record rather than the window's draft, as the reference
+re-sends the parcel, so a half-made edit does not go out with a return. The
+window asks for the parcel's record each time it opens, as the reference
+does, since a grid pushes no record for a rez or a return.
 
 ## Transactions
 

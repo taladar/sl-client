@@ -465,9 +465,16 @@ about-land-owner-objects = Owned by parcel owner:
 about-land-group-objects = Set to group:
 about-land-other-objects = Owned by others:
 about-land-selected-objects = Selected / sat upon:
-about-land-autoreturn = Auto-return (minutes):
+about-land-autoreturn = Auto-return other residents' objects (minutes, 0 for off):
+# Each object class's actions: highlight its objects, and return them after a
+# confirmation.
+about-land-show = Show
+about-land-return = Return…
 about-land-object-owners = Object Owners:
 about-land-refresh = Refresh
+# Returns the objects of the owner picked in the list below, after a
+# confirmation.
+about-land-return-listed = Return objects…
 about-land-owners-empty = No objects on this parcel.
 # The object-owner tally's status, beside Refresh: another About Land window on
 # this region asked first, and its answer would be indistinguishable from this
@@ -508,6 +515,8 @@ about-land-snapshot = Snapshot:
 about-land-landing-point = Landing point:
 about-land-landing-set = Set here
 about-land-landing-clear = Clear
+# Teleports to the parcel's landing point (Firestorm's FIRE-10043).
+about-land-landing-teleport = Teleport
 about-land-teleport-routing = Teleport routing:
 # Search categories (ParcelCategory 0–7).
 about-land-cat-none = Any category
@@ -546,6 +555,11 @@ about-land-access-payment = Must have payment info on file
 about-land-access-age = Must be age-verified
 about-land-access-group = Allow group access
 about-land-access-passes = Sell passes
+# Who may buy a pass: anyone, or only the parcel's group (which then enters by
+# pass rather than by group access).
+about-land-pass-to = Sell passes to:
+about-land-pass-to-anyone = Anyone
+about-land-pass-to-group = Group
 about-land-pass-price = Pass price (L$):
 about-land-pass-hours = Pass hours:
 about-land-allowed = Allowed Residents

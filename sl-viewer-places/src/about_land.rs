@@ -72,10 +72,12 @@ use sl_client_bevy::{
     AgentKey, Asset, AssetKey, AssetType, CircuitId, Command, EstateCovenant, LandArea,
     LindenAmount, Maturity, OwnerKey, ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope,
     ParcelCategory, ParcelFlags, ParcelInfo, ParcelMediaUpdateInfo, ParcelObjectOwner,
-    ParcelObjectOwnersPart, ParcelUpdate, ProductType, RegionCoordinates, RegionFlags,
-    RegionLocalParcelId, ScopedParcelId, SlAgentParcel, SlCommand, SlCurrentRegion, SlEvent,
-    SlIdentity, SlParcel, SlRegionIdentity, SlSessionEvent, TextureKey, Uuid,
+    ParcelObjectOwnersPart, ParcelReturnType, ParcelStatus, ParcelUpdate, ProductType,
+    RegionCoordinates, RegionFlags, RegionLocalParcelId, ScopedParcelId, SlAgentParcel, SlCommand,
+    SlCurrentRegion, SlEvent, SlIdentity, SlParcel, SlRegionIdentity, SlSessionEvent, TextureKey,
+    Uuid, Vector, group_powers,
 };
+use sl_viewer_ui_core::double_click::DoubleClickWindow;
 
 use crate::edit_fields::{FieldSeed, seed_field_deferred, seed_one_field, set_combo};
 use crate::floater::{
@@ -84,7 +86,9 @@ use crate::floater::{
 };
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::{AvatarPicked, OpenAvatarPicker};
+use crate::intents::{BeginTeleportFlow, TeleportTarget, issue_teleport};
 use crate::intents::{GroupPicked, OpenGroupPicker};
+use crate::intents::{OpenAvatarProfile, OpenGroupProfile};
 use crate::intents::{OpenTexturePicker, PickerKind, TexturePicked};
 use crate::inventory_properties::format_unix_date;
 use crate::land_environment::{
@@ -92,6 +96,7 @@ use crate::land_environment::{
     spawn_land_environment_panel,
 };
 use crate::name_revisions::{NameRevisions, ViewBuilt};
+use crate::notifications::{NotificationResponse, OkCancel, ShowNotification, TemplateRef};
 use crate::social::GroupsModel;
 use crate::ui::{column, row};
 use crate::ui_checkbox::{CheckboxSpec, spawn_checkbox};
@@ -99,20 +104,22 @@ use crate::ui_combo::{ComboChanged, ComboSelection, ComboSpec, spawn_combo};
 use crate::ui_font::UiFont;
 use crate::ui_name_link::{NameLink, NameLinkSpec, NameTarget, set_name_link, spawn_name_link};
 use crate::ui_spawn::{self, ButtonSpec, LabeledRowSpec, UiLabel, spawn_button};
-use crate::ui_spinner::{SpinStep, SpinnerSpec, spawn_spinner};
+use crate::ui_spinner::{FieldCommits, SpinStep, SpinnerSpec, spawn_spinner};
 use crate::ui_tab::{
     DEFAULT_ELLIPSIS, TabContainerHandle, TabPlacement, TabSpec, fill_tab_container,
     spawn_tab_container,
 };
 use crate::ui_table::{
     TableAlign, TableColumn, TableColumnKind, TableColumnWidth, TableSelectionMode, TableSpec,
-    set_table_cell, spawn_table, spawn_table_row,
+    TableState, set_table_cell, spawn_table, spawn_table_row,
 };
 use crate::ui_text::set_text;
 use crate::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
 use crate::virtual_list::{VirtualList, VirtualRow, layout_virtual_lists};
 use crate::world_api::AgentRegionPosition;
 use crate::world_api::AvatarState;
+use crate::world_api::SelectionSet;
+use sl_viewer_social::AgentGodLevel;
 
 /// The floater's body font size, in logical pixels.
 const FONT_SIZE: f32 = 13.0;
@@ -156,10 +163,43 @@ const PICK_BAN: &str = "about-land-ban";
 /// `OpenGroupPicker::field`).
 const PICK_GROUP: &str = "about-land-group";
 
+/// The confirmation before returning the objects of one owner — the parcel
+/// owner's (another resident's), or the resident picked from the owner list.
+const RETURN_OWNED_BY_USER: TemplateRef<OkCancel> = TemplateRef::new("ReturnObjectsOwnedByUser");
+
+/// The confirmation before returning this resident's own objects from their own
+/// parcel.
+const RETURN_OWNED_BY_SELF: TemplateRef<OkCancel> = TemplateRef::new("ReturnObjectsOwnedBySelf");
+
+/// The confirmation before returning the objects set to (or deeded to) a group.
+const RETURN_DEEDED_TO_GROUP: TemplateRef<OkCancel> =
+    TemplateRef::new("ReturnObjectsDeededToGroup");
+
+/// The confirmation before returning everyone else's objects from this
+/// resident's own parcel.
+const RETURN_NOT_OWNED_BY_SELF: TemplateRef<OkCancel> =
+    TemplateRef::new("ReturnObjectsNotOwnedBySelf");
+
+/// The confirmation before returning everyone else's objects from another
+/// resident's parcel.
+const RETURN_NOT_OWNED_BY_USER: TemplateRef<OkCancel> =
+    TemplateRef::new("ReturnObjectsNotOwnedByUser");
+
+/// The confirmation before returning the objects not set to the group from a
+/// group-owned parcel.
+const RETURN_NOT_OWNED_BY_GROUP: TemplateRef<OkCancel> =
+    TemplateRef::new("ReturnObjectsNotOwnedByGroup");
+
+/// The Access tab's "Sell passes to" choices, in combo order: anyone, or only
+/// the parcel's group.
+const PASS_TO_KEYS: &[&str] = &["about-land-pass-to-anyone", "about-land-pass-to-group"];
+
 /// The object-owners table: type, name, object count, most recent rez.
 const OWNERS_TABLE: TableSpec = TableSpec {
     element: "about-land-owners",
-    selection: TableSelectionMode::None,
+    // One owner at a time, as the reference's list: the pick is highlighted
+    // and is what Return objects… returns.
+    selection: TableSelectionMode::Single,
     columns: &[
         TableColumn {
             header_key: "about-land-owners-type",
@@ -331,6 +371,23 @@ struct AboutLandState {
     shown_fields: Option<FieldText>,
     /// Bumped when the object-owner tally changes, to rebuild its table view.
     owners_revision: u64,
+    /// The owner picked in the object-owners table, whose objects are
+    /// highlighted and whom **Return objects…** returns — the reference's
+    /// `mSelectedOwners`, cleared with the list.
+    selected_owner: Option<OwnerKey>,
+    /// The owners table's selection revision this window last read.
+    owners_selection_read: u64,
+    /// The owner row pressed last and when, for the double-click that opens
+    /// the owner's profile (rows are pooled, so the owner is the identity).
+    owner_click: Option<(OwnerKey, f64)>,
+    /// The Access tab's "Sell passes to" choice: `true` for the group. Only the
+    /// window keeps it — the reference's combo is a view of the flags, not a
+    /// flag of its own: choosing the group clears `USE_ACCESS_GROUP`.
+    pass_to_group: bool,
+    /// What the autoreturn field was last given, or `None` before the first
+    /// write — so a record arriving mid-typing does not overwrite the typing
+    /// (see [`seed_one_field`]).
+    shown_autoreturn: Option<String>,
     /// Bumped when the allow list changes.
     allow_revision: u64,
     /// Bumped when the ban list changes.
@@ -478,6 +535,151 @@ impl TallyStatus {
     }
 }
 
+/// The three classes of object the Objects tab counts, shows and returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ObjectClass {
+    /// The parcel owner's own objects.
+    Owner,
+    /// The objects set to the parcel's group.
+    Group,
+    /// Everybody else's.
+    Other,
+}
+
+impl ObjectClass {
+    /// The class's `ReturnType` on the wire — the reference's `RT_OWNER`,
+    /// `RT_GROUP` and `RT_OTHER`.
+    const fn return_type(self) -> ParcelReturnType {
+        match self {
+            Self::Owner => ParcelReturnType::OWNER,
+            Self::Group => ParcelReturnType::GROUP,
+            Self::Other => ParcelReturnType::OTHER,
+        }
+    }
+
+    /// How many of the parcel's objects are of this class.
+    const fn count(self, parcel: &ParcelInfo) -> i32 {
+        match self {
+            Self::Owner => parcel.owner_prims,
+            Self::Group => parcel.group_prims,
+            Self::Other => parcel.other_prims,
+        }
+    }
+
+    /// The tag in the class's buttons' test ids.
+    const fn token(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Group => "group",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Which classes of object the agent may show and return on a window's parcel
+/// — the reference's `LLViewerParcelMgr::isParcelModifiableByAgent` with each
+/// class's group power: the owner of a leased parcel may return every class,
+/// and on a group-owned parcel each class takes its own power in the owning
+/// group; a god may return every class anywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct ReturnRights {
+    /// The parcel owner's objects (`GP_LAND_RETURN_GROUP_OWNED`).
+    owner: bool,
+    /// The objects set to the group (`GP_LAND_RETURN_GROUP_SET`).
+    group: bool,
+    /// Everybody else's (`GP_LAND_RETURN_NON_GROUP`).
+    other: bool,
+}
+
+impl ReturnRights {
+    /// The agent's rights on `state`'s parcel: none before the parcel resolves
+    /// and none in the read-only place-profile mode.
+    fn of(state: &AboutLandState, agent: Option<AgentKey>, standing: AgentStanding<'_>) -> Self {
+        let (Some(parcel), Some(agent)) = (&state.parcel, agent) else {
+            return Self::default();
+        };
+        if state.read_only {
+            return Self::default();
+        }
+        let groups = standing.groups;
+        // A god may return anything, leased or not
+        // (`LLViewerParcelMgr::isParcelOwnedByAgent`).
+        let may = |power: u64| {
+            standing.god
+                || match parcel.owner {
+                    // An agent-owned parcel is the owner's only while leased, as the
+                    // reference's check adds.
+                    OwnerKey::Agent(owner) => {
+                        owner == agent && parcel.status == ParcelStatus::Leased
+                    }
+                    OwnerKey::Group(group) => groups.has_power(group, power),
+                }
+        };
+        Self {
+            owner: may(group_powers::LAND_RETURN_GROUP_OWNED),
+            group: may(group_powers::LAND_RETURN_GROUP_SET),
+            other: may(group_powers::LAND_RETURN_NON_GROUP),
+        }
+    }
+
+    /// Whether the agent may show and return `class`.
+    const fn allows(self, class: ObjectClass) -> bool {
+        match class {
+            ObjectClass::Owner => self.owner,
+            ObjectClass::Group => self.group,
+            ObjectClass::Other => self.other,
+        }
+    }
+
+    /// Whether the agent may return anything here — what opens the autoreturn
+    /// field and the owner list's return.
+    const fn any(self) -> bool {
+        self.owner || self.group || self.other
+    }
+}
+
+/// What the agent's rights over land rest on besides the parcel: its groups'
+/// powers and whether it is a god.
+#[derive(Clone, Copy)]
+struct AgentStanding<'a> {
+    /// The agent's group memberships and powers.
+    groups: &'a GroupsModel,
+    /// Whether the simulator has granted the agent god powers.
+    god: bool,
+}
+
+impl<'a> AgentStanding<'a> {
+    /// The standing read from the roster and the god level — no god in a host
+    /// without the notices, which keeps no level.
+    fn of(groups: &'a GroupsModel, god: Option<&AgentGodLevel>) -> Self {
+        Self {
+            groups,
+            god: god.is_some_and(|level| level.is_god()),
+        }
+    }
+}
+
+/// A return waiting on its confirmation: what goes out on **OK**.
+#[derive(Debug, Clone)]
+struct PendingReturn {
+    /// The window that asked.
+    window: Entity,
+    /// The confirmation raised for it.
+    confirm: TemplateRef<OkCancel>,
+    /// The return to send.
+    command: Command,
+    /// The notice that says it was sent, as the reference posts it.
+    notice: ShowNotification,
+}
+
+/// The return confirmation in flight, if any.
+///
+/// One slot for the whole viewer, as Top Objects keeps: the confirmations are
+/// modal alerts, and a [`NotificationResponse`] names the template rather than
+/// the window that raised it.
+#[derive(Resource, Debug, Default)]
+struct AboutLandConfirm(Option<PendingReturn>);
+
 impl AboutLandState {
     /// Clear the model for a fresh open (subject not yet bound).
     fn reset(&mut self, read_only: bool) {
@@ -499,6 +701,10 @@ impl AboutLandState {
         self.shown_fields = None;
         self.pending_sequence = None;
         self.owners_revision = self.owners_revision.wrapping_add(1);
+        self.selected_owner = None;
+        self.owner_click = None;
+        self.pass_to_group = false;
+        self.shown_autoreturn = None;
     }
 
     /// Empty both access lists and bump their revisions.
@@ -580,6 +786,13 @@ impl AboutLandState {
     /// The scoped id for the bound parcel, given the current circuit.
     fn scoped(&self, identity: &SlIdentity) -> Option<ScopedParcelId> {
         Some(ScopedParcelId::new(identity.circuit_id?, self.target?))
+    }
+
+    /// Whether the window's parcel is in the region the agent is in — false
+    /// for a window a teleport left behind, whose parcel id now names another
+    /// region's parcel.
+    fn is_on_agent_region(&self, identity: &SlIdentity) -> bool {
+        self.bound_circuit.is_some() && self.bound_circuit == identity.circuit_id
     }
 }
 
@@ -789,8 +1002,22 @@ struct ObjectHandles {
     other_objects: Option<Entity>,
     /// The selected-object-count value node.
     selected_objects: Option<Entity>,
-    /// The auto-return-time value node.
+    /// The auto-return-time field, in minutes.
     autoreturn: Option<Entity>,
+    /// The owner row's Show button.
+    show_owner: Option<Entity>,
+    /// The group row's Show button.
+    show_group: Option<Entity>,
+    /// The other row's Show button.
+    show_other: Option<Entity>,
+    /// The owner row's Return… button.
+    return_owner: Option<Entity>,
+    /// The group row's Return… button.
+    return_group: Option<Entity>,
+    /// The other row's Return… button.
+    return_other: Option<Entity>,
+    /// The owner list's **Return objects…** button.
+    return_listed: Option<Entity>,
     /// The object-owners table's virtual-list viewport.
     owners_viewport: Option<Entity>,
     /// The object-owners table root.
@@ -810,6 +1037,8 @@ struct OptionsHandles {
     snapshot_value: Option<Entity>,
     /// The landing-point coordinate value node.
     landing_point: Option<Entity>,
+    /// The Teleport button beside the landing point (Firestorm's FIRE-10043).
+    teleport: Option<Entity>,
 }
 
 /// The retained handles of the Media tab.
@@ -835,6 +1064,8 @@ struct SoundHandles {
 /// The retained handles of the Access tab.
 #[derive(Debug, Default)]
 struct AccessHandles {
+    /// The "Sell passes to" combo anchor.
+    pass_combo: Option<Entity>,
     /// The pass-price edit field.
     pass_price_field: Option<Entity>,
     /// The pass-hours edit field.
@@ -1002,7 +1233,7 @@ struct AboutLandUi {
 }
 
 /// A press-dispatch tag on the floater's buttons.
-#[derive(Component, Debug, Clone, Copy)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 enum AboutLandAction {
     /// Commit the edit draft via [`Command::UpdateParcel`].
     Apply,
@@ -1022,6 +1253,31 @@ enum AboutLandAction {
     AddAllowed,
     /// Open the avatar picker to add to the ban list.
     AddBanned,
+    /// Highlight one class of the parcel's objects.
+    ShowObjects(ObjectClass),
+    /// Return one class of the parcel's objects, once confirmed.
+    ReturnObjects(ObjectClass),
+    /// Return the objects of the owner picked in the owner list, once
+    /// confirmed.
+    ReturnListedOwner,
+    /// Teleport to the parcel's landing point.
+    TeleportToLanding,
+}
+
+impl AboutLandAction {
+    /// Whether the press only reads — allowed in any window, whatever the
+    /// agent's rights. The object actions are judged by their own rights
+    /// ([`ReturnRights`]) rather than by `can_edit`, which is ownership.
+    const fn needs_ownership(self) -> bool {
+        !matches!(
+            self,
+            Self::RefreshOwners
+                | Self::ShowObjects(_)
+                | Self::ReturnObjects(_)
+                | Self::ReturnListedOwner
+                | Self::TeleportToLanding
+        )
+    }
 }
 
 /// A marker carrying which pick a texture swatch button opens.
@@ -1049,7 +1305,17 @@ impl Plugin for AboutLandPlugin {
         }
         app.init_resource::<LandSequence>()
             .init_resource::<OwnerTallyQueue>()
+            .init_resource::<AboutLandConfirm>()
+            // The highlight Show draws, kept with the edit selection; the edit
+            // plugin owns it, and a host without one (a test) still answers.
+            .init_resource::<SelectionSet>()
             .add_message::<OpenAboutLand>()
+            .add_message::<ShowNotification>()
+            .add_message::<NotificationResponse>()
+            .add_message::<BeginTeleportFlow>()
+            .add_message::<OpenAvatarProfile>()
+            .add_message::<OpenGroupProfile>()
+            .add_message::<crate::ui_spinner::SpinnerStepped>()
             .add_systems(
                 Update,
                 // After the manager's command pass — see `FloaterSystems`: the
@@ -1062,30 +1328,47 @@ impl Plugin for AboutLandPlugin {
             .add_systems(
                 Update,
                 (
-                    ingest_about_land_events,
-                    drive_owner_tallies,
-                    update_owner_tally_status,
-                    refresh_on_names,
-                    seed_edit_fields,
-                    update_control_enable,
-                    update_general_tab,
-                    update_editable_tab,
-                    update_covenant_tab,
-                    update_objects_tab,
-                    update_environment_tab,
-                    aim_environment_panel,
-                    sync_owners_view,
-                    sync_allow_view,
-                    sync_ban_view,
-                    apply_combo_edits,
-                    apply_texture_edits,
-                    apply_avatar_picks,
-                    apply_group_picks,
+                    (
+                        ingest_about_land_events,
+                        drive_owner_tallies,
+                        update_owner_tally_status,
+                        refresh_on_names,
+                        seed_edit_fields,
+                        update_control_enable,
+                        update_general_tab,
+                        update_editable_tab,
+                        update_covenant_tab,
+                        update_objects_tab,
+                        update_object_actions,
+                        commit_autoreturn,
+                    )
+                        .chain(),
+                    (
+                        update_environment_tab,
+                        aim_environment_panel,
+                        sync_owners_view,
+                        follow_owner_selection,
+                        sync_allow_view,
+                        sync_ban_view,
+                        apply_combo_edits,
+                        apply_texture_edits,
+                        apply_avatar_picks,
+                        apply_group_picks,
+                    )
+                        .chain(),
                 )
                     .chain()
                     .after(open_about_land)
                     .before(layout_virtual_lists)
                     .run_if(any_with_component::<AboutLandState>),
+            )
+            // Not gated on an open window: the answer to a return's
+            // confirmation may come after its window closed (the return still
+            // goes out, as the reference's callback still sends it), and the
+            // highlight is dropped once the last window has gone.
+            .add_systems(
+                Update,
+                (answer_return_confirmations, unhighlight_on_close).after(open_about_land),
             )
             .add_systems(
                 Update,
@@ -1271,9 +1554,17 @@ pub fn spawn_about_land_specimen(
     commands.init_resource::<SlIdentity>();
     commands.init_resource::<AgentRegionPosition>();
     commands.init_resource::<OwnerTallyQueue>();
+    commands.init_resource::<AboutLandConfirm>();
+    commands.init_resource::<SelectionSet>();
+    commands.init_resource::<GroupsModel>();
+    commands.init_resource::<AvatarState>();
     commands.init_resource::<Messages<OpenAvatarPicker>>();
     commands.init_resource::<Messages<OpenGroupPicker>>();
     commands.init_resource::<Messages<OpenTexturePicker>>();
+    commands.init_resource::<Messages<ShowNotification>>();
+    commands.init_resource::<Messages<BeginTeleportFlow>>();
+    commands.init_resource::<Messages<OpenAvatarProfile>>();
+    commands.init_resource::<Messages<OpenGroupProfile>>();
 
     let tabs = build_land_content(commands, parent, cx.font_size);
     let general = &tabs.general;
@@ -1456,16 +1747,69 @@ fn build_objects_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> 
     handles.parcel_capacity = Some(spawn_value_node(commands, parcel_capacity_row, font_size));
     let impact_row = spawn_labeled_row(commands, panel, "about-land-parcel-impact", font_size);
     handles.parcel_impact = Some(spawn_value_node(commands, impact_row, font_size));
-    let owner_row = spawn_labeled_row(commands, panel, "about-land-owner-objects", font_size);
-    handles.owner_objects = Some(spawn_value_node(commands, owner_row, font_size));
-    let group_row = spawn_labeled_row(commands, panel, "about-land-group-objects", font_size);
-    handles.group_objects = Some(spawn_value_node(commands, group_row, font_size));
-    let other_row = spawn_labeled_row(commands, panel, "about-land-other-objects", font_size);
-    handles.other_objects = Some(spawn_value_node(commands, other_row, font_size));
+    // Each class's count, then its Show and Return… — the reference's rows.
+    let classes = [
+        (
+            ObjectClass::Owner,
+            "about-land-owner-objects",
+            &mut handles.owner_objects,
+            &mut handles.show_owner,
+            &mut handles.return_owner,
+        ),
+        (
+            ObjectClass::Group,
+            "about-land-group-objects",
+            &mut handles.group_objects,
+            &mut handles.show_group,
+            &mut handles.return_group,
+        ),
+        (
+            ObjectClass::Other,
+            "about-land-other-objects",
+            &mut handles.other_objects,
+            &mut handles.show_other,
+            &mut handles.return_other,
+        ),
+    ];
+    for (class, label_key, count, show, give_back) in classes {
+        let class_row = spawn_labeled_row(commands, panel, label_key, font_size);
+        *count = Some(spawn_value_node(commands, class_row, font_size));
+        *show = Some(spawn_object_button(
+            commands,
+            class_row,
+            "about-land-show",
+            &format!("show-{}", class.token()),
+            AboutLandAction::ShowObjects(class),
+            font_size,
+        ));
+        *give_back = Some(spawn_object_button(
+            commands,
+            class_row,
+            "about-land-return",
+            &format!("return-{}", class.token()),
+            AboutLandAction::ReturnObjects(class),
+            font_size,
+        ));
+    }
     let selected_row = spawn_labeled_row(commands, panel, "about-land-selected-objects", font_size);
     handles.selected_objects = Some(spawn_value_node(commands, selected_row, font_size));
     let autoreturn_row = spawn_labeled_row(commands, panel, "about-land-autoreturn", font_size);
-    handles.autoreturn = Some(spawn_value_node(commands, autoreturn_row, font_size));
+    // Gated by the return rights (`update_object_actions`), not by ownership:
+    // a group officer with a return power sets it too.
+    handles.autoreturn = Some(spawn_text_input(
+        commands,
+        autoreturn_row,
+        &TextInputSpec {
+            font_size,
+            width_glyphs: 6.0,
+            tab_index: 3,
+            max_characters: Some(6),
+            ..TextInputSpec::new(
+                "about-land-autoreturn-field",
+                TextInputKind::NonNegativeInteger,
+            )
+        },
+    ));
 
     let header = spawn_row(commands, panel);
     spawn_key_label(
@@ -1484,6 +1828,14 @@ fn build_objects_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> 
         false,
         font_size,
     );
+    handles.return_listed = Some(spawn_object_button(
+        commands,
+        header,
+        "about-land-return-listed",
+        "return-listed",
+        AboutLandAction::ReturnListedOwner,
+        font_size,
+    ));
     handles.owners_status = Some(spawn_disabled_value(commands, header, font_size));
     let table = spawn_bounded_table(commands, panel, &OWNERS_TABLE, font_size);
     handles.owners_viewport = Some(table.viewport);
@@ -1618,6 +1970,14 @@ fn build_options_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> 
         true,
         font_size,
     );
+    handles.teleport = Some(spawn_object_button(
+        commands,
+        landing_buttons,
+        "about-land-landing-teleport",
+        "landing-teleport",
+        AboutLandAction::TeleportToLanding,
+        font_size,
+    ));
     let routing_row = spawn_labeled_row(commands, panel, "about-land-teleport-routing", font_size);
     handles.landing_combo = Some(spawn_options_combo(
         commands,
@@ -1770,6 +2130,24 @@ fn build_access_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> A
         CheckKind::Flag(ParcelFlags::USE_PASS_LIST),
         font_size,
     );
+    let pass_to_row = spawn_labeled_row(commands, panel, "about-land-pass-to", font_size);
+    let pass_labels: Vec<String> = PASS_TO_KEYS.iter().map(|key| (*key).to_owned()).collect();
+    // Not edit-gated like the other combos: it opens only while passes are
+    // sold on a list-limited parcel (`update_object_actions`).
+    let pass_combo = spawn_combo(
+        commands,
+        pass_to_row,
+        &ComboSpec {
+            element: "about-land-pass-to-combo",
+            labels: &pass_labels,
+            active: 0,
+            tab_index: 2,
+            font_size,
+            translate_labels: true,
+        },
+    );
+    commands.entity(pass_combo).insert(InteractionDisabled);
+    handles.pass_combo = Some(pass_combo);
     let price_row = spawn_labeled_row(commands, panel, "about-land-pass-price", font_size);
     handles.pass_price_field = Some(spawn_edit_spinner(
         commands,
@@ -2194,9 +2572,26 @@ fn start_land_open(
     match request.subject {
         AboutLandSubject::CurrentParcel(local_id) => {
             if let Some(parcel) = bound {
+                // The agent's copy fills the window at once, but it is as old
+                // as its last push, and a grid pushes no record for a rez or a
+                // return: the Objects tab's counts would be the ones at login.
+                // So the parcel is asked for again, as the reference asks on
+                // every open (`LLViewerParcelMgr::selectParcelAt`), and the
+                // answer merges in like any later record for it.
+                let refresh_at = parcel.point_inside();
                 state.bind(parcel, identity);
                 if let Some(scoped) = state.scoped(identity) {
                     request_tab_data(state, window, scoped, tallies, commands);
+                }
+                if let Some((x, y)) = refresh_at {
+                    commands.write(SlCommand(Command::RequestParcelProperties {
+                        west: x,
+                        south: y,
+                        east: x,
+                        north: y,
+                        sequence_id: sequence.next(),
+                        snap_selection: false,
+                    }));
                 }
             } else {
                 // No local copy — ask the sim for it by id and bind on the reply.
@@ -2918,7 +3313,12 @@ fn update_general_tab(
 /// The checkboxes are matched to their window by walking up from each one
 /// ([`host_floater`]) — see [`update_control_enable`] for why a sweep is wrong.
 fn update_editable_tab(
-    mut windows: Query<(Entity, &mut AboutLandDirty, &AboutLandUi, &AboutLandState)>,
+    mut windows: Query<(
+        Entity,
+        &mut AboutLandDirty,
+        &AboutLandUi,
+        &mut AboutLandState,
+    )>,
     checks: Query<(Entity, &AboutLandCheck, Has<Checked>)>,
     host: FloaterHost,
     mut combos: Query<&mut ComboSelection>,
@@ -2926,11 +3326,15 @@ fn update_editable_tab(
     mut texts: Query<(&mut Text, &mut TextColor)>,
     mut commands: Commands,
 ) {
-    for (window, mut dirty, ui, state) in &mut windows {
+    for (window, mut dirty, ui, mut state) in &mut windows {
         if !dirty.editable_values {
             continue;
         }
         dirty.editable_values = false;
+        // A record that opens the parcel to all or stops the passes puts the
+        // combo back to anyone, as the reference's refresh does.
+        follow_pass_buyers(&mut state);
+        let state = &*state;
         let texts = &mut texts;
         for (entity, check, is_ticked) in &checks {
             if host.of(entity) != Some(window) {
@@ -2938,6 +3342,11 @@ fn update_editable_tab(
             }
             set_check_marker(&mut commands, entity, is_ticked, check.kind.checked(state));
         }
+        set_combo(
+            &mut combos,
+            ui.access_handles.pass_combo,
+            usize::from(state.pass_to_group),
+        );
         let draft = &state.draft;
         set_combo(
             &mut combos,
@@ -3049,18 +3458,33 @@ fn update_covenant_tab(
     }
 }
 
-/// Refresh each window's Objects tab read-only values in place.
+/// Refresh each window's Objects tab values in place: the counts, and the
+/// autoreturn field unless the resident is typing in it.
 fn update_objects_tab(
-    mut windows: Query<(&mut AboutLandDirty, &AboutLandUi, &AboutLandState)>,
+    mut windows: Query<(&mut AboutLandDirty, &AboutLandUi, &mut AboutLandState)>,
     mut texts: Query<(&mut Text, &mut TextColor)>,
+    mut fields: Query<&mut EditableText>,
 ) {
-    for (mut dirty, ui, state) in &mut windows {
+    for (mut dirty, ui, mut state) in &mut windows {
         if !dirty.objects_values {
             continue;
         }
         dirty.objects_values = false;
         let texts = &mut texts;
         let handles = &ui.object_handles;
+        let Some(clean_time) = state.parcel.as_ref().map(|parcel| parcel.other_clean_time) else {
+            continue;
+        };
+        let want = clean_time.to_string();
+        let mut left = want.clone();
+        seed_one_field(
+            &mut fields,
+            handles.autoreturn,
+            &want,
+            state.shown_autoreturn.as_deref(),
+            &mut left,
+        );
+        state.shown_autoreturn = Some(left);
         let Some(parcel) = &state.parcel else {
             continue;
         };
@@ -3102,11 +3526,156 @@ fn update_objects_tab(
             handles.selected_objects,
             &parcel.selected_prims.to_string(),
         );
-        set_value_node(
-            texts,
-            handles.autoreturn,
-            &parcel.other_clean_time.to_string(),
-        );
+    }
+}
+
+/// Grey or open each window's own object and landing actions by what each one
+/// needs — the reference's `LLPanelLandObjects::refresh` for the object rows,
+/// FIRE-10043 for Teleport and `LLPanelLandAccess::refresh` for the pass
+/// combo. Every frame: the inputs are a parcel record, the group roster and a
+/// table pick, and a dozen controls are cheap to compare.
+///
+/// - **Show** / **Return…** of a class: the agent may return that class
+///   ([`ReturnRights`]) and the parcel holds some of it.
+/// - **Return objects…**: an owner is picked in the list and the agent may
+///   return anything here.
+/// - The autoreturn field: the agent may return anything here.
+/// - **Teleport**: the parcel has a landing point.
+/// - "Sell passes to": the agent may edit the parcel, entry is limited to a
+///   list and passes are sold.
+///
+/// The object actions also need the window's region to be the agent's: a
+/// window left behind by a teleport names a parcel id that means another
+/// parcel now.
+fn update_object_actions(
+    windows: Query<(&AboutLandState, &AboutLandUi)>,
+    identity: Res<SlIdentity>,
+    groups: Res<GroupsModel>,
+    god: Option<Res<AgentGodLevel>>,
+    disabled: Query<(), With<InteractionDisabled>>,
+    mut commands: Commands,
+) {
+    let standing = AgentStanding::of(&groups, god.as_deref());
+    for (state, ui) in &windows {
+        let here = state.is_on_agent_region(&identity);
+        let rights = if here {
+            ReturnRights::of(state, identity.agent_id, standing)
+        } else {
+            ReturnRights::default()
+        };
+        let parcel = state.parcel.as_ref();
+        let class_open = |class: ObjectClass| {
+            rights.allows(class) && parcel.is_some_and(|parcel| class.count(parcel) > 0)
+        };
+        let objects = &ui.object_handles;
+        let flags = state.draft.parcel_flags;
+        let wanted = [
+            (objects.show_owner, class_open(ObjectClass::Owner)),
+            (objects.return_owner, class_open(ObjectClass::Owner)),
+            (objects.show_group, class_open(ObjectClass::Group)),
+            (objects.return_group, class_open(ObjectClass::Group)),
+            (objects.show_other, class_open(ObjectClass::Other)),
+            (objects.return_other, class_open(ObjectClass::Other)),
+            (
+                objects.return_listed,
+                rights.any() && state.selected_owner.is_some(),
+            ),
+            (objects.autoreturn, rights.any()),
+            (
+                ui.options_handles.teleport,
+                here && parcel.is_some_and(|parcel| !is_unset(&parcel.user_location)),
+            ),
+            (
+                ui.access_handles.pass_combo,
+                state.can_edit
+                    && flags.contains(ParcelFlags::USE_ACCESS_LIST)
+                    && flags.contains(ParcelFlags::USE_PASS_LIST),
+            ),
+        ];
+        for (entity, open) in wanted {
+            let Some(entity) = entity else {
+                continue;
+            };
+            let is_disabled = disabled.contains(entity);
+            if open && is_disabled {
+                commands.entity(entity).remove::<InteractionDisabled>();
+            } else if !open && !is_disabled {
+                commands.entity(entity).insert(InteractionDisabled);
+            }
+        }
+    }
+}
+
+/// Whether a landing point is unset — the reference's `isExactlyZero`.
+fn is_unset(location: &RegionCoordinates) -> bool {
+    [location.x(), location.y(), location.z()]
+        .into_iter()
+        .all(|axis| axis.abs() <= 0.0)
+}
+
+/// Send an autoreturn time the resident committed (`Enter`, or focus leaving
+/// the field) — `ParcelSetOtherCleanTime`, only when it differs from the
+/// parcel's, as `LLPanelLandObjects::onCommitClean` sends it — and take it into
+/// the window's record as the reference does (`setCleanOtherTime`): OpenSim
+/// pushes no parcel record after it. An
+/// empty field reads as 0 (never), as the reference's `atoi` reads it.
+///
+/// The field is then re-seeded whatever happened, so a time the agent may not
+/// set, or one past the field's range, goes back to the parcel's.
+fn commit_autoreturn(
+    mut commits: FieldCommits,
+    mut windows: Query<(&mut AboutLandState, &mut AboutLandDirty, &AboutLandUi)>,
+    fields: Query<&EditableText>,
+    identity: Res<SlIdentity>,
+    groups: Res<GroupsModel>,
+    god: Option<Res<AgentGodLevel>>,
+    mut commands: MessageWriter<SlCommand>,
+) {
+    let standing = AgentStanding::of(&groups, god.as_deref());
+    let autoreturn_fields: Vec<Entity> = windows
+        .iter()
+        .filter_map(|(_state, _dirty, ui)| ui.object_handles.autoreturn)
+        .collect();
+    for commit in commits.take(|entity| autoreturn_fields.contains(&entity)) {
+        let Some((mut state, mut dirty, _ui)) = windows
+            .iter_mut()
+            .find(|(_state, _dirty, ui)| ui.object_handles.autoreturn == Some(commit.field))
+        else {
+            continue;
+        };
+        let Ok(editor) = fields.get(commit.field) else {
+            continue;
+        };
+        let text = commit.text(editor);
+        // Re-seed unconditionally: what was typed is either the record now or
+        // refused.
+        state.shown_autoreturn = None;
+        dirty.objects_values = true;
+        let minutes = match text.trim() {
+            "" => Some(0),
+            typed => typed.parse::<i32>().ok().filter(|minutes| *minutes >= 0),
+        };
+        let rights = ReturnRights::of(&state, identity.agent_id, standing);
+        let (Some(minutes), true, true) =
+            (minutes, rights.any(), state.is_on_agent_region(&identity))
+        else {
+            continue;
+        };
+        let Some(scoped) = state.scoped(&identity) else {
+            continue;
+        };
+        let Some(parcel) = state.parcel.as_mut() else {
+            continue;
+        };
+        if parcel.other_clean_time == minutes {
+            continue;
+        }
+        parcel.other_clean_time = minutes;
+        let seconds = u64::try_from(minutes).unwrap_or(0).saturating_mul(60);
+        commands.write(SlCommand(Command::SetParcelOtherCleanTime {
+            local_id: scoped,
+            clean_time: std::time::Duration::from_secs(seconds),
+        }));
     }
 }
 
@@ -3237,6 +3806,143 @@ fn sync_owners_view(
     }
 }
 
+/// Follow each window's pick in the object-owners table — the reference's
+/// `LLPanelLandObjects::onCommitList`: the picked owner becomes the one
+/// **Return objects…** returns, and their objects are highlighted
+/// (`ParcelSelectObjects` with the list type naming the owner).
+///
+/// A pick whose owner the list no longer holds at that row — a refresh
+/// emptied it — is dropped, along with the table's selection, as the
+/// reference's refresh clears `mSelectedOwners`.
+fn follow_owner_selection(
+    mut windows: Query<(&mut AboutLandState, &AboutLandUi)>,
+    mut tables: Query<&mut TableState>,
+    identity: Res<SlIdentity>,
+    mut selection: ResMut<SelectionSet>,
+    mut commands: MessageWriter<SlCommand>,
+) {
+    for (mut state, ui) in &mut windows {
+        let Some(mut table) = ui
+            .object_handles
+            .owners_table
+            .and_then(|table| tables.get_mut(table).ok())
+        else {
+            continue;
+        };
+        let picked = table
+            .primary_selected()
+            .and_then(|index| state.owners.get(index))
+            .map(|row| row.owner);
+        if state.selected_owner.is_some() && picked != state.selected_owner {
+            if picked.is_none() {
+                table.clear_selection();
+            }
+            state.selected_owner = None;
+        }
+        if table.selection_revision() == state.owners_selection_read {
+            continue;
+        }
+        state.owners_selection_read = table.selection_revision();
+        if picked == state.selected_owner {
+            continue;
+        }
+        state.selected_owner = picked;
+        let (Some(owner), true, Some(scoped)) = (
+            picked,
+            state.is_on_agent_region(&identity),
+            state.scoped(&identity),
+        ) else {
+            continue;
+        };
+        selection.unhighlight_all();
+        commands.write(SlCommand(Command::SelectParcelObjects {
+            local_id: scoped,
+            return_type: ParcelReturnType::LIST,
+            owner_ids: vec![owner],
+        }));
+    }
+}
+
+/// What an answered return sends, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the notice and the
+/// commands.
+#[derive(bevy::ecs::system::SystemParam)]
+struct ReturnSends<'w> {
+    /// The notice an **OK** posts.
+    notifications: MessageWriter<'w, ShowNotification>,
+    /// The return, the parcel re-sent and nothing else.
+    commands: MessageWriter<'w, SlCommand>,
+}
+
+/// Act on the answer to a return's confirmation — the reference's
+/// `callbackReturn*`: whatever the answer, the highlight Show or the pick put
+/// up is dropped; on **OK** the notice is posted and the return sent, and the
+/// window is brought up to date.
+///
+/// The reference re-sends the parcel (`sendParcelPropertiesUpdate`), whose echo
+/// carries the new counts, and empties its owner list. This sends the grid's
+/// own last record rather than the window's draft — a return must not carry a
+/// half-made edit out with it — and only from an owner, whose update the grid
+/// accepts; and it asks for the owner tally again rather than leaving the list
+/// empty, so the list shows what the return left.
+fn answer_return_confirmations(
+    mut responses: MessageReader<NotificationResponse>,
+    mut confirm: ResMut<AboutLandConfirm>,
+    mut windows: Query<&mut AboutLandState>,
+    mut selection: ResMut<SelectionSet>,
+    identity: Res<SlIdentity>,
+    mut tallies: ResMut<OwnerTallyQueue>,
+    sends: ReturnSends,
+) {
+    let ReturnSends {
+        mut notifications,
+        mut commands,
+    } = sends;
+    for response in responses.read() {
+        let Some(pending) = confirm
+            .0
+            .take_if(|pending| response.is_for(pending.confirm))
+        else {
+            continue;
+        };
+        selection.unhighlight_all();
+        if response.answer(pending.confirm) != Some(OkCancel::Ok) {
+            continue;
+        }
+        notifications.write(pending.notice);
+        commands.write(SlCommand(pending.command));
+        let Ok(mut state) = windows.get_mut(pending.window) else {
+            continue;
+        };
+        let Some(scoped) = state
+            .scoped(&identity)
+            .filter(|_scoped| state.is_on_agent_region(&identity))
+        else {
+            continue;
+        };
+        if state.can_edit
+            && let Some(mut record) = state.seeded.clone()
+        {
+            record.local_id = scoped.id();
+            commands.write(SlCommand(Command::UpdateParcel(Box::new(record))));
+        }
+        tallies.ask(pending.window, scoped);
+        state.tally = TallyStatus::Waiting;
+    }
+}
+
+/// Drop the highlight once an About Land window closes, as the reference
+/// unhighlights when its floater closes — what Show lit up belongs to the
+/// window that asked.
+fn unhighlight_on_close(
+    mut closed: RemovedComponents<AboutLandState>,
+    mut selection: ResMut<SelectionSet>,
+) {
+    if closed.read().count() > 0 {
+        selection.unhighlight_all();
+    }
+}
+
 /// Rebuild each window's allow-list view.
 fn sync_allow_view(
     mut windows: Query<(
@@ -3361,7 +4067,59 @@ fn populate_owner_rows(
                 continue;
             }
             spawn_table_row(&mut commands, row_entity, table, &OWNERS_TABLE);
+            commands.entity(row_entity).observe(on_owner_row_press);
             break;
+        }
+    }
+}
+
+/// A press on a pooled owner row: the table widget already owns the
+/// selection (which [`follow_owner_selection`] turns into a highlight), so
+/// this only adds the reference's double-click, which opens the owner's
+/// profile — the group's for a group (`LLPanelLandObjects::onDoubleClickOwner`).
+fn on_owner_row_press(
+    press: On<PointerPress>,
+    rows: Query<&VirtualRow>,
+    host: FloaterHost,
+    mut windows: Query<&mut AboutLandState>,
+    double_click: DoubleClickWindow,
+    mut avatar_profiles: MessageWriter<OpenAvatarProfile>,
+    mut group_profiles: MessageWriter<OpenGroupProfile>,
+) {
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(row) = rows.get(press.entity) else {
+        return;
+    };
+    let Some(window) = host.of(press.entity) else {
+        return;
+    };
+    let Ok(mut state) = windows.get_mut(window) else {
+        return;
+    };
+    let Some(owner) = row
+        .index
+        .and_then(|index| state.owners.get(index))
+        .map(|row| row.owner)
+    else {
+        return;
+    };
+    let now = double_click.now_secs();
+    let repeated = state
+        .owner_click
+        .is_some_and(|(last, time)| last == owner && double_click.holds(now - time));
+    if !repeated {
+        state.owner_click = Some((owner, now));
+        return;
+    }
+    state.owner_click = None;
+    match owner {
+        OwnerKey::Agent(agent) => {
+            avatar_profiles.write(OpenAvatarProfile { agent });
+        }
+        OwnerKey::Group(group) => {
+            group_profiles.write(OpenGroupProfile { group });
         }
     }
 }
@@ -3511,7 +4269,7 @@ fn bind_access_rows(
 fn on_about_land_check(
     change: On<ValueChange<bool>>,
     checks: Query<&AboutLandCheck>,
-    mut windows: Query<&mut AboutLandState>,
+    mut windows: Query<(&mut AboutLandState, &mut AboutLandDirty)>,
     parents: Query<&ChildOf>,
     floaters: Query<(Entity, &Floater)>,
     mut commands: Commands,
@@ -3523,7 +4281,7 @@ fn on_about_land_check(
     let Some(window) = host_floater(entity, &parents, &floaters) else {
         return;
     };
-    let Ok(mut state) = windows.get_mut(window) else {
+    let Ok((mut state, mut dirty)) = windows.get_mut(window) else {
         return;
     };
     if !state.can_edit || !check.kind.editable() {
@@ -3536,6 +4294,169 @@ fn on_about_land_check(
         return;
     }
     check.kind.toggle(&mut state.draft);
+    let to_group = state.pass_to_group;
+    follow_pass_buyers(&mut state);
+    if state.pass_to_group != to_group {
+        dirty.editable_values = true;
+    }
+}
+
+/// What the Objects and Options tabs' own actions reach, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the names a confirmation
+/// quotes, the highlight, the confirmation slot, the notices and the teleport.
+#[derive(bevy::ecs::system::SystemParam)]
+struct ObjectActionSinks<'w, 's> {
+    /// The group roster: the rights on a group's land, and group names.
+    groups: Res<'w, GroupsModel>,
+    /// The god level the simulator granted; absent in a host without the
+    /// notices, which counts the agent as no god.
+    god: Option<Res<'w, AgentGodLevel>>,
+    /// Resident names.
+    avatars: Res<'w, AvatarState>,
+    /// The highlight a Show replaces.
+    selection: ResMut<'w, SelectionSet>,
+    /// The return waiting on its confirmation.
+    confirm: ResMut<'w, AboutLandConfirm>,
+    /// The confirmations.
+    notifications: MessageWriter<'w, ShowNotification>,
+    /// The teleport overlay a Teleport opens.
+    begin_teleport: MessageWriter<'w, BeginTeleportFlow>,
+    /// The agent's region, whose handle a Teleport names.
+    regions: Query<'w, 's, &'static SlRegionIdentity, With<SlCurrentRegion>>,
+}
+
+impl ObjectActionSinks<'_, '_> {
+    /// An owner's name as a confirmation quotes it.
+    fn owner_name(&self, owner: OwnerKey) -> String {
+        match owner {
+            OwnerKey::Agent(agent) => self.avatars.label_text(agent),
+            OwnerKey::Group(group) => self.group_name(Some(group)),
+        }
+    }
+
+    /// A group's name, or nothing for no group.
+    fn group_name(&self, group: Option<sl_client_bevy::GroupKey>) -> String {
+        group
+            .and_then(|group| self.groups.group_name(group))
+            .map(str::to_owned)
+            .unwrap_or_default()
+    }
+
+    /// Ask the grid to highlight `return_type` of the parcel's objects —
+    /// dropping what is highlighted now first, as the reference's
+    /// `send_parcel_select_objects` does.
+    fn show(
+        &mut self,
+        scoped: ScopedParcelId,
+        return_type: ParcelReturnType,
+        owner_ids: Vec<OwnerKey>,
+        commands: &mut MessageWriter<SlCommand>,
+    ) {
+        self.selection.unhighlight_all();
+        commands.write(SlCommand(Command::SelectParcelObjects {
+            local_id: scoped,
+            return_type,
+            owner_ids,
+        }));
+    }
+
+    /// Raise `confirm` and keep `pending` until it is answered.
+    fn ask(&mut self, confirm: ShowNotification, pending: PendingReturn) {
+        self.notifications.write(confirm);
+        self.confirm.0 = Some(pending);
+    }
+}
+
+/// The confirmation and the notice for returning one class of `parcel`'s
+/// objects — the reference's `onClickReturn{Owner,Group,Other}Objects` and
+/// their callbacks.
+fn class_return(
+    class: ObjectClass,
+    parcel: &ParcelInfo,
+    agent: Option<AgentKey>,
+    sinks: &ObjectActionSinks,
+) -> (TemplateRef<OkCancel>, ShowNotification, ShowNotification) {
+    let count = class.count(parcel).to_string();
+    let own_parcel = matches!(parcel.owner, OwnerKey::Agent(owner) if Some(owner) == agent);
+    let (confirm, name, notice) = match class {
+        ObjectClass::Owner if own_parcel => (
+            RETURN_OWNED_BY_SELF,
+            None,
+            ShowNotification::new("OwnedObjectsReturned"),
+        ),
+        ObjectClass::Owner => {
+            let name = sinks.owner_name(parcel.owner);
+            (
+                RETURN_OWNED_BY_USER,
+                Some(name.clone()),
+                ShowNotification::new("OtherObjectsReturned").arg("NAME", name),
+            )
+        }
+        ObjectClass::Group => {
+            let name = sinks.group_name(parcel.group);
+            (
+                RETURN_DEEDED_TO_GROUP,
+                Some(name.clone()),
+                ShowNotification::new("GroupObjectsReturned").arg("GROUPNAME", name),
+            )
+        }
+        ObjectClass::Other => {
+            let notice = ShowNotification::new("UnOwnedObjectsReturned");
+            match parcel.owner {
+                OwnerKey::Group(_group) => (
+                    RETURN_NOT_OWNED_BY_GROUP,
+                    Some(sinks.group_name(parcel.group)),
+                    notice,
+                ),
+                _owner if own_parcel => (RETURN_NOT_OWNED_BY_SELF, None, notice),
+                OwnerKey::Agent(_agent) => (
+                    RETURN_NOT_OWNED_BY_USER,
+                    Some(sinks.owner_name(parcel.owner)),
+                    notice,
+                ),
+            }
+        }
+    };
+    let mut ask = ShowNotification::new(confirm.name()).arg("N", count);
+    if let Some(name) = name {
+        ask = ask.arg("NAME", name);
+    }
+    (confirm, ask, notice)
+}
+
+/// The confirmation and the notice for returning the objects of `owner`, picked
+/// in the owner list — `onClickReturnOwnerList` and its callback.
+fn listed_return(
+    owner: OwnerKey,
+    count: i32,
+    sinks: &ObjectActionSinks,
+) -> (TemplateRef<OkCancel>, ShowNotification, ShowNotification) {
+    let name = sinks.owner_name(owner);
+    let (confirm, notice) = match owner {
+        OwnerKey::Group(_group) => (
+            RETURN_DEEDED_TO_GROUP,
+            ShowNotification::new("GroupObjectsReturned").arg("GROUPNAME", name.clone()),
+        ),
+        OwnerKey::Agent(_agent) => (
+            RETURN_OWNED_BY_USER,
+            ShowNotification::new("OtherObjectsReturned2").arg("NAME", name.clone()),
+        ),
+    };
+    let ask = ShowNotification::new(confirm.name())
+        .arg("NAME", name)
+        .arg("N", count.to_string());
+    (confirm, ask, notice)
+}
+
+/// Where an About Land press goes besides the grid, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the pickers the parcel's
+/// own fields open, and what the object and landing actions reach.
+#[derive(bevy::ecs::system::SystemParam)]
+struct LandActionSinks<'w, 's> {
+    /// The avatar, group and texture pickers.
+    pickers: LandPickers<'w>,
+    /// The object and landing actions' resources and messages.
+    objects: ObjectActionSinks<'w, 's>,
 }
 
 /// Dispatch a floater button press, in the window it was pressed in.
@@ -3546,7 +4467,7 @@ fn on_about_land_action(
     host: FloaterHost,
     facts: LandActionFacts,
     mut sl_commands: MessageWriter<SlCommand>,
-    open_pickers: LandPickers,
+    sinks: LandActionSinks,
 ) {
     let LandActionFacts {
         identity,
@@ -3554,6 +4475,10 @@ fn on_about_land_action(
         fields,
         mut tallies,
     } = facts;
+    let LandActionSinks {
+        pickers: open_pickers,
+        objects: mut sinks,
+    } = sinks;
     let LandPickers {
         mut pickers,
         mut group_pickers,
@@ -3571,15 +4496,27 @@ fn on_about_land_action(
     let Ok((mut state, ui)) = windows.get_mut(window) else {
         return;
     };
-    // The owners refresh is a read; the rest write.
-    let is_read = matches!(action, AboutLandAction::RefreshOwners);
-    if !is_read && !state.can_edit {
+    // The owners refresh is a read and the object actions are judged by their
+    // own rights below; the rest write the parcel, which is the owner's.
+    if action.needs_ownership() && !state.can_edit {
         return;
     }
     let Some(scoped) = state.scoped(&identity) else {
         return;
     };
     match action {
+        AboutLandAction::ShowObjects(_)
+        | AboutLandAction::ReturnObjects(_)
+        | AboutLandAction::ReturnListedOwner
+        | AboutLandAction::TeleportToLanding => object_press(
+            *action,
+            window,
+            &state,
+            scoped,
+            &identity,
+            &mut sinks,
+            &mut sl_commands,
+        ),
         AboutLandAction::Apply => apply_draft(&mut state, ui, &fields, scoped, &mut sl_commands),
         AboutLandAction::RefreshOwners => {
             tallies.ask(window, scoped);
@@ -3638,6 +4575,107 @@ fn on_about_land_action(
     }
 }
 
+/// Act on a press of one of the Objects tab's buttons or the Options tab's
+/// Teleport, in `window` — each judged by what it needs, as
+/// [`update_object_actions`] greys them, since a press can reach a button the
+/// same frame its gate closes.
+///
+/// A return highlights what it is about to return first and raises the
+/// reference's confirmation; [`answer_return_confirmations`] sends it.
+fn object_press(
+    action: AboutLandAction,
+    window: Entity,
+    state: &AboutLandState,
+    scoped: ScopedParcelId,
+    identity: &SlIdentity,
+    sinks: &mut ObjectActionSinks,
+    commands: &mut MessageWriter<SlCommand>,
+) {
+    let Some(parcel) = state.parcel.as_ref() else {
+        return;
+    };
+    if !state.is_on_agent_region(identity) {
+        return;
+    }
+    let rights = ReturnRights::of(
+        state,
+        identity.agent_id,
+        AgentStanding::of(&sinks.groups, sinks.god.as_deref()),
+    );
+    match action {
+        AboutLandAction::ShowObjects(class) if rights.allows(class) => {
+            sinks.show(scoped, class.return_type(), Vec::new(), commands);
+        }
+        AboutLandAction::ReturnObjects(class)
+            if rights.allows(class) && class.count(parcel) > 0 =>
+        {
+            sinks.show(scoped, class.return_type(), Vec::new(), commands);
+            let (confirm, ask, notice) = class_return(class, parcel, identity.agent_id, sinks);
+            sinks.ask(
+                ask,
+                PendingReturn {
+                    window,
+                    confirm,
+                    command: Command::ReturnParcelObjects {
+                        local_id: scoped,
+                        return_type: class.return_type(),
+                        owner_ids: Vec::new(),
+                        task_ids: Vec::new(),
+                    },
+                    notice,
+                },
+            );
+        }
+        AboutLandAction::ReturnListedOwner if rights.any() => {
+            let Some(owner) = state.selected_owner else {
+                return;
+            };
+            let count = state
+                .owners
+                .iter()
+                .find(|row| row.owner == owner)
+                .map_or(0, |row| row.count);
+            sinks.show(scoped, ParcelReturnType::LIST, vec![owner], commands);
+            let (confirm, ask, notice) = listed_return(owner, count, sinks);
+            sinks.ask(
+                ask,
+                PendingReturn {
+                    window,
+                    confirm,
+                    command: Command::ReturnParcelObjects {
+                        local_id: scoped,
+                        return_type: ParcelReturnType::LIST,
+                        owner_ids: vec![owner],
+                        task_ids: Vec::new(),
+                    },
+                    notice,
+                },
+            );
+        }
+        AboutLandAction::TeleportToLanding if !is_unset(&parcel.user_location) => {
+            let Ok(region) = sinks.regions.single() else {
+                return;
+            };
+            let region_handle = region.0.region_handle;
+            issue_teleport(
+                commands,
+                &mut sinks.begin_teleport,
+                TeleportTarget {
+                    region_handle,
+                    position: parcel.user_location,
+                    look_at: Vector {
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                },
+                Some(parcel.name.clone()),
+            );
+        }
+        _refused => {}
+    }
+}
+
 /// Resolve and act on a per-row access Remove press, in the window it was
 /// pressed in.
 fn on_remove_access(
@@ -3683,21 +4721,59 @@ fn on_remove_access(
 /// Fold a combo pick into the draft of the window whose combo it was.
 fn apply_combo_edits(
     mut changed: MessageReader<ComboChanged>,
-    mut windows: Query<(&AboutLandUi, &mut AboutLandState)>,
+    mut windows: Query<(&AboutLandUi, &mut AboutLandState, &mut AboutLandDirty)>,
 ) {
     let frame: Vec<ComboChanged> = changed.read().copied().collect();
     if frame.is_empty() {
         return;
     }
-    for (ui, mut state) in &mut windows {
+    for (ui, mut state, mut dirty) in &mut windows {
         for event in &frame {
             if Some(event.combo) == ui.options_handles.category_combo {
                 state.draft.category =
                     ParcelCategory::from_u8(u8::try_from(event.active).unwrap_or(0));
             } else if Some(event.combo) == ui.options_handles.landing_combo {
                 state.draft.landing_type = u8::try_from(event.active).unwrap_or(0);
+            } else if Some(event.combo) == ui.access_handles.pass_combo {
+                choose_pass_buyers(&mut state, event.active == 1);
+                // The group check may have moved.
+                dirty.editable_values = true;
             }
         }
+    }
+}
+
+/// Fold the "Sell passes to" choice into the draft — the reference's
+/// `LLPanelLandAccess::onCommitAny`: on a list-limited parcel that sells
+/// passes, choosing the group turns group access off, so the group is let in by
+/// buying a pass rather than by being the group. A choice while the combo is
+/// closed (not the owner, or no passes sold) is not taken.
+const fn choose_pass_buyers(state: &mut AboutLandState, to_group: bool) {
+    let flags = state.draft.parcel_flags;
+    if !state.can_edit
+        || !flags.contains(ParcelFlags::USE_ACCESS_LIST)
+        || !flags.contains(ParcelFlags::USE_PASS_LIST)
+    {
+        return;
+    }
+    state.pass_to_group = to_group;
+    if to_group && flags.contains(ParcelFlags::USE_ACCESS_GROUP) {
+        state.draft.parcel_flags =
+            ParcelFlags::from_bits(flags.bits() & !ParcelFlags::USE_ACCESS_GROUP.bits());
+    }
+}
+
+/// Keep the "Sell passes to" choice in step with a checkbox just toggled — the
+/// reference's `onCommitGroupCheck` and the refresh after it: ticking group
+/// access while the passes go to the group puts them back to anyone, and a
+/// parcel open to all or selling no passes has its combo read anyone.
+const fn follow_pass_buyers(state: &mut AboutLandState) {
+    let flags = state.draft.parcel_flags;
+    if !flags.contains(ParcelFlags::USE_ACCESS_LIST)
+        || !flags.contains(ParcelFlags::USE_PASS_LIST)
+        || flags.contains(ParcelFlags::USE_ACCESS_GROUP)
+    {
+        state.pass_to_group = false;
     }
 }
 
@@ -4527,6 +5603,36 @@ fn spawn_action_button(
     button
 }
 
+/// A translated button for one of the Objects / Options tabs' own actions,
+/// with its own test id (`about-land-button:{id}`) — three Show buttons share a
+/// caption. Neither a write button nor edit-gated: [`update_object_actions`]
+/// greys it by what the action itself needs.
+fn spawn_object_button(
+    commands: &mut Commands,
+    parent: Entity,
+    label_key: &'static str,
+    id: &str,
+    action: AboutLandAction,
+    font_size: f32,
+) -> Entity {
+    let button = spawn_button(
+        commands,
+        parent,
+        ButtonSpec::bordered(UiLabel::key(label_key), format!("about-land-button:{id}"))
+            .compact()
+            .colors(BUTTON_BACKGROUND, BUTTON_BORDER)
+            .label_color(LABEL_COLOR)
+            .font_size(font_size)
+            .label_class(TEXT_CLASS),
+    )
+    .button;
+    commands
+        .entity(button)
+        .insert((action, InteractionDisabled))
+        .observe(on_about_land_action);
+    button
+}
+
 /// The shared Apply button for an editable tab.
 fn spawn_apply_button(commands: &mut Commands, parent: Entity, tab_index: i32, font_size: f32) {
     let row_entity = spawn_row(commands, parent);
@@ -4951,15 +6057,18 @@ mod tests {
     /// request the keying had to serialise.
     mod instances {
         use super::super::{
-            AboutLandAction, AboutLandDirty, AboutLandPlugin, AboutLandState, AboutLandSubject,
-            AboutLandUi, OWNER_TALLY_TIMEOUT_SECONDS, OpenAboutLand, OwnerTallyQueue, OwnersView,
-            TallyStatus, parcel_key,
+            AboutLandAction, AboutLandConfirm, AboutLandDirty, AboutLandPlugin, AboutLandState,
+            AboutLandSubject, AboutLandUi, AgentStanding, OWNER_TALLY_TIMEOUT_SECONDS, ObjectClass,
+            OpenAboutLand, OwnerTallyQueue, OwnersView, ReturnRights, TallyStatus,
+            choose_pass_buyers, follow_pass_buyers, parcel_key,
         };
         use crate::floater::{Floater, FloaterCommand, FloaterOp, FloaterPlugin};
         use crate::i18n::Translated;
         use crate::intents::GroupPicked;
+        use crate::notifications::ShowNotification;
         use crate::social::GroupsModel;
         use crate::ui::UiRoot;
+        use crate::ui_table::TableState;
         use crate::world_api::{AgentRegionPosition, AvatarState};
         use bevy::ecs::change_detection::Tick;
         use bevy::prelude::*;
@@ -4969,6 +6078,13 @@ mod tests {
             ParcelObjectOwnersPart, RegionHandle, RegionLocalParcelId, ScopedParcelId,
             SlAgentParcel, SlCommand, SlEvent, SlIdentity, SlSessionEvent, Uuid,
         };
+        use sl_client_bevy::{
+            Direction, GridCoordinates, LandArea, LandingType, LindenAmount, Maturity,
+            ParcelCategory, ParcelFlags, ParcelInfo, ParcelRequestResult, ParcelReturnType,
+            ParcelStatus, ProductType, RegionCoordinates, RegionFlags, RegionIdentity,
+            RegionTerrainComposition, SlCurrentRegion, SlRegionIdentity,
+        };
+        use sl_viewer_social::AgentGodLevel;
 
         /// A boxed error so tests use `?` rather than the disallowed
         /// `unwrap` / `expect`.
@@ -5655,6 +6771,442 @@ mod tests {
                 "the pick posted no parcel update carrying the group: {posted:?}"
             );
             Ok(())
+        }
+
+        /// The test identity's agent.
+        fn agent() -> AgentKey {
+            AgentKey::from(Uuid::from_u128(0xA9))
+        }
+
+        /// A parcel the test agent leases, holding `other` objects of other
+        /// residents, with a landing point.
+        fn own_parcel(other: i32) -> ParcelInfo {
+            ParcelInfo {
+                sequence_id: 0,
+                request_result: ParcelRequestResult::Single,
+                snap_selection: false,
+                self_count: 0,
+                other_count: 0,
+                public_count: 0,
+                local_id: RegionLocalParcelId(7),
+                owner: OwnerKey::Agent(agent()),
+                group: None,
+                auction_id: 0,
+                claim_date: 0,
+                claim_price: LindenAmount(0),
+                rent_price: LindenAmount(0),
+                aabb_min: RegionCoordinates::new(0.0, 0.0, 0.0),
+                aabb_max: RegionCoordinates::new(64.0, 64.0, 0.0),
+                area: LandArea(4096),
+                bitmap: Vec::new(),
+                status: ParcelStatus::Leased,
+                category: ParcelCategory::None,
+                max_prims: 1000,
+                sim_wide_max_prims: 15_000,
+                sim_wide_total_prims: 0,
+                total_prims: other.saturating_add(2),
+                owner_prims: 2,
+                group_prims: 0,
+                other_prims: other,
+                selected_prims: 0,
+                parcel_prim_bonus: 1.0,
+                other_clean_time: 5,
+                raw_parcel_flags: 0,
+                sale_price: None,
+                name: "Meadow".to_owned(),
+                description: String::new(),
+                music_url: None,
+                media_url: None,
+                media_id: None,
+                media_auto_scale: false,
+                auth_buyer_id: None,
+                snapshot_id: None,
+                pass_price: LindenAmount(0),
+                pass_hours: 0.0,
+                user_location: RegionCoordinates::new(30.0, 40.0, 25.0),
+                user_look_at: Direction::new(1.0, 0.0, 0.0),
+                landing_type: LandingType::Anywhere,
+                region_push_override: false,
+                region_deny_anonymous: false,
+                region_deny_identified: false,
+                region_deny_transacted: false,
+                region_deny_age_unverified: false,
+                region_allow_access_override: false,
+                parcel_environment_version: -1,
+                region_allow_environment_override: false,
+                see_avs: None,
+                any_av_sounds: None,
+                group_av_sounds: None,
+                media_data: None,
+                media_sharing: None,
+                obscure_moap: None,
+            }
+        }
+
+        /// Open a window and bind `parcel` to it, as the grid's record does.
+        fn bound_window(app: &mut App, parcel: ParcelInfo) -> Result<Entity, TestError> {
+            open(app, parcel.local_id.0);
+            let window = *windows(app).first().ok_or("no window opened")?;
+            let identity = app.world().resource::<SlIdentity>().clone();
+            app.world_mut()
+                .get_mut::<AboutLandState>(window)
+                .ok_or("the window has no state")?
+                .bind(parcel, &identity);
+            if let Some(mut dirty) = app.world_mut().get_mut::<AboutLandDirty>(window) {
+                dirty.objects_values = true;
+            }
+            app.update();
+            app.update();
+            Ok(window)
+        }
+
+        /// The button of `action`.
+        fn button(app: &mut App, action: AboutLandAction) -> Result<Entity, TestError> {
+            app.world_mut()
+                .query::<(Entity, &AboutLandAction)>()
+                .iter(app.world())
+                .find_map(|(entity, found)| (*found == action).then_some(entity))
+                .ok_or_else(|| format!("no {action:?} button").into())
+        }
+
+        /// Whether `entity` refuses input.
+        fn greyed(app: &App, entity: Entity) -> bool {
+            app.world()
+                .get::<bevy::ui::InteractionDisabled>(entity)
+                .is_some()
+        }
+
+        /// A primary press on `entity`, then a frame.
+        fn press(app: &mut App, entity: Entity) {
+            app.world_mut().trigger(PointerPress {
+                entity,
+                pointer: bevy::picking::events::Pointer::new(
+                    bevy::picking::pointer::PointerId::Mouse,
+                    bevy::picking::pointer::Location {
+                        target: bevy::camera::NormalizedRenderTarget::None {
+                            width: 800,
+                            height: 600,
+                        },
+                        position: Vec2::ZERO,
+                    },
+                ),
+                button: PointerButton::Primary,
+                hit: bevy::picking::backend::HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+                count: 1,
+            });
+            app.update();
+        }
+
+        /// The commands sent since the last drain.
+        fn sent(app: &mut App) -> Vec<Command> {
+            app.world_mut()
+                .resource_mut::<Messages<SlCommand>>()
+                .drain()
+                .map(|command| command.0)
+                .collect()
+        }
+
+        /// The commands sent since the last drain, as their debug text —
+        /// `Command` has no `PartialEq`.
+        fn sent_text(app: &mut App) -> Vec<String> {
+            texts_of(&sent(app))
+        }
+
+        /// `commands` as their debug text.
+        fn texts_of(commands: &[Command]) -> Vec<String> {
+            commands
+                .iter()
+                .map(|command| format!("{command:?}"))
+                .collect()
+        }
+
+        /// The notifications raised since the last drain, as name and args.
+        fn raised(app: &mut App) -> Vec<(&'static str, Vec<(String, String)>)> {
+            app.world_mut()
+                .resource_mut::<Messages<ShowNotification>>()
+                .drain()
+                .map(|raise| (raise.template, raise.args.pairs().to_vec()))
+                .collect()
+        }
+
+        /// **Return… on others' objects** highlights them and asks first: the
+        /// reference's `ParcelSelectObjects` then the self-owned confirmation
+        /// with the count, and only the answer sends the return.
+        #[test]
+        fn returning_others_objects_highlights_them_and_asks_first() -> Result<(), TestError> {
+            let mut app = land_app();
+            let _window = bound_window(&mut app, own_parcel(3))?;
+            let return_other =
+                button(&mut app, AboutLandAction::ReturnObjects(ObjectClass::Other))?;
+            assert!(!greyed(&app, return_other), "the owner's Return… is greyed");
+            let _stale = sent(&mut app);
+
+            press(&mut app, return_other);
+            let scoped = ScopedParcelId::new(circuit(), RegionLocalParcelId(7));
+            assert_eq!(
+                sent_text(&mut app),
+                texts_of(&[Command::SelectParcelObjects {
+                    local_id: scoped,
+                    return_type: ParcelReturnType::OTHER,
+                    owner_ids: Vec::new(),
+                }])
+            );
+            assert_eq!(
+                raised(&mut app),
+                vec![(
+                    "ReturnObjectsNotOwnedBySelf",
+                    vec![("N".to_owned(), "3".to_owned())]
+                )]
+            );
+            let pending = app
+                .world()
+                .resource::<AboutLandConfirm>()
+                .0
+                .clone()
+                .ok_or("nothing waits on the confirmation")?;
+            assert_eq!(
+                texts_of(&[pending.command]),
+                texts_of(&[Command::ReturnParcelObjects {
+                    local_id: scoped,
+                    return_type: ParcelReturnType::OTHER,
+                    owner_ids: Vec::new(),
+                    task_ids: Vec::new(),
+                }])
+            );
+            assert_eq!(pending.notice.template, "UnOwnedObjectsReturned");
+            Ok(())
+        }
+
+        /// A class with nothing on the parcel greys its Show and Return…, and
+        /// a parcel somebody else owns greys every object action.
+        #[test]
+        fn object_actions_grey_by_count_and_rights() -> Result<(), TestError> {
+            let mut app = land_app();
+            let window = bound_window(&mut app, own_parcel(0))?;
+            let show_owner = button(&mut app, AboutLandAction::ShowObjects(ObjectClass::Owner))?;
+            let show_other = button(&mut app, AboutLandAction::ShowObjects(ObjectClass::Other))?;
+            assert!(!greyed(&app, show_owner));
+            assert!(greyed(&app, show_other), "an empty class is open");
+
+            let identity = app.world().resource::<SlIdentity>().clone();
+            let someone_else = ParcelInfo {
+                owner: OwnerKey::Agent(AgentKey::from(Uuid::from_u128(0x0e))),
+                ..own_parcel(3)
+            };
+            app.world_mut()
+                .get_mut::<AboutLandState>(window)
+                .ok_or("the window has no state")?
+                .bind(someone_else, &identity);
+            app.update();
+            app.update();
+            assert!(greyed(&app, show_owner), "a stranger's parcel is open");
+            press(&mut app, show_owner);
+            assert!(
+                !sent(&mut app)
+                    .iter()
+                    .any(|command| matches!(command, Command::SelectParcelObjects { .. })),
+                "a greyed Show still asked"
+            );
+            Ok(())
+        }
+
+        /// The rights follow the reference's `isParcelModifiableByAgent`: an
+        /// agent's parcel only while leased, and nothing in read-only mode.
+        #[test]
+        fn return_rights_follow_the_parcel_owner() {
+            let groups = GroupsModel::default();
+            let mortal = AgentStanding::of(&groups, None);
+            let god = AgentStanding::of(&groups, Some(&AgentGodLevel(200)));
+            let state = |parcel: ParcelInfo, read_only: bool| AboutLandState {
+                parcel: Some(parcel),
+                read_only,
+                ..AboutLandState::default()
+            };
+            let may = |parcel: ParcelInfo, read_only: bool, standing: AgentStanding<'_>| {
+                ReturnRights::of(&state(parcel, read_only), Some(agent()), standing).any()
+            };
+            assert!(may(own_parcel(1), false, mortal));
+            assert!(!may(own_parcel(1), true, mortal));
+            let abandoned = ParcelInfo {
+                status: ParcelStatus::Abandoned,
+                ..own_parcel(1)
+            };
+            assert!(!may(abandoned.clone(), false, mortal));
+            assert!(
+                may(abandoned, false, god),
+                "a god is refused land not leased"
+            );
+            let groups_land = ParcelInfo {
+                owner: OwnerKey::Group(GroupKey::from(Uuid::from_u128(0x6))),
+                ..own_parcel(1)
+            };
+            assert!(
+                !may(groups_land.clone(), false, mortal),
+                "a group's land without the power"
+            );
+            assert!(
+                may(groups_land, false, god),
+                "a god is refused a group's land"
+            );
+        }
+
+        /// A pick in the owner list highlights that owner's objects, and
+        /// Return objects… returns them, asking with the owner's name.
+        #[test]
+        fn a_listed_owner_is_highlighted_and_returned() -> Result<(), TestError> {
+            let mut app = land_app();
+            let window = bound_window(&mut app, own_parcel(3))?;
+            let resident = AgentKey::from(Uuid::from_u128(0x0e));
+            app.world_mut()
+                .resource_mut::<AvatarState>()
+                .note_legacy_name(resident, "Some Resident");
+            {
+                let mut state = app
+                    .world_mut()
+                    .get_mut::<AboutLandState>(window)
+                    .ok_or("the window has no state")?;
+                state.owners = vec![owner(0x0e, 3)];
+                state.owners_revision = state.owners_revision.wrapping_add(1);
+            }
+            app.update();
+            let return_listed = button(&mut app, AboutLandAction::ReturnListedOwner)?;
+            assert!(
+                greyed(&app, return_listed),
+                "Return objects… open with no pick"
+            );
+            let table = app
+                .world()
+                .get::<AboutLandUi>(window)
+                .and_then(|ui| ui.object_handles.owners_table)
+                .ok_or("no owners table")?;
+            let _stale = sent(&mut app);
+            app.world_mut()
+                .get_mut::<TableState>(table)
+                .ok_or("the table has no state")?
+                .set_selection(vec![0], Some(0));
+            app.update();
+            app.update();
+            let scoped = ScopedParcelId::new(circuit(), RegionLocalParcelId(7));
+            let select = Command::SelectParcelObjects {
+                local_id: scoped,
+                return_type: ParcelReturnType::LIST,
+                owner_ids: vec![OwnerKey::Agent(resident)],
+            };
+            assert_eq!(
+                sent_text(&mut app),
+                texts_of(core::slice::from_ref(&select))
+            );
+            assert!(!greyed(&app, return_listed));
+
+            let _earlier = raised(&mut app);
+            press(&mut app, return_listed);
+            assert_eq!(sent_text(&mut app), texts_of(&[select]));
+            assert_eq!(
+                raised(&mut app),
+                vec![(
+                    "ReturnObjectsOwnedByUser",
+                    vec![
+                        ("NAME".to_owned(), "Some Resident".to_owned()),
+                        ("N".to_owned(), "3".to_owned())
+                    ]
+                )]
+            );
+            let pending = app
+                .world()
+                .resource::<AboutLandConfirm>()
+                .0
+                .clone()
+                .ok_or("nothing waits on the confirmation")?;
+            assert_eq!(pending.notice.template, "OtherObjectsReturned2");
+            Ok(())
+        }
+
+        /// Teleport goes to the parcel's landing point in the agent's region.
+        #[test]
+        fn teleport_goes_to_the_landing_point() -> Result<(), TestError> {
+            let mut app = land_app();
+            app.world_mut().spawn((
+                SlCurrentRegion,
+                SlRegionIdentity(RegionIdentity {
+                    sim_name: None,
+                    region_id: Uuid::from_u128(0x2e),
+                    region_handle: RegionHandle::new(42),
+                    grid_coordinates: GridCoordinates::new(1000, 1000),
+                    region_flags: RegionFlags::default(),
+                    region_flags_extended: None,
+                    region_protocols: 0,
+                    maturity: Maturity::Pg,
+                    product: ProductType::Unknown,
+                    product_sku: String::new(),
+                    product_name: String::new(),
+                    colo_name: String::new(),
+                    cpu_class_id: 0,
+                    cpu_ratio: 0,
+                    sim_owner: Uuid::nil(),
+                    is_estate_manager: true,
+                    water_height: 20.0,
+                    billable_factor: 1.0,
+                    terrain: RegionTerrainComposition {
+                        detail_textures: [Uuid::nil(); 4],
+                        start_heights: [0.0; 4],
+                        height_ranges: [0.0; 4],
+                    },
+                }),
+            ));
+            let _window = bound_window(&mut app, own_parcel(0))?;
+            let teleport = button(&mut app, AboutLandAction::TeleportToLanding)?;
+            assert!(!greyed(&app, teleport));
+            let _stale = sent(&mut app);
+            press(&mut app, teleport);
+            let teleports: Vec<Command> = sent(&mut app)
+                .into_iter()
+                .filter(|command| matches!(command, Command::Teleport { .. }))
+                .collect();
+            assert!(
+                matches!(
+                    teleports.as_slice(),
+                    [Command::Teleport { region_handle, position, .. }]
+                        if *region_handle == RegionHandle::new(42)
+                            && *position == RegionCoordinates::new(30.0, 40.0, 25.0)
+                ),
+                "not one teleport to the landing point: {teleports:?}"
+            );
+            Ok(())
+        }
+
+        /// Selling passes to the group turns group access off, and ticking
+        /// group access again puts the passes back to anyone — the reference's
+        /// `onCommitAny` and `onCommitGroupCheck`.
+        #[test]
+        fn passes_to_the_group_trade_places_with_group_access() {
+            let mut state = AboutLandState {
+                can_edit: true,
+                ..AboutLandState::default()
+            };
+            state.draft.parcel_flags = ParcelFlags::from_bits(
+                ParcelFlags::USE_ACCESS_LIST.bits()
+                    | ParcelFlags::USE_PASS_LIST.bits()
+                    | ParcelFlags::USE_ACCESS_GROUP.bits(),
+            );
+            choose_pass_buyers(&mut state, true);
+            assert!(state.pass_to_group);
+            assert!(
+                !state
+                    .draft
+                    .parcel_flags
+                    .contains(ParcelFlags::USE_ACCESS_GROUP)
+            );
+
+            state.draft.parcel_flags = ParcelFlags::from_bits(
+                state.draft.parcel_flags.bits() | ParcelFlags::USE_ACCESS_GROUP.bits(),
+            );
+            follow_pass_buyers(&mut state);
+            assert!(!state.pass_to_group);
+
+            // No passes sold: the choice is not taken.
+            state.draft.parcel_flags = ParcelFlags::USE_ACCESS_LIST;
+            choose_pass_buyers(&mut state, true);
+            assert!(!state.pass_to_group);
         }
     }
 }
