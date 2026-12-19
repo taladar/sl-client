@@ -2033,6 +2033,11 @@ impl Stage {
                     .host
                     .as_ref()
                     .ok_or(sl_viewer_automation::HostError::Stopped)?;
+                tracing::info!(
+                    "stage {}: before viewer {label} logs out, the test process holds {}",
+                    self.name,
+                    process_anon_memory()
+                );
                 ask_to_log_out(host, label, handle).await?;
                 match tokio::time::timeout(LOGOUT, host.exited(handle)).await {
                     Ok(exited) => exited?,
@@ -2050,6 +2055,11 @@ impl Stage {
                 // next one of this viewer is a new App: this one's world,
                 // caches and GPU device go now, not when the stage ends.
                 host.release(handle).await?;
+                tracing::info!(
+                    "stage {}: viewer {label}'s session is released; the test process holds {}",
+                    self.name,
+                    process_anon_memory()
+                );
             }
             ViewerRun::Process(Some(running)) => {
                 let ran = tokio::task::spawn_blocking(move || running.stop(LOGOUT_GRACE))
@@ -2447,6 +2457,20 @@ impl Stage {
         }
         first.map_or(Ok(()), Err)
     }
+}
+
+/// The test process's anonymous resident memory, as `/proc/self/status`
+/// states it (`RssAnon`): where an in-process viewer's sessions live.
+fn process_anon_memory() -> String {
+    fs_err::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("RssAnon:"))
+                .map(|value| format!("{} anonymous", value.trim()))
+        })
+        .unwrap_or_else(|| "an unknown amount of memory".to_owned())
 }
 
 /// Ask the in-process viewer `handle` (labelled `label`) on `host` to log out

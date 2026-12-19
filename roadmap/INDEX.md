@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 264 |
 | blocked | 35 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1754 |
+| bugs | 7 |
+| done | 1755 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2255** |
@@ -1086,7 +1086,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -1106,13 +1106,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
-- [`test-e2e-in-process-relog-keeps-memory`](bugs/test-e2e-in-process-relog-keeps-memory.md)
-  — An in-process stage's memory grows with each relog, even with the App
-  released
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1754)
+## done (1755)
 
 ### protocol
 
@@ -4065,6 +4062,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-ground-double-click-fails-under-suite-load`](done/test-e2e-ground-double-click-fails-under-suite-load.md)
   — The ground double-click e2e test flies its camera by frames and failed once
   in the full suite
+- [`test-e2e-in-process-relog-keeps-memory`](done/test-e2e-in-process-relog-keeps-memory.md)
+  — An in-process stage's memory grows with each relog, even with the App
+  released
 - [`test-e2e-land-owner-ground-probe-silent-after-raw-upload`](done/test-e2e-land-owner-ground-probe-silent-after-raw-upload.md)
   — The ground probe can stay silent for a minute after a RAW upload under load
 - [`test-e2e-live-aditi-conference`](done/test-e2e-live-aditi-conference.md) —

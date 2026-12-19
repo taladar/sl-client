@@ -290,6 +290,12 @@ sl-viewer-launch = { workspace = true }
 # build scenes, so the shipped viewer never compiles a fixture.
 sl-viewer-render-fixtures = { workspace = true }
 sl-viewer-testkit = { workspace = true }
+# The `e2e` test binary's allocator: an in-process stage that relogs builds a
+# new viewer App per session, and glibc's malloc kept what a released session
+# freed rather than reusing it, so three aditi sessions in one test process
+# grew it by most of a session each; jemalloc held it flat
+# (`tests/e2e/main.rs`).
+tikv-jemallocator = "0.7.0"
 # Hosts the fake grid's tasks; `sync` for its `broadcast` receivers; `macros`
 # and `time` for the driver acceptance's concurrent runs and timeouts.
 tokio = { workspace = true, features = [

@@ -40,6 +40,16 @@ delink or a move, the next step reads the cubes as still linked or still
 apart. The whole bisection in `furthest` then runs on a stale picture:
 "64 m and not 65 m" where fake-sl links nothing at all.
 
+## Seen again, otherwise (2026-12-19)
+
+The commit hook's full suite for test-e2e-in-process-relog-keeps-memory
+failed `object_link_delink::fake_opensim` after 8 s, at the arrival: "the
+arrival streamed nothing to place a cube against" (`census`, after
+`settle_scene`). So its settle window saw no object at all of the fake
+region's scene, before any cube was rezzed; 148 tests had passed in that run,
+`fake_sl` among them. `materials` and `object_touch_grab` place their cubes
+the same way.
+
 ## To find out
 
 Whether the fake grid ever answers that late, or `Scene` folds updates out

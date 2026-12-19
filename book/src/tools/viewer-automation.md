@@ -212,7 +212,11 @@ scrolled away or never built.
   (bounded by `STOP_TIMEOUT`) or the host stops. A stage releases a session
   as soon as it has logged out: a relog builds a new App, and a test that
   kept every session it relogged held them all at once (three aditi sessions
-  in one test process reached 23 GiB and were killed for memory).
+  in one test process reached 23 GiB and were killed for memory). glibc's
+  malloc then kept most of what a released session freed without reusing it,
+  so the `e2e` test binary allocates with jemalloc, under which each release
+  comes back to the same size. The stage logs the test process's `RssAnon`
+  before each in-process logout and after each release.
 - **Remote**: a viewer started with `--automation-socket [PATH]` serves one
   JSON request per line on a `0600` Unix socket; `Viewer::connect` talks to
   it. Requests that play input need `--headless`.

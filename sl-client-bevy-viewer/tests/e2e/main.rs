@@ -8,6 +8,19 @@
 //! Pick an area with a filter, e.g.
 //! `cargo nextest run -p sl-client-bevy-viewer --test e2e -E 'test(/^objects::/)'`.
 
+/// The test process's allocator, where the in-process backend's viewers live
+/// ([[test-e2e-in-process-relog-keeps-memory]]). A stage that relogs builds a
+/// new viewer App for each session and releases the last one; glibc's malloc
+/// kept most of what a released session freed and did not reuse it, so three
+/// aditi sessions in one process grew from 12.0 GiB to 16.9 GiB and more after
+/// two releases, and were once killed for memory. Under jemalloc each session
+/// peaked at about 9.5 GiB and each release came back to about 4.8 GiB. The
+/// shipped viewer keeps the system allocator: it never builds a second App.
+/// `profile-tracy-memory` installs Bevy's own allocator, which wins there.
+#[cfg(not(feature = "profile-tracy-memory"))]
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 mod arrival;
 mod build_general;
 mod buying;
