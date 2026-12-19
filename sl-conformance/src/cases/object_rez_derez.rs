@@ -1227,6 +1227,7 @@ async fn census(
                     is_phantom: false,
                     casts_shadows: false,
                 },
+                physics: None,
             })
             .await?;
         flagged.push((temporary.scoped_id(), Instant::now()));

@@ -850,6 +850,7 @@ async fn measure(
                     is_phantom: true,
                     ..ObjectFlagSettings::default()
                 },
+                physics: None,
             },
         ),
         (

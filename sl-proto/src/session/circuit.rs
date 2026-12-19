@@ -4,6 +4,7 @@ use super::conversions::{OutgoingIm, compute_im_session_id, pack_quaternion_to_v
 use super::{Circuit, Timers};
 use crate::AssetKey;
 use crate::GroupRoleKey;
+use crate::ObjectPhysicsData;
 use crate::bookkeeping_ids::{InventoryCallbackId, PingId, TransferId, XferId};
 use crate::encode_texture_entry;
 use crate::extra_params::extra_param_message_blocks;
@@ -134,9 +135,10 @@ use sl_wire::messages::{
     ObjectDropObjectDataBlock, ObjectDuplicate, ObjectDuplicateAgentDataBlock,
     ObjectDuplicateObjectDataBlock, ObjectDuplicateSharedDataBlock,
     ObjectExtraParams as ObjectExtraParamsMessage, ObjectExtraParamsAgentDataBlock,
-    ObjectExtraParamsObjectDataBlock, ObjectFlagUpdate, ObjectFlagUpdateAgentDataBlock, ObjectGrab,
-    ObjectGrabAgentDataBlock, ObjectGrabObjectDataBlock, ObjectGrabSurfaceInfoBlock,
-    ObjectGrabUpdate, ObjectGrabUpdateAgentDataBlock, ObjectGrabUpdateObjectDataBlock,
+    ObjectExtraParamsObjectDataBlock, ObjectFlagUpdate, ObjectFlagUpdateAgentDataBlock,
+    ObjectFlagUpdateExtraPhysicsBlock, ObjectGrab, ObjectGrabAgentDataBlock,
+    ObjectGrabObjectDataBlock, ObjectGrabSurfaceInfoBlock, ObjectGrabUpdate,
+    ObjectGrabUpdateAgentDataBlock, ObjectGrabUpdateObjectDataBlock,
     ObjectGrabUpdateSurfaceInfoBlock, ObjectGroup, ObjectGroupAgentDataBlock,
     ObjectGroupObjectDataBlock, ObjectImage, ObjectImageAgentDataBlock, ObjectImageObjectDataBlock,
     ObjectIncludeInSearch, ObjectIncludeInSearchAgentDataBlock,
@@ -4995,11 +4997,13 @@ impl Circuit {
         self.send(&message, Reliability::Reliable, now)
     }
 
-    /// Queues an `ObjectFlagUpdate` reliably (set physics/temporary/phantom).
+    /// Queues an `ObjectFlagUpdate` reliably (set physics/temporary/phantom),
+    /// with `physics` as its one `ExtraPhysics` block when given.
     pub(crate) fn send_object_flag_update(
         &mut self,
         local_id: RegionLocalObjectId,
         flags: &ObjectFlagSettings,
+        physics: Option<&ObjectPhysicsData>,
         now: Instant,
     ) -> Result<(), WireError> {
         let message = AnyMessage::ObjectFlagUpdate(ObjectFlagUpdate {
@@ -5012,8 +5016,16 @@ impl Circuit {
                 is_phantom: flags.is_phantom,
                 casts_shadows: flags.casts_shadows,
             },
-            // No extra-physics (shape-type/density/…) overrides.
-            extra_physics: Vec::new(),
+            extra_physics: physics
+                .map(|physics| ObjectFlagUpdateExtraPhysicsBlock {
+                    physics_shape_type: physics.physics_shape_type.to_u8(),
+                    density: physics.density,
+                    friction: physics.friction,
+                    restitution: physics.restitution,
+                    gravity_multiplier: physics.gravity_multiplier,
+                })
+                .into_iter()
+                .collect(),
         });
         self.send(&message, Reliability::Reliable, now)
     }

@@ -3304,8 +3304,12 @@ fn apply_command(
         Command::SetObjectMaterial { local_id, material } => {
             session.set_object_material(*local_id, *material, now)?;
         }
-        Command::SetObjectFlags { local_id, flags } => {
-            session.set_object_flags(*local_id, flags, now)?;
+        Command::SetObjectFlags {
+            local_id,
+            flags,
+            physics,
+        } => {
+            session.set_object_flags(*local_id, flags, physics.as_ref(), now)?;
         }
         Command::SetObjectShape { local_id, shape } => {
             session.set_object_shape(*local_id, shape, now)?;

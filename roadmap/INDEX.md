@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 264 |
+| ready | 263 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1755 |
+| done | 1756 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2255** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (264)
+## ready (263)
 
 ### viewer
 
@@ -387,8 +387,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-build-grid-options`](ready/viewer-build-grid-options.md) —
   Grid-options floater + snap-XY / selection-grid (blocked by
   `viewer-transform-gizmos` (done))
-- [`viewer-build-physics-params`](ready/viewer-build-physics-params.md) —
-  Features tab — physics shape type & material params
 - [`viewer-build-sculpt-controls`](ready/viewer-build-sculpt-controls.md) —
   Object tab — sculpt editing controls
 - [`viewer-build-selection-filters`](ready/viewer-build-selection-filters.md) —
@@ -1109,7 +1107,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1755)
+## done (1756)
 
 ### protocol
 
@@ -1855,6 +1853,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   reference spinner)
 - [`viewer-build-phantom-flag-wrong-bit`](done/viewer-build-phantom-flag-wrong-bit.md)
   — Build floater's Phantom checkbox reads and writes the any-owner bit
+- [`viewer-build-physics-params`](done/viewer-build-physics-params.md) —
+  Features tab — physics shape type & material params
 - [`viewer-build-probe-animesh-controls`](done/viewer-build-probe-animesh-controls.md)
   — Features tab — reflection-probe & animated-mesh controls
 - [`viewer-build-systems-gate-on-build-mode`](done/viewer-build-systems-gate-on-build-mode.md)

@@ -830,6 +830,7 @@ async fn answers(
                 is_phantom: true,
                 ..ObjectFlagSettings::default()
             },
+            physics: None,
         },
     )
     .await?;
@@ -1220,6 +1221,7 @@ async fn undo(
                 is_phantom: true,
                 ..ObjectFlagSettings::default()
             },
+            physics: None,
         },
         Command::SetObjectShape {
             local_id,

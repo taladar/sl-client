@@ -227,6 +227,32 @@ The physics record is the same on both for a cube nobody has changed:
 shape type 0, density 1000, friction 0.6, restitution 0.5, gravity
 multiplier 1.
 
+### A physics edit
+
+The Build window's Features tab sets a prim's physics shape type and its
+gravity, friction, density and bounciness with an `ObjectFlagUpdate` whose
+`ExtraPhysics` block carries the whole record, beside the prim's flags
+unchanged, as the reference's `LLViewerObject::updateFlags(true)` sends it.
+
+| behaviour | Second Life | OpenSim | fake grid |
+| --- | --- | --- | --- |
+| a record inside the ranges (gravity −1 to 28, friction 0 to 255, density 1 to 22,587, restitution 0 to 1) | kept: a fresh select is answered with it | the same | the same |
+| the flags beside a record | not measured | ignored: `SceneGraph.UpdatePrimFlags` applies only the block when one is there | as OpenSim |
+| a value outside its range | not measured | that value ignored, the rest kept (`UpdateExtraPhysics`) | as OpenSim |
+| shape type None on a linkset's root | not measured | the default shape instead | as OpenSim |
+| the answer to the edit | not measured | an `ObjectPhysicsProperties` with the record kept | the same |
+
+The stage `the_features_tab_sets_a_prims_physics_on_a_live_grid`
+(`tests/e2e/build_physics.rs`) sets all five on a prim it rezzes and reads
+them back from a fresh select; it passed on both backends on aditi and on
+the local OpenSim. The viewer clamps each spinner to the range above, so
+the rows it cannot send were read from OpenSim's source.
+
+A material change also sets the physics material: the reference shows the
+material table's friction and restitution with the default gravity and
+density at once (`LLPanelVolume::onCommitMaterial`), and so does ours,
+since OpenSim sends no new record for it.
+
 ### The record of a new prim
 
 | field | Second Life | OpenSim | fake grid |

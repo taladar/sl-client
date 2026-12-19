@@ -22,15 +22,15 @@ use crate::{
     MapItemType, MapRequestFlags, Material, MaterialOverrideUpdate, Maturity, MediaEntry, MeshKey,
     MessageCursor, MoneyTransactionType, MovementMode, MuteFlags, MuteType, NewInventoryItem,
     NewInventoryLink, NotecardRez, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectKey,
-    ObjectTransform, OwnerKey, ParcelAccessEntry, ParcelAccessScope, ParcelCategory, ParcelKey,
-    ParcelReturnType, ParcelUpdate, PermissionField, Permissions, PickKey, PickUpdate, Postcard,
-    PrimShape, PrimShapeParams, ProfileImage, ProfileUpdate, ProposalVoteId, QueryId,
-    RegionCoordinates, RegionDebugUpdate, RegionHandle, RegionInfoUpdate, RegionTerrainUpdate,
-    Reliability, RestoreItem, RezAttachment, RezObjectParams, RezScriptParams, Rotation, SaleType,
-    ScriptLanguage, ScriptPermissions, ScriptTarget, ScriptUploadLocation, SimWideDeleteFlags,
-    StartLocationSlot, SurfaceInfo, TaskInventoryKey, TextureEntry, TextureKey, Throttle,
-    ThumbnailTarget, TransactionId, UpdatableAssetType, UpdateGroupInfoParams, UpdateListing, Uuid,
-    Vector, ViewerEffect, VoiceProvisionRequest, Wearable,
+    ObjectPhysicsData, ObjectTransform, OwnerKey, ParcelAccessEntry, ParcelAccessScope,
+    ParcelCategory, ParcelKey, ParcelReturnType, ParcelUpdate, PermissionField, Permissions,
+    PickKey, PickUpdate, Postcard, PrimShape, PrimShapeParams, ProfileImage, ProfileUpdate,
+    ProposalVoteId, QueryId, RegionCoordinates, RegionDebugUpdate, RegionHandle, RegionInfoUpdate,
+    RegionTerrainUpdate, Reliability, RestoreItem, RezAttachment, RezObjectParams, RezScriptParams,
+    Rotation, SaleType, ScriptLanguage, ScriptPermissions, ScriptTarget, ScriptUploadLocation,
+    SimWideDeleteFlags, StartLocationSlot, SurfaceInfo, TaskInventoryKey, TextureEntry, TextureKey,
+    Throttle, ThumbnailTarget, TransactionId, UpdatableAssetType, UpdateGroupInfoParams,
+    UpdateListing, Uuid, Vector, ViewerEffect, VoiceProvisionRequest, Wearable,
 };
 
 /// A command sent to a running [`Session`](crate::Session) via an I/O driver.
@@ -1703,12 +1703,20 @@ pub enum Command {
         /// The new material.
         material: Material,
     },
-    /// Set an object's physics/temporary/phantom flags (`ObjectFlagUpdate`).
+    /// Set an object's physics/temporary/phantom flags (`ObjectFlagUpdate`),
+    /// and with `physics` its physics shape type and material.
     SetObjectFlags {
         /// The object's region-local id.
         local_id: ScopedObjectId,
         /// The flag settings to apply.
         flags: ObjectFlagSettings,
+        /// The message's `ExtraPhysics` block: the prim's complete physics
+        /// record, which the reference sends only when one of its five values
+        /// changed (`LLViewerObject::updateFlags(true)`). OpenSim applies the
+        /// block **instead of** the flags when it is present
+        /// (`SceneGraph.UpdatePrimFlags`), so send it with the flags the
+        /// object already has.
+        physics: Option<ObjectPhysicsData>,
     },
     /// Set the path/profile geometry of an object (`ObjectShape`).
     SetObjectShape {

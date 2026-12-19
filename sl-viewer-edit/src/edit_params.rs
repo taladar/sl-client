@@ -4,7 +4,9 @@
 //! shape, twist, taper / hole size, shear, the per-type advanced cut, taper
 //! profile, radius offset, revolutions, skew) — and the Features-tab editors —
 //! the physical material, the flexible path, the light source, the animated
-//! mesh flag and the reflection probe (its rules in `edit_probe`).
+//! mesh flag, the reflection probe (its rules in `edit_probe`) and the
+//! physics shape type with the gravity, friction, density and bounciness
+//! spinners (`viewer-build-physics-params`).
 //!
 //! # Model
 //!
@@ -47,6 +49,13 @@
 //!   The Dynamic checkbox shows while realtime mirrors are off and the Update
 //!   Type combo while they are on, as the reference swaps them on
 //!   `RenderMirrors`.
+//! - The **physics block** shows where the region lists the physics shape
+//!   types it accepts (`SimulatorFeatures`' `PhysicsShapeTypes`) and opens
+//!   once the prim's physics record ([`ObjectPhysicsShapes`]) is in. Each
+//!   edit sends the whole record as the `ObjectFlagUpdate`'s `ExtraPhysics`
+//!   block beside the prim's own flags, as the reference's
+//!   `updateFlags(true)` does, and keeps it locally at once. Prim is offered
+//!   for a mesh only with a physics shape of its own.
 //!
 //! Reference (Firestorm, read-only): `llpanelobject`, `llpanelvolume`;
 //! messages `ObjectName`, `ObjectDescription`, `ObjectFlagUpdate`,
@@ -65,13 +74,15 @@ use bevy_fluent::Localization;
 use sl_client_bevy::{
     AgentKey, CircuitId, Command, ExtendedMesh, FlexibleData, GroupKey, HoleType, LightData,
     Material, MaterialOverrideUpdate, ObjectExtraParams, ObjectFlagSettings, ObjectKey,
-    ObjectTransform, OwnerKey, PathCurve, PermissionField, Permissions, Permissions5,
-    PrimShapeFloat, PrimShapeParams, ProfileCurve, ReflectionProbeFlags, RegionLocalObjectId,
-    ScopedObjectId, SculptOrMeshKey, SlCommand, TextureEntry, TextureFace, Uuid, Vector, pcode,
+    ObjectPhysicsData, ObjectTransform, OwnerKey, PathCurve, PermissionField, Permissions,
+    Permissions5, PhysicsShapeType, PhysicsShapeTypes, PrimShapeFloat, PrimShapeParams,
+    ProfileCurve, ReflectionProbeFlags, RegionLocalObjectId, ScopedObjectId, SculptOrMeshKey,
+    SlCommand, SlEvent, SlSessionEvent, TextureEntry, TextureFace, Uuid, Vector, pcode,
 };
 use sl_viewer_notifications::{NotificationResponse, OkCancel, ShowNotification, TemplateRef};
 use sl_viewer_settings::ViewerSettings;
 use sl_viewer_settings::keys::probes::RENDER_MIRRORS_SETTING;
+use sl_viewer_world_view::physics::ObjectPhysicsShapes;
 
 use crate::edit_probe::{
     ANIMATED_MESH_ENABLED_FLAG, AnimeshFacts, AnimeshLimits, PROBE_DEFAULTS, PROBE_MAX_AMBIANCE,
@@ -79,7 +90,9 @@ use crate::edit_probe::{
     apply_probe_change, ingest_animesh_limits,
 };
 use crate::edit_texture::PrimFaceLookup;
-use crate::ui_combo::{ComboChanged, ComboSelection, ComboSpec, spawn_combo};
+use crate::ui_combo::{
+    ComboChanged, ComboRow, ComboRowStates, ComboSelection, ComboSpec, SetComboOptions, spawn_combo,
+};
 use sl_viewer_world_objects::meshes::MeshManager;
 
 use crate::edit_tool::{
@@ -162,6 +175,30 @@ const MAX_SPOT_FOV: f32 = 3.0;
 
 /// The spotlight focus range (the reference's `Light Focus` spinner ±20).
 const MAX_SPOT_FOCUS: f32 = 20.0;
+
+/// The physics gravity multiplier's range (`floater_tools.xml`'s "Physics
+/// Gravity" spinner, and the simulator's `GravityModifier` bounds).
+const PHYSICS_GRAVITY_RANGE: (f32, f32) = (-1.0, 28.0);
+
+/// The physics friction's range ("Physics Friction").
+const PHYSICS_FRICTION_RANGE: (f32, f32) = (0.0, 255.0);
+
+/// The physics density's range in kg/m³ ("Physics Density").
+const PHYSICS_DENSITY_RANGE: (f32, f32) = (1.0, 22_587.0);
+
+/// The physics restitution's range ("Physics Restitution").
+const PHYSICS_RESTITUTION_RANGE: (f32, f32) = (0.0, 1.0);
+
+/// The physics shape combo's entries, in the reference's order
+/// (`LLPanelVolume::getState` adds None, then Prim, then Convex Hull).
+const PHYSICS_SHAPE_ENTRIES: [PhysicsShapeType; 3] = [
+    PhysicsShapeType::None,
+    PhysicsShapeType::Prim,
+    PhysicsShapeType::ConvexHull,
+];
+
+/// The physics shape combo's element id.
+const PHYSICS_SHAPE_COMBO: &str = "build-physics-shape";
 
 /// The flexi scalar range cap (gravity / friction / wind / tension / force
 /// spinners all sit inside ±10 in the reference).
@@ -623,6 +660,14 @@ pub(crate) enum ParamField {
     ProbeAmbiance,
     /// Reflection-probe near clip, metres.
     ProbeNearClip,
+    /// The physics gravity multiplier.
+    PhysicsGravity,
+    /// The physics friction.
+    PhysicsFriction,
+    /// The physics density, kg/m³.
+    PhysicsDensity,
+    /// The physics restitution (bounciness).
+    PhysicsRestitution,
 }
 
 /// Which wire message a committed [`ParamField`] edit rebuilds.
@@ -642,6 +687,9 @@ enum CommitFamily {
     Spot,
     /// `ObjectExtraParams` with the reflection-probe block changed.
     Probe,
+    /// `ObjectFlagUpdate` with its `ExtraPhysics` block, the whole physics
+    /// record with the one field changed.
+    Physics,
 }
 
 impl ParamField {
@@ -691,6 +739,10 @@ impl ParamField {
             | Self::LightFalloff => CommitFamily::Light,
             Self::SpotFov | Self::SpotFocus | Self::SpotAmbiance => CommitFamily::Spot,
             Self::ProbeAmbiance | Self::ProbeNearClip => CommitFamily::Probe,
+            Self::PhysicsGravity
+            | Self::PhysicsFriction
+            | Self::PhysicsDensity
+            | Self::PhysicsRestitution => CommitFamily::Physics,
         }
     }
 
@@ -705,13 +757,20 @@ impl ParamField {
             // One decimal keeps the sRGB colour display injective over the
             // linear wire bytes (the curve's minimum slope is ≈ 0.44 per
             // byte), so an unedited channel round-trips exactly.
-            Self::Hollow | Self::LightRed | Self::LightGreen | Self::LightBlue => 1,
+            Self::Hollow
+            | Self::LightRed
+            | Self::LightGreen
+            | Self::LightBlue
+            | Self::PhysicsDensity => 1,
             Self::Revolutions
             | Self::Skew
             | Self::FlexGravity
             | Self::FlexFriction
             | Self::FlexWind
-            | Self::FlexTension => 2,
+            | Self::FlexTension
+            | Self::PhysicsGravity
+            | Self::PhysicsFriction
+            | Self::PhysicsRestitution => 2,
             _fine => 3,
         }
     }
@@ -780,6 +839,38 @@ impl ParamField {
             Self::SpotAmbiance => step(0.05, 0.0, 1.0),
             Self::ProbeAmbiance => step(0.05, 0.0, f64::from(PROBE_MAX_AMBIANCE)),
             Self::ProbeNearClip => step(0.05, 0.0, f64::from(PROBE_MAX_NEAR_CLIP)),
+            Self::PhysicsGravity => step(
+                1.0,
+                f64::from(PHYSICS_GRAVITY_RANGE.0),
+                f64::from(PHYSICS_GRAVITY_RANGE.1),
+            ),
+            Self::PhysicsFriction => step(
+                0.1,
+                f64::from(PHYSICS_FRICTION_RANGE.0),
+                f64::from(PHYSICS_FRICTION_RANGE.1),
+            ),
+            Self::PhysicsDensity => step(
+                0.1,
+                f64::from(PHYSICS_DENSITY_RANGE.0),
+                f64::from(PHYSICS_DENSITY_RANGE.1),
+            ),
+            Self::PhysicsRestitution => step(
+                0.01,
+                f64::from(PHYSICS_RESTITUTION_RANGE.0),
+                f64::from(PHYSICS_RESTITUTION_RANGE.1),
+            ),
+        }
+    }
+
+    /// The range this physics field's value is clamped to before it is sent,
+    /// or [`None`] for a field outside the physics block.
+    const fn physics_range(self) -> Option<(f32, f32)> {
+        match self {
+            Self::PhysicsGravity => Some(PHYSICS_GRAVITY_RANGE),
+            Self::PhysicsFriction => Some(PHYSICS_FRICTION_RANGE),
+            Self::PhysicsDensity => Some(PHYSICS_DENSITY_RANGE),
+            Self::PhysicsRestitution => Some(PHYSICS_RESTITUTION_RANGE),
+            _other => None,
         }
     }
 
@@ -792,6 +883,7 @@ impl ParamField {
             CommitFamily::Light => ParamGate::LightFields,
             CommitFamily::Spot => ParamGate::SpotFields,
             CommitFamily::Probe => ParamGate::ProbeShapeFields,
+            CommitFamily::Physics => ParamGate::PhysicsFields,
         }
     }
 }
@@ -977,17 +1069,51 @@ enum FeatureRows {
     ProbeDynamic,
     /// The probe's Update Type row, shown while realtime mirrors are on.
     ProbeUpdate,
+    /// The physics shape type and material rows, shown where the region
+    /// announces `PhysicsShapeTypes`.
+    Physics,
 }
 
 impl FeatureRows {
-    /// Whether the rows show while realtime mirrors are `mirrors_enabled` —
-    /// the reference swaps the Dynamic checkbox for the Update Type combo on
-    /// `RenderMirrors`; everything else always shows, greyed by its gate.
-    const fn shown(self, mirrors_enabled: bool) -> bool {
+    /// Whether the rows show while realtime mirrors are `mirrors_enabled` and
+    /// the region `has_physics_shapes` — the reference swaps the Dynamic
+    /// checkbox for the Update Type combo on `RenderMirrors`, and shows the
+    /// physics block only where the region's `SimulatorFeatures` list
+    /// `PhysicsShapeTypes` (`LLPanelVolume::refresh`); everything else always
+    /// shows, greyed by its gate.
+    const fn shown(self, mirrors_enabled: bool, has_physics_shapes: bool) -> bool {
         match self {
             Self::ProbeDynamic => !mirrors_enabled,
             Self::ProbeUpdate => mirrors_enabled,
+            Self::Physics => has_physics_shapes,
             Self::Flexi | Self::Light | Self::Spot | Self::Probe => true,
+        }
+    }
+}
+
+/// Marks the physics shape type combo box (its entries
+/// [`PHYSICS_SHAPE_ENTRIES`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+struct PhysicsShapeCombo;
+
+/// The physics shape types the agent's region accepts (`SimulatorFeatures`'
+/// `PhysicsShapeTypes`), or [`None`] where it announced none — a region whose
+/// build tools show no physics block, as the reference's do.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct RegionPhysicsShapes(Option<PhysicsShapeTypes>);
+
+/// Learn the agent's region's accepted physics shape types from each
+/// `SimulatorFeatures` it is sent.
+fn ingest_region_physics_shapes(
+    mut events: MessageReader<SlEvent>,
+    mut shapes: ResMut<RegionPhysicsShapes>,
+) {
+    for event in events.read() {
+        if let SlSessionEvent::SimulatorFeatures(features) = &event.0 {
+            let next = RegionPhysicsShapes(features.physics_shape_types);
+            if *shapes != next {
+                *shapes = next;
+            }
         }
     }
 }
@@ -1041,6 +1167,10 @@ enum ParamGate {
     AnimeshToggle,
     /// A selection whose object is set to a group (the Deed button).
     Deed,
+    /// A selected volume prim whose physics record the grid has sent (the
+    /// physics shape combo and the material spinners): an edit states the
+    /// whole record, so there is nothing sound to send before it lands.
+    PhysicsFields,
 }
 
 /// The gate guarding a toggle row.
@@ -1853,6 +1983,7 @@ pub(crate) fn spawn_param_tabs_into(
         &mut tab_index,
         font_size,
     );
+    spawn_physics_rows(commands, features, &mut tab_index, font_size);
 
     // The reference puts the linkset-wide flag first, above the per-prim
     // features.
@@ -2025,6 +2156,94 @@ pub(crate) fn spawn_param_tabs_into(
     spawn_probe_rows(commands, features, &mut tab_index, font_size);
 }
 
+/// Spawn the Features tab's physics block under `features`: the physics shape
+/// type combo and the gravity, friction, density and restitution spinners
+/// (`floater_tools.xml`'s "Physics Shape Type Combo Ctrl" and "Physics
+/// Gravity" … "Physics Restitution"), in one container the sync hides on a
+/// region that announces no `PhysicsShapeTypes`.
+fn spawn_physics_rows(
+    commands: &mut Commands,
+    features: Entity,
+    tab_index: &mut i32,
+    font_size: f32,
+) {
+    let physics_rows = commands
+        .spawn((
+            Node {
+                ..column(Val::Px(4.0))
+            },
+            FeatureRows::Physics,
+            UiPanelShown(true),
+            ChildOf(features),
+        ))
+        .id();
+    let shape_row = spawn_param_row(
+        commands,
+        physics_rows,
+        "build-physics-shape-label",
+        font_size,
+    );
+    let index = *tab_index;
+    *tab_index = tab_index.saturating_add(1);
+    let labels: Vec<String> = PHYSICS_SHAPE_ENTRIES
+        .iter()
+        .map(|shape| physics_shape_label_key(*shape).to_owned())
+        .collect();
+    let anchor = spawn_combo(
+        commands,
+        shape_row,
+        &ComboSpec {
+            element: PHYSICS_SHAPE_COMBO,
+            labels: &labels,
+            active: 1,
+            tab_index: index,
+            font_size,
+            translate_labels: true,
+        },
+    );
+    commands
+        .entity(anchor)
+        .insert((PhysicsShapeCombo, ParamGate::PhysicsFields));
+    for (field, key, element) in [
+        (
+            ParamField::PhysicsGravity,
+            "build-physics-gravity-label",
+            "build-physics-gravity",
+        ),
+        (
+            ParamField::PhysicsFriction,
+            "build-physics-friction-label",
+            "build-physics-friction",
+        ),
+        (
+            ParamField::PhysicsDensity,
+            "build-physics-density-label",
+            "build-physics-density",
+        ),
+        (
+            ParamField::PhysicsRestitution,
+            "build-physics-restitution-label",
+            "build-physics-restitution",
+        ),
+    ] {
+        let field_row = spawn_param_row(commands, physics_rows, key, font_size);
+        spawn_param_field(
+            commands, field_row, field, element, 8.0, tab_index, font_size,
+        );
+    }
+}
+
+/// The Fluent key naming a physics shape type in its combo.
+const fn physics_shape_label_key(shape: PhysicsShapeType) -> &'static str {
+    match shape {
+        PhysicsShapeType::None => "build-physics-shape-none",
+        PhysicsShapeType::ConvexHull => "build-physics-shape-convex",
+        // The prim's own shape, and a byte no viewer offers, which the
+        // simulator falls back to the prim's shape for.
+        _prim_or_other => "build-physics-shape-prim",
+    }
+}
+
 /// Spawn the Features tab's reflection-probe block under `features`: the
 /// toggle, then the volume type, the Dynamic checkbox / Update Type combo pair
 /// (one shows at a time — see [`FeatureRows::shown`]) and the two spinners.
@@ -2110,6 +2329,101 @@ fn spawn_probe_rows(
 // ---------------------------------------------------------------------------
 // Reading the selection into display values.
 // ---------------------------------------------------------------------------
+
+/// The value a physics field shows for `physics`, or [`None`] for a field
+/// outside the physics block.
+const fn physics_value(field: ParamField, physics: &ObjectPhysicsData) -> Option<f32> {
+    match field {
+        ParamField::PhysicsGravity => Some(physics.gravity_multiplier),
+        ParamField::PhysicsFriction => Some(physics.friction),
+        ParamField::PhysicsDensity => Some(physics.density),
+        ParamField::PhysicsRestitution => Some(physics.restitution),
+        _other => None,
+    }
+}
+
+/// `physics` with `field` set to `value`, clamped to the field's range as the
+/// reference's spinner clamps it, or [`None`] for a field outside the physics
+/// block or a value that is not a number.
+fn physics_with(
+    physics: ObjectPhysicsData,
+    field: ParamField,
+    value: f32,
+) -> Option<ObjectPhysicsData> {
+    let (min, max) = field.physics_range()?;
+    if !value.is_finite() {
+        return None;
+    }
+    let value = value.clamp(min, max);
+    let mut next = physics;
+    match field {
+        ParamField::PhysicsGravity => next.gravity_multiplier = value,
+        ParamField::PhysicsFriction => next.friction = value,
+        ParamField::PhysicsDensity => next.density = value,
+        _restitution => next.restitution = value,
+    }
+    Some(next)
+}
+
+/// The physics shape combo's entry for `shape` ([`PHYSICS_SHAPE_ENTRIES`]); a
+/// byte no viewer offers shows as Prim, the shape the simulator falls back to.
+fn physics_shape_index(shape: PhysicsShapeType) -> usize {
+    PHYSICS_SHAPE_ENTRIES
+        .iter()
+        .position(|entry| *entry == shape)
+        .unwrap_or(1)
+}
+
+/// Which of the physics shape combo's entries may be picked: those the region
+/// accepts (`region`; every one while it has said nothing, the block then
+/// being hidden anyway), Prim only when `prim_ok`. A refused entry still
+/// shows when it is the prim's current shape.
+fn physics_shape_rows(region: Option<PhysicsShapeTypes>, prim_ok: bool) -> Vec<ComboRow> {
+    let accepts = region.unwrap_or(PhysicsShapeTypes {
+        convex: true,
+        none: true,
+        prim: true,
+    });
+    PHYSICS_SHAPE_ENTRIES
+        .iter()
+        .map(|shape| {
+            let offered = match shape {
+                PhysicsShapeType::None => accepts.none,
+                PhysicsShapeType::ConvexHull => accepts.convex,
+                _prim => accepts.prim && prim_ok,
+            };
+            if offered {
+                ComboRow::Selectable
+            } else {
+                ComboRow::Disabled
+            }
+        })
+        .collect()
+}
+
+/// The physics record a prim's material sets, as the reference's
+/// `onCommitMaterial` sets it on the object before sending the material: the
+/// default gravity and density, and the friction and restitution of
+/// `LLMaterialTable`'s basic table for `material`. `shape` is kept.
+const fn material_physics(material: Material, shape: PhysicsShapeType) -> ObjectPhysicsData {
+    let (friction, restitution) = match material {
+        Material::Stone => (0.8, 0.4),
+        Material::Metal => (0.3, 0.4),
+        Material::Glass | Material::Light => (0.2, 0.7),
+        Material::Flesh => (0.9, 0.3),
+        Material::Plastic => (0.4, 0.7),
+        Material::Rubber => (0.9, 0.9),
+        // Wood, and any future variant `Material::from_code` collapses to it.
+        _wood => (0.6, 0.5),
+    };
+    ObjectPhysicsData {
+        physics_shape_type: shape,
+        density: 1000.0,
+        friction,
+        restitution,
+        gravity_multiplier: 1.0,
+    }
+}
 
 /// The display value of one shape field for the current dequantized shape
 /// under `prim_type`'s conventions (S/T flip, twist scaling, hollow percent,
@@ -2437,6 +2751,9 @@ struct ShownSnapshot {
     /// which of the probe's two update controls shows; `None` before the
     /// first draw.
     mirrors_enabled: Option<bool>,
+    /// The region's physics shape types when it was drawn, which decide
+    /// whether the physics block shows; `None` before the first draw.
+    region_physics: Option<RegionPhysicsShapes>,
 }
 
 /// See `ShownSnapshot`.
@@ -2489,6 +2806,22 @@ struct SnapshotData {
     /// Whether the Animated Mesh checkbox may be used: one linkset selected,
     /// its root the primary, within the animated-object limits.
     animesh_ok: bool,
+    /// The primary's physics record (shape type and material), once the grid
+    /// sent one.
+    physics: Option<ObjectPhysicsData>,
+    /// Whether the physics shape combo may offer Prim.
+    prim_shape: PrimShapeOffer,
+}
+
+/// Whether the physics shape combo may offer Prim for a selection: for any
+/// prim but a mesh, and for a mesh whose header carries a physics shape of its
+/// own (`LLPanelVolume::getState`'s `hasPhysicsShape`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PrimShapeOffer {
+    /// Prim may be picked.
+    Offered,
+    /// A mesh without a physics shape: Prim is not offered.
+    Refused,
 }
 
 /// The shape-row visibility query (aliased for clippy's type-complexity cap);
@@ -2540,9 +2873,11 @@ impl Plugin for EditParamsPlugin {
         app.init_resource::<ShownSnapshot>()
             .init_resource::<AnimeshLimits>()
             .init_resource::<PendingProbeConfirm>()
+            .init_resource::<RegionPhysicsShapes>()
             .add_message::<ShowNotification>()
             .add_message::<NotificationResponse>()
             .add_message::<ComboChanged>()
+            .add_message::<SetComboOptions>()
             // Registered here as well as by the picker's own plugin: the Set…
             // button writes one and `apply_group_picks` reads the other, and a
             // harness that stands up the build floater without the picker
@@ -2568,8 +2903,10 @@ impl Plugin for EditParamsPlugin {
                 Update,
                 (
                     ingest_animesh_limits,
+                    ingest_region_physics_shapes,
                     answer_probe_confirmations,
                     apply_probe_combo_changes,
+                    apply_physics_shape_changes,
                 ),
             );
     }
@@ -2718,6 +3055,8 @@ fn build_snapshot(
         meshes,
         animesh_limits,
         settings: _,
+        physics,
+        region_physics: _,
     } = facts;
     let primary = selection.primary()?;
     let data = owned_edit_data(objects, &primary.scoped)?;
@@ -2745,6 +3084,21 @@ fn build_snapshot(
         OwnerKey::Group(group) => group_label(group, groups, names),
     });
     let group = properties.and_then(|properties| properties.group);
+    let physics_record = physics
+        .as_deref()
+        .and_then(|physics| physics.get(&primary.full))
+        .copied();
+    let prim_shape = match data.extra.sculpt.map(|sculpt| sculpt.texture) {
+        Some(SculptOrMeshKey::Mesh(mesh))
+            if !meshes
+                .as_deref()
+                .and_then(|meshes| meshes.header(mesh))
+                .is_some_and(|header| header.physics_mesh.is_some()) =>
+        {
+            PrimShapeOffer::Refused
+        }
+        _not_mesh_or_shaped => PrimShapeOffer::Offered,
+    };
     Some(SnapshotData {
         scoped: primary.scoped,
         name,
@@ -2766,6 +3120,8 @@ fn build_snapshot(
         land_impact,
         single_object,
         animesh_ok,
+        physics: physics_record,
+        prim_shape,
     })
 }
 
@@ -2783,6 +3139,19 @@ type CycleValueQuery<'w, 's> = Query<
         &'static mut ClassList,
     ),
     Without<InfoText>,
+>;
+
+/// The physics shape combo's query row, disjoint from the probe combos'. See
+/// [`ParamWidgets`].
+type PhysicsComboQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut ComboSelection,
+        Option<&'static ComboRowStates>,
+    ),
+    (With<PhysicsShapeCombo>, Without<ParamCombo>),
 >;
 
 /// A read-only info line's text query row. See [`ParamWidgets`].
@@ -2846,6 +3215,10 @@ struct ParamWidgets<'w, 's> {
     feature_rows: FeatureRowQuery<'w, 's>,
     /// The probe combos' selections.
     combos: Query<'w, 's, (&'static ParamCombo, &'static mut ComboSelection)>,
+    /// The physics shape combo: its selection and the row states it holds.
+    physics_combos: PhysicsComboQuery<'w, 's>,
+    /// Where the physics shape combo's offered entries are rewritten.
+    combo_options: MessageWriter<'w, SetComboOptions>,
     /// The fields' spinners, re-ranged per prim type.
     spinners: Query<'w, 's, (&'static ParamField, &'static mut Spinner)>,
     /// The focused field, which a programmatic rewrite must leave alone.
@@ -2876,6 +3249,11 @@ struct ParamFacts<'w> {
     animesh_limits: Res<'w, AnimeshLimits>,
     /// The settings, for whether realtime mirrors are on.
     settings: Option<Res<'w, ViewerSettings>>,
+    /// The objects' physics records, absent where the world view's physics
+    /// does not run (the `ui_test` hosts).
+    physics: Option<Res<'w, ObjectPhysicsShapes>>,
+    /// The physics shape types the agent's region accepts.
+    region_physics: Res<'w, RegionPhysicsShapes>,
 }
 
 /// Whether realtime mirrors are on (`RenderMirrors`) — off where the settings
@@ -2917,12 +3295,14 @@ fn sync_param_widgets(
     }
     let current = build_snapshot(&mut facts, state.edit_linked, &mut names);
     let mirrors = mirrors_enabled(facts.settings.as_deref());
+    let region_physics = *facts.region_physics;
     // Widgets just spawned have drawn nothing yet, whatever was last shown:
     // with nothing selected the snapshot is `None` before and after, and the
     // fresh controls would keep their spawned (enabled) state until the first
     // selection.
     if snapshot.shown.as_ref() == current.as_ref()
         && snapshot.mirrors_enabled == Some(mirrors)
+        && snapshot.region_physics == Some(region_physics)
         && !text.localization.is_changed()
         && !text.locale.is_changed()
         && widgets.new_gates.is_empty()
@@ -2931,13 +3311,28 @@ fn sync_param_widgets(
     }
     show_param_snapshot(
         current.as_ref(),
-        mirrors,
+        &ShowContext {
+            mirrors,
+            region_physics: region_physics.0,
+        },
         &text.translator,
         &mut widgets,
         &mut commands,
     );
     snapshot.shown = current;
     snapshot.mirrors_enabled = Some(mirrors);
+    snapshot.region_physics = Some(region_physics);
+}
+
+/// What, beside the selection's snapshot, decides how the parameter widgets
+/// are drawn.
+#[derive(Debug, Clone, Copy)]
+struct ShowContext {
+    /// Whether realtime mirrors are on (which probe update control shows).
+    mirrors: bool,
+    /// The physics shape types the region accepts, [`None`] hiding the
+    /// physics block.
+    region_physics: Option<PhysicsShapeTypes>,
 }
 
 /// Draw `data` (the primary selection's snapshot, or `None` for nothing
@@ -2947,11 +3342,15 @@ fn sync_param_widgets(
 /// gallery specimen calls with a sample snapshot.
 fn show_param_snapshot(
     data: Option<&SnapshotData>,
-    mirrors: bool,
+    context: &ShowContext,
     translator: &Translator<'_>,
     widgets: &mut ParamWidgets<'_, '_>,
     commands: &mut Commands<'_, '_>,
 ) {
+    let ShowContext {
+        mirrors,
+        region_physics,
+    } = *context;
     let has_selection = data.is_some();
     // Every parameter edit (shape, flags, name / description, light, flexi, …)
     // is a **modify**, so the whole Object / Features tab greys when the agent
@@ -2999,8 +3398,10 @@ fn show_param_snapshot(
             .extended_mesh
             .is_some_and(|mesh| mesh.flags & ANIMATED_MESH_ENABLED_FLAG != 0)
     });
+    let physics = data.and_then(|data| data.physics).filter(|_| is_prim);
     let enabled_for = |gate: ParamGate| -> bool {
         let base = match gate {
+            ParamGate::PhysicsFields => physics.is_some(),
             ParamGate::Selection => has_selection,
             ParamGate::Record => has_record,
             ParamGate::ShapeEditable => shape_editable,
@@ -3081,6 +3482,9 @@ fn show_param_snapshot(
                         String::new()
                     }
                 }
+                CommitFamily::Physics => physics
+                    .and_then(|physics| physics_value(*field, &physics))
+                    .map_or_else(String::new, |value| field.format(value)),
                 CommitFamily::Name | CommitFamily::Description => String::new(),
             },
         };
@@ -3246,11 +3650,44 @@ fn show_param_snapshot(
             }
         }
     }
+    // The physics shape combo follows the record; with none it keeps its last
+    // entry, greyed by its gate. Prim is offered for a mesh only with a
+    // physics shape of its own (the reference leaves it out of the list), and
+    // an entry the region does not accept is not offered either.
+    for (anchor, mut selection, rows) in &mut widgets.physics_combos {
+        if let Some(physics) = physics {
+            let active = physics_shape_index(physics.physics_shape_type);
+            if selection.active != active {
+                selection.active = active;
+            }
+        }
+        let want = physics_shape_rows(
+            region_physics,
+            data.is_none_or(|data| data.prim_shape == PrimShapeOffer::Offered),
+        );
+        let held = rows.map_or_else(Vec::new, |rows| rows.0.clone());
+        let held_matches = if held.is_empty() {
+            want.iter().all(|row| row.is_selectable())
+        } else {
+            held == want
+        };
+        if !held_matches {
+            widgets.combo_options.write(SetComboOptions {
+                combo: anchor,
+                labels: PHYSICS_SHAPE_ENTRIES
+                    .iter()
+                    .map(|shape| physics_shape_label_key(*shape).to_owned())
+                    .collect(),
+                rows: want,
+            });
+        }
+    }
     // The feature sub-sections stay visible (their fields grey out via the
     // gates, the reference's cleared-and-disabled look), but for the probe's
-    // two update controls, one of which shows per the mirror setting.
+    // two update controls, one of which shows per the mirror setting, and the
+    // physics block, which shows where the region accepts physics shapes.
     for (rows, mut shown) in &mut widgets.feature_rows {
-        let want = rows.shown(mirrors);
+        let want = rows.shown(mirrors, region_physics.is_some());
         if shown.0 != want {
             shown.0 = want;
         }
@@ -3303,6 +3740,9 @@ pub(crate) fn fill_param_tabs_specimen(commands: &mut Commands, cx: crate::ui_el
         land_impact: crate::object_cost::LandImpact::Known(1.0),
         single_object: true,
         animesh_ok: true,
+        // A wooden box's record on either grid.
+        physics: Some(material_physics(Material::Wood, PhysicsShapeType::Prim)),
+        prim_shape: PrimShapeOffer::Offered,
     };
     commands.queue(move |world: &mut World| {
         if let Err(error) = world.run_system_cached_with(show_param_specimen, sample) {
@@ -3322,7 +3762,15 @@ fn show_param_specimen(
 ) {
     show_param_snapshot(
         Some(&sample),
-        true,
+        &ShowContext {
+            mirrors: true,
+            // Every grid the specimen stands for accepts all three.
+            region_physics: Some(PhysicsShapeTypes {
+                convex: true,
+                none: true,
+                prim: true,
+            }),
+        },
         &translator,
         &mut widgets,
         &mut commands,
@@ -3369,6 +3817,8 @@ struct ParamCommit<'w> {
     snapshot: ResMut<'w, ShownSnapshot>,
     /// Where the `SetObject*` command goes.
     commands: MessageWriter<'w, SlCommand>,
+    /// The objects' physics records, which take a physics edit at once.
+    physics: Option<ResMut<'w, ObjectPhysicsShapes>>,
 }
 
 /// Commit parameter-field edits on `Enter`, focus loss or a spinner step
@@ -3430,7 +3880,11 @@ fn commit_param_field(
 ) {
     let entity = pending.entity;
     let field = &pending.field;
-    let Some(primary_scoped) = commit_to.selection.primary().map(|primary| primary.scoped) else {
+    let Some((primary_scoped, primary_full)) = commit_to
+        .selection
+        .primary()
+        .map(|primary| (primary.scoped, primary.full))
+    else {
         return;
     };
     let text = pending.text.clone();
@@ -3601,6 +4055,117 @@ fn commit_param_field(
                 change,
             );
         }
+        CommitFamily::Physics => {
+            let Some(value) = field_value(*field) else {
+                return;
+            };
+            let Some(data) = owned_edit_data(&commit_to.objects, &primary_scoped) else {
+                return;
+            };
+            let Some(physics) = commit_to.physics.as_deref_mut() else {
+                return;
+            };
+            let Some(current) = physics.get(&primary_full).copied() else {
+                return;
+            };
+            let Some(next) = physics_with(current, *field, value) else {
+                return;
+            };
+            send_physics_edit(
+                physics,
+                &mut commit_to.snapshot,
+                &mut commit_to.commands,
+                PhysicsEdit {
+                    scoped: primary_scoped,
+                    full: primary_full,
+                    update_flags: data.update_flags,
+                    physics: next,
+                },
+            );
+        }
+    }
+}
+
+/// One physics edit of a prim: which, the flags it has now (sent unchanged
+/// beside the record), and its whole new physics record.
+#[derive(Debug, Clone, Copy)]
+struct PhysicsEdit {
+    /// The prim's region-scoped id.
+    scoped: ScopedObjectId,
+    /// Its full key, which its physics record is kept under.
+    full: ObjectKey,
+    /// Its `PrimFlags` word.
+    update_flags: u32,
+    /// Its new physics record.
+    physics: ObjectPhysicsData,
+}
+
+/// Record `edit`'s physics locally and send it as an `ObjectFlagUpdate` with
+/// the record as its `ExtraPhysics` block and the prim's own flags — the
+/// reference's `selectionSet*` setters followed by `updateFlags(true)`.
+fn send_physics_edit(
+    physics: &mut ObjectPhysicsShapes,
+    snapshot: &mut ShownSnapshot,
+    commands: &mut MessageWriter<SlCommand>,
+    edit: PhysicsEdit,
+) {
+    physics.apply_local_edit(edit.full, edit.physics);
+    snapshot.shown = None;
+    commands.write(SlCommand(Command::SetObjectFlags {
+        local_id: edit.scoped,
+        flags: object_flag_settings(edit.update_flags),
+        physics: Some(edit.physics),
+    }));
+}
+
+/// Apply the physics shape combo's user pick: the prim's record with the
+/// picked shape type, sent whole. Reads [`ComboChanged`] (a user pick only),
+/// so the sync setting the combo's entry never loops back into a send.
+fn apply_physics_shape_changes(
+    mut changes: MessageReader<ComboChanged>,
+    combos: Query<(), With<PhysicsShapeCombo>>,
+    selection: Res<SelectionSet>,
+    objects: Res<ObjectState>,
+    physics: Option<ResMut<ObjectPhysicsShapes>>,
+    mut snapshot: ResMut<ShownSnapshot>,
+    mut commands: MessageWriter<SlCommand>,
+) {
+    let Some(mut physics) = physics else {
+        return;
+    };
+    for change in changes.read() {
+        if !combos.contains(change.combo) {
+            continue;
+        }
+        let Some(shape) = PHYSICS_SHAPE_ENTRIES.get(change.active).copied() else {
+            continue;
+        };
+        let Some(primary) = selection.primary() else {
+            continue;
+        };
+        let Some(data) = owned_edit_data(&objects, &primary.scoped) else {
+            continue;
+        };
+        let Some(current) = physics.get(&primary.full).copied() else {
+            continue;
+        };
+        if current.physics_shape_type == shape {
+            continue;
+        }
+        send_physics_edit(
+            &mut physics,
+            &mut snapshot,
+            &mut commands,
+            PhysicsEdit {
+                scoped: primary.scoped,
+                full: primary.full,
+                update_flags: data.update_flags,
+                physics: ObjectPhysicsData {
+                    physics_shape_type: shape,
+                    ..current
+                },
+            },
+        );
     }
 }
 
@@ -3699,6 +4264,7 @@ fn probe_volume_commands(
         sent.push(Command::SetObjectFlags {
             local_id: target.scoped,
             flags: object_flag_settings(target.data.update_flags | FLAGS_PHANTOM),
+            physics: None,
         });
     }
     if !target.data.extra.render_material.is_empty() {
@@ -3917,6 +4483,8 @@ struct ParamEdit<'w> {
     notify: MessageWriter<'w, ShowNotification>,
     /// The prim that warning is about.
     pending_probe: ResMut<'w, PendingProbeConfirm>,
+    /// The objects' physics records, which a material change resets.
+    physics: Option<ResMut<'w, ObjectPhysicsShapes>>,
 }
 
 /// The `ObjectFlagUpdate` settings an object's `PrimFlags` word says, as the
@@ -3952,6 +4520,7 @@ fn handle_toggle_press(
         mut commands,
         mut notify,
         mut pending_probe,
+        physics: _,
     }) = edit
     else {
         return;
@@ -3976,6 +4545,7 @@ fn handle_toggle_press(
             commands.write(SlCommand(Command::SetObjectFlags {
                 local_id: primary_scoped,
                 flags: settings,
+                physics: None,
             }));
         }
         ParamToggle::NextModify
@@ -4131,6 +4701,7 @@ fn handle_toggle_press(
                 commands.write(SlCommand(Command::SetObjectFlags {
                     local_id: primary_scoped,
                     flags: object_flag_settings(flags),
+                    physics: None,
                 }));
             }
         }
@@ -4171,12 +4742,16 @@ fn handle_cycle_press(
         mut objects,
         mut snapshot,
         mut commands,
+        mut physics,
         ..
     }) = edit
     else {
         return;
     };
-    let Some(primary_scoped) = selection.primary().map(|primary| primary.scoped) else {
+    let Some((primary_scoped, primary_full)) = selection
+        .primary()
+        .map(|primary| (primary.scoped, primary.full))
+    else {
         return;
     };
     let Some(data) = owned_edit_data(&objects, &primary_scoped) else {
@@ -4186,6 +4761,18 @@ fn handle_cycle_press(
         ParamCycle::Material => {
             let next = next_material(Material::from_code(data.material));
             objects.apply_local_material_edit(&primary_scoped, next.to_code());
+            // The material sets the prim's physics material too; the reference
+            // shows the table's values at once (`onCommitMaterial`), as
+            // OpenSim sends no new record for it (`SceneObjectPart.Material`
+            // resets the friction and restitution and pushes nothing).
+            if let Some(physics) = physics.as_deref_mut()
+                && let Some(current) = physics.get(&primary_full).copied()
+            {
+                physics.apply_local_edit(
+                    primary_full,
+                    material_physics(next, current.physics_shape_type),
+                );
+            }
             snapshot.shown = None;
             commands.write(SlCommand(Command::SetObjectMaterial {
                 local_id: primary_scoped,
@@ -4916,18 +5503,194 @@ mod tests {
     #[test]
     fn the_probe_update_controls_swap_on_the_mirror_setting() {
         use super::FeatureRows;
-        assert!(FeatureRows::ProbeUpdate.shown(true));
-        assert!(!FeatureRows::ProbeDynamic.shown(true));
-        assert!(!FeatureRows::ProbeUpdate.shown(false));
-        assert!(FeatureRows::ProbeDynamic.shown(false));
+        assert!(FeatureRows::ProbeUpdate.shown(true, true));
+        assert!(!FeatureRows::ProbeDynamic.shown(true, true));
+        assert!(!FeatureRows::ProbeUpdate.shown(false, true));
+        assert!(FeatureRows::ProbeDynamic.shown(false, true));
         for rows in [
             FeatureRows::Flexi,
             FeatureRows::Light,
             FeatureRows::Spot,
             FeatureRows::Probe,
         ] {
-            assert!(rows.shown(true) && rows.shown(false), "{rows:?}");
+            assert!(
+                rows.shown(true, true) && rows.shown(false, false),
+                "{rows:?}"
+            );
         }
+    }
+
+    /// The physics block shows exactly where the region announced the
+    /// physics shape types it accepts (`LLPanelVolume::refresh`), whatever
+    /// the mirror setting.
+    #[test]
+    fn the_physics_block_shows_where_the_region_lists_physics_shapes() {
+        use super::FeatureRows;
+        assert!(FeatureRows::Physics.shown(true, true));
+        assert!(FeatureRows::Physics.shown(false, true));
+        assert!(!FeatureRows::Physics.shown(true, false));
+        assert!(!FeatureRows::Physics.shown(false, false));
+    }
+
+    /// A physics spinner's edit changes its own field of the record and no
+    /// other, clamped to the reference spinner's range; a field outside the
+    /// block and a value that is no number change nothing.
+    #[test]
+    fn a_physics_edit_changes_only_its_own_field_within_range() -> Result<(), String> {
+        use super::{ParamField, PhysicsShapeType, material_physics, physics_with};
+        let wood = material_physics(sl_client_bevy::Material::Wood, PhysicsShapeType::Prim);
+        let edited = physics_with(wood, ParamField::PhysicsFriction, 2.5)
+            .ok_or("friction is a physics field")?;
+        assert_eq!(
+            edited,
+            sl_client_bevy::ObjectPhysicsData {
+                friction: 2.5,
+                ..wood
+            }
+        );
+        let heavy = physics_with(wood, ParamField::PhysicsDensity, 1.0e9)
+            .ok_or("density is a physics field")?;
+        assert!((heavy.density - 22_587.0).abs() < f32::EPSILON, "{heavy:?}");
+        let floating = physics_with(wood, ParamField::PhysicsGravity, -5.0)
+            .ok_or("gravity is a physics field")?;
+        assert!(
+            (floating.gravity_multiplier + 1.0).abs() < f32::EPSILON,
+            "{floating:?}"
+        );
+        let bouncy = physics_with(wood, ParamField::PhysicsRestitution, 0.9)
+            .ok_or("restitution is a physics field")?;
+        assert!(
+            (bouncy.restitution - 0.9).abs() < f32::EPSILON,
+            "{bouncy:?}"
+        );
+        assert_eq!(physics_with(wood, ParamField::FlexGravity, 1.0), None);
+        assert_eq!(
+            physics_with(wood, ParamField::PhysicsFriction, f32::NAN),
+            None
+        );
+        Ok(())
+    }
+
+    /// A physics edit goes out as an `ObjectFlagUpdate` carrying the prim's
+    /// own flags unchanged beside the whole new record (OpenSim reads only
+    /// the record when one is there), and the record is the prim's at once.
+    #[test]
+    fn a_physics_edit_sends_the_record_beside_the_prims_own_flags() -> Result<(), String> {
+        use super::{
+            ObjectPhysicsShapes, PhysicsEdit, PhysicsShapeType, ShownSnapshot, material_physics,
+            send_physics_edit,
+        };
+        use bevy::ecs::message::Messages;
+        use bevy::ecs::system::RunSystemOnce as _;
+        use bevy::prelude::{App, MessageWriter, ResMut};
+        use sl_client_bevy::{
+            CircuitId, Command, ObjectKey, RegionLocalObjectId, ScopedObjectId, SlCommand,
+        };
+        let full = ObjectKey::from(Uuid::from_u128(0x77));
+        let edit = PhysicsEdit {
+            scoped: ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId(7)),
+            full,
+            update_flags: OWNED_SOLID_BOX | FLAGS_PHANTOM,
+            physics: material_physics(Material::Rubber, PhysicsShapeType::ConvexHull),
+        };
+        let mut app = App::new();
+        app.add_message::<SlCommand>()
+            .init_resource::<ObjectPhysicsShapes>()
+            .init_resource::<ShownSnapshot>();
+        app.world_mut()
+            .run_system_once(
+                move |mut physics: ResMut<ObjectPhysicsShapes>,
+                      mut snapshot: ResMut<ShownSnapshot>,
+                      mut commands: MessageWriter<SlCommand>| {
+                    send_physics_edit(&mut physics, &mut snapshot, &mut commands, edit);
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        let sent: Vec<Command> = app
+            .world_mut()
+            .resource_mut::<Messages<SlCommand>>()
+            .drain()
+            .map(|command| command.0)
+            .collect();
+        let [
+            Command::SetObjectFlags {
+                local_id,
+                flags,
+                physics: Some(physics),
+            },
+        ] = sent.as_slice()
+        else {
+            return Err(format!("unexpected sends: {sent:#?}"));
+        };
+        assert_eq!(*local_id, edit.scoped);
+        assert!(flags.is_phantom && !flags.use_physics && !flags.is_temporary);
+        assert_eq!(*physics, edit.physics);
+        assert_eq!(
+            app.world().resource::<ObjectPhysicsShapes>().get(&full),
+            Some(&edit.physics)
+        );
+        Ok(())
+    }
+
+    /// The material's physics are `LLMaterialTable`'s: rubber grips and
+    /// bounces, glass slides, and every material keeps the default gravity
+    /// and density and the prim's shape type.
+    #[test]
+    fn a_material_sets_the_reference_tables_physics() {
+        use super::{PhysicsShapeType, material_physics};
+        use sl_client_bevy::Material;
+        let rubber = material_physics(Material::Rubber, PhysicsShapeType::ConvexHull);
+        assert_eq!(rubber.physics_shape_type, PhysicsShapeType::ConvexHull);
+        assert!((rubber.friction - 0.9).abs() < f32::EPSILON);
+        assert!((rubber.restitution - 0.9).abs() < f32::EPSILON);
+        let glass = material_physics(Material::Glass, PhysicsShapeType::Prim);
+        assert!((glass.friction - 0.2).abs() < f32::EPSILON);
+        assert!((glass.restitution - 0.7).abs() < f32::EPSILON);
+        for material in [Material::Stone, Material::Metal, Material::Flesh] {
+            let physics = material_physics(material, PhysicsShapeType::Prim);
+            assert!((physics.density - 1000.0).abs() < f32::EPSILON);
+            assert!((physics.gravity_multiplier - 1.0).abs() < f32::EPSILON);
+        }
+    }
+
+    /// The shape combo reads a record's shape back as the entry that sets it,
+    /// shows an unknown byte as Prim, and refuses Prim for a mesh without a
+    /// physics shape and any entry the region does not accept.
+    #[test]
+    fn the_physics_shape_combo_offers_what_the_prim_and_region_allow() {
+        use super::{
+            ComboRow, PHYSICS_SHAPE_ENTRIES, PhysicsShapeType, PhysicsShapeTypes,
+            physics_shape_index, physics_shape_rows,
+        };
+        for (index, shape) in PHYSICS_SHAPE_ENTRIES.iter().enumerate() {
+            assert_eq!(physics_shape_index(*shape), index);
+        }
+        assert_eq!(physics_shape_index(PhysicsShapeType::Other(9)), 1);
+        let all = PhysicsShapeTypes {
+            convex: true,
+            none: true,
+            prim: true,
+        };
+        assert_eq!(
+            physics_shape_rows(Some(all), true),
+            vec![ComboRow::Selectable; 3]
+        );
+        assert_eq!(
+            physics_shape_rows(Some(all), false),
+            vec![
+                ComboRow::Selectable,
+                ComboRow::Disabled,
+                ComboRow::Selectable
+            ]
+        );
+        assert_eq!(
+            physics_shape_rows(Some(PhysicsShapeTypes { none: false, ..all }), true),
+            vec![
+                ComboRow::Disabled,
+                ComboRow::Selectable,
+                ComboRow::Selectable
+            ]
+        );
     }
 
     /// The probe's controls are gated as the reference's `getState` gates

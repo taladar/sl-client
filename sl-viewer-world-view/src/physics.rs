@@ -1699,14 +1699,34 @@ pub(crate) fn drive_avatar_motion(
 /// by `ingest_object_physics_data` from both the capability reply
 /// ([`SlSessionEvent::ObjectPhysicsData`]) and the unsolicited event-queue push
 /// ([`SlSessionEvent::ObjectPhysicsProperties`]), and read by
-/// `refine_physical_colliders` to pick each physical object's collision shape.
-#[derive(Resource, Default)]
-pub(crate) struct ObjectPhysicsShapes {
+/// `refine_physical_colliders` to pick each physical object's collision shape
+/// and by the build floater's Features tab to show and edit a prim's physics
+/// shape type and material.
+#[derive(Resource, Debug, Default)]
+pub struct ObjectPhysicsShapes {
     /// The latest physics data for each object, keyed by full key.
     data: HashMap<ObjectKey, ObjectPhysicsData>,
     /// The objects a `GetObjectPhysicsData` request has already been sent for, so
     /// `request_object_physics_data` asks the grid exactly once per object.
     requested: HashSet<ObjectKey>,
+}
+
+impl ObjectPhysicsShapes {
+    /// The physics record the grid last stated for `key` (or the viewer last
+    /// sent for it), or [`None`] before any arrived. Both grids push one over
+    /// the event queue whenever the object is selected.
+    #[must_use]
+    pub fn get(&self, key: &ObjectKey) -> Option<&ObjectPhysicsData> {
+        self.data.get(key)
+    }
+
+    /// Record `data` as `key`'s physics at once, ahead of the grid's answer
+    /// to the edit that sends it: the reference's `LLViewerObject::
+    /// setPhysics*` setters, which change the object before `updateFlags`
+    /// goes out. The grid's own record replaces it when it arrives.
+    pub fn apply_local_edit(&mut self, key: ObjectKey, data: ObjectPhysicsData) {
+        let _previous = self.data.insert(key, data);
+    }
 }
 
 impl WorldScoped for ObjectPhysicsShapes {

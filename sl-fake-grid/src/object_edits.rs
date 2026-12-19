@@ -208,7 +208,23 @@ pub(crate) fn answer_object_edit(
                 object.material = material.to_code();
             }));
         }
-        ServerEvent::ObjectFlagsSet { local_id, flags } => {
+        // A physics edit: OpenSim applies the `ExtraPhysics` block and leaves
+        // the flags beside it alone (`SceneGraph.UpdatePrimFlags`), then sends
+        // the editor the prim's record.
+        ServerEvent::ObjectFlagsSet {
+            local_id,
+            physics: Some(physics),
+            ..
+        } => {
+            set_physics(world, *local_id, physics);
+            push_physics(world, sim, *local_id);
+            return Some(Vec::new());
+        }
+        ServerEvent::ObjectFlagsSet {
+            local_id,
+            flags,
+            physics: None,
+        } => {
             // Second Life refuses to make a set physical that costs its
             // physics more than 32; a cube costs one.
             let prims = crate::link_sets::prims_of(world, world.root_of(*local_id));
@@ -567,10 +583,7 @@ pub(crate) fn answer_object_edit(
                     push_object(sim, &object, now);
                 }
                 push_properties(sim, &record, now);
-                sim.enqueue_caps_event(
-                    "ObjectPhysicsProperties",
-                    sl_proto::build_object_physics_properties(&[(*local_id, NEW_PRIM_PHYSICS)]),
-                );
+                push_physics(world, sim, *local_id);
             }
         }
         // The end of the subscription. Second Life answers it with a terse
@@ -1291,6 +1304,97 @@ pub(crate) fn push_object(sim: &mut SimSession, object: &Object, now: Instant) {
 pub(crate) fn push_properties(sim: &mut SimSession, properties: &ObjectProperties, now: Instant) {
     if let Err(error) = sim.send_object_properties(properties, now) {
         tracing::warn!("sending an object's properties failed: {error}");
+    }
+}
+
+/// The physics record of the prim `local_id`: what a script or an edit last
+/// set on it, and a fresh prim's where nothing did.
+///
+/// The record lives where a script's `PRIM_PHYSICS_SHAPE_TYPE` and
+/// `PRIM_PHYSICS_MATERIAL` put it, so an edit and a script read each other's.
+fn physics_record(world: &SceneFixtures, local_id: RegionLocalObjectId) -> ObjectPhysicsData {
+    world
+        .objects
+        .scripted(local_id)
+        .map_or(NEW_PRIM_PHYSICS, |scripted| {
+            let prim = &scripted.prim;
+            ObjectPhysicsData {
+                physics_shape_type: u8::try_from(prim.physics_shape)
+                    .map_or(PhysicsShapeType::Prim, PhysicsShapeType::from_u8),
+                density: prim.physics_material.density,
+                friction: prim.physics_material.friction,
+                restitution: prim.physics_material.restitution,
+                gravity_multiplier: prim.physics_material.gravity,
+            }
+        })
+}
+
+/// Send the session the prim `local_id`'s physics record over the event
+/// queue (`ObjectPhysicsProperties`), as both grids answer a select and
+/// OpenSim a physics edit.
+fn push_physics(world: &SceneFixtures, sim: &mut SimSession, local_id: RegionLocalObjectId) {
+    if world.objects.get(local_id).is_none() {
+        return;
+    }
+    sim.enqueue_caps_event(
+        "ObjectPhysicsProperties",
+        sl_proto::build_object_physics_properties(&[(local_id, physics_record(world, local_id))]),
+    );
+}
+
+/// Apply a viewer's physics record to the prim `local_id` as OpenSim's
+/// `SceneObjectPart.UpdateExtraPhysics` does: each material value inside its
+/// range replaces the prim's and one outside it is ignored, an unknown shape
+/// type becomes the prim's own shape, and so does None on a linkset's root,
+/// which a set could not stand on otherwise.
+fn set_physics(
+    world: &mut SceneFixtures,
+    local_id: RegionLocalObjectId,
+    wanted: &ObjectPhysicsData,
+) {
+    let opensim = world.script_instances.flavour().is_opensim();
+    let Some(mut prim) = crate::prim_state::read(world, local_id, opensim) else {
+        tracing::debug!("a physics edit named {local_id:?}, which this region does not have");
+        return;
+    };
+    let before = prim.physics_shape;
+    let shape = match wanted.physics_shape_type {
+        PhysicsShapeType::None if world.root_of(local_id) == local_id => PhysicsShapeType::Prim,
+        PhysicsShapeType::None => PhysicsShapeType::None,
+        PhysicsShapeType::ConvexHull => PhysicsShapeType::ConvexHull,
+        _prim_or_unknown => PhysicsShapeType::Prim,
+    };
+    prim.physics_shape = i32::from(shape.to_u8());
+    let material = &mut prim.physics_material;
+    if (1.0..=22_587.0).contains(&wanted.density) {
+        material.density = wanted.density;
+    }
+    if (-1.0..=28.0).contains(&wanted.gravity_multiplier) {
+        material.gravity = wanted.gravity_multiplier;
+    }
+    if (0.0..=255.0).contains(&wanted.friction) {
+        material.friction = wanted.friction;
+    }
+    if (0.0..=1.0).contains(&wanted.restitution) {
+        material.restitution = wanted.restitution;
+    }
+    let shape_changed = prim.physics_shape != before;
+    // Only the record's physics changed, so the record the script state is
+    // measured against is the prim as it stands.
+    let Some(written) = world.objects.get(local_id).cloned() else {
+        return;
+    };
+    world
+        .objects
+        .set_scripted(local_id, crate::prim_state::Scripted { prim, written });
+    if shape_changed
+        && let Some(root) = world
+            .objects
+            .get(world.root_of(local_id))
+            .map(|root| root.full_id)
+    {
+        let now = world.physics.clock;
+        let _previous = world.physics.shape_changed.insert(root, now);
     }
 }
 

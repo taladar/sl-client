@@ -1355,6 +1355,7 @@ async fn many(
                     use_physics: on,
                     ..ObjectFlagSettings::default()
                 },
+                physics: None,
             };
             let heard = ask(session, run, scene, physical(true), &[&root]).await?;
             metrics.set(

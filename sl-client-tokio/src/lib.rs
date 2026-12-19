@@ -2207,8 +2207,8 @@ impl Client {
                             Some(Command::SetObjectMaterial { local_id, material }) => {
                                 self.session.set_object_material(local_id, material, Instant::now())?;
                             }
-                            Some(Command::SetObjectFlags { local_id, flags }) => {
-                                self.session.set_object_flags(local_id, &flags, Instant::now())?;
+                            Some(Command::SetObjectFlags { local_id, flags, physics }) => {
+                                self.session.set_object_flags(local_id, &flags, physics.as_ref(), Instant::now())?;
                             }
                             Some(Command::SetObjectShape { local_id, shape }) => {
                                 self.session.set_object_shape(local_id, &shape, Instant::now())?;

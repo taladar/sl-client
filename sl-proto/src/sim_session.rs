@@ -306,7 +306,8 @@ use sl_wire::messages::{
 use sl_wire::{AgentPreferences, DisplayName, InterestListMode, ObjectPermMasks};
 use sl_wire::{
     AttachmentResourcesReport, LslSyntax, ObjectCost, ObjectPhysicsData, ParcelScriptResources,
-    RemoteParcelRequest, ResourceSummary, SelectedResourceCost, SimulatorFeatures,
+    PhysicsShapeType, RemoteParcelRequest, ResourceSummary, SelectedResourceCost,
+    SimulatorFeatures,
 };
 use sl_wire::{IceCandidate, ParcelVoiceInfo, VoiceAccountInfo, VoiceProvisionRequest};
 use sl_wire::{NewFileAgentInventoryRequest, UpdateScriptAgentRequest, UpdateScriptTaskRequest};
@@ -2384,6 +2385,11 @@ pub enum ServerEvent {
         /// The object's complete new flag state (all four are sent every time,
         /// so this is the state and not a delta).
         flags: ObjectFlagSettings,
+        /// The message's first `ExtraPhysics` block, the prim's complete new
+        /// physics record, when the client sent one (only on a change of its
+        /// physics shape type or material). An unknown shape-type byte is kept
+        /// as [`PhysicsShapeType::Other`](crate::PhysicsShapeType::Other).
+        physics: Option<ObjectPhysicsData>,
     },
     /// The client listed an object in (or removed it from) parcel search
     /// (`ObjectIncludeInSearch`). The inverse of the client's
@@ -13179,6 +13185,13 @@ impl SimSession {
                         is_phantom: data.is_phantom,
                         casts_shadows: data.casts_shadows,
                     },
+                    physics: update.extra_physics.first().map(|block| ObjectPhysicsData {
+                        physics_shape_type: PhysicsShapeType::from_u8(block.physics_shape_type),
+                        density: block.density,
+                        friction: block.friction,
+                        restitution: block.restitution,
+                        gravity_multiplier: block.gravity_multiplier,
+                    }),
                 });
             }
             AnyMessage::ObjectIncludeInSearch(search) => {

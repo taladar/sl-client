@@ -23,6 +23,7 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 mod arrival;
 mod build_general;
+mod build_physics;
 mod buying;
 mod collisions;
 mod double_click;

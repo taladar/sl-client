@@ -11783,6 +11783,13 @@ mod test {
                 is_phantom: true,
                 ..sl_proto::ObjectFlagSettings::default()
             },
+            Some(&sl_proto::ObjectPhysicsData {
+                physics_shape_type: sl_proto::PhysicsShapeType::None,
+                density: 500.0,
+                friction: 1.5,
+                restitution: 0.25,
+                gravity_multiplier: 2.0,
+            }),
             now,
         )?;
         client.set_object_include_in_search(one, true, now)?;
@@ -11910,9 +11917,14 @@ mod test {
         assert!(
             events.iter().any(|event| matches!(
                 event,
-                ServerEvent::ObjectFlagsSet { local_id, flags }
+                ServerEvent::ObjectFlagsSet { local_id, flags, physics: Some(physics) }
                     if *local_id == one_id && flags.use_physics && flags.is_phantom
                         && !flags.is_temporary
+                        && physics.physics_shape_type == sl_proto::PhysicsShapeType::None
+                        && physics.density.to_bits() == 500.0_f32.to_bits()
+                        && physics.friction.to_bits() == 1.5_f32.to_bits()
+                        && physics.restitution.to_bits() == 0.25_f32.to_bits()
+                        && physics.gravity_multiplier.to_bits() == 2.0_f32.to_bits()
             )),
             "expected the flag update, got {events:?}"
         );

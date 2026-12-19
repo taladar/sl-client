@@ -59,6 +59,7 @@ use super::{
     merge_deadline,
 };
 use crate::GroupRoleKey;
+use crate::ObjectPhysicsData;
 use crate::asset_keys::{AnimationKey, AssetKey};
 use crate::bookkeeping_ids::{
     GroupRequestId, ImSessionId, InventoryCallbackId, InvoiceId, LureId, PingId, QueryId,
@@ -15617,7 +15618,11 @@ impl Session {
     }
 
     /// Sets the physics/temporary/phantom flags of the object `local_id` (an
-    /// `ObjectFlagUpdate`).
+    /// `ObjectFlagUpdate`), and with `physics` its physics shape type and
+    /// material: the message's `ExtraPhysics` block, the reference's
+    /// `LLViewerObject::updateFlags(true)`. OpenSim applies that block
+    /// **instead of** the flags when it is present, so a physics edit should
+    /// carry the flags the object already has.
     ///
     /// # Errors
     ///
@@ -15627,11 +15632,12 @@ impl Session {
         &mut self,
         local_id: ScopedObjectId,
         flags: &ObjectFlagSettings,
+        physics: Option<&ObjectPhysicsData>,
         now: Instant,
     ) -> Result<(), Error> {
         let circuit = self.circuit_for_scope(local_id.circuit)?;
         let local_id = local_id.id;
-        circuit.send_object_flag_update(local_id, flags, now)?;
+        circuit.send_object_flag_update(local_id, flags, physics, now)?;
         Ok(())
     }
 

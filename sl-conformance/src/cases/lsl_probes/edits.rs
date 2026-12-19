@@ -223,6 +223,7 @@ pub(super) async fn edit_prim(
                 is_phantom: *on,
                 casts_shadows: false,
             },
+            physics: None,
         },
         Edit::Media(url) => {
             let faces = if url.is_empty() {

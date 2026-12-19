@@ -2117,6 +2117,7 @@ async fn census(
             is_phantom: false,
             casts_shadows: false,
         },
+        physics: None,
     };
     census
         .gesture(By::Owner, vec![Step::Send(physical(true))])

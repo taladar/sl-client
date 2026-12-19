@@ -22921,6 +22921,7 @@ mod test {
                 is_phantom: true,
                 ..ObjectFlagSettings::default()
             },
+            None,
             now,
         )?;
         session.set_object_include_in_search(
@@ -22968,6 +22969,8 @@ mod test {
         assert!(flags.agent_data.use_physics);
         assert!(flags.agent_data.is_phantom);
         assert!(!flags.agent_data.is_temporary);
+        // No physics record: the reference's `updateFlags(false)`.
+        assert!(flags.extra_physics.is_empty());
 
         let search = sent
             .iter()
@@ -22977,6 +22980,54 @@ mod test {
             })
             .ok_or("expected an ObjectIncludeInSearch")?;
         assert!(search.include_in_search);
+        Ok(())
+    }
+
+    /// A physics edit carries the prim's whole physics record as the one
+    /// `ExtraPhysics` block, beside the flags it was sent with — the
+    /// reference's `LLViewerObject::updateFlags(true)`.
+    #[test]
+    fn a_physics_edit_sends_its_record_as_the_extra_physics_block() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        let circuit = session.root_circuit_id().ok_or("no circuit")?;
+        drain(&mut session)?;
+
+        let record = sl_proto::ObjectPhysicsData {
+            physics_shape_type: sl_proto::PhysicsShapeType::ConvexHull,
+            density: 250.0,
+            friction: 0.25,
+            restitution: 0.75,
+            gravity_multiplier: -0.5,
+        };
+        session.set_object_flags(
+            ScopedObjectId::new(circuit, sl_proto::RegionLocalObjectId(7)),
+            &ObjectFlagSettings {
+                is_temporary: true,
+                ..ObjectFlagSettings::default()
+            },
+            Some(&record),
+            now,
+        )?;
+        let sent = drain(&mut session)?;
+        let update = sent
+            .iter()
+            .find_map(|m| match m {
+                AnyMessage::ObjectFlagUpdate(f) => Some(f),
+                _ => None,
+            })
+            .ok_or("expected an ObjectFlagUpdate")?;
+        assert_eq!(update.agent_data.object_local_id, 7);
+        assert!(update.agent_data.is_temporary);
+        assert!(!update.agent_data.use_physics);
+        let [block] = update.extra_physics.as_slice() else {
+            return Err(format!("expected one ExtraPhysics block, got {update:?}").into());
+        };
+        assert_eq!(block.physics_shape_type, 2); // convex hull
+        assert_eq!(block.density.to_bits(), 250.0_f32.to_bits());
+        assert_eq!(block.friction.to_bits(), 0.25_f32.to_bits());
+        assert_eq!(block.restitution.to_bits(), 0.75_f32.to_bits());
+        assert_eq!(block.gravity_multiplier.to_bits(), (-0.5_f32).to_bits());
         Ok(())
     }
 

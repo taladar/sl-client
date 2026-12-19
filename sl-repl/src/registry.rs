@@ -1893,6 +1893,43 @@ fn build_object_flag_settings(
     })
 }
 
+/// Build the optional `ExtraPhysics` record of a `set_object_flags`: absent
+/// without `physics_shape=`, and otherwise the whole record, every one of its
+/// five fields required — the wire block states all of them, so a default for
+/// one would silently overwrite the prim's own value.
+fn build_object_physics_record(
+    args: &Args,
+    ctx: &dyn ReplContext,
+) -> Result<Option<sl_proto::ObjectPhysicsData>, ReplError> {
+    let Some(shape) = args.opt_str(ctx, "physics_shape", 5)? else {
+        return Ok(None);
+    };
+    Ok(Some(sl_proto::ObjectPhysicsData {
+        physics_shape_type: parse_physics_shape("physics_shape", &shape)?,
+        density: args.req_parse(ctx, "density", 6, "f32")?,
+        friction: args.req_parse(ctx, "friction", 7, "f32")?,
+        restitution: args.req_parse(ctx, "restitution", 8, "f32")?,
+        gravity_multiplier: args.req_parse(ctx, "gravity", 9, "f32")?,
+    }))
+}
+
+/// Parse a physics shape type: `prim`, `none`, `convex` (or `convex_hull`),
+/// or its raw byte.
+fn parse_physics_shape(field: &str, value: &str) -> Result<sl_proto::PhysicsShapeType, ReplError> {
+    use sl_proto::PhysicsShapeType;
+    Ok(match norm(value).as_str() {
+        "prim" => PhysicsShapeType::Prim,
+        "none" => PhysicsShapeType::None,
+        "convex" | "convexhull" => PhysicsShapeType::ConvexHull,
+        _ => PhysicsShapeType::from_u8(
+            value
+                .parse::<u8>()
+                .ok()
+                .ok_or_else(|| invalid(field, value, "physics shape type"))?,
+        ),
+    })
+}
+
 /// Build [`PrimShapeParams`] from keyword fields, defaulting each to a unit
 /// cube's path/profile geometry (square profile, line path, full top size) so
 /// only the differing fields need be given. The values are the quantized wire
@@ -4695,11 +4732,13 @@ fn all_specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             name: "set_object_flags",
-            usage: "<local_id> [use_physics=] [is_temporary=] [is_phantom=] [casts_shadows=]",
+            usage: "<local_id> [use_physics=] [is_temporary=] [is_phantom=] [casts_shadows=] \
+                    [physics_shape=prim|none|convex density= friction= restitution= gravity=]",
             build: |args, ctx| {
                 Ok(Command::SetObjectFlags {
                     local_id: scoped_object(ctx, args.req_parse(ctx, "local_id", 0, "u32")?)?,
                     flags: build_object_flag_settings(args, ctx)?,
+                    physics: build_object_physics_record(args, ctx)?,
                 })
             },
         },
@@ -7984,6 +8023,31 @@ mod tests {
         assert!(matches!(
             build(&format!("request_object_physics_data {ONE}")),
             Ok(Command::RequestObjectPhysicsData { object_ids }) if object_ids == vec![ObjectKey::from(uuid(ONE))]
+        ));
+    }
+
+    /// Without `physics_shape=` the flags go alone; with it, the whole
+    /// physics record is read, and a missing field of it is refused rather
+    /// than defaulted.
+    #[test]
+    fn set_object_flags_takes_a_whole_physics_record_or_none() {
+        assert!(matches!(
+            build_scoped("set_object_flags 7 use_physics=true"),
+            Ok(Command::SetObjectFlags { flags, physics: None, .. }) if flags.use_physics
+        ));
+        assert!(matches!(
+            build_scoped(
+                "set_object_flags 7 physics_shape=convex_hull density=500 friction=0.5 \
+                 restitution=0.25 gravity=2"
+            ),
+            Ok(Command::SetObjectFlags { physics: Some(physics), .. })
+                if physics.physics_shape_type == sl_proto::PhysicsShapeType::ConvexHull
+                    && physics.density.to_bits() == 500.0_f32.to_bits()
+                    && physics.gravity_multiplier.to_bits() == 2.0_f32.to_bits()
+        ));
+        assert!(matches!(
+            build_scoped("set_object_flags 7 physics_shape=none density=500"),
+            Err(ReplError::MissingArg { .. })
         ));
     }
 
