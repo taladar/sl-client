@@ -69,8 +69,8 @@ use sl_client_bevy::{
     SlSessionEvent,
 };
 use sl_rlv::{
-    RlvBehaviour, RlvEnvSource, RlvExtSource, RlvNoFacts, RlvOutcome, RlvParam, RlvParamKind,
-    RlvQuery, RlvReply, RlvState, is_valid_reply_channel, parse_chat_line,
+    RlvBehaviour, RlvEnvSource, RlvExtSource, RlvNoFacts, RlvObjectAttachment, RlvOutcome,
+    RlvParam, RlvParamKind, RlvQuery, RlvReply, RlvState, is_valid_reply_channel, parse_chat_line,
 };
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
@@ -792,11 +792,7 @@ fn resolve_rlv_objects(
         match object_attachment(objects, ObjectKey::from(object)) {
             Some(attachment) => {
                 watch.seen(object);
-                if session.state().object_attachment(object) != Some(attachment) {
-                    session
-                        .state_mut()
-                        .set_object_attachment(object, Some(attachment));
-                }
+                place_issuer(&mut session, object, attachment);
             }
             // Not worn is not missing: an in-world prim the agent owns is a
             // legitimate issuer, so presence is asked of the mirror itself.
@@ -817,6 +813,24 @@ fn resolve_rlv_objects(
     // Anything that stopped restricting is no longer worth watching.
     let held: Vec<Uuid> = session.state().restricting_objects().collect();
     watch.retain(&held);
+}
+
+/// Record that the restricting `object` is worn as `attachment`, unless that
+/// is already known, and tick the revision when it is news.
+///
+/// An attachment's script commonly speaks in its `attach` event, and its chat
+/// may reach the viewer before the update that puts the object on the avatar,
+/// so the intake finds it still rezzed and the expiry pass is the first to see
+/// it worn. Where it is worn is part of what the windows show: the issuer
+/// column's point, and the attachment lock a bare `@detach=n` makes. Without
+/// the tick, both stay as they were projected before the object was placed.
+fn place_issuer(session: &mut RlvSession, object: Uuid, attachment: RlvObjectAttachment) {
+    if session.state().object_attachment(object) != Some(attachment) {
+        session
+            .state_mut()
+            .set_object_attachment(object, Some(attachment));
+        session.bump();
+    }
 }
 
 /// Shout every queued reply on the channel it names.
@@ -859,10 +873,13 @@ mod tests {
         FlagLook, GONE_STRIKES, MasterSwitch, NOTIFY_TOGGLED_OFF, NOTIFY_TOGGLED_ON,
         OBJECT_WATCH_INTERVAL_SECONDS, OwnerSayRun, RlvObjectWatch, UNRESOLVED_STRIKES,
         WORLD_RESET_GRACE_TICKS, apply_owner_say, observe_flag, observe_master_switch,
+        place_issuer,
     };
     use bevy::prelude::*;
-    use pretty_assertions::assert_eq;
-    use sl_rlv::{RlvBehaviour, RlvState, is_valid_reply_channel};
+    use pretty_assertions::{assert_eq, assert_ne};
+    use sl_rlv::{
+        RlvAttachmentPoint, RlvBehaviour, RlvObjectAttachment, RlvState, is_valid_reply_channel,
+    };
     use sl_settings::{Scope, SettingValue, SettingsStore};
     use sl_viewer_settings::ViewerSettings;
     use sl_viewer_world_api::rlv::{
@@ -904,6 +921,32 @@ mod tests {
         state.clear_object(COLLAR);
         assert!(!state.has_behaviour(RlvBehaviour::Fly));
         assert!(!state.has_behaviour_from(COLLAR, RlvBehaviour::Detach, ""));
+    }
+
+    /// A collar that spoke before the viewer saw it worn is placed later, by
+    /// the expiry pass: that is news to the windows, which show its point and
+    /// the attachment lock its bare `@detach=n` makes, so the revision ticks.
+    /// Placing it where it already is ticks nothing.
+    #[test]
+    fn placing_a_collar_after_it_spoke_ticks_the_revision() -> Result<(), TestError> {
+        let mut session = RlvSession::default();
+        let _run = say(session.state_mut(), "@detach=n,fly=n");
+        assert_eq!(
+            session.state().locks().attachment_locks().count(),
+            0,
+            "a bare @detach=n locks nothing until the viewer knows where its issuer is worn"
+        );
+        let skull = RlvAttachmentPoint::from_name("skull").ok_or("no skull point")?;
+        let placed = RlvObjectAttachment::new(COLLAR, skull);
+        let before = session.revision();
+        place_issuer(&mut session, COLLAR, placed);
+        assert_eq!(session.state().object_attachment(COLLAR), Some(placed));
+        assert_eq!(session.state().locks().attachment_locks().count(), 1);
+        let after = session.revision();
+        assert_ne!(after, before, "the windows are told the collar was placed");
+        place_issuer(&mut session, COLLAR, placed);
+        assert_eq!(session.revision(), after, "the same place again is no news");
+        Ok(())
     }
 
     /// The handshake every RLV device opens with is answered, on the channel it

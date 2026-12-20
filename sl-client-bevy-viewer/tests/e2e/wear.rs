@@ -9,7 +9,7 @@
 //! tab, which returns it to that item.
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::time::Duration;
 
     use serde_json::json;
@@ -43,6 +43,17 @@ mod test {
         point: Option<u8>,
     }
 
+    /// The object pie's slices that wear a prim on the skull.
+    pub(crate) const ON_THE_SKULL: &[&str] = &[
+        "pie-object-more",
+        "pie-object-attach",
+        "pie-object-head",
+        "pie-object-skull",
+    ];
+
+    /// The skull's attachment point.
+    pub(crate) const SKULL: u8 = 2;
+
     /// The three ways the stage wears a prim.
     const WEARINGS: [Wearing; 3] = [
         Wearing {
@@ -52,13 +63,8 @@ mod test {
         },
         Wearing {
             label: "Worn On The Skull",
-            slices: &[
-                "pie-object-more",
-                "pie-object-attach",
-                "pie-object-head",
-                "pie-object-skull",
-            ],
-            point: Some(2),
+            slices: ON_THE_SKULL,
+            point: Some(SKULL),
         },
         Wearing {
             label: "Worn On A HUD",
@@ -137,14 +143,14 @@ mod test {
         }
     }
 
-    /// Rez a prim, name it, and wear it the way `wearing` says from its pie;
-    /// it has to come back worn under its own full id, at the point asked
-    /// for, and listed on the Worn tab. Then take it off from that tab. On a
-    /// live grid its item is then deleted.
-    async fn wear_one(stage: &Stage, alpha: &Viewer, wearing: &Wearing) -> Result<(), BodyError> {
-        let (build, _spot) = rez_a_prim(stage, alpha).await?;
-        let prim_id = the_selected_prim(alpha).await?;
-        let name = name_it(stage, alpha, &build, wearing.label).await?;
+    /// Leave the Build window `build` with the prim `prim_id` still selected
+    /// in it, wear the prim by its pie's `slices`, and return it worn.
+    pub(crate) async fn wear_by_its_pie(
+        alpha: &Viewer,
+        build: &sl_viewer_driver::UiLocator,
+        prim_id: sl_proto::Uuid,
+        slices: &[&str],
+    ) -> Result<WorldNode, BodyError> {
         // Out of the field, out of the selection, out of the Build window:
         // a pie is a right click outside build mode.
         alpha.press("Escape").await?;
@@ -154,13 +160,24 @@ mod test {
             .to_equal(json!([]))
             .await?;
         alpha.press("Ctrl+B").await?;
-        let _closed = alpha.expect(&build).to_be_hidden().await?;
+        let _closed = alpha.expect(build).to_be_hidden().await?;
         let rezzed = alpha
             .world()
             .locator(WorldLocator::full_id(prim_id))
             .timeout(WAIT);
-        pie(alpha, &rezzed, wearing.slices).await?;
-        let node = worn(alpha, prim_id).await?;
+        pie(alpha, &rezzed, slices).await?;
+        worn(alpha, prim_id).await
+    }
+
+    /// Rez a prim, name it, and wear it the way `wearing` says from its pie;
+    /// it has to come back worn under its own full id, at the point asked
+    /// for, and listed on the Worn tab. Then take it off from that tab. On a
+    /// live grid its item is then deleted.
+    async fn wear_one(stage: &Stage, alpha: &Viewer, wearing: &Wearing) -> Result<(), BodyError> {
+        let (build, _spot) = rez_a_prim(stage, alpha).await?;
+        let prim_id = the_selected_prim(alpha).await?;
+        let name = name_it(stage, alpha, &build, wearing.label).await?;
+        let node = wear_by_its_pie(alpha, &build, prim_id, wearing.slices).await?;
         match wearing.point {
             Some(point) if node.attachment_point != Some(point) => {
                 return Err(format!(
@@ -172,24 +189,35 @@ mod test {
             Some(_point) => {}
             None => tracing::info!(point = ?node.attachment_point, "Wear chose its point"),
         }
+        take_off_from_the_worn_tab(stage, alpha, &name, prim_id).await
+    }
 
+    /// Take the worn prim `prim_id`, named `name`, off from the inventory's
+    /// Worn tab, once the tab lists it under a folder, and wait for it to
+    /// leave the avatar and the tab. On a live grid its item is then deleted.
+    pub(crate) async fn take_off_from_the_worn_tab(
+        stage: &Stage,
+        alpha: &Viewer,
+        name: &str,
+        prim_id: sl_proto::Uuid,
+    ) -> Result<(), BodyError> {
         let inventory = alpha.ui().window("inventory");
         if !inventory.is_visible().await? {
             alpha.press("Ctrl+I").await?;
             let _shown = alpha.expect(&inventory).to_be_visible().await?;
         }
         let search = inventory.test_id("inventory:search").role(Role::Textbox);
-        let _searched = search.fill(&name).await?;
+        let _searched = search.fill(name).await?;
         let worn_tab = inventory.get(Locator::role(Role::Tab).name_key("inventory-tab-worn"));
         let all_tab = inventory.get(Locator::role(Role::Tab).name_key("inventory-tab-everything"));
         let _tab = worn_tab.click().await?;
-        let rows = inventory.get(Locator::role(Role::TreeItem).named(&name));
+        let rows = inventory.get(Locator::role(Role::TreeItem).named(name));
         let every_row = inventory.get(Locator::role(Role::TreeItem));
-        tab_settles_with(&every_row, &name).await?;
+        tab_settles_with(&every_row, name).await?;
         // The item, or its Current Outfit link where the tab lists one
         // (OpenSim's): either takes it off.
         let listed = inventory
-            .get(Locator::role(Role::TreeItem).named(&name))
+            .get(Locator::role(Role::TreeItem).named(name))
             .nth(0)
             .timeout(WAIT);
         let _listed = alpha.expect(&listed).timeout(WAIT).to_be_visible().await?;

@@ -5,7 +5,7 @@ topic: test
 status: ready
 origin: test-e2e-live-verify-sweep (2026-09-30)
 points: 13
-refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control, test-e2e-live-object-buy, test-e2e-live-opensim-telehub, test-e2e-live-gesture-relog]
+refs: [test-e2e-live-verify-sweep, test-e2e-live-grids, test-e2e-live-opensim-top-objects, test-e2e-live-script-control, test-e2e-live-object-buy, test-e2e-live-opensim-telehub, test-e2e-live-gesture-relog, test-e2e-live-rlv-worn-object]
 ---
 
 Context: [context/automation.md](../context/automation.md).
@@ -93,9 +93,10 @@ Either grid, from real objects and real failures:
 
 - [[viewer-rlv-command-intake]] and the RLV family:
   [[test-e2e-live-rlv-rezzed-object]] took a rezzed prim's `@version`
-  handshake and `@fly=n`, and the expiry pass once it is deleted. Left: a
-  worn object's `@` commands (a collar's), which the object pie's Wear
-  ([[viewer-object-wear-attach]]) now puts on from the world.
+  handshake and `@fly=n`, and the expiry pass once it is deleted, and
+  [[test-e2e-live-rlv-worn-object]] a prim worn from its pie whose
+  `@detach=n` locks it at its point until `@detach=y`, and whose `@fly=n`
+  goes when it is taken off.
 - [[test-e2e-live-pbr-material]] took [[viewer-p27-1]]'s real PBR content:
   a material the grid stores, picked onto a prim's faces, fetched, decoded
   and drawn from its asset with no override on it.

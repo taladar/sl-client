@@ -21,7 +21,11 @@
 //! - on a live grid, a rezzed prim's script says `@version=<channel>` and
 //!   `@fly=n` to its owner: it hears the viewer's reply on the channel, the
 //!   Restrictions window lists `@fly` under its key, and once the prim is
-//!   deleted the expiry pass lifts it.
+//!   deleted the expiry pass lifts it;
+//! - on a live grid, a prim worn on the skull from its pie owner-says
+//!   `@detach=n,fly=n`: both are listed under its key at the skull and the
+//!   Locks window holds its attachment lock, `@detach=y` releases the lock
+//!   alone, and taking the prim off lifts `@fly`.
 
 #[cfg(test)]
 mod test {
@@ -36,6 +40,7 @@ mod test {
 
     use crate::objects::test as objects;
     use crate::sit::test as sit;
+    use crate::wear::test as wear;
 
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
@@ -865,6 +870,281 @@ mod test {
                     .to_be_detached()
                     .await?;
                 Ok(())
+            })?;
+        Ok(())
+    }
+
+    // ---- A worn object's commands, live -----------------------------------
+
+    /// The name of the worn prim that locks itself on (with the run's stamp).
+    const COLLAR: &str = "Locks Itself On";
+
+    /// The channel the collar hears its owner on.
+    const COLLAR_CHANNEL: i32 = 7358;
+
+    /// What the owner says on [`COLLAR_CHANNEL`] to have the collar let go.
+    const UNLOCK: &str = "unlock";
+
+    /// The collar's script, one line. Once worn it listens on
+    /// [`COLLAR_CHANNEL`] to its owner alone and owner-says `@detach=n` and
+    /// `@fly=n` in one line; when it hears [`UNLOCK`] it owner-says
+    /// `@detach=y`, and it says back to its owner whatever it hears, after
+    /// [`HEARD`]. Rezzed, it says nothing.
+    const COLLAR_SCRIPT: &str = "integer CH = 7358; default { attach(key id) { if (id) { \
+        llListen(CH, \"\", llGetOwner(), \"\"); llOwnerSay(\"@detach=n,fly=n\"); } } \
+        listen(integer channel, string name, key id, string said) { \
+        if (said == \"unlock\") llOwnerSay(\"@detach=y\"); llOwnerSay(\"RV|\" + said); } }";
+
+    /// The rows of `floater` held by `object` worn on the skull: the issuer
+    /// column names its key and the point it hangs from.
+    fn held_on_the_skull(alpha: &Viewer, floater: &str, object: Uuid) -> UiLocator {
+        alpha
+            .ui()
+            .window(floater)
+            .get(Locator::role(Role::ListItem).name_containing(format!("{object} (skull)")))
+    }
+
+    /// The Locks window's count with `locks` in force.
+    fn in_force(locks: u32) -> String {
+        // The select is the whole message, so it is not isolated again.
+        let noun = if locks == 1 { "lock" } else { "locks" };
+        format!("{} {noun} in force", isolated(&locks.to_string()))
+    }
+
+    /// Open the Locks window, wait for its count to read `locks` in force,
+    /// let `check` judge the rest, and close it again.
+    async fn with_locks<F>(alpha: &Viewer, locks: u32, check: F) -> Result<(), BodyError>
+    where
+        F: AsyncFnOnce(&Viewer) -> Result<(), BodyError>,
+    {
+        open_rlva_window(
+            alpha,
+            &["menu-bar-rlva", "menu-bar-debug", "menu-bar-locks"],
+            LOCKS,
+        )
+        .await?;
+        let _counted = alpha
+            .expect(&alpha.ui().window(LOCKS).test_id("rlv-locks-count"))
+            .timeout(WAIT)
+            .to_have_text(&in_force(locks))
+            .await?;
+        check(alpha).await?;
+        close_window(alpha, LOCKS).await
+    }
+
+    /// Open the Restrictions window, wait for its count to read
+    /// `restrictions` held by `objects`, let `check` judge the rest, and close
+    /// it again.
+    async fn with_restrictions<F>(
+        alpha: &Viewer,
+        restrictions: u32,
+        objects: u32,
+        check: F,
+    ) -> Result<(), BodyError>
+    where
+        F: AsyncFnOnce(&Viewer) -> Result<(), BodyError>,
+    {
+        open_rlva_window(
+            alpha,
+            &["menu-bar-rlva", "menu-bar-restrictions"],
+            BEHAVIOURS,
+        )
+        .await?;
+        let _counted = alpha
+            .expect(
+                &alpha
+                    .ui()
+                    .window(BEHAVIOURS)
+                    .test_id("rlv-behaviours-count"),
+            )
+            .timeout(WAIT)
+            .to_have_text(&held(restrictions, objects))
+            .await?;
+        check(alpha).await?;
+        close_window(alpha, BEHAVIOURS).await
+    }
+
+    /// Wait until the collar has said back `line`, which its owner said on
+    /// its channel.
+    async fn collar_heard(alpha: &Viewer, line: &str) -> Result<(), BodyError> {
+        let started = tokio::time::Instant::now();
+        loop {
+            let said = speaker_said(alpha).await?;
+            if said
+                .iter()
+                .any(|heard| heard.contains(&format!("{HEARD}{line}")))
+            {
+                return Ok(());
+            }
+            if started.elapsed() >= ANSWERED_WITHIN {
+                return Err(format!(
+                    "the collar never said back {line:?} within {ANSWERED_WITHIN:?}; it said \
+                     {said:?}"
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// Say `line` on `channel` in the nearby-chat bar, and give the keyboard
+    /// back to the world, where a shortcut such as Ctrl+I opens a window
+    /// rather than typing into the bar.
+    async fn say_on(alpha: &Viewer, channel: i32, line: &str) -> Result<(), BodyError> {
+        let bar = alpha.ui().test_id("nearby-chat-bar").role(Role::Textbox);
+        let _typed = bar.fill(&format!("/{channel} {line}")).await?;
+        bar.press("Enter").await?;
+        alpha.press("Escape").await?;
+        Ok(())
+    }
+
+    /// **A worn object's commands, live** ([[viewer-rlv-command-intake]],
+    /// [[viewer-rlv-locks]]): with RLV on, the avatar rezzes a prim, writes a
+    /// script into it and wears it on the skull from its pie
+    /// ([[viewer-object-wear-attach]]) (`SL_E2E_GRID=opensim|aditi`; the fake
+    /// grid runs no scripts). Worn, the script owner-says `@detach=n,fly=n`:
+    /// the Restrictions window lists both held by the prim's key at the
+    /// skull, which the viewer knows only from the world mirror's attachment,
+    /// and the Locks window counts the one attachment lock a bare
+    /// `@detach=n` makes. The owner says `unlock` on the collar's channel and
+    /// the script owner-says `@detach=y`: the lock goes and `@fly` stays.
+    /// Taking the prim off from the Worn tab then lifts `@fly` as well, and
+    /// its item is deleted. The lock is released before the prim is taken
+    /// off, and again when a check failed, because nothing in the viewer
+    /// keeps a locked attachment on yet ([[viewer-rlv-enforce-forced-actions]]
+    /// wires the watchdog), and a detach the reference refuses is not what
+    /// the stage is for.
+    #[sl_e2e::stage_test]
+    fn a_worn_objects_lock_is_held_at_its_point_and_released_with_it() -> Result<(), TestError> {
+        stage("rlv_worn_object")
+            .needs(Need::LiveGrid(
+                "a worn object's script that speaks RLV to its owner (the fake grid runs none)",
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                objects::arrived(alpha).await?;
+                enable_rlv(alpha).await?;
+                sit::teleport_to(alpha, sit::build_spot(stage)).await?;
+                let (build, _spot) = objects::rez_a_prim(stage, alpha).await?;
+                let collar = objects::the_selected_prim(alpha).await?;
+                let rezzed = alpha
+                    .world()
+                    .locator(WorldLocator::full_id(collar))
+                    .timeout(WAIT);
+                let scripted: Result<String, BodyError> = async {
+                    let name = objects::name_it(stage, alpha, &build, COLLAR).await?;
+                    objects::write_a_script(alpha, &build, COLLAR_SCRIPT).await?;
+                    let editor = objects::the_new_script_editor(alpha);
+                    let saved =
+                        editor.get(Locator::role(Role::Text).name_key("script-status-saved"));
+                    let _compiled = alpha
+                        .expect(&saved)
+                        .timeout(COMPILED_WITHIN)
+                        .to_be_visible()
+                        .await?;
+                    let _closed = editor.button_key("floater-chrome-close").click().await?;
+                    let _gone = alpha.expect(&editor).timeout(WAIT).to_be_hidden().await?;
+                    Ok(name)
+                }
+                .await;
+                let name = match scripted {
+                    Ok(name) => name,
+                    Err(error) => {
+                        // Deleted, so that nothing is left standing for the
+                        // next run.
+                        alpha.press("Escape").await?;
+                        alpha.press("Escape").await?;
+                        alpha.press("Ctrl+B").await?;
+                        let _hidden = alpha.expect(&build).timeout(WAIT).to_be_hidden().await?;
+                        objects::pie(alpha, &rezzed, &objects::DELETE).await?;
+                        return Err(error);
+                    }
+                };
+                let node = wear::wear_by_its_pie(alpha, &build, collar, wear::ON_THE_SKULL).await?;
+                let worn: Result<(), BodyError> = async {
+                    if node.attachment_point != Some(wear::SKULL) {
+                        return Err(format!(
+                            "the collar was worn on point {:?}, not the skull",
+                            node.attachment_point
+                        )
+                        .into());
+                    }
+                    with_restrictions(alpha, 2, 1, async |alpha: &Viewer| {
+                        let rows = held_on_the_skull(alpha, BEHAVIOURS, collar);
+                        let _detach = alpha
+                            .expect(&rows.clone().nth(0))
+                            .timeout(WAIT)
+                            .to_be_visible()
+                            .await?;
+                        let behaviours = alpha.ui().window(BEHAVIOURS);
+                        for held in ["detach", "fly"] {
+                            let _listed = alpha
+                                .expect(
+                                    &behaviours
+                                        .get(Locator::role(Role::ListItem).name_containing(held)),
+                                )
+                                .to_contain_text(&format!("{collar} (skull)"))
+                                .await?;
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                    with_locks(alpha, 1, async |alpha: &Viewer| {
+                        let _locked = alpha
+                            .expect(&held_on_the_skull(alpha, LOCKS, collar))
+                            .to_contain_text("Attachment")
+                            .await?;
+                        Ok(())
+                    })
+                    .await?;
+
+                    say_on(alpha, COLLAR_CHANNEL, UNLOCK).await?;
+                    collar_heard(alpha, UNLOCK).await?;
+                    with_locks(alpha, 0, async |_alpha: &Viewer| Ok(())).await?;
+                    with_restrictions(alpha, 1, 1, async |alpha: &Viewer| {
+                        let _fly = alpha
+                            .expect(&held_on_the_skull(alpha, BEHAVIOURS, collar))
+                            .to_contain_text("fly")
+                            .await?;
+                        Ok(())
+                    })
+                    .await
+                }
+                .await;
+
+                // Released and taken off however the checks went, so that
+                // nothing is left worn for the next run.
+                let taken_off: Result<(), BodyError> = async {
+                    for floater in [BEHAVIOURS, LOCKS] {
+                        if alpha.ui().window(floater).is_visible().await? {
+                            close_window(alpha, floater).await?;
+                        }
+                    }
+                    if worn.is_err() {
+                        say_on(alpha, COLLAR_CHANNEL, UNLOCK).await?;
+                    }
+                    wear::take_off_from_the_worn_tab(stage, alpha, &name, collar).await
+                }
+                .await;
+                match (worn, taken_off) {
+                    (Err(checks), Err(cleanup)) => {
+                        return Err(format!(
+                            "{checks}; and taking the collar off failed as well: {cleanup}"
+                        )
+                        .into());
+                    }
+                    (Err(checks), Ok(())) => return Err(checks),
+                    (Ok(()), taken_off) => taken_off?,
+                }
+
+                with_restrictions(alpha, 0, 0, async |alpha: &Viewer| {
+                    let _gone = alpha
+                        .expect(&held_on_the_skull(alpha, BEHAVIOURS, collar))
+                        .to_be_detached()
+                        .await?;
+                    Ok(())
+                })
+                .await
             })?;
         Ok(())
     }
