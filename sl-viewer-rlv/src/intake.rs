@@ -79,7 +79,8 @@ use sl_viewer_world_api::rlv::{
     SETTING_DEBUG_HIDE_UNSET_DUPLICATE, SETTING_NO_SET_ENV, ViewerRlvExt, object_attachment,
     rlv_flag, rlv_is_enabled, swallows_owner_say,
 };
-use sl_viewer_world_api::{AvatarControls, ObjectState};
+use sl_viewer_world_api::rlv_gate::{RlvBlocked, RlvNotice, RlvSendSideMirror, mirror_gate_inputs};
+use sl_viewer_world_api::{AvatarControls, AvatarState, ObjectState};
 use uuid::Uuid;
 
 use crate::rlv_console::{command_text, is_unset_or_duplicate, outcome_stream, report_line};
@@ -457,6 +458,12 @@ impl Plugin for RlvIntakePlugin {
             // plugin that runs. `add_message` is idempotent, so the host
             // registering it too costs nothing.
             .add_message::<ShowNotification>()
+            // A send path's refusal, told the way the reference tells it.
+            .add_observer(notify_blocked)
+            // The send-side gate's copy of the ground sit and the settings,
+            // taken after every write of the frame.
+            .init_resource::<RlvSendSideMirror>()
+            .add_systems(Last, mirror_gate_inputs)
             .add_systems(
                 Update,
                 (
@@ -479,6 +486,48 @@ impl Plugin for RlvIntakePlugin {
 }
 
 // --- Systems --------------------------------------------------------------
+
+/// The notice template a refusal raises (`RlvUtil::notifyBlocked`).
+#[must_use]
+pub const fn blocked_template(notice: &RlvNotice) -> &'static str {
+    match notice {
+        RlvNotice::Teleport => "RLVaBlockedTeleport",
+        RlvNotice::AutoPilot => "RLVaBlockedAutoPilot",
+        RlvNotice::Share { .. } => "RLVaBlockedShare",
+        RlvNotice::StartIm { .. } => "RLVaBlockedStartIm",
+        RlvNotice::StartConference { .. } => "RLVaBlockedStartConference",
+    }
+}
+
+/// Tell the user a send path refused what RLV forbids, naming whoever the
+/// refused action was for as the avatar mirror knows them.
+fn notify_blocked(
+    blocked: On<RlvBlocked>,
+    avatars: Option<Res<AvatarState>>,
+    notifications: Option<ResMut<Messages<ShowNotification>>>,
+) {
+    // An app without the notification surface (a test harness, the gallery)
+    // still refuses; it only has nowhere to say so.
+    let Some(mut notifications) = notifications else {
+        warn!(
+            "RLV refused {:?}, and this app has no notifications to say so",
+            blocked.0
+        );
+        return;
+    };
+    let notice = ShowNotification::new(blocked_template(&blocked.0));
+    notifications.write(match &blocked.0 {
+        RlvNotice::Share { recipient } | RlvNotice::StartConference { recipient } => notice.arg(
+            "RECIPIENT",
+            avatars.as_deref().map_or_else(
+                || recipient.uuid().to_string(),
+                |avatars| avatars.label_text(*recipient),
+            ),
+        ),
+        RlvNotice::StartIm { recipient } => notice.arg("RECIPIENT", recipient.clone()),
+        RlvNotice::Teleport | RlvNotice::AutoPilot => notice,
+    });
+}
 
 /// Tell the user when the `RestrainedLove` master switch moves mid-session,
 /// because in this viewer it moves *now* and the reference's never did.

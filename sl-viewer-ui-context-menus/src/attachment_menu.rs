@@ -98,7 +98,7 @@
 //! (the dispatch), `llviewermenu.cpp` (the handlers).
 
 use bevy::prelude::*;
-use sl_client_bevy::{AgentKey, Command, SlCommand, SurfaceInfo};
+use sl_client_bevy::{AgentKey, Command, SlAgentParcel, SlCommand, SurfaceInfo};
 
 use crate::avatar_menu::{
     AvatarMenuTarget, OTHER_MUTE_PIE, SELF_RESET_PIE, SELF_SITTING, SELF_STANDING,
@@ -108,14 +108,16 @@ use crate::derender::RequestDerender;
 use crate::edit_tool::BuildToolsSurfaces;
 use crate::menu::UNIMPLEMENTED;
 use crate::menu_params::MenuConditionFacts;
-use crate::object_menu::TARGET_TOUCHABLE;
+use crate::object_menu::{TARGET_EDITABLE, TARGET_TOUCHABLE};
 use crate::pie_menu::{Compass, OpenPieMenu, PieAction, PieContent, PieEntry, PieMenuDef};
+use crate::rlv_pie::PieVerdicts;
 use crate::ui_element::UiAction;
 use crate::world_api::AvatarState;
 use crate::world_api::DerenderKind;
 use crate::world_api::FLAGS_HANDLE_TOUCH;
 use crate::world_api::ObjectPickSummary;
 use crate::world_api::ObjectState;
+use crate::world_api::rlv_gate::RlvGate;
 
 /// The `element` both attachment pies attribute their [`UiAction`]s to.
 ///
@@ -367,11 +369,12 @@ pub static ATTACHMENT_SELF_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-edit",
                 action: "edit",
-                // Unconditional, like the in-world object pie: the reference's
-                // `EnableEdit` is satisfied by any valid selection, and a worn
-                // attachment always is one (its `enable_object_edit` even
-                // special-cases attachments as editable in a prelude sandbox).
-                when: None,
+                // Only RLV greys it, like the in-world object pie: the
+                // reference's `EnableEdit` is satisfied by any valid selection,
+                // and a worn attachment always is one (its `enable_object_edit`
+                // even special-cases attachments as editable in a prelude
+                // sandbox), unless `@edit`, `@editattach` or `@editobj` holds.
+                when: Some(TARGET_EDITABLE),
             }),
         },
     ],
@@ -767,6 +770,7 @@ fn open_attachment_menu(
     mut requests: MessageReader<OpenAttachmentMenu>,
     facts: MenuConditionFacts,
     avatars: Res<AvatarState>,
+    (rlv, objects): (RlvGate, Res<ObjectState>),
     mut target: ResMut<AttachmentMenuTarget>,
     mut avatar_target: ResMut<AvatarMenuTarget>,
     mut pies: MessageWriter<OpenPieMenu>,
@@ -802,15 +806,32 @@ fn open_attachment_menu(
         avatar_target.agent = Some(wearer);
         let is_self = identity.agent_id == Some(wearer);
         let mut conditions = Vec::new();
+        // What a worn object's RLV restrictions leave of the pie; every
+        // field is `true` with nothing held.
+        let verdicts = PieVerdicts::of_pick(
+            &rlv,
+            &request.summary,
+            request.surface.as_ref().map(|surface| &surface.position),
+            &objects,
+            Some(&*parcel),
+        );
+        if verdicts.edit {
+            conditions.push(TARGET_EDITABLE);
+        }
+        if request.summary.flags & FLAGS_HANDLE_TOUCH != 0 && verdicts.touch {
+            conditions.push(TARGET_TOUCHABLE);
+        }
         let menu = if is_self {
-            // Exactly one of sitting / standing holds, resolving the Sit Here /
-            // Stand Up chain, as in `crate::avatar_menu`.
+            // At most one of sitting / standing holds, resolving the Sit Here /
+            // Stand Up chain, as in `crate::avatar_menu`; RLV may withhold
+            // either.
             let sitting = parcel.seated_on.is_some() || ground_sit.sitting;
-            conditions.push(if sitting { SELF_SITTING } else { SELF_STANDING });
-            if request.summary.flags & FLAGS_HANDLE_TOUCH != 0 {
-                conditions.push(TARGET_TOUCHABLE);
+            if sitting && verdicts.stand {
+                conditions.push(SELF_SITTING);
+            } else if !sitting && verdicts.ground_sit {
+                conditions.push(SELF_STANDING);
             }
-            if !request.hud {
+            if !request.hud && verdicts.drop {
                 conditions.push(TARGET_DROPPABLE);
             }
             &ATTACHMENT_SELF_PIE
@@ -841,6 +862,8 @@ fn handle_attachment_menu_actions(
     target: Res<AttachmentMenuTarget>,
     mut build_tools: BuildToolsSurfaces,
     out: AttachmentActionOut,
+    rlv: RlvGate,
+    parcel: Option<Res<SlAgentParcel>>,
 ) {
     let AttachmentActionOut {
         mut selection,
@@ -855,6 +878,20 @@ fn handle_attachment_menu_actions(
         let Some(summary) = target.summary else {
             continue;
         };
+        // A restriction that arrived while the pie was open refuses what its
+        // slice was lit for.
+        if !PieVerdicts::of_pick(
+            &rlv,
+            &summary,
+            target.surface.as_ref().map(|surface| &surface.position),
+            &state,
+            parcel.as_deref(),
+        )
+        .allows(action.action, false)
+        {
+            info!("attachment menu: RLV forbids {:?}", action.action);
+            continue;
+        }
         // Edit (the reference's `Object.Edit` on an attachment): open the Build
         // Tools floater — which *is* edit mode — on the worn object, exactly as
         // the in-world object pie does.
@@ -913,6 +950,7 @@ mod tests {
     };
     use crate::avatar_menu::{SELF_SITTING, SELF_STANDING, TARGET_NOT_FRIEND};
     use crate::menu::UNIMPLEMENTED;
+    use crate::object_menu::TARGET_EDITABLE;
     use crate::pie_menu::{
         Compass, PieAddress, PieConditions, PieContent, PieMenuDef, ResolvedSlot, SlotOutcome,
         addresses, resolve_slots,
@@ -1105,14 +1143,25 @@ mod tests {
     #[test]
     fn edit_is_live_on_an_own_attachment() -> Result<(), TestError> {
         for conditions in [
-            PieConditions::new([SELF_STANDING, TARGET_DROPPABLE, TARGET_TOUCHABLE]),
-            PieConditions::new([SELF_SITTING]),
+            PieConditions::new([
+                SELF_STANDING,
+                TARGET_DROPPABLE,
+                TARGET_TOUCHABLE,
+                TARGET_EDITABLE,
+            ]),
+            PieConditions::new([SELF_SITTING, TARGET_EDITABLE]),
         ] {
             let slots = resolve_slots(&ATTACHMENT_SELF_PIE, &conditions);
             let edit = slot_at(&slots, Compass::SouthEast)?;
             assert_eq!(edit.outcome, SlotOutcome::Action("edit"));
             assert!(edit.enabled, "Edit must be live on an own attachment");
         }
+        // TARGET_EDITABLE is RLV's `canEdit` answer; without it Edit greys.
+        let refused = resolve_slots(&ATTACHMENT_SELF_PIE, &PieConditions::new([SELF_STANDING]));
+        assert!(
+            !slot_at(&refused, Compass::SouthEast)?.enabled,
+            "Edit must grey when RLV forbids editing the attachment"
+        );
         Ok(())
     }
 

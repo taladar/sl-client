@@ -69,6 +69,7 @@ use crate::ui::focus_within;
 use crate::ui_element::UiAction;
 use crate::virtual_list::VirtualRow;
 use crate::world_api::InputContext;
+use crate::world_api::rlv_gate::RlvGate;
 
 /// The `element` the inventory context menus attribute their [`UiAction`]s to.
 pub(crate) const INVENTORY_MENU_ELEMENT: &str = "inventory-menu";
@@ -1944,6 +1945,35 @@ pub(crate) fn intersect_conditions(sets: &[Vec<&'static str>]) -> Vec<&'static s
         .collect()
 }
 
+/// Whether RLV leaves the item menu's `condition` standing for `item`: worn
+/// Touch answers to `canTouch` on the attachment (`enable_attachment_touch`),
+/// Restore to World to placing in the world (`@rez`, `@interact`); every
+/// other entry is the item's own business.
+fn rlv_leaves_item_entry(
+    condition: &str,
+    item: &ItemInfo,
+    attachments: &AttachmentLookup,
+    rlv: &RlvGate,
+) -> bool {
+    match condition {
+        ATTACHMENT_TOUCHABLE => worn_touch_allowed(item, attachments, rlv),
+        CAN_RESTORE_TO_WORLD => rlv.allows(|rlv| rlv.can_rez_in_world()),
+        _other => true,
+    }
+}
+
+/// Whether RLV lets a worn `item`'s attachment be touched from its row — no
+/// surface under a cursor, so the pick offset is the object's centre.
+fn worn_touch_allowed(item: &ItemInfo, attachments: &AttachmentLookup, rlv: &RlvGate) -> bool {
+    let Some(root) = touchable_worn_attachment(attachments, item) else {
+        return false;
+    };
+    rlv.allows(|actions| {
+        rlv.object(root)
+            .is_some_and(|object| actions.can_touch(&object, [0.0; 3]))
+    })
+}
+
 /// Resolve one row key to its snapshot and condition set. `None` when the
 /// key cannot be resolved in the model (e.g. a Recent entry whose folder is
 /// not loaded).
@@ -2004,7 +2034,7 @@ fn resolve_row_target(
 /// currently active, and the scene objects plus our own agent that say whether
 /// a worn attachment can be touched.
 #[derive(Debug, bevy::ecs::system::SystemParam)]
-pub(crate) struct InventoryMenuFacts<'w> {
+pub(crate) struct InventoryMenuFacts<'w, 's> {
     /// The inventory model every row resolves through.
     pub(crate) model: Res<'w, InventoryModel>,
     /// The cut / copy clipboard, for the Paste conditions.
@@ -2019,6 +2049,8 @@ pub(crate) struct InventoryMenuFacts<'w> {
     pub(crate) avatars: Res<'w, crate::world_api::AvatarState>,
     /// Our own agent, the wearer Touch looks the attachment up on.
     pub(crate) identity: Res<'w, SlIdentity>,
+    /// What RLV leaves of Touch and Restore to World.
+    pub(crate) rlv: RlvGate<'w, 's>,
 }
 
 /// What a right-click leaves behind, bundled as one
@@ -2047,20 +2079,26 @@ pub(crate) fn open_inventory_context_menu(
 ) -> Option<()> {
     let mut snapshots = Vec::new();
     let mut condition_sets = Vec::new();
+    let attachments = AttachmentLookup {
+        objects: &facts.objects,
+        avatars: &facts.avatars,
+        agent: facts.identity.agent_id,
+    };
     for &key in keys {
-        if let Some((snapshot, conditions)) = resolve_row_target(
+        if let Some((snapshot, mut conditions)) = resolve_row_target(
             key,
             &facts.model,
             &facts.clipboard,
             &facts.worn,
             &facts.gestures,
-            &AttachmentLookup {
-                objects: &facts.objects,
-                avatars: &facts.avatars,
-                agent: facts.identity.agent_id,
-            },
+            &attachments,
             in_membership_tab,
         ) {
+            if let MenuTarget::Item(item) = &snapshot {
+                conditions.retain(|condition| {
+                    rlv_leaves_item_entry(condition, item, &attachments, &facts.rlv)
+                });
+            }
             snapshots.push(snapshot);
             condition_sets.push(conditions);
         }
@@ -2283,7 +2321,9 @@ struct InventoryStashes<'w> {
 /// arms write, plus the two stores an action edits directly (the viewer settings
 /// a toggle flips, and the system clipboard a Copy UUID fills).
 #[derive(bevy::ecs::system::SystemParam)]
-struct InventoryMenuOut<'w> {
+struct InventoryMenuOut<'w, 's> {
+    /// Where a refusal's notice is raised.
+    world: Commands<'w, 's>,
     /// The window's own UI actions (refresh, scroll-to, …).
     ui_actions: MessageWriter<'w, crate::inventory::InventoryUiAction>,
     /// An IM conversation.
@@ -2317,7 +2357,9 @@ struct InventoryMenuOut<'w> {
 /// agent, the avatar asset library a new wearable's defaults come from, and
 /// which settings asset types this grid supports.
 #[derive(Debug, bevy::ecs::system::SystemParam)]
-struct MenuActionContext<'w> {
+struct MenuActionContext<'w, 's> {
+    /// What RLV leaves of teleporting, touching and rezzing.
+    rlv: RlvGate<'w, 's>,
     /// The inventory model every target resolves through.
     model: Res<'w, InventoryModel>,
     /// Our own agent, the owner of anything created.
@@ -2393,6 +2435,7 @@ fn handle_inventory_menu_actions(
         region_grid,
         objects,
         avatars,
+        rlv,
     } = context;
     let InventoryStashes {
         mut clipboard,
@@ -2419,6 +2462,7 @@ fn handle_inventory_menu_actions(
         mut settings,
         mut system_clipboard,
         mut notify,
+        mut world,
     } = outputs;
     for action in actions.read() {
         if action.element != INVENTORY_MENU_ELEMENT {
@@ -2723,6 +2767,10 @@ fn handle_inventory_menu_actions(
                 // The reference's `LLItemBridge::restoreToWorld`: the object
                 // goes back where it was last rezzed, the simulator deciding
                 // the rest (a no-copy one leaves the inventory).
+                if !rlv.allows(|rlv| rlv.can_rez_in_world()) {
+                    info!("inventory: RLV forbids rezzing");
+                    continue;
+                }
                 for target_row in &targets {
                     if let MenuTarget::Item(item) = target_row {
                         if restore_refused(item, region_grid.0) {
@@ -2739,7 +2787,9 @@ fn handle_inventory_menu_actions(
                 }
             }
             "teleport" => {
-                if let MenuTarget::Item(item) = &menu_target {
+                if let MenuTarget::Item(item) = &menu_target
+                    && rlv.check_landmark_teleport(&mut world)
+                {
                     commands.write(SlCommand(Command::TeleportViaLandmark {
                         landmark: Some(AssetKey::from(item.asset_id)),
                     }));
@@ -2885,15 +2935,14 @@ fn handle_inventory_menu_actions(
                 // The reference's `handle_attachment_touch`: a touch aimed from
                 // a row has no surface under a cursor, so it goes without one
                 // (the object-centre form) to the attachment root.
+                let attachments = AttachmentLookup {
+                    objects: &objects,
+                    avatars: &avatars,
+                    agent: identity.agent_id,
+                };
                 if let MenuTarget::Item(item) = &menu_target
-                    && let Some(local_id) = touchable_worn_attachment(
-                        &AttachmentLookup {
-                            objects: &objects,
-                            avatars: &avatars,
-                            agent: identity.agent_id,
-                        },
-                        item,
-                    )
+                    && let Some(local_id) = touchable_worn_attachment(&attachments, item)
+                    && worn_touch_allowed(item, &attachments, &rlv)
                 {
                     commands.write(SlCommand(Command::TouchObject {
                         local_id,
@@ -3869,6 +3918,8 @@ fn handle_share_picks(
     floaters: Query<(Entity, &crate::floater::Floater)>,
     mut pending: ResMut<PendingShare>,
     mut commands: MessageWriter<SlCommand>,
+    rlv: RlvGate,
+    mut world: Commands,
 ) {
     let window = crate::floater::floater_panel(&floaters, crate::inventory::INVENTORY_FLOATER_ID);
     for pick in picks.read() {
@@ -3881,6 +3932,9 @@ fn handle_share_picks(
         // of them.
         let targets: Vec<MenuTarget> = std::mem::take(&mut pending.targets);
         for chosen in &pick.picks {
+            if !rlv.check_give_to(chosen.agent, &mut world) {
+                continue;
+            }
             for target in &targets {
                 if let Some(give) = crate::inventory_drag::give_command(target, false, chosen.agent)
                 {

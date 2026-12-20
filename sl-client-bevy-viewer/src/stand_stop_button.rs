@@ -53,12 +53,13 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
-use sl_client_bevy::{Command, SlAgentParcel, SlCommand};
+use sl_client_bevy::{SlAgentParcel, SlCommand};
 
 use crate::camera::FocusTarget;
 use crate::ui::BottomArea;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
 use crate::world_api::SelfGroundSit;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{AvatarControls, CameraMode, CameraRig, ViewerCamera};
 
 /// The state-button label font size, in logical pixels — matched to the toolbar's.
@@ -221,9 +222,9 @@ fn on_state_button(
     buttons: Query<&StateButtonKind>,
     mut ground_sit: ResMut<SelfGroundSit>,
     mut commands: MessageWriter<SlCommand>,
-    mut controls: ResMut<AvatarControls>,
-    mut focus: ResMut<InputFocus>,
+    (mut controls, mut focus): (ResMut<AvatarControls>, ResMut<InputFocus>),
     mut camera: CameraExit,
+    rlv: RlvGate,
 ) {
     let Ok(kind) = buttons.get(activate.entity) else {
         return;
@@ -231,8 +232,7 @@ fn on_state_button(
     focus.clear();
     match kind {
         StateButtonKind::Stand => {
-            ground_sit.sitting = false;
-            commands.write(SlCommand(Command::Stand));
+            crate::avatar_menu::stand_up(&mut ground_sit, &mut commands, &rlv);
         }
         StateButtonKind::StopFlycam => camera.leave_flycam(),
         StateButtonKind::StopFlying => {
@@ -325,13 +325,15 @@ fn update_state_button_visibility(
     mode: Res<CameraMode>,
     controls: Res<AvatarControls>,
     mut buttons: Query<(&StateButtonKind, &mut Node)>,
+    rlv: RlvGate,
 ) {
+    // `@unsit` hides the Stand button outright, as the reference's
+    // `RlvUIEnabler::onToggleUnsit` does: there is no standing to offer.
+    let can_stand = rlv.allows(|rlv| rlv.can_stand());
     for (kind, mut node) in &mut buttons {
-        let next = if wants_button(*kind, &parcel, &ground_sit, *mode, controls.flying) {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        let wanted = wants_button(*kind, &parcel, &ground_sit, *mode, controls.flying)
+            && (*kind != StateButtonKind::Stand || can_stand);
+        let next = if wanted { Display::Flex } else { Display::None };
         if node.display != next {
             node.display = next;
         }

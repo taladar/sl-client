@@ -52,6 +52,7 @@ use sl_client_bevy::{AnimationKey, AssetKey, Command, SlCommand, SlIdentity};
 
 use sl_viewer_ui_sounds::ui_sounds::{PlayUiSound, UiSound};
 use sl_viewer_world_api::AvatarState;
+use sl_viewer_world_api::rlv_gate::RlvGate;
 
 /// The short name of the built-in `ANIM_AGENT_TYPE` animation in the [`sl_anim`]
 /// registry — the hands-on-keyboard gesture played and requested while typing.
@@ -74,22 +75,27 @@ const TYPE_ANIMATION: &str = "type";
 /// rather than doubling.
 pub(crate) fn drive_own_typing(
     time: Res<Time>,
-    identity: Res<SlIdentity>,
-    avatars: Res<AvatarState>,
+    (identity, avatars): (Res<SlIdentity>, Res<AvatarState>),
     mut state: ResMut<TypingState>,
     mut anim: crate::animations::AnimationState,
     mut writer: MessageWriter<SlCommand>,
     mut ui_sound: MessageWriter<PlayUiSound>,
+    rlv: RlvGate,
 ) {
     let now = time.elapsed_secs();
-    let active = state.is_active();
+    // `@redirchat`: a line that will never reach nearby chat is not announced,
+    // locally or on the wire (`LLAgent::startTyping` returns at once).
+    let may_announce = rlv.allows(|rlv| rlv.can_send_typing_start());
+    let active = state.is_active() && may_announce;
     let type_id = sl_anim::builtin_animation_by_name(TYPE_ANIMATION).map(|builtin| builtin.id);
 
     // On the edge only — the simulator holds each state between signals, so
     // re-sending every frame would flood the circuit — advertise the typing state:
     // the `AgentAnimation` request that drives the animation on other viewers and
     // the `ChatFromViewer` "is typing" indicator.
-    if let Some(active) = state.take_edge() {
+    if let Some(active) = state.take_edge()
+        && (!active || may_announce)
+    {
         if let Some(id) = type_id {
             let anim = AnimationKey::from(id);
             writer.write(SlCommand(if active {

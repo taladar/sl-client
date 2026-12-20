@@ -72,6 +72,7 @@ use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
 use crate::ui_spinner::{SpinStep, SpinnerSpec, spawn_spinner};
 use crate::ui_text::set_editor_text;
 use crate::ui_text_input::{TextInputKind, TextInputSpec};
+use crate::world_api::rlv_gate::RlvRefusals;
 use crate::world_api::{AvatarState, MaturityCeiling, highest_shown_maturity};
 use crate::world_map_math::{
     self, TileRaster, WorldMapView, tile_corner, tile_level, tile_span_regions,
@@ -1272,6 +1273,7 @@ fn resolve_world_map_cell_check(
     mut tracking: ResMut<MapTracking>,
     mut commands: MessageWriter<SlCommand>,
     mut begin: MessageWriter<BeginTeleportFlow>,
+    mut rlv: RlvRefusals,
 ) {
     let Some(check) = state.cell_check else {
         return;
@@ -1289,8 +1291,8 @@ fn resolve_world_map_cell_check(
     if check.teleport {
         let look_at = map_look_at(state.agent, east, north);
         teleport_to_spot(
-            &mut commands,
-            &mut begin,
+            (&mut commands, &mut begin),
+            &mut rlv,
             &model,
             check.cell,
             check.local,
@@ -1302,8 +1304,11 @@ fn resolve_world_map_cell_check(
 /// Teleport to a clicked spot of `cell` (altitude 0 → the destination ground,
 /// which is all the map knows), labelled with the region's name once known.
 fn teleport_to_spot(
-    commands: &mut MessageWriter<SlCommand>,
-    begin: &mut MessageWriter<BeginTeleportFlow>,
+    (commands, begin): (
+        &mut MessageWriter<SlCommand>,
+        &mut MessageWriter<BeginTeleportFlow>,
+    ),
+    rlv: &mut RlvRefusals,
     model: &WorldMapModel,
     cell: (u32, u32),
     local: (u8, u8),
@@ -1315,12 +1320,17 @@ fn teleport_to_spot(
         .get(&cell)
         .and_then(|info| info.name.as_ref().map(ToString::to_string))
         .unwrap_or_else(|| format!("({grid_x}, {grid_y})"));
+    let region_handle = RegionHandle::from_grid(grid_x, grid_y);
+    let position = RegionCoordinates::new(f32::from(local.0), f32::from(local.1), 0.0);
+    if !rlv.check_teleport_to(region_handle, &position) {
+        return;
+    }
     issue_teleport(
         commands,
         begin,
         TeleportTarget {
-            region_handle: RegionHandle::from_grid(grid_x, grid_y),
-            position: RegionCoordinates::new(f32::from(local.0), f32::from(local.1), 0.0),
+            region_handle,
+            position,
             look_at,
         },
         Some(label),
@@ -2797,8 +2807,11 @@ fn on_world_map_click(
     state: Option<ResMut<WorldMapState>>,
     model: Option<Res<WorldMapModel>>,
     tracking: Option<ResMut<MapTracking>>,
-    commands: Option<MessageWriter<SlCommand>>,
-    begin: Option<MessageWriter<BeginTeleportFlow>>,
+    (commands, begin): (
+        Option<MessageWriter<SlCommand>>,
+        Option<MessageWriter<BeginTeleportFlow>>,
+    ),
+    mut rlv: RlvRefusals,
 ) {
     let (Some(mut state), Some(model), Some(mut tracking), Some(mut commands), Some(mut begin)) =
         (state, model, tracking, commands, begin)
@@ -2893,8 +2906,8 @@ fn on_world_map_click(
         // Teleport to the clicked point, aimed from the agent toward it.
         let look_at = map_look_at(state.agent, east, north);
         teleport_to_spot(
-            &mut commands,
-            &mut begin,
+            (&mut commands, &mut begin),
+            &mut rlv,
             &model,
             cell,
             (local_x, local_y),
@@ -3400,8 +3413,8 @@ fn handle_world_map_actions(
     mut settings: ResMut<ViewerSettings>,
     model: Res<WorldMapModel>,
     mut clipboard: ResMut<Clipboard>,
-    mut commands: MessageWriter<SlCommand>,
-    mut begin: MessageWriter<BeginTeleportFlow>,
+    (mut commands, mut begin): (MessageWriter<SlCommand>, MessageWriter<BeginTeleportFlow>),
+    mut rlv: RlvRefusals,
 ) {
     for action in actions.read() {
         if action.element != WORLD_MAP_ELEMENT {
@@ -3428,16 +3441,17 @@ fn handle_world_map_actions(
                         .get(&(grid_x, grid_y))
                         .and_then(|info| info.name.as_ref().map(ToString::to_string))
                         .unwrap_or_else(|| format!("({grid_x}, {grid_y})"));
+                    let region_handle = RegionHandle::from_grid(grid_x, grid_y);
+                    let position = RegionCoordinates::new(f32::from(x), f32::from(y), f32::from(z));
+                    if !rlv.check_teleport_to(region_handle, &position) {
+                        continue;
+                    }
                     issue_teleport(
                         &mut commands,
                         &mut begin,
                         TeleportTarget {
-                            region_handle: RegionHandle::from_grid(grid_x, grid_y),
-                            position: RegionCoordinates::new(
-                                f32::from(x),
-                                f32::from(y),
-                                f32::from(z),
-                            ),
+                            region_handle,
+                            position,
                             look_at: Vector {
                                 x: 1.0,
                                 y: 0.0,

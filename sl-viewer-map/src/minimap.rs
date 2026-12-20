@@ -75,6 +75,7 @@ use crate::world_api::AvatarState;
 use crate::world_api::ObjectDebugInfo;
 use crate::world_api::ObjectState;
 use crate::world_api::TerrainState;
+use crate::world_api::rlv_gate::RlvRefusals;
 use crate::world_api::{CameraMode, ViewerCamera};
 use sl_viewer_ui_core::double_click::DoubleClickWindow;
 use sl_viewer_ui_core::skin;
@@ -2922,12 +2923,12 @@ fn parcel_tooltip_lines(
 /// app without the map's session state, is inert rather than a failed observer.
 fn on_minimap_click(
     click: On<PointerClick>,
-    time: Option<Res<Time>>,
-    double_click: DoubleClickWindow,
+    (time, double_click): (Option<Res<Time>>, DoubleClickWindow),
     state: Option<ResMut<MinimapState>>,
     settings: Option<Res<ViewerSettings>>,
     world: Option<ClickWorld>,
     out: Option<ClickOut>,
+    mut rlv: RlvRefusals,
 ) {
     let (Some(time), Some(mut state), Some(settings), Some(world), Some(out)) =
         (time, state, settings, world, out)
@@ -3005,16 +3006,19 @@ fn on_minimap_click(
         );
         let _current = identity.region_handle;
         let label = format!("{local_x:.0}, {local_y:.0}, {up:.0}");
-        crate::intents::issue_teleport(
-            &mut commands,
-            &mut begin,
-            crate::intents::TeleportTarget {
-                region_handle: handle,
-                position: RegionCoordinates::new(local_x, local_y, up),
-                look_at: look,
-            },
-            Some(label),
-        );
+        let position = RegionCoordinates::new(local_x, local_y, up);
+        if rlv.check_teleport_to(handle, &position) {
+            crate::intents::issue_teleport(
+                &mut commands,
+                &mut begin,
+                crate::intents::TeleportTarget {
+                    region_handle: handle,
+                    position,
+                    look_at: look,
+                },
+                Some(label),
+            );
+        }
     }
     if action == DoubleClickAction::WorldMap {
         // Hand off to the world-map floater, centred on the clicked point

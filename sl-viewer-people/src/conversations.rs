@@ -109,6 +109,9 @@ use crate::ui_tab::{
 };
 use crate::ui_text::set_node_text;
 use crate::world_api::rlv::swallows_owner_say;
+use crate::world_api::rlv_gate::{
+    ImRecipient, OpenImSessions, RlvBlocked, RlvGate, RlvNotice, RlvRefusals,
+};
 use crate::world_api::{ScriptChatRoute, script_chat_route};
 use bevy_flair::style::components::ClassList;
 use sl_viewer_ui_core::glyph;
@@ -825,6 +828,16 @@ impl ConversationModel {
     }
 }
 
+/// Whom RLV's IM filter judges a line to conversation `key` against. Nearby
+/// never gets here (its line goes the local-chat way).
+const fn im_recipient(key: ConversationKey) -> ImRecipient {
+    match key {
+        ConversationKey::Direct(agent) => ImRecipient::Agent(agent.uuid()),
+        ConversationKey::Group(group) => ImRecipient::Group(group.uuid()),
+        ConversationKey::Nearby | ConversationKey::Conference(_) => ImRecipient::Conference,
+    }
+}
+
 /// The [`Command`] that sends `message` into the conversation `key`, or `None`
 /// for the Nearby tab (whose send goes through the local-chat path instead).
 ///
@@ -1104,6 +1117,7 @@ pub struct ConversationsPlugin;
 impl Plugin for ConversationsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ConversationModel>()
+            .init_resource::<OpenImSessions>()
             .init_resource::<StripFocus>()
             .init_resource::<NearbyRecallState>()
             .init_resource::<KeyedRecallState>()
@@ -1128,6 +1142,7 @@ impl Plugin for ConversationsPlugin {
                     open_conversations,
                     follow_strip_selection,
                     close_conversations,
+                    publish_open_im_sessions,
                     spawn_conversation_tabs,
                     restyle_transcripts_on_font_change,
                     refresh_conversations
@@ -2497,15 +2512,72 @@ const fn typing_is_shown(typing: bool, audible: ChatAudible) -> bool {
 /// floater — the [`crate::people`] Friends "IM" action opening a one-to-one tab.
 /// Ensures the conversation exists so the next [`spawn_conversation_tabs`] gives
 /// it a view, selects it, and hands the strip back from any external pane.
+///
+/// A conversation not open yet is first asked of RLV (`@startim`), as the
+/// reference's `LLAvatarActions::startIM` and `LLGroupActions::startIM` ask;
+/// an open one is only selected, which no restriction stops.
 fn open_conversations(
     mut opens: MessageReader<OpenConversation>,
     mut model: ResMut<ConversationModel>,
     mut focus: ResMut<StripFocus>,
+    avatars: Option<Res<crate::world_api::AvatarState>>,
+    mut rlv: RlvRefusals,
 ) {
     for open in opens.read() {
+        let opening = match open.key {
+            ConversationKey::Direct(agent) => Some((
+                agent.uuid(),
+                avatars.as_deref().map_or_else(
+                    || agent.uuid().to_string(),
+                    |avatars| avatars.label_text(agent),
+                ),
+            )),
+            ConversationKey::Group(group) => Some((
+                group.uuid(),
+                model
+                    .group_names
+                    .get(&group)
+                    .cloned()
+                    .unwrap_or_else(|| group.uuid().to_string()),
+            )),
+            ConversationKey::Nearby | ConversationKey::Conference(_) => None,
+        };
+        if let Some((id, name)) = opening
+            && !model.has_conversation(open.key)
+            && !rlv.gate.allows_start_im(id)
+        {
+            info!("conversations: RLV forbids starting an IM with {name}");
+            rlv.commands
+                .trigger(RlvBlocked(RlvNotice::StartIm { recipient: name }));
+            continue;
+        }
         model.ensure(open.key);
         model.select(open.key);
         focus.external = false;
+    }
+}
+
+/// Keep RLV's view of the open IM sessions ([`OpenImSessions`]) in step with
+/// the conversations, so `@startim` lets a conversation already under way go
+/// on (`RlvActions::hasOpenP2PSession`, `hasOpenGroupSession`).
+fn publish_open_im_sessions(model: Res<ConversationModel>, mut open: ResMut<OpenImSessions>) {
+    if !model.is_changed() {
+        return;
+    }
+    let ids = model
+        .entries
+        .iter()
+        .filter_map(|entry| match entry.key {
+            ConversationKey::Direct(agent) => Some(agent.uuid()),
+            ConversationKey::Group(group) => Some(group.uuid()),
+            ConversationKey::Conference(session) => Some(session.get()),
+            ConversationKey::Nearby => None,
+        })
+        .collect();
+    // Written through `bypass_change_detection` and marked by hand, so a
+    // frame that changed nothing the gate reads leaves it quiet.
+    if open.bypass_change_detection().replace(ids) {
+        open.set_changed();
     }
 }
 
@@ -2534,6 +2606,7 @@ fn start_conferences(
     mut model: ResMut<ConversationModel>,
     mut commands: MessageWriter<SlCommand>,
     mut opens: MessageWriter<OpenConversation>,
+    mut rlv: RlvRefusals,
 ) {
     for request in requests.read() {
         match conference_plan(&request.agents, identity.agent_id, request.into) {
@@ -2544,6 +2617,18 @@ fn start_conferences(
                 });
             }
             Some(ConferencePlan::Conference { session, invitees }) => {
+                // `@startim`: one invitee the agent may not IM stops the whole
+                // conference, as `LLAvatarActions::startConference` refuses it.
+                if let Some(&blocked) = invitees
+                    .iter()
+                    .find(|invitee| !rlv.gate.allows_start_im(invitee.uuid()))
+                {
+                    info!("conference: RLV forbids starting an IM with {blocked:?}");
+                    rlv.commands.trigger(RlvBlocked(RlvNotice::StartConference {
+                        recipient: blocked,
+                    }));
+                    continue;
+                }
                 // Two different requests: a conference that does not exist yet
                 // is *started* under a freshly minted (temporary) id; one that
                 // does is *invited into*, keeping the id it already has.
@@ -3153,6 +3238,7 @@ fn route_conversation_input(
     mut chat_submits: MessageReader<ChatInputSubmit>,
     mut local_submits: MessageReader<LocalChatSubmit>,
     mut commands: MessageWriter<SlCommand>,
+    rlv: RlvGate,
 ) {
     let Some(ui) = ui.as_deref() else {
         // Drain so a pre-spawn submit is not replayed once the floater exists.
@@ -3166,11 +3252,11 @@ fn route_conversation_input(
         if submit.field != ui.nearby_field {
             continue;
         }
-        commands.write(SlCommand(Command::Chat {
-            message: submit.message.clone(),
-            chat_type: submit.chat_type,
-            channel: submit.channel,
-        }));
+        commands.write_batch(
+            rlv.chat_commands(submit.channel, submit.chat_type, &submit.message)
+                .into_iter()
+                .map(SlCommand),
+        );
     }
 
     // IM / group / conference: find the tab whose input field this came from.
@@ -3188,7 +3274,9 @@ fn route_conversation_input(
         if key.is_nearby() {
             continue;
         }
-        let message = submit.text.clone();
+        // `@sendim`: the line goes out as the blocked notice instead, and the
+        // transcript shows what was actually sent, as the reference's does.
+        let message = rlv.outgoing_im_text(im_recipient(key), &submit.text);
         if let Some(command) = command_for(key, message.clone()) {
             commands.write(SlCommand(command));
             // Echo our own line: the grid does not send IM / group / conference

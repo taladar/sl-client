@@ -57,4 +57,5 @@ pub mod land_menu;
 pub mod left_click_actions;
 pub(crate) mod menu_params;
 pub mod object_menu;
+pub mod rlv_pie;
 pub mod sit_offset;

@@ -63,8 +63,10 @@ use sl_client_bevy::{Command, SlAgentParcel, SlCommand};
 use crate::about_land::{AboutLandSubject, OpenAboutLand};
 use crate::edit_tool::BuildToolsSurfaces;
 use crate::menu::UNIMPLEMENTED;
+use crate::object_menu::SELF_CAN_BUILD;
 use crate::pie_menu::{Compass, OpenPieMenu, PieAction, PieContent, PieEntry, PieMenuDef};
 use crate::ui_element::UiAction;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{EditTool, SelfGroundSit};
 
 /// The `element` the land pie attributes its [`UiAction`]s to.
@@ -89,12 +91,12 @@ pub static LAND_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-land-create",
                 action: "build",
-                // Unconditional, as the object pie's twin slice is: the
+                // Only RLV's `canBuild`, as the object pie's twin slice: the
                 // reference's `EnableEdit` asks whether the current *selection*
                 // is editable, which says nothing about whether one may build
                 // here, and the parcel's build rights are the simulator's to
                 // enforce on the `ObjectAdd`.
-                when: None,
+                when: Some(SELF_CAN_BUILD),
             }),
         },
         PieEntry {
@@ -106,13 +108,14 @@ pub static LAND_PIE: PieMenuDef = PieMenuDef {
             }),
         },
         // The reference enables Sit Here whenever the pick has a valid position
-        // (`Land.CanSit`); an open pie always has one here, so no condition.
+        // (`Land.CanSit`), which an open pie always has here; RLV's `@sit` and
+        // `@unsit` are what can still take it away (`LLLandSit`).
         PieEntry {
             at: Compass::NorthWest,
             content: PieContent::Action(PieAction {
                 label_key: "pie-land-sit-here",
                 action: "sit-here",
-                when: None,
+                when: Some(SELF_CAN_SIT_GROUND),
             }),
         },
         PieEntry {
@@ -197,15 +200,30 @@ impl Plugin for LandMenuPlugin {
     }
 }
 
+/// Holds unless RLV forbids sitting on the ground (`@sit`, or `@unsit` while
+/// seated) — enables Sit Here.
+pub const SELF_CAN_SIT_GROUND: &str = "self-can-sit-ground";
+
+/// The land pie's conditions: only what RLV leaves of Create and Sit Here,
+/// every other live slice (About Land, Edit Terrain) being unconditional and
+/// every placeholder gated on the never-supplied [`UNIMPLEMENTED`].
+fn land_conditions(rlv: &RlvGate<'_, '_>) -> Vec<&'static str> {
+    let mut conditions = Vec::new();
+    if rlv.allows(|rlv| rlv.can_ground_sit()) {
+        conditions.push(SELF_CAN_SIT_GROUND);
+    }
+    if rlv.allows(|rlv| rlv.can_build()) {
+        conditions.push(SELF_CAN_BUILD);
+    }
+    conditions
+}
+
 /// Turn a resolved terrain pick into an open pie.
-///
-/// No conditions: the land pie's live slices (Create, Sit Here, About Land) are
-/// unconditional, and every placeholder is gated on the never-supplied
-/// [`UNIMPLEMENTED`].
 fn open_land_menu(
     mut requests: MessageReader<OpenLandMenu>,
     mut pies: MessageWriter<OpenPieMenu>,
     mut target: ResMut<LandMenuTarget>,
+    rlv: RlvGate,
 ) {
     for request in requests.read() {
         target.point = Some(request.point);
@@ -213,7 +231,7 @@ fn open_land_menu(
             menu: &LAND_PIE,
             at: request.at,
             element: LAND_MENU_ELEMENT,
-            conditions: Vec::new(),
+            conditions: land_conditions(&rlv),
         });
     }
 }
@@ -225,7 +243,7 @@ fn open_land_menu(
 /// silent.
 fn handle_land_menu_actions(
     mut actions: MessageReader<UiAction>,
-    parcel: Res<SlAgentParcel>,
+    (parcel, rlv): (Res<SlAgentParcel>, RlvGate),
     target: Res<LandMenuTarget>,
     mut ground_sit: ResMut<SelfGroundSit>,
     mut build_tools: BuildToolsSurfaces,
@@ -234,6 +252,18 @@ fn handle_land_menu_actions(
 ) {
     for action in actions.read() {
         if action.element != LAND_MENU_ELEMENT {
+            continue;
+        }
+        // A restriction that arrived while the pie was open refuses what its
+        // slice was lit for.
+        let lit = land_conditions(&rlv);
+        let refused = match action.action {
+            "sit-here" => !lit.contains(&SELF_CAN_SIT_GROUND),
+            "build" => !lit.contains(&SELF_CAN_BUILD),
+            _other => false,
+        };
+        if refused {
+            info!("land menu: RLV forbids {:?}", action.action);
             continue;
         }
         match action.action {
@@ -289,7 +319,7 @@ fn handle_land_menu_actions(
 
 #[cfg(test)]
 mod tests {
-    use super::LAND_PIE;
+    use super::{LAND_PIE, SELF_CAN_BUILD, SELF_CAN_SIT_GROUND};
     use crate::menu::UNIMPLEMENTED;
     use crate::pie_menu::{
         Compass, PieAddress, PieConditions, ResolvedSlot, SlotOutcome, addresses, resolve_slots,
@@ -359,16 +389,19 @@ mod tests {
         }
     }
 
-    /// In the live viewer's actual state (no conditions supplied), Sit Here and
-    /// About Land are the live slices and every remaining placeholder keeps its
-    /// slot but reads disabled — the reference menu shape present before the
-    /// features are.
+    /// In the live viewer's actual state (RLV allowing everything, so the
+    /// opener states both RLV keys), the wired slices are live and every
+    /// remaining placeholder keeps its slot but reads disabled — the
+    /// reference menu shape present before the features are.
     #[test]
     fn wired_slices_are_live_and_placeholders_are_disabled() -> Result<(), TestError> {
-        let plain = resolve_slots(&LAND_PIE, &PieConditions::default());
+        let plain = resolve_slots(
+            &LAND_PIE,
+            &PieConditions::new([SELF_CAN_SIT_GROUND, SELF_CAN_BUILD]),
+        );
         let sit = slot_at(&plain, Compass::NorthWest)?;
         assert_eq!(sit.outcome, SlotOutcome::Action("sit-here"));
-        assert!(sit.enabled, "Sit Here must be live unconditionally");
+        assert!(sit.enabled, "Sit Here must be live while RLV allows it");
         // About Land is wired (viewer-parcel-options-general): live unconditionally.
         let about = slot_at(&plain, Compass::East)?;
         assert_eq!(about.outcome, SlotOutcome::Action("about-land"));
@@ -395,6 +428,16 @@ mod tests {
                 "{name} is a placeholder and must read disabled until it is wired"
             );
         }
+        // RLV's `@sit` / `@rez` answers withheld: Sit Here and Create grey.
+        let refused = resolve_slots(&LAND_PIE, &PieConditions::default());
+        assert!(
+            !slot_at(&refused, Compass::NorthWest)?.enabled,
+            "Sit Here must grey when RLV forbids sitting on the ground"
+        );
+        assert!(
+            !slot_at(&refused, Compass::NorthEast)?.enabled,
+            "Create must grey when RLV forbids building"
+        );
         // The proof that the sentinel is what disables the placeholders: hold it,
         // and they light up. The live viewer never does this.
         let held = resolve_slots(&LAND_PIE, &PieConditions::new([UNIMPLEMENTED]));

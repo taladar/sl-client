@@ -90,6 +90,7 @@ use crate::world_api::ObjectState;
 use crate::world_api::SelectionSet;
 use crate::world_api::ViewerCamera;
 use crate::world_api::pointer_over_blocking_ui;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{EditTool, EditToolState};
 use crate::world_api::{ManipulatorAxis, ManipulatorHandle, ManipulatorProbes};
 
@@ -2869,6 +2870,7 @@ fn dispatch_shift_drag_copy(
     state: Res<ObjectState>,
     mut commands: MessageWriter<SlCommand>,
     mut notices: MessageWriter<LocalChatNotice>,
+    rlv: RlvGate,
 ) {
     // A manipulator press we lacked permission for queued a notice.
     if let Some(text) = interaction.pending_notice.take() {
@@ -2878,6 +2880,15 @@ fn dispatch_shift_drag_copy(
         return;
     };
     if roots.is_empty() {
+        return;
+    }
+    // A copy is refused where a delete would be (`LLSelectMgr::
+    // selectDuplicate` asks `rlvCanDeleteOrReturn`).
+    if selection
+        .iter()
+        .any(|node| !rlv.allows_delete_or_return(node.scoped))
+    {
+        info!("gizmos: RLV forbids duplicating the selection");
         return;
     }
     if let Some(name) = selection_lacking(&selection, &state, EditPerm::Copy) {

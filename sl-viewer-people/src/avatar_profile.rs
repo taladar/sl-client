@@ -91,6 +91,7 @@ use crate::ui_tab::{
 use crate::ui_text;
 use crate::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
 use crate::world_api::AvatarState;
+use crate::world_api::rlv_gate::RlvRefusals;
 use crate::world_api::ui_texture::{PendingUiTexture, UiTexturePlugin};
 
 /// The chrome font size, in logical pixels.
@@ -2928,9 +2929,11 @@ struct ProfileActionFacts<'w, 's> {
 /// tab actions are protocol commands), the block and friendship requests, the IM
 /// conversation, and the add-to-set floater.
 #[derive(bevy::ecs::system::SystemParam)]
-struct ProfileActionOut<'w> {
+struct ProfileActionOut<'w, 's> {
     /// The wire: profile / notes / pick / classified updates, teleports, money.
     sl_commands: MessageWriter<'w, SlCommand>,
+    /// What RLV leaves of paying and teleporting.
+    rlv: RlvRefusals<'w, 's>,
     /// A Block.
     blocks: MessageWriter<'w, RequestBlock>,
     /// An Add Friend.
@@ -3026,6 +3029,11 @@ fn on_profile_action(
                 .write(RequestBlock::new(target.uuid(), name, MuteType::Agent));
         }
         ProfileAction::Pay => {
+            // `@pay` (`LLAvatarActions::pay` asks `canPayAvatar`).
+            if !out.rlv.gate.allows(|rlv| rlv.can_pay_avatar()) {
+                info!("profile: RLV forbids paying residents");
+                return;
+            }
             let Some(amount) = read(ui.pay_amount_field)
                 .and_then(|amount| amount.trim().parse::<u64>().ok())
                 .filter(|amount| *amount > 0)
@@ -3160,7 +3168,7 @@ fn on_profile_action(
             else {
                 return;
             };
-            teleport_to(&info.pos_global, &mut out.sl_commands);
+            teleport_to(&info.pos_global, &mut out.sl_commands, &mut out.rlv);
         }
         ProfileAction::NewClassified => {
             state.new_classified = Some(ClassifiedDraft::default());
@@ -3268,7 +3276,7 @@ fn on_profile_action(
             else {
                 return;
             };
-            teleport_to(&info.pos_global, &mut out.sl_commands);
+            teleport_to(&info.pos_global, &mut out.sl_commands, &mut out.rlv);
         }
         ProfileAction::CycleCategory => {
             if let Some(draft) = edited_classified_draft(&mut state) {
@@ -3336,10 +3344,17 @@ fn edited_classified_draft(state: &mut ProfileState) -> Option<&mut ClassifiedDr
 
 /// Teleport to a grid-global position (the pick / classified Teleport
 /// buttons).
-fn teleport_to(pos_global: &GlobalCoordinates, sl_commands: &mut MessageWriter<SlCommand>) {
+fn teleport_to(
+    pos_global: &GlobalCoordinates,
+    sl_commands: &mut MessageWriter<SlCommand>,
+    rlv: &mut RlvRefusals,
+) {
     let Some((region_handle, position)) = teleport_destination(pos_global) else {
         return;
     };
+    if !rlv.check_teleport_to(region_handle, &position) {
+        return;
+    }
     sl_commands.write(SlCommand(Command::Teleport {
         region_handle,
         position,

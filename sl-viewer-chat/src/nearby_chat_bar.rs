@@ -13,7 +13,9 @@
 //!    rides just above the toolbar buttons at their leading edge, beside (not
 //!    stacked with) the trailing-half controls.
 //! 2. **Send** — the widget's session-free [`LocalChatSubmit`] mapped to
-//!    `Command::Chat` (message / channel / chat type straight through).
+//!    `Command::Chat` through RLV's chat gate
+//!    ([`RlvGate::chat_commands`]), which passes it straight through unless a
+//!    restriction clamps, filters, redirects or blocks it.
 //! 3. **Focus & typing** — `Enter` while the **World** owns the keyboard focuses
 //!    the bar (`Esc` blurs back, via `sl-viewer-world-view`'s
 //!    `input_context`); while the bar is focused and holds a draft,
@@ -37,7 +39,8 @@
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use sl_client_bevy::{Command, SlCommand};
+use sl_client_bevy::SlCommand;
+use sl_viewer_world_api::rlv_gate::RlvGate;
 
 use crate::chat_input::ChatInputSpec;
 use crate::local_chat_input::{LocalChatSubmit, spawn_local_chat_input};
@@ -169,6 +172,7 @@ fn send_nearby_chat(
     bar: Option<Res<NearbyChatBar>>,
     mut submits: MessageReader<LocalChatSubmit>,
     mut commands: MessageWriter<SlCommand>,
+    rlv: RlvGate,
 ) {
     let Some(bar) = bar else {
         // Drain so a pre-spawn submit is not replayed later.
@@ -179,11 +183,11 @@ fn send_nearby_chat(
         if submit.field != bar.field {
             continue;
         }
-        commands.write(SlCommand(Command::Chat {
-            message: submit.message.clone(),
-            chat_type: submit.chat_type,
-            channel: submit.channel,
-        }));
+        commands.write_batch(
+            rlv.chat_commands(submit.channel, submit.chat_type, &submit.message)
+                .into_iter()
+                .map(SlCommand),
+        );
     }
 }
 

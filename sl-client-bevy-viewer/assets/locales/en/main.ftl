@@ -3996,6 +3996,14 @@ notification-rl-va-toggled-off = RLV is now off, and takes effect immediately â€
     wearing are no longer obeyed either, and will appear in your chat as ordinary text from those
     objects instead of being hidden. A device will not restrain you again until you turn RLV back on
     and re-attach it.
+# rlva_strings.xml's blocked_teleport, blocked_autopilot, blocked_share, blocked_startim and
+# blocked_startconf, raised as the reference raises them, as a tip. The conference one names the
+# invitee that stopped it, which the reference's text asks for and its call never supplies.
+notification-rl-va-blocked-teleport = Unable to initiate teleport due to RLV restrictions
+notification-rl-va-blocked-auto-pilot = Unable to use the autopilot due to RLV restrictions
+notification-rl-va-blocked-share = Unable to share inventory with [RECIPIENT] due to RLV restrictions.
+notification-rl-va-blocked-start-im = Unable to start IM session with [RECIPIENT] due to RLV restrictions
+notification-rl-va-blocked-start-conference = Unable to start conference with [RECIPIENT] due to RLV restrictions
 
 ## The reference `ignoretext` lines â€” one per suppressible / checkbox-only
 ## notification, keyed notification-ignoretext-<kebab-of-name>. The alerts

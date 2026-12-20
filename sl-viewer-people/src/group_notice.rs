@@ -74,6 +74,7 @@ use crate::ui::{column, row};
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::ui_texture::{PendingUiTexture, UiTexturePlugin};
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::semantic::{Role, Semantic};
@@ -645,11 +646,16 @@ fn spawn_group_notice_card(
     commands.entity(card.chat).observe(
         move |_activate: On<Activate>,
               mut open: MessageWriter<OpenConversation>,
-              mut sl: MessageWriter<SlCommand>| {
+              mut sl: MessageWriter<SlCommand>,
+              rlv: RlvGate| {
+            // Under `@startim` the open request alone goes, which the
+            // conversations surface refuses with the notice.
             open.write(OpenConversation {
                 key: ConversationKey::Group(group),
             });
-            sl.write(SlCommand(Command::StartGroupSession(group)));
+            if rlv.allows_start_im(group.uuid()) {
+                sl.write(SlCommand(Command::StartGroupSession(group)));
+            }
         },
     );
     id

@@ -36,9 +36,9 @@
 //! height, as the reference adds `getPelvisToFoot` — the position a teleport
 //! names is where the agent's pelvis goes.
 //!
-//! RLVa's `@tplocal` / `@sittp` veto is not applied here yet: the viewer's send
-//! paths do not consult `RlvActions` at all, and wiring them — this teleport
-//! among them — is [[viewer-rlv-send-side-consumers]].
+//! RLVa's `@tplocal` / `@sittp` veto applies as the reference's does: the hop
+//! is refused, with the autopilot notice, when
+//! [`RlvGate::allows_local_hop_to`] says no.
 //!
 //! The picked point is converted from Bevy world space back to the containing
 //! region's Second Life frame ([`teleport_destination`], shared math with the
@@ -69,6 +69,7 @@ use crate::intents::{BeginTeleportFlow, TeleportTarget, issue_teleport};
 use crate::minimap::{narrow, region_handle_at};
 use crate::settings::ViewerSettings;
 use crate::world_api::pointer_over_blocking_ui;
+use crate::world_api::rlv_gate::{RlvBlocked, RlvGate, RlvNotice};
 use crate::world_api::{
     AvatarState, FLAGS_HANDLE_TOUCH, InputContext, ObjectPickSummary, ObjectState,
     SETTING_DOUBLE_CLICK_ACTION, SETTING_DOUBLE_CLICK_SCRIPTED_OBJECTS, TerrainState,
@@ -544,6 +545,8 @@ fn resolve_double_click_teleport(
     landing: Landing,
     mut commands: MessageWriter<SlCommand>,
     mut begin: MessageWriter<BeginTeleportFlow>,
+    rlv: RlvGate,
+    mut world: Commands,
 ) {
     for pick in picks.read() {
         if pick.purpose != PickPurpose::DoubleClick {
@@ -583,6 +586,13 @@ fn resolve_double_click_teleport(
         else {
             continue;
         };
+        // `@tplocal` / `@sittp`: the reference asks only the short-range
+        // restrictions here, and says so with the autopilot notice.
+        if !rlv.allows_local_hop_to(destination, &position) {
+            info!("double-click teleport: RLV forbids the hop");
+            world.trigger(RlvBlocked(RlvNotice::AutoPilot));
+            continue;
+        }
         let label = format!(
             "{:.0}, {:.0}, {:.0}",
             position.x(),

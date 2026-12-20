@@ -50,6 +50,7 @@ use sl_viewer_spacenav::{
 
 use sl_viewer_world_api::AvatarState;
 use sl_viewer_world_api::TerrainState;
+use sl_viewer_world_api::rlv_gate::RlvGate;
 use sl_viewer_world_api::{
     AvatarControls, AvatarMotion, CameraMode, DoubleTapRun, ROTATION_SEND_INTERVAL_SECS, WorldPhase,
 };
@@ -235,7 +236,10 @@ pub(crate) struct MovementInput<'w> {
 /// parcel's fly permission and our seat, and the away presence folded into the
 /// control word.
 #[derive(Debug, bevy::ecs::system::SystemParam)]
-pub(crate) struct MovementWorld<'w> {
+pub(crate) struct MovementWorld<'w, 's> {
+    /// What RLV leaves of flying, jumping and running (`@fly`, `@jump`,
+    /// `@temprun`).
+    rlv: RlvGate<'w, 's>,
     /// Our own agent.
     identity: Res<'w, SlIdentity>,
     /// The avatar mirror: our body root and seat state.
@@ -400,14 +404,25 @@ pub(crate) fn drive_avatar_controls(
     // Flight is an avatar concern, not a vehicle one: skip the whole fly toggle /
     // take-off / auto-land machinery while seated (the vehicle owns vertical motion
     // via the up/down control bits below).
+    // `@fly` refuses taking off and lands an avatar already in the air, as the
+    // reference's `setFlying` and `RlvUIEnabler::onToggleMovement` do.
+    let rlv_can_fly = world.rlv.allows(|rlv| rlv.can_fly());
     if !seated {
         // The fly action toggles flying.
         if input.actions.just_pressed(Action::ToggleFly) {
-            controls.flying = !controls.flying;
-            info!(
-                flying = controls.flying,
-                "movement: the fly key toggled flight"
-            );
+            if controls.flying || rlv_can_fly {
+                controls.flying = !controls.flying;
+                info!(
+                    flying = controls.flying,
+                    "movement: the fly key toggled flight"
+                );
+            } else {
+                info!("movement: RLV forbids flying");
+            }
+        }
+        if controls.flying && !rlv_can_fly {
+            info!("movement: RLV forbids flying; landing");
+            controls.flying = false;
         }
 
         // Auto-take-off (P31.16): holding ascend engages flight once held past the
@@ -426,7 +441,7 @@ pub(crate) fn drive_avatar_controls(
             controls.flying,
             controls.ascend_hold_secs,
             controls.ascend_hold_frames,
-            world.agent.can_fly,
+            world.agent.can_fly && rlv_can_fly,
         ) {
             info!(
                 held_secs = controls.ascend_hold_secs,
@@ -497,11 +512,17 @@ pub(crate) fn drive_avatar_controls(
     );
     let tap_run = input.tuning.allow_tap_tap_hold_run && (tap_forward || tap_backward);
     // Run from Shift, a forward push past the SpaceNavigator run threshold, or a
-    // latched double-tap.
-    if (input.actions.pressed(Action::Run) || nav.run || tap_run) && (forward || backward) {
+    // latched double-tap — every one a temporary run, which `@temprun` takes
+    // away (`LLAgent::setTempRun`).
+    if (input.actions.pressed(Action::Run) || nav.run || tap_run)
+        && (forward || backward)
+        && world.rlv.allows(|rlv| rlv.can_temp_run())
+    {
         flags = flags.union(ControlFlags::FAST_AT);
     }
-    if ascend {
+    // `@jump` stops every ascend outside flight, as the reference's
+    // `LLAgent::moveUp` does (which a vehicle's up key goes through as well).
+    if ascend && (controls.flying || world.rlv.allows(|rlv| rlv.can_jump())) {
         flags = flags.union(ControlFlags::UP_POS);
     }
     if descend {

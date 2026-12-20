@@ -68,6 +68,7 @@ use crate::virtual_list::{
     VirtualList, VirtualRow, VirtualViewport, amend_row_node, layout_virtual_lists,
     spawn_virtual_scrollbar,
 };
+use crate::world_api::rlv_gate::RlvGate;
 use sl_viewer_ui_core::double_click::DoubleClickWindow;
 use sl_viewer_ui_core::glyph;
 
@@ -582,7 +583,8 @@ fn spawn_action_button(
               mut pending: ResMut<PendingLeaveConfirm>,
               mut sl: MessageWriter<SlCommand>,
               mut open: MessageWriter<OpenConversation>,
-              mut profile: MessageWriter<OpenGroupProfile>| {
+              mut profile: MessageWriter<OpenGroupProfile>,
+              rlv: RlvGate| {
             press.propagate(false);
             if press.button != PointerButton::Primary {
                 return;
@@ -607,7 +609,7 @@ fn spawn_action_button(
                 // Friends list's IM, which opens a one-to-one tab.
                 GroupAction::Im => {
                     if let GroupChoice::Group(group) = choice {
-                        open_group_im(group, &mut open, &mut sl);
+                        open_group_im(group, &mut open, &mut sl, &rlv);
                     }
                 }
                 // Leaving is destructive — open the confirm modal instead of
@@ -619,7 +621,13 @@ fn spawn_action_button(
                 }
                 // Activate fires immediately — including for the "no group"
                 // row, which is what takes the title off.
+                // `@setgroup` holds the active group (`RlvActions::
+                // canChangeActiveGroup`).
                 GroupAction::Activate => {
+                    if !rlv.allows(|rlv| rlv.can_change_active_group(None)) {
+                        info!("groups: RLV forbids changing the active group");
+                        return;
+                    }
                     if let Some(command) = group_command(action, choice) {
                         sl.write(SlCommand(command));
                     }
@@ -1113,15 +1121,21 @@ fn bind_group_rows(
 /// Open (and join) a group's IM: the conversation tab via [`OpenConversation`],
 /// and the session via [`Command::StartGroupSession`] so its messages flow. Shared
 /// by the IM button and a row double-click.
+///
+/// Under `@startim` the session is not joined; the open request still goes, so
+/// the conversations surface refuses it with the notice, in one place.
 fn open_group_im(
     group: GroupKey,
     open: &mut MessageWriter<OpenConversation>,
     sl: &mut MessageWriter<SlCommand>,
+    rlv: &RlvGate,
 ) {
     open.write(OpenConversation {
         key: ConversationKey::Group(group),
     });
-    sl.write(SlCommand(Command::StartGroupSession(group)));
+    if rlv.allows_start_im(group.uuid()) {
+        sl.write(SlCommand(Command::StartGroupSession(group)));
+    }
 }
 
 /// What a press on a group row moves, bundled as one
@@ -1151,6 +1165,7 @@ fn on_group_row_press(
     mut click: GroupRowClick,
     mut open: MessageWriter<OpenConversation>,
     mut sl: MessageWriter<SlCommand>,
+    rlv: RlvGate,
 ) {
     if press.button != PointerButton::Primary {
         return;
@@ -1173,7 +1188,7 @@ fn on_group_row_press(
         // since the "no group" row has no conversation to open. Clear the tracker
         // so a third click does not re-fire either way.
         if let GroupChoice::Group(group) = choice {
-            open_group_im(group, &mut open, &mut sl);
+            open_group_im(group, &mut open, &mut sl, &rlv);
         }
         click.tracker.group = None;
     } else {

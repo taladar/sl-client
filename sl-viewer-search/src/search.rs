@@ -81,6 +81,7 @@ use crate::ui_table::{
 };
 use crate::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
 use crate::virtual_list::{VirtualList, VirtualRow};
+use crate::world_api::rlv_gate::RlvRefusals;
 use crate::world_api::ui_texture::{PendingUiTexture, UiTexturePlugin};
 use crate::world_api::{MaturityCeiling, highest_shown_maturity};
 use sl_viewer_ui_core::glyph;
@@ -3861,6 +3862,7 @@ fn on_detail_action(
     actions: Query<&DetailAction>,
     mut detail: ResMut<SearchDetail>,
     out: DetailActionOut,
+    mut rlv: RlvRefusals,
 ) {
     let DetailActionOut {
         mut sl_commands,
@@ -3915,6 +3917,7 @@ fn on_detail_action(
         DetailAction::Teleport => {
             if let Some(position) = subject_global_position(&detail.subject)
                 && let Some((region_handle, local)) = teleport_destination(&position)
+                && rlv.check_teleport_to(region_handle, &local)
             {
                 sl_commands.write(SlCommand(Command::Teleport {
                     region_handle,

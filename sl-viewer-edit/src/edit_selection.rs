@@ -78,6 +78,7 @@ use crate::world_api::SkinPoseTwin;
 use crate::world_api::ViewerCamera;
 use crate::world_api::on_hud_layer;
 use crate::world_api::pointer_over_blocking_ui;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{
     EditTool, EditToolState, PressOutcome, SelectionAnswer, SelectionProbes, SelectionQuery,
 };
@@ -352,6 +353,7 @@ impl Plugin for EditSelectionPlugin {
                     answer_selection_probes,
                     clear_selection_on_escape,
                     delete_selected_objects,
+                    prune_rlv_uneditable,
                     sync_selection_wire,
                     apply_face_cursor_highlight,
                 )
@@ -903,13 +905,13 @@ fn clear_selection_on_escape(
 /// no Trash to send anything to yet. It used to return without a word either
 /// way, which left a prim that "would not delete" with nothing to read.
 fn delete_selected_objects(
-    tool: Res<EditToolState>,
-    context: Res<InputContext>,
+    (tool, context): (Res<EditToolState>, Res<InputContext>),
     keyboard: Res<ButtonInput<KeyCode>>,
     selection: Res<SelectionSet>,
     objects: Res<ObjectState>,
     inventory: Res<InventoryModel>,
     mut commands: MessageWriter<SlCommand>,
+    rlv: RlvGate,
 ) {
     if !keyboard.just_pressed(KeyCode::Delete) {
         return;
@@ -949,6 +951,14 @@ fn delete_selected_objects(
         }
     }
     if roots.is_empty() {
+        return;
+    }
+    // `rlvCanDeleteOrReturn`, as the reference's `enable_object_delete` asks.
+    if let Some(root) = roots
+        .iter()
+        .find(|root| !rlv.allows_delete_or_return(**root))
+    {
+        info!("build-tools: RLV forbids deleting {root:?}; nothing was deleted");
         return;
     }
     commands.write(SlCommand(Command::DerezObjects {
@@ -1015,6 +1025,30 @@ fn ingest_selection_events(
             }
             _other => {}
         }
+    }
+}
+
+/// Keep what RLV's `@edit` family forbids editing out of the selection, before
+/// the wire hears of it — the one gate every way of selecting goes through (a
+/// click, a rubber band, Edit from a pie, Select All), as the reference's
+/// `LLSelectMgr` drops a node `RlvActions::canEdit` refuses.
+fn prune_rlv_uneditable(mut selection: ResMut<SelectionSet>, rlv: RlvGate) {
+    if rlv.is_unrestricted() {
+        return;
+    }
+    let refused: Vec<ScopedObjectId> = selection
+        .iter()
+        .map(|node| node.scoped)
+        .filter(|scoped| {
+            !rlv.allows(|actions| {
+                rlv.object(*scoped)
+                    .is_none_or(|object| actions.can_edit_object(&object))
+            })
+        })
+        .collect();
+    for scoped in refused {
+        info!("selection: RLV forbids editing {scoped:?}; deselected");
+        selection.remove(scoped);
     }
 }
 

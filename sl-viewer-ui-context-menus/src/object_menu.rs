@@ -134,12 +134,14 @@ use crate::pie_menu::{
     Compass, OpenPieMenu, PieAction, PieConditions, PieContent, PieEntry, PieMenu, PieMenuDef,
     PiePlacement,
 };
+use crate::rlv_pie::PieVerdicts;
 use crate::ui_element::UiAction;
 use crate::world_api::DerenderKind;
 use crate::world_api::EditTool;
 pub use crate::world_api::FLAGS_HANDLE_TOUCH;
 use crate::world_api::ObjectState;
 use crate::world_api::SelfGroundSit;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{
     AvatarState, FLAGS_AFFECTS_NAVMESH, FLAGS_OBJECT_COPY, FLAGS_OBJECT_MOVE,
     FLAGS_OBJECT_YOU_OWNER,
@@ -161,7 +163,8 @@ pub const OBJECT_MENU_ELEMENT: &str = "object-menu";
 pub const TARGET_TOUCHABLE: &str = "target-touchable";
 
 /// Holds when the agent **owns** the picked object (`FLAGS_OBJECT_YOU_OWNER`)
-/// — enables Take, Delete and Return. Deliberately narrower than the
+/// — enables Take, and with RLV's leave ([`TARGET_DELETABLE`]) Delete and
+/// Return. Deliberately narrower than the
 /// reference's predicates (which also admit gods, group roles, and
 /// objects-on-your-land for return); those refinements come with the features
 /// that need them.
@@ -183,6 +186,20 @@ pub const TARGET_FOR_SALE: &str = "target-for-sale";
 /// `Object.EnableWear` ([`wearable`]). Enables Wear and every point of the
 /// Attach and Attach HUD sub-pies.
 pub const TARGET_WEARABLE: &str = "target-wearable";
+
+/// Holds unless an RLV restriction forbids **editing** the picked object
+/// (`@edit`, `@editobj`, `@editworld`, `@editattach`; the reference's
+/// `enable_object_edit`) — enables Edit, which otherwise opens on anything.
+pub const TARGET_EDITABLE: &str = "target-editable";
+
+/// Holds unless an RLV restriction forbids **building** at all (`@edit` and
+/// `@rez` together; `LLToolMgr::canEdit`) — enables Create.
+pub const SELF_CAN_BUILD: &str = "self-can-build";
+
+/// Holds when the agent owns the picked object ([`TARGET_OWNED`]) and no RLV
+/// restriction keeps it in the world (`rlvCanDeleteOrReturn`) — enables
+/// Delete and Return.
+pub const TARGET_DELETABLE: &str = "target-deletable";
 
 /// What [`wearable`] decides from: the picked object's root and the avatar
 /// that would wear it.
@@ -840,7 +857,7 @@ static OBJECT_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-delete",
                 action: "delete",
-                when: Some(TARGET_OWNED),
+                when: Some(TARGET_DELETABLE),
             }),
         },
         PieEntry {
@@ -874,7 +891,7 @@ static OBJECT_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-return",
                 action: "return",
-                when: Some(TARGET_OWNED),
+                when: Some(TARGET_DELETABLE),
             }),
         },
         PieEntry {
@@ -913,14 +930,14 @@ pub static OBJECT_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-create",
                 action: "build",
-                // Unconditional: the reference gates this on `EnableEdit`
+                // Only RLV's `canBuild`: the reference gates this on `EnableEdit`
                 // (`enable_object_edit`), which asks whether the *selection* is
                 // editable — a question a slice whose whole purpose is to start
                 // building with nothing selected cannot usefully answer. What
                 // actually bounds a rez is the parcel's build rights, which the
                 // simulator enforces on the `ObjectAdd` and which this viewer
                 // does not model client-side yet.
-                when: None,
+                when: Some(SELF_CAN_BUILD),
             }),
         },
         PieEntry {
@@ -979,9 +996,10 @@ pub static OBJECT_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-edit",
                 action: "edit",
-                // Unconditional, like the reference: editing a no-modify
-                // object still opens the tools (the sim rejects what it must).
-                when: None,
+                // Editing a no-modify object still opens the tools, as in the
+                // reference (the sim rejects what it must); only an RLV edit
+                // restriction greys it.
+                when: Some(TARGET_EDITABLE),
             }),
         },
     ],
@@ -1096,9 +1114,9 @@ fn open_object_menu(
     parcel: Res<SlAgentParcel>,
     ground_sit: Res<SelfGroundSit>,
     wear: WearContext,
+    (rlv, objects): (RlvGate, Res<ObjectState>),
     mut target: ResMut<ObjectMenuTarget>,
-    mut pies: MessageWriter<OpenPieMenu>,
-    mut commands: MessageWriter<SlCommand>,
+    (mut pies, mut commands): (MessageWriter<OpenPieMenu>, MessageWriter<SlCommand>),
 ) {
     for request in requests.read() {
         target.hit = Some(request.hit.clone());
@@ -1112,23 +1130,40 @@ fn open_object_menu(
             flags = format_args!("{flags:#010x}"),
             "object pie opened"
         );
-        if flags & FLAGS_HANDLE_TOUCH != 0 {
+        // What a worn object's RLV restrictions leave of the pie; every
+        // field is `true` with nothing held.
+        let verdicts = PieVerdicts::of(&rlv, &request.hit, &objects, Some(&*parcel));
+        if flags & FLAGS_HANDLE_TOUCH != 0 && verdicts.touch {
             conditions.push(TARGET_TOUCHABLE);
         }
         if flags & FLAGS_OBJECT_YOU_OWNER != 0 {
             conditions.push(TARGET_OWNED);
+            if verdicts.delete {
+                conditions.push(TARGET_DELETABLE);
+            }
         }
         if flags & FLAGS_OBJECT_COPY != 0 {
             conditions.push(TARGET_COPYABLE);
         }
-        if wear.facts(&request.hit.summary).is_some_and(wearable) {
+        if verdicts.wear && wear.facts(&request.hit.summary).is_some_and(wearable) {
             conditions.push(TARGET_WEARABLE);
         }
-        // Exactly one of sitting / standing holds, resolving the Sit Here /
+        if verdicts.edit {
+            conditions.push(TARGET_EDITABLE);
+        }
+        if verdicts.build {
+            conditions.push(SELF_CAN_BUILD);
+        }
+        // At most one of sitting / standing holds, resolving the Sit Here /
         // Stand Up chain. Sitting is an object-sit (`seated_on`) or the
-        // viewer-tracked ground sit, as in `crate::avatar_menu`.
+        // viewer-tracked ground sit, as in `crate::avatar_menu`; RLV may
+        // withhold either (`@sit`, `@sittp`, `@unsit`).
         let sitting = parcel.seated_on.is_some() || ground_sit.sitting;
-        conditions.push(if sitting { SELF_SITTING } else { SELF_STANDING });
+        if sitting && verdicts.stand {
+            conditions.push(SELF_SITTING);
+        } else if !sitting && verdicts.sit {
+            conditions.push(SELF_STANDING);
+        }
         pies.write(OpenPieMenu {
             menu: &OBJECT_PIE,
             at: request.at,
@@ -1152,6 +1187,7 @@ fn capture_object_menu_name(
     mut events: MessageReader<SlEvent>,
     mut target: ResMut<ObjectMenuTarget>,
     mut pies: Query<(&PieMenu, &mut PieConditions), With<PiePlacement>>,
+    rlv: RlvGate,
 ) {
     for event in events.read() {
         let SlSessionEvent::ObjectPropertiesFamily { properties } = &event.0 else {
@@ -1168,7 +1204,11 @@ fn capture_object_menu_name(
             target.name = Some(properties.name.clone());
         }
         // The sale is the root's: the reference buys the selection's root.
-        if properties.object_id != root || !sl_viewer_edit::buy_object::for_sale(properties) {
+        // `@buy` keeps Buy greyed whatever the sale says.
+        if properties.object_id != root
+            || !sl_viewer_edit::buy_object::for_sale(properties)
+            || !rlv.allows(|rlv| rlv.can_buy_object())
+        {
             continue;
         }
         for (pie, mut conditions) in &mut pies {
@@ -1277,9 +1317,9 @@ fn handle_object_menu_actions(
     target: Res<ObjectMenuTarget>,
     mut ground_sit: ResMut<SelfGroundSit>,
     mut build_tools: BuildToolsSurfaces,
-    model: ObjectMenuModel,
-    seats: SeatPoses,
+    (model, seats): (ObjectMenuModel, SeatPoses),
     out: ObjectMenuOut,
+    (rlv, parcel): (RlvGate, Option<Res<SlAgentParcel>>),
 ) {
     let ObjectMenuModel {
         inventory,
@@ -1304,6 +1344,15 @@ fn handle_object_menu_actions(
         let Some(hit) = &target.hit else {
             continue;
         };
+        // A restriction that arrived while the pie was open refuses what its
+        // slice was lit for.
+        let attach_point = attach_point_of(action.action).is_some();
+        if !PieVerdicts::of(&rlv, hit, &state, parcel.as_deref())
+            .allows(action.action, attach_point)
+        {
+            info!("object menu: RLV forbids {:?}", action.action);
+            continue;
+        }
         // Open (the reference's pie Open → LLFloaterOpenObject): show the picked
         // object's contents in the standalone Object Contents floater. Always the
         // whole object (its root), matching the reference's root-object selection.
@@ -1511,8 +1560,9 @@ const fn bevy_delta_to_sl(v: Vec3) -> Vec3 {
 mod tests {
     use super::{
         AttachmentLimit, FLAGS_AFFECTS_NAVMESH, FLAGS_OBJECT_MOVE, FLAGS_OBJECT_YOU_OWNER,
-        OBJECT_PIE, TAKE_PIE, TARGET_COPYABLE, TARGET_FOR_SALE, TARGET_OWNED, TARGET_TOUCHABLE,
-        TARGET_WEARABLE, WearFacts, attach_point_of, pcode, wearable,
+        OBJECT_PIE, SELF_CAN_BUILD, TAKE_PIE, TARGET_COPYABLE, TARGET_EDITABLE, TARGET_FOR_SALE,
+        TARGET_OWNED, TARGET_TOUCHABLE, TARGET_WEARABLE, WearFacts, attach_point_of, pcode,
+        wearable,
     };
     use crate::avatar_menu::{SELF_SITTING, SELF_STANDING};
     use crate::menu::UNIMPLEMENTED;
@@ -1806,19 +1856,31 @@ mod tests {
             !slot_at(&plain, Compass::SouthWest)?.enabled,
             "Pay is a placeholder and must read disabled until it is wired"
         );
-        // Create is wired (viewer-build-tools-default-to-create) and
-        // unconditional: the reference gates it on whether the *selection* is
-        // editable, which says nothing about a slice whose purpose is to build
-        // with nothing selected.
-        assert!(
-            slot_at(&plain, Compass::NorthEast)?.enabled,
-            "Create is wired and must read enabled with no conditions held"
+        // Create is wired (viewer-build-tools-default-to-create) and asks only
+        // RLV (`canBuild`, which the opener states as SELF_CAN_BUILD): the
+        // reference gates it on whether the *selection* is editable, which
+        // says nothing about a slice whose purpose is to build with nothing
+        // selected. Edit (viewer-object-edit-floater-shell) likewise asks only
+        // RLV's `canEdit` (TARGET_EDITABLE). Without the key, both grey.
+        let rlv_allowed = resolve_slots(
+            &OBJECT_PIE,
+            &PieConditions::new([SELF_CAN_BUILD, TARGET_EDITABLE]),
         );
-        // Edit is wired (viewer-object-edit-floater-shell) and unconditional,
-        // like the reference: it opens the build tools on any object.
         assert!(
-            slot_at(&plain, Compass::SouthEast)?.enabled,
-            "Edit is wired and must read enabled with no conditions held"
+            slot_at(&rlv_allowed, Compass::NorthEast)?.enabled,
+            "Create is wired and must read enabled when RLV allows building"
+        );
+        assert!(
+            !slot_at(&plain, Compass::NorthEast)?.enabled,
+            "Create must grey when RLV forbids building"
+        );
+        assert!(
+            slot_at(&rlv_allowed, Compass::SouthEast)?.enabled,
+            "Edit is wired and must read enabled when RLV allows editing"
+        );
+        assert!(
+            !slot_at(&plain, Compass::SouthEast)?.enabled,
+            "Edit must grey when RLV forbids editing the object"
         );
         // Open is wired (viewer-prim-inventory-editing) and unconditional, like
         // the reference: it opens the Object Contents floater on any object.

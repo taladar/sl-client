@@ -54,6 +54,7 @@ use crate::ui::{UiRoot, UiScaffoldSystems, column, row};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{ButtonKind, ButtonSpec, UiLabel, spawn_button as spawn_ui_button};
 use crate::ui_text::set_text;
+use crate::world_api::rlv_gate::RlvGate;
 
 /// Seconds a live teleport may run before the overlay flags it as slow (and
 /// nudges the user that they can cancel). Below the server's 30 s timeout so the
@@ -631,6 +632,8 @@ fn on_overlay_button(
     mut flow: ResMut<TeleportFlow>,
     mut commands: MessageWriter<SlCommand>,
     mut begin: MessageWriter<BeginTeleportFlow>,
+    rlv: RlvGate,
+    mut world: Commands,
 ) {
     let Ok(kind) = buttons.get(activate.entity) else {
         return;
@@ -649,7 +652,11 @@ fn on_overlay_button(
                 .entry
                 .as_ref()
                 .and_then(|entry| entry.destination.clone());
-            if let Some(target) = retry {
+            // A restriction that arrived since the first attempt holds the
+            // retry too.
+            if let Some(target) = retry
+                && rlv.check_teleport_to(target.region_handle, &target.position, &mut world)
+            {
                 issue_teleport(&mut commands, &mut begin, target, destination);
             }
         }

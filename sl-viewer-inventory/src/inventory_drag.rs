@@ -62,6 +62,7 @@ use sl_client_bevy::{
     ScopedObjectId, SlCommand, SlIdentity, TransactionId, Uuid, Vector,
 };
 use sl_viewer_ui_core::skin::{DROP_TARGET_CLASS, set_state_class, text_role};
+use sl_viewer_world_api::rlv_gate::RlvGate;
 
 use crate::coords::bevy_to_sl_vec;
 use crate::intents::LocalChatNotice;
@@ -558,6 +559,8 @@ pub(crate) struct WorldDrop<'w, 's> {
     objects: Res<'w, crate::world_api::ObjectState>,
     /// The build tools, whose being open makes a rez come back selected.
     edit: Option<Res<'w, crate::world_api::EditToolState>>,
+    /// What RLV leaves of rezzing and giving.
+    rlv: RlvGate<'w, 's>,
 }
 
 /// Everything a resolved drop raises, bundled as one
@@ -911,6 +914,7 @@ pub(crate) fn on_row_drag_end(
         scene,
         objects,
         edit,
+        rlv,
     } = world;
     let DragOutputs {
         mut actions,
@@ -991,7 +995,14 @@ pub(crate) fn on_row_drag_end(
     if let Some(agent) = ui_agent {
         debug!("inventory drop: onto an avatar's UI node");
         report_broken_links(broken, &mut notices);
-        drop_onto_agent(sources, agent, &identity, &model, &mut commands);
+        drop_onto_agent(
+            sources,
+            agent,
+            (&identity, &model),
+            &mut commands,
+            &rlv,
+            &mut commands_bevy,
+        );
         return;
     }
 
@@ -1104,7 +1115,14 @@ pub(crate) fn on_row_drag_end(
     };
     report_broken_links(broken, &mut notices);
     if let DragPickHit::Avatar(agent) = world_hit {
-        drop_onto_agent(sources, agent, &identity, &model, &mut commands);
+        drop_onto_agent(
+            sources,
+            agent,
+            (&identity, &model),
+            &mut commands,
+            &rlv,
+            &mut commands_bevy,
+        );
         return;
     }
     let (face_entity, world_point) = match world_hit {
@@ -1156,7 +1174,13 @@ pub(crate) fn on_row_drag_end(
             } else if is_object && !from_library && !worn.items.contains(&item.item_id) {
                 // A worn attachment does not rez: the reference refuses the
                 // drop (`isWearingAttachment` → `ACCEPT_NO`) rather than pull
-                // the object off the avatar into the world.
+                // the object off the avatar into the world. Nor does anything
+                // while RLV forbids placing in the world (`@rez`, `@interact`:
+                // `dad3dRezObjectOnLand` / `OnObject`).
+                if !rlv.allows(|rlv| rlv.can_rez_in_world()) {
+                    info!("inventory drop: RLV forbids rezzing {}", item.item_id);
+                    continue;
+                }
                 let rez_selected = edit.as_ref().is_some_and(|edit| edit.active);
                 debug!(
                     "inventory drop: rezzing {} from {start:?} to {end:?}, onto {face_entity:?}",
@@ -1377,13 +1401,20 @@ fn item_target_at(
 /// Issue the commands for a drop onto an avatar: wear it on **yourself**
 /// (object → attach, wearable → wear), give it to anyone else. `sources` are
 /// the drag's rows as they act outside the list, links already resolved.
+///
+/// A give is asked of RLV (`@share`) once for the whole drop, as the reference
+/// asks `LLGiveInventory` once per drop.
 fn drop_onto_agent(
     sources: &[(MenuTarget, bool)],
     agent: AgentKey,
-    identity: &SlIdentity,
-    model: &InventoryModel,
+    (identity, model): (&SlIdentity, &InventoryModel),
     commands: &mut MessageWriter<SlCommand>,
+    rlv: &RlvGate,
+    world: &mut Commands,
 ) {
+    if identity.agent_id != Some(agent) && !rlv.check_give_to(agent, world) {
+        return;
+    }
     for (source, from_library) in sources {
         if identity.agent_id == Some(agent) {
             if let MenuTarget::Item(item) = source
@@ -1495,6 +1526,7 @@ fn drive_drag_object_hover(
         scene,
         objects,
         edit: _edit,
+        rlv: _rlv,
     } = world;
     let PointerOcclusion {
         hover_map,

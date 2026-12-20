@@ -62,6 +62,7 @@ use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonSpec, LabeledRowSpec, UiLabel};
 use crate::ui_text::set_node_text;
 use crate::world_api::AvatarState;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::ui_texture::{PendingUiTexture, UiTexturePlugin};
 use bevy_flair::style::components::ClassList;
 use sl_viewer_ui_core::skin::{IMAGE_WELL_CLASS, text_role};
@@ -719,8 +720,11 @@ fn spawn_landmark_content(
         .id();
     let teleport = spawn_button(commands, buttons, "landmark-teleport", 3, font_size);
     commands.entity(teleport).observe(
-        move |press: On<PointerPress>, mut commands: MessageWriter<SlCommand>| {
-            if press.button == PointerButton::Primary {
+        move |press: On<PointerPress>,
+              mut commands: MessageWriter<SlCommand>,
+              rlv: RlvGate,
+              mut world: Commands| {
+            if press.button == PointerButton::Primary && rlv.check_landmark_teleport(&mut world) {
                 commands.write(SlCommand(Command::TeleportViaLandmark {
                     landmark: Some(AssetKey::from(asset_id)),
                 }));

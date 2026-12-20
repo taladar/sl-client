@@ -79,6 +79,7 @@ use crate::intents::{RequestBlock, RequestUnblock};
 use crate::linkified_text::LinkActivated;
 use crate::notifications::{NotificationResponse, OkCancel, ShowNotification, TemplateRef};
 use crate::world_api::AvatarState;
+use crate::world_api::rlv_gate::RlvGate;
 use sl_viewer_platform::system_browser::{ExternalUrl, open_in_system_browser};
 use sl_viewer_platform::url_linkify::{LinkTarget, LocationCoords, LocationKind, TextRun, linkify};
 
@@ -533,9 +534,7 @@ fn handle_teleport_confirmations(
 fn drive_location_resolves(
     mut events: MessageReader<SlEvent>,
     mut pending: ResMut<PendingLocations>,
-    mut commands: MessageWriter<SlCommand>,
-    mut world_map: MessageWriter<OpenWorldMap>,
-    mut begin: MessageWriter<BeginTeleportFlow>,
+    mut out: LocationOut,
     time: Res<Time>,
 ) {
     // Collect this frame's resolved region names → (grid position, handle).
@@ -558,15 +557,7 @@ fn drive_location_resolves(
             .iter()
             .find(|(name, _x, _y, _handle)| name.eq_ignore_ascii_case(&location.region))
         {
-            complete_location(
-                location,
-                *grid_x,
-                *grid_y,
-                *handle,
-                &mut commands,
-                &mut world_map,
-                &mut begin,
-            );
+            complete_location(location, *grid_x, *grid_y, *handle, &mut out);
             return false;
         }
         if now >= location.deadline {
@@ -580,6 +571,23 @@ fn drive_location_resolves(
     });
 }
 
+/// Where a resolved location goes, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the teleport (asked of RLV
+/// first) or the world map.
+#[derive(bevy::ecs::system::SystemParam)]
+struct LocationOut<'w, 's> {
+    /// The wire.
+    commands: MessageWriter<'w, SlCommand>,
+    /// The world map a Show on Map centres.
+    world_map: MessageWriter<'w, OpenWorldMap>,
+    /// The teleport overlay.
+    begin: MessageWriter<'w, BeginTeleportFlow>,
+    /// What RLV leaves of teleporting.
+    rlv: RlvGate<'w, 's>,
+    /// Where a refused teleport's notice is raised.
+    world: Commands<'w, 's>,
+}
+
 /// Act on a resolved location: teleport to it (through the shared backend, so the
 /// progress overlay opens) or centre the world map on it.
 fn complete_location(
@@ -587,10 +595,15 @@ fn complete_location(
     grid_x: u32,
     grid_y: u32,
     handle: RegionHandle,
-    commands: &mut MessageWriter<SlCommand>,
-    world_map: &mut MessageWriter<OpenWorldMap>,
-    begin: &mut MessageWriter<BeginTeleportFlow>,
+    out: &mut LocationOut,
 ) {
+    let LocationOut {
+        commands,
+        world_map,
+        begin,
+        rlv,
+        world,
+    } = out;
     match location.action {
         LocationAction::Teleport => {
             let position = RegionCoordinates::new(
@@ -604,6 +617,9 @@ fn complete_location(
                 position.x(),
                 position.y()
             );
+            if !rlv.check_teleport_to(handle, &position, world) {
+                return;
+            }
             issue_teleport(
                 commands,
                 begin,

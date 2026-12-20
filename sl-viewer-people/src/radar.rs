@@ -109,6 +109,7 @@ use crate::virtual_list::{VirtualList, VirtualRow, layout_virtual_lists};
 use crate::world_api::AvatarState;
 use crate::world_api::DerenderKind;
 use crate::world_api::TerrainState;
+use crate::world_api::rlv_gate::RlvRefusals;
 
 /// The radar floater's stable id (persistence, `SL_VIEWER_OPEN_FLOATER`).
 pub const RADAR_FLOATER_ID: &str = "radar";
@@ -2408,6 +2409,7 @@ fn handle_radar_actions(
     mut tracking: ResMut<MapTracking>,
     mut marks: ResMut<MinimapMarks>,
     mut out: RadarActionOut,
+    mut rlv: RlvRefusals,
 ) {
     for action in actions.read() {
         if action.element != RADAR_ELEMENT {
@@ -2459,8 +2461,12 @@ fn handle_radar_actions(
                 let Some((grid, local)) = global.split() else {
                     continue;
                 };
+                let region_handle = sl_client_bevy::RegionHandle::from_grid(grid.x(), grid.y());
+                if !rlv.check_teleport_to(region_handle, &local) {
+                    continue;
+                }
                 out.sl_commands.write(SlCommand(Command::Teleport {
-                    region_handle: sl_client_bevy::RegionHandle::from_grid(grid.x(), grid.y()),
+                    region_handle,
                     position: local,
                     look_at: Vector {
                         x: 1.0,

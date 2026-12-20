@@ -61,6 +61,7 @@ use crate::world_api::SelectionSet;
 use crate::world_api::ViewerCamera;
 use crate::world_api::on_hud_layer;
 use crate::world_api::pointer_over_blocking_ui;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{EditTool, EditToolState};
 
 /// The uniform scale (metres) a Linden tree is rezzed at — its vector length
@@ -822,11 +823,13 @@ struct CreateScene<'w, 's> {
 /// a matching pending entry waits for the simulator's echo to select the new
 /// object.
 #[derive(bevy::ecs::system::SystemParam)]
-struct RezOutbox<'w> {
+struct RezOutbox<'w, 's> {
     /// The rezzes awaiting their echo.
     pending: ResMut<'w, PendingRezzes>,
     /// Where the `RezObject` goes.
     commands: MessageWriter<'w, SlCommand>,
+    /// What RLV leaves of rezzing (`@rez`, `@interact`).
+    rlv: RlvGate<'w, 's>,
 }
 
 /// What the build ray struck, deciding whether a rez is allowed and where.
@@ -859,6 +862,12 @@ fn handle_create_pointer(
     let alt =
         pointer.keyboard.pressed(KeyCode::AltLeft) || pointer.keyboard.pressed(KeyCode::AltRight);
     if alt {
+        return;
+    }
+    // `@rez` and `@interact` swallow the click, as the reference's
+    // `LLToolPlacer::placeObject` does.
+    if !outbox.rlv.allows(|rlv| rlv.can_rez_in_world()) {
+        info!("build-create: RLV forbids rezzing");
         return;
     }
     // A press over UI or a gizmo handle (or a widget that already claimed it) is

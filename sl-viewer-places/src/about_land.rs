@@ -119,6 +119,7 @@ use crate::virtual_list::{VirtualList, VirtualRow, layout_virtual_lists};
 use crate::world_api::AgentRegionPosition;
 use crate::world_api::AvatarState;
 use crate::world_api::SelectionSet;
+use crate::world_api::rlv_gate::RlvGate;
 use sl_viewer_social::AgentGodLevel;
 
 /// The floater's body font size, in logical pixels.
@@ -4323,6 +4324,10 @@ struct ObjectActionSinks<'w, 's> {
     begin_teleport: MessageWriter<'w, BeginTeleportFlow>,
     /// The agent's region, whose handle a Teleport names.
     regions: Query<'w, 's, &'static SlRegionIdentity, With<SlCurrentRegion>>,
+    /// What RLV leaves of teleporting.
+    rlv: RlvGate<'w, 's>,
+    /// Where a refused teleport's notice is raised.
+    world: Commands<'w, 's>,
 }
 
 impl ObjectActionSinks<'_, '_> {
@@ -4657,6 +4662,12 @@ fn object_press(
                 return;
             };
             let region_handle = region.0.region_handle;
+            if !sinks
+                .rlv
+                .check_teleport_to(region_handle, &parcel.user_location, &mut sinks.world)
+            {
+                return;
+            }
             issue_teleport(
                 commands,
                 &mut sinks.begin_teleport,

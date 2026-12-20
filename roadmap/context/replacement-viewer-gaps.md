@@ -37,7 +37,7 @@ the worn-object Touch):
   later save in the region, rezzing and attaching included. Fixed
   2026-10-05: edits use the `ParcelPropertiesUpdate` capability.
 - `viewer-rlv-send-side-consumers` (under *RLV* in tier 3). Nothing in the
-  viewer asks the RLV façade.
+  viewer asked the RLV façade. Done 2026-12-20: the send paths ask one gate.
 - `viewer-object-moved-region-reuse`. An object that changes region is
   rebuilt rather than moved.
 - `fake-grid-own-attachments-and-region-moves`. The offline grid models none
@@ -435,9 +435,8 @@ anything above it. For a voice-centric resident it is of course tier 1; for
 everyone else, text chat already works.
 
 **RLV.** The engine is largely ours; the user-facing half is not.
-`viewer-rlv-send-side-consumers` (filed 2026-09-27) comes first: the
-`RlvActions` façade has no caller in the viewer, so no send-side restriction
-(touch, edit, chat, teleport, …) is honoured yet. After it:
+`viewer-rlv-send-side-consumers` (done 2026-12-20) made the viewer's send
+paths (touch, edit, chat, teleport, …) ask the `RlvActions` façade. Next:
 `viewer-rlva-floaters-toggles` (in progress), `viewer-rlv-enforce-camera`,
 `viewer-rlv-enforce-forced-actions`, `viewer-rlv-enforce-info-hiding`,
 `viewer-rlv-vision-render`, `viewer-rlv-blocked-objects`,

@@ -4,8 +4,8 @@
 //! in source order by `catalogue`.
 
 use crate::{
-    ALLOW_ALWAYS_ALLOW_DENY_FORM, NotificationIgnore, NotificationKind, NotificationPriority,
-    NotificationTemplate, OK_FORM,
+    ALLOW_ALWAYS_ALLOW_DENY_FORM, NO_FORM, NotificationIgnore, NotificationKind,
+    NotificationPriority, NotificationTemplate, OK_FORM,
 };
 
 /// The RLV family's catalogue entries.
@@ -63,6 +63,81 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore: NotificationIgnore::None,
         ignore_key: None,
         form: OK_FORM,
+        input: None,
+    },
+    // The refusal notices. The reference raises `SystemMessageTip` with the
+    // `blocked_*` string from `rlva_strings.xml` as its message
+    // (`RlvUtil::notifyBlocked`); one template each here keeps the text in the
+    // translated catalogue, where the Strings window says the non-customisable
+    // RLVa texts live. A tip, as the reference's is.
+    NotificationTemplate {
+        name: "RLVaBlockedTeleport",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-teleport",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
+        input: None,
+    },
+    NotificationTemplate {
+        name: "RLVaBlockedAutoPilot",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-auto-pilot",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
+        input: None,
+    },
+    NotificationTemplate {
+        name: "RLVaBlockedShare",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-share",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
+        input: None,
+    },
+    NotificationTemplate {
+        name: "RLVaBlockedStartIm",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-start-im",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
+        input: None,
+    },
+    NotificationTemplate {
+        name: "RLVaBlockedStartConference",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-start-conference",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
         input: None,
     },
     NotificationTemplate {

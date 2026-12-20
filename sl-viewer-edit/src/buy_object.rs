@@ -68,6 +68,7 @@ use crate::ui_checkbox::{CheckboxSpec, spawn_checkbox};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
 use crate::world_api::AvatarState;
+use crate::world_api::rlv_gate::RlvGate;
 
 /// The Buy floater's stable id.
 pub const BUY_OBJECT_FLOATER_ID: &str = "buy-object";
@@ -376,8 +377,15 @@ fn request_buy_properties(
     mut requests: MessageReader<OpenBuyObject>,
     mut flow: ResMut<BuyFlow>,
     mut commands: MessageWriter<SlCommand>,
+    rlv: RlvGate,
 ) {
     for request in requests.read() {
+        // `@buy` stops a purchase before its window opens, as the reference's
+        // `handle_buy` asks `canBuyObject` first.
+        if !rlv.allows(|rlv| rlv.can_buy_object()) {
+            info!("buy: RLV forbids buying objects");
+            continue;
+        }
         flow.awaiting = Some(*request);
         commands.write(SlCommand(Command::RequestObjectPropertiesFamily {
             request_flags: 0,
@@ -508,6 +516,8 @@ struct BuyPress<'w, 's> {
     commands: MessageWriter<'w, SlCommand>,
     /// Wear clothing now.
     wear: MessageWriter<'w, sl_viewer_inventory::wear_bought::WearBoughtContents>,
+    /// Whether `@buy` arrived while the window was open.
+    rlv: RlvGate<'w, 's>,
 }
 
 /// Act on Buy and Cancel.
@@ -525,6 +535,10 @@ fn handle_buy_buttons(
             set_shown(&mut press.panels, floaters.contents.root, false);
         }
         if *button == BuyButton::Cancel {
+            continue;
+        }
+        if !press.rlv.allows(|rlv| rlv.can_buy_object()) {
+            info!("buy: RLV forbids buying objects");
             continue;
         }
         let Some((sale_type, sale_price)) = sale_of(&purchase.properties) else {

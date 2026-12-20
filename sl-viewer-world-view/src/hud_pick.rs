@@ -62,11 +62,12 @@ use sl_viewer_settings::ViewerSettings;
 use sl_viewer_ui_core::ui::UiPointerClaim;
 
 use crate::hud::{HudCamera, HudScreen};
+use sl_viewer_world_api::rlv_gate::RlvGate;
 use sl_viewer_world_api::targeted_ray_cast::{TargetVisibility, TargetedRayCast};
 use sl_viewer_world_api::{
-    ClickActionRequest, ClickerState, FLAGS_HANDLE_TOUCH, LeftClick, MediaWorldClick, ObjectState,
-    SETTING_BLOCK_CLICK_SIT, SelfGroundSit, SurfaceFrame, ViewerCamera, left_click,
-    pointer_over_blocking_ui, surface_info_from_hit,
+    ClickActionRequest, ClickedAction, ClickerState, FLAGS_HANDLE_TOUCH, LeftClick,
+    MediaWorldClick, ObjectState, SETTING_BLOCK_CLICK_SIT, SelfGroundSit, SurfaceFrame,
+    ViewerCamera, left_click, pointer_over_blocking_ui, surface_info_from_hit,
 };
 use sl_viewer_world_objects::objects::{FaceTextureDebug, PrimFaceEntity, SceneObject};
 
@@ -223,6 +224,8 @@ pub struct TouchTargets<'w, 's> {
     ground_sit: Option<Res<'w, SelfGroundSit>>,
     /// Whether the user blocked click-sitting; absent in a settings-less app.
     settings: Option<Res<'w, ViewerSettings>>,
+    /// Whether a worn object's RLV restriction forbids the click.
+    rlv: RlvGate<'w, 's>,
 }
 
 impl TouchTargets<'_, '_> {
@@ -473,6 +476,23 @@ fn touch_hit(
     let Some((scoped, object)) = targets.prim_of(entity) else {
         return false;
     };
+    // RLV first, as the reference's `handleLeftClickPick` asks `canInteract`
+    // before anything else a click could do: `@interact` and `@fartouch` take
+    // the media click, the click action and the touch alike, and the click
+    // still lands on the prim, so nothing behind it is touched instead.
+    let rlv_object = targets.rlv.object(scoped);
+    let offset = if hud {
+        [0.0; 3]
+    } else {
+        targets.rlv.pick_offset(scoped, hit.point)
+    };
+    if !targets
+        .rlv
+        .allows(|rlv| rlv.can_interact(rlv_object.as_ref(), offset))
+    {
+        info!("left click on {scoped:?}: RLV forbids interacting with it");
+        return true;
+    }
     let surface = targets.surface(entity, object, hit, hud);
     // A face flagged for media-on-a-prim claims the click for the media
     // system (focus / interact, `crate::media_prim`) instead of a touch —
@@ -493,6 +513,18 @@ fn touch_hit(
         return true;
     };
     match left_click(&summary, targets.clicker()) {
+        // A sit is also a teleport, so `@sit`, `@sittp` and `@unsit` refuse it
+        // here, where the pick's offset is known (`lltoolpie.cpp:579`).
+        LeftClick::Act(ClickedAction::Sit)
+            if !targets.rlv.allows(|rlv| {
+                rlv_object
+                    .as_ref()
+                    .is_some_and(|rlv_object| rlv.can_sit(rlv_object, offset))
+            }) =>
+        {
+            info!("left click on {scoped:?}: RLV forbids sitting on it");
+            return true;
+        }
         LeftClick::Act(action) => {
             info!("left click on {scoped:?}: click action {action:?}");
             out.click_actions.write(ClickActionRequest {
@@ -509,6 +541,12 @@ fn touch_hit(
             return true;
         }
         LeftClick::Touch => {}
+    }
+    if let Some(rlv_object) = rlv_object
+        && !targets.rlv.allows(|rlv| rlv.can_touch(&rlv_object, offset))
+    {
+        info!("left click on {scoped:?}: RLV forbids touching it");
+        return true;
     }
     info!(
         "touch ({}) object {scoped:?} face={} pos=({:.2},{:.2},{:.2})",

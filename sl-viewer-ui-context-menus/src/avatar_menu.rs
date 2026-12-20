@@ -112,6 +112,7 @@ use crate::world_api::AvatarState;
 use crate::world_api::DerenderKind;
 use crate::world_api::SelfGroundSit;
 use crate::world_api::pointer_over_blocking_ui;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::targeted_ray_cast::TargetedRayCast;
 
 /// The `element` both avatar pies attribute their [`UiAction`]s to.
@@ -1251,6 +1252,7 @@ fn open_avatar_menu(
     mut requests: MessageReader<OpenAvatarMenu>,
     facts: MenuConditionFacts,
     exceptions: Res<crate::avatar_render_settings::AvatarRenderSettings>,
+    rlv: RlvGate,
     mut target: ResMut<AvatarMenuTarget>,
     mut pies: MessageWriter<OpenPieMenu>,
 ) {
@@ -1264,13 +1266,17 @@ fn open_avatar_menu(
         target.agent = Some(request.agent);
         let is_self = identity.agent_id == Some(request.agent);
         let (menu, conditions) = if is_self {
-            // Exactly one of sitting / standing holds, so the Stand Up / Sit Down
-            // pair shows one live slice and one greyed, whichever way round.
-            // Sitting is either an object-sit (`seated_on`) or a ground-sit (the
-            // viewer-tracked flag, since the session keeps no ground-sit state).
+            // At most one of sitting / standing holds, so the Stand Up / Sit
+            // Down pair shows one live slice and one greyed, whichever way
+            // round — or both greyed, when RLV forbids the one that applies.
+            // Sitting is either an object-sit (`seated_on`) or a ground-sit
+            // (the viewer-tracked flag, since the session keeps no ground-sit
+            // state).
             let sitting = self_sitting(&parcel, &ground_sit);
-            let condition = if sitting { SELF_SITTING } else { SELF_STANDING };
-            (&AVATAR_SELF_PIE, vec![condition])
+            (
+                &AVATAR_SELF_PIE,
+                sit_stand_condition(sitting, &rlv).into_iter().collect(),
+            )
         } else {
             let mut conditions = Vec::new();
             if !friends.is_friend(request.agent) {
@@ -1309,6 +1315,7 @@ fn handle_avatar_menu_actions(
     avatars: Res<AvatarState>,
     mut ground_sit: ResMut<SelfGroundSit>,
     out: AvatarMenuOut,
+    rlv: RlvGate,
 ) {
     let AvatarMenuOut {
         mut commands,
@@ -1364,8 +1371,8 @@ fn handle_avatar_menu_actions(
             continue;
         }
         match action.action {
-            "stand" => stand_up(&mut ground_sit, &mut commands),
-            "sit-ground" => sit_down(&mut ground_sit, &mut commands),
+            "stand" => stand_up(&mut ground_sit, &mut commands, &rlv),
+            "sit-ground" => sit_down(&mut ground_sit, &mut commands, &rlv),
             "im" => {
                 conversations.write(OpenConversation {
                     key: ConversationKey::Direct(agent),
@@ -1423,16 +1430,51 @@ fn handle_avatar_menu_actions(
 /// reference's `gAgent.sitDown()`), and record the ground sit the wire never
 /// reports back. Shared by the self pie, Avatar ▸ Movement and the
 /// [`Action::ToggleSit`] binding.
-pub fn sit_down(ground_sit: &mut SelfGroundSit, commands: &mut MessageWriter<SlCommand>) {
+///
+/// RLV's `@sit` and `@unsit` refuse it here, the one place every caller goes
+/// through (`LLAgent::sitDown` asks `canGroundSit`, `llagent.cpp:1548`).
+pub fn sit_down(
+    ground_sit: &mut SelfGroundSit,
+    commands: &mut MessageWriter<SlCommand>,
+    rlv: &RlvGate<'_, '_>,
+) {
+    if !rlv.allows(|rlv| rlv.can_ground_sit()) {
+        info!("sit down: RLV forbids sitting on the ground");
+        return;
+    }
     ground_sit.sitting = true;
     commands.write(SlCommand(Command::SitOnGround));
 }
 
 /// **Stand Up**: stand the own avatar up from any sit (`AgentUpdate`'s stand,
 /// the reference's `gAgent.standUp()`), and clear the tracked ground sit.
-pub fn stand_up(ground_sit: &mut SelfGroundSit, commands: &mut MessageWriter<SlCommand>) {
+///
+/// RLV's `@unsit` refuses it here (`LLAgent::standUp` asks `canStand`,
+/// `llagent.cpp:1140`).
+pub fn stand_up(
+    ground_sit: &mut SelfGroundSit,
+    commands: &mut MessageWriter<SlCommand>,
+    rlv: &RlvGate<'_, '_>,
+) {
+    if !rlv.allows(|rlv| rlv.can_stand()) {
+        info!("stand up: RLV forbids standing");
+        return;
+    }
     ground_sit.sitting = false;
     commands.write(SlCommand(Command::Stand));
+}
+
+/// The sit / stand condition the self menus light: [`SELF_SITTING`] (Stand Up)
+/// while sitting, [`SELF_STANDING`] (Sit Down) while standing — or neither,
+/// when RLV forbids the one that applies.
+#[must_use]
+pub fn sit_stand_condition(sitting: bool, rlv: &RlvGate<'_, '_>) -> Option<&'static str> {
+    if sitting {
+        rlv.allows(|rlv| rlv.can_stand()).then_some(SELF_SITTING)
+    } else {
+        rlv.allows(|rlv| rlv.can_ground_sit())
+            .then_some(SELF_STANDING)
+    }
 }
 
 /// Whether the own avatar sits: on an object (`seated_on`, which the session
@@ -1449,14 +1491,15 @@ fn toggle_sit_on_action(
     parcel: Res<SlAgentParcel>,
     mut ground_sit: ResMut<SelfGroundSit>,
     mut commands: MessageWriter<SlCommand>,
+    rlv: RlvGate,
 ) {
     if !actions.just_pressed(Action::ToggleSit) {
         return;
     }
     if self_sitting(&parcel, &ground_sit) {
-        stand_up(&mut ground_sit, &mut commands);
+        stand_up(&mut ground_sit, &mut commands, &rlv);
     } else {
-        sit_down(&mut ground_sit, &mut commands);
+        sit_down(&mut ground_sit, &mut commands, &rlv);
     }
 }
 

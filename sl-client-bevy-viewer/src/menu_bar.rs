@@ -58,6 +58,7 @@ use crate::world_api::rlv::{
     SETTING_SHOW_REDIRECT_CHAT_TYPING, SETTING_SPLIT_REDIRECT_CHAT, SETTING_WEAR_REPLACE_UNLOCKED,
     can_change_environment, rlv_flag,
 };
+use crate::world_api::rlv_gate::RlvGate;
 use sl_viewer_world_avatar::stop_animations::StopOwnAnimations;
 
 /// The z-index the bar renders at — above the floaters (so a window never covers
@@ -154,6 +155,19 @@ const COLLECT_DIAGNOSTICS_ON: &str = "collect-diagnostics-on";
 
 /// Condition key: the Build Tools floater (`crate::edit_tool`) is open.
 const BUILD_TOOLS_OPEN: &str = "build-tools-open";
+
+/// Condition key: the Build Tools entry may be used — RLV's `canBuild` holds,
+/// or the floater is open and the entry would close it (`LLToolMgr::canEdit`
+/// and `Build.Enabled`).
+const CAN_TOGGLE_BUILD_TOOLS: &str = "can-toggle-build-tools";
+
+/// Condition key: RLV lets the agent sit on the ground (`canGroundSit`) —
+/// enables Avatar ▸ Movement ▸ Sit Down.
+const CAN_SIT_DOWN: &str = "can-sit-down";
+
+/// Condition key: RLV lets the agent stand up (`canStand`) — enables Avatar ▸
+/// Movement ▸ Stand Up.
+const CAN_STAND_UP: &str = "can-stand-up";
 
 /// Condition key: the current selection can be **linked** (`crate::edit_link`).
 const CAN_LINK: &str = "can-link";
@@ -269,12 +283,14 @@ static MOVEMENT_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-sit-down", "sit-ground")
                 .accel("Alt+Shift+S")
-                .visible_when(SELF_STANDING),
+                .visible_when(SELF_STANDING)
+                .enabled_when(CAN_SIT_DOWN),
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-stand-up", "stand")
                 .accel("Alt+Shift+S")
-                .visible_when(SELF_SITTING),
+                .visible_when(SELF_SITTING)
+                .enabled_when(CAN_STAND_UP),
         ),
     ],
 };
@@ -648,7 +664,8 @@ static BUILD_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-build-tools", "toggle-build-tools")
                 .accel("Ctrl+B")
-                .checked_when(BUILD_TOOLS_OPEN),
+                .checked_when(BUILD_TOOLS_OPEN)
+                .enabled_when(CAN_TOGGLE_BUILD_TOOLS),
         ),
         MenuItemDef::Separator,
         MenuItemDef::Command(
@@ -1054,13 +1071,15 @@ struct TopMenuFacts<'w> {
 /// [`SystemParam`](bevy::ecs::system::SystemParam): the tracked ground sit and
 /// the wire.
 #[derive(bevy::ecs::system::SystemParam)]
-struct TopMenuSit<'w> {
+struct TopMenuSit<'w, 's> {
     /// The ground sit the two entries record, as the self pie's do.
     ground_sit: ResMut<'w, crate::world_api::SelfGroundSit>,
     /// The wire.
     commands: MessageWriter<'w, sl_client_bevy::SlCommand>,
     /// Avatar ▸ Avatar Health's stops.
     stop_animations: MessageWriter<'w, StopOwnAnimations>,
+    /// What RLV leaves of sitting, standing and building.
+    rlv: RlvGate<'w, 's>,
 }
 
 /// The mutable state a top-menu action flips, bundled as one
@@ -1110,6 +1129,7 @@ fn update_top_menu_conditions(
     facts: TopMenuFacts,
     panels: Query<&UiPanelShown>,
     mut bars: Query<&mut MenuConditions, With<TopMenuBar>>,
+    rlv: RlvGate,
 ) {
     let TopMenuFacts {
         environment,
@@ -1182,6 +1202,9 @@ fn update_top_menu_conditions(
     if build_tools_open {
         wanted.push(BUILD_TOOLS_OPEN);
     }
+    if build_tools_open || rlv.allows(|rlv| rlv.can_build()) {
+        wanted.push(CAN_TOGGLE_BUILD_TOOLS);
+    }
     if experiences_open {
         wanted.push(EXPERIENCES_OPEN);
     }
@@ -1207,6 +1230,12 @@ fn update_top_menu_conditions(
         .as_deref()
         .is_some_and(|parcel| self_sitting(parcel, &ground_sit));
     wanted.push(if sitting { SELF_SITTING } else { SELF_STANDING });
+    if rlv.allows(|rlv| rlv.can_ground_sit()) {
+        wanted.push(CAN_SIT_DOWN);
+    }
+    if rlv.allows(|rlv| rlv.can_stand()) {
+        wanted.push(CAN_STAND_UP);
+    }
     if settings
         .store()
         .get_bool(crate::derender::SETTING_FRIENDS_ONLY)
@@ -1457,8 +1486,8 @@ fn handle_top_menu_actions(
         match action.action {
             // Avatar ▸ Movement: the self pie's Sit Down / Stand Up, through
             // the same helpers so the tracked ground sit follows either way.
-            "sit-ground" => sit_down(&mut sit.ground_sit, &mut sit.commands),
-            "stand" => stand_up(&mut sit.ground_sit, &mut sit.commands),
+            "sit-ground" => sit_down(&mut sit.ground_sit, &mut sit.commands, &sit.rlv),
+            "stand" => stand_up(&mut sit.ground_sit, &mut sit.commands, &sit.rlv),
             // Avatar ▸ Avatar Health: stop the own avatar's animations, the
             // second entry also revoking the animation permissions.
             "stop-animations" | "stop-animations-revoke" => {
@@ -1566,6 +1595,18 @@ fn handle_top_menu_actions(
                 toggle_floater(&floaters, &mut panels, crate::search::SEARCH_FLOATER_ID);
             }
             "toggle-build-tools" => {
+                // RLV's `canBuild` keeps the tools from opening, never from
+                // closing (`LLToolMgr::canEdit`, `Build.Enabled`).
+                let open = crate::floater::floater_panel(
+                    &floaters,
+                    crate::edit_tool::BUILD_TOOLS_FLOATER_ID,
+                )
+                .and_then(|panel| panels.get(panel).ok())
+                .is_some_and(|shown| shown.0);
+                if !open && !sit.rlv.allows(|rlv| rlv.can_build()) {
+                    info!("build tools: RLV forbids building");
+                    continue;
+                }
                 toggle_floater(
                     &floaters,
                     &mut panels,

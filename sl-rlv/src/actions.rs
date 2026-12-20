@@ -1019,6 +1019,40 @@ impl<'state, S: RlvActionSource + ?Sized> RlvActions<'state, S> {
         !self.state.has_behaviour(RlvBehaviour::Rez)
     }
 
+    /// Whether something may be **placed in the world** — an inventory item
+    /// dragged out, a new prim from the create tool (`@rez`, `@interact`).
+    ///
+    /// The reference does not ask [`RlvActions::can_rez`] at those two choke
+    /// points but tests both behaviours itself (`lltoolplacer.cpp:591`,
+    /// `lltooldraganddrop.cpp:1902`): placing an object picks a surface in the
+    /// world, and `@interact` takes the world away.
+    #[must_use]
+    pub fn can_rez_in_world(&self) -> bool {
+        self.can_rez() && !self.state.has_behaviour(RlvBehaviour::Interact)
+    }
+
+    /// Whether `object` may be deleted or returned (`@edit`, `@rez`, `@unsit`,
+    /// `@editobj`; `rlvCanDeleteOrReturn`, `rlvcommon.cpp:860`).
+    ///
+    /// An object that may not be edited may not be deleted. Beyond that,
+    /// `@edit` or `@rez` keep the agent's hands off whatever it could build
+    /// with — `editable_by_agent` is that: it owns the object, may modify it,
+    /// or a group it is in owns it — and `@unsit` keeps the seat the agent is
+    /// sitting on (`seated_on_it`) in the world, since deleting it would stand
+    /// the agent up.
+    #[must_use]
+    pub fn can_delete_or_return(
+        &self,
+        object: &RlvObject,
+        editable_by_agent: bool,
+        seated_on_it: bool,
+    ) -> bool {
+        let has = |behaviour| self.state.has_behaviour(behaviour);
+        self.can_edit_object(object)
+            && (!(has(RlvBehaviour::Edit) || has(RlvBehaviour::Rez)) || !editable_by_agent)
+            && (!has(RlvBehaviour::Unsit) || !seated_on_it)
+    }
+
     /// Whether an object set for sale may be bought (`@buy`).
     #[must_use]
     pub fn can_buy_object(&self) -> bool {
@@ -1956,6 +1990,53 @@ mod tests {
         assert!(state_of("@edit=n")?.actions(&world).can_build());
         assert!(state_of("@rez=n")?.actions(&world).can_build());
         assert!(!state_of("@edit=n,rez=n")?.actions(&world).can_build());
+        Ok(())
+    }
+
+    #[test]
+    fn placing_in_the_world_needs_rez_and_interact() -> Result<(), TestError> {
+        let world = TestWorld::new();
+        assert!(state_of("@edit=n")?.actions(&world).can_rez_in_world());
+        assert!(!state_of("@rez=n")?.actions(&world).can_rez_in_world());
+        let interact = state_of("@interact=n")?;
+        assert!(interact.actions(&world).can_rez());
+        assert!(!interact.actions(&world).can_rez_in_world());
+        Ok(())
+    }
+
+    #[test]
+    fn delete_spares_what_the_agent_could_not_build_with() -> Result<(), TestError> {
+        let world = TestWorld::new();
+        let prim = RlvObject::world(Uuid::from_u128(0x77), [1.0, 0.0, 0.0]);
+        let rez = state_of("@rez=n")?;
+        assert!(!rez.actions(&world).can_delete_or_return(&prim, true, false));
+        assert!(
+            rez.actions(&world)
+                .can_delete_or_return(&prim, false, false)
+        );
+        let unsit = state_of("@unsit=n")?;
+        assert!(
+            unsit
+                .actions(&world)
+                .can_delete_or_return(&prim, true, false)
+        );
+        assert!(
+            !unsit
+                .actions(&world)
+                .can_delete_or_return(&prim, true, true)
+        );
+        // `@editworld` blocks editing it, and so deleting it, whoever owns it.
+        let editworld = state_of("@editworld=n")?;
+        assert!(
+            !editworld
+                .actions(&world)
+                .can_delete_or_return(&prim, false, false)
+        );
+        assert!(
+            RlvState::new()
+                .actions(&world)
+                .can_delete_or_return(&prim, true, true)
+        );
         Ok(())
     }
 
