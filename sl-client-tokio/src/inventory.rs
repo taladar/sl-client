@@ -45,6 +45,7 @@ pub(crate) fn fetch_folder_contents(
     let library = session.inventory_owner(folder_id) == Some(InventoryOwner::Library);
     let (ais_cap, ais_tag) = ais3_fetch_cap(library);
     if let Some(base) = caps.get(ais_cap) {
+        tracing::debug!(%folder_id, tag = ais_tag, "fetching a folder over AIS3");
         let url = format!("{base}{}", ais_category_children_fetch_url(folder_id, 0));
         tokio::spawn(get_caps_llsd(url, ais_tag, http.clone(), caps_tx.clone()));
         session.mark_folder_fetching(folder_id, now);

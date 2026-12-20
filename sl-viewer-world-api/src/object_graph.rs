@@ -1213,6 +1213,21 @@ impl ObjectState {
         })
     }
 
+    /// How many objects `wearer`'s avatar wears: every attachment root hanging
+    /// off it, HUDs and temporary attachments included. The reference's
+    /// `LLVOAvatar::getNumAttachments`, which counts the objects on each point,
+    /// what `canAttachMoreObjects` holds against the attachment limit.
+    #[must_use]
+    pub fn attachment_count_of(&self, avatars: &AvatarState, wearer: AgentKey) -> usize {
+        self.objects
+            .values()
+            .filter(|tracked| {
+                tracked.attachment_point.is_some()
+                    && avatars.agent_of(tracked.parent) == Some(wearer)
+            })
+            .count()
+    }
+
     /// The raw attachment-point id tracked object `scoped` is worn on — its own,
     /// or its attachment root's for a linked child prim — or `None` when it is
     /// not part of an attachment. HUD points included, unlike

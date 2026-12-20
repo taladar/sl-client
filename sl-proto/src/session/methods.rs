@@ -765,6 +765,9 @@ impl Session {
         now: Instant,
     ) -> Result<(), Error> {
         tracing::trace!(event = message, "inbound CAPS event");
+        // The body too, on its own target — the CAPS counterpart of
+        // `sl_proto::wire`, for "what did the grid send?" over HTTP.
+        tracing::trace!(target: "sl_proto::caps_body", event = message, ?body, "CAPS event body");
         let Some(event) = CapsEvent::from_tag(message) else {
             tracing::trace!(event = message, ?body, "unhandled CAPS event");
             self.push_diagnostic(Diagnostic::UnknownCapsEvent {
@@ -5286,7 +5289,8 @@ impl Session {
                 // several created/updated items into one message, so surface every
                 // entry (and cache each), not just the first.
                 for data in &reply.inventory_data {
-                    let item = inventory_item_from_create(data)?;
+                    let mut item = inventory_item_from_create(data)?;
+                    self.file_unplaced_item(&mut item, now)?;
                     self.cache_inventory_item(item.clone());
                     let callback_id = crate::types::optional_u32_from_wire(data.callback_id)
                         .map(InventoryCallbackId);
@@ -12902,6 +12906,38 @@ impl Session {
     /// index.
     fn cache_inventory_item(&mut self, item: InventoryItem) {
         self.inventory.cache_item(item, InventoryOwner::Agent);
+    }
+
+    /// Files an announced item that names no folder, as the reference's
+    /// `LLInventoryModel::updateItem` does: into the agent root's system
+    /// folder for its asset type (or the root), and tells the grid with a
+    /// `MoveInventoryItem` (`updateParentOnServer`, no restamp). Second Life
+    /// announces the item it makes for an object worn from the world this
+    /// way, nil `FolderID` and all (`wear_live`, 2026-12-19); left there, the
+    /// item sat in a phantom folder whose fetch AIS answers 404, and no view
+    /// of the inventory ever showed it. An item that names its folder, or one
+    /// announced before the agent root is known, is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Wire`] if the move cannot be encoded.
+    fn file_unplaced_item(&mut self, item: &mut InventoryItem, now: Instant) -> Result<(), Error> {
+        if !item.folder_id.uuid().is_nil() {
+            return Ok(());
+        }
+        let asset_type = crate::AssetType::from_code(i32::from(item.item_type));
+        let Some(folder) = self.inventory.default_agent_folder_for(asset_type) else {
+            return Ok(());
+        };
+        item.folder_id = folder;
+        if let Some(circuit) = self.circuit.as_mut() {
+            circuit.send_move_inventory_items(
+                &[(item.item_id.uuid(), folder.uuid(), String::new())],
+                false,
+                now,
+            )?;
+        }
+        Ok(())
     }
 
     /// Files the item a capability upload just **created** into the held model,

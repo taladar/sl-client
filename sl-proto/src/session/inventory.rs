@@ -339,6 +339,30 @@ impl Inventory {
             .and_then(|entry| entry.folder.as_ref())
     }
 
+    /// Where an item of `asset_type` is filed when nothing says where: the
+    /// agent root's child folder of the type's system role
+    /// ([`FolderType::default_for`](crate::FolderType::default_for)), else the
+    /// agent root itself — the reference's `findCategoryUUIDForType`, which
+    /// looks among the root's children. `None` before the root is known.
+    pub(crate) fn default_agent_folder_for(
+        &self,
+        asset_type: crate::AssetType,
+    ) -> Option<InventoryFolderKey> {
+        let root = self.agent_root?;
+        let wanted = crate::FolderType::default_for(asset_type);
+        if wanted == crate::FolderType::None {
+            return Some(root);
+        }
+        let typed = self
+            .folders
+            .values()
+            .filter(|entry| entry.owner == InventoryOwner::Agent)
+            .filter_map(|entry| entry.folder.as_ref())
+            .find(|folder| folder.parent_id == Some(root) && folder.folder_type == wanted.to_code())
+            .map(|folder| folder.folder_id);
+        Some(typed.unwrap_or(root))
+    }
+
     /// An item payload by key, if cached.
     pub(crate) fn item(&self, item: InventoryKey) -> Option<&InventoryItem> {
         self.items.get(&item)

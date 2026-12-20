@@ -30,7 +30,6 @@ pub(crate) use sl_viewer_chat::chat_input;
 pub(crate) use sl_viewer_chat::local_chat_input;
 pub(crate) use sl_viewer_intents as intents;
 pub(crate) use sl_viewer_inventory::inventory;
-pub(crate) use sl_viewer_inventory::inventory_actions;
 pub(crate) use sl_viewer_inventory::inventory_drag;
 pub(crate) use sl_viewer_inventory::inventory_properties;
 pub(crate) use sl_viewer_kit::minimap_math;

@@ -13,7 +13,7 @@
 //! # What is wired, and what is a disabled placeholder
 //!
 //! Most of the reference's object actions belong to features this viewer does
-//! not have yet (pay, wear / attach, the script and pathfinding tools).
+//! not have yet (pay, the script and pathfinding tools).
 //! Those sit **in their reference
 //! compass positions but disabled**, gated on the never-supplied
 //! [`UNIMPLEMENTED`] sentinel, so the menu's shape (the muscle memory) is laid
@@ -57,6 +57,14 @@
 //!   object's name rides the same properties-family reply the Mute slice waits
 //!   for.
 //!
+//! - **Wear**, **Attach ▸** and **Attach HUD ▸** → [`Command::AttachObject`]
+//!   on the linkset root at its own rotation, as the reference's
+//!   `LLSelectMgr::sendAttach` sends it: Wear names no point and replaces what
+//!   the object's own point holds, a point picked from the sub-pies is added
+//!   beside it. The sub-pies hold every attachment point at the slot the
+//!   reference's `avatar_lad.xml` groups give it. All are enabled on
+//!   [`TARGET_WEARABLE`], the reference's `Object.EnableWear`, and none marks a
+//!   point already in use, as the reference's do not.
 //! - **Buy** → [`sl_viewer_edit::buy_object::OpenBuyObject`] for the linkset
 //!   root, which opens the Buy or Buy Contents floater. As in the reference
 //!   it sits at two addresses: the west slot's autohide chain with the
@@ -75,12 +83,14 @@
 //!   single-selection pair (Take Copy / Take) is wired and the multi-selection
 //!   four are `UNIMPLEMENTED` placeholders at their reference positions. The
 //!   reference's two separator slots stay empty.
-//! - **`Attach HUD >` is an empty sub-pie.** The reference fills it (and the
-//!   plain attach points of `Attach >`) at runtime from the attachment-point
-//!   list; until wearing exists they stay as declared — an empty sub-pie
-//!   renders as a disabled slice — while the *static* `Ext. Skeleton >` tree
-//!   under `Attach >` is reproduced in full as placeholders, pinning the Bento
-//!   point addresses.
+//! - **The attach sub-pies are declared, not built.** The reference fills
+//!   `Attach HUD >` and the body groups of `Attach >` when its avatar loads,
+//!   from `avatar_lad.xml`; that table is fixed, so the same slices sit here
+//!   in the same places, pinned by the address table like every other.
+//! - **Wear does not walk to the object first.** The reference starts its
+//!   autopilot towards the object and attaches when it arrives, or fails to;
+//!   this viewer has no client autopilot yet
+//!   ([[viewer-autopilot-click-to-walk]]), so it attaches where it stands.
 //! - **Worn attachments do not open this pie.** The reference gives worn
 //!   objects their own pies (`menu_pie_attachment_*`), and so do we: a pick
 //!   whose [`crate::world_api::ObjectPickSummary`] says `attachment` is routed by the shared
@@ -107,9 +117,11 @@
 
 use bevy::prelude::*;
 use sl_client_bevy::{
-    Command, DeRezDestination, FolderType, MuteType, SlAgentParcel, SlCommand, SlEvent,
-    SlSessionEvent, TransactionId, Uuid, Vector,
+    AttachmentMode, AttachmentPoint, Command, DeRezDestination, FolderType, MuteType, Rotation,
+    SlAgentParcel, SlCommand, SlEvent, SlIdentity, SlSessionEvent, TransactionId, Uuid, Vector,
+    pcode,
 };
+use sl_viewer_inventory::inventory_actions::attach_point_of;
 
 use crate::avatar_menu::{SELF_SITTING, SELF_STANDING};
 use crate::derender::RequestDerender;
@@ -128,7 +140,10 @@ use crate::world_api::EditTool;
 pub use crate::world_api::FLAGS_HANDLE_TOUCH;
 use crate::world_api::ObjectState;
 use crate::world_api::SelfGroundSit;
-use crate::world_api::{FLAGS_OBJECT_COPY, FLAGS_OBJECT_YOU_OWNER};
+use crate::world_api::{
+    AvatarState, FLAGS_AFFECTS_NAVMESH, FLAGS_OBJECT_COPY, FLAGS_OBJECT_MOVE,
+    FLAGS_OBJECT_YOU_OWNER,
+};
 
 /// The `element` the object pie attributes its [`UiAction`]s to.
 pub const OBJECT_MENU_ELEMENT: &str = "object-menu";
@@ -163,6 +178,99 @@ pub const TARGET_COPYABLE: &str = "target-copyable";
 /// the open pie when that reply lands, and `Buy` takes the west slot from
 /// `Take >` then, as the reference's pie re-evaluates its chain every frame.
 pub const TARGET_FOR_SALE: &str = "target-for-sale";
+
+/// Holds when the agent may **wear** the picked object — the reference's
+/// `Object.EnableWear` ([`wearable`]). Enables Wear and every point of the
+/// Attach and Attach HUD sub-pies.
+pub const TARGET_WEARABLE: &str = "target-wearable";
+
+/// What [`wearable`] decides from: the picked object's root and the avatar
+/// that would wear it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WearFacts {
+    /// The root's object class byte; only a prim ([`pcode::PRIMITIVE`]) is worn.
+    pub pcode: u8,
+    /// The root's own `PrimFlags` bits.
+    pub root_flags: u32,
+    /// Whether the object is worn already.
+    pub attachment: bool,
+    /// Whether an avatar, this agent's own or another, sits on the object.
+    pub ridden: bool,
+    /// How many objects the agent wears now.
+    pub worn: usize,
+    /// How many it may wear ([`AttachmentLimit::limit`]).
+    pub limit: usize,
+}
+
+/// Whether an object described by `facts` may be worn: the reference's
+/// `object_is_wearable` and the `object_selected_and_point_valid` it calls.
+/// One root prim, owned by the agent and movable by it, not part of the
+/// navmesh (`flagObjectPermanent`), not worn already, with no avatar sitting
+/// on it, and one more attachment within the limit. Its RLVa refinements come
+/// with the RLV attachment locks.
+#[must_use]
+pub const fn wearable(facts: WearFacts) -> bool {
+    let flags = facts.root_flags;
+    facts.pcode == pcode::PRIMITIVE
+        && flags & FLAGS_OBJECT_YOU_OWNER != 0
+        && flags & FLAGS_OBJECT_MOVE != 0
+        && flags & FLAGS_AFFECTS_NAVMESH == 0
+        && !facts.attachment
+        && !facts.ridden
+        && facts.worn < facts.limit
+}
+
+/// The reference's attachment limit where neither the login nor the region
+/// says one (`MAX_AGENT_ATTACHMENTS`, `llagentbenefits.cpp`).
+const DEFAULT_ATTACHMENT_LIMIT: i32 = 38;
+
+/// How many objects the agent may wear: the account's from its login benefits
+/// package (Second Life), else the agent region's `MaxAgentAttachments`
+/// (OpenSim), else 38 — Firestorm's `LLAgentBenefits::getAttachmentLimit`.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AttachmentLimit {
+    /// The account's `attachment_limit`, when the login sent a benefits
+    /// package.
+    account: Option<i32>,
+    /// The agent region's `MaxAgentAttachments`, when its simulator features
+    /// carry one.
+    region: Option<i32>,
+}
+
+impl AttachmentLimit {
+    /// The limit in force: the account's, else the region's, else 38.
+    #[must_use]
+    pub fn limit(&self) -> usize {
+        let limit = self
+            .account
+            .or(self.region)
+            .unwrap_or(DEFAULT_ATTACHMENT_LIMIT);
+        usize::try_from(limit).unwrap_or(0)
+    }
+}
+
+/// Follow the login's benefits package and the agent region's simulator
+/// features into [`AttachmentLimit`].
+fn ingest_attachment_limit(mut events: MessageReader<SlEvent>, mut limit: ResMut<AttachmentLimit>) {
+    for event in events.read() {
+        let mut next = *limit;
+        match &event.0 {
+            SlSessionEvent::Account(account) => {
+                next.account = account
+                    .benefits
+                    .as_ref()
+                    .map(|benefits| benefits.attachment_limit);
+            }
+            SlSessionEvent::SimulatorFeatures(features) => {
+                next.region = features.max_agent_attachments;
+            }
+            _other => {}
+        }
+        if next != *limit {
+            *limit = next;
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // The take sub-pie (the reference's "Take Submenu", chained after Buy at the
@@ -228,86 +336,85 @@ static TAKE_PIE: PieMenuDef = PieMenuDef {
 };
 
 // ---------------------------------------------------------------------------
-// The attach sub-pies: the runtime-filled HUD / plain attach point lists stay
-// as declared (empty = disabled) until wearing exists; the static Bento
-// "Ext. Skeleton" tree is reproduced in full, pinning its addresses.
+// The attach sub-pies. The reference builds them when its own avatar loads
+// (`LLVOAvatarSelf::buildMenus`) from `avatar_lad.xml`'s attachment points,
+// which never change: each body point's `group` names the "Attach >" slot its
+// sub-pie sits at (0, the Bento "Ext. Skeleton >" tree, is declared in
+// `menu_pie_object.xml` itself; 4 is a separator), and within a group the
+// points are added in `pie_slice` order, so a point's `pie_slice` is its slot.
+// The HUD points (group 9) are added in id order. So they are declared here,
+// and each slice's action names the point's wire id (`attach-point-<id>`).
 // ---------------------------------------------------------------------------
 
-/// The "Attach HUD >" sub-pie — runtime-filled in the reference, so declared
-/// empty (which renders disabled) until attaching exists.
+/// One attachment point's slice: attach the object there, beside whatever the
+/// point holds already, enabled as the reference's `Object.EnableWear`. The key
+/// comes first, where the viewer's i18n key check reads it (`attach_point(`).
+const fn attach_point(label_key: &'static str, at: Compass, action: &'static str) -> PieEntry {
+    PieEntry {
+        at,
+        content: PieContent::Action(PieAction {
+            label_key,
+            action,
+            when: Some(TARGET_WEARABLE),
+        }),
+    }
+}
+
+/// The "Attach HUD >" sub-pie: the eight HUD points, in id order.
 static ATTACH_HUD_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-object-attach-hud",
-    entries: &[],
+    entries: &[
+        attach_point("pie-object-center-2", Compass::East, "attach-point-31"),
+        attach_point(
+            "pie-object-top-right",
+            Compass::NorthEast,
+            "attach-point-32",
+        ),
+        attach_point("pie-object-top", Compass::North, "attach-point-33"),
+        attach_point("pie-object-top-left", Compass::NorthWest, "attach-point-34"),
+        attach_point("pie-object-center", Compass::West, "attach-point-35"),
+        attach_point(
+            "pie-object-bottom-left",
+            Compass::SouthWest,
+            "attach-point-36",
+        ),
+        attach_point("pie-object-bottom", Compass::South, "attach-point-37"),
+        attach_point(
+            "pie-object-bottom-right",
+            Compass::SouthEast,
+            "attach-point-38",
+        ),
+    ],
 };
 
 /// The deeper "More >" of the Bento attach tree.
 static ATTACH_SKELETON_MORE_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-object-more",
     entries: &[
-        PieEntry {
-            at: Compass::East,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-alt-r-ear",
-                action: "attach-alt-right-ear",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::NorthEast,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-alt-r-eye",
-                action: "attach-alt-right-eye",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::North,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-tongue",
-                action: "attach-tongue",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::NorthWest,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-alt-l-eye",
-                action: "attach-alt-left-eye",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::West,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-alt-l-ear",
-                action: "attach-alt-left-ear",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::SouthWest,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-l-ring-finger",
-                action: "attach-left-ring-finger",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::South,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-jaw",
-                action: "attach-jaw",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::SouthEast,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-r-ring-finger",
-                action: "attach-right-ring-finger",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
+        attach_point("pie-object-alt-r-ear", Compass::East, "attach-point-49"),
+        attach_point(
+            "pie-object-alt-r-eye",
+            Compass::NorthEast,
+            "attach-point-51",
+        ),
+        attach_point("pie-object-tongue", Compass::North, "attach-point-52"),
+        attach_point(
+            "pie-object-alt-l-eye",
+            Compass::NorthWest,
+            "attach-point-50",
+        ),
+        attach_point("pie-object-alt-l-ear", Compass::West, "attach-point-48"),
+        attach_point(
+            "pie-object-l-ring-finger",
+            Compass::SouthWest,
+            "attach-point-41",
+        ),
+        attach_point("pie-object-jaw", Compass::South, "attach-point-47"),
+        attach_point(
+            "pie-object-r-ring-finger",
+            Compass::SouthEast,
+            "attach-point-42",
+        ),
     ],
 };
 
@@ -315,77 +422,172 @@ static ATTACH_SKELETON_MORE_PIE: PieMenuDef = PieMenuDef {
 static ATTACH_SKELETON_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-object-ext-skeleton",
     entries: &[
-        PieEntry {
-            at: Compass::East,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-right-wing",
-                action: "attach-right-wing",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::NorthEast,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-groin",
-                action: "attach-groin",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::North,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-tail-base",
-                action: "attach-tail-base",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::NorthWest,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-tail-tip",
-                action: "attach-tail-tip",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::West,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-left-wing",
-                action: "attach-left-wing",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
-        PieEntry {
-            at: Compass::SouthWest,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-l-hind-foot",
-                action: "attach-left-hind-foot",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
+        attach_point("pie-object-right-wing", Compass::East, "attach-point-46"),
+        attach_point("pie-object-groin", Compass::NorthEast, "attach-point-53"),
+        attach_point("pie-object-tail-base", Compass::North, "attach-point-43"),
+        attach_point("pie-object-tail-tip", Compass::NorthWest, "attach-point-44"),
+        attach_point("pie-object-left-wing", Compass::West, "attach-point-45"),
+        attach_point(
+            "pie-object-l-hind-foot",
+            Compass::SouthWest,
+            "attach-point-54",
+        ),
         PieEntry {
             at: Compass::South,
             content: PieContent::SubPie(&ATTACH_SKELETON_MORE_PIE),
         },
-        PieEntry {
-            at: Compass::SouthEast,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-object-r-hind-foot",
-                action: "attach-right-hind-foot",
-                when: Some(UNIMPLEMENTED),
-            }),
-        },
+        attach_point(
+            "pie-object-r-hind-foot",
+            Compass::SouthEast,
+            "attach-point-55",
+        ),
     ],
 };
 
-/// The "Attach >" sub-pie: the reference fills the plain attach points at
-/// runtime (deferred with wearing); its static Bento tree is declared.
+/// The "Right Arm >" sub-pie (group 1).
+static ATTACH_RIGHT_ARM_PIE: PieMenuDef = PieMenuDef {
+    label_key: "pie-object-right-arm",
+    entries: &[
+        attach_point("pie-object-right-shoulder", Compass::East, "attach-point-4"),
+        attach_point(
+            "pie-object-r-upper-arm",
+            Compass::NorthEast,
+            "attach-point-18",
+        ),
+        attach_point("pie-object-r-forearm", Compass::North, "attach-point-19"),
+        attach_point(
+            "pie-object-right-hand",
+            Compass::NorthWest,
+            "attach-point-6",
+        ),
+    ],
+};
+
+/// The "Head >" sub-pie (group 2).
+static ATTACH_HEAD_PIE: PieMenuDef = PieMenuDef {
+    label_key: "pie-object-head",
+    entries: &[
+        attach_point("pie-object-right-ear", Compass::East, "attach-point-14"),
+        attach_point(
+            "pie-object-right-eyeball",
+            Compass::NorthEast,
+            "attach-point-16",
+        ),
+        attach_point("pie-object-skull", Compass::North, "attach-point-2"),
+        attach_point(
+            "pie-object-left-eyeball",
+            Compass::NorthWest,
+            "attach-point-15",
+        ),
+        attach_point("pie-object-left-ear", Compass::West, "attach-point-13"),
+        attach_point("pie-object-nose", Compass::SouthWest, "attach-point-17"),
+        attach_point("pie-object-mouth", Compass::South, "attach-point-11"),
+        attach_point("pie-object-chin", Compass::SouthEast, "attach-point-12"),
+    ],
+};
+
+/// The "Left Arm >" sub-pie (group 3).
+static ATTACH_LEFT_ARM_PIE: PieMenuDef = PieMenuDef {
+    label_key: "pie-object-left-arm",
+    entries: &[
+        attach_point("pie-object-left-shoulder", Compass::East, "attach-point-3"),
+        attach_point(
+            "pie-object-l-upper-arm",
+            Compass::NorthEast,
+            "attach-point-20",
+        ),
+        attach_point("pie-object-l-forearm", Compass::North, "attach-point-21"),
+        attach_point("pie-object-left-hand", Compass::NorthWest, "attach-point-5"),
+    ],
+};
+
+/// The "Left Leg >" sub-pie (group 5).
+static ATTACH_LEFT_LEG_PIE: PieMenuDef = PieMenuDef {
+    label_key: "pie-object-left-leg",
+    entries: &[
+        attach_point("pie-object-left-hip", Compass::East, "attach-point-25"),
+        attach_point(
+            "pie-object-l-upper-leg",
+            Compass::NorthEast,
+            "attach-point-26",
+        ),
+        attach_point("pie-object-l-lower-leg", Compass::North, "attach-point-27"),
+        attach_point("pie-object-left-foot", Compass::NorthWest, "attach-point-7"),
+    ],
+};
+
+/// The "Torso >" sub-pie (group 6).
+static ATTACH_TORSO_PIE: PieMenuDef = PieMenuDef {
+    label_key: "pie-object-torso",
+    entries: &[
+        attach_point("pie-object-avatar-center", Compass::East, "attach-point-40"),
+        attach_point(
+            "pie-object-right-pec",
+            Compass::NorthEast,
+            "attach-point-30",
+        ),
+        attach_point("pie-object-chest", Compass::North, "attach-point-1"),
+        attach_point("pie-object-left-pec", Compass::NorthWest, "attach-point-29"),
+        attach_point("pie-object-neck", Compass::West, "attach-point-39"),
+        attach_point("pie-object-stomach", Compass::SouthWest, "attach-point-28"),
+        attach_point("pie-object-pelvis", Compass::South, "attach-point-10"),
+        attach_point("pie-object-spine", Compass::SouthEast, "attach-point-9"),
+    ],
+};
+
+/// The "Right Leg >" sub-pie (group 7).
+static ATTACH_RIGHT_LEG_PIE: PieMenuDef = PieMenuDef {
+    label_key: "pie-object-right-leg",
+    entries: &[
+        attach_point("pie-object-right-hip", Compass::East, "attach-point-22"),
+        attach_point(
+            "pie-object-r-upper-leg",
+            Compass::NorthEast,
+            "attach-point-23",
+        ),
+        attach_point("pie-object-r-lower-leg", Compass::North, "attach-point-24"),
+        attach_point(
+            "pie-object-right-foot",
+            Compass::NorthWest,
+            "attach-point-8",
+        ),
+    ],
+};
+
+/// The "Attach >" sub-pie: the Bento tree, then one sub-pie per body group at
+/// the group's slot. West, group 4, is the reference's separator: empty.
 static ATTACH_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-object-attach",
-    entries: &[PieEntry {
-        at: Compass::East,
-        content: PieContent::SubPie(&ATTACH_SKELETON_PIE),
-    }],
+    entries: &[
+        PieEntry {
+            at: Compass::East,
+            content: PieContent::SubPie(&ATTACH_SKELETON_PIE),
+        },
+        PieEntry {
+            at: Compass::NorthEast,
+            content: PieContent::SubPie(&ATTACH_RIGHT_ARM_PIE),
+        },
+        PieEntry {
+            at: Compass::North,
+            content: PieContent::SubPie(&ATTACH_HEAD_PIE),
+        },
+        PieEntry {
+            at: Compass::NorthWest,
+            content: PieContent::SubPie(&ATTACH_LEFT_ARM_PIE),
+        },
+        PieEntry {
+            at: Compass::SouthWest,
+            content: PieContent::SubPie(&ATTACH_LEFT_LEG_PIE),
+        },
+        PieEntry {
+            at: Compass::South,
+            content: PieContent::SubPie(&ATTACH_TORSO_PIE),
+        },
+        PieEntry {
+            at: Compass::SouthEast,
+            content: PieContent::SubPie(&ATTACH_RIGHT_LEG_PIE),
+        },
+    ],
 };
 
 // ---------------------------------------------------------------------------
@@ -646,7 +848,7 @@ static OBJECT_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-wear",
                 action: "wear",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_WEARABLE),
             }),
         },
         // The reference offers Take Copy here *and* in the Take sub-pie; both
@@ -832,10 +1034,12 @@ impl Plugin for ObjectMenuPlugin {
     /// a resolved pick into an open pie and a picked slice into a command.
     fn build(&self, app: &mut App) {
         app.init_resource::<ObjectMenuTarget>()
+            .init_resource::<AttachmentLimit>()
             .add_message::<OpenObjectMenu>()
             .add_systems(
                 Update,
                 (
+                    ingest_attachment_limit,
                     open_object_menu,
                     capture_object_menu_name,
                     handle_object_menu_actions,
@@ -848,6 +1052,42 @@ impl Plugin for ObjectMenuPlugin {
     }
 }
 
+/// What decides whether the picked object may be worn, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): who we are, the objects and
+/// avatars of the scene, and how many attachments we may wear.
+#[derive(Debug, bevy::ecs::system::SystemParam)]
+struct WearContext<'w> {
+    /// Our own agent, whose worn objects are counted.
+    identity: Res<'w, SlIdentity>,
+    /// The object model the picked object and our attachments live in.
+    state: Res<'w, ObjectState>,
+    /// The avatars, for who wears what and who sits where.
+    avatars: Res<'w, AvatarState>,
+    /// The attachment limit.
+    limit: Res<'w, AttachmentLimit>,
+}
+
+impl WearContext<'_> {
+    /// The [`WearFacts`] of the object `summary` picked, or `None` while its
+    /// root or our own agent is not known yet.
+    fn facts(&self, summary: &crate::world_api::ObjectPickSummary) -> Option<WearFacts> {
+        let me = self.identity.agent_id?;
+        let root = self.state.edit_data(&summary.root_scoped)?;
+        let ridden = self.avatars.seats().any(|seat| {
+            seat == summary.root_scoped
+                || self.state.linkset_root_of(&seat) == Some(summary.root_scoped)
+        });
+        Some(WearFacts {
+            pcode: root.pcode,
+            root_flags: summary.root_flags,
+            attachment: summary.attachment,
+            ridden,
+            worn: self.state.attachment_count_of(&self.avatars, me),
+            limit: self.limit.limit(),
+        })
+    }
+}
+
 /// Turn a resolved object pick into an open pie: snapshot the conditions from
 /// the object's flags and the seated state, stash the target, and fire the
 /// properties-family request whose reply names the object (for Mute).
@@ -855,6 +1095,7 @@ fn open_object_menu(
     mut requests: MessageReader<OpenObjectMenu>,
     parcel: Res<SlAgentParcel>,
     ground_sit: Res<SelfGroundSit>,
+    wear: WearContext,
     mut target: ResMut<ObjectMenuTarget>,
     mut pies: MessageWriter<OpenPieMenu>,
     mut commands: MessageWriter<SlCommand>,
@@ -879,6 +1120,9 @@ fn open_object_menu(
         }
         if flags & FLAGS_OBJECT_COPY != 0 {
             conditions.push(TARGET_COPYABLE);
+        }
+        if wear.facts(&request.hit.summary).is_some_and(wearable) {
+            conditions.push(TARGET_WEARABLE);
         }
         // Exactly one of sitting / standing holds, resolving the Sit Here /
         // Stand Up chain. Sitting is an object-sit (`seated_on`) or the
@@ -1095,6 +1339,41 @@ fn handle_object_menu_actions(
             build_tools.open_with(EditTool::Create);
             continue;
         }
+        // Wear and the Attach / Attach HUD points (the reference's
+        // `LLObjectAttachToAvatar` and `LLSelectMgr::sendAttach`): an
+        // `ObjectAttach` of the linkset root at its own rotation. Wear names no
+        // point and replaces; a named point is added beside what it holds.
+        // Outside build mode the reference then drops the selection, as the
+        // simulator stops sending the worn object's properties.
+        let attach = if action.action == "wear" {
+            Some((AttachmentPoint::Default, AttachmentMode::Replace))
+        } else {
+            attach_point_of(action.action).map(|point| (point, AttachmentMode::Add))
+        };
+        if let Some((attachment_point, mode)) = attach {
+            let rotation = state
+                .entity_by_scoped(&hit.summary.root_scoped)
+                .and_then(|root| seat_poses.get(root).ok())
+                .map_or(
+                    Rotation {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        s: 1.0,
+                    },
+                    |(_pose, motion)| motion.rotation.clone(),
+                );
+            commands.write(SlCommand(Command::AttachObject {
+                local_id: hit.summary.root_scoped,
+                attachment_point,
+                mode,
+                rotation,
+            }));
+            if !build_tools.state().active {
+                selection.clear();
+            }
+            continue;
+        }
         // The derez destinations that need a folder: take (and take-copy) land
         // in the system Objects folder, delete in the Trash — the reference's
         // choices. A missing folder (inventory skeleton not fetched yet) skips
@@ -1231,7 +1510,9 @@ const fn bevy_delta_to_sl(v: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::{
+        AttachmentLimit, FLAGS_AFFECTS_NAVMESH, FLAGS_OBJECT_MOVE, FLAGS_OBJECT_YOU_OWNER,
         OBJECT_PIE, TAKE_PIE, TARGET_COPYABLE, TARGET_FOR_SALE, TARGET_OWNED, TARGET_TOUCHABLE,
+        TARGET_WEARABLE, WearFacts, attach_point_of, pcode, wearable,
     };
     use crate::avatar_menu::{SELF_SITTING, SELF_STANDING};
     use crate::menu::UNIMPLEMENTED;
@@ -1294,33 +1575,69 @@ mod tests {
             ("delete", vec![South, East]),
             ("wear", vec![South, NorthEast]),
             ("take-copy", vec![South, North]),
-            ("attach-right-wing", vec![South, West, East, East]),
-            ("attach-groin", vec![South, West, East, NorthEast]),
-            ("attach-tail-base", vec![South, West, East, North]),
-            ("attach-tail-tip", vec![South, West, East, NorthWest]),
-            ("attach-left-wing", vec![South, West, East, West]),
-            ("attach-left-hind-foot", vec![South, West, East, SouthWest]),
-            ("attach-alt-right-ear", vec![South, West, East, South, East]),
-            (
-                "attach-alt-right-eye",
-                vec![South, West, East, South, NorthEast],
-            ),
-            ("attach-tongue", vec![South, West, East, South, North]),
-            (
-                "attach-alt-left-eye",
-                vec![South, West, East, South, NorthWest],
-            ),
-            ("attach-alt-left-ear", vec![South, West, East, South, West]),
-            (
-                "attach-left-ring-finger",
-                vec![South, West, East, South, SouthWest],
-            ),
-            ("attach-jaw", vec![South, West, East, South, South]),
-            (
-                "attach-right-ring-finger",
-                vec![South, West, East, South, SouthEast],
-            ),
-            ("attach-right-hind-foot", vec![South, West, East, SouthEast]),
+            // Attach HUD >: the HUD points in id order.
+            ("attach-point-31", vec![South, NorthWest, East]),
+            ("attach-point-32", vec![South, NorthWest, NorthEast]),
+            ("attach-point-33", vec![South, NorthWest, North]),
+            ("attach-point-34", vec![South, NorthWest, NorthWest]),
+            ("attach-point-35", vec![South, NorthWest, West]),
+            ("attach-point-36", vec![South, NorthWest, SouthWest]),
+            ("attach-point-37", vec![South, NorthWest, South]),
+            ("attach-point-38", vec![South, NorthWest, SouthEast]),
+            // Attach > Ext. Skeleton >, and its More >.
+            ("attach-point-46", vec![South, West, East, East]),
+            ("attach-point-53", vec![South, West, East, NorthEast]),
+            ("attach-point-43", vec![South, West, East, North]),
+            ("attach-point-44", vec![South, West, East, NorthWest]),
+            ("attach-point-45", vec![South, West, East, West]),
+            ("attach-point-54", vec![South, West, East, SouthWest]),
+            ("attach-point-49", vec![South, West, East, South, East]),
+            ("attach-point-51", vec![South, West, East, South, NorthEast]),
+            ("attach-point-52", vec![South, West, East, South, North]),
+            ("attach-point-50", vec![South, West, East, South, NorthWest]),
+            ("attach-point-48", vec![South, West, East, South, West]),
+            ("attach-point-41", vec![South, West, East, South, SouthWest]),
+            ("attach-point-47", vec![South, West, East, South, South]),
+            ("attach-point-42", vec![South, West, East, South, SouthEast]),
+            ("attach-point-55", vec![South, West, East, SouthEast]),
+            // Attach > Right Arm >.
+            ("attach-point-4", vec![South, West, NorthEast, East]),
+            ("attach-point-18", vec![South, West, NorthEast, NorthEast]),
+            ("attach-point-19", vec![South, West, NorthEast, North]),
+            ("attach-point-6", vec![South, West, NorthEast, NorthWest]),
+            // Attach > Head >.
+            ("attach-point-14", vec![South, West, North, East]),
+            ("attach-point-16", vec![South, West, North, NorthEast]),
+            ("attach-point-2", vec![South, West, North, North]),
+            ("attach-point-15", vec![South, West, North, NorthWest]),
+            ("attach-point-13", vec![South, West, North, West]),
+            ("attach-point-17", vec![South, West, North, SouthWest]),
+            ("attach-point-11", vec![South, West, North, South]),
+            ("attach-point-12", vec![South, West, North, SouthEast]),
+            // Attach > Left Arm >.
+            ("attach-point-3", vec![South, West, NorthWest, East]),
+            ("attach-point-20", vec![South, West, NorthWest, NorthEast]),
+            ("attach-point-21", vec![South, West, NorthWest, North]),
+            ("attach-point-5", vec![South, West, NorthWest, NorthWest]),
+            // Attach > Left Leg >.
+            ("attach-point-25", vec![South, West, SouthWest, East]),
+            ("attach-point-26", vec![South, West, SouthWest, NorthEast]),
+            ("attach-point-27", vec![South, West, SouthWest, North]),
+            ("attach-point-7", vec![South, West, SouthWest, NorthWest]),
+            // Attach > Torso >.
+            ("attach-point-40", vec![South, West, South, East]),
+            ("attach-point-30", vec![South, West, South, NorthEast]),
+            ("attach-point-1", vec![South, West, South, North]),
+            ("attach-point-29", vec![South, West, South, NorthWest]),
+            ("attach-point-39", vec![South, West, South, West]),
+            ("attach-point-28", vec![South, West, South, SouthWest]),
+            ("attach-point-10", vec![South, West, South, South]),
+            ("attach-point-9", vec![South, West, South, SouthEast]),
+            // Attach > Right Leg >.
+            ("attach-point-22", vec![South, West, SouthEast, East]),
+            ("attach-point-23", vec![South, West, SouthEast, NorthEast]),
+            ("attach-point-24", vec![South, West, SouthEast, North]),
+            ("attach-point-8", vec![South, West, SouthEast, NorthWest]),
             ("return", vec![South, SouthWest]),
             ("tex-refresh", vec![South, South, East, East]),
             ("reset-skeleton", vec![South, South, East, NorthEast]),
@@ -1516,13 +1833,152 @@ mod tests {
             slot_at(&held, Compass::SouthWest)?.enabled,
             "holding the sentinel proves it is the only thing gating the placeholder"
         );
-        // The empty (runtime-filled) Attach HUD sub-pie renders disabled.
-        let more = resolve_slots(&super::OBJECT_MORE_PIE, &PieConditions::default());
-        let attach_hud = slot_at(&more, Compass::NorthWest)?;
-        assert!(
-            !attach_hud.enabled,
-            "an empty runtime-filled sub-pie must read disabled"
-        );
         Ok(())
+    }
+
+    /// The facts of an object the agent may wear: a prim it owns and may
+    /// move, standing free, with room for one more attachment.
+    const WEARABLE: WearFacts = WearFacts {
+        pcode: pcode::PRIMITIVE,
+        root_flags: FLAGS_OBJECT_YOU_OWNER | FLAGS_OBJECT_MOVE,
+        attachment: false,
+        ridden: false,
+        worn: 37,
+        limit: 38,
+    };
+
+    /// The reference's `Object.EnableWear`: each of its refusals refuses on
+    /// its own, and the 38th attachment is still allowed where the 39th is
+    /// not.
+    #[test]
+    fn wear_follows_the_references_gate() {
+        assert!(wearable(WEARABLE), "an owned, movable prim may be worn");
+        let refused = [
+            (
+                "a tree",
+                WearFacts {
+                    pcode: pcode::TREE,
+                    ..WEARABLE
+                },
+            ),
+            (
+                "someone else's",
+                WearFacts {
+                    root_flags: FLAGS_OBJECT_MOVE,
+                    ..WEARABLE
+                },
+            ),
+            (
+                "unmovable",
+                WearFacts {
+                    root_flags: FLAGS_OBJECT_YOU_OWNER,
+                    ..WEARABLE
+                },
+            ),
+            (
+                "permanent",
+                WearFacts {
+                    root_flags: FLAGS_OBJECT_YOU_OWNER | FLAGS_OBJECT_MOVE | FLAGS_AFFECTS_NAVMESH,
+                    ..WEARABLE
+                },
+            ),
+            (
+                "worn already",
+                WearFacts {
+                    attachment: true,
+                    ..WEARABLE
+                },
+            ),
+            (
+                "sat on",
+                WearFacts {
+                    ridden: true,
+                    ..WEARABLE
+                },
+            ),
+            (
+                "one past the limit",
+                WearFacts {
+                    worn: 38,
+                    ..WEARABLE
+                },
+            ),
+        ];
+        for (what, facts) in refused {
+            assert!(!wearable(facts), "{what} must not be wearable");
+        }
+    }
+
+    /// The limit is the account's where the login gave one, else the
+    /// region's, else the reference's 38.
+    #[test]
+    fn the_attachment_limit_prefers_the_account() {
+        assert_eq!(AttachmentLimit::default().limit(), 38);
+        let region = AttachmentLimit {
+            account: None,
+            region: Some(20),
+        };
+        assert_eq!(region.limit(), 20);
+        let account = AttachmentLimit {
+            account: Some(80),
+            region: Some(20),
+        };
+        assert_eq!(account.limit(), 80);
+    }
+
+    /// Wear and every attach point are dark until the object may be worn,
+    /// and lit once it may; the Attach sub-pies open either way, as their
+    /// points decide.
+    #[test]
+    fn wear_and_the_attach_points_track_the_wear_gate() -> Result<(), TestError> {
+        let more_plain = resolve_slots(&super::OBJECT_MORE_PIE, &PieConditions::default());
+        assert!(!slot_at(&more_plain, Compass::NorthEast)?.enabled);
+        assert!(slot_at(&more_plain, Compass::NorthWest)?.enabled);
+        assert!(slot_at(&more_plain, Compass::West)?.enabled);
+        let more_wearable = resolve_slots(
+            &super::OBJECT_MORE_PIE,
+            &PieConditions::new([TARGET_WEARABLE]),
+        );
+        let wear = slot_at(&more_wearable, Compass::NorthEast)?;
+        assert_eq!(wear.outcome, SlotOutcome::Action("wear"));
+        assert!(wear.enabled);
+
+        let every_point: Vec<&str> = addresses(&OBJECT_PIE)
+            .into_iter()
+            .map(|(action, _address)| action)
+            .filter(|action| action.starts_with("attach-point-"))
+            .collect();
+        assert_eq!(every_point.len(), 55, "the 55 points of avatar_lad.xml");
+        for action in every_point {
+            assert!(
+                attach_point_of(action).is_some(),
+                "{action} names no attachment point"
+            );
+        }
+        let head = resolve_slots(
+            &super::ATTACH_HEAD_PIE,
+            &PieConditions::new([TARGET_WEARABLE]),
+        );
+        let skull = slot_at(&head, Compass::North)?;
+        assert_eq!(skull.outcome, SlotOutcome::Action("attach-point-2"));
+        assert!(skull.enabled);
+        let dark = resolve_slots(&super::ATTACH_HEAD_PIE, &PieConditions::default());
+        assert!(!slot_at(&dark, Compass::North)?.enabled);
+        Ok(())
+    }
+
+    /// Every attachment point the reference's table defines is offered, and
+    /// none twice.
+    #[test]
+    fn each_point_is_offered_once() {
+        use std::collections::BTreeSet;
+        let mut seen = BTreeSet::new();
+        for (action, _address) in addresses(&OBJECT_PIE) {
+            if let Some(point) = attach_point_of(action) {
+                assert!(seen.insert(point.to_code()), "{action} is offered twice");
+            }
+        }
+        let expected: BTreeSet<u8> = (1..=55).collect();
+        assert_eq!(seen, expected);
     }
 }

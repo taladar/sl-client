@@ -59,4 +59,5 @@ mod terrain;
 mod top_objects;
 mod two_avatars;
 mod validation;
+mod wear;
 mod windows;

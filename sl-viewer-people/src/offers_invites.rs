@@ -90,7 +90,6 @@ use sl_client_bevy::{
 use crate::i18n::{TransArgs, Translator};
 use crate::intents::RequestBlock;
 use crate::inventory::InventoryModel;
-use crate::inventory_actions::default_folder_type;
 use crate::notification_host::{
     NotificationChannelRoot, ResolveNotification, ToastSpec, adopt_toast,
 };
@@ -943,7 +942,7 @@ fn inventory_destination(
     inventory: &InventoryModel,
     asset_type: AssetType,
 ) -> Option<InventoryFolderKey> {
-    let folder_type = default_folder_type(asset_type);
+    let folder_type = FolderType::default_for(asset_type);
     let typed = if matches!(folder_type, FolderType::None) {
         None
     } else {

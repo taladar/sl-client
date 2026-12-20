@@ -458,12 +458,9 @@ pub(crate) fn sitters_of(world: &SceneFixtures, root: RegionLocalObjectId) -> Ve
     sitters.into_iter().map(|sitter| sitter.agent).collect()
 }
 
-/// The point an attachment goes on when none was named: the right hand, the
-/// reference viewer's default for *Wear*.
-const DEFAULT_POINT: u8 = 6;
-
 /// Puts the root `root` on `agent`'s `point` — `0` for the point it was last
-/// worn on, or the right hand — turned by `rotation` on it, standing at `at`,
+/// worn on, or the grid's default
+/// ([`crate::attachments::AttachmentPolicy::default_point`]) — turned by `rotation` on it, standing at `at`,
 /// worn as `item`: the same object under the same ids, parented to the avatar
 /// with the point in its state and its `AttachItemID` among its name-values,
 /// as both grids re-send it. Its scripts are told. The records sent, the root
@@ -483,7 +480,7 @@ pub(crate) fn wear(
             .objects
             .get(root)
             .and_then(Object::attachment_point_id)
-            .unwrap_or(DEFAULT_POINT),
+            .unwrap_or(world.attachments.default_point),
         named => named,
     };
     let avatar = world.avatar_id(agent);

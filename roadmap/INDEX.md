@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 263 |
+| ready | 262 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1756 |
+| done | 1757 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2255** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (263)
+## ready (262)
 
 ### viewer
 
@@ -670,8 +670,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Client-side llTargetOmega spin for non-physical prims
 - [`viewer-object-texture-refresh`](ready/viewer-object-texture-refresh.md) —
   Object / attachment texture refresh (Object.TexRefresh)
-- [`viewer-object-wear-attach`](ready/viewer-object-wear-attach.md) — Wear / Add
-  / Attach To an in-world object from the object menu
 - [`viewer-object-weights`](ready/viewer-object-weights.md) — Object weights /
   land impact floater (blocked by `viewer-object-selection-core` (done))
 - [`viewer-occlusion-culling`](ready/viewer-occlusion-culling.md) — Occlusion
@@ -1107,7 +1105,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1756)
+## done (1757)
 
 ### protocol
 
@@ -2554,6 +2552,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-object-selection-core`](done/viewer-object-selection-core.md) —
   Object selection core (select set + protocol) (blocked by
   `viewer-ui-widget-scaffold` (done))
+- [`viewer-object-wear-attach`](done/viewer-object-wear-attach.md) — Wear / Add
+  / Attach To an in-world object from the object menu
 - [`viewer-objectupdate-truncated-block-drops-message`](done/viewer-objectupdate-truncated-block-drops-message.md)
   — An ObjectUpdate from aditi fails to decode and every object in it is dropped
 - [`viewer-ocean-covers-lower-region-water`](done/viewer-ocean-covers-lower-region-water.md)

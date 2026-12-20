@@ -11565,6 +11565,101 @@ mod test {
         Ok(())
     }
 
+    /// An item announced with a **nil folder** — how Second Life announces the
+    /// item it makes for an object worn from the world — is filed into the
+    /// agent root's system folder for its type and the grid is told with a
+    /// `MoveInventoryItem`, as the reference's `LLInventoryModel::updateItem`
+    /// does.
+    #[test]
+    fn an_item_announced_without_a_folder_is_filed_by_its_type() -> Result<(), TestError> {
+        let now = Instant::now();
+        let root = InventoryFolderKey::from(uuid::Uuid::from_u128(0x2_8000));
+        let objects = InventoryFolderKey::from(uuid::Uuid::from_u128(0x2_8001));
+        let mut login = LoginSuccess::minimal(
+            AgentKey::from(uuid::Uuid::from_u128(1)),
+            uuid::Uuid::from_u128(2),
+            uuid::Uuid::from_u128(3),
+            CircuitCode(0x0011_2233),
+            Ipv4Addr::new(127, 0, 0, 1),
+            9000,
+            "http://127.0.0.1:9000/seed".parse()?,
+        );
+        login.inventory_root = Some(root);
+        login.inventory_skeleton = vec![
+            sl_wire::SkeletonFolder {
+                folder_id: root,
+                parent_id: InventoryFolderKey::from(uuid::Uuid::nil()),
+                name: "My Inventory".to_owned(),
+                type_default: 8,
+                version: 1,
+            },
+            sl_wire::SkeletonFolder {
+                folder_id: objects,
+                parent_id: root,
+                name: "Objects".to_owned(),
+                type_default: 6,
+                version: 1,
+            },
+        ];
+        let mut client = new_client()?;
+        client.handle_login_response(LoginResponse::Success(Box::new(login)), now)?;
+        client.notify_capabilities_ready(now)?;
+        let mut sim = SimSession::new(RegionHandle(REGION_HANDLE), now);
+        pump(&mut client, &mut sim, now)?;
+        let _arrival = drain_server(&mut sim);
+
+        let worn = InventoryItem {
+            item_id: InventoryKey::from(uuid::Uuid::from_u128(0x2_8002)),
+            folder_id: InventoryFolderKey::from(uuid::Uuid::nil()),
+            name: "Worn From The World".to_owned(),
+            item_type: 6,
+            inv_type: 17,
+            ..wearable_item()
+        };
+        // The grid holds it where it holds it; a move of an item it does not
+        // hold would be left out of the event read below.
+        sim.agent_inventory_mut().insert_folder(InventoryFolder {
+            folder_id: objects,
+            parent_id: Some(root),
+            name: "Objects".to_owned(),
+            folder_type: 6,
+            version: 1,
+        });
+        sim.agent_inventory_mut().insert_item(worn.clone());
+        sim.send_inventory_item_created(
+            std::slice::from_ref(&worn),
+            TransactionId::from(uuid::Uuid::nil()),
+            true,
+            now,
+        )?;
+        pump(&mut client, &mut sim, now)?;
+
+        assert_eq!(
+            client
+                .inventory_item(worn.item_id)
+                .map(|held| held.folder_id),
+            Some(objects)
+        );
+        // The move the client sent while reading the announcement.
+        pump(&mut client, &mut sim, now)?;
+        let moves: Vec<Vec<InventoryItemMove>> = drain_server(&mut sim)
+            .into_iter()
+            .filter_map(|event| match event {
+                ServerEvent::InventoryItemsMovedUdp { moves } => Some(moves),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            moves,
+            vec![vec![InventoryItemMove {
+                item: worn.item_id,
+                folder: objects,
+                new_name: None,
+            }]]
+        );
+        Ok(())
+    }
+
     /// The **OpenSim** shape of a gift's announcement: the same
     /// `BulkUpdateInventory`, over UDP, reaching the client's model alike.
     #[test]

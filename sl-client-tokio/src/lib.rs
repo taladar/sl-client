@@ -134,6 +134,7 @@ const IDLE_SLEEP: Duration = Duration::from_secs(3600);
 const MAX_LOGIN_REDIRECTS: u32 = 5;
 
 /// The HTTP verb for an AIS3 inventory request ([`route_ais3`]).
+#[derive(Debug, Clone, Copy)]
 enum Ais3Verb {
     /// `POST` — create (a folder, a link).
     Post,
@@ -250,6 +251,7 @@ fn route_ais3(
     let Some(base) = caps.get(CAP_INVENTORY_API_V3).cloned() else {
         return false;
     };
+    tracing::debug!(?verb, suffix, body = body.as_deref(), "an AIS3 write");
     let url = format!("{base}{suffix}");
     let (http, caps_tx) = (http.clone(), caps_tx.clone());
     match verb {

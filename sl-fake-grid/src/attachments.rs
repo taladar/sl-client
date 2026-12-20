@@ -35,7 +35,7 @@ use sl_proto::{
     AlertInfo, AttachmentMode, AvatarAttachment, InventoryItem, Object, RegionLocalObjectId,
     RezAttachment, SimSession,
 };
-use sl_types::key::{AgentKey, InventoryKey, ObjectKey};
+use sl_types::key::{AgentKey, InventoryFolderKey, InventoryKey, ObjectKey};
 use sl_types::lsl::Vector;
 
 use crate::scene_store::{AttachedTo, WornItem};
@@ -96,6 +96,17 @@ pub struct AttachmentPolicy {
     /// Life — or [`None`] where it states none: OpenSim never names `memory`
     /// and sums it as 0 (`avatar-render-info`, 2026-10-21).
     pub script_memory: Option<i32>,
+    /// The point a wear that names none (`AttachmentPoint` 0, the object
+    /// pie's Wear) puts an object on when it was never worn before: the right
+    /// hand (6) on Second Life, the left hand (5) on OpenSim, whose
+    /// `AttachmentsModule` falls back to `LeftHand` (`wear_live`, 2026-12-19).
+    pub default_point: u8,
+    /// Whether the item a wear from the world files, the viewer's or a
+    /// script's, is announced with its folder. Second Life's names none (a nil
+    /// `FolderID`), leaving the viewer to file it in Objects and send
+    /// `MoveInventoryItem`, which its event queue answers; OpenSim names
+    /// Objects (`wear_live` and `attachments`, 2026-12-19).
+    pub announces_worn_folder: bool,
 }
 
 impl Default for AttachmentPolicy {
@@ -372,10 +383,17 @@ pub(crate) fn file_worn(
         item.item_id = named;
     }
     crate::world::store_taken_asset(assets, &item, &linkset, (&contents, scripts), now);
+    // Second Life names no folder for the item of a wear from the world, the
+    // viewer's or a script's: the viewer files it in Objects itself and moves
+    // it there, which the tree already holds it in.
+    let mut announced = item.clone();
+    if !world.attachments.announces_worn_folder {
+        announced.folder_id = InventoryFolderKey::from(uuid::Uuid::nil());
+    }
     crate::world::announce_created_items(
         crate::inventory::InventoryAnnouncement::Legacy,
         sim,
-        core::slice::from_ref(&item),
+        core::slice::from_ref(&announced),
         sl_proto::TransactionId::from(uuid::Uuid::nil()),
         now,
     );

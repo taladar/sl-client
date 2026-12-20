@@ -430,6 +430,32 @@ pub enum FolderType {
 }
 
 impl FolderType {
+    /// The system folder an item of `asset_type` belongs in when nothing says
+    /// where — the reference's `LLFolderType::assetTypeToFolderType`: an item
+    /// the grid announces with a nil folder, a restored item, an accepted
+    /// offer. Asset types without a same-named system folder map to
+    /// [`None`](Self::None), which a caller resolves to the agent root.
+    #[must_use]
+    pub const fn default_for(asset_type: AssetType) -> Self {
+        match asset_type {
+            AssetType::Texture => Self::Texture,
+            AssetType::Sound => Self::Sound,
+            AssetType::CallingCard => Self::CallingCard,
+            AssetType::Landmark => Self::Landmark,
+            AssetType::Clothing => Self::Clothing,
+            AssetType::Object => Self::Object,
+            AssetType::Notecard => Self::Notecard,
+            AssetType::ScriptText => Self::ScriptText,
+            AssetType::Bodypart => Self::Bodypart,
+            AssetType::Animation => Self::Animation,
+            AssetType::Gesture => Self::Gesture,
+            AssetType::Mesh => Self::Mesh,
+            AssetType::Settings => Self::Settings,
+            AssetType::Material => Self::Material,
+            _other => Self::None,
+        }
+    }
+
     /// The `LLFolderType::EType` wire byte for this folder type.
     #[must_use]
     pub const fn to_code(self) -> i8 {
@@ -649,14 +675,28 @@ impl ItemInfo {
     /// bytes and pairing the sale type with the price (`None` when not for sale).
     #[must_use]
     pub fn from_item(item: &InventoryItem) -> Self {
+        let asset_type = AssetType::from_code(i32::from(item.item_type));
+        let stated = InventoryType::from_code(i32::from(item.inv_type));
+        // The class the reference's bridge acts on (see
+        // `InventoryType::resolved_for`); it warns about the mismatch too.
+        let inv_type = stated.resolved_for(asset_type);
+        if inv_type != stated {
+            tracing::warn!(
+                item = %item.item_id,
+                ?asset_type,
+                ?stated,
+                resolved = ?inv_type,
+                "an inventory item's inventory type does not fit its asset type; acting on the asset type's",
+            );
+        }
         Self {
             item_id: item.item_id,
             folder_id: item.folder_id,
             name: item.name.clone(),
             description: item.description.clone(),
             asset_id: item.asset_id,
-            asset_type: AssetType::from_code(i32::from(item.item_type)),
-            inv_type: InventoryType::from_code(i32::from(item.inv_type)),
+            asset_type,
+            inv_type,
             flags: item.flags,
             sale: SaleInfo {
                 sale_type: SaleType::from_code(item.sale_type),

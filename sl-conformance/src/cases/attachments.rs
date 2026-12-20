@@ -168,7 +168,16 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ("arrival_b_shown_all_but_huds", both(Answer::Flag(true))),
     ("arrival_worn", each(Answer::Any, Answer::Count(0))),
     ("attach_world_alerts", both(Answer::Text("none"))),
-    ("attach_world_announced", both(Answer::Text("world (udp)"))),
+    // Second Life names no folder for the item, so the client files it and
+    // sends `MoveInventoryItem`, which the event queue answers with a
+    // `BulkUpdateInventory` (aditi, 2026-12-19).
+    (
+        "attach_world_announced",
+        each(
+            Answer::Text("world (bulk)+world (udp)"),
+            Answer::Text("world (udp)"),
+        ),
+    ),
     ("attach_world_appearance", both(Answer::Text("none"))),
     ("attach_world_arrived", both(Answer::Text("world"))),
     ("attach_world_attach_item", both(Answer::Text("the item"))),
@@ -463,7 +472,10 @@ const MEASURED: &[(&str, Measured<Answer>)] = &[
     ("script_attach_alerts", both(Answer::Text("none"))),
     (
         "script_attach_announced",
-        both(Answer::Text("scripted (udp)")),
+        each(
+            Answer::Text("scripted (bulk)+scripted (udp)"),
+            Answer::Text("scripted (udp)"),
+        ),
     ),
     ("script_attach_appearance", both(Answer::Text("none"))),
     ("script_attach_arrived", both(Answer::Text("scripted"))),

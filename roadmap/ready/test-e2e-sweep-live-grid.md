@@ -94,8 +94,8 @@ Either grid, from real objects and real failures:
 - [[viewer-rlv-command-intake]] and the RLV family:
   [[test-e2e-live-rlv-rezzed-object]] took a rezzed prim's `@version`
   handshake and `@fly=n`, and the expiry pass once it is deleted. Left: a
-  worn object's `@` commands (a collar's), once the object pie's Wear exists
-  ([[viewer-object-wear-attach]]).
+  worn object's `@` commands (a collar's), which the object pie's Wear
+  ([[viewer-object-wear-attach]]) now puts on from the world.
 - [[test-e2e-live-pbr-material]] took [[viewer-p27-1]]'s real PBR content:
   a material the grid stores, picked onto a prim's faces, fetched, decoded
   and drawn from its asset with no override on it.

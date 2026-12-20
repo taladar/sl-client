@@ -2654,7 +2654,7 @@ fn ingest_inventory(
                     model.push_recent(
                         item.item_id,
                         item.name.clone(),
-                        InventoryType::from_code(i32::from(item.inv_type)),
+                        resolved_inv_type(item.item_type, item.inv_type),
                         item.flags,
                     );
                     // A bulk update is how a paste-copy, a give, or a created
@@ -2683,7 +2683,7 @@ fn ingest_inventory(
                 model.push_recent(
                     item.item_id,
                     item.name.clone(),
-                    InventoryType::from_code(i32::from(item.inv_type)),
+                    resolved_inv_type(item.item_type, item.inv_type),
                     item.flags,
                 );
                 // The session cached the fresh item; re-query its folder so
@@ -2706,7 +2706,7 @@ fn ingest_inventory(
                 model.push_recent(
                     item.item_id,
                     item.name.clone(),
-                    InventoryType::from_code(i32::from(item.inv_type)),
+                    resolved_inv_type(item.item_type, item.inv_type),
                     item.flags,
                 );
                 request_folder(&mut model, item.folder_id, &mut commands);
@@ -2748,6 +2748,14 @@ fn ingest_inventory(
             _other => {}
         }
     }
+}
+
+/// An announced item's inventory class from its raw type bytes, as the
+/// reference acts on it (`InventoryType::resolved_for`): the asset type wins
+/// when the two disagree, as Second Life's do for an object worn from the world.
+fn resolved_inv_type(item_type: i8, inv_type: i8) -> InventoryType {
+    InventoryType::from_code(i32::from(inv_type))
+        .resolved_for(AssetType::from_code(i32::from(item_type)))
 }
 
 /// Ensure the Worn tab has a source: request the COF's contents if it is known

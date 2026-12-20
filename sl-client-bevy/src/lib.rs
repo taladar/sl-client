@@ -1276,6 +1276,7 @@ fn bind_socket() -> Result<UdpSocket, ()> {
 }
 
 /// The HTTP verb for an AIS3 inventory request ([`route_ais3`]).
+#[derive(Debug, Clone, Copy)]
 enum Ais3Verb {
     /// `POST` — create (a folder, a link).
     Post,
@@ -1351,6 +1352,7 @@ fn route_ais3(caps: Option<&Caps>, suffix: &str, verb: Ais3Verb, body: Option<St
         return false;
     };
     let events_tx = caps.events_tx.clone();
+    tracing::debug!(?verb, suffix, body = body.as_deref(), "an AIS3 write");
     let url = format!("{base}{suffix}");
     let _handle = crate::log_context::spawn_thread(move || match verb {
         Ais3Verb::Post => {

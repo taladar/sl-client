@@ -215,6 +215,12 @@ datagram. It packs four too since 2026-10-20.
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
 | `ObjectAttach` of a rezzed cube (**held**) | sent again attached under the **same ids**; a new item announced over UDP, which its `AttachItemID` names | the same | the same |
+| the item's folder (`wear_live`, **held**) | **nil**: the viewer files it in Objects and sends `MoveInventoryItem`, as the reference's `updateItem` does, which the event queue answers with a `BulkUpdateInventory` (also for a script's attach; `attachments`, 2026-12-19) | Objects | as the flavour's grid |
+| the item's `inv_type` on `InventoryAPIv3` (`wear_live`, **held**) | **0** (texture) beside `type` 6; the viewer acts on the asset type, as the reference's bridge does | not measured | the item's own |
+| order of the two (`wear_live`, **held**) | the worn object arrives before its item, so the item's Current Outfit link waits for the item | not measured | not measured |
+| point 0 (the pie's Wear) on a cube never worn (`wear_live`, **held**) | the right hand (6) | the left hand (5), `AttachmentsModule`'s `LeftHand` | as the flavour's grid |
+| Wear on an occupied point (`wear_live`, **held**) | what was there is taken off, its Current Outfit link dropped by the viewer | not measured | as the flavour's `Replace` |
+| a named point, `ATTACHMENT_ADD` set (Attach ▸, Attach HUD ▸) (`wear_live`, **held**) | worn on that point | the same | the same |
 | taken off again (**held**) | killed; the item restated on the event queue | killed; the item restated over UDP | as the flavour's grid |
 | a probe asking for `PERMISSION_ATTACH` (**held**) | a `ScriptQuestion` for 32; granted, `run_time_permissions(32)` | the same | the same |
 | `llAttachToAvatar` (**held**) | as `ObjectAttach`: same ids, an item made; the script's `attach` event names A and `llGetAttached` the point | the same | the same; the item's id is minted in the region and its wearer's session files it |

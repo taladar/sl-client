@@ -657,6 +657,48 @@ impl InventoryType {
         }
     }
 
+    /// This inventory class as the reference acts on it for an item of
+    /// `asset_type`: itself where the two agree, else the class the asset type
+    /// implies. `LLInvFVBridge::createBridge` picks an item's bridge (its menu,
+    /// its double-click) by the **asset** type and only warns when the
+    /// inventory type does not fit. Second Life's `InventoryAPIv3` states an
+    /// object worn straight from the world with `inv_type` 0 (texture) though
+    /// its `type` is 6 (object), measured on aditi 2026-12-19; read as stated,
+    /// its row offered a texture's menu, with no Detach. A link and an asset
+    /// type without a single inventory class keep the stated one.
+    #[must_use]
+    pub const fn resolved_for(self, asset_type: AssetType) -> Self {
+        match (asset_type, self) {
+            (AssetType::Texture, Self::Texture | Self::Snapshot)
+            | (AssetType::Object, Self::Object | Self::Attachment)
+            | (AssetType::Sound, Self::Sound)
+            | (AssetType::CallingCard, Self::CallingCard)
+            | (AssetType::Landmark, Self::Landmark)
+            | (AssetType::Clothing | AssetType::Bodypart, Self::Wearable)
+            | (AssetType::Notecard, Self::Notecard)
+            | (AssetType::ScriptText | AssetType::ScriptBytecode, Self::Script)
+            | (AssetType::Animation, Self::Animation)
+            | (AssetType::Gesture, Self::Gesture)
+            | (AssetType::Mesh, Self::Mesh)
+            | (AssetType::Settings, Self::Settings)
+            | (AssetType::Material, Self::Material) => self,
+            (AssetType::Texture, _) => Self::Texture,
+            (AssetType::Object, _) => Self::Object,
+            (AssetType::Sound, _) => Self::Sound,
+            (AssetType::CallingCard, _) => Self::CallingCard,
+            (AssetType::Landmark, _) => Self::Landmark,
+            (AssetType::Clothing | AssetType::Bodypart, _) => Self::Wearable,
+            (AssetType::Notecard, _) => Self::Notecard,
+            (AssetType::ScriptText | AssetType::ScriptBytecode, _) => Self::Script,
+            (AssetType::Animation, _) => Self::Animation,
+            (AssetType::Gesture, _) => Self::Gesture,
+            (AssetType::Mesh, _) => Self::Mesh,
+            (AssetType::Settings, _) => Self::Settings,
+            (AssetType::Material, _) => Self::Material,
+            _ => self,
+        }
+    }
+
     /// The short inventory-type name the CAPS upload (`NewFileAgentInventory`)
     /// expects (LL's `LLInventoryType` `mName`, e.g. `"texture"`, `"wearable"`,
     /// `"script"`), or `None` for [`Other`](Self::Other).
@@ -945,6 +987,38 @@ mod tests {
         assert_eq!(
             AssetType::from_type_name(AssetType::Other(99).to_type_name()),
             AssetType::Other(-1)
+        );
+    }
+
+    /// Second Life's `InventoryAPIv3` states an object worn from the world as
+    /// `inv_type` 0 with `type` 6: the asset type decides, as the reference's
+    /// bridge does, while a class that fits (an attachment, a snapshot) and a
+    /// link's stated class are kept.
+    #[test]
+    fn an_inventory_type_that_does_not_fit_its_asset_type_follows_the_asset() {
+        assert_eq!(
+            InventoryType::Texture.resolved_for(AssetType::Object),
+            InventoryType::Object
+        );
+        assert_eq!(
+            InventoryType::Attachment.resolved_for(AssetType::Object),
+            InventoryType::Attachment
+        );
+        assert_eq!(
+            InventoryType::Snapshot.resolved_for(AssetType::Texture),
+            InventoryType::Snapshot
+        );
+        assert_eq!(
+            InventoryType::Object.resolved_for(AssetType::Bodypart),
+            InventoryType::Wearable
+        );
+        assert_eq!(
+            InventoryType::Script.resolved_for(AssetType::ScriptText),
+            InventoryType::Script
+        );
+        assert_eq!(
+            InventoryType::Object.resolved_for(AssetType::Other(24)),
+            InventoryType::Object
         );
     }
 

@@ -52,6 +52,12 @@ pub const FLAGS_INVENTORY_EMPTY: u32 = 1 << 11;
 /// rotate) the object — set for the owner and for an "anyone can move" object.
 pub const FLAGS_OBJECT_MOVE: u32 = 1 << 8;
 
+/// The `FLAGS_AFFECTS_NAVMESH` bit of `PrimFlags` (`object_flags.h`): the
+/// object is part of the region's pathfinding navmesh, a "permanent" object in
+/// the reference's words (`LLViewerObject::flagObjectPermanent`), which may not
+/// be worn.
+pub const FLAGS_AFFECTS_NAVMESH: u32 = 1 << 12;
+
 /// The `FLAGS_ALLOW_INVENTORY_DROP` bit of `PrimFlags` (`object_flags.h`): the
 /// object is set to let **anyone** add inventory to its contents, the reference
 /// viewer's `flagAllowInventoryAdd`. Unlike the modify / copy bits this is a

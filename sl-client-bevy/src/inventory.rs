@@ -196,6 +196,7 @@ pub(crate) fn run_ais3_folder_fetches(
     caps_tx: &Sender<(String, Llsd)>,
 ) {
     for folder in folder_ids {
+        tracing::debug!(%folder, tag, "fetching a folder over AIS3");
         let url = format!("{base}{}", ais_category_children_fetch_url(*folder, 0));
         run_get_caps_llsd(&url, tag, caps_tx);
     }

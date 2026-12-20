@@ -950,6 +950,14 @@ impl AvatarState {
         self.seated.contains_key(&agent)
     }
 
+    /// The objects avatars sit on, one per seated avatar: the prim each one's
+    /// latest full-object update named as its parent. What the reference finds
+    /// as an avatar among an object's children, which keeps a seat from being
+    /// worn (`object_selected_and_point_valid`).
+    pub fn seats(&self) -> impl Iterator<Item = ScopedObjectId> + '_ {
+        self.seated.values().map(|target| target.seat)
+    }
+
     /// Unseat any avatars seated on the object `seat` that was just removed
     /// (`ObjectRemoved`) — drop their seated state and the [`Seated`] tag so the
     /// dead-reckoner owns their anchor again, and tag it [`SeatLost`] so the

@@ -877,6 +877,14 @@ impl AttachmentCofSync {
         actions
     }
 
+    /// Asks for `item`'s link again at the next step: its link could not be
+    /// written, because the item itself is not in the inventory yet. Worn
+    /// from the world, an object arrives on the avatar before the item the
+    /// grid files for it (Second Life, `wear_live` 2026-12-19).
+    pub(crate) fn retry_link(&mut self, item: InventoryKey) {
+        let _was_linking = self.linking.remove(&item);
+    }
+
     /// The outfit's attachments to put back on after a login: what the Current
     /// Outfit Folder lists (`outfit`) and the avatar does not wear (`current`),
     /// once per `session` and only after the worn set has held still for
@@ -950,6 +958,11 @@ fn sync_worn_attachments(
     // Written only on a real change: the inventory view rebuilds on this
     // resource's change tick.
     if worn.items != items {
+        debug!(
+            arrived = ?items.difference(&worn.items).collect::<Vec<_>>(),
+            left = ?worn.items.difference(&items).collect::<Vec<_>>(),
+            "the attachments on our avatar changed"
+        );
         worn.items = items;
     }
     let cof_loaded = model
@@ -969,6 +982,9 @@ fn sync_worn_attachments(
         |avatar| identity.agent_id.is_some() && avatars.agent_of(avatar) == identity.agent_id,
         is_linked,
     );
+    if !actions.link.is_empty() || !actions.unlink.is_empty() {
+        debug!(link = ?actions.link, unlink = ?actions.unlink, "attachment COF links");
+    }
     let mut batch = cof_remove_link_commands(&cof_links, &actions.unlink);
     for item_id in actions.link {
         if let Some(item) = model.find_item(item_id) {
@@ -978,6 +994,8 @@ fn sync_worn_attachments(
                 item,
                 &[],
             ));
+        } else {
+            sync.retry_link(item_id);
         }
     }
     write_cof_commands(&model, batch, &mut commands);
@@ -1446,32 +1464,6 @@ pub(crate) fn folder_conditions(folder: &FolderInfo, facts: FolderMenuFacts) -> 
         held.push(FOLDER_HAS_CALLING_CARDS);
     }
     held
-}
-
-/// The system folder a restored item of a given asset type belongs in — the
-/// reference's `LLFolderType::assetTypeToFolderType`, used by Restore Item
-/// (`LLItemBridge::restoreItem`) because the wire does not record where a
-/// trashed item used to live. Asset types without a same-named system folder
-/// map to [`FolderType::None`], which the caller resolves to the agent root.
-#[must_use]
-pub const fn default_folder_type(asset_type: AssetType) -> FolderType {
-    match asset_type {
-        AssetType::Texture => FolderType::Texture,
-        AssetType::Sound => FolderType::Sound,
-        AssetType::CallingCard => FolderType::CallingCard,
-        AssetType::Landmark => FolderType::Landmark,
-        AssetType::Clothing => FolderType::Clothing,
-        AssetType::Object => FolderType::Object,
-        AssetType::Notecard => FolderType::Notecard,
-        AssetType::ScriptText => FolderType::ScriptText,
-        AssetType::Bodypart => FolderType::Bodypart,
-        AssetType::Animation => FolderType::Animation,
-        AssetType::Gesture => FolderType::Gesture,
-        AssetType::Mesh => FolderType::Mesh,
-        AssetType::Settings => FolderType::Settings,
-        AssetType::Material => FolderType::Material,
-        _other => FolderType::None,
-    }
 }
 
 /// Whether an item can be part of an outfit: a body wearable or an attachable
@@ -2660,7 +2652,10 @@ fn handle_inventory_menu_actions(
                             let wanted = if item.inv_type == InventoryType::Snapshot {
                                 FolderType::SnapshotCategory
                             } else {
-                                default_folder_type(item.asset_type)
+                                // Restore Item (`LLItemBridge::restoreItem`):
+                                // the wire does not record where a trashed
+                                // item used to live.
+                                FolderType::default_for(item.asset_type)
                             };
                             let dest = if wanted == FolderType::None {
                                 model.agent_root()
@@ -3060,8 +3055,10 @@ fn handle_inventory_menu_actions(
 }
 
 /// Parse an `attach-point-<id>` menu action back into its attachment point.
-/// `None` for any other action string.
-pub(crate) fn attach_point_of(action: &str) -> Option<AttachmentPoint> {
+/// `None` for any other action string. The object pie's Attach slices name
+/// their points the same way.
+#[must_use]
+pub fn attach_point_of(action: &str) -> Option<AttachmentPoint> {
     let code: u8 = action.strip_prefix("attach-point-")?.parse().ok()?;
     Some(AttachmentPoint::from_code(code))
 }
@@ -5353,34 +5350,6 @@ mod tests {
         assert_eq!(attach_point_of("attach-point-x"), None);
     }
 
-    /// Restore Item's type→system-folder mapping follows the reference's
-    /// `assetTypeToFolderType`: same-named folders for the typed assets, and
-    /// `FolderType::None` (→ agent root) for the rest.
-    #[test]
-    fn restore_maps_asset_types_to_their_system_folders() {
-        use super::default_folder_type;
-        assert_eq!(default_folder_type(AssetType::Texture), FolderType::Texture);
-        assert_eq!(
-            default_folder_type(AssetType::Landmark),
-            FolderType::Landmark
-        );
-        assert_eq!(
-            default_folder_type(AssetType::Clothing),
-            FolderType::Clothing
-        );
-        assert_eq!(
-            default_folder_type(AssetType::Bodypart),
-            FolderType::Bodypart
-        );
-        assert_eq!(
-            default_folder_type(AssetType::ScriptText),
-            FolderType::ScriptText
-        );
-        // No same-named system folder: the caller falls back to the root.
-        assert_eq!(default_folder_type(AssetType::ImageJpeg), FolderType::None);
-        assert_eq!(default_folder_type(AssetType::Other(24)), FolderType::None);
-    }
-
     /// A Library item exposes no mutation capabilities, but stays copyable —
     /// the read-only rule the task pins.
     #[test]
@@ -5900,6 +5869,36 @@ mod tests {
         assert_eq!(
             sync.step(&current, 0.3, true, ours, linked),
             CofSyncActions::default()
+        );
+    }
+
+    /// An attachment whose item is not in the inventory yet — worn from the
+    /// world, before the grid's item announcement lands — is asked for again
+    /// at the next step, so its link is written once the item is there.
+    #[test]
+    fn a_link_that_could_not_be_written_is_asked_for_again() {
+        use super::AttachmentCofSync;
+        let worn = InventoryKey::from(Uuid::from_u128(0xA77));
+        let current = HashMap::from([(worn, avatar_object(1))]);
+        let mut sync = AttachmentCofSync::default();
+        let unlinked = |_item: InventoryKey| false;
+        let ours = |_avatar| true;
+
+        assert_eq!(
+            sync.step(&current, 0.0, true, ours, unlinked).link,
+            vec![worn]
+        );
+        sync.retry_link(worn);
+        assert_eq!(
+            sync.step(&current, 0.1, true, ours, unlinked).link,
+            vec![worn],
+            "asked for again once its item might be there"
+        );
+        assert!(
+            sync.step(&current, 0.2, true, ours, unlinked)
+                .link
+                .is_empty(),
+            "and then once only"
         );
     }
 

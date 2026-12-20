@@ -2049,6 +2049,8 @@ impl ImitatedGrid {
                 returning_keeps_local_id: false,
                 update_owner: sl_proto::UpdateOwner::WithSound,
                 script_memory: Some(MONO_SCRIPT_MEMORY),
+                default_point: 6,
+                announces_worn_folder: false,
             },
             Self::OpenSim => crate::attachments::AttachmentPolicy {
                 replace: crate::attachments::Replace::All,
@@ -2061,6 +2063,8 @@ impl ImitatedGrid {
                 returning_keeps_local_id: true,
                 update_owner: sl_proto::UpdateOwner::WithSoundOrFlags,
                 script_memory: None,
+                default_point: 5,
+                announces_worn_folder: true,
             },
         }
     }
