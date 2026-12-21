@@ -110,7 +110,8 @@ use crate::ui_tab::{
 use crate::ui_text::set_node_text;
 use crate::world_api::rlv::swallows_owner_say;
 use crate::world_api::rlv_gate::{
-    ImRecipient, OpenImSessions, RlvBlocked, RlvGate, RlvNotice, RlvRefusals,
+    ImRecipient, OpenImSessions, RlvBlocked, RlvGate, RlvImDecision, RlvNotice, RlvRefusals,
+    RlvSessionKind,
 };
 use crate::world_api::{ScriptChatRoute, script_chat_route};
 use bevy_flair::style::components::ClassList;
@@ -1005,21 +1006,7 @@ struct CloseConversation {
 #[derive(Component, Debug, Clone, Copy)]
 struct AddParticipantsButton(ConversationKey);
 
-/// A viewer-generated system line for the **Nearby Chat transcript** — e.g. a
-/// radar enter / leave report ([`crate::radar`]). This is deliberately a
-/// separate channel from the transient overlay
-/// ([`crate::intents::LocalChatNotice`]); a producer that wants the line in both
-/// places writes both messages.
-#[derive(Message, Debug, Clone)]
-pub(crate) struct NearbyChatNotice {
-    /// The speaker label shown before the body (empty for a bare notice).
-    pub(crate) speaker: String,
-    /// The agent the speaker label links to, if any (a clickable name, like
-    /// the reference's radar chat lines).
-    pub(crate) speaker_agent: Option<AgentKey>,
-    /// The line body.
-    pub(crate) body: String,
-}
+pub(crate) use crate::intents::NearbyChatNotice;
 
 /// A viewer-generated system line for a **keyed** conversation — the IM /
 /// group / conference sibling of [`NearbyChatNotice`]. Written by a producer
@@ -1967,7 +1954,7 @@ struct RefreshMemo<'s> {
 pub(crate) fn ingest_conversation_events(
     mut events: MessageReader<SlEvent>,
     mut model: ResMut<ConversationModel>,
-    mut avatars: ResMut<crate::world_api::AvatarState>,
+    mut world: ParamSet<(RlvGate, ResMut<crate::world_api::AvatarState>)>,
     facts: ConversationFacts,
     mut sl: MessageWriter<SlCommand>,
 ) {
@@ -1997,12 +1984,15 @@ pub(crate) fn ingest_conversation_events(
                         message,
                     ) == ScriptChatRoute::Chat
                     && !mutes.is_some_and(|mutes| chat_text_muted(mutes.list(), message))
+                    // What a worn object's `@recvchat` / `@recvemote` leaves
+                    // of it — the same answer the overlay gets.
+                    && let Some(heard) = world.p0().heard_chat(message)
                 {
                     model.push_nearby(
-                        &message.from_name,
-                        &message.source,
-                        message.chat_type,
-                        &message.message,
+                        &heard.from_name,
+                        &heard.source,
+                        heard.chat_type,
+                        &heard.message,
                         facts.identity.agent_id,
                     );
                 }
@@ -2044,13 +2034,37 @@ pub(crate) fn ingest_conversation_events(
                     };
                     model.push_notice(key, &im.from_agent_name, &im.message);
                 } else {
-                    avatars.note_legacy_name(im.from_agent_id, &im.from_agent_name);
-                    model.push_remote(
-                        ConversationKey::Direct(im.from_agent_id),
-                        im.from_agent_id,
-                        &im.from_agent_name,
-                        &im.message,
-                    );
+                    // `@recvim` censors rather than drops: the conversation
+                    // still opens, with the `blocked_recvim` text where the
+                    // words were, and the sender is told
+                    // (`llimprocessing.cpp:1167`).
+                    let gate = world.p0();
+                    let shown =
+                        match gate.incoming_im(im.from_agent_id, &im.from_agent_name, im.offline) {
+                            RlvImDecision::Show => Some(im.message.clone()),
+                            RlvImDecision::Censor { tell_sender } => {
+                                info!("conversations: RLV censors an IM from {}", im.from_agent_id);
+                                if tell_sender {
+                                    sl.write(SlCommand(Command::AutoResponse {
+                                        to_agent_id: im.from_agent_id,
+                                        message: gate.blocked_recvim_remote(),
+                                    }));
+                                }
+                                Some(gate.blocked_recvim())
+                            }
+                            _hide => None,
+                        };
+                    if let Some(shown) = shown {
+                        world
+                            .p1()
+                            .note_legacy_name(im.from_agent_id, &im.from_agent_name);
+                        model.push_remote(
+                            ConversationKey::Direct(im.from_agent_id),
+                            im.from_agent_id,
+                            &im.from_agent_name,
+                            &shown,
+                        );
+                    }
                 }
             }
             SlSessionEvent::ImTyping {
@@ -2065,7 +2079,7 @@ pub(crate) fn ingest_conversation_events(
                 // word.
                 if !text_muted(mutes, from_agent_id.uuid(), from_agent_name) {
                     let key = model.typing_key(*from_agent_id, *session_id);
-                    avatars.note_legacy_name(*from_agent_id, from_agent_name);
+                    world.p1().note_legacy_name(*from_agent_id, from_agent_name);
                     model.set_typing(key, *from_agent_id, from_agent_name, *typing);
                 }
             }
@@ -2083,7 +2097,7 @@ pub(crate) fn ingest_conversation_events(
                 if facts.identity.agent_id != Some(*from_agent_id)
                     && !text_muted(mutes, from_agent_id.uuid(), from_name)
                 {
-                    avatars.note_legacy_name(*from_agent_id, from_name);
+                    world.p1().note_legacy_name(*from_agent_id, from_name);
                     model.push_remote(
                         ConversationKey::Group(*group_id),
                         *from_agent_id,
@@ -2104,7 +2118,7 @@ pub(crate) fn ingest_conversation_events(
                 if facts.identity.agent_id != Some(*from_agent_id)
                     && !text_muted(mutes, from_agent_id.uuid(), from_name)
                 {
-                    avatars.note_legacy_name(*from_agent_id, from_name);
+                    world.p1().note_legacy_name(*from_agent_id, from_name);
                     model.push_remote(
                         ConversationKey::Conference(ImSessionId::from(*session_id)),
                         *from_agent_id,
@@ -2164,11 +2178,32 @@ pub(crate) fn ingest_conversation_events(
                     );
                     continue;
                 }
+                // `@recvim` next, in the reference's order
+                // (`llimview.cpp:5068`): a group's invitation is not accepted
+                // unless the group is excepted, while a conference's goes
+                // ahead with its line censored unless its inviter is.
+                let (rlv_session, rlv_kind) = match *session {
+                    ChatSessionKind::Group { group_id } => (group_id.uuid(), RlvSessionKind::Group),
+                    _conference => (*session_id, RlvSessionKind::Conference),
+                };
+                let gate = world.p0();
+                let censored =
+                    match gate.incoming_session_invite(rlv_session, *from_agent_id, rlv_kind) {
+                        RlvImDecision::Show => None,
+                        RlvImDecision::Censor { .. } => Some(gate.blocked_recvim()),
+                        _hide => {
+                            info!(
+                                "conversations: RLV keeps the invitation to {session_id} from \
+                             {from_agent_id} out"
+                            );
+                            continue;
+                        }
+                    };
                 let own = facts.identity.agent_id == Some(*from_agent_id);
                 let carried = (!message.is_empty() && !own).then_some((
                     *from_agent_id,
                     from_name.as_str(),
-                    message.as_str(),
+                    censored.as_deref().unwrap_or(message.as_str()),
                 ));
                 let accept = (!own).then_some(Command::AcceptChatInvite { session: *session });
                 // The inviter's name counts too, as in the reference
@@ -2185,7 +2220,7 @@ pub(crate) fn ingest_conversation_events(
                     }
                     model.note_group_name(group, session_name);
                     if let Some((from, name, line)) = carried {
-                        avatars.note_legacy_name(from, name);
+                        world.p1().note_legacy_name(from, name);
                         model.push_remote(ConversationKey::Group(group), from, name, line);
                         sl.write(SlCommand(transcribe_invitation_line(
                             ChatSessionKind::Group { group_id: group },
@@ -2219,7 +2254,7 @@ pub(crate) fn ingest_conversation_events(
                     }
                     model.note_conference_name(id, session_name);
                     if let Some((from, name, line)) = carried {
-                        avatars.note_legacy_name(from, name);
+                        world.p1().note_legacy_name(from, name);
                         model.push_remote(ConversationKey::Conference(id), from, name, line);
                         sl.write(SlCommand(transcribe_invitation_line(
                             ChatSessionKind::Conference { id },
@@ -2313,6 +2348,7 @@ pub(crate) fn ingest_conversation_events(
                 prev: _prev,
             } => {
                 let key = ConversationKey::from_session_kind(*session);
+                let avatars = world.p1();
                 let recalled: Vec<TranscriptLine> = messages
                     .iter()
                     .rev()
@@ -2340,6 +2376,7 @@ pub(crate) fn ingest_conversation_events(
             // server-history walk).
             SlSessionEvent::SessionServerHistory { kind, messages } => {
                 let key = ConversationKey::from_session_kind(*kind);
+                let mut avatars = world.p1();
                 let lines: Vec<TranscriptLine> = messages
                     .iter()
                     .filter(|message| {

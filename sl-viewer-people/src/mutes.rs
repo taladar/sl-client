@@ -189,12 +189,9 @@ impl BlockRefusal {
 }
 
 /// Whether `name` is a Linden account (the reference refuses to silence one's
-/// text chat). The reference tests the **last** name, so a resident merely
-/// *called* "Linden Something" is still blockable.
+/// text chat) — the same test RLV exempts a Linden's IMs by.
 fn is_linden(name: &str) -> bool {
-    name.rsplit(' ')
-        .next()
-        .is_some_and(|last| last.eq_ignore_ascii_case("Linden"))
+    crate::world_api::rlv_gate::is_linden_name(name)
 }
 
 /// Run the reference's `LLMuteList::add` guards over `request` — `Ok(())` when

@@ -80,7 +80,7 @@ use sl_viewer_world_api::rlv::{
     SETTING_DEBUG_HIDE_UNSET_DUPLICATE, SETTING_NO_SET_ENV, ViewerRlvExt, object_attachment,
     rlv_flag, rlv_is_enabled, swallows_owner_say,
 };
-use sl_viewer_world_api::rlv_gate::{RlvBlocked, RlvNotice, RlvSendSideMirror, mirror_gate_inputs};
+use sl_viewer_world_api::rlv_gate::{RlvBlocked, RlvNotice, RlvViewerMirror, mirror_gate_inputs};
 use sl_viewer_world_api::{AvatarControls, AvatarState, ObjectState};
 use uuid::Uuid;
 
@@ -526,12 +526,13 @@ impl Plugin for RlvIntakePlugin {
             .add_observer(notify_blocked)
             // The send-side gate's copy of the ground sit and the settings,
             // taken after every write of the frame.
-            .init_resource::<RlvSendSideMirror>()
+            .init_resource::<RlvViewerMirror>()
             // What the forced actions keep between frames, and where an outfit
             // change goes — the inventory's plugin carries it out, and
             // registering the message here too keeps an intake-only host
             // running.
             .init_resource::<RlvForceState>()
+            .init_resource::<sl_viewer_world_api::rlv::RlvTeleportCancelLock>()
             .add_message::<RlvOutfitRequest>()
             // What became of an object's inventory offer, told by the offer
             // card and the inventory.
@@ -582,6 +583,8 @@ pub const fn blocked_template(notice: &RlvNotice) -> &'static str {
         RlvNotice::Share { .. } => "RLVaBlockedShare",
         RlvNotice::StartIm { .. } => "RLVaBlockedStartIm",
         RlvNotice::StartConference { .. } => "RLVaBlockedStartConference",
+        RlvNotice::PermissionAttach { .. } => "RLVaBlockedPermissionAttach",
+        RlvNotice::PermissionTeleport { .. } => "RLVaBlockedPermissionTeleport",
     }
 }
 
@@ -611,6 +614,9 @@ fn notify_blocked(
             ),
         ),
         RlvNotice::StartIm { recipient } => notice.arg("RECIPIENT", recipient.clone()),
+        RlvNotice::PermissionAttach { object } | RlvNotice::PermissionTeleport { object } => {
+            notice.arg("OBJECT", object.clone())
+        }
         RlvNotice::Teleport | RlvNotice::AutoPilot => notice,
     });
 }

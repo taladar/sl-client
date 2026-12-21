@@ -60,6 +60,7 @@
 //! reference permission wording), so — unlike the script dialog / group notice —
 //! this host needs no body-linkification follow-up.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
@@ -67,11 +68,11 @@ use bevy_flair::style::components::ClassList;
 
 use sl_client_bevy::{
     Command, InventoryKey, MuteType, ObjectKey, ScriptPermissionRequest, ScriptPermissions,
-    SlCommand, SlEvent, SlSessionEvent,
+    SlCommand, SlEvent, SlRegion, SlRegionIdentity, SlSessionEvent,
 };
 
 use crate::i18n::{TransArgs, Translator};
-use crate::intents::RequestBlock;
+use crate::intents::{LocalChatNotice, NearbyChatNotice, RequestBlock};
 use crate::notification_host::{
     NotificationChannelRoot, ResolveNotification, ToastSpec, adopt_toast,
 };
@@ -84,6 +85,7 @@ use crate::ui::{column, row};
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
+use crate::world_api::rlv_gate::{RlvBlocked, RlvGate, RlvPermissionAsk, RlvPermissionPlan};
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::semantic::{Role, Semantic};
 use sl_viewer_ui_core::skin::BUTTON_CLASS;
@@ -261,7 +263,9 @@ pub struct ScriptPermissionPlugin;
 impl Plugin for ScriptPermissionPlugin {
     /// Ingest received `ScriptQuestion` messages into the shared toast channel.
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, ingest_script_permissions);
+        app.add_message::<LocalChatNotice>()
+            .add_message::<NearbyChatNotice>()
+            .add_systems(Update, ingest_script_permissions);
     }
 }
 
@@ -273,8 +277,10 @@ fn ingest_script_permissions(
     mut events: MessageReader<SlEvent>,
     channel: Option<Res<NotificationChannelRoot>>,
     mut manager: ResMut<NotificationManager>,
-    translator: Translator,
     mut commands: Commands,
+    judge: PermissionJudge,
+    mut sl: MessageWriter<SlCommand>,
+    mut chat_lines: PermissionChatWriters,
 ) {
     let Some(channel) = channel else {
         return;
@@ -291,7 +297,254 @@ fn ingest_script_permissions(
         if request.experience_id.is_some() && !is_caution(request.permissions) {
             continue;
         }
-        spawn_script_permission_card(&mut commands, &channel, &mut manager, request, &translator);
+        let (plan, chat) = judge.judge(request);
+        if plan.answered {
+            // Nothing left to ask once RLV refused and granted its share: the
+            // reference answers yes for the user (`forceResponse`) and shows
+            // no card.
+            info!(
+                "script permissions: RLV answers {:?}'s request for {:#x} with {:#x}",
+                request.object_name,
+                recognized_mask(request.permissions),
+                plan.grant
+            );
+            answer_permissions(
+                &mut sl,
+                request.task_id,
+                request.item_id,
+                ScriptPermissions(plan.grant),
+                request.experience_id,
+            );
+            chat_lines.post(chat.as_ref(), true);
+            if let Some(notice) = plan.refused {
+                commands.trigger(RlvBlocked(notice));
+            }
+            continue;
+        }
+        spawn_script_permission_card(
+            &mut commands,
+            &channel,
+            &mut manager,
+            request,
+            chat_lines.translator(),
+            plan,
+            chat,
+        );
+    }
+}
+
+/// What RLV makes of `request` (`RlvUtil::filterScriptQuestions` and
+/// `@acceptpermission`): what a yes grants, whether to ask at all, and the
+/// refusal a yes reports. A money caution or an experience's request is always
+/// put to the user. `pub(crate)` so the experience host refuses the same.
+pub(crate) fn rlv_permission_plan(
+    rlv: &RlvGate,
+    request: &ScriptPermissionRequest,
+) -> RlvPermissionPlan {
+    let ask = if is_caution(request.permissions) || request.experience_id.is_some() {
+        RlvPermissionAsk::MustAsk
+    } else {
+        RlvPermissionAsk::Ordinary
+    };
+    rlv.script_permissions(
+        request.task_id,
+        &request.object_name,
+        recognized_mask(request.permissions),
+        ask,
+    )
+}
+
+/// What a permission request is judged against: RLV, and where the asking
+/// object is. Shared by the permission and experience hosts.
+#[derive(SystemParam)]
+pub(crate) struct PermissionJudge<'w, 's> {
+    /// The RLV gate.
+    rlv: RlvGate<'w, 's>,
+    /// The regions the viewer knows.
+    regions: KnownRegions<'w, 's>,
+}
+
+impl PermissionJudge<'_, '_> {
+    /// What RLV makes of `request`, and the chat line its answer leaves.
+    pub(crate) fn judge(
+        &self,
+        request: &ScriptPermissionRequest,
+    ) -> (RlvPermissionPlan, Option<PermissionChat>) {
+        let plan = rlv_permission_plan(&self.rlv, request);
+        let place = permission_place(&self.rlv, &self.regions, request.task_id);
+        let chat = PermissionChat::of(request, &plan, place);
+        (plan, chat)
+    }
+}
+
+/// The regions the viewer knows, to say which one an asking object is in.
+pub(crate) type KnownRegions<'w, 's> =
+    Query<'w, 's, (&'static SlRegion, Option<&'static SlRegionIdentity>)>;
+
+/// Where the object that asked is, as the permission chat line names it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PermissionPlace {
+    /// In the region named, at a region-local position.
+    Known {
+        /// The region's name.
+        region: String,
+        /// The object's position in it.
+        position: [f64; 3],
+    },
+    /// The viewer cannot see the object, or does not know its region's name.
+    Unknown,
+    /// `@showloc` forbids saying where it is.
+    Hidden,
+}
+
+/// Where `task` is (`notify_cautioned_script_question`'s lookup of the
+/// object and its region), or [`PermissionPlace::Hidden`] under `@showloc`.
+pub(crate) fn permission_place(
+    rlv: &RlvGate,
+    regions: &KnownRegions,
+    task: ObjectKey,
+) -> PermissionPlace {
+    if rlv.hides_location() {
+        return PermissionPlace::Hidden;
+    }
+    let Some(object) = rlv.object_by_key(task) else {
+        return PermissionPlace::Unknown;
+    };
+    let [x, y, z] = object.position;
+    regions
+        .iter()
+        .find_map(|(region, identity)| {
+            let (origin_x, origin_y) = region.handle.global_coordinates();
+            let local_x = x - f64::from(origin_x);
+            let local_y = y - f64::from(origin_y);
+            let inside =
+                (0.0..REGION_WIDTH).contains(&local_x) && (0.0..REGION_WIDTH).contains(&local_y);
+            let name = identity?.0.sim_name.as_ref()?.to_string();
+            inside.then_some(PermissionPlace::Known {
+                region: name,
+                position: [local_x, local_y, z],
+            })
+        })
+        .unwrap_or(PermissionPlace::Unknown)
+}
+
+/// A region's width in metres.
+const REGION_WIDTH: f64 = 256.0;
+
+/// The nearby-chat line an answered permission request leaves
+/// (`notify_cautioned_script_question`): for a request that asked for a
+/// caution permission (money), listing those, and — the reference's
+/// `rlv_notify` — for somebody else's object while `@acceptpermission` is held,
+/// listing everything it was asked, whichever way it was answered.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PermissionChat {
+    /// The object's name.
+    object: String,
+    /// Its owner's name.
+    owner: String,
+    /// Where it is.
+    place: PermissionPlace,
+    /// The permission bits the line lists.
+    listed: i32,
+}
+
+impl PermissionChat {
+    /// The line `request`, as RLV planned it, leaves once answered — none when
+    /// it asked for nothing the line would list.
+    pub(crate) fn of(
+        request: &ScriptPermissionRequest,
+        plan: &RlvPermissionPlan,
+        place: PermissionPlace,
+    ) -> Option<Self> {
+        // What RLV refused was never asked (the reference lists the
+        // `questions` its filter left in the payload).
+        let listed = if plan.notify {
+            plan.grant
+        } else {
+            plan.grant & ScriptPermissions::DEBIT
+        };
+        (listed != 0).then(|| Self {
+            object: request.object_name.clone(),
+            owner: request.object_owner.clone(),
+            place,
+            listed,
+        })
+    }
+
+    /// The line's region, position and permission list, each string looked
+    /// up through `get`.
+    fn parts(&self, get: impl Fn(&str) -> String) -> (String, String, String) {
+        let permissions = PERMISSION_QUESTIONS
+            .iter()
+            .filter(|(bit, _key)| self.listed & bit != 0)
+            .map(|(_bit, key)| get(key))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (region, position) = match &self.place {
+            PermissionPlace::Known {
+                region,
+                position: [x, y, z],
+            } => (region.clone(), format!("{x:.1}, {y:.1}, {z:.1}")),
+            PermissionPlace::Unknown => (
+                get("script-permission-chat-unknown-region"),
+                get("script-permission-chat-unknown-position"),
+            ),
+            PermissionPlace::Hidden => (
+                get("script-permission-chat-hidden-region"),
+                get("script-permission-chat-hidden-position"),
+            ),
+        };
+        (region, position, permissions)
+    }
+
+    /// The line's text, for a request `granted` or denied.
+    pub(crate) fn text(&self, translator: &Translator, granted: bool) -> String {
+        let (region, position, permissions) = self.parts(|key| translator.get(key));
+        let key = if granted {
+            "script-permission-chat-granted"
+        } else {
+            "script-permission-chat-denied"
+        };
+        translator.format(
+            key,
+            &TransArgs::new()
+                .text("object", &self.object)
+                .text("owner", &self.owner)
+                .text("region", &region)
+                .text("position", &position)
+                .text("permissions", &permissions),
+        )
+    }
+}
+
+/// Where a [`PermissionChat`] line goes: the chat overlay and the Nearby
+/// transcript, as the reference adds it to nearby chat as a system line.
+#[derive(SystemParam)]
+pub(crate) struct PermissionChatWriters<'w> {
+    /// The line's wording.
+    translator: Translator<'w>,
+    /// The transient chat overlay.
+    overlay: MessageWriter<'w, LocalChatNotice>,
+    /// The Nearby Chat transcript.
+    transcript: MessageWriter<'w, NearbyChatNotice>,
+}
+
+impl<'w> PermissionChatWriters<'w> {
+    /// The translator the lines are worded with, for a caller that words a
+    /// card as well.
+    pub(crate) const fn translator(&self) -> &Translator<'w> {
+        &self.translator
+    }
+
+    /// Post `chat`'s line, if there is one, for an answer that `granted` or
+    /// denied.
+    pub(crate) fn post(&mut self, chat: Option<&PermissionChat>, granted: bool) {
+        let Some(chat) = chat else {
+            return;
+        };
+        let text = chat.text(&self.translator, granted);
+        self.overlay.write(LocalChatNotice::new(text.clone()));
+        self.transcript.write(NearbyChatNotice::bare(text));
     }
 }
 
@@ -439,6 +692,8 @@ fn spawn_script_permission_card(
     manager: &mut NotificationManager,
     request: &ScriptPermissionRequest,
     translator: &Translator,
+    plan: RlvPermissionPlan,
+    chat: Option<PermissionChat>,
 ) -> NotificationId {
     let content = permission_content(translator, request);
     let caution = content.caution;
@@ -490,14 +745,24 @@ fn spawn_script_permission_card(
     let task_id = request.task_id;
     let item_id = request.item_id;
     let experience_id = request.experience_id;
-    let granted = ScriptPermissions(recognized_mask(request.permissions));
+    // What RLV left of the request: a refused permission is not granted
+    // whatever the card says, and the user is told so once they agree.
+    let granted = ScriptPermissions(plan.grant);
+    let refused = plan.refused;
 
     // Grant: reply with the recognised requested mask and tear the card down.
+    let grant_chat = chat.clone();
     commands.entity(card.grant).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters,
+              mut commands: Commands| {
             answer_permissions(&mut sl, task_id, item_id, granted, experience_id);
+            chat_lines.post(grant_chat.as_ref(), true);
+            if let Some(notice) = refused.clone() {
+                commands.trigger(RlvBlocked(notice));
+            }
             resolves.write(ResolveNotification::chose(
                 root,
                 ScriptPermissionAnswer::Grant,
@@ -506,10 +771,12 @@ fn spawn_script_permission_card(
     );
 
     // Deny: reply with an empty mask (an explicit deny) and tear the card down.
+    let deny_chat = chat.clone();
     commands.entity(card.deny).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters| {
             answer_permissions(
                 &mut sl,
                 task_id,
@@ -517,6 +784,7 @@ fn spawn_script_permission_card(
                 ScriptPermissions::default(),
                 experience_id,
             );
+            chat_lines.post(deny_chat.as_ref(), false);
             resolves.write(ResolveNotification::chose(
                 root,
                 ScriptPermissionAnswer::Deny,
@@ -528,11 +796,13 @@ fn spawn_script_permission_card(
     if let Some(block) = card.block {
         let object_id: ObjectKey = request.task_id;
         let object_name = request.object_name.clone();
+        let block_chat = chat.clone();
         commands.entity(block).observe(
             move |_activate: On<Activate>,
                   mut sl: MessageWriter<SlCommand>,
                   mut blocks: MessageWriter<RequestBlock>,
-                  mut resolves: MessageWriter<ResolveNotification>| {
+                  mut resolves: MessageWriter<ResolveNotification>,
+                  mut chat_lines: PermissionChatWriters| {
                 answer_permissions(
                     &mut sl,
                     task_id,
@@ -540,6 +810,7 @@ fn spawn_script_permission_card(
                     ScriptPermissions::default(),
                     experience_id,
                 );
+                chat_lines.post(block_chat.as_ref(), false);
                 blocks.write(RequestBlock::new(
                     object_id.uuid(),
                     object_name.clone(),
@@ -558,7 +829,8 @@ fn spawn_script_permission_card(
     commands.entity(card.close).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters| {
             answer_permissions(
                 &mut sl,
                 task_id,
@@ -566,6 +838,7 @@ fn spawn_script_permission_card(
                 ScriptPermissions::default(),
                 experience_id,
             );
+            chat_lines.post(chat.as_ref(), false);
             resolves.write(ResolveNotification::dismissed(root));
         },
     );
@@ -884,11 +1157,11 @@ fn wire_specimen_actions(
 #[cfg(test)]
 mod tests {
     use super::{
-        PERMISSION_QUESTIONS, is_caution, known_mask, other_permission_keys, recognized_mask,
-        spawn_script_permission_card,
+        PERMISSION_QUESTIONS, PermissionChat, PermissionPlace, RlvPermissionPlan, is_caution,
+        known_mask, other_permission_keys, recognized_mask, spawn_script_permission_card,
     };
     use crate::i18n::Translator;
-    use crate::intents::RequestBlock;
+    use crate::intents::{LocalChatNotice, NearbyChatNotice, RequestBlock};
     use crate::notification_host::{click_named, resolve_test_app};
     use crate::notifications::NotificationManager;
     use bevy::ecs::system::RunSystemOnce as _;
@@ -901,7 +1174,10 @@ mod tests {
     /// An app holding one standard (Yes / No / Block) permission card.
     fn card_app() -> Result<App, String> {
         let (mut app, channel) = resolve_test_app();
-        app.add_message::<SlCommand>().add_message::<RequestBlock>();
+        app.add_message::<SlCommand>()
+            .add_message::<RequestBlock>()
+            .add_message::<LocalChatNotice>()
+            .add_message::<NearbyChatNotice>();
         let request = ScriptPermissionRequest {
             task_id: ObjectKey::from(Uuid::from_u128(0x7a5c)),
             item_id: InventoryKey::from(Uuid::from_u128(0x17e3)),
@@ -921,11 +1197,105 @@ mod tests {
                         &mut manager,
                         &request,
                         &translator,
+                        RlvPermissionPlan::unchanged(recognized_mask(request.permissions)),
+                        None,
                     );
                 },
             )
             .map_err(|error| error.to_string())?;
         Ok(app)
+    }
+
+    /// A question from `owner`'s object asking `mask`.
+    fn question(mask: i32) -> ScriptPermissionRequest {
+        ScriptPermissionRequest {
+            task_id: ObjectKey::from(Uuid::from_u128(0x7a5c)),
+            item_id: InventoryKey::from(Uuid::from_u128(0x17e3)),
+            object_name: "Vendor".to_owned(),
+            object_owner: "Bob Resident".to_owned(),
+            experience_id: None,
+            permissions: ScriptPermissions(mask),
+        }
+    }
+
+    /// Without RLV a request leaves a chat line only for the money it asked,
+    /// listing that alone; under `@acceptpermission` for somebody else's object
+    /// it lists everything RLV left, and nothing once RLV refused it all.
+    #[test]
+    fn the_chat_line_lists_money_or_what_rlv_notifies() {
+        let place = || PermissionPlace::Unknown;
+        let controls = question(ScriptPermissions::TAKE_CONTROLS);
+        let plain = RlvPermissionPlan::unchanged(ScriptPermissions::TAKE_CONTROLS);
+        assert_eq!(PermissionChat::of(&controls, &plain, place()), None);
+
+        let mask = ScriptPermissions::DEBIT | ScriptPermissions::TAKE_CONTROLS;
+        let money = PermissionChat::of(
+            &question(mask),
+            &RlvPermissionPlan::unchanged(mask),
+            place(),
+        );
+        assert_eq!(
+            money.map(|chat| chat.parts(str::to_owned).2),
+            Some("script-permission-q-debit".to_owned())
+        );
+
+        let notified = RlvPermissionPlan {
+            notify: true,
+            ..RlvPermissionPlan::unchanged(
+                ScriptPermissions::TAKE_CONTROLS | ScriptPermissions::TRIGGER_ANIMATION,
+            )
+        };
+        let listed = PermissionChat::of(&controls, &notified, place())
+            .map(|chat| chat.parts(str::to_owned).2);
+        assert_eq!(
+            listed,
+            Some("script-permission-q-controls, script-permission-q-animation".to_owned())
+        );
+
+        let nothing_left = RlvPermissionPlan {
+            notify: true,
+            ..RlvPermissionPlan::unchanged(0)
+        };
+        assert_eq!(PermissionChat::of(&controls, &nothing_left, place()), None);
+    }
+
+    /// The line names the region and the position in it to a decimetre, the
+    /// unknown placeholders for an object the viewer cannot place, and the
+    /// hidden ones under `@showloc`.
+    #[test]
+    fn the_chat_line_says_where_the_object_is() -> Result<(), String> {
+        let mask = ScriptPermissions::DEBIT;
+        let plan = RlvPermissionPlan::unchanged(mask);
+        let at = |place| {
+            PermissionChat::of(&question(mask), &plan, place)
+                .map(|chat| {
+                    let (region, position, _permissions) = chat.parts(str::to_owned);
+                    (region, position)
+                })
+                .ok_or_else(|| "no line for a money request".to_owned())
+        };
+        assert_eq!(
+            at(PermissionPlace::Known {
+                region: "Default Region".to_owned(),
+                position: [128.04, 64.0, 25.55],
+            })?,
+            ("Default Region".to_owned(), "128.0, 64.0, 25.6".to_owned())
+        );
+        assert_eq!(
+            at(PermissionPlace::Unknown)?,
+            (
+                "script-permission-chat-unknown-region".to_owned(),
+                "script-permission-chat-unknown-position".to_owned()
+            )
+        );
+        assert_eq!(
+            at(PermissionPlace::Hidden)?,
+            (
+                "script-permission-chat-hidden-region".to_owned(),
+                "script-permission-chat-hidden-position".to_owned()
+            )
+        );
+        Ok(())
     }
 
     /// Each button records the answer it gives, and the close × records no

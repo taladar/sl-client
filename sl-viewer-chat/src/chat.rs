@@ -39,6 +39,7 @@ use crate::ui::UiRoot;
 use crate::ui::UiScaffoldSystems;
 use crate::ui_font::UiFont;
 use crate::world_api::rlv::swallows_owner_say;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{
     ObjectState, SETTING_CHAT_FONT_SIZE, SETTING_CHAT_MAX_LINES, SETTING_NEARBY_TOAST_LIFETIME,
     ScriptChatRoute, script_chat_route,
@@ -364,6 +365,7 @@ pub fn update_chat_overlay(
     mut overlay: ResMut<ChatOverlay>,
     container: Query<Entity, With<ChatOverlayContainer>>,
     gates: ChatOverlayGates,
+    rlv: RlvGate,
 ) {
     let ChatOverlayGates {
         settings,
@@ -420,10 +422,12 @@ pub fn update_chat_overlay(
             && !mutes
                 .as_deref()
                 .is_some_and(|mutes| chat_text_muted(mutes.list(), message))
+            // What a worn object's `@recvchat` / `@recvemote` leaves of it.
+            && let Some(heard) = rlv.heard_chat(message)
         {
             spawn_line(
-                format_chat_line(message),
-                classify_source(message, own_agent),
+                format_chat_line(&heard),
+                classify_source(&heard, own_agent),
                 &mut overlay,
                 &mut commands,
             );

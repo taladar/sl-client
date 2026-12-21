@@ -1,5 +1,7 @@
-//! The viewer's **send-side RLV gate**: the one thing a send path asks before
-//! it writes a command a worn object may have forbidden.
+//! The viewer's **RLV gate**: the one thing a send path asks before it writes a
+//! command a worn object may have forbidden, and — its receive half, in
+//! `receive` — the one thing a receive path asks before it shows what the grid
+//! sent.
 //!
 //! [`sl_rlv::RlvActions`] is the reference's `RlvActions` façade — every
 //! `canX()` predicate, answered from the held restrictions. It needs an
@@ -126,6 +128,18 @@ pub enum RlvNotice {
     StartConference {
         /// The invitee that stopped it.
         recipient: AgentKey,
+    },
+    /// `blocked_permattach`: a script was refused `PERMISSION_ATTACH`, since
+    /// no new attachment may be worn.
+    PermissionAttach {
+        /// The object whose script asked, by its name.
+        object: String,
+    },
+    /// `blocked_permteleport`: a script was refused `PERMISSION_TELEPORT`
+    /// under `@tploc`.
+    PermissionTeleport {
+        /// The object whose script asked, by its name.
+        object: String,
     },
 }
 
@@ -308,7 +322,9 @@ impl RlvActionSource for ViewerRlvWorld<'_> {
 
 /// The gate's copy of what it reads from resources its askers also write:
 /// the ground sit ([`SelfGroundSit`]) and the viewer settings
-/// ([`ViewerSettings`]: the chat flags and the `blocked_sendim` string).
+/// ([`ViewerSettings`]: the chat flags and the `blocked_sendim`,
+/// `blocked_recvim`, `blocked_recvim_remote` and `blocked_tplurerequest_remote`
+/// strings).
 /// Kept in step by [`mirror_gate_inputs`].
 ///
 /// The sit and stand paths hold `ResMut<SelfGroundSit>`, and menu handlers
@@ -317,19 +333,26 @@ impl RlvActionSource for ViewerRlvWorld<'_> {
 /// a frame behind, which no answer can notice: a sit or a settings change and
 /// the next action are never one frame.
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
-pub struct RlvSendSideMirror {
+pub struct RlvViewerMirror {
     /// Whether the local avatar sat on the ground as of the last copy.
     ground_sitting: bool,
     /// The chat flags as of the last copy.
     chat: ChatSettings,
     /// The text a blocked IM carries, as of the last copy.
     blocked_sendim: String,
+    /// The text a censored incoming IM is shown with, as of the last copy.
+    blocked_recvim: String,
+    /// What the sender of a censored IM is told, as of the last copy.
+    blocked_recvim_remote: String,
+    /// What the sender of a refused teleport offer or request is told, as of
+    /// the last copy.
+    blocked_tplurerequest_remote: String,
     /// How shared folders are read, as of the last copy — what a folder lock
     /// resolves through.
     shared: RlvSharedSettings,
 }
 
-impl RlvSendSideMirror {
+impl RlvViewerMirror {
     /// The copy of `ground_sit` and `settings`, each read the way the gate
     /// reads them when absent.
     fn of(ground_sit: Option<&SelfGroundSit>, settings: Option<&ViewerSettings>) -> Self {
@@ -337,23 +360,26 @@ impl RlvSendSideMirror {
             ground_sitting: ground_sit.is_some_and(|ground| ground.sitting),
             chat: ChatSettings::read(settings),
             blocked_sendim: rlv_string(settings, "blocked_sendim"),
+            blocked_recvim: rlv_string(settings, "blocked_recvim"),
+            blocked_recvim_remote: rlv_string(settings, "blocked_recvim_remote"),
+            blocked_tplurerequest_remote: rlv_string(settings, "blocked_tplurerequest_remote"),
             shared: rlv_shared_settings(settings),
         }
     }
 }
 
-impl Default for RlvSendSideMirror {
+impl Default for RlvViewerMirror {
     fn default() -> Self {
         Self::of(None, None)
     }
 }
 
-/// Copy the ground sit and the settings into [`RlvSendSideMirror`] — registered
+/// Copy the ground sit and the settings into [`RlvViewerMirror`] — registered
 /// by the RLV plugin in `Last`, so every write of a frame is copied.
 pub fn mirror_gate_inputs(
     ground_sit: Option<Res<SelfGroundSit>>,
     settings: Option<Res<ViewerSettings>>,
-    mut mirror: ResMut<RlvSendSideMirror>,
+    mut mirror: ResMut<RlvViewerMirror>,
 ) {
     let unchanged = !mirror.is_added()
         && ground_sit
@@ -365,7 +391,7 @@ pub fn mirror_gate_inputs(
     if unchanged {
         return;
     }
-    mirror.set_if_neq(RlvSendSideMirror::of(
+    mirror.set_if_neq(RlvViewerMirror::of(
         ground_sit.as_deref(),
         settings.as_deref(),
     ));
@@ -393,8 +419,8 @@ pub struct RlvGate<'w, 's> {
 #[derive(Debug, SystemParam)]
 pub struct RlvWorldView<'w, 's> {
     /// The ground sit and the settings the façade reads, as copied — see
-    /// [`RlvSendSideMirror`] for why not the resources themselves.
-    mirror: Option<Res<'w, RlvSendSideMirror>>,
+    /// [`RlvViewerMirror`] for why not the resources themselves.
+    mirror: Option<Res<'w, RlvViewerMirror>>,
     /// Who the agent is and which region it is in.
     identity: Option<Res<'w, SlIdentity>>,
     /// The agent's seat.
@@ -917,6 +943,13 @@ impl RlvGate<'_, '_> {
         self.allows(|rlv| rlv.can_delete_or_return(&object, editable, seated_on_it))
     }
 }
+
+mod receive;
+
+pub use receive::{
+    ALLOWIDLE_AWAY_TIMEOUT_SECONDS, RlvImDecision, RlvIncomingChat, RlvPermissionAsk,
+    RlvPermissionPlan, RlvPermissionVerdict, RlvSessionKind, is_linden_name,
+};
 
 #[cfg(test)]
 mod tests;

@@ -83,12 +83,15 @@ use crate::notifications::{
     ExperiencePermissionAnswer, NotificationId, NotificationKind, NotificationManager,
     NotificationPriority, ToastButton,
 };
-use crate::script_permission::{is_caution, other_permission_keys, recognized_mask};
+use crate::script_permission::{
+    PermissionChat, PermissionChatWriters, PermissionJudge, is_caution, other_permission_keys,
+};
 use crate::skin_palette::SkinPalette;
 use crate::ui::{column, row};
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
+use crate::world_api::rlv_gate::{RlvBlocked, RlvPermissionPlan};
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::semantic::{Role, Semantic};
 use sl_viewer_ui_core::skin::BUTTON_CLASS;
@@ -171,6 +174,8 @@ impl Plugin for ExperiencePermissionPlugin {
     /// once the experience metadata arrives.
     fn build(&self, app: &mut App) {
         app.init_resource::<PendingExperienceQuestions>()
+            .add_message::<crate::intents::LocalChatNotice>()
+            .add_message::<crate::intents::NearbyChatNotice>()
             .add_systems(
                 Update,
                 (ingest_experience_questions, resolve_experience_questions).chain(),
@@ -193,6 +198,10 @@ struct PendingExperienceQuestion {
     object_owner: String,
     /// The permissions the script requested.
     permissions: ScriptPermissions,
+    /// What RLV left of them: what a yes grants, and the refusal it reports.
+    rlv: RlvPermissionPlan,
+    /// The nearby-chat line the answer leaves, if any.
+    chat: Option<PermissionChat>,
 }
 
 /// The requests awaiting their experience metadata, keyed by experience id (one id
@@ -213,6 +222,7 @@ fn ingest_experience_questions(
     mut events: MessageReader<SlEvent>,
     mut pending: ResMut<PendingExperienceQuestions>,
     mut sl: MessageWriter<SlCommand>,
+    judge: PermissionJudge,
 ) {
     let mut to_fetch: HashSet<ExperienceKey> = HashSet::new();
     for event in events.read() {
@@ -228,6 +238,9 @@ fn ingest_experience_questions(
         if is_caution(request.permissions) {
             continue;
         }
+        // Judged now, as the reference filters before it shows any card: the
+        // restrictions held when the script asked.
+        let (plan, chat) = judge.judge(request);
         pending
             .by_experience
             .entry(experience_id)
@@ -238,6 +251,8 @@ fn ingest_experience_questions(
                 object_name: request.object_name.clone(),
                 object_owner: request.object_owner.clone(),
                 permissions: request.permissions,
+                rlv: plan,
+                chat,
             });
         to_fetch.insert(experience_id);
     }
@@ -493,15 +508,26 @@ fn spawn_experience_card(
     let root = card.root;
     let task_id = question.task_id;
     let item_id = question.item_id;
-    let granted = ScriptPermissions(recognized_mask(question.permissions));
+    // What RLV left of the request: a refused permission is not granted, and a
+    // yes reports it.
+    let granted = ScriptPermissions(question.rlv.grant);
+    let refused = question.rlv.refused.clone();
+    let chat = question.chat.clone();
 
     // Yes: admit the experience and grant the recognised requested permissions.
+    let yes_chat = chat.clone();
     commands.entity(card.yes).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters,
+              mut commands: Commands| {
             set_experience_permission(&mut sl, experience_id, ExperiencePermission::Allow);
             answer_permissions(&mut sl, task_id, item_id, granted, experience_id);
+            chat_lines.post(yes_chat.as_ref(), true);
+            if let Some(notice) = refused.clone() {
+                commands.trigger(RlvBlocked(notice));
+            }
             resolves.write(ResolveNotification::chose(
                 root,
                 ExperiencePermissionAnswer::Yes,
@@ -510,10 +536,12 @@ fn spawn_experience_card(
     );
 
     // No: deny (an empty grant), leaving the experience unset.
+    let no_chat = chat.clone();
     commands.entity(card.no).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters| {
             answer_permissions(
                 &mut sl,
                 task_id,
@@ -521,6 +549,7 @@ fn spawn_experience_card(
                 ScriptPermissions::default(),
                 experience_id,
             );
+            chat_lines.post(no_chat.as_ref(), false);
             resolves.write(ResolveNotification::chose(
                 root,
                 ExperiencePermissionAnswer::No,
@@ -529,10 +558,12 @@ fn spawn_experience_card(
     );
 
     // Block Experience: deny (an empty grant) and block the experience.
+    let block_experience_chat = chat.clone();
     commands.entity(card.block_experience).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters| {
             set_experience_permission(&mut sl, experience_id, ExperiencePermission::Block);
             answer_permissions(
                 &mut sl,
@@ -541,6 +572,7 @@ fn spawn_experience_card(
                 ScriptPermissions::default(),
                 experience_id,
             );
+            chat_lines.post(block_experience_chat.as_ref(), false);
             resolves.write(ResolveNotification::chose(
                 root,
                 ExperiencePermissionAnswer::BlockExperience,
@@ -551,11 +583,13 @@ fn spawn_experience_card(
     // Block Object: deny (an empty grant) and mute the holding object.
     let object_id: ObjectKey = question.task_id;
     let object_name = question.object_name.clone();
+    let block_object_chat = chat.clone();
     commands.entity(card.block_object).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
               mut blocks: MessageWriter<RequestBlock>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters| {
             answer_permissions(
                 &mut sl,
                 task_id,
@@ -563,6 +597,7 @@ fn spawn_experience_card(
                 ScriptPermissions::default(),
                 experience_id,
             );
+            chat_lines.post(block_object_chat.as_ref(), false);
             blocks.write(RequestBlock::new(
                 object_id.uuid(),
                 object_name.clone(),
@@ -579,7 +614,8 @@ fn spawn_experience_card(
     commands.entity(card.close).observe(
         move |_activate: On<Activate>,
               mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
+              mut resolves: MessageWriter<ResolveNotification>,
+              mut chat_lines: PermissionChatWriters| {
             answer_permissions(
                 &mut sl,
                 task_id,
@@ -587,6 +623,7 @@ fn spawn_experience_card(
                 ScriptPermissions::default(),
                 experience_id,
             );
+            chat_lines.post(chat.as_ref(), false);
             resolves.write(ResolveNotification::dismissed(root));
         },
     );
@@ -932,9 +969,10 @@ fn wire_specimen_actions(commands: &mut Commands, card: &ExperienceCard) {
 mod tests {
     use super::{PendingExperienceQuestion, resolved_name, scope_key, spawn_experience_card};
     use crate::i18n::Translator;
-    use crate::intents::RequestBlock;
+    use crate::intents::{LocalChatNotice, NearbyChatNotice, RequestBlock};
     use crate::notification_host::{click_named, resolve_test_app};
     use crate::notifications::NotificationManager;
+    use crate::world_api::rlv_gate::RlvPermissionPlan;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::prelude::{App, Commands, ResMut};
     use pretty_assertions::assert_eq;
@@ -946,7 +984,10 @@ mod tests {
     /// An app holding one experience permission card.
     fn card_app() -> Result<App, String> {
         let (mut app, channel) = resolve_test_app();
-        app.add_message::<SlCommand>().add_message::<RequestBlock>();
+        app.add_message::<SlCommand>()
+            .add_message::<RequestBlock>()
+            .add_message::<LocalChatNotice>()
+            .add_message::<NearbyChatNotice>();
         let experience_id = ExperienceKey::from(Uuid::from_u128(0xe8e1));
         let question = PendingExperienceQuestion {
             task_id: ObjectKey::from(Uuid::from_u128(0x7a5c)),
@@ -954,6 +995,8 @@ mod tests {
             object_name: "Quest Giver".to_owned(),
             object_owner: "Bob Resident".to_owned(),
             permissions: ScriptPermissions(ScriptPermissions::TAKE_CONTROLS),
+            rlv: RlvPermissionPlan::unchanged(ScriptPermissions::TAKE_CONTROLS),
+            chat: None,
         };
         let info = ExperienceInfo {
             public_id: experience_id,

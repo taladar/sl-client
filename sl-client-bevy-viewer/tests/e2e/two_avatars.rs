@@ -104,7 +104,7 @@ pub(crate) mod test {
 
     /// Wait until the grid's session reports an event `wanted` accepts: the
     /// viewer's `what` reaching the grid. The event itself, for a closer look.
-    async fn grid_hears(
+    pub(crate) async fn grid_hears(
         heard: &mut broadcast::Receiver<ServerEvent>,
         what: &str,
         wanted: impl Fn(&ServerEvent) -> bool + Send + Sync,
@@ -165,7 +165,11 @@ pub(crate) mod test {
     }
 
     /// Send viewer `label` `im` from the grid.
-    async fn deliver(stage: &Stage, label: &str, im: &InstantMessage) -> Result<(), BodyError> {
+    pub(crate) async fn deliver(
+        stage: &Stage,
+        label: &str,
+        im: &InstantMessage,
+    ) -> Result<(), BodyError> {
         let agent = stage.agent(label).await?;
         let now = agent.now();
         agent
@@ -176,7 +180,7 @@ pub(crate) mod test {
     }
 
     /// A typed IM from `from` (called `from_name`) to viewer `label`.
-    fn im_from(
+    pub(crate) fn im_from(
         stage: &Stage,
         label: &str,
         from: AgentKey,
@@ -202,7 +206,7 @@ pub(crate) mod test {
     }
 
     /// The viewer's do-not-disturb reply to `to`, as the grid heard it.
-    fn busy_reply_to(event: &ServerEvent, to: AgentKey) -> Option<String> {
+    pub(crate) fn busy_reply_to(event: &ServerEvent, to: AgentKey) -> Option<String> {
         match event {
             ServerEvent::InstantMessage(im)
                 if im.to_agent_id == to && im.dialog == ImDialog::DoNotDisturbAutoResponse =>
@@ -279,7 +283,7 @@ pub(crate) mod test {
     // ---- Teleport offers and requests --------------------------------------
 
     /// The template a teleport offer's card reports as.
-    const TELEPORT_OFFER: &str = "TeleportOffered";
+    pub(crate) const TELEPORT_OFFER: &str = "TeleportOffered";
 
     /// The template a teleport request's card reports as.
     const TELEPORT_REQUEST: &str = "TeleportRequest";
@@ -291,7 +295,7 @@ pub(crate) mod test {
 
     /// A teleport offer or request from the stranger to viewer `label`, with
     /// the lure id and binary bucket a grid would give it.
-    fn lure_from_stranger(
+    pub(crate) fn lure_from_stranger(
         stage: &Stage,
         label: &str,
         dialog: ImDialog,
@@ -308,12 +312,12 @@ pub(crate) mod test {
     }
 
     /// The one offer card on screen.
-    fn offer_card(viewer: &Viewer) -> UiLocator {
+    pub(crate) fn offer_card(viewer: &Viewer) -> UiLocator {
         viewer.ui().test_id("offer-invite-card")
     }
 
     /// Press `button` of the one offer card on screen and wait for it to go.
-    async fn answer_offer(viewer: &Viewer, button: &str) -> Result<(), BodyError> {
+    pub(crate) async fn answer_offer(viewer: &Viewer, button: &str) -> Result<(), BodyError> {
         let card = offer_card(viewer);
         let _pressed = card
             .test_id(&format!("offer-invite-action:{button}"))
@@ -600,10 +604,10 @@ pub(crate) mod test {
     ];
 
     /// The resident who IMs: nobody the grid knows.
-    const STRANGER: u128 = 0x5752_0000_0000_0000_0000_0000_0000_0001;
+    pub(crate) const STRANGER: u128 = 0x5752_0000_0000_0000_0000_0000_0000_0001;
 
     /// The stranger's name, as an IM carries it.
-    const STRANGER_NAME: &str = "Stranger Resident";
+    pub(crate) const STRANGER_NAME: &str = "Stranger Resident";
 
     /// The friend filed in the contact set.
     const MEMBER: &str = "Member";

@@ -54,6 +54,7 @@ use crate::ui::{UiRoot, UiScaffoldSystems, column, row};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{ButtonKind, ButtonSpec, UiLabel, spawn_button as spawn_ui_button};
 use crate::ui_text::set_text;
+use crate::world_api::rlv::RlvTeleportCancelLock;
 use crate::world_api::rlv_gate::RlvGate;
 
 /// Seconds a live teleport may run before the overlay flags it as slow (and
@@ -284,6 +285,7 @@ impl Plugin for TeleportProgressPlugin {
     /// render systems.
     fn build(&self, app: &mut App) {
         app.init_resource::<TeleportFlow>()
+            .init_resource::<RlvTeleportCancelLock>()
             .add_message::<BeginTeleportFlow>()
             .add_systems(Startup, spawn_overlay.after(UiScaffoldSystems::SpawnRoot))
             .add_systems(
@@ -506,6 +508,7 @@ fn ingest_events(
     mut events: MessageReader<SlEvent>,
     mut flow: ResMut<TeleportFlow>,
     mut ui_sound: MessageWriter<crate::ui_sounds::PlayUiSound>,
+    mut rlv_lock: ResMut<RlvTeleportCancelLock>,
 ) {
     let now = time.elapsed_secs_f64();
     for event in events.read() {
@@ -514,7 +517,10 @@ fn ingest_events(
                 let entry = flow.pending_entry(now);
                 // A start handled after the finish must not move it back.
                 entry.phase = entry.phase.max(Phase::Requested);
-                entry.uncancellable = flags.contains(TeleportFlags::DISABLE_CANCEL);
+                // The grid's flag, or RLV holding the user to a teleport it
+                // set going (`process_teleport_start`'s `getCanCancelTp`).
+                entry.uncancellable =
+                    flags.contains(TeleportFlags::DISABLE_CANCEL) || rlv_lock.is_locked();
                 entry.updated_at = now;
                 // The reference viewer's "teleport out" chime as the flow begins.
                 ui_sound.write(crate::ui_sounds::PlayUiSound(
@@ -539,6 +545,7 @@ fn ingest_events(
                 let entry = flow.pending_entry(now);
                 entry.outcome = Outcome::Succeeded;
                 entry.updated_at = now;
+                rlv_lock.release();
             }
             SlSessionEvent::RegionChanged { .. } => {
                 // `RegionChanged` also fires for a seamless vehicle crossing; only
@@ -550,6 +557,7 @@ fn ingest_events(
                     let entry = flow.pending_entry(now);
                     entry.outcome = Outcome::Succeeded;
                     entry.updated_at = now;
+                    rlv_lock.release();
                 }
             }
             SlSessionEvent::TeleportFailed { alert_info, .. }
@@ -559,8 +567,10 @@ fn ingest_events(
                 // not a teleport having failed: the display the Cancel button
                 // closed stays closed, and one still open closes.
                 flow.entry = None;
+                rlv_lock.release();
             }
             SlSessionEvent::TeleportFailed { reason, alert_info } => {
+                rlv_lock.release();
                 // The key and its parameters stay on the page under the text
                 // they resolved to: when a teleport fails, what the simulator
                 // actually said is the detail worth having.
@@ -893,6 +903,63 @@ mod tests {
     use pretty_assertions::assert_eq;
     use sl_automation_proto::{TeleportReadout, TeleportState};
     use sl_client_bevy::SlCommand;
+
+    /// A teleport RLV holds the user to offers no Cancel from its start, and
+    /// the hold ends with the teleport, so the next one may be cancelled.
+    #[test]
+    fn an_rlv_held_teleport_offers_no_cancel_until_it_ends() -> Result<(), String> {
+        use super::{RlvTeleportCancelLock, ingest_events};
+        use crate::ui_sounds::PlayUiSound;
+        use sl_client_bevy::{SlEvent, SlSessionEvent, TeleportFlags};
+
+        let mut app = App::new();
+        crate::i18n::install_untranslated(&mut app);
+        app.init_resource::<Time>()
+            .init_resource::<TeleportFlow>()
+            .init_resource::<RlvTeleportCancelLock>()
+            .add_message::<SlEvent>()
+            .add_message::<PlayUiSound>()
+            .add_systems(Update, ingest_events);
+        let start = || {
+            SlEvent(SlSessionEvent::TeleportStarted {
+                flags: TeleportFlags(0),
+            })
+        };
+        app.world_mut()
+            .resource_mut::<RlvTeleportCancelLock>()
+            .lock();
+        app.world_mut().write_message(start());
+        app.update();
+        let held = app
+            .world()
+            .resource::<TeleportFlow>()
+            .entry
+            .as_ref()
+            .map(offers_cancel);
+        assert_eq!(held, Some(false), "the held teleport offers no Cancel");
+
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::TeleportFailed {
+                reason: "no".to_owned(),
+                alert_info: None,
+            }));
+        app.update();
+        assert!(
+            !app.world().resource::<RlvTeleportCancelLock>().is_locked(),
+            "a failure ends the hold"
+        );
+        app.world_mut().resource_mut::<TeleportFlow>().entry = None;
+        app.world_mut().write_message(start());
+        app.update();
+        let free = app
+            .world()
+            .resource::<TeleportFlow>()
+            .entry
+            .as_ref()
+            .map(offers_cancel);
+        assert_eq!(free, Some(true), "the next teleport may be cancelled");
+        Ok(())
+    }
 
     /// A pending entry begun at time 0, for the state-transition assertions.
     fn pending() -> Entry {

@@ -156,6 +156,35 @@ impl LocalChatNotice {
     }
 }
 
+/// A viewer-generated system line for the **Nearby Chat transcript** — e.g. a
+/// radar enter / leave report, or the line an answered permission request
+/// leaves. This is deliberately a separate channel from the transient overlay
+/// ([`LocalChatNotice`]); a producer that wants the line in both places writes
+/// both messages. Read by the conversations floater, which folds it into the
+/// Nearby transcript.
+#[derive(Message, Debug, Clone)]
+pub struct NearbyChatNotice {
+    /// The speaker label shown before the body (empty for a bare notice).
+    pub speaker: String,
+    /// The agent the speaker label links to, if any (a clickable name, like
+    /// the reference's radar chat lines).
+    pub speaker_agent: Option<AgentKey>,
+    /// The line body.
+    pub body: String,
+}
+
+impl NearbyChatNotice {
+    /// A bare system line carrying `body`, with no speaker.
+    #[must_use]
+    pub const fn bare(body: String) -> Self {
+        Self {
+            speaker: String::new(),
+            speaker_agent: None,
+            body,
+        }
+    }
+}
+
 /// Ask the picker to open for a control. `requester` is the control that asked
 /// — the [`AvatarPicked`] reply carries it back, so only the widget that asked
 /// consumes it, and the window that widget lives in is the picker's own.

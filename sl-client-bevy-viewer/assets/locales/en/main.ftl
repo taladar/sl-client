@@ -4004,6 +4004,10 @@ notification-rl-va-blocked-auto-pilot = Unable to use the autopilot due to RLV r
 notification-rl-va-blocked-share = Unable to share inventory with [RECIPIENT] due to RLV restrictions.
 notification-rl-va-blocked-start-im = Unable to start IM session with [RECIPIENT] due to RLV restrictions
 notification-rl-va-blocked-start-conference = Unable to start conference with [RECIPIENT] due to RLV restrictions
+# rlva_strings.xml's blocked_permattach and blocked_permteleport: a script's permission request was
+# answered without the permission RLV refused.
+notification-rl-va-blocked-permission-attach = Attempt to attach '[OBJECT]' was denied due to RLV restrictions
+notification-rl-va-blocked-permission-teleport = '[OBJECT]' was denied permission to teleport you due to RLV restrictions
 
 ## The reference `ignoretext` lines — one per suppressible / checkbox-only
 ## notification, keyed notification-ignoretext-<kebab-of-name>. The alerts
@@ -4249,6 +4253,17 @@ script-permission-q-experience = Participate in an experience
 script-permission-q-estate = Suppress alerts when managing estate access lists
 script-permission-q-override-anim = Replace your default animations
 script-permission-q-return-objects = Return objects on your behalf
+# The nearby-chat line an answered request leaves (ScriptQuestionCautionChat*):
+# for a money request, and under RLV's @acceptpermission for somebody else's
+# object. The permissions are the lines above, joined by commas.
+script-permission-chat-granted = '{ $object }', an object owned by '{ $owner }', located in { $region } at { $position }, has been granted permission to: { $permissions }.
+script-permission-chat-denied = '{ $object }', an object owned by '{ $owner }', located in { $region } at { $position }, has been denied permission to: { $permissions }.
+script-permission-chat-unknown-region = (unknown region)
+script-permission-chat-unknown-position = (unknown position)
+# Where the object is, hidden under RLV's @showloc (rlva_strings.xml's
+# hidden_region and hidden_generic).
+script-permission-chat-hidden-region = (Hidden region)
+script-permission-chat-hidden-position = (Hidden)
 
 # The experience-acceptance toast (viewer-experience-permission-dialog): the
 # reference ScriptQuestionExperience card a scripted object pops to run under an
@@ -4399,6 +4414,9 @@ offer-inventory-from = { $name } has given you an item:
 offer-teleport-heading = Teleport Offer
 offer-teleport-from = { $name } has offered to teleport you to their location:
 offer-teleport-rating = Destination rating: { $rating }
+# An offer's or a request's own words, hidden under an RLV restriction (rlva_strings.xml's
+# hidden_generic).
+offer-teleport-message-hidden = (Hidden)
 offer-rating-general = General
 offer-rating-moderate = Moderate
 offer-rating-adult = Adult

@@ -76,6 +76,8 @@
 //! ([[viewer-url-linkification]]); until that lands the body renders as plain
 //! text.
 
+use std::borrow::Cow;
+
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
@@ -103,7 +105,10 @@ use crate::ui::{column, row};
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
-use crate::world_api::rlv::{SETTING_FORBID_GIVE_TO_RLV, rlv_flag, rlv_is_enabled};
+use crate::world_api::rlv::{
+    RlvTeleportCancelLock, SETTING_FORBID_GIVE_TO_RLV, rlv_flag, rlv_is_enabled,
+};
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::rlv_inventory::{
     RlvNotifyLine, is_give_to_rlv_offer, offered_name_for_notice,
 };
@@ -264,6 +269,7 @@ impl Plugin for OffersInvitesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DeferredOffers>()
             .init_resource::<PendingCallingCards>()
+            .init_resource::<RlvTeleportCancelLock>()
             // Written for the inventory and the RLV intake; registered here
             // too so the cards run in a host without either.
             .add_message::<RlvGiveAccepted>()
@@ -305,6 +311,8 @@ struct OfferSinks<'w, 's> {
     gives: MessageWriter<'w, RlvGiveAccepted>,
     /// What became of an object's give-to-`#RLV` offer, for `@notify`.
     notices: MessageWriter<'w, RlvNotifyLine>,
+    /// Holds a teleport RLV accepted unasked to the end.
+    teleport_lock: ResMut<'w, RlvTeleportCancelLock>,
 }
 
 /// What an offer is judged by, bundled as one
@@ -339,6 +347,7 @@ fn ingest_offers_invites(
     facts: OfferFacts,
     mut deferred: ResMut<DeferredOffers>,
     mut sl: MessageWriter<SlCommand>,
+    rlv: RlvGate,
 ) {
     let Some(channel) = sinks.channel.as_deref().copied() else {
         return;
@@ -404,6 +413,29 @@ fn ingest_offers_invites(
             }
             continue;
         }
+        // RLV's say over a teleport offer or request, in the reference's order
+        // (`llimprocessing.cpp:1972-2190`): `@accepttp` / `@accepttprequest`
+        // accept it over Do Not Disturb and the auto-reject modes alike; else
+        // an auto-reject mode answers it; else `@tplure` / `@tprequest`
+        // refuse it and tell the sender; else its words are hidden when the
+        // user may not read the sender or know where they are.
+        let teleport = RlvTeleport::of(im.dialog);
+        if let Some(teleport) = teleport
+            && let Some(answer) = teleport.auto_accepted(&rlv, im)
+        {
+            info!(
+                "offers: RLV accepts the teleport {teleport:?} from {} unasked",
+                im.from_agent_id
+            );
+            if teleport == RlvTeleport::Offer {
+                // The user is held to it: the teleport offers no Cancel
+                // (`setCanCancelTp(false)`). Accepting a request only sends
+                // an offer, which moves nobody.
+                sinks.teleport_lock.lock();
+            }
+            sl.write(SlCommand(answer));
+            continue;
+        }
         // The standing auto-reject modes (`crate::auto_reject`) answer a whole
         // class of offer before it can raise a card: the canned reply goes out,
         // the offer is declined on the wire, and nothing reaches the screen.
@@ -425,6 +457,24 @@ fn ingest_offers_invites(
                 continue;
             }
         }
+        let mut shown = Cow::Borrowed(im);
+        if let Some(teleport) = teleport {
+            if !teleport.allowed(&rlv, im.from_agent_id) {
+                info!(
+                    "offers: RLV refuses the teleport {teleport:?} from {}",
+                    im.from_agent_id
+                );
+                sl.write(SlCommand(Command::AutoResponse {
+                    to_agent_id: im.from_agent_id,
+                    message: rlv.blocked_tplurerequest_remote(),
+                }));
+                continue;
+            }
+            if rlv.hides_teleport_message(im.from_agent_id) && !im.message.is_empty() {
+                shown.to_mut().message = translator.get("offer-teleport-message-hidden");
+            }
+        }
+        let im: &InstantMessage = &shown;
         match im.dialog {
             ImDialog::InventoryOffered | ImDialog::TaskInventoryOffered => {
                 // An agent's gift is in the inventory already, and Second
@@ -1311,6 +1361,53 @@ fn spawn_teleport_request_card(
         );
     }
     Some(built)
+}
+
+/// Which of the two teleport IMs RLV is asked about — they answer to different
+/// behaviours, and are accepted differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RlvTeleport {
+    /// A teleport offer (`IM_LURE_USER`): `@accepttp`, `@tplure`.
+    Offer,
+    /// A teleport request (`IM_TELEPORT_REQUEST`): `@accepttprequest`,
+    /// `@tprequest`.
+    Request,
+}
+
+impl RlvTeleport {
+    /// The teleport IM `dialog` is, if it is one.
+    const fn of(dialog: ImDialog) -> Option<Self> {
+        match dialog {
+            ImDialog::LureUser => Some(Self::Offer),
+            ImDialog::TeleportRequest => Some(Self::Request),
+            _other => None,
+        }
+    }
+
+    /// The answer RLV gives `im` without asking the user — accepting the
+    /// offer, or answering the request with an offer, as the card's own
+    /// accept button would — or `None` when the user is to be asked.
+    fn auto_accepted(self, rlv: &RlvGate, im: &InstantMessage) -> Option<Command> {
+        match self {
+            Self::Offer => rlv.auto_accepts_teleport_offer(im.from_agent_id).then(|| {
+                Command::AcceptTeleportLure {
+                    lure_id: LureId::from(im.id),
+                }
+            }),
+            Self::Request => rlv
+                .auto_accepts_teleport_request(im.from_agent_id)
+                .then(|| teleport_request_answer(im.from_agent_id)),
+        }
+    }
+
+    /// Whether RLV lets the user take this up at all (`@tplure`,
+    /// `@tprequest`).
+    fn allowed(self, rlv: &RlvGate, sender: AgentKey) -> bool {
+        match self {
+            Self::Offer => rlv.allows_teleport_offer(sender),
+            Self::Request => rlv.allows_teleport_request(sender),
+        }
+    }
 }
 
 /// What agreeing to a teleport request sends: an offer to the requester, with

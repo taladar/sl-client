@@ -546,6 +546,38 @@ pub const RLV_CONSOLE_CAPACITY: usize = 512;
 /// growing forever.
 pub const RLV_REPLY_CAPACITY: usize = 256;
 
+/// Whether the teleport RLV set going may not be cancelled (the reference's
+/// `RlvHandler::m_fCanCancelTp`): one an object forced with `@tpto`, or an
+/// offer `@accepttp` accepted unasked. The user being held to it is the point.
+///
+/// Locked by whoever starts such a teleport, read by the teleport progress
+/// display when the grid's `TeleportStart` arrives, and released when the
+/// teleport arrives or fails (`RlvHandler::onTeleportFinished` /
+/// `onTeleportFailed`).
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RlvTeleportCancelLock {
+    /// Whether the next (or current) teleport is held.
+    locked: bool,
+}
+
+impl RlvTeleportCancelLock {
+    /// Hold the teleport about to start: it offers no Cancel.
+    pub const fn lock(&mut self) {
+        self.locked = true;
+    }
+
+    /// The teleport arrived or failed: the next one may be cancelled again.
+    pub const fn release(&mut self) {
+        self.locked = false;
+    }
+
+    /// Whether the teleport is held.
+    #[must_use]
+    pub const fn is_locked(&self) -> bool {
+        self.locked
+    }
+}
+
 /// The viewer's one RLV state machine, its revision, the console transcript,
 /// and the lines it owes the grid.
 ///

@@ -140,6 +140,37 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         form: NO_FORM,
         input: None,
     },
+    // `blocked_permattach` and `blocked_permteleport`, which the reference
+    // raises once a script's permission request was answered yes with the
+    // refused permission taken out (`script_question_cb`).
+    NotificationTemplate {
+        name: "RLVaBlockedPermissionAttach",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-permission-attach",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
+        input: None,
+    },
+    NotificationTemplate {
+        name: "RLVaBlockedPermissionTeleport",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-permission-teleport",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
+        input: None,
+    },
     NotificationTemplate {
         name: "RLVaToggledOff",
         kind: NotificationKind::Alert,

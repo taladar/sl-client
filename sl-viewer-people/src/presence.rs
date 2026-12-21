@@ -88,6 +88,7 @@ use crate::intents::ConversationKey;
 use crate::notifications::ShowNotification;
 use crate::settings::ViewerSettings;
 use crate::social::PresenceState;
+use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{SETTING_AUTORESPOND_MODE, SETTING_AUTORESPOND_NON_FRIENDS_MODE};
 
 /// The settings section the presence modes and their replies live in.
@@ -271,6 +272,7 @@ impl Plugin for PresencePlugin {
             Update,
             (
                 track_presence_activity,
+                clear_away_when_its_animation_stops.before(advertise_presence),
                 advertise_presence,
                 // The reply decision asks whether a conversation with the
                 // sender is already open, which must mean "before this IM" —
@@ -345,6 +347,7 @@ fn track_presence_activity(
     identity: Res<SlIdentity>,
     mut state: ResMut<PresenceState>,
     mut quit: MessageWriter<crate::session::QuitRequested>,
+    rlv: RlvGate,
 ) {
     let dt = time.delta_secs();
     state.tick(dt);
@@ -358,9 +361,13 @@ fn track_presence_activity(
         return;
     }
     let store = settings.as_deref().map(ViewerSettings::store);
-    let afk_timeout = store
-        .and_then(|store| store.get_u32(crate::world_api::SETTING_AFK_TIMEOUT).ok())
-        .unwrap_or(0);
+    // `@allowidle` holds the timeout at half an hour, whatever the user set
+    // (`llappviewer.cpp:540`).
+    let afk_timeout = rlv.away_timeout_seconds(
+        store
+            .and_then(|store| store.get_u32(crate::world_api::SETTING_AFK_TIMEOUT).ok())
+            .unwrap_or(0),
+    );
     if afk_timeout > 0 && f64::from(state.idle_secs()) > f64::from(afk_timeout) && !state.is_away()
     {
         info!("presence: idle for {afk_timeout}s, going away");
@@ -372,6 +379,50 @@ fn track_presence_activity(
     if quit_after > 0 && state.is_away() && f64::from(state.away_secs()) > f64::from(quit_after) {
         info!("presence: away for {quit_after}s, logging out");
         quit.write(crate::session::QuitRequested);
+    }
+}
+
+/// Clear Away when the own avatar's away animation stops — the reference's
+/// `LLAgent::onAnimStop` for `ANIM_AGENT_AWAY`: the animation ending (Stop
+/// Animations, or a script stopping it) means the user came back. Not under
+/// `@allowidle`, where whatever stopped it may have been anything but the user.
+///
+/// "Stops" is the animation dropping out of an update that follows one which
+/// listed it; the simulator lists the whole set each time.
+fn clear_away_when_its_animation_stops(
+    mut events: MessageReader<SlEvent>,
+    identity: Res<SlIdentity>,
+    mut playing: Local<bool>,
+    mut state: ResMut<PresenceState>,
+    rlv: RlvGate,
+) {
+    let Some(away) = sl_anim::builtin_animation_by_name(AWAY_ANIMATION) else {
+        return;
+    };
+    for event in events.read() {
+        let SlSessionEvent::AvatarAnimation {
+            avatar_id,
+            animations,
+            ..
+        } = &event.0
+        else {
+            continue;
+        };
+        if identity.agent_id != Some(*avatar_id) {
+            continue;
+        }
+        let now = animations
+            .iter()
+            .any(|animation| animation.anim_id == away.id);
+        if *playing && !now && state.is_away() {
+            if rlv.clears_away_on_animation_stop() {
+                info!("presence: the away animation stopped, no longer away");
+                state.set_away(false);
+            } else {
+                info!("presence: the away animation stopped; RLV keeps the agent away");
+            }
+        }
+        *playing = now;
     }
 }
 
@@ -462,6 +513,7 @@ fn auto_respond_to_ims(
     facts: AutoRespondFacts,
     mut commands: MessageWriter<SlCommand>,
     mut notices: MessageWriter<ConversationNotice>,
+    rlv: RlvGate,
 ) {
     let modes = ReplyModes {
         away: presence.is_away(),
@@ -495,6 +547,12 @@ fn auto_respond_to_ims(
             .friends
             .as_deref()
             .is_some_and(|friends| friends.is_friend(im.from_agent_id));
+        // A sender whose words RLV keeps from the user gets no canned reply
+        // either: they are told `blocked_recvim_remote` instead
+        // (`llimprocessing.cpp:983`).
+        if !rlv.allows_receive_im(im.from_agent_id.uuid()) {
+            continue;
+        }
         let is_blocked = facts
             .mutes
             .as_deref()

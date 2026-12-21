@@ -32,7 +32,8 @@ use sl_viewer_kit::avatar_assets::AvatarAssetLibrary;
 use sl_viewer_kit::coords::region_handle_at;
 use sl_viewer_settings::ViewerSettings;
 use sl_viewer_world_api::rlv::{
-    SETTING_HIDE_LOCKED_ATTACHMENTS, SETTING_HIDE_LOCKED_LAYERS, rlv_flag, rlv_shared_settings,
+    RlvTeleportCancelLock, SETTING_HIDE_LOCKED_ATTACHMENTS, SETTING_HIDE_LOCKED_LAYERS, rlv_flag,
+    rlv_shared_settings,
 };
 use sl_viewer_world_api::rlv_gate::RlvWorldView;
 use sl_viewer_world_api::rlv_inventory::{RlvInventoryMirror, RlvOutfitRequest, own_outfit};
@@ -421,6 +422,7 @@ pub(crate) fn track_rlv_force_facts(
     mut events: MessageReader<SlEvent>,
     mut state: ResMut<RlvForceState>,
     mut commands: MessageWriter<SlCommand>,
+    mut teleport_lock: ResMut<RlvTeleportCancelLock>,
 ) {
     for event in events.read() {
         match &event.0 {
@@ -449,6 +451,7 @@ pub(crate) fn track_rlv_force_facts(
                         return true;
                     }
                     let [x, y, z] = pending.position;
+                    teleport_lock.lock();
                     commands.write(SlCommand(Command::Teleport {
                         region_handle: handle,
                         position: RegionCoordinates::new(x, y, z),
@@ -539,6 +542,8 @@ pub(crate) struct RlvForceParams<'w, 's> {
     commands: MessageWriter<'w, SlCommand>,
     /// Where an outfit change goes.
     outfit: MessageWriter<'w, RlvOutfitRequest>,
+    /// Holds a forced teleport to the end: it offers no Cancel.
+    teleport_lock: ResMut<'w, RlvTeleportCancelLock>,
 }
 
 /// One line's view of the viewer's world for [`decide_force`].
@@ -800,6 +805,9 @@ impl RlvForceParams<'_, '_> {
                     narrow(north - f64::from(corner_north)),
                     narrow(up),
                 );
+                // `@tpto` may not be cancelled (`teleportViaLocation`'s
+                // `setCanCancelTp(false)`).
+                self.teleport_lock.lock();
                 self.commands.write(SlCommand(Command::Teleport {
                     region_handle: handle,
                     position,

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 260 |
+| ready | 259 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1760 |
+| done | 1761 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2256** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (260)
+## ready (259)
 
 ### viewer
 
@@ -823,8 +823,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   camera restrictions and vision overlay (blocked by
   `viewer-rlv-restriction-state` (done), `viewer-camera-third-person-orbit`
   (done))
-- [`viewer-rlv-receive-side-consumers`](ready/viewer-rlv-receive-side-consumers.md)
-  — RLV — make the viewer's receive paths ask the RlvActions façade
 - [`viewer-rlv-vision-render`](ready/viewer-rlv-vision-render.md) — RLV
   vision-restriction rendering (blocked by `viewer-rlv-restriction-state`
   (done))
@@ -1099,7 +1097,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1760)
+## done (1761)
 
 ### protocol
 
@@ -3154,6 +3152,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   restriction changes (blocked by `viewer-rlv-restriction-state` (done))
 - [`viewer-rlv-queries`](done/viewer-rlv-queries.md) — RLV — answer @get*
   queries via chat reply (blocked by `viewer-rlv-restriction-state` (done))
+- [`viewer-rlv-receive-side-consumers`](done/viewer-rlv-receive-side-consumers.md)
+  — RLV — make the viewer's receive paths ask the RlvActions façade
 - [`viewer-rlv-restriction-state`](done/viewer-rlv-restriction-state.md) — RLV —
   the restriction state machine (blocked by `viewer-rlv-command-parser` (done))
 - [`viewer-rlv-send-side-consumers`](done/viewer-rlv-send-side-consumers.md) —

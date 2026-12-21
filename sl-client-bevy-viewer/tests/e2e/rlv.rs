@@ -29,7 +29,14 @@
 //! - on a live grid, a rezzed prim's script gives itself to its owner as the
 //!   folder `#RLV/~e2egift`: the accepted gift is filed under `#RLV`, where
 //!   the console's `@getinv` finds it, and on Second Life the script's
-//!   `@notify` hears it accepted into RLV.
+//!   `@notify` hears it accepted into RLV;
+//! - under `@recvchat` and `@recvim` a stranger's nearby line is shown as the
+//!   ellipsis and an IM as the user's own blocked-IM string, its sender told
+//!   with the remote string, and a conference invitation's line is censored;
+//! - under `@tplure` a teleport offer raises no card and its sender is told,
+//!   and under `@accepttp` one is accepted unasked;
+//! - under `@tploc` a script's teleport permission is refused without a card,
+//!   and the user is told.
 
 #[cfg(test)]
 mod test {
@@ -41,11 +48,16 @@ mod test {
         AutomationError, InventoryRoot, Locator, Probe, Role, WorldKind, WorldLocator,
     };
     use sl_e2e::{BodyError, Need, Stage, StageBuilder};
-    use sl_proto::Uuid;
+    use sl_proto::{
+        AgentKey, ChatSessionKind, ChatSource, ChatType, Event, ImDialog, ImSessionId,
+        InventoryKey, InviteChannel, ObjectKey, RegionCoordinates, ScriptPermissionRequest,
+        ScriptPermissions, ServerEvent, Uuid, Vector,
+    };
     use sl_viewer_driver::{UiLocator, Viewer};
 
     use crate::objects::test as objects;
     use crate::sit::test as sit;
+    use crate::two_avatars::test as two_avatars;
     use crate::wear::test as wear;
 
     /// A failed stage, or a test that could not set one up.
@@ -1554,6 +1566,353 @@ mod test {
                 gave?;
                 cleaned
             })?;
+        Ok(())
+    }
+
+    // ---- What the grid sends, under a held restriction --------------------
+
+    /// What the user calls the local blocked-IM string in the receive stage.
+    const EDITED_BLOCKED_IM: &str = "*** Not reading IMs right now";
+
+    /// A one-viewer stage for `name` whose grid the test speaks for.
+    fn grid_stage(name: &str) -> StageBuilder {
+        stage(name).needs(Need::GridControl)
+    }
+
+    /// Turn RLV on and type `line` into the console, which holds it until
+    /// the console closes.
+    async fn hold(alpha: &Viewer, line: &str) -> Result<(), BodyError> {
+        enable_rlv(alpha).await?;
+        open_console(alpha).await?;
+        run(alpha, line).await?;
+        expect_line(alpha, &format!("> {line}")).await
+    }
+
+    /// **Chat and IMs under `@recvchat` and `@recvim`**: a stranger's nearby
+    /// line reaches the transcript as the ellipsis; a stranger's IM shows the
+    /// local blocked-IM string, in the wording the user gave it in the
+    /// Strings window, and the stranger is told with the remote one as an
+    /// auto-response.
+    #[sl_e2e::stage_test]
+    fn chat_and_ims_are_censored_while_rlv_holds_them() -> Result<(), TestError> {
+        grid_stage("rlv_receive_chat_im").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            enable_rlv(alpha).await?;
+            open_rlva_window(alpha, &["menu-bar-rlva", "menu-bar-strings"], STRINGS).await?;
+            let _typed = alpha
+                .ui()
+                .window(STRINGS)
+                .test_id("rlv-strings-value:field")
+                .fill(EDITED_BLOCKED_IM)
+                .await?;
+            close_window(alpha, STRINGS).await?;
+            open_console(alpha).await?;
+            run(alpha, "@recvchat=n,recvim=n").await?;
+            expect_line(alpha, "INFO: @recvim=n").await?;
+
+            let stranger = AgentKey::from(Uuid::from_u128(two_avatars::STRANGER));
+            let agent = stage.agent("Alpha").await?;
+            let mut heard = agent.events();
+            let now = agent.now();
+            agent
+                .with_sim(|sim| {
+                    sim.send_chat_from_simulator(
+                        two_avatars::STRANGER_NAME,
+                        ChatSource::Agent(stranger),
+                        stranger.uuid(),
+                        ChatType::Normal,
+                        1,
+                        Vector {
+                            x: 128.0,
+                            y: 129.0,
+                            z: 25.0,
+                        },
+                        "hello there",
+                        now,
+                    )
+                })
+                .await
+                .map_err(|error| format!("the stranger's chat: {error}"))?;
+            let _censored = alpha
+                .expect_state(Probe::Conversations)
+                .timeout(WAIT)
+                .to_include(json!([{
+                    "conversation": { "kind": "nearby" },
+                    "lines": [{ "speaker": two_avatars::STRANGER_NAME, "text": "..." }],
+                }]))
+                .await?;
+
+            two_avatars::deliver(
+                stage,
+                "Alpha",
+                &two_avatars::im_from(
+                    stage,
+                    "Alpha",
+                    stranger,
+                    two_avatars::STRANGER_NAME,
+                    "can you read this?",
+                )?,
+            )
+            .await?;
+            let reply = two_avatars::grid_hears(&mut heard, "blocked-IM reply", |event| {
+                two_avatars::busy_reply_to(event, stranger).is_some()
+            })
+            .await?;
+            assert_eq!(
+                two_avatars::busy_reply_to(&reply, stranger).as_deref(),
+                Some(
+                    "The Resident you messaged is currently prevented from reading your \
+                     instant messages at the moment, please try again later."
+                ),
+                "the stranger is told with the remote string"
+            );
+            let _shown = alpha
+                .expect_state(Probe::Conversations)
+                .timeout(WAIT)
+                .to_include(json!([{
+                    "conversation": { "kind": "direct", "id": stranger.uuid() },
+                    "lines": [{ "text": EDITED_BLOCKED_IM }],
+                }]))
+                .await?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// **Teleport offers under `@tplure` and `@accepttp`**: a refused offer
+    /// raises no card and the offerer is told why; an offer accepted unasked
+    /// goes straight to the grid as the lure's teleport.
+    #[sl_e2e::stage_test]
+    fn teleport_offers_are_refused_and_accepted_as_rlv_holds() -> Result<(), TestError> {
+        grid_stage("rlv_receive_teleport").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            hold(alpha, "@tplure=n").await?;
+            let stranger = AgentKey::from(Uuid::from_u128(two_avatars::STRANGER));
+            let mut heard = stage.agent("Alpha").await?.events();
+            let offer = |id: u128| {
+                two_avatars::lure_from_stranger(
+                    stage,
+                    "Alpha",
+                    ImDialog::LureUser,
+                    Uuid::from_u128(id),
+                    b"",
+                )
+            };
+
+            two_avatars::deliver(stage, "Alpha", &offer(0x71_0001)?).await?;
+            let reply = two_avatars::grid_hears(&mut heard, "refused-offer reply", |event| {
+                two_avatars::busy_reply_to(event, stranger).is_some()
+            })
+            .await?;
+            assert_eq!(
+                two_avatars::busy_reply_to(&reply, stranger).as_deref(),
+                Some("The Resident is currently prevented from accepting. Please try again later."),
+                "the offerer is told with the remote string"
+            );
+            assert_eq!(
+                two_avatars::offer_card(alpha).count().await?,
+                0,
+                "a refused offer raises no card"
+            );
+
+            run(alpha, "@tplure=y,accepttp=add").await?;
+            expect_line(alpha, "INFO: @accepttp=add").await?;
+            let accepted = Uuid::from_u128(0x71_0002);
+            two_avatars::deliver(stage, "Alpha", &offer(0x71_0002)?).await?;
+            let _teleported = two_avatars::grid_hears(&mut heard, "accepted lure", |event| {
+                matches!(event, ServerEvent::TeleportViaLure { lure_id, .. }
+                        if lure_id.get() == accepted)
+            })
+            .await?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// The conference the invitation stage is asked into.
+    const CONFERENCE: u128 = 0xC0F_0001;
+
+    /// **A conference invitation under `@recvim`**: the conference opens, but
+    /// the line its invitation carries is shown as the local blocked-IM
+    /// string.
+    #[sl_e2e::stage_test]
+    fn a_conference_invitation_is_censored_while_recvim_is_held() -> Result<(), TestError> {
+        grid_stage("rlv_receive_conference").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            hold(alpha, "@recvim=n").await?;
+            let host = AgentKey::from(Uuid::from_u128(two_avatars::STRANGER));
+            let own = stage.agent_id("Alpha")?;
+            let session = ImSessionId::from(Uuid::from_u128(CONFERENCE));
+            stage
+                .grid()?
+                .open_conference(session, "Planning", host, &[own]);
+            stage
+                .agent("Alpha")
+                .await?
+                .with_sim(|sim| {
+                    sim.enqueue_chatterbox_invitation(&Event::ConferenceInvited {
+                        session_id: session.get(),
+                        from_agent_id: host,
+                        from_name: two_avatars::STRANGER_NAME.to_owned(),
+                        dialog: ImDialog::SessionConferenceStart,
+                        session: ChatSessionKind::Conference { id: session },
+                        session_name: "Planning".to_owned(),
+                        message: "Join us?".to_owned(),
+                        channel: InviteChannel::Text,
+                        region_id: Uuid::nil(),
+                        position: RegionCoordinates::new(0.0, 0.0, 0.0),
+                        parent_estate_id: 1,
+                        timestamp: None,
+                        binary_bucket: Vec::new(),
+                    });
+                })
+                .await;
+            let _censored = alpha
+                .expect_state(Probe::Conversations)
+                .timeout(WAIT)
+                .to_include(json!([{
+                    "conversation": { "kind": "conference", "id": session.get() },
+                    "lines": [{ "text": "*** IM blocked by your viewer" }],
+                }]))
+                .await?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// **`@acceptpermission` on somebody else's object**: a question from a
+    /// catalogue prim (the catalogue owner's) for taking controls is granted
+    /// unasked, and because the object is not the user's own, nearby chat says
+    /// so.
+    #[sl_e2e::stage_test]
+    fn acceptpermission_grants_unasked_and_tells_nearby_chat() -> Result<(), TestError> {
+        let catalogue = sl_fake_grid::fixtures::scenarios::scenario("catalogue")
+            .ok_or("the catalogue scenario is not registered")?
+            .dress(sl_fake_grid::RegionConfig::default());
+        grid_stage("rlv_receive_acceptpermission")
+            .region(catalogue)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let prim = sl_fake_grid::fixtures::catalogue::entry("plain-box")
+                    .ok_or("the catalogue has no plain box")?;
+                let _seen = alpha
+                    .expect_world(
+                        &alpha
+                            .world()
+                            .locator(WorldLocator::full_id(prim.full_id.uuid())),
+                    )
+                    .timeout(WAIT)
+                    .to_be_attached()
+                    .await?;
+                hold(alpha, "@acceptpermission=add").await?;
+                let item = InventoryKey::from(Uuid::from_u128(0x9E53_0004));
+                let agent = stage.agent("Alpha").await?;
+                let now = agent.now();
+                let question = ScriptPermissionRequest {
+                    task_id: prim.full_id,
+                    item_id: item,
+                    object_name: "Controller".to_owned(),
+                    object_owner: "Catalogue Owner".to_owned(),
+                    experience_id: None,
+                    permissions: ScriptPermissions(ScriptPermissions::TAKE_CONTROLS),
+                };
+                agent
+                    .with_sim(|sim| sim.send_script_question(&question, now))
+                    .await
+                    .map_err(|error| format!("asking the question: {error}"))?;
+                let answer = script_answer(stage, prim.full_id, item).await?;
+                assert_eq!(
+                    answer,
+                    ScriptPermissions(ScriptPermissions::TAKE_CONTROLS),
+                    "taking controls is granted unasked"
+                );
+                let _told = alpha
+                    .expect_state(Probe::Conversations)
+                    .timeout(WAIT)
+                    .to_include(json!([{
+                        "conversation": { "kind": "nearby" },
+                        "lines": [{ "text": "has been granted permission to" }],
+                    }]))
+                    .await?;
+                let _listed = alpha
+                    .expect_state(Probe::Conversations)
+                    .timeout(WAIT)
+                    .to_include(json!([{
+                        "conversation": { "kind": "nearby" },
+                        "lines": [{ "text": "Act on your control inputs" }],
+                    }]))
+                    .await?;
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// The answer the grid has from the viewer for the script `item` in
+    /// `task`, once it has one.
+    async fn script_answer(
+        stage: &Stage,
+        task: ObjectKey,
+        item: InventoryKey,
+    ) -> Result<ScriptPermissions, BodyError> {
+        let agent = stage.agent("Alpha").await?;
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(answer) = agent.with_sim(|sim| sim.script_grant(task, item)).await {
+                return Ok(answer);
+            }
+            if started.elapsed() >= WAIT {
+                return Err("the grid never had an answer from the viewer".into());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// The scripted object whose permission question the stage puts.
+    const ASKING_TASK: u128 = 0x9E53_0B1F;
+
+    /// **A script's permissions under `@tploc`**: a question for
+    /// `PERMISSION_TELEPORT` alone is answered at once with nothing granted,
+    /// raises no card, and the user is told the object was refused.
+    #[sl_e2e::stage_test]
+    fn a_teleport_permission_is_refused_while_tploc_is_held() -> Result<(), TestError> {
+        grid_stage("rlv_receive_permission").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            hold(alpha, "@tploc=n").await?;
+            let task = ObjectKey::from(Uuid::from_u128(ASKING_TASK));
+            let item = InventoryKey::from(Uuid::from_u128(0x9E53_0003));
+            let owner = stage.account_name("Alpha")?.to_owned();
+            let agent = stage.agent("Alpha").await?;
+            let now = agent.now();
+            let question = ScriptPermissionRequest {
+                task_id: task,
+                item_id: item,
+                object_name: "Teleporter".to_owned(),
+                object_owner: owner,
+                experience_id: None,
+                permissions: ScriptPermissions(ScriptPermissions::TELEPORT),
+            };
+            agent
+                .with_sim(|sim| sim.send_script_question(&question, now))
+                .await
+                .map_err(|error| format!("asking the question: {error}"))?;
+            let _told = alpha
+                .expect_notification()
+                .timeout(WAIT)
+                .to_show("RLVaBlockedPermissionTeleport")
+                .await?;
+            let answer = script_answer(stage, task, item).await?;
+            assert_eq!(answer, ScriptPermissions(0), "nothing is granted");
+            assert_eq!(
+                alpha
+                    .ui()
+                    .test_id("script-permission-action:Yes")
+                    .count()
+                    .await?,
+                0,
+                "no card is raised"
+            );
+            Ok(())
+        })?;
         Ok(())
     }
 }
