@@ -247,11 +247,12 @@ fn share_percent(part: u32, whole: u32) -> f32 {
 
 /// Whether a jellydoll reason is the reference's "too complex" — past the
 /// budget or the surface-area trigger — rather than a choice about the person
-/// (`LLVOAvatar::isTooComplex` leaves those out).
+/// (`LLVOAvatar::isTooComplex` leaves those out). An `@setcam_avdist`
+/// silhouette counts as too complex, as `isTooComplex` answers for one.
 const fn is_too_complex(reason: Option<JellyReason>) -> bool {
     matches!(
         reason,
-        Some(JellyReason::TooComplex | JellyReason::TooMuchArea)
+        Some(JellyReason::TooComplex | JellyReason::TooMuchArea | JellyReason::RlvSilhouette)
     )
 }
 

@@ -16,6 +16,7 @@ use sl_client_bevy::{
     AgentKey, ObjectKey, ScopedObjectId, SlEvent, SlIdentity, SlSessionEvent, Uuid, pcode,
 };
 use sl_viewer_kit::coords::{bevy_to_sl_vec, region_offset_bevy, sl_to_bevy_rotation};
+use sl_viewer_world_api::rlv::ForcedFaceTexture;
 use sl_viewer_world_api::{
     AvatarState, FLAGS_PHANTOM, FLAGS_TEMPORARY_ON_REZ, FLAGS_USE_PHYSICS, MAX_PARENT_WALK,
     ObjectState, SelectionSet, TagContent, TrackedObject, is_hud_point,
@@ -159,6 +160,8 @@ pub struct WorldModel<'w, 's> {
     transforms: Query<'w, 's, &'static GlobalTransform>,
     /// What name tags say.
     tags: Query<'w, 's, &'static TagContent>,
+    /// The texture `@setcam_textures` draws a face with.
+    forced: Query<'w, 's, &'static ForcedFaceTexture>,
 }
 
 impl WorldModel<'_, '_> {
@@ -279,6 +282,7 @@ impl WorldModel<'_, '_> {
                     name_tag: self.tag_text(label),
                     bakes: avatars.baked_texture_ids(agent),
                     behaviour: ObjectBehaviour::default(),
+                    forced_texture: None,
                 }
             })
             .collect()
@@ -365,6 +369,12 @@ impl WorldModel<'_, '_> {
                     name_tag: None,
                     bakes: Vec::new(),
                     behaviour: behaviour_of(tracked.update_flags),
+                    forced_texture: tracked.face_entities.iter().find_map(|face| {
+                        self.forced
+                            .get(*face)
+                            .ok()
+                            .map(|ForcedFaceTexture(texture)| texture.uuid())
+                    }),
                 }
             })
             .collect()

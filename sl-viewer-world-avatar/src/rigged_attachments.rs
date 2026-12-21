@@ -47,8 +47,8 @@ use sl_viewer_world_api::{
 use sl_viewer_world_objects::asset_budget::MeshUploadBudget;
 use sl_viewer_world_objects::meshes::MeshManager;
 use sl_viewer_world_objects::objects::{
-    ObjectCategory, PendingBuilds, PendingDecodedMeshes, PendingGeometry, PrimFaceEntity,
-    SceneObject, WornPickTarget,
+    ForcedFaceTexture, ObjectCategory, PendingBuilds, PendingDecodedMeshes, PendingGeometry,
+    PrimFaceEntity, SceneObject, WornPickTarget, drawn_face,
 };
 use sl_viewer_world_objects::textures::{
     FaceStores, PrimTextures, TextureAlpha, TextureManager, face_material,
@@ -582,6 +582,8 @@ pub struct RiggedStores<'w, 's> {
     /// Which faces of an object carry a PBR material, which supersedes a legacy one.
     render_materials:
         Query<'w, 's, &'static sl_viewer_world_objects::materials::ObjectRenderMaterials>,
+    /// The texture `@setcam_textures` draws an unworn animesh's faces with.
+    overrides: Option<Res<'w, sl_viewer_world_api::rlv::RlvRenderOverrides>>,
 }
 
 /// Bind every worn rigged mesh attachment whose skeleton instance is now
@@ -1132,6 +1134,14 @@ fn build_rigged_submeshes(bind: &RiggedBind<'_>, stores: &mut RiggedStores) -> V
     // one `joint_names` list). Interned into an `Arc` once so each spawned
     // submesh clones a handle rather than the slice.
     let canonical_binding: Arc<[u32]> = Arc::from(canonical);
+    // `@setcam_textures` draws an animesh standing in the world with its
+    // texture, but not one worn (the reference skips every attachment).
+    let forced = stores
+        .overrides
+        .as_deref()
+        .and_then(|overrides| overrides.forced_texture)
+        .filter(|_| worn.is_none())
+        .map(ForcedFaceTexture);
     let mut face_entities = Vec::new();
     for (index, submesh) in decoded.submeshes.iter().enumerate() {
         // Skip a submesh with no renderable geometry — the explicit `NoGeometry`
@@ -1154,7 +1164,9 @@ fn build_rigged_submeshes(bind: &RiggedBind<'_>, stores: &mut RiggedStores) -> V
                     .record_rigged_submesh(rigged_key, index, converted.id());
                 converted
             });
-        let texture_face = entry.face(index).unwrap_or(&default_face);
+        let own_face = entry.face(index).unwrap_or(&default_face);
+        let drawn = drawn_face(own_face, forced.as_ref());
+        let texture_face = &drawn;
         // A bake-on-mesh face (P17.3): its texture id is an `IMG_USE_BAKED_*`
         // sentinel meaning "show the wearer's own baked skin here". Tag it [`BomFace`]
         // (carrying the face's TE tint + UV) so `apply_bom_face_materials` textures it
@@ -1251,6 +1263,9 @@ fn build_rigged_submeshes(bind: &RiggedBind<'_>, stores: &mut RiggedStores) -> V
             PrimFaceEntity { face_id },
             ChildOf(root),
         ));
+        if let Some(forced) = forced {
+            spawned.insert(forced);
+        }
         if let Some(bom) = bom {
             spawned.insert(bom);
         } else if let Some(holder) = object_holder {

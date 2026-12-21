@@ -75,7 +75,9 @@ use sl_rlv::{
 };
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
-use sl_viewer_world_api::rlv::{RlvCameraControls, RlvCameraLimits, RlvForcedFov};
+use sl_viewer_world_api::rlv::{
+    RlvCameraControls, RlvCameraLimits, RlvForcedFov, RlvRenderOverrides,
+};
 use sl_viewer_world_api::rlv::{
     RlvConsoleKind, RlvEnvironmentSlot, RlvExtFacts, RlvSession, SETTING_DEBUG,
     SETTING_DEBUG_HIDE_UNSET_DUPLICATE, SETTING_NO_SET_ENV, ViewerRlvExt, object_attachment,
@@ -539,6 +541,9 @@ impl Plugin for RlvIntakePlugin {
             // requests go to the camera.
             .init_resource::<RlvCameraControls>()
             .init_resource::<RlvForcedFov>()
+            // What `@setcam_textures` and `@setcam_avdist` change about what is
+            // drawn, kept with the camera's view and limits.
+            .init_resource::<RlvRenderOverrides>()
             .add_message::<CameraRequest>()
             .add_systems(Update, sync_rlv_camera.after(drain_rlv_replies))
             .add_message::<RlvOutfitRequest>()
@@ -586,10 +591,15 @@ impl Plugin for RlvIntakePlugin {
 /// change: the reference's `@setcam*` toggle and modifier handlers, which
 /// switch the camera preset and pin its offsets. A forced field of view set
 /// under a clamp goes when the clamp does.
+///
+/// The render overrides are written only when they differ, so their change
+/// detection fires exactly when `@setcam_textures` or `@setcam_avdist` moved —
+/// the renderers rebuild on it.
 fn sync_rlv_camera(
     session: Option<Res<RlvSession>>,
     mut controls: ResMut<RlvCameraControls>,
     mut fov: ResMut<RlvForcedFov>,
+    mut render: ResMut<RlvRenderOverrides>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(session) = session else {
@@ -608,6 +618,7 @@ fn sync_rlv_camera(
     if limits.fov.is_none() {
         fov.unclamped();
     }
+    render.set_if_neq(RlvRenderOverrides::of(state));
 }
 
 /// The notice template a refusal raises (`RlvUtil::notifyBlocked`).

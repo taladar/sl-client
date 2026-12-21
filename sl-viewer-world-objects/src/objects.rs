@@ -66,6 +66,7 @@ use sl_viewer_kit::flexi::{
 };
 use sl_viewer_kit::geometry_cache::{GeometryCache, GeometryKey, ScaleMm, scale_mm};
 use sl_viewer_world_api::DecodedTextures;
+use sl_viewer_world_api::rlv::RlvRenderOverrides;
 use sl_viewer_world_api::targeted_ray_cast::{TargetVisibility, TargetedRayCast};
 use sl_viewer_world_api::world_has_keyboard;
 use sl_viewer_world_api::world_scoped::{WorldPurge, WorldScoped};
@@ -123,6 +124,23 @@ pub struct PrimFaceEntity {
 /// under the crosshair — the ground truth for debugging a texture-mapping bug.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct FaceTextureDebug(pub TextureFace);
+
+/// The texture `@setcam_textures` put on a face in place of its own; declared
+/// beside [`RlvRenderOverrides`] so the automation's world model can read it.
+/// [`FaceTextureDebug`] keeps the face's own texture entry, and every path that
+/// composes a face's material again from it composes [`drawn_face`] instead.
+pub use sl_viewer_world_api::rlv::ForcedFaceTexture;
+
+/// The face `face` is drawn as: itself, or with the texture `forced` names in
+/// place of its own.
+#[must_use]
+pub const fn drawn_face(face: &TextureFace, forced: Option<&ForcedFaceTexture>) -> TextureFace {
+    let mut drawn = *face;
+    if let Some(ForcedFaceTexture(texture)) = forced {
+        drawn.texture_id = *texture;
+    }
+    drawn
+}
 
 /// A face hidden because a **transparency gate** excluded it from every draw
 /// batch, rather than because something above it in the hierarchy is hidden.
@@ -252,12 +270,23 @@ const fn worn_base_priority(object: &Object) -> Priority {
 /// of a HUD out of the world-scene paths — the rigged-mesh bind, which would
 /// otherwise skin a HUD mesh onto the wearer's in-world skeleton.
 fn in_hud_attachment(state: &ObjectState, scoped: ScopedObjectId) -> bool {
+    in_attachment_where(state, scoped, is_hud_point)
+}
+
+/// Whether tracked object `scoped` is (part of) an attachment worn on a point
+/// `point_matches` accepts, walking up to the linkset root the way
+/// [`in_hud_attachment`] does.
+fn in_attachment_where(
+    state: &ObjectState,
+    scoped: ScopedObjectId,
+    point_matches: impl Fn(u8) -> bool,
+) -> bool {
     let mut current = scoped;
     for _ in 0..MAX_PARENT_WALK {
         let Some(tracked) = state.objects().get(&current) else {
             return false;
         };
-        if tracked.attachment_point.is_some_and(is_hud_point) {
+        if tracked.attachment_point.is_some_and(&point_matches) {
             return true;
         }
         if tracked.is_root {
@@ -291,6 +320,25 @@ fn object_in_hud_attachment(
         return false;
     }
     in_hud_attachment(state, parent)
+}
+
+/// Whether `object` — being spawned or rebuilt, so its own tracked entry may not
+/// exist yet — is (part of) any attachment, HUDs included: worn itself, or a
+/// linkset child of a root that is. The [`object_in_hud_attachment`] test with
+/// every point accepted.
+fn object_in_attachment(
+    state: &ObjectState,
+    attachment_point: Option<u8>,
+    is_root: bool,
+    parent: ScopedObjectId,
+) -> bool {
+    if attachment_point.is_some() {
+        return true;
+    }
+    if is_root {
+        return false;
+    }
+    in_attachment_where(state, parent, |_point| true)
 }
 
 /// A deferred geometry build waiting on an asset fetch — a mesh object on its
@@ -1363,6 +1411,46 @@ pub fn update_objects(
     }
     // Hand the unspent remainder back to the shared lane for the later mesh systems.
     mesh_budget.remaining = budget;
+}
+
+/// Rebuild every face `@setcam_textures` draws differently when the forced
+/// texture comes, goes or changes — the reference's
+/// `setAllObjectDefaultTextures` / `setAllObjectPBRDefaultTextures` pass over
+/// every object.
+///
+/// A face's material is composed once and interned, so nothing redraws it on
+/// its own. Every tracked object that is not worn and has faces is marked in
+/// [`ObjectState`] and re-emitted from the session's own object cache
+/// ([`Command::ResendCachedObjects`](sl_client_bevy::Command::ResendCachedObjects),
+/// no wire traffic): its update then rebuilds its faces as a retexture would,
+/// with the texture now in force, through the same budgeted path. The glTF
+/// faces among them follow, because a rebuilt face re-registers its render
+/// material. Worn objects are not touched; the reference leaves attachments
+/// alone.
+pub fn retexture_on_forced_texture_change(
+    overrides: Option<Res<RlvRenderOverrides>>,
+    mut state: ResMut<ObjectState>,
+    mut commands: MessageWriter<sl_client_bevy::SlCommand>,
+    mut drawn_with: Local<Option<TextureKey>>,
+) {
+    let forced = overrides
+        .as_deref()
+        .and_then(|overrides| overrides.forced_texture);
+    if *drawn_with == forced {
+        return;
+    }
+    *drawn_with = forced;
+    let local_ids = state.mark_retexture_unworn();
+    info!(
+        forced = ?forced.map(|texture| texture.uuid()),
+        objects = local_ids.len(),
+        "the RLV forced texture changed; redrawing every object not worn"
+    );
+    if !local_ids.is_empty() {
+        commands.write(sl_client_bevy::SlCommand(
+            sl_client_bevy::Command::ResendCachedObjects { local_ids },
+        ));
+    }
 }
 
 /// A scale component (metres) above this is unusual for ordinary content and
@@ -2614,6 +2702,9 @@ pub struct GeometryStores<'w, 's> {
     cache: ResMut<'w, GeometryCache>,
     /// The cross-object interned-material cache.
     material_cache: ResMut<'w, MaterialCache>,
+    /// What RLV changes about what is drawn — the `@setcam_textures` texture
+    /// a face of an unworn object is drawn with. Absent without the RLV layer.
+    overrides: Option<Res<'w, RlvRenderOverrides>>,
 }
 
 impl<'w, 's> GeometryStores<'w, 's> {
@@ -2635,6 +2726,10 @@ impl<'w, 's> GeometryStores<'w, 's> {
             material_cache: &mut self.material_cache,
             reuse: FaceReuse::none(),
             intern: MaterialInternContext::default(),
+            forced_texture: self
+                .overrides
+                .as_deref()
+                .and_then(|overrides| overrides.forced_texture),
         }
     }
 }
@@ -2665,6 +2760,9 @@ pub struct FaceBuild<'a, 'w, 's> {
     reuse: FaceReuse,
     /// The object-level inputs of the per-face material-intern decision.
     intern: MaterialInternContext,
+    /// The texture `@setcam_textures` draws every face of an unworn object
+    /// with, for this whole run (`intern` says whether this object is worn).
+    forced_texture: Option<TextureKey>,
 }
 
 /// The sculpt map and shape one [`build_sculpt_faces`] call tessellates: the
@@ -2833,8 +2931,16 @@ fn spawn_face_entity(
     priority: Priority,
     build: &mut FaceBuild,
 ) -> Entity {
+    // `@setcam_textures`: a face of an object nobody wears is drawn with the
+    // forced texture. The swap happens before the material is interned, so the
+    // texture is part of its key — a face shares only with faces drawn alike.
+    let forced = build
+        .forced_texture
+        .filter(|_| !build.intern.worn())
+        .map(ForcedFaceTexture);
+    let drawn = drawn_face(texture_face, forced.as_ref());
     let (material, shared) = intern_face_material(
-        texture_face,
+        &drawn,
         build.intern.internable(face_id, texture_face),
         build.material_cache,
         &mut build.faces,
@@ -2878,6 +2984,11 @@ fn spawn_face_entity(
     );
     let mut face = face_commands(face_id, &mut build.reuse, build.commands);
     face.try_insert(built);
+    if let Some(forced) = forced {
+        face.try_insert(forced);
+    } else {
+        face.try_remove::<ForcedFaceTexture>();
+    }
     if culled {
         face.try_insert(TransparencyCulled);
     } else {
@@ -3329,10 +3440,17 @@ fn apply_object(
     // tracked), and a HUD face's material is mutated in place (forced fullbright)
     // so HUD faces never intern.
     let is_hud = object_in_hud_attachment(state, attachment_point, is_root, parent);
+    // Whether this object is (part of) any attachment, HUD or not — which
+    // `@setcam_textures` leaves drawn with its own textures.
+    let is_worn = object_in_attachment(state, attachment_point, is_root, parent);
     // The object-level inputs of the per-face material-intern decision, threaded
     // into every face build this update runs (and retained by the deferred mesh /
     // sculpt / LOD rebuilds).
-    build.intern = MaterialInternContext::for_object(object, is_hud);
+    build.intern = MaterialInternContext::for_object(object, is_hud, is_worn);
+    // The forced texture came or went since this object's faces were built: the
+    // re-emitted update is to rebuild them even though its texture entry is
+    // the one they were built from.
+    let retexture = state.take_retexture(scoped);
 
     // The per-block components (light P25.1, particles P30.1, flexi P32.1,
     // reflection probe P33) are derived from the object where they are applied
@@ -3440,8 +3558,10 @@ fn apply_object(
         // at build time, so rebuilding the faces is what makes a texture edit show.
         // Guarded on a non-empty incoming entry, since a terse motion update carries
         // none and must not be read as "cleared to empty".
-        let texture_changed =
-            !object.texture_entry.is_empty() && object.texture_entry != existing.texture_entry;
+        // A face's drawn texture changing with `@setcam_textures` re-tessellates
+        // the same way ([`retexture_on_forced_texture_change`]).
+        let texture_changed = retexture
+            || (!object.texture_entry.is_empty() && object.texture_entry != existing.texture_entry);
         // Whether this update re-tessellates (rebuilds the faces / face materials) —
         // captured here, before `existing.shape` is overwritten below, so it can be
         // returned as this call's "built geometry" verdict for the spawn budget.
@@ -4709,7 +4829,8 @@ mod tests {
             .get_mut(&mut world)
             .map_err(|error| format!("system params: {error}"))?;
         let build = &mut stores.build();
-        build.intern = crate::material_cache::MaterialInternContext::for_object(&object, false);
+        build.intern =
+            crate::material_cache::MaterialInternContext::for_object(&object, false, false);
         let (faces, _chain) = super::build_flexi_faces(&object, parent, Priority::IDLE, build);
         state.apply(&mut world);
 
@@ -4724,6 +4845,72 @@ mod tests {
                 "a flexi face opted out of Aabb management — that makes it \
                  invisible to MeshRayCast and unpickable (viewer-flexi-prim-picking)"
             );
+        }
+        Ok(())
+    }
+
+    /// `@setcam_textures` draws an unworn prim's faces with its texture —
+    /// marked [`ForcedFaceTexture`](super::ForcedFaceTexture), their own
+    /// texture entry kept in `FaceTextureDebug` — and leaves a worn prim's
+    /// faces their own.
+    #[test]
+    fn the_forced_texture_is_drawn_on_unworn_faces_only() -> Result<(), Box<dyn core::error::Error>>
+    {
+        use crate::textures::{PrimTextures, TextureManager};
+        use bevy::ecs::system::SystemState;
+        use bevy::prelude::{Assets, Mesh, World};
+        use sl_client_bevy::{PrimLod, Priority, TextureKey};
+        use sl_viewer_kit::face_material::FaceMaterial;
+        use sl_viewer_world_api::DecodedTextures;
+        use sl_viewer_world_api::rlv::RlvRenderOverrides;
+
+        let forced = TextureKey::from(Uuid::from_u128(0xF0));
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<FaceMaterial>>();
+        world.init_resource::<TextureManager>();
+        world.init_resource::<DecodedTextures>();
+        world.init_resource::<PrimTextures>();
+        world.init_resource::<crate::meshes::MeshManager>();
+        world.init_resource::<super::GeometryCache>();
+        world.init_resource::<crate::material_cache::MaterialCache>();
+        world.insert_resource(RlvRenderOverrides {
+            forced_texture: Some(forced),
+            silhouette_distance: None,
+        });
+        let parent = world.spawn_empty().id();
+        let object = bare_object(pcode::PRIMITIVE);
+
+        let build_faces = |world: &mut World, worn: bool| -> Result<Vec<_>, String> {
+            let mut state: SystemState<super::GeometryStores> = SystemState::new(world);
+            let mut stores = state
+                .get_mut(world)
+                .map_err(|error| format!("system params: {error}"))?;
+            let build = &mut stores.build();
+            build.intern =
+                crate::material_cache::MaterialInternContext::for_object(&object, false, worn);
+            let faces =
+                super::build_prim_faces(&object, parent, Priority::IDLE, PrimLod::High, build);
+            state.apply(world);
+            Ok(faces)
+        };
+
+        let unworn = build_faces(&mut world, false)?;
+        assert!(!unworn.is_empty(), "a default prim has faces");
+        for face in unworn {
+            assert_eq!(
+                world.get::<super::ForcedFaceTexture>(face),
+                Some(&super::ForcedFaceTexture(forced))
+            );
+            let own = world
+                .get::<super::FaceTextureDebug>(face)
+                .ok_or("a face keeps its own texture entry")?;
+            assert_ne!(own.0.texture_id, forced, "its own texture is not replaced");
+        }
+        let worn = build_faces(&mut world, true)?;
+        assert!(!worn.is_empty());
+        for face in worn {
+            assert!(world.get::<super::ForcedFaceTexture>(face).is_none());
         }
         Ok(())
     }
@@ -5889,7 +6076,7 @@ mod tests {
             texture_entry: vec![7_u8; 4],
             scale: [1.0, 2.0, 3.0],
             priority: Priority::IDLE,
-            intern: MaterialInternContext::for_object(&object, false),
+            intern: MaterialInternContext::for_object(&object, false, false),
             in_world_rig,
         };
         let scoped = ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId(10));

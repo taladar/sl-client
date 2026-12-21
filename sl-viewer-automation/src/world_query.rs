@@ -278,6 +278,7 @@ mod tests {
             name_tag: None,
             bakes: Vec::new(),
             behaviour: sl_automation_proto::ObjectBehaviour::default(),
+            forced_texture: None,
         }
     }
 

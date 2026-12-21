@@ -344,6 +344,14 @@ const JELLY_SWEEP_SECONDS: f64 = 0.5;
 /// the result reads as a silhouette rather than an oddly-lit person.
 const JELLY_COLOR: Color = Color::srgb(0.3, 0.3, 0.3);
 
+/// The colour of an avatar `@setcam_avdist` draws as a silhouette — the
+/// reference's `LLColor4::silhouette`, darker than the jellydoll's grey.
+const SILHOUETTE_COLOR: Color = Color::srgb(0.05, 0.05, 0.05);
+
+/// How often who is past `@setcam_avdist` is judged again — the reference's
+/// `SECONDS_BETWEEN_SILHOUETTE_UPDATES`.
+const SILHOUETTE_JUDGE_SECONDS: f64 = 0.5;
+
 // ---------------------------------------------------------------------------
 // The model.
 // ---------------------------------------------------------------------------
@@ -372,6 +380,9 @@ pub enum JellyReason {
     TooComplex,
     /// Their attachments cover too much surface area.
     TooMuchArea,
+    /// A worn object's `@setcam_avdist` puts them past the distance at which
+    /// the user may see others (`LLVOAvatar::isRlvSilhouette`).
+    RlvSilhouette,
 }
 
 /// The limits the jelly decision is made against, mirrored from the settings so
@@ -417,6 +428,13 @@ pub struct AvatarComplexityModel {
     hidden: HashMap<Entity, Visibility>,
     /// The shared flat jellydoll material, built on first use.
     material: Option<Handle<FaceMaterial>>,
+    /// The shared, darker `@setcam_avdist` silhouette material, built on first
+    /// use.
+    silhouette_material: Option<Handle<FaceMaterial>>,
+    /// The avatars `@setcam_avdist` draws as silhouettes, judged by
+    /// [`judge_rlv_silhouettes`]: farther from the user's avatar than the
+    /// distance in force. Empty while no such restriction is held.
+    silhouettes: HashSet<AgentKey>,
     /// Whose body parts currently wear that material, so the bake materials can
     /// be handed back the moment an avatar stops being a jellydoll.
     painted: HashSet<AgentKey>,
@@ -488,6 +506,15 @@ impl AvatarComplexityModel {
         !self.jellied.is_empty() || !self.hidden.is_empty() || !self.painted.is_empty()
     }
 
+    /// Adopt the avatars `@setcam_avdist` currently draws as silhouettes.
+    fn mirror_silhouettes(&mut self, silhouettes: HashSet<AgentKey>) {
+        if self.silhouettes == silhouettes {
+            return;
+        }
+        self.silhouettes = silhouettes;
+        self.bump();
+    }
+
     /// Note that something the decision pass reads has moved.
     const fn bump(&mut self) {
         self.revision = self.revision.wrapping_add(1);
@@ -510,6 +537,7 @@ impl AvatarComplexityModel {
         self.scored_at.retain(|agent, _when| known.contains(agent));
         self.dirty.retain(|agent| known.contains(agent));
         self.painted.retain(|agent| known.contains(agent));
+        self.silhouettes.retain(|agent| known.contains(agent));
         self.known = known;
         self.bump();
         // The overrides are the user's standing intent, not scene state: an
@@ -968,6 +996,7 @@ impl Plugin for AvatarComplexityPlugin {
                     sync_complexity_friends,
                     sync_complexity_exceptions,
                     recompute_avatar_complexity,
+                    judge_rlv_silhouettes,
                     decide_avatar_appearance,
                 )
                     .chain()
@@ -1361,6 +1390,76 @@ fn visible_bake_regions(
     own_bake.map_or(0, crate::avatars::OwnLocalBake::region_count)
 }
 
+/// Judge who `@setcam_avdist` draws as a silhouette, every
+/// [`SILHOUETTE_JUDGE_SECONDS`] as the reference re-judges, and at once when
+/// the distance in force changes: every other avatar farther from the user's
+/// own avatar than that distance (`LLVOAvatar::isRlvSilhouette` measures from
+/// the agent, not the camera).
+pub(crate) fn judge_rlv_silhouettes(
+    time: Res<Time>,
+    overrides: Option<Res<sl_viewer_world_api::rlv::RlvRenderOverrides>>,
+    identity: Res<SlIdentity>,
+    avatars: Res<AvatarState>,
+    transforms: Query<&GlobalTransform>,
+    mut model: ResMut<AvatarComplexityModel>,
+    mut judged_at: Local<Option<(Option<f32>, f64)>>,
+) {
+    let distance = overrides
+        .as_deref()
+        .and_then(|overrides| overrides.silhouette_distance);
+    let now = time.elapsed_secs_f64();
+    let due = judged_at.is_none_or(|(judged_distance, at)| {
+        judged_distance != distance || now - at >= SILHOUETTE_JUDGE_SECONDS
+    });
+    if !due {
+        return;
+    }
+    *judged_at = Some((distance, now));
+    let Some(distance) = distance else {
+        model.mirror_silhouettes(HashSet::new());
+        return;
+    };
+    let Some(own) = identity.agent_id else {
+        return;
+    };
+    let Some(own_position) = avatars
+        .anchor_of(own)
+        .and_then(|anchor| transforms.get(anchor).ok())
+        .map(GlobalTransform::translation)
+    else {
+        // Where the user stands is not known yet; judge again next time.
+        return;
+    };
+    let others = avatars
+        .known_agents()
+        .into_iter()
+        .filter(|(agent, _anchor)| *agent != own)
+        .filter_map(|(agent, anchor)| {
+            transforms
+                .get(anchor)
+                .ok()
+                .map(|transform| (agent, transform.translation()))
+        });
+    let silhouettes = silhouetted(own_position, others, distance);
+    model.mirror_silhouettes(silhouettes);
+}
+
+/// The avatars among `others` (each with where it stands) farther than
+/// `distance` metres from `own` — the reference's strict
+/// `dist_vec_squared(...) > distance²`.
+fn silhouetted(
+    own: Vec3,
+    others: impl IntoIterator<Item = (AgentKey, Vec3)>,
+    distance: f32,
+) -> HashSet<AgentKey> {
+    let limit = distance * distance;
+    others
+        .into_iter()
+        .filter(|(_agent, position)| own.distance_squared(*position) > limit)
+        .map(|(agent, _position)| agent)
+        .collect()
+}
+
 /// Re-decide who is drawn as a jellydoll, from the current scores, limits,
 /// overrides and friends list. Cheap — a handful of comparisons per avatar — and
 /// run every frame so a settings change, a new friend or a fresh score takes
@@ -1381,13 +1480,21 @@ pub(crate) fn decide_avatar_appearance(
     let limits = model.limits;
     let mut decided: HashMap<AgentKey, JellyReason> = HashMap::new();
     for agent in &model.known {
-        let reason = jelly_reason(
-            own == Some(*agent),
-            model.friends.contains(agent),
-            model.override_of(*agent),
-            model.scores.get(agent).copied(),
-            limits,
-        );
+        // An `@setcam_avdist` silhouette comes before every other rule, the
+        // "always render in full" override included (the reference's
+        // `getOverallAppearance` asks `isRlvSilhouette` first); the judging
+        // pass never counts the user's own avatar.
+        let reason = if model.silhouettes.contains(agent) && own != Some(*agent) {
+            Some(JellyReason::RlvSilhouette)
+        } else {
+            jelly_reason(
+                own == Some(*agent),
+                model.friends.contains(agent),
+                model.override_of(*agent),
+                model.scores.get(agent).copied(),
+                limits,
+            )
+        };
         if let Some(reason) = reason {
             let _held = decided.insert(*agent, reason);
         }
@@ -1518,22 +1625,38 @@ pub(crate) fn apply_jellydoll(
         visibility.set_if_neq(Visibility::Hidden);
     }
 
-    // The flat silhouette material, built once.
+    // The flat jellydoll and `@setcam_avdist` silhouette materials, each built
+    // once.
     let jelly = match model.material.clone() {
         Some(handle) => handle,
         None => {
-            let handle = targets.materials.add(jelly_material());
+            let handle = targets.materials.add(flat_material(JELLY_COLOR));
             model.material = Some(handle.clone());
             handle
         }
     };
-    for (part, mut material) in &mut targets.parts {
-        if !model.jellied.contains_key(&part.agent()) {
-            // Not jellied: the bake pass owns this material — leave it alone.
-            continue;
+    let silhouette = match model.silhouette_material.clone() {
+        Some(handle) => handle,
+        None => {
+            let handle = targets.materials.add(flat_material(SILHOUETTE_COLOR));
+            model.silhouette_material = Some(handle.clone());
+            handle
         }
-        if material.0 != jelly {
-            *material = MeshMaterial3d(jelly.clone());
+    };
+    for (part, mut material) in &mut targets.parts {
+        let wanted = match model.jellied.get(&part.agent()) {
+            // Not jellied: the bake pass owns this material — leave it alone.
+            None => continue,
+            Some(JellyReason::RlvSilhouette) => &silhouette,
+            Some(
+                JellyReason::Override
+                | JellyReason::NotAFriend
+                | JellyReason::TooComplex
+                | JellyReason::TooMuchArea,
+            ) => &jelly,
+        };
+        if material.0 != *wanted {
+            *material = MeshMaterial3d(wanted.clone());
         }
     }
     // Hand the region materials back for everyone who stopped being a jellydoll:
@@ -1553,10 +1676,11 @@ pub(crate) fn apply_jellydoll(
     model.painted.extend(jellied);
 }
 
-/// The flat, unlit jellydoll material.
-fn jelly_material() -> FaceMaterial {
+/// A flat, unlit body material of `color` — the jellydoll's or the
+/// silhouette's.
+fn flat_material(color: Color) -> FaceMaterial {
     inert_face_material(StandardMaterial {
-        base_color: JELLY_COLOR,
+        base_color: color,
         unlit: true,
         ..default()
     })
@@ -1580,13 +1704,13 @@ mod tests {
         ParticleBurst, PendingCostAssets, RenderOverride, avatar_complexity, jelly_reason,
         radius_weighted_tris, texture_cost,
     };
-    use bevy::prelude::{Entity, Vec3};
+    use bevy::prelude::{Entity, Vec3, World};
     use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_bevy::{
         AgentKey, MeshKey, PRIM_LOD_COUNT, PrimShapeParams, TextureKey, Uuid, est_triangles_by_lod,
     };
     use sl_viewer_world_api::PrimComplexityFacts;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     /// A lookup with nothing in it: no mesh headers, no texture sizes, no
     /// particles — the state a freshly streamed crowd is in.
@@ -1957,5 +2081,71 @@ mod tests {
 
         model.mirror_overrides(HashMap::new());
         assert_eq!(model.override_of(agent), RenderOverride::Normal);
+    }
+
+    /// `@setcam_avdist` silhouettes exactly the avatars strictly farther than
+    /// its distance from the user's own, in three dimensions.
+    #[test]
+    fn silhouettes_are_the_avatars_strictly_past_the_distance() {
+        let near = AgentKey::from(Uuid::from_u128(1));
+        let edge = AgentKey::from(Uuid::from_u128(2));
+        let far = AgentKey::from(Uuid::from_u128(3));
+        let above = AgentKey::from(Uuid::from_u128(4));
+        let own = Vec3::new(10.0, 0.0, 10.0);
+        let others = [
+            (near, Vec3::new(12.0, 0.0, 10.0)),
+            (edge, Vec3::new(14.0, 0.0, 10.0)),
+            (far, Vec3::new(10.0, 0.0, 14.5)),
+            (above, Vec3::new(10.0, 6.0, 10.0)),
+        ];
+        let silhouettes = super::silhouetted(own, others, 4.0);
+        assert_eq!(silhouettes, HashSet::from([far, above]));
+        assert!(super::silhouetted(own, others, 10.0).is_empty());
+    }
+
+    /// A silhouette outranks every jellydoll rule, the user's "always render
+    /// in full" included, never takes the user's own avatar, and goes when the
+    /// restriction does.
+    #[test]
+    fn a_silhouette_outranks_the_always_full_override() -> Result<(), Box<dyn core::error::Error>> {
+        use bevy::ecs::system::RunSystemOnce as _;
+        use sl_client_bevy::SlIdentity;
+
+        let own = AgentKey::from(Uuid::from_u128(1));
+        let other = AgentKey::from(Uuid::from_u128(2));
+        let mut model = AvatarComplexityModel::default();
+        model.retain_known(HashSet::from([own, other]));
+        model.mirror_overrides(HashMap::from([(other, RenderOverride::AlwaysFull)]));
+        model.mirror_silhouettes(HashSet::from([own, other]));
+        let mut world = World::new();
+        world.insert_resource(model);
+        world.insert_resource(SlIdentity {
+            agent_id: Some(own),
+            ..SlIdentity::default()
+        });
+        world
+            .run_system_once(super::decide_avatar_appearance)
+            .map_err(|error| format!("the decision pass must run: {error}"))?;
+        let model = world.resource::<AvatarComplexityModel>();
+        assert_eq!(
+            model.jelly_reason_for(other),
+            Some(JellyReason::RlvSilhouette)
+        );
+        assert_eq!(model.jelly_reason_for(own), None, "never yourself");
+
+        world
+            .resource_mut::<AvatarComplexityModel>()
+            .mirror_silhouettes(HashSet::new());
+        world
+            .run_system_once(super::decide_avatar_appearance)
+            .map_err(|error| format!("the decision pass must run: {error}"))?;
+        assert_eq!(
+            world
+                .resource::<AvatarComplexityModel>()
+                .jelly_reason_for(other),
+            None,
+            "drawn in full again once the restriction goes"
+        );
+        Ok(())
     }
 }

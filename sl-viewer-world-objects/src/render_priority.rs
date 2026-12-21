@@ -56,7 +56,8 @@ use sl_client_bevy::{
 
 use crate::meshes::MeshManager;
 use crate::objects::{
-    FaceTextureDebug, ObjectCategory, ObjectDebugInfo, PrimLodTargets, SceneObject, TreeLodTargets,
+    FaceTextureDebug, ForcedFaceTexture, ObjectCategory, ObjectDebugInfo, PrimLodTargets,
+    SceneObject, TreeLodTargets,
 };
 use crate::textures::TextureManager;
 use sl_viewer_world_api::TreeTier;
@@ -127,13 +128,16 @@ pub struct RankedScene<'w, 's> {
     camera: Query<'w, 's, (&'static GlobalTransform, &'static Projection), With<ViewerCamera>>,
     /// The window, for the viewport height the pixel area is measured in.
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    /// Every face, ranked for its diffuse texture's fetch priority.
+    /// Every face, ranked for its diffuse texture's fetch priority — the one
+    /// it is drawn with, which `@setcam_textures` can make another than its
+    /// own.
     faces: Query<
         'w,
         's,
         (
             &'static GlobalTransform,
             &'static FaceTextureDebug,
+            Option<&'static ForcedFaceTexture>,
             Option<&'static RenderLayers>,
         ),
     >,
@@ -225,14 +229,15 @@ pub fn drive_render_priority(
     // by an on-screen area the HUD's own space cannot supply (P35.1).
     let mut hud_textures: HashSet<TextureKey> = HashSet::new();
     let mut hud_meshes: HashSet<MeshKey> = HashSet::new();
-    for (transform, FaceTextureDebug(face), layers) in &scene.faces {
+    for (transform, FaceTextureDebug(face), forced, layers) in &scene.faces {
+        let texture_id = forced.map_or(face.texture_id, |ForcedFaceTexture(forced)| *forced);
         let area = if on_hud_layer(layers) {
-            hud_textures.insert(face.texture_id);
+            hud_textures.insert(texture_id);
             hud_area
         } else {
             face_pixel_area(&metrics, transform, camera_position)
         };
-        let slot = texture_area.entry(face.texture_id).or_insert(0.0);
+        let slot = texture_area.entry(texture_id).or_insert(0.0);
         *slot = slot.max(area);
     }
 

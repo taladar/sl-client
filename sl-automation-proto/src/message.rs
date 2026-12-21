@@ -945,6 +945,7 @@ mod tests {
             name_tag: None,
             bakes: Vec::new(),
             behaviour: crate::world::ObjectBehaviour::default(),
+            forced_texture: None,
         }
     }
 

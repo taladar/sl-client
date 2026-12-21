@@ -493,6 +493,7 @@ mod tests {
             name_tag: None,
             bakes: Vec::new(),
             behaviour: crate::world::ObjectBehaviour::default(),
+            forced_texture: None,
         };
         let error = AutomationError::WorldTimedOut {
             locator: WorldLocator::kind(WorldKind::Object).named("Door"),

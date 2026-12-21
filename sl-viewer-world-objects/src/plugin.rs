@@ -174,6 +174,9 @@ fn schedule_frame(app: &mut App) {
             (recenter_objects, update_objects)
                 .chain()
                 .in_set(WorldPhase::ObjectsUpdated),
+            // `@setcam_textures` came, went or changed texture: mark every
+            // unworn object for a rebuild and have the session re-emit them.
+            crate::objects::retexture_on_forced_texture_change.before(update_objects),
             // Build the geometry of any mesh object whose asset just
             // decoded, and of any sculpted prim whose sculpt map just
             // decoded — both spend from the shared `MeshUploadBudget`

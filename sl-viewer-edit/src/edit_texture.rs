@@ -54,7 +54,9 @@ use crate::edit_tool::{
 use crate::face_material::FaceMaterial;
 use crate::i18n::{TransArgs, Translator};
 use crate::intents::TexturePicked;
-use crate::objects::{FaceTextureDebug, PrimFaceEntity, TEXTURE_EDIT_LOG_TARGET};
+use crate::objects::{
+    FaceTextureDebug, ForcedFaceTexture, PrimFaceEntity, TEXTURE_EDIT_LOG_TARGET, drawn_face,
+};
 use crate::ui::row;
 use crate::ui_color_picker::{ColorPicked, ColorSwatchValue, spawn_color_swatch};
 use crate::ui_combo::{ComboChanged, ComboSelection, ComboSpec, spawn_combo};
@@ -1349,13 +1351,15 @@ struct PreviewPaint<'w, 's> {
             &'static MeshMaterial3d<FaceMaterial>,
         ),
     >,
-    /// Each face's *real* decoded value and its material handle — what a revert
-    /// repaints from.
+    /// Each face's *real* decoded value, the texture `@setcam_textures` draws it
+    /// with instead, if any, and its material handle — what a revert repaints
+    /// from.
     face_textures: Query<
         'w,
         's,
         (
             &'static FaceTextureDebug,
+            Option<&'static ForcedFaceTexture>,
             &'static MeshMaterial3d<FaceMaterial>,
         ),
     >,
@@ -1906,8 +1910,9 @@ fn drive_texture_preview(
 
 /// Revert a live texture preview when the selection moves off the previewed
 /// object (a deselect, or selecting a different object, while the picker is still
-/// open): restore that object's faces' `base_color_texture` to their real
-/// (`FaceTextureDebug`) texture, since the entry was never committed. A no-op
+/// open): restore that object's faces' `base_color_texture` to the texture they
+/// are drawn with — their real (`FaceTextureDebug`) one, or the one
+/// `@setcam_textures` forces — since the entry was never committed. A no-op
 /// while the previewed object is still primary, or when nothing is previewing.
 fn revert_texture_preview_on_deselect(
     mut preview: ResMut<TexturePreview>,
@@ -1931,8 +1936,9 @@ fn revert_texture_preview_on_deselect(
         if entity != object && paint.scene.get(entity).is_ok() {
             continue;
         }
-        if let Ok((FaceTextureDebug(face), material)) = paint.face_textures.get(entity) {
-            let image = match store.diffuse_image(face.texture_id, &mut images) {
+        if let Ok((FaceTextureDebug(face), forced, material)) = paint.face_textures.get(entity) {
+            let drawn = drawn_face(face, forced);
+            let image = match store.diffuse_image(drawn.texture_id, &mut images) {
                 crate::textures::DiffuseImage::Absent => None,
                 crate::textures::DiffuseImage::Ready(handle) => Some(handle),
                 // The real texture is not decoded (unusual — it was rendering);

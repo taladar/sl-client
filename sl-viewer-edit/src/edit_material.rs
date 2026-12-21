@@ -67,7 +67,9 @@ use crate::legacy_materials::{
 };
 use crate::material_preview::MaterialPreview;
 use crate::materials::{MaterialManager, ObjectRenderMaterials, PreviewedFace};
-use crate::objects::{FaceTextureDebug, PrimFaceEntity, SceneObject};
+use crate::objects::{
+    FaceTextureDebug, ForcedFaceTexture, PrimFaceEntity, SceneObject, drawn_face,
+};
 use crate::textures::{
     FaceStores, PrimTextures, TextureAlpha, TextureManager, compose_face_material,
 };
@@ -2153,14 +2155,19 @@ fn drive_legacy_preview(
 /// end — the object is no longer the primary selection, or the build tool / Material
 /// mode has been left. Recomposes each previewed face from scratch: its diffuse
 /// Blinn-Phong look ([`compose_face_material`]) plus its real cached legacy material,
-/// exactly as the face was composed before the preview.
+/// exactly as the face was composed before the preview — with the texture
+/// `@setcam_textures` draws it with, when one does.
 fn revert_legacy_preview(
     mut preview: ResMut<LegacyPreview>,
     tool: Res<EditToolState>,
     mode: Res<MatModeState>,
     selection: Res<SelectionSet>,
     mut legacy_manager: ResMut<LegacyMaterialManager>,
-    faces: Query<(&FaceTextureDebug, &MeshMaterial3d<FaceMaterial>)>,
+    faces: Query<(
+        &FaceTextureDebug,
+        Option<&ForcedFaceTexture>,
+        &MeshMaterial3d<FaceMaterial>,
+    )>,
     mut paint: FacePaint,
 ) {
     let Some(object) = preview.object else {
@@ -2180,10 +2187,10 @@ fn revert_legacy_preview(
         if entity != object && paint.scene.get(entity).is_ok() {
             continue;
         }
-        if let Ok((FaceTextureDebug(texture_face), material)) = faces.get(entity) {
+        if let Ok((FaceTextureDebug(texture_face), forced, material)) = faces.get(entity) {
             compose_face_material(
                 &material.0,
-                texture_face,
+                &drawn_face(texture_face, forced),
                 &mut FaceStores {
                     materials: &mut paint.materials,
                     manager: &mut paint.textures,
@@ -2329,6 +2336,7 @@ fn preview_pbr_material_picked(
         &MeshMaterial3d<FaceMaterial>,
         &FaceTextureDebug,
     )>,
+    forced: Query<&ForcedFaceTexture>,
     mut paint: FacePaint,
 ) {
     let Some(ui) = ui else {
@@ -2362,6 +2370,7 @@ fn preview_pbr_material_picked(
                         base_uv,
                         entity,
                         texture_face: &texture_face,
+                        forced: forced.get(entity).ok().map(|ForcedFaceTexture(id)| *id),
                     },
                     &mut FaceStores {
                         materials: &mut paint.materials,

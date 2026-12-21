@@ -73,7 +73,7 @@ use sl_viewer_media::media_engine::{
 use sl_viewer_world_api::{
     AvatarMotion, AvatarState, ParcelMediaControl, ParcelMediaShown, ViewerCamera, on_hud_layer,
 };
-use sl_viewer_world_objects::objects::FaceTextureDebug;
+use sl_viewer_world_objects::objects::{FaceTextureDebug, ForcedFaceTexture, drawn_face};
 
 use crate::media_prim::{MediaFace, media_material, validated_media_url};
 
@@ -773,7 +773,8 @@ fn follow_parcel_media(mut inputs: ParcelMediaInputs, mut stores: PlayerStores) 
 
 /// One prim face as the scan reads it: its texture and placement, where it is,
 /// whether it is in view, whether it is on the HUD, whether it shows the parcel
-/// media, and what it wears.
+/// media, what it wears, and the texture `@setcam_textures` draws it with
+/// instead of its own.
 type ScannedFace = (
     Entity,
     &'static FaceTextureDebug,
@@ -782,6 +783,7 @@ type ScannedFace = (
     Option<&'static RenderLayers>,
     Option<&'static ParcelMediaFace>,
     Option<&'static MeshMaterial3d<FaceMaterial>>,
+    Option<&'static ForcedFaceTexture>,
 );
 
 /// What the face scan reads, bundled as one [`SystemParam`].
@@ -863,9 +865,12 @@ fn paint_parcel_media(
         });
 
     let mut texture_area: f32 = 0.0;
-    for (entity, FaceTextureDebug(tf), transform, visibility, layers, painted, worn) in &scan.faces
+    for (entity, FaceTextureDebug(tf), transform, visibility, layers, painted, worn, forced) in
+        &scan.faces
     {
-        let wears = texture.is_some_and(|texture| tf.texture_id == texture);
+        // A face shows the parcel media where it is *drawn* with the media
+        // texture: `@setcam_textures` swaps it out with every other diffuse.
+        let wears = texture.is_some_and(|texture| drawn_face(tf, forced).texture_id == texture);
         if wears && visibility.get() {
             let area = if on_hud_layer(layers) {
                 metrics.map_or(0.0, |(_metrics, _camera, screen)| screen)
@@ -1228,6 +1233,12 @@ mod tests {
         };
         let on_screen = spawn_face(screen);
         let elsewhere = spawn_face(other);
+        // A screen face `@setcam_textures` draws with another texture.
+        let forced = spawn_face(screen);
+        let _marked = app
+            .world_mut()
+            .entity_mut(forced)
+            .insert(sl_viewer_world_objects::objects::ForcedFaceTexture(other));
 
         app.world_mut()
             .write_message(SlEvent(SlSessionEvent::ParcelMediaUpdate(
@@ -1267,6 +1278,11 @@ mod tests {
             worn(&app, elsewhere)?,
             (own.id(), false),
             "another texture keeps its own"
+        );
+        assert_eq!(
+            worn(&app, forced)?,
+            (own.id(), false),
+            "a screen drawn with the forced texture shows no media"
         );
         assert_eq!(
             app.world().resource::<ParcelMediaShown>().texture,

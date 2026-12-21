@@ -628,6 +628,52 @@ impl RlvCameraLimits {
     }
 }
 
+/// The texture `@setcam_textures` put on a face in place of its own when the
+/// face was built ([`RlvRenderOverrides::forced_texture`]).
+///
+/// The face's own texture entry stays what the object *is* — which the water
+/// exclusion, the picker and the legacy material passes read — while this says
+/// what it is *drawn* with: every path that composes a face's material again
+/// composes the forced texture instead, and the texture priority pass ranks it
+/// rather than the hidden one. Absent on a face drawn with its own texture; a
+/// rebuild writes or removes it.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForcedFaceTexture(pub TextureKey);
+
+/// What the held `@setcam_*` restrictions change about what is **drawn**
+/// rather than where the camera is: the texture `@setcam_textures` puts on
+/// every in-world face and the distance past which `@setcam_avdist` turns
+/// other avatars into silhouettes.
+///
+/// The RLV layer writes it only when one of them changes, so its change
+/// detection is the toggle the renderers act on: the object pipeline
+/// rebuilds the faces it affects, the particle clouds re-resolve their
+/// sprites and the avatar pipeline re-judges who is a silhouette.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
+pub struct RlvRenderOverrides {
+    /// The texture every in-world face is drawn with instead of its own
+    /// (`@setcam_textures`): every face of an object that is not worn, its
+    /// glTF base colour too, and every particle sprite. `None` when nothing
+    /// forces one.
+    pub forced_texture: Option<TextureKey>,
+    /// How far from the agent, metres, another avatar stays drawn in full
+    /// (`@setcam_avdist`); anyone farther is a flat silhouette. `None` when
+    /// nothing holds it.
+    pub silhouette_distance: Option<f32>,
+}
+
+impl RlvRenderOverrides {
+    /// The overrides `state`'s restrictions set.
+    #[must_use]
+    pub fn of(state: &RlvState) -> Self {
+        let rules = state.camera();
+        Self {
+            forced_texture: rules.forced_texture().map(TextureKey::from),
+            silhouette_distance: rules.silhouette_distance(),
+        }
+    }
+}
+
 /// A field of view an object forced with `@setcam_fov=force`, which holds for
 /// this session only: the reference stops saving `CameraAngle` while RLV has
 /// changed it (`RlvForceHandler<RLV_BHVR_SETCAM_FOV>`).
@@ -1538,6 +1584,34 @@ mod tests {
             "setting-desc-RenderResolutionDivisor",
         );
         settings
+    }
+
+    /// The render overrides follow the held `@setcam_textures` and
+    /// `@setcam_avdist`, and go with them.
+    #[test]
+    fn the_render_overrides_follow_the_held_restrictions() -> Result<(), TestError> {
+        use super::RlvRenderOverrides;
+        use sl_client_bevy::TextureKey;
+        use sl_rlv::{RlvCommand, RlvState};
+
+        let collar = Uuid::from_u128(1);
+        let mut state = RlvState::new();
+        assert_eq!(
+            RlvRenderOverrides::of(&state),
+            RlvRenderOverrides::default()
+        );
+        let _held = state.apply(collar, &RlvCommand::parse_field("setcam_textures=n")?);
+        let _held = state.apply(collar, &RlvCommand::parse_field("setcam_avdist:8=n")?);
+        let overrides = RlvRenderOverrides::of(&state);
+        let forced = TextureKey::from(sl_rlv::IMG_DEFAULT);
+        assert_eq!(overrides.forced_texture, Some(forced));
+        assert_eq!(overrides.silhouette_distance, Some(8.0));
+        let _released = state.apply(collar, &RlvCommand::parse_field("clear")?);
+        assert_eq!(
+            RlvRenderOverrides::of(&state),
+            RlvRenderOverrides::default()
+        );
+        Ok(())
     }
 
     /// With no settings store, the one writable row still *reads* — "the world

@@ -54,7 +54,9 @@ use sl_viewer_world_api::world_scoped::{WorldPurge, WorldScoped, WorldScopedAppE
 use sl_viewer_world_api::{
     FLAGS_OBJECT_YOU_OWNER, MediaFocus, MediaTarget, MediaWorldClick, ViewerCamera,
 };
-use sl_viewer_world_objects::objects::{FaceTextureDebug, PrimFaceEntity, SceneObject};
+use sl_viewer_world_objects::objects::{
+    FaceTextureDebug, ForcedFaceTexture, PrimFaceEntity, SceneObject,
+};
 
 /// The hard cap on simultaneously live in-world media surfaces (the
 /// reference's `PluginInstancesTotal`).
@@ -690,6 +692,9 @@ struct MediaStores<'w, 's> {
     faces: Query<'w, 's, (&'static PrimFaceEntity, &'static FaceTextureDebug)>,
     /// The face's current material, recorded as the restore point.
     mesh_materials: Query<'w, 's, &'static MeshMaterial3d<FaceMaterial>>,
+    /// The faces `@setcam_textures` draws with its texture, which keep it
+    /// over their media.
+    forced: Query<'w, 's, (), With<ForcedFaceTexture>>,
     /// What swaps the material onto the face entity.
     commands: Commands<'w, 's>,
 }
@@ -706,6 +711,8 @@ struct MediaPaint<'a, 'w, 's> {
     faces: &'a Query<'w, 's, (&'static PrimFaceEntity, &'static FaceTextureDebug)>,
     /// The face's current material, recorded as the restore point.
     mesh_materials: &'a Query<'w, 's, &'static MeshMaterial3d<FaceMaterial>>,
+    /// The faces `@setcam_textures` draws with its texture.
+    forced: &'a Query<'w, 's, (), With<ForcedFaceTexture>>,
     /// What swaps the material onto the face entity.
     commands: &'a mut Commands<'w, 's>,
 }
@@ -721,6 +728,7 @@ impl<'w, 's> MediaStores<'w, 's> {
                 materials: &mut self.materials,
                 faces: &self.faces,
                 mesh_materials: &self.mesh_materials,
+                forced: &self.forced,
                 commands: &mut self.commands,
             },
         )
@@ -914,9 +922,18 @@ fn drive_media_surfaces(
                 // placement the media material has to follow. Without this a
                 // face whose texture was edited while it played lost its media
                 // for good — the surface stayed "live", so nothing restarted it.
-                let wearing_media = face_entity
-                    .and_then(|entity| paint.mesh_materials.get(entity).ok())
-                    .is_some_and(|worn| worn.0 == active.material);
+                // A face `@setcam_textures` draws with its texture wears no
+                // media material; it is settled once that was let go.
+                let wearing_media = match face_entity {
+                    Some(entity) if paint.forced.contains(entity) => {
+                        active.material == Handle::default()
+                    }
+                    Some(entity) => paint
+                        .mesh_materials
+                        .get(entity)
+                        .is_ok_and(|worn| worn.0 == active.material),
+                    None => false,
+                };
                 let placement_unchanged = face_entity
                     .and_then(|entity| paint.faces.get(entity).ok())
                     .is_none_or(|(_face, FaceTextureDebug(tf))| {
@@ -1006,6 +1023,13 @@ fn start_media_surface(
 /// Swap `entity`'s material for the media material sampling the surface's
 /// image (recording the original for restore). Also used to re-apply after a
 /// face rebuild.
+///
+/// A face `@setcam_textures` draws with its texture keeps it: the reference
+/// swaps the media texture out with every other diffuse
+/// (`LLFace::setDefaultTexture`). The media goes on playing and the face stays
+/// a media face for the pointer, and the material it would show is let go,
+/// along with any restore point, so closing it leaves the forced texture where
+/// it is; the face's rebuild when the restriction lifts puts the media back.
 fn apply_media_material(
     entity: Entity,
     target: &MediaTarget,
@@ -1022,6 +1046,15 @@ fn apply_media_material(
         .map(|(_face, FaceTextureDebug(tf))| texture_face_uv_transform(tf))
         .unwrap_or_default();
     active.applied_uv = uv_transform;
+    if paint.forced.contains(entity) {
+        if let Ok(mut entity_commands) = paint.commands.get_entity(entity) {
+            entity_commands.insert(MediaFace { target: *target });
+        }
+        active.face_entity = entity;
+        active.restore = Handle::default();
+        active.material = Handle::default();
+        return;
+    }
     let material = media_material(paint.materials, slot, uv_transform);
     let Ok(mut entity_commands) = paint.commands.get_entity(entity) else {
         return;

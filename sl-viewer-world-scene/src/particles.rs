@@ -95,7 +95,7 @@ use bevy::prelude::*;
 use crate::render_overrides::RenderOverrides;
 use bevy::render::batching::NoAutomaticBatching;
 use sl_client_bevy::{
-    ParticleSystem, TextureUpload, particle_pattern, upload_decoded, upload_pixels,
+    ParticleSystem, TextureKey, TextureUpload, particle_pattern, upload_decoded, upload_pixels,
 };
 
 use sl_viewer_kit::coords::sl_to_bevy_rotation;
@@ -669,8 +669,12 @@ pub struct Cloud {
     /// coordinates).
     entity: Entity,
     /// The system this cloud's emitter was last configured for; a change resets the
-    /// emitter and re-resolves the texture.
+    /// emitter.
     system: ParticleSystem,
+    /// The sprite the cloud is drawn with ([`shown_sprite`]): the source's
+    /// named texture or the one `@setcam_textures` forces, `None` for the
+    /// default soft blob. A change re-resolves the texture.
+    shown: Option<TextureKey>,
     /// The resolved diffuse texture handle (the source's sprite, or the default soft
     /// blob until — or unless — the named sprite decodes).
     texture: Handle<Image>,
@@ -1030,6 +1034,8 @@ pub struct ParticleTuning<'w, 's> {
     /// `SL_VIEWER_DISABLE_HUD_PARTICLES` (P35.4): the reference's
     /// `RenderHUDParticles` flag, mirrored. Defaulted on (HUD particles emit).
     overrides: Res<'w, RenderOverrides>,
+    /// The texture `@setcam_textures` draws every in-world particle with.
+    rlv: Option<Res<'w, sl_viewer_world_api::rlv::RlvRenderOverrides>>,
     /// A throttle so the live-count diagnostic logs periodically, not every frame.
     log_timer: Local<'s, f32>,
 }
@@ -1076,9 +1082,11 @@ pub fn drive_particles(
     let ParticleTuning {
         settings,
         overrides,
+        rlv,
         mut log_timer,
     } = tuning;
     let hud_disabled = overrides.hud_particles_disabled;
+    let forced_texture = rlv.as_deref().and_then(|rlv| rlv.forced_texture);
     // One clamped step drives both the emitter and the integration, mirroring the
     // reference's single `llmin(..., 0.1f)` — see [`MAX_SIM_DT`].
     let dt = sim_dt(time.delta_secs());
@@ -1126,6 +1134,7 @@ pub fn drive_particles(
                 particles: Vec::new(),
                 entity: spawn_cloud_entity(&mut commands, &quad, entity, is_hud),
                 system: system.clone(),
+                shown: shown_sprite(system.texture_id, forced_texture, is_hud),
                 texture: default_image.0.clone(),
                 texture_applied: false,
                 visible: false,
@@ -1151,7 +1160,17 @@ pub fn drive_particles(
 
         // A re-tuned source (a fresh `llParticleSystem`) is taken in place.
         if cloud.system != *system {
-            retune(cloud, system, &default_image);
+            retune(cloud, system);
+        }
+        // The sprite drawn: the source's own, or the one `@setcam_textures`
+        // forces on every particle but a HUD's (the reference swaps the
+        // texture of each `LL_VO_PART_GROUP`, attachments' included, and leaves
+        // `LL_VO_HUD_PART_GROUP` alone).
+        let shown = shown_sprite(system.texture_id, forced_texture, is_hud);
+        if cloud.shown != shown {
+            cloud.shown = shown;
+            cloud.texture_applied = false;
+            cloud.texture = default_image.0.clone();
         }
 
         // Advance the existing particles (dropping the dead), then emit this
@@ -1175,14 +1194,7 @@ pub fn drive_particles(
 
         // Resolve the source's diffuse texture through the shared pipeline (or keep
         // the default sprite), recording it on the cloud once it decodes.
-        apply_cloud_texture(
-            cloud,
-            system,
-            &mut manager,
-            &store,
-            &mut images,
-            &default_image,
-        );
+        apply_cloud_texture(cloud, &mut manager, &store, &mut images, &default_image);
 
         // Update the per-frame render inputs on the cloud entity: the compact instance
         // buffer (the GPU expands each particle into a camera-facing billboard) and the
@@ -1252,7 +1264,11 @@ pub fn drive_particles(
 /// `llParticleSystem`: clearing the particles and restarting the emitter on any
 /// difference, as this did, drained a steady stream to a few particles at each
 /// update there.
-fn retune(cloud: &mut Cloud, system: &ParticleSystem, default_image: &DefaultParticleImage) {
+///
+/// A changed texture is not handled here: the sprite the cloud is drawn with
+/// is compared on its own every frame ([`shown_sprite`]), since
+/// `@setcam_textures` changes it without the system changing.
+fn retune(cloud: &mut Cloud, system: &ParticleSystem) {
     debug!(
         "particle source re-tuned: was {:?}, now {:?}",
         cloud.system, system
@@ -1265,11 +1281,19 @@ fn retune(cloud: &mut Cloud, system: &ParticleSystem, default_image: &DefaultPar
         cloud.emitter.start_over();
         cloud.history.note_restart();
     }
-    if cloud.system.texture_id != system.texture_id {
-        cloud.texture_applied = false;
-        cloud.texture = default_image.0.clone();
-    }
     cloud.system = system.clone();
+}
+
+/// The sprite a cloud is drawn with: `forced` (the texture
+/// `@setcam_textures` draws everything with) for an in-world source, else the
+/// source's own `named` texture; `None` is the default soft blob. A HUD
+/// source keeps its own.
+fn shown_sprite(
+    named: Option<TextureKey>,
+    forced: Option<TextureKey>,
+    is_hud: bool,
+) -> Option<TextureKey> {
+    if is_hud { named } else { forced.or(named) }
 }
 
 /// Spawn the world-space render entity for a particle source's cloud, returning
@@ -1354,14 +1378,14 @@ pub fn retire_orphaned_clouds(
     }
 }
 
-/// Resolve a cloud's diffuse texture: request the source's named texture through
-/// the shared pipeline and record it on the cloud once it decodes, or keep the
-/// procedural default sprite when the source names none. The recorded handle is
-/// carried into [`ParticleDrawParams`], from which the render world builds the
-/// cloud's material bind group (rebuilt only when the handle changes).
+/// Resolve a cloud's diffuse texture: request the sprite it is drawn with
+/// (`Cloud::shown`) through the shared pipeline and record it on the cloud once
+/// it decodes, or keep the procedural default sprite when there is none. The
+/// recorded handle is carried into [`ParticleDrawParams`], from which the render
+/// world builds the cloud's material bind group (rebuilt only when the handle
+/// changes).
 fn apply_cloud_texture(
     cloud: &mut Cloud,
-    system: &ParticleSystem,
     manager: &mut TextureManager,
     store: &DecodedTextures,
     images: &mut Assets<Image>,
@@ -1370,7 +1394,7 @@ fn apply_cloud_texture(
     if cloud.texture_applied {
         return;
     }
-    match system.texture_id {
+    match cloud.shown {
         Some(texture_id) => {
             // Boosted like an avatar texture so a visible emitter's sprite loads
             // promptly rather than queued behind nearer prims.
@@ -2112,6 +2136,7 @@ mod tests {
             particles: Vec::new(),
             entity: source,
             system: live_system(),
+            shown: None,
             texture: bevy::prelude::Handle::default(),
             texture_applied: false,
             visible: false,
@@ -2189,6 +2214,7 @@ mod tests {
             particles: Vec::new(),
             entity: source,
             system: live_system(),
+            shown: None,
             texture: bevy::prelude::Handle::default(),
             texture_applied: false,
             visible: false,
@@ -2217,6 +2243,7 @@ mod tests {
             particles: Vec::new(),
             entity: source,
             system: live_system(),
+            shown: None,
             texture: bevy::prelude::Handle::default(),
             texture_applied: false,
             visible: false,
@@ -2268,11 +2295,10 @@ mod tests {
 
     /// A re-tuned system is taken in place, as the reference re-unpacks an
     /// existing source: the particles out keep flying and the emitter keeps
-    /// its timing, unless a source with a finite life had that life changed;
-    /// the sprite is resolved again only for a new texture.
+    /// its timing, unless a source with a finite life had that life changed.
     #[test]
     fn a_retuned_system_keeps_the_stream_unless_its_life_changed() {
-        use super::{Cloud, DefaultParticleImage, EmitInto, Emitter, retune};
+        use super::{Cloud, EmitInto, Emitter, retune};
         use bevy::math::{Quat, Vec3};
         use bevy::prelude::{Entity, Handle};
 
@@ -2281,6 +2307,7 @@ mod tests {
             particles: Vec::new(),
             entity: Entity::PLACEHOLDER,
             system: live_system(),
+            shown: None,
             texture: Handle::default(),
             texture_applied: true,
             visible: true,
@@ -2302,12 +2329,11 @@ mod tests {
         );
         let out = cloud.particles.len();
         assert!(out > 0, "the stream emitted");
-        let default_image = DefaultParticleImage(Handle::default());
 
         // The same stream under another CRC, as an update may carry it.
         let mut recrc = live_system();
         recrc.crc = 0x1234;
-        retune(&mut cloud, &recrc, &default_image);
+        retune(&mut cloud, &recrc);
         assert_eq!(cloud.particles.len(), out, "the particles out keep flying");
         assert_eq!(cloud.history.restarts, 0);
         assert!(cloud.texture_applied, "the same sprite is kept");
@@ -2316,28 +2342,37 @@ mod tests {
         // A source that lives forever keeps its timing whatever its start age.
         let mut aged = recrc.clone();
         aged.start_age = 1.0;
-        retune(&mut cloud, &aged, &default_image);
+        retune(&mut cloud, &aged);
         assert_eq!(cloud.history.restarts, 0);
 
         // A finite life set anew starts the source over.
         let mut finite = aged.clone();
         finite.max_age = 5.0;
-        retune(&mut cloud, &finite, &default_image);
+        retune(&mut cloud, &finite);
         assert_eq!(cloud.history.restarts, 1);
         assert_eq!(
             cloud.particles.len(),
             out,
             "a new life keeps the particles out"
         );
+    }
 
-        // Another sprite is resolved again.
-        let mut sprite = finite.clone();
-        sprite.texture_id = Some(sl_client_bevy::TextureKey::from(
-            sl_client_bevy::Uuid::from_u128(7),
-        ));
-        retune(&mut cloud, &sprite, &default_image);
-        assert!(!cloud.texture_applied);
-        assert_eq!(cloud.history.restarts, 1);
+    /// `@setcam_textures` draws every in-world particle with its texture, the
+    /// default blob included, but leaves a HUD's particles their own; with no
+    /// forced texture a source keeps its own sprite.
+    #[test]
+    fn the_forced_texture_replaces_every_in_world_sprite() {
+        use super::shown_sprite;
+        use sl_client_bevy::{TextureKey, Uuid};
+
+        let own = Some(TextureKey::from(Uuid::from_u128(7)));
+        let forced = Some(TextureKey::from(Uuid::from_u128(9)));
+        assert_eq!(shown_sprite(own, None, false), own);
+        assert_eq!(shown_sprite(None, None, false), None);
+        assert_eq!(shown_sprite(own, forced, false), forced);
+        assert_eq!(shown_sprite(None, forced, false), forced);
+        assert_eq!(shown_sprite(own, forced, true), own);
+        assert_eq!(shown_sprite(None, forced, true), None);
     }
 
     /// The probe's reader lists each simulated source's cloud with its render
@@ -2364,6 +2399,7 @@ mod tests {
                     particles: Vec::new(),
                     entity: render,
                     system: live_system(),
+                    shown: None,
                     texture: bevy::prelude::Handle::default(),
                     texture_applied: false,
                     visible: true,

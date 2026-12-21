@@ -553,6 +553,78 @@ mod test {
         Ok(())
     }
 
+    /// The texture a bare `@setcam_textures` draws the world with — the
+    /// reference's `IMG_DEFAULT`.
+    const DEFAULT_TEXTURE: Uuid = Uuid::from_u128(0xd211_4404_dd59_4a4d_8e6c_4935_9e91_bbf0);
+
+    /// The texture the stage names in `@setcam_textures:<uuid>`.
+    const NAMED_TEXTURE: Uuid = Uuid::from_u128(0x5e7c_a000_0000_4000_8000_0000_0000_0001);
+
+    /// Wait until every volume (`pcode` 9) standing in `alpha`'s world, and
+    /// at least one, reads `forced` as the texture its faces are drawn with.
+    async fn every_volume_drawn_with(
+        alpha: &Viewer,
+        what: &str,
+        forced: Option<Uuid>,
+    ) -> Result<(), BodyError> {
+        let objects = alpha.world().locator(WorldLocator::kind(WorldKind::Object));
+        let started = tokio::time::Instant::now();
+        loop {
+            let volumes: Vec<_> = objects
+                .nodes()
+                .await?
+                .into_iter()
+                .filter(|node| node.pcode == 9)
+                .collect();
+            let astray: Vec<_> = volumes
+                .iter()
+                .filter(|node| node.forced_texture != forced)
+                .collect();
+            if !volumes.is_empty() && astray.is_empty() {
+                return Ok(());
+            }
+            if started.elapsed() >= WAIT {
+                return Err(format!(
+                    "{what}: not every volume is drawn with {forced:?} after {WAIT:?} ({} \
+                     volumes); these are not: {:?}",
+                    volumes.len(),
+                    astray
+                        .iter()
+                        .map(|node| (node.to_string(), node.forced_texture))
+                        .collect::<Vec<_>>()
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
+    /// `@setcam_textures` typed into the console draws every object standing
+    /// in the region with the default texture, then with the one its option
+    /// names, and with their own again once it is lifted — each a rebuild of
+    /// the scene's faces from the objects the session keeps.
+    #[sl_e2e::stage_test]
+    fn the_console_draws_the_world_with_a_forced_texture() -> Result<(), TestError> {
+        stage("rlv_camera_textures").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            enable_rlv(alpha).await?;
+            open_console(alpha).await?;
+            every_volume_drawn_with(alpha, "before any restriction", None).await?;
+
+            run(alpha, "@setcam_textures=n").await?;
+            every_volume_drawn_with(alpha, "@setcam_textures", Some(DEFAULT_TEXTURE)).await?;
+            run(alpha, "@setcam_textures=y").await?;
+            every_volume_drawn_with(alpha, "the lifted @setcam_textures", None).await?;
+
+            run(alpha, &format!("@setcam_textures:{NAMED_TEXTURE}=n")).await?;
+            every_volume_drawn_with(alpha, "@setcam_textures:<uuid>", Some(NAMED_TEXTURE)).await?;
+            run(alpha, &format!("@setcam_textures:{NAMED_TEXTURE}=y")).await?;
+            every_volume_drawn_with(alpha, "the lifted @setcam_textures:<uuid>", None).await?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     // ---- Library presets by name -----------------------------------------
 
     /// How long the Library's `Environments` folder may take to be fetched

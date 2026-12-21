@@ -46,7 +46,8 @@ use sl_client_bevy::{
 use crate::legacy_materials::{LegacyMaterialManager, preview_legacy_material};
 use crate::material_cache::SharedFaceMaterial;
 use crate::objects::{
-    FaceTextureDebug, PrimFaceEntity, SceneObject, TransparencyCulled, is_fully_transparent,
+    FaceTextureDebug, ForcedFaceTexture, PrimFaceEntity, SceneObject, TransparencyCulled,
+    drawn_face, is_fully_transparent,
 };
 use crate::textures::{
     DerivedImage, FaceStores, FaceStoresParam, TextureAlpha, TextureApplyBudget, TextureDecoded,
@@ -209,6 +210,22 @@ struct FaceIdentity {
     entity: Entity,
     /// The face's texture-entry glow (`TextureFace::glow`).
     glow: f32,
+    /// The texture `@setcam_textures` draws the face with
+    /// ([`ForcedFaceTexture`]), which takes the base-colour slot of its glTF
+    /// material too (the reference's `setAllObjectPBRDefaultTextures`).
+    forced: Option<TextureKey>,
+}
+
+impl FaceIdentity {
+    /// The identity of face `entity` with texture-entry `glow` and the
+    /// [`ForcedFaceTexture`] it was built with, if any.
+    fn new(entity: Entity, glow: f32, forced: Option<&ForcedFaceTexture>) -> Self {
+        Self {
+            entity,
+            glow,
+            forced: forced.map(|ForcedFaceTexture(texture)| *texture),
+        }
+    }
 }
 
 /// One registered PBR face as [`MaterialManager::pbr_faces`] reports it.
@@ -258,6 +275,10 @@ struct FaceSlot {
     /// Captured with the rest of the face's texture entry, and refreshed on every
     /// (re)build, since a texture-entry change re-tessellates.
     glow: f32,
+    /// The texture `@setcam_textures` puts in the base-colour slot, captured
+    /// from the face at registration; a change of it rebuilds the face, which
+    /// registers it again.
+    forced: Option<TextureKey>,
 }
 
 /// Where one material asset's fetch and decode stand
@@ -363,6 +384,10 @@ pub struct PreviewedFace<'a> {
     /// The face's `TextureEntry` value, which the Blinn-Phong revert recomposes
     /// from and whose glow a new registration keeps.
     pub texture_face: &'a TextureFace,
+    /// The texture `@setcam_textures` draws the face with
+    /// ([`ForcedFaceTexture`]), if any: it stands in for the texture entry's
+    /// in the revert, and for the base colour of the material shown.
+    pub forced: Option<TextureKey>,
 }
 
 impl MaterialManager {
@@ -440,6 +465,7 @@ impl MaterialManager {
                 base_uv,
                 entity: face.entity,
                 glow: face.glow,
+                forced: face.forced,
             },
         );
         self.request(id);
@@ -476,10 +502,11 @@ impl MaterialManager {
             self.face_slots.get(&key).map(|slot| slot.handle.id())
         );
         if let Some(slot) = self.face_slots.get_mut(&key) {
-            if slot.material_id == id {
+            if slot.material_id == id && slot.forced == face.forced {
                 return false;
             }
             slot.material_id = id;
+            slot.forced = face.forced;
         } else {
             let _prev = self.face_slots.insert(
                 key,
@@ -489,6 +516,7 @@ impl MaterialManager {
                     base_uv,
                     entity: face.entity,
                     glow: face.glow,
+                    forced: face.forced,
                 },
             );
         }
@@ -517,6 +545,7 @@ impl MaterialManager {
             base_uv,
             entity,
             texture_face,
+            forced,
         } = face;
         if id.uuid().is_nil() {
             // Revert a face that had no material back to its Blinn-Phong layer.
@@ -529,6 +558,7 @@ impl MaterialManager {
                     return;
                 }
                 slot.material_id = id;
+                slot.forced = forced;
             }
             None => {
                 let _prev = self.face_slots.insert(
@@ -539,6 +569,7 @@ impl MaterialManager {
                         base_uv,
                         entity,
                         glow: texture_face.glow,
+                        forced,
                     },
                 );
             }
@@ -555,7 +586,9 @@ impl MaterialManager {
     /// face actually had a PBR slot (so the caller re-registers its legacy
     /// specular/normal material only for a real revert). Used by the picker's
     /// nil-id revert ([`preview_face_material`]) and Phase 3's in-world clear
-    /// ([`revert_removed_render_materials`]).
+    /// ([`revert_removed_render_materials`]). The diffuse layer is drawn with the
+    /// texture `@setcam_textures` forced onto the face when it registered, if
+    /// any, in place of `texture_face`'s own.
     pub(crate) fn revert_face_to_diffuse(
         &mut self,
         key: FaceKey,
@@ -580,7 +613,7 @@ impl MaterialManager {
         }
         compose_face_material(
             handle,
-            texture_face,
+            &drawn_face(texture_face, removed.forced.map(ForcedFaceTexture).as_ref()),
             stores,
             MATERIAL_TEXTURE_PRIORITY,
             TextureAlpha::Mask,
@@ -877,9 +910,10 @@ pub fn update_material_caps(
 
 /// The freshly-built faces [`register_pbr_materials`] registers: each one's
 /// entity, its material handle, its face index, the texture entry it was built
-/// from (for the glow term of the transparency gate) and the geometry holder to
-/// look its material id up in. Named because a query of five terms is past what
-/// `clippy::type_complexity` accepts inline.
+/// from (for the glow term of the transparency gate), the texture
+/// `@setcam_textures` draws it with (for its base colour) and the geometry
+/// holder to look its material id up in. Named because a query of six terms is
+/// past what `clippy::type_complexity` accepts inline.
 type NewFaces<'w, 's> = Query<
     'w,
     's,
@@ -888,6 +922,7 @@ type NewFaces<'w, 's> = Query<
         &'static MeshMaterial3d<FaceMaterial>,
         &'static PrimFaceEntity,
         &'static FaceTextureDebug,
+        Option<&'static ForcedFaceTexture>,
         &'static ChildOf,
     ),
     (Changed<PrimFaceEntity>, Without<SharedFaceMaterial>),
@@ -918,7 +953,7 @@ pub fn register_pbr_materials(
     new_faces: NewFaces,
     holders: Query<&ObjectRenderMaterials>,
 ) {
-    for (entity, material, face, FaceTextureDebug(texture_face), child_of) in &new_faces {
+    for (entity, material, face, FaceTextureDebug(texture_face), forced, child_of) in &new_faces {
         let Ok(holder) = holders.get(child_of.parent()) else {
             continue;
         };
@@ -941,10 +976,7 @@ pub fn register_pbr_materials(
             AssetKey::from(material_id),
             material.0.clone(),
             base_uv,
-            FaceIdentity {
-                entity,
-                glow: texture_face.glow,
-            },
+            FaceIdentity::new(entity, texture_face.glow, forced),
         );
         recompose_face(&mut manager, &mut textures, &mut materials, key);
     }
@@ -964,6 +996,37 @@ pub struct RiggedFaceHolder {
     pub glow: f32,
 }
 
+/// The rigged faces [`register_rigged_pbr_materials`] joins: each one's
+/// entity, material handle, face index, geometry holder and the texture
+/// `@setcam_textures` draws it with. Named because the tuple is past what
+/// `clippy::type_complexity` accepts inline.
+type RiggedFaces<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static MeshMaterial3d<FaceMaterial>,
+        &'static PrimFaceEntity,
+        &'static RiggedFaceHolder,
+        Option<&'static ForcedFaceTexture>,
+    ),
+>;
+
+/// The private (unshared) faces under a geometry holder that
+/// [`register_changed_render_materials`] refreshes: each one's material handle,
+/// face index, texture entry and the texture `@setcam_textures` draws it with.
+type HolderFaces<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static MeshMaterial3d<FaceMaterial>,
+        &'static PrimFaceEntity,
+        &'static FaceTextureDebug,
+        Option<&'static ForcedFaceTexture>,
+    ),
+    Without<SharedFaceMaterial>,
+>;
+
 /// Join each rigged face to its object's [`ObjectRenderMaterials`], as
 /// [`register_pbr_materials`] and [`register_changed_render_materials`] do for a
 /// prim face: a worn PBR mesh commonly has a transparent placeholder for its
@@ -972,12 +1035,7 @@ pub fn register_rigged_pbr_materials(
     mut manager: ResMut<MaterialManager>,
     mut textures: ResMut<TextureManager>,
     mut materials: ResMut<Assets<FaceMaterial>>,
-    faces: Query<(
-        Entity,
-        &MeshMaterial3d<FaceMaterial>,
-        &PrimFaceEntity,
-        &RiggedFaceHolder,
-    )>,
+    faces: RiggedFaces,
     fresh: Query<(), (With<RiggedFaceHolder>, Changed<PrimFaceEntity>)>,
     changed_holders: Query<(), Changed<ObjectRenderMaterials>>,
     holders: Query<&ObjectRenderMaterials>,
@@ -985,7 +1043,7 @@ pub fn register_rigged_pbr_materials(
     if fresh.is_empty() && changed_holders.is_empty() {
         return;
     }
-    for (entity, material, face, rigged) in &faces {
+    for (entity, material, face, rigged, forced) in &faces {
         let is_fresh = fresh.contains(entity);
         if !is_fresh && !changed_holders.contains(rigged.holder) {
             continue;
@@ -1005,10 +1063,7 @@ pub fn register_rigged_pbr_materials(
         let base_uv = materials
             .get(&material.0)
             .map_or(Affine2::IDENTITY, |standard| standard.base.uv_transform);
-        let identity = FaceIdentity {
-            entity,
-            glow: rigged.glow,
-        };
+        let identity = FaceIdentity::new(entity, rigged.glow, forced);
         // A re-bind spawns a new face with a new handle under the same key, which
         // `refresh_face_material` would see as unchanged.
         if is_fresh {
@@ -1051,18 +1106,12 @@ pub fn register_changed_render_materials(
     mut textures: ResMut<TextureManager>,
     mut materials: ResMut<Assets<FaceMaterial>>,
     changed: Query<(&ObjectRenderMaterials, &Children), Changed<ObjectRenderMaterials>>,
-    faces: Query<
-        (
-            &MeshMaterial3d<FaceMaterial>,
-            &PrimFaceEntity,
-            &FaceTextureDebug,
-        ),
-        Without<SharedFaceMaterial>,
-    >,
+    faces: HolderFaces,
 ) {
     for (holder, children) in &changed {
         for child in children.iter() {
-            let Ok((material, face, FaceTextureDebug(texture_face))) = faces.get(child) else {
+            let Ok((material, face, FaceTextureDebug(texture_face), forced)) = faces.get(child)
+            else {
                 continue;
             };
             let face_index = face.face_id.as_usize();
@@ -1082,10 +1131,7 @@ pub fn register_changed_render_materials(
                 AssetKey::from(material_id),
                 &material.0,
                 base_uv,
-                FaceIdentity {
-                    entity: child,
-                    glow: texture_face.glow,
-                },
+                FaceIdentity::new(child, texture_face.glow, forced),
             ) {
                 recompose_face(&mut manager, &mut textures, &mut materials, key);
             }
@@ -1491,6 +1537,7 @@ pub fn apply_blinn_phong_hide(
             continue;
         };
         let handle = slot.handle.clone();
+        let forced = slot.forced.map(ForcedFaceTexture);
         for pbr_slot in PbrSlot::ALL {
             drop_texture_patches(&mut manager, &handle, pbr_slot);
         }
@@ -1499,7 +1546,8 @@ pub fn apply_blinn_phong_hide(
         else {
             continue;
         };
-        let texture_face = *texture_face;
+        // Drawn with the texture `@setcam_textures` forces, if it does.
+        let texture_face = drawn_face(texture_face, forced.as_ref());
         // The face renders its Blinn-Phong layer while it is hidden, so it is the
         // *legacy* transparency verdict that applies to it — the glTF one belongs
         // to a composition this face is not showing. Leaving the PBR answer
@@ -1602,6 +1650,7 @@ fn recompose_face(
     let base_uv = slot.base_uv;
     let entity = slot.entity;
     let glow = slot.glow;
+    let forced = slot.forced;
     let decoded = manager.decoded.get(&material_id).copied();
     debug!(
         "recomposing {} face {} on material {} ({})",
@@ -1619,6 +1668,13 @@ fn recompose_face(
     if let Some(over) = manager.overrides.get(&key) {
         over.apply_to(&mut effective);
     }
+    // `@setcam_textures` takes the base-colour slot whatever the material and
+    // its override name there, keeping the slot's own placement — the
+    // reference rewrites only the texture id (`setAllObjectPBRDefaultTextures`).
+    if let Some(forced) = forced {
+        effective.base_color_texture =
+            Some(forced_base_color(effective.base_color_texture, forced));
+    }
     // The glTF half of the reference's transparency gate, decided from the
     // material this face actually renders — the base with its override folded on,
     // which is what an override that zeroes (or restores) the base-colour alpha
@@ -1630,6 +1686,16 @@ fn recompose_face(
     ));
     apply_material_scalars(materials, &handle, &effective, base_uv);
     request_material_textures(manager, textures, materials, &handle, &effective);
+}
+
+/// The base-colour texture slot with `forced` in place of whatever texture it
+/// names, keeping its `KHR_texture_transform` (the identity when the material
+/// named no base-colour texture).
+fn forced_base_color(slot: Option<GltfTexture>, forced: TextureKey) -> GltfTexture {
+    GltfTexture {
+        id: forced,
+        transform: slot.map(|texture| texture.transform).unwrap_or_default(),
+    }
 }
 
 /// Whether a face carrying this **composed** glTF render material is fully
@@ -2074,7 +2140,7 @@ mod tests {
                             id,
                             Handle::default(),
                             Affine2::IDENTITY,
-                            FaceIdentity { entity, glow: 0.0 },
+                            FaceIdentity::new(entity, 0.0, None),
                         );
                         recompose_face(&mut manager, &mut textures, &mut materials, (scoped, face));
                     }

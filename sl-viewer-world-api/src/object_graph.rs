@@ -327,9 +327,61 @@ pub struct ObjectState {
     /// lockstep with [`crate::TerrainState`]'s origin (both follow
     /// `SlIdentity`'s root handle).
     pub origin: Option<RegionHandle>,
+    /// Objects whose faces are to be rebuilt by their next update even when it
+    /// carries the texture entry they were built from — the texture they are
+    /// *drawn* with changed (`@setcam_textures` came or went). Marked by
+    /// [`mark_retexture`](Self::mark_retexture), consumed by
+    /// [`take_retexture`](Self::take_retexture).
+    retexture: HashSet<ScopedObjectId>,
 }
 
 impl ObjectState {
+    /// Every tracked volume (a prim, sculpt or mesh — the reference's
+    /// `LL_PCODE_VOLUME`, so no tree, grass or avatar) that is not (part of)
+    /// an attachment and has faces drawn — what `@setcam_textures` draws with
+    /// another texture — marked so its next update rebuilds its faces. Returns
+    /// the marked ids, for the caller to have those updates re-emitted.
+    pub fn mark_retexture_unworn(&mut self) -> Vec<ScopedObjectId> {
+        let marked: Vec<ScopedObjectId> = self
+            .objects
+            .iter()
+            .filter(|(scoped, tracked)| {
+                tracked.shape.pcode() == pcode::PRIMITIVE
+                    && !tracked.face_entities.is_empty()
+                    && !self.is_worn(**scoped)
+            })
+            .map(|(scoped, _tracked)| *scoped)
+            .collect();
+        self.retexture.extend(marked.iter().copied());
+        marked
+    }
+
+    /// Whether `scoped`'s next update is to rebuild its faces whatever it
+    /// carries, clearing the mark.
+    pub fn take_retexture(&mut self, scoped: ScopedObjectId) -> bool {
+        self.retexture.remove(&scoped)
+    }
+
+    /// Whether tracked object `scoped` is (part of) an attachment, HUDs
+    /// included: worn itself, or linked under a root that is.
+    #[must_use]
+    pub fn is_worn(&self, scoped: ScopedObjectId) -> bool {
+        let mut current = scoped;
+        for _ in 0..MAX_PARENT_WALK {
+            let Some(tracked) = self.objects.get(&current) else {
+                return false;
+            };
+            if tracked.attachment_point.is_some() {
+                return true;
+            }
+            if tracked.is_root {
+                return false;
+            }
+            current = tracked.parent;
+        }
+        false
+    }
+
     /// Every tracked object, keyed by its scoped id — the read side of the
     /// table. Borrowed whole rather than wrapped, because the consumers of this
     /// resource read wildly different parts of a tracked object and a reading
@@ -388,6 +440,7 @@ impl ObjectState {
 
     /// Stop tracking `scoped`, taking it out of the children index with it.
     fn take_tracked(&mut self, scoped: ScopedObjectId) -> Option<TrackedObject> {
+        let _marked = self.retexture.remove(&scoped);
         let removed = self.objects.remove(&scoped)?;
         if let Some(parent) = child_of(&removed) {
             unindex_child(&mut self.children, parent, scoped);
@@ -428,6 +481,7 @@ impl ObjectState {
         }
         self.objects.clear();
         self.children.clear();
+        self.retexture.clear();
         self.origin = None;
     }
 
@@ -1718,6 +1772,14 @@ mod tests {
             }
         }
 
+        /// Give a tracked object one drawn face, a fresh entity.
+        fn give_face(&mut self, scoped: ScopedObjectId) {
+            let face = self.world.spawn_empty().id();
+            if let Some(mut tracked) = self.state.tracked_mut(&scoped) {
+                tracked.face_entities.push(face);
+            }
+        }
+
         /// Make a tracked object an avatar (`pcode` 47).
         fn make_avatar(&mut self, scoped: ScopedObjectId) {
             if let Some(mut tracked) = self.state.tracked_mut(&scoped) {
@@ -2561,5 +2623,42 @@ mod tests {
         assert_eq!(flexi(2, 1.0), flexi(2, 5.0));
         assert_ne!(flexi(2, 1.0), flexi(3, 1.0));
         assert_ne!(flexi(2, 1.0), ShapeFingerprint::of(&prim));
+    }
+
+    /// `@setcam_textures` redraws every volume with faces that is not worn:
+    /// an attachment, its linked children and a HUD are left alone, as are an
+    /// object with nothing drawn and anything not a volume; each mark is consumed once, and a removed
+    /// object forgets its mark.
+    #[test]
+    fn only_unworn_objects_with_faces_are_marked_for_a_retexture() {
+        let mut fixture = Fixture::new();
+        let worn = fixture.track(10, 10, Some(2));
+        let worn_child = fixture.track(11, 10, None);
+        let hud = fixture.track(12, 12, Some(HUD_POINT));
+        let root = fixture.track(20, 20, None);
+        let child = fixture.track(21, 20, None);
+        let bare = fixture.track(30, 30, None);
+        let avatar = fixture.track(40, 40, None);
+        fixture.make_avatar(avatar);
+        for scoped in [worn, worn_child, hud, root, child, avatar] {
+            fixture.give_face(scoped);
+        }
+        assert!(fixture.state.is_worn(worn_child));
+        assert!(!fixture.state.is_worn(child));
+
+        let mut marked = fixture.state.mark_retexture_unworn();
+        marked.sort_by_key(|scoped| scoped.id);
+        assert_eq!(marked, vec![root, child]);
+        assert!(!fixture.state.take_retexture(bare));
+        assert!(!fixture.state.take_retexture(worn));
+        assert!(fixture.state.take_retexture(root));
+        assert!(!fixture.state.take_retexture(root), "a mark is taken once");
+
+        let _removed =
+            fixture.with_commands(|state, commands| state.remove_object(child, commands));
+        assert!(
+            !fixture.state.take_retexture(child),
+            "a removed object forgets its mark"
+        );
     }
 }

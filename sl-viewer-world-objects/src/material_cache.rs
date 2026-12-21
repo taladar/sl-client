@@ -46,7 +46,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use crate::materials::ObjectRenderMaterials;
-use crate::objects::{FaceTextureDebug, PrimFaceEntity};
+use crate::objects::{FaceTextureDebug, ForcedFaceTexture, PrimFaceEntity, drawn_face};
 use crate::texture_anim::{
     ObjectTextureAnimation, anim_applies_to_face, running_texture_animation,
 };
@@ -226,13 +226,19 @@ pub(crate) struct MaterialInternContext {
     /// material is forced fullbright (`unlit`) in place by
     /// `hud::apply_hud_fullbright`.
     hud: bool,
+    /// Whether the object is (part of) an attachment, HUDs included. Not an
+    /// intern input itself: it decides whether `@setcam_textures` swaps the
+    /// face's texture before the key is taken, and rides here because this is
+    /// the object-level context every deferred rebuild already keeps.
+    worn: bool,
 }
 
 impl MaterialInternContext {
-    /// The intern context of `object`. `hud` is passed in (rather than derived
-    /// here) because recognising a HUD linkset **child** needs the tracked
-    /// parent chain, which only the object-lifecycle caller holds.
-    pub(crate) fn for_object(object: &Object, hud: bool) -> Self {
+    /// The intern context of `object`. `hud` and `worn` are passed in (rather
+    /// than derived here) because recognising a linkset **child** of a HUD or
+    /// of any attachment needs the tracked parent chain, which only the
+    /// object-lifecycle caller holds.
+    pub(crate) fn for_object(object: &Object, hud: bool, worn: bool) -> Self {
         Self {
             texture_animation: running_texture_animation(object.texture_animation),
             pbr_faces: object
@@ -242,7 +248,13 @@ impl MaterialInternContext {
                 .map(|reference| reference.face)
                 .collect(),
             hud,
+            worn,
         }
+    }
+
+    /// Whether the object is (part of) an attachment.
+    pub(crate) const fn worn(&self) -> bool {
+        self.worn
     }
 
     /// Whether the face `face_id` / `face` may share a cached material: false
@@ -266,8 +278,9 @@ impl MaterialInternContext {
 }
 
 /// Give `face` a private (unshared) material recomposed from its
-/// [`FaceTextureDebug`] texture entry, and drop its [`SharedFaceMaterial`]
-/// marker. A full recompose (not a clone) so the
+/// [`FaceTextureDebug`] texture entry as it is drawn (with any
+/// [`ForcedFaceTexture`] in place of its own texture), and drop its
+/// [`SharedFaceMaterial`] marker. A full recompose (not a clone) so the
 /// [`PrimTextures`](crate::textures::PrimTextures) pending / LOD bookkeeping
 /// is re-registered for the new handle; the texture was already requested at
 /// spawn priority, so the re-request rides idle.
@@ -306,7 +319,11 @@ pub struct DetachSources<'w, 's> {
     shared_faces: Query<
         'w,
         's,
-        (&'static PrimFaceEntity, &'static FaceTextureDebug),
+        (
+            &'static PrimFaceEntity,
+            &'static FaceTextureDebug,
+            Option<&'static ForcedFaceTexture>,
+        ),
         With<SharedFaceMaterial>,
     >,
     /// Shared faces that carry a render layer (the HUD routing).
@@ -339,7 +356,7 @@ pub fn detach_shared_face_materials(
             continue;
         };
         for &face in face_entities {
-            let Ok((prim_face, texture)) = sources.shared_faces.get(face) else {
+            let Ok((prim_face, texture, forced)) = sources.shared_faces.get(face) else {
                 continue;
             };
             if !tex_anim.applies_to_face(prim_face.face_id.get()) {
@@ -349,7 +366,7 @@ pub fn detach_shared_face_materials(
                 detach_face(
                     face,
                     *prim_face,
-                    &texture.0,
+                    &drawn_face(&texture.0, forced),
                     &mut commands,
                     &mut paint.stores(),
                 );
@@ -363,7 +380,7 @@ pub fn detach_shared_face_materials(
             continue;
         };
         for &face in face_entities {
-            let Ok((prim_face, texture)) = sources.shared_faces.get(face) else {
+            let Ok((prim_face, texture, forced)) = sources.shared_faces.get(face) else {
                 continue;
             };
             let covered = render_materials
@@ -377,7 +394,7 @@ pub fn detach_shared_face_materials(
                 detach_face(
                     face,
                     *prim_face,
-                    &texture.0,
+                    &drawn_face(&texture.0, forced),
                     &mut commands,
                     &mut paint.stores(),
                 );
@@ -389,14 +406,14 @@ pub fn detach_shared_face_materials(
         if !on_hud_layer(Some(layers)) {
             continue;
         }
-        let Ok((prim_face, texture)) = sources.shared_faces.get(face) else {
+        let Ok((prim_face, texture, forced)) = sources.shared_faces.get(face) else {
             continue;
         };
         if detached.insert(face) {
             detach_face(
                 face,
                 *prim_face,
-                &texture.0,
+                &drawn_face(&texture.0, forced),
                 &mut commands,
                 &mut paint.stores(),
             );
@@ -407,14 +424,14 @@ pub fn detach_shared_face_materials(
     // selection) never touch a shared material.
     for node in sources.selection.iter() {
         for descendant in sources.children.iter_descendants(node.entity) {
-            let Ok((prim_face, texture)) = sources.shared_faces.get(descendant) else {
+            let Ok((prim_face, texture, forced)) = sources.shared_faces.get(descendant) else {
                 continue;
             };
             if detached.insert(descendant) {
                 detach_face(
                     descendant,
                     *prim_face,
-                    &texture.0,
+                    &drawn_face(&texture.0, forced),
                     &mut commands,
                     &mut paint.stores(),
                 );

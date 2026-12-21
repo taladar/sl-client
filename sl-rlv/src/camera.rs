@@ -265,6 +265,36 @@ impl<'state> RlvCameraRules<'state> {
         })
     }
 
+    /// The texture every in-world face is drawn with while `@setcam_textures`
+    /// holds, or `None` when nothing forces one.
+    ///
+    /// The reference switches on the modifier having a value rather than on the
+    /// behaviour (`RlvBehaviourModifierHandler<RLV_MODIFIER_SETCAM_TEXTURE>`),
+    /// so once an object holds `@setcam` only that object's texture counts, and
+    /// none at all when it set none. A bare `@setcam_textures` contributes
+    /// `IMG_DEFAULT`, the texture an unresolved asset is drawn with.
+    #[must_use]
+    pub fn forced_texture(&self) -> Option<Uuid> {
+        let modifiers = self.state.modifiers();
+        modifiers
+            .has_value(RlvModifier::SetcamTexture)
+            .then(|| modifiers.value(RlvModifier::SetcamTexture).as_uuid())
+            .flatten()
+    }
+
+    /// How far from the agent other avatars stay drawn in full while
+    /// `@setcam_avdist` holds; anyone farther is drawn as a silhouette
+    /// (`LLVOAvatar::isRlvSilhouette`). `None` when nothing holds it.
+    ///
+    /// The reference asks whether the behaviour is held and then reads the
+    /// modifier, whose value in force is the largest distance any object asked
+    /// for (or the `@setcam` holder's).
+    #[must_use]
+    pub fn silhouette_distance(&self) -> Option<f32> {
+        self.has(RlvBehaviour::SetcamAvdist)
+            .then(|| self.float(RlvModifier::SetcamAvdist))
+    }
+
     /// The eye offset a modifier sets, in the agent's frame (x forward, y
     /// left, z up).
     fn eye_offset_value(&self) -> Option<[f32; 3]> {
@@ -661,6 +691,53 @@ mod tests {
         assert_eq!(rules.avatar_distance_limits(), None);
         assert_eq!(rules.fov_limits(), None);
         assert!(!rules.is_preset_locked());
+    }
+
+    #[test]
+    fn a_bare_setcam_textures_forces_the_default_texture() -> Result<(), TestError> {
+        let mut state = RlvState::new();
+        assert_eq!(state.camera().forced_texture(), None);
+        apply(&mut state, COLLAR, "setcam_textures=n")?;
+        assert_eq!(
+            state.camera().forced_texture(),
+            Some(crate::modifier::IMG_DEFAULT)
+        );
+        apply(&mut state, COLLAR, "setcam_textures=y")?;
+        assert_eq!(state.camera().forced_texture(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_setcam_holder_alone_decides_the_forced_texture() -> Result<(), TestError> {
+        let chosen = Uuid::from_u128(0x5e7);
+        let mut state = RlvState::new();
+        apply(&mut state, CUFFS, &format!("setcam_textures:{chosen}=n"))?;
+        assert_eq!(state.camera().forced_texture(), Some(chosen));
+        // The camera's holder set no texture, so nothing is forced while it
+        // holds the camera, and the cuffs' texture is back once it lets go.
+        apply(&mut state, COLLAR, "setcam=n")?;
+        assert_eq!(state.camera().forced_texture(), None);
+        apply(&mut state, COLLAR, "setcam=y")?;
+        assert_eq!(state.camera().forced_texture(), Some(chosen));
+        Ok(())
+    }
+
+    #[test]
+    fn the_largest_silhouette_distance_is_in_force() -> Result<(), TestError> {
+        let mut state = RlvState::new();
+        assert_eq!(state.camera().silhouette_distance(), None);
+        apply(&mut state, COLLAR, "setcam_avdist:4=n")?;
+        apply(&mut state, CUFFS, "setcam_avdist:10=n")?;
+        assert_eq!(state.camera().silhouette_distance(), Some(10.0));
+        apply(&mut state, CUFFS, "setcam_avdist:10=y")?;
+        assert_eq!(state.camera().silhouette_distance(), Some(4.0));
+        // The deprecated synonym is the same restriction.
+        apply(&mut state, CUFFS, "camavdist:2=n")?;
+        assert_eq!(state.camera().silhouette_distance(), Some(4.0));
+        apply(&mut state, COLLAR, "setcam_avdist:4=y")?;
+        apply(&mut state, CUFFS, "camavdist:2=y")?;
+        assert_eq!(state.camera().silhouette_distance(), None);
+        Ok(())
     }
 
     #[test]

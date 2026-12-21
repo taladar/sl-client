@@ -327,6 +327,11 @@ pub struct WorldNode {
     /// the grid's answer. Left out when it is none of them, and for an avatar.
     #[serde(default, skip_serializing_if = "ObjectBehaviour::is_plain")]
     pub behaviour: ObjectBehaviour,
+    /// For an object, the texture a worn object's `@setcam_textures` draws its
+    /// faces with in place of their own; left out while they are drawn with
+    /// their own, as an attachment's always are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forced_texture: Option<Uuid>,
 }
 
 /// The three behaviour flags an object's owner sets on the Build window's
@@ -452,6 +457,7 @@ mod tests {
             name_tag: None,
             bakes: Vec::new(),
             behaviour: ObjectBehaviour::default(),
+            forced_texture: None,
         }
     }
 
