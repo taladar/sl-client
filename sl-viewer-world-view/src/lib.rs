@@ -31,6 +31,7 @@
 
 pub mod arrival;
 pub mod camera;
+pub mod camera_rlv;
 pub mod gpu_pick;
 pub mod harness_status;
 pub mod hover_tooltip;

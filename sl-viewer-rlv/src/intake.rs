@@ -75,13 +75,14 @@ use sl_rlv::{
 };
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
+use sl_viewer_world_api::rlv::{RlvCameraControls, RlvCameraLimits, RlvForcedFov};
 use sl_viewer_world_api::rlv::{
     RlvConsoleKind, RlvEnvironmentSlot, RlvExtFacts, RlvSession, SETTING_DEBUG,
     SETTING_DEBUG_HIDE_UNSET_DUPLICATE, SETTING_NO_SET_ENV, ViewerRlvExt, object_attachment,
     rlv_flag, rlv_is_enabled, swallows_owner_say,
 };
 use sl_viewer_world_api::rlv_gate::{RlvBlocked, RlvNotice, RlvViewerMirror, mirror_gate_inputs};
-use sl_viewer_world_api::{AvatarControls, AvatarState, ObjectState};
+use sl_viewer_world_api::{AvatarControls, AvatarState, CameraRequest, ObjectState};
 use uuid::Uuid;
 
 use crate::force::{
@@ -533,6 +534,13 @@ impl Plugin for RlvIntakePlugin {
             // running.
             .init_resource::<RlvForceState>()
             .init_resource::<sl_viewer_world_api::rlv::RlvTeleportCancelLock>()
+            // The RLV camera view and the forced field of view, kept in step
+            // with the held restrictions after the intake; mode and focus
+            // requests go to the camera.
+            .init_resource::<RlvCameraControls>()
+            .init_resource::<RlvForcedFov>()
+            .add_message::<CameraRequest>()
+            .add_systems(Update, sync_rlv_camera.after(drain_rlv_replies))
             .add_message::<RlvOutfitRequest>()
             // What became of an object's inventory offer, told by the offer
             // card and the inventory.
@@ -573,6 +581,34 @@ impl Plugin for RlvIntakePlugin {
 }
 
 // --- Systems --------------------------------------------------------------
+
+/// Keep the RLV camera view in step with the held restrictions whenever they
+/// change: the reference's `@setcam*` toggle and modifier handlers, which
+/// switch the camera preset and pin its offsets. A forced field of view set
+/// under a clamp goes when the clamp does.
+fn sync_rlv_camera(
+    session: Option<Res<RlvSession>>,
+    mut controls: ResMut<RlvCameraControls>,
+    mut fov: ResMut<RlvForcedFov>,
+    mut seen: Local<Option<u64>>,
+) {
+    let Some(session) = session else {
+        return;
+    };
+    if *seen == Some(session.revision()) {
+        return;
+    }
+    *seen = Some(session.revision());
+    let state = session.state();
+    controls.view.sync(state);
+    let limits = RlvCameraLimits::of(state);
+    if controls.limits != limits {
+        controls.limits = limits;
+    }
+    if limits.fov.is_none() {
+        fov.unclamped();
+    }
+}
 
 /// The notice template a refusal raises (`RlvUtil::notifyBlocked`).
 #[must_use]

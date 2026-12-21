@@ -408,6 +408,43 @@ mod tests {
         Ok(())
     }
 
+    /// A setting held for saving keeps the value it had when the hold began in
+    /// the file while the live value moves, and gets it back on release — what
+    /// RLV's field-of-view clamp needs.
+    #[test]
+    fn a_held_setting_saves_and_restores_the_value_from_before() -> Result<(), TestError> {
+        let dir = tempdir()?;
+        let path = dir.join("global.toml");
+
+        let mut store = SettingsStore::new();
+        store.register("Angle", SettingValue::F32(1.0), "a persisted angle")?;
+        store.set(Scope::Global, "Angle", SettingValue::F32(0.8))?;
+        store.hold_saved(Scope::Global, "Angle")?;
+        store.set(Scope::Global, "Angle", SettingValue::F32(0.3))?;
+        // A second hold keeps the first's value.
+        store.hold_saved(Scope::Global, "Angle")?;
+        assert!(store.is_saved_held(Scope::Global, "Angle"));
+        assert_eq!(store.get_f32("Angle")?.to_bits(), 0.3_f32.to_bits());
+        store.save_scope(Scope::Global, &path)?;
+
+        let mut reloaded = SettingsStore::new();
+        reloaded.register("Angle", SettingValue::F32(1.0), "a persisted angle")?;
+        assert!(reloaded.load_scope(Scope::Global, &path)?);
+        assert_eq!(reloaded.get_f32("Angle")?.to_bits(), 0.8_f32.to_bits());
+
+        assert!(store.release_saved(Scope::Global, "Angle"));
+        assert_eq!(store.get_f32("Angle")?.to_bits(), 0.8_f32.to_bits());
+        assert!(!store.release_saved(Scope::Global, "Angle"));
+
+        // A hold over no override at all releases back to the default.
+        let _had = store.reset(Scope::Global, "Angle");
+        store.hold_saved(Scope::Global, "Angle")?;
+        store.set(Scope::Global, "Angle", SettingValue::F32(0.3))?;
+        assert!(store.release_saved(Scope::Global, "Angle"));
+        assert_eq!(store.get_f32("Angle")?.to_bits(), 1.0_f32.to_bits());
+        Ok(())
+    }
+
     /// Switching persistence on a name the store never heard of is an error,
     /// not a silent no-op.
     #[test]

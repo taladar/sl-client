@@ -321,7 +321,7 @@ fn parse_force_wear(command: &RlvCommand, option: &str) -> Result<RlvForceWear, 
 }
 
 /// A UUID the way `LLUUID::set` takes one: the 36-character hyphenated form.
-fn parse_uuid(text: &str) -> Option<Uuid> {
+pub(crate) fn parse_uuid(text: &str) -> Option<Uuid> {
     (text.len() == 36)
         .then(|| Uuid::parse_str(text).ok())
         .flatten()
@@ -346,7 +346,7 @@ fn parse_force_bool(text: &str) -> Option<bool> {
 
 /// `sscanf("%lf/%lf/%lf")`: three numbers separated by `/`, the last of which
 /// may be followed by anything.
-fn parse_vector<T: core::str::FromStr + Copy + Default>(text: &str) -> Option<[T; 3]> {
+pub(crate) fn parse_vector<T: core::str::FromStr + Copy + Default>(text: &str) -> Option<[T; 3]> {
     let mut parts = text.splitn(3, '/');
     let x = parts.next()?.trim_start().parse::<T>().ok()?;
     let y = parts.next()?.trim_start().parse::<T>().ok()?;

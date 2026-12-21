@@ -295,6 +295,23 @@ impl ViewerSettings {
         self.store.reset(scope, name)
     }
 
+    /// Hold the value saved for `name` in `scope` at what it is now (see
+    /// [`SettingsStore::hold_saved`](sl_settings::SettingsStore::hold_saved)),
+    /// logging and swallowing an (unregistered) error so a bad name can never
+    /// abort a frame.
+    pub fn hold_saved(&mut self, scope: Scope, name: &str) {
+        if let Err(error) = self.store.hold_saved(scope, name) {
+            warn!("settings: could not hold {name} in the {scope:?} scope: {error}");
+        }
+    }
+
+    /// End a hold and put the held value back (see
+    /// [`SettingsStore::release_saved`](sl_settings::SettingsStore::release_saved)).
+    /// Returns whether a hold was released.
+    pub fn release_saved(&mut self, scope: Scope, name: &str) -> bool {
+        self.store.release_saved(scope, name)
+    }
+
     /// Whether the per-avatar account scope has been resolved and loaded (post
     /// login). Consumers that seed themselves from a saved *account* value wait
     /// for this, since the account overrides are not in the store until then.

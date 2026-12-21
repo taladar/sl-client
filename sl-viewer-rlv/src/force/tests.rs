@@ -3,8 +3,9 @@
 
 use pretty_assertions::assert_eq;
 use sl_rlv::{
-    RlvActionSource, RlvAgentFacts, RlvCurrentCommand, RlvGroupThrottle, RlvItemKind, RlvObject,
-    RlvOutfit, RlvSharedSettings, RlvState, RlvWearableSlot, RlvWornInventory,
+    RlvActionSource, RlvAgentFacts, RlvCameraFocus, RlvCameraModeRequest, RlvCameraView,
+    RlvCurrentCommand, RlvFocusTarget, RlvGroupThrottle, RlvItemKind, RlvObject, RlvOutfit,
+    RlvSharedSettings, RlvState, RlvWearableSlot, RlvWornInventory,
 };
 use sl_viewer_world_api::rlv::{RlvEnvironmentSlot, RlvExtFacts, ViewerRlvExt};
 use sl_viewer_world_api::rlv_inventory::{RlvInventoryItem, RlvInventoryMirror};
@@ -59,6 +60,8 @@ struct TestWorld {
     now: f64,
     /// The `@setgroup` throttle.
     throttle: RlvGroupThrottle,
+    /// The RLV camera view.
+    camera: RlvCameraView,
 }
 
 impl TestWorld {
@@ -88,6 +91,7 @@ impl TestWorld {
             hover_enabled: true,
             now: 100.0,
             throttle: RlvGroupThrottle::default(),
+            camera: RlvCameraView::new(),
         })
     }
 }
@@ -174,6 +178,10 @@ impl RlvForceWorld for TestWorld {
 
     fn agent_facts(&self) -> RlvAgentFacts {
         RlvAgentFacts::of(AGENT)
+    }
+
+    fn camera_view(&mut self) -> Option<&mut RlvCameraView> {
+        Some(&mut self.camera)
     }
 }
 
@@ -373,5 +381,83 @@ fn an_attachthis_from_an_object_not_yet_worn_waits_for_it() -> Result<(), TestEr
     let mut state = RlvState::new();
     let run = say(&mut state, COLLAR, "@attachthis=force", &mut world);
     assert_eq!(run.forced.delayed, vec!["@attachthis=force".to_owned()]);
+    Ok(())
+}
+
+#[test]
+fn the_camera_force_family_asks_the_camera_and_its_locks() -> Result<(), TestError> {
+    let mut world = TestWorld::new()?;
+    let mut state = RlvState::new();
+    let run = say(&mut state, COLLAR, "@setcam_fov:1=force", &mut world);
+    assert_eq!(
+        run.forced.actions,
+        vec![RlvWorldAction::CameraFov {
+            radians: 1.0,
+            clamped: false
+        }]
+    );
+    let run = say(
+        &mut state,
+        COLLAR,
+        "@setcam_mode:mouselook=force",
+        &mut world,
+    );
+    assert_eq!(
+        run.forced.actions,
+        vec![RlvWorldAction::CameraMode(RlvCameraModeRequest::Mouselook)]
+    );
+
+    // The cuffs take the camera: only they may set the field of view now.
+    let _held = say(&mut state, CUFFS, "@setcam=n", &mut world);
+    let run = say(&mut state, COLLAR, "@setcam_fov:1=force", &mut world);
+    assert!(run.forced.actions.is_empty());
+    let run = say(&mut state, CUFFS, "@setcam_fov:1=force", &mut world);
+    assert_eq!(run.forced.actions.len(), 1);
+
+    // So the collar may not pin an offset either; the cuffs may.
+    let _run = say(
+        &mut state,
+        COLLAR,
+        "@setcam_eyeoffset:-4/0/2=force",
+        &mut world,
+    );
+    assert_eq!(world.camera.eye_offset(), None);
+    let _run = say(
+        &mut state,
+        CUFFS,
+        "@setcam_eyeoffset:-4/0/2=force",
+        &mut world,
+    );
+    assert_eq!(world.camera.eye_offset(), Some([-4.0, 0.0, 2.0]));
+    Ok(())
+}
+
+#[test]
+fn a_forced_focus_needs_something_in_view() -> Result<(), TestError> {
+    let mut world = TestWorld::new()?;
+    let mut state = RlvState::new();
+    let run = say(
+        &mut state,
+        COLLAR,
+        &format!("@setcam_focus:{CHAIR};3=force"),
+        &mut world,
+    );
+    assert_eq!(
+        run.forced.actions,
+        vec![RlvWorldAction::CameraFocus(RlvCameraFocus {
+            target: RlvFocusTarget::Object(CHAIR),
+            distance: Some(3.0),
+            direction: None,
+        })]
+    );
+    let nowhere = Uuid::from_u128(0x99);
+    let run = say(
+        &mut state,
+        COLLAR,
+        &format!("@setcam_focus:{nowhere}=force"),
+        &mut world,
+    );
+    assert!(run.forced.actions.is_empty());
+    assert!(echo(&run).iter().any(|line| line.contains("bad option")));
     Ok(())
 }

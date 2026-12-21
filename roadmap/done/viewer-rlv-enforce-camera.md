@@ -2,7 +2,7 @@
 id: viewer-rlv-enforce-camera
 title: RLV — camera restrictions and vision overlay
 topic: viewer
-status: ready
+status: done
 origin: user request (2026-07); split from viewer-rlva-enforcement
 blocked_by: [viewer-rlv-restriction-state, viewer-camera-third-person-orbit]
 refs: [viewer-rlv-vision-render]
@@ -44,3 +44,29 @@ forms of `@setcam_eyeoffset` / `@setcam_eyeoffsetscale` /
 avatar-distance and FOV min/max slots); and the deprecated synonyms
 `@camzoommin` / `@camzoommax` alongside the other cam*→setcam_*
 synonyms (canonicalised by [[viewer-rlv-restriction-state]]).
+
+## Outcome (2026-12-21)
+
+Done, except `@setcam_textures` and the `@setcam_avdist` silhouettes, which
+change what is drawn rather than where the camera is, and moved to
+[[viewer-rlv-camera-render-overrides]].
+
+- `sl-rlv` `camera.rs` answers the reference's camera questions
+  (`canChangeCameraFOV`, `canChangeCameraPreset`, `canChangeToMouselook`,
+  the distance and field-of-view limits) and keeps the RLV view
+  (`CAMERA_RLV_SETCAM_VIEW`) with its three controls, switched as the
+  offset, modifier and `@setcam` handlers switch it; it reads the camera
+  `=force` commands.
+- The viewer clamps the third-person eye to the origin and avatar distances
+  and refuses a zoom further into a clamp it met; re-bases the rear view on
+  a pinned or forced eye offset, moves the focus by a focus offset and takes
+  the offset scale; blocks mouselook (key, zoom-through, force) and leaves
+  it when it becomes blocked; holds the focus on the avatar under
+  `@setcam_unlock`; carries out `@setcam_mode`, `@setcam_focus` and
+  `@setcam_fov`; and clamps the lens to `@setcam_fovmin/max`.
+- `@getcam_avdist` and `@getcam_fov` are answered from the camera.
+
+While a field-of-view clamp holds, the user's `CameraAngle` from before it is
+what the settings file keeps (`SettingsStore::hold_saved`), and it comes back
+when the clamp goes: a change made under the clamp lasts only that long, as
+the reference saves the angle when the clamp comes and restores it after.

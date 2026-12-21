@@ -108,6 +108,46 @@ pub struct FrameObject {
     pub passes_through: Vec<Entity>,
 }
 
+/// A request to the camera from outside its own input — today, an object's
+/// `@setcam_mode` and `@setcam_focus` commands. Written by the RLV layer;
+/// `sl_viewer_world_view::camera` answers it.
+///
+/// A request for mouselook is refused there while mouselook is blocked, as the
+/// reference's `changeCameraToMouselook` refuses it.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub enum CameraRequest {
+    /// Go into mouselook.
+    Mouselook,
+    /// Go into third person.
+    ThirdPerson,
+    /// Reset the view, as the `Escape` key does (`handle_reset_view`).
+    Reset,
+    /// Look at something from a given distance and direction.
+    Look(CameraLook),
+}
+
+/// What [`CameraRequest::Look`] looks at, and from where.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraLook {
+    /// The thing looked at.
+    pub target: CameraLookTarget,
+    /// How far the camera stands from it, metres. `None` is the object's size
+    /// (the length of its scale), or as close as can be for a point.
+    pub distance: Option<f32>,
+    /// From which way, from the target towards the camera, in Second Life
+    /// axes. `None` keeps the side the camera is on now.
+    pub direction: Option<[f32; 3]>,
+}
+
+/// The thing a [`CameraLook`] looks at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CameraLookTarget {
+    /// An object, or an avatar (looked at by its head), by id.
+    Object(Uuid),
+    /// A point in the current region, region metres.
+    RegionPoint([f32; 3]),
+}
+
 /// The marker on the one main viewer camera entity — the camera every world
 /// system means by "the camera", as opposed to the reflection-probe, mirror and
 /// minimap cameras that also carry `Camera3d`. Mode-agnostic: the same entity is

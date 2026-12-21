@@ -52,6 +52,7 @@ use crate::preferences::{
 };
 use crate::settings::ViewerSettings;
 use crate::settings_binding::SettingBinding;
+use crate::world_api::rlv::{RlvCameraControls, RlvForcedFov};
 use crate::world_api::{FirstPersonAvatarVisible, ViewerCamera};
 use sl_viewer_world_scene::viewer_camera::{
     DEFAULT_FIELD_OF_VIEW, MAX_FIELD_OF_VIEW, MIN_FIELD_OF_VIEW, clamp_field_of_view,
@@ -511,28 +512,86 @@ fn refresh_movement_tuning(
 /// ([`CameraBorrowed`](sl_viewer_world_view::panorama::CameraBorrowed)): a cube
 /// face is 90° on a square target, and rewriting the lens from the preference
 /// every frame would undo that between the framing and the shutter.
+///
+/// RLV has its say between the two: a field of view an object forced with
+/// `@setcam_fov=force` ([`RlvForcedFov`]) stands in for the stored one until
+/// the user moves the stored one, and `@setcam_fovmin` / `@setcam_fovmax` clamp
+/// whatever results before the lens's own limits do (`setDefaultFOV`). While
+/// they do, the user's angle from before the clamp is held for saving
+/// ([`ViewerSettings::hold_saved`]) and put back when the clamp goes, so a
+/// change made under the clamp never replaces it — as the reference saves the
+/// angle when the clamp comes and restores it after. A run's pinned lens is a
+/// harness's and stays exempt.
 fn apply_camera_fov(
-    settings: Option<Res<ViewerSettings>>,
+    mut settings: Option<ResMut<ViewerSettings>>,
     pinned: Option<Res<CameraFovOverride>>,
     borrowed: Option<Res<sl_viewer_world_view::panorama::CameraBorrowed>>,
+    rlv: (Option<Res<RlvCameraControls>>, Option<ResMut<RlvForcedFov>>),
+    mut last_stored: Local<Option<f32>>,
     mut cameras: Query<&mut Projection, With<ViewerCamera>>,
 ) {
     if borrowed.is_some() {
         return;
     }
+    let (controls, mut forced) = rlv;
     let stored = match pinned {
         // A run that pinned a lens keeps it whatever the preference says.
         Some(pinned) => pinned.radians,
         None => {
-            let Some(settings) = settings else {
+            let Some(settings) = settings.as_mut() else {
                 return;
             };
+            // Only the mutable borrows that write: a `ResMut` marks itself
+            // changed on any, and the settings' change is what every bound
+            // preference watches.
+            if let Some(forced) = forced.as_mut()
+                && forced.bypass_change_detection().take_reset_to_default()
+            {
+                // `@setcam_fov=force` with the default: the user's own angle is
+                // put back to it, and saved again from here on.
+                settings.set(
+                    Scope::Global,
+                    SETTING_CAMERA_ANGLE,
+                    SettingValue::F32(DEFAULT_FIELD_OF_VIEW),
+                );
+            }
+            // While RLV clamps the field of view, the user's angle from before
+            // is what is saved and what comes back when the clamp goes: a
+            // change made under the clamp holds for that while only.
+            let clamped = controls
+                .as_deref()
+                .is_some_and(|controls| controls.limits.fov.is_some());
+            let held = settings
+                .store()
+                .is_saved_held(Scope::Global, SETTING_CAMERA_ANGLE);
+            if clamped && !held {
+                settings.hold_saved(Scope::Global, SETTING_CAMERA_ANGLE);
+            } else if !clamped && held {
+                let _released = settings.release_saved(Scope::Global, SETTING_CAMERA_ANGLE);
+                // The angle put back is not the user moving it.
+                *last_stored = None;
+            }
             let Ok(stored) = settings.store().get_f32(SETTING_CAMERA_ANGLE) else {
                 return;
             };
-            stored
+            // The user moving the field of view takes it back from RLV.
+            if last_stored.is_some_and(|last| last.to_bits() != stored.to_bits())
+                && let Some(forced) = forced.as_mut()
+                && forced.forced().is_some()
+            {
+                forced.clear();
+            }
+            *last_stored = Some(stored);
+            forced
+                .as_deref()
+                .and_then(RlvForcedFov::forced)
+                .unwrap_or(stored)
         }
     };
+    let stored = controls
+        .as_deref()
+        .and_then(|controls| controls.limits.fov)
+        .map_or(stored, |range| range.clamp(stored));
     for mut projection in &mut cameras {
         // Read through the immutable reborrow first: `projection.as_mut()`
         // would dirty the projection unconditionally.
@@ -818,6 +877,74 @@ mod tests {
             return Err("not a perspective projection".into());
         };
         assert!((perspective.fov - FOV_MIN).abs() < 1.0e-6, "clamped to min");
+        Ok(())
+    }
+
+    /// The drawn field of view, radians.
+    fn drawn_fov(app: &App, camera: Entity) -> Result<f32, TestError> {
+        match app.world().entity(camera).get::<Projection>() {
+            Some(Projection::Perspective(perspective)) => Ok(perspective.fov),
+            _ => Err("no perspective projection".into()),
+        }
+    }
+
+    /// The stored `CameraAngle`.
+    fn stored_angle(app: &App) -> Result<f32, TestError> {
+        Ok(app
+            .world()
+            .resource::<ViewerSettings>()
+            .store()
+            .get_f32(SETTING_CAMERA_ANGLE)?)
+    }
+
+    /// Under an RLV field-of-view clamp the lens is held inside it, and an
+    /// angle the user picks meanwhile lasts only as long as the clamp: the
+    /// angle from before comes back when it goes.
+    #[test]
+    fn an_rlv_clamp_holds_the_lens_and_keeps_the_users_angle() -> Result<(), TestError> {
+        let mut app = test_app();
+        let camera = app
+            .world_mut()
+            .spawn((
+                ViewerCamera,
+                Projection::Perspective(PerspectiveProjection::default()),
+            ))
+            .id();
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            Scope::Global,
+            SETTING_CAMERA_ANGLE,
+            SettingValue::F32(1.0),
+        );
+        app.update();
+        app.insert_resource(super::RlvCameraControls {
+            limits: sl_viewer_world_api::rlv::RlvCameraLimits {
+                fov: Some(sl_viewer_world_api::rlv::RlvFovRange {
+                    min: None,
+                    max: Some(0.6),
+                }),
+                ..Default::default()
+            },
+            ..super::RlvCameraControls::default()
+        });
+        app.update();
+        assert!((drawn_fov(&app, camera)? - 0.6).abs() < 1.0e-6, "clamped");
+        // The user picks a narrower angle under the clamp.
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            Scope::Global,
+            SETTING_CAMERA_ANGLE,
+            SettingValue::F32(0.4),
+        );
+        app.update();
+        assert!((drawn_fov(&app, camera)? - 0.4).abs() < 1.0e-6);
+        // The clamp goes: the angle from before is back.
+        app.world_mut()
+            .resource_mut::<super::RlvCameraControls>()
+            .limits
+            .fov = None;
+        app.update();
+        assert!((stored_angle(&app)? - 1.0).abs() < 1.0e-6, "restored");
+        app.update();
+        assert!((drawn_fov(&app, camera)? - 1.0).abs() < 1.0e-6);
         Ok(())
     }
 

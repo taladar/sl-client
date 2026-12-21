@@ -451,6 +451,108 @@ mod test {
         Ok(())
     }
 
+    // ---- The camera ------------------------------------------------------
+
+    /// The channel the console's `@getcam_*` queries answer on.
+    const GETCAM_CHANNEL: i32 = 7362;
+
+    /// How far the camera's eye is from where the agent stands, metres.
+    async fn camera_distance(alpha: &Viewer) -> Result<f32, BodyError> {
+        let agent = alpha.agent().await?;
+        let eye = agent.camera_eye.ok_or("the viewer reports no camera eye")?;
+        let position = agent.position.ok_or("the viewer reports no position")?;
+        let [ex, ey, ez] = eye;
+        let [px, py, pz] = position;
+        Ok(((ex - px).powi(2) + (ey - py).powi(2) + (ez - pz).powi(2)).sqrt())
+    }
+
+    /// Wait until the camera's distance from the agent satisfies `holds`,
+    /// failing with `what` and the last distance seen.
+    async fn camera_distance_until(
+        alpha: &Viewer,
+        what: &str,
+        holds: impl Fn(f32) -> bool,
+    ) -> Result<f32, BodyError> {
+        let started = tokio::time::Instant::now();
+        loop {
+            let distance = camera_distance(alpha).await?;
+            if holds(distance) {
+                return Ok(distance);
+            }
+            if started.elapsed() >= WAIT {
+                return Err(
+                    format!("{what}: the camera stayed {distance:.2} m from the agent").into(),
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// **The camera restrictions** ([[viewer-rlv-enforce-camera]]), typed into
+    /// the console: `@setcam_avdistmax` pulls the third-person eye in to the
+    /// distance it names from the avatar's head, and lets it out again when
+    /// it goes; `@setcam_avdistmin` blocks mouselook, so `@setcam_mode` cannot
+    /// force it, until it goes; and `@setcam_fov=force` sets the field of
+    /// view `@getcam_fov` then reads back.
+    #[sl_e2e::stage_test]
+    fn the_console_holds_the_camera_close_and_out_of_mouselook() -> Result<(), TestError> {
+        stage("rlv_camera").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            enable_rlv(alpha).await?;
+            open_console(alpha).await?;
+
+            // The default rear view is about three metres behind the head,
+            // which is under a metre above where the agent stands.
+            let free =
+                camera_distance_until(alpha, "the default view", |distance| distance > 2.8).await?;
+            run(alpha, "@setcam_avdistmax:1.5=n").await?;
+            let _held =
+                camera_distance_until(alpha, "@setcam_avdistmax:1.5", |distance| distance < 2.5)
+                    .await?;
+            run(alpha, "@setcam_avdistmax:1.5=y").await?;
+            let _free_again = camera_distance_until(alpha, "the released maximum", |back| {
+                (back - free).abs() < 0.3
+            })
+            .await?;
+
+            let camera = alpha.expect_state(Probe::Agent).at("/camera");
+            run(alpha, "@setcam_avdistmin:2=n").await?;
+            run(alpha, "@setcam_mode:mouselook=force").await?;
+            expect_line(alpha, "INFO: @setcam_mode:mouselook=force").await?;
+            // Give a mouselook the chance to happen before saying it did not.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let _refused = camera.clone().to_equal(json!("third_person")).await?;
+            run(alpha, "@setcam_avdistmin:2=y").await?;
+            run(alpha, "@setcam_mode:mouselook=force").await?;
+            let _mouselook = camera
+                .clone()
+                .timeout(WAIT)
+                .to_equal(json!("mouselook"))
+                .await?;
+            run(alpha, "@setcam_mode:thirdperson=force").await?;
+            let _back = camera.timeout(WAIT).to_equal(json!("third_person")).await?;
+
+            run(alpha, "@setcam_fov:0.5=force").await?;
+            expect_line(alpha, "INFO: @setcam_fov:0.5=force").await?;
+            let answered = alpha.ui().window(CONSOLE).get(
+                Locator::test_id("rlv-console-line").named(format!("{GETCAM_CHANNEL}: 0.500")),
+            );
+            let started = tokio::time::Instant::now();
+            loop {
+                run(alpha, &format!("@getcam_fov={GETCAM_CHANNEL}")).await?;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if answered.count().await? > 0 {
+                    break;
+                }
+                if started.elapsed() >= WAIT {
+                    return Err("@getcam_fov never read back the forced 0.5".into());
+                }
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     // ---- Library presets by name -----------------------------------------
 
     /// How long the Library's `Environments` folder may take to be fetched

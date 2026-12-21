@@ -109,6 +109,13 @@ pub struct SettingsStore {
     global: BTreeMap<String, SettingValue>,
     /// The per-account override layer.
     account: BTreeMap<String, SettingValue>,
+    /// The global overrides held for saving ([`hold_saved`]): what was
+    /// overridden (or `None`, nothing) when the hold began.
+    ///
+    /// [`hold_saved`]: SettingsStore::hold_saved
+    held_global: BTreeMap<String, Option<SettingValue>>,
+    /// The per-account overrides held for saving.
+    held_account: BTreeMap<String, Option<SettingValue>>,
 }
 
 impl SettingsStore {
@@ -457,6 +464,71 @@ impl SettingsStore {
         Ok(())
     }
 
+    /// Hold what [`save_scope`](SettingsStore::save_scope) writes for `name` in
+    /// `scope` at its override now, whatever the live value does until
+    /// [`release_saved`](SettingsStore::release_saved).
+    ///
+    /// The one caller is RLV's field-of-view clamp: while an object limits the
+    /// field of view, a change the user makes holds for the session only, and
+    /// the angle they chose before is what is saved, and what comes back when
+    /// the clamp goes. Holding a setting already held keeps the first hold.
+    ///
+    /// # Errors
+    ///
+    /// [`SettingError::UnknownSetting`] if the setting is not registered.
+    pub fn hold_saved(&mut self, scope: Scope, name: &str) -> Result<(), SettingError> {
+        if !self.decls.contains_key(name) {
+            return Err(SettingError::UnknownSetting(name.to_owned()));
+        }
+        let current = self.scope_map(scope).get(name).cloned();
+        let _held = self
+            .held_map_mut(scope)
+            .entry(name.to_owned())
+            .or_insert(current);
+        Ok(())
+    }
+
+    /// End a [`hold_saved`](SettingsStore::hold_saved) and put the held
+    /// override back as the live one, the live value of the hold's time lost.
+    /// Returns whether a hold was released.
+    pub fn release_saved(&mut self, scope: Scope, name: &str) -> bool {
+        let Some(held) = self.held_map_mut(scope).remove(name) else {
+            return false;
+        };
+        let map = self.scope_map_mut(scope);
+        match held {
+            Some(value) => {
+                let _previous = map.insert(name.to_owned(), value);
+            }
+            None => {
+                let _previous = map.remove(name);
+            }
+        }
+        true
+    }
+
+    /// Whether `name` in `scope` is held for saving.
+    #[must_use]
+    pub fn is_saved_held(&self, scope: Scope, name: &str) -> bool {
+        self.held_map(scope).contains_key(name)
+    }
+
+    /// The held-for-saving map for a scope.
+    const fn held_map(&self, scope: Scope) -> &BTreeMap<String, Option<SettingValue>> {
+        match scope {
+            Scope::Global => &self.held_global,
+            Scope::Account => &self.held_account,
+        }
+    }
+
+    /// The mutable held-for-saving map for a scope.
+    const fn held_map_mut(&mut self, scope: Scope) -> &mut BTreeMap<String, Option<SettingValue>> {
+        match scope {
+            Scope::Global => &mut self.held_global,
+            Scope::Account => &mut self.held_account,
+        }
+    }
+
     /// Remove a setting's override in one scope, reverting it to the next layer
     /// down. Returns whether an override was actually present.
     pub fn reset(&mut self, scope: Scope, name: &str) -> bool {
@@ -466,6 +538,7 @@ impl SettingsStore {
     /// Drop every override in a scope (e.g. the account layer on logout).
     pub fn clear_scope(&mut self, scope: Scope) {
         self.scope_map_mut(scope).clear();
+        self.held_map_mut(scope).clear();
     }
 
     /// The override map for a scope.
@@ -516,7 +589,19 @@ impl SettingsStore {
     #[must_use]
     pub fn serialize_scope(&self, scope: Scope) -> String {
         let mut entries: Vec<Entry<'_>> = Vec::new();
-        for (name, value) in self.scope_map(scope) {
+        // A setting held for saving is written as it was when the hold began.
+        let held = self.held_map(scope);
+        let mut saved: BTreeMap<&str, &SettingValue> = self
+            .scope_map(scope)
+            .iter()
+            .filter(|(name, _value)| !held.contains_key(name.as_str()))
+            .map(|(name, value)| (name.as_str(), value))
+            .collect();
+        saved.extend(
+            held.iter()
+                .filter_map(|(name, value)| value.as_ref().map(|value| (name.as_str(), value))),
+        );
+        for (name, value) in saved {
             match self.decls.get(name) {
                 Some(decl) if decl.persist() => entries.push(Entry {
                     name,

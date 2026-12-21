@@ -62,9 +62,14 @@ use sl_client_bevy::{RegionHandle, SlIdentity, Vector};
 use sl_viewer_kit::coords::{bevy_to_sl_vec, sl_to_bevy_vec};
 use sl_viewer_spacenav::{FlycamAxisSettings, SpacenavInput};
 use sl_viewer_world_api::AvatarState;
+use sl_viewer_world_api::CameraRequest;
 use sl_viewer_world_api::InputContext;
 use sl_viewer_world_api::TerrainState;
-use sl_viewer_world_api::rlv::RlvExtFacts;
+use sl_viewer_world_api::rlv::{RlvCameraControls, RlvExtFacts};
+
+use crate::camera_rlv::{
+    RlvDistanceHit, apply_rlv_camera, clamp_camera, focus_shift, origin_orbit, rlv_orbit,
+};
 use sl_viewer_world_api::{
     AvatarMotion, CameraMode, CameraRig, FrameObject, MAX_DISTANCE, MAX_PITCH,
     MOUSELOOK_CROSS_DISTANCE, SceneOriginShifted, ToggleFlycam, ViewerCamera,
@@ -74,8 +79,10 @@ use sl_viewer_world_avatar::avatars::{SeatChainQuery, seat_world_transform};
 /// The agent-frame focus offset (forward, left, up metres) used only as the
 /// **fallback** third-person focus for a placeholder-sphere avatar with no head
 /// joint — one metre ahead of and above the anchor. A rigged avatar focuses on its
-/// actual head instead ([`third_person_focus`]).
-const FOCUS_OFFSET: Vec3 = Vec3::new(1.0, 0.0, 1.0);
+/// actual head instead ([`third_person_focus`]). It is also the reference's
+/// default focus offset, which an RLV focus offset is measured against
+/// ([`crate::camera_rlv::focus_shift`]).
+pub(crate) const FOCUS_OFFSET: Vec3 = Vec3::new(1.0, 0.0, 1.0);
 
 /// The mouselook eye offsets: `x` is the forward nudge (metres) from the head
 /// joint so the view looks out past the face rather than through it; `z` is the
@@ -228,7 +235,7 @@ pub struct CameraStart {
 ///
 /// The alt-zoom focus tool (`lltoolfocus`) moves this off the avatar onto a picked
 /// object; a vehicle would move it onto the seat. Defaults to the avatar.
-#[derive(Resource, Clone, Copy, Debug, Default)]
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub enum FocusTarget {
     /// The agent's own avatar (rear-view follow).
     #[default]
@@ -312,17 +319,17 @@ pub(crate) struct CameraAim {
 
 /// Component-wise vector add (`a + b`), avoiding the glam `+` operator the
 /// workspace `arithmetic_side_effects` lint trips on.
-const fn vadd(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) const fn vadd(a: Vec3, b: Vec3) -> Vec3 {
     Vec3::new(a.x + b.x, a.y + b.y, a.z + b.z)
 }
 
 /// Component-wise vector subtract (`a - b`).
-const fn vsub(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) const fn vsub(a: Vec3, b: Vec3) -> Vec3 {
     Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z)
 }
 
 /// Component-wise vector scale (`v * s`).
-const fn vscale(v: Vec3, s: f32) -> Vec3 {
+pub(crate) const fn vscale(v: Vec3, s: f32) -> Vec3 {
     Vec3::new(v.x * s, v.y * s, v.z * s)
 }
 
@@ -347,7 +354,7 @@ pub(crate) fn facing_from_yaw(sl_yaw: f32) -> Vec3 {
 /// facing, and the orbit state — the camera sits `distance` back along the rear
 /// direction (dead-behind `-flat` rotated by `azimuth` about vertical and tilted up
 /// by `elevation`). Pure, so the reference rear-view offset is unit-testable.
-fn third_person_eye(
+pub(crate) fn third_person_eye(
     focus: Vec3,
     facing: Vec3,
     azimuth: f32,
@@ -383,7 +390,7 @@ fn third_person_focus(head: Option<Vec3>, anchor: Vec3, facing: Vec3) -> Vec3 {
 /// Flatten a direction onto the horizontal plane and normalise it, falling back to
 /// Bevy `-Z` (north-ish) for a straight-up/down input so the camera never loses
 /// its heading.
-fn flatten(direction: Vec3) -> Vec3 {
+pub(crate) fn flatten(direction: Vec3) -> Vec3 {
     Vec3::new(direction.x, 0.0, direction.z)
         .try_normalize()
         .unwrap_or(Vec3::NEG_Z)
@@ -463,6 +470,11 @@ impl Plugin for CameraPlugin {
             .add_message::<ToggleFlycam>()
             .add_message::<FrameObject>()
             .add_message::<SceneOriginShifted>()
+            // RLV's requests and the clamp the zoom reads back; the RLV layer
+            // writes the requests and owns `RlvCameraControls`, which a host
+            // without it simply lacks.
+            .add_message::<CameraRequest>()
+            .init_resource::<RlvDistanceHit>()
             .add_systems(PreUpdate, sync_input_mode)
             .add_systems(
                 Update,
@@ -471,6 +483,9 @@ impl Plugin for CameraPlugin {
                     shift_focus_with_origin,
                     switch_camera_mode,
                     reset_camera_view,
+                    // After the user's own switches, so RLV has the last word
+                    // on the mode and the focus this frame.
+                    apply_rlv_camera,
                     // Ungated: its movement-resets-focus branch applies in every
                     // mode, and it has to see every change of mode or focus that
                     // makes an awaited pick out of date. Before the orbit, so
@@ -562,6 +577,7 @@ pub(crate) fn switch_camera_mode(
     actions: Res<ButtonInput<Action>>,
     spacenav: Res<SpacenavInput>,
     mut requests: MessageReader<ToggleFlycam>,
+    rlv: Option<Res<RlvCameraControls>>,
     mut mode: ResMut<CameraMode>,
     mut focus: ResMut<FocusTarget>,
     mut cameras: Query<(&Transform, &mut CameraRig), With<ViewerCamera>>,
@@ -578,10 +594,16 @@ pub(crate) fn switch_camera_mode(
     if actions.just_pressed(Action::ToggleMouselook) {
         match *mode {
             CameraMode::Mouselook => {
-                *mode = CameraMode::ThirdPerson;
-                rig.distance = rig.distance.max(MOUSELOOK_CROSS_DISTANCE);
-                *focus = FocusTarget::Avatar;
-                info!("camera: mouselook → third person (mouselook key)");
+                leave_for_third_person(&mut mode, &mut focus, &mut rig, "mouselook key");
+            }
+            // RLV may forbid mouselook (`changeCameraToMouselook` asks
+            // `canChangeToMouselook`); the key then does nothing.
+            CameraMode::ThirdPerson | CameraMode::Flycam
+                if rlv
+                    .as_deref()
+                    .is_some_and(|rlv| rlv.limits.mouselook_blocked) =>
+            {
+                info!("camera: RLV blocks mouselook; the mouselook key is refused");
             }
             CameraMode::ThirdPerson | CameraMode::Flycam => {
                 rig.aim_along(transform.forward().as_vec3());
@@ -660,28 +682,59 @@ pub(crate) fn reset_camera_view(
     if !context.is_world() || !keyboard.just_pressed(KeyCode::Escape) {
         return;
     }
+    if let Ok(mut rig) = cameras.single_mut() {
+        reset_view(&mut mode, &mut focus, &mut rig, "Escape");
+    } else {
+        *mode = CameraMode::ThirdPerson;
+        *focus = FocusTarget::Avatar;
+    }
+}
+
+/// Reset the camera to the default third-person rear view
+/// (`handle_reset_view`): what `Escape` does, and what RLV's `@setcam_unlock`
+/// and `@setcam_mode=force` ask for. `cause` names the asker in the log line.
+pub(crate) fn reset_view(
+    mode: &mut CameraMode,
+    focus: &mut FocusTarget,
+    rig: &mut CameraRig,
+    cause: &str,
+) {
     let was_flycam = *mode == CameraMode::Flycam;
     *mode = CameraMode::ThirdPerson;
     *focus = FocusTarget::Avatar;
-    if let Ok(mut rig) = cameras.single_mut() {
-        rig.reset_orbit();
-        if was_flycam {
-            // Leaving flycam **warps**, exactly as [`toggle_flycam`] and
-            // `sit_camera::clear_sit_camera_on_stand` do: the flycam pose and the
-            // rear-view follow pose are unrelated, so easing between them flies the
-            // camera through the scene. Leaving mouselook (or resetting the orbit
-            // while already in third person) deliberately keeps gliding — those
-            // poses *are* related, and the glide is the seamless transition.
-            rig.resnap();
-        }
-    }
+    rig.reset_orbit();
     if was_flycam {
+        // Leaving flycam **warps**, exactly as [`toggle_flycam`] and
+        // `sit_camera::clear_sit_camera_on_stand` do: the flycam pose and the
+        // rear-view follow pose are unrelated, so easing between them flies the
+        // camera through the scene. Leaving mouselook (or resetting the orbit
+        // while already in third person) deliberately keeps gliding — those
+        // poses *are* related, and the glide is the seamless transition.
+        rig.resnap();
         info!(
-            "camera: flycam → third person (Escape reset); the movement keys walk the avatar again"
+            "camera: flycam → third person ({cause} reset); the movement keys walk the avatar again"
         );
     } else {
-        info!("camera: reset to third-person rear view (Escape)");
+        info!("camera: reset to third-person rear view ({cause})");
     }
+}
+
+/// Leave mouselook or flycam for the third-person follow: from mouselook an
+/// orbit just outside the head, from flycam a warp, the focus back on the
+/// avatar either way. `cause` names the asker in the log line.
+pub(crate) fn leave_for_third_person(
+    mode: &mut CameraMode,
+    focus: &mut FocusTarget,
+    rig: &mut CameraRig,
+    cause: &str,
+) {
+    if *mode == CameraMode::Flycam {
+        rig.resnap();
+    }
+    rig.distance = rig.distance.max(MOUSELOOK_CROSS_DISTANCE);
+    info!("camera: {:?} → third person ({cause})", *mode);
+    *mode = CameraMode::ThirdPerson;
+    *focus = FocusTarget::Avatar;
 }
 
 /// Swap the mouse cursor to signal the third-person camera gesture the modifiers
@@ -832,11 +885,18 @@ pub(crate) fn orbit_third_person(
     mut mode: ResMut<CameraMode>,
     focus: Res<FocusTarget>,
     awaited: Res<AwaitedFocusPick>,
-    tuning: Res<CameraTuning>,
+    limits: (
+        Res<CameraTuning>,
+        Option<Res<RlvCameraControls>>,
+        Res<RlvDistanceHit>,
+    ),
     input: CameraInput,
     hover: UiHover,
     mut cameras: Query<&mut CameraRig, With<ViewerCamera>>,
 ) {
+    // The user's tuning, and what RLV holds the zoom to.
+    let (tuning, controls, hit) = limits;
+    let mouselook_blocked = controls.is_some_and(|controls| controls.limits.mouselook_blocked);
     // A wheel scroll over a blocking UI panel (a floater's scrolling list) scrolls
     // that panel, not the camera — `InputContext` is focus-based, so hovering a
     // list does not leave the world context, and without this the wheel would
@@ -872,6 +932,14 @@ pub(crate) fn orbit_third_person(
         0.0
     };
     let zoom_in = scroll + if ctrl { 0.0 } else { -drag.y * DRAG_ZOOM_RATE };
+    // A zoom pushing further against an RLV distance clamp the camera already
+    // met is refused (`allowFocusOffsetChange`): the clamp holds the eye, so the
+    // zoom would only wind up distance the user then has to unwind.
+    let zoom_in = if hit.refuses_zoom(zoom_in) {
+        0.0
+    } else {
+        zoom_in
+    };
 
     match *focus {
         // Rear-view orbit around the avatar: the orbit is avatar-relative
@@ -881,7 +949,9 @@ pub(crate) fn orbit_third_person(
             rig.elevation = (rig.elevation + elevation_delta).clamp(-MAX_PITCH, MAX_PITCH);
             if zoom_in != 0.0 {
                 let next = rig.distance * ZOOM_STEP.powf(zoom_in);
-                if zoom_in > 0.0 && next < MOUSELOOK_CROSS_DISTANCE {
+                // Under RLV's mouselook block the zoom stops at the minimum
+                // instead of going through it.
+                if zoom_in > 0.0 && next < MOUSELOOK_CROSS_DISTANCE && !mouselook_blocked {
                     // A zoom-in that would cross the minimum distance steps into
                     // mouselook — seeding the aim from the current view direction so
                     // the transition is continuous.
@@ -1708,6 +1778,17 @@ pub(crate) struct CameraOut<'w, 's> {
     cameras: Query<'w, 's, (&'static mut Transform, &'static mut CameraRig), With<ViewerCamera>>,
 }
 
+/// RLV's side of the pose pass, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the RLV view and limits it
+/// reads, and the clamp it reports back to the zoom.
+#[derive(Debug, bevy::ecs::system::SystemParam)]
+pub(crate) struct RlvPose<'w> {
+    /// The RLV view and the limits, where the RLV layer is mounted.
+    controls: Option<Res<'w, RlvCameraControls>>,
+    /// Which distance clamp the eye met this frame.
+    hit: ResMut<'w, RlvDistanceHit>,
+}
+
 /// Compute and apply the final camera pose for the active mode, easing it toward
 /// the target so mode transitions glide.
 ///
@@ -1723,10 +1804,28 @@ pub(crate) fn position_camera(
     colliders: CameraColliders,
     time: Res<Time>,
     mut out: CameraOut,
+    mut rlv: RlvPose,
 ) {
     let Ok((mut transform, mut rig)) = out.cameras.single_mut() else {
         return;
     };
+    // The RLV view's offsets, and the limits, when RLV holds the camera.
+    let (eye_offset, eye_offset_scale, focus_offset, limits) =
+        rlv.controls
+            .as_deref()
+            .map_or((None, None, None, None), |controls| {
+                (
+                    controls.view.eye_offset(),
+                    controls.view.eye_offset_scale(),
+                    controls.view.focus_offset(),
+                    Some(controls.limits),
+                )
+            });
+    let mut hit = RlvDistanceHit::default();
+    // Only the third-person pose meets a clamp; out of it, none is held.
+    if *state.mode != CameraMode::ThirdPerson && *rlv.hit != hit {
+        *rlv.hit = hit;
+    }
     out.aim.mouselook = *state.mode == CameraMode::Mouselook;
 
     // The own avatar's live world position and stable (heading-derived) facing, if
@@ -1865,16 +1964,19 @@ pub(crate) fn position_camera(
                         return;
                     };
                     let head = own.head();
-                    let focus = third_person_focus(head, anchor, facing);
-                    // The user's `CameraOffsetScale` multiplies the orbit distance
-                    // (not the angles), pushing the whole rear view in or out.
-                    let eye = third_person_eye(
-                        focus,
-                        facing,
-                        rig.azimuth,
-                        rig.elevation,
-                        rig.distance * state.tuning.offset_scale,
+                    // An RLV focus offset moves the point looked at from where
+                    // the default offset puts it.
+                    let focus = vadd(
+                        third_person_focus(head, anchor, facing),
+                        focus_shift(facing, focus_offset),
                     );
+                    // The user's `CameraOffsetScale` multiplies the orbit distance
+                    // (not the angles), pushing the whole rear view in or out; an
+                    // RLV offset scale stands in for it, and an RLV eye offset
+                    // re-bases the orbit.
+                    let scale = eye_offset_scale.unwrap_or(state.tuning.offset_scale);
+                    let (azimuth, elevation, distance) = rlv_orbit(&rig, eye_offset);
+                    let eye = third_person_eye(focus, facing, azimuth, elevation, distance * scale);
                     (eye, focus, true, true)
                 }
             };
@@ -1897,6 +1999,27 @@ pub(crate) fn position_camera(
                     clear,
                     &ignored,
                 );
+            }
+            // RLV's distance limits, after the collision and before the ground,
+            // as the reference applies them in third person whatever the focus.
+            if let Some(limits) = limits.filter(|limits| {
+                limits.avatar_distance.is_some() || limits.origin_distance.is_some()
+            }) && let Some((anchor, facing)) = avatar_pose
+            {
+                let head = third_person_focus(own.head(), anchor, facing);
+                let scale = eye_offset_scale.unwrap_or(state.tuning.offset_scale);
+                let (azimuth, elevation, distance) = origin_orbit(&rig, eye_offset);
+                let origin = third_person_eye(
+                    vadd(head, focus_shift(facing, focus_offset)),
+                    facing,
+                    azimuth,
+                    elevation,
+                    distance * scale,
+                );
+                eye = clamp_camera(eye, head, origin, &limits, &mut hit);
+            }
+            if *rlv.hit != hit {
+                *rlv.hit = hit;
             }
             // Out of the land, as the reference keeps it — the scripted sit
             // camera too, which is otherwise left where the script put it.
@@ -2879,6 +3002,7 @@ mod tests {
             .init_resource::<AwaitedFocusPick>()
             .init_resource::<GpuPicker>()
             .init_resource::<CameraTuning>()
+            .init_resource::<crate::camera_rlv::RlvDistanceHit>()
             .init_resource::<TerrainState>()
             .init_resource::<InputContext>()
             .init_resource::<ButtonInput<KeyCode>>()
@@ -3487,6 +3611,7 @@ mod tests {
         app.insert_resource(CameraMode::ThirdPerson)
             .insert_resource(FocusTarget::Point(Vec3::new(20.0, 3.0, -40.0)))
             .init_resource::<CameraTuning>()
+            .init_resource::<crate::camera_rlv::RlvDistanceHit>()
             .init_resource::<SlIdentity>()
             .init_resource::<AvatarState>()
             .init_resource::<ObjectState>()

@@ -49,8 +49,9 @@ use sl_client_bevy::{
     SkySettings, TextureKey, Uuid, azimuth_altitude_to_rotation,
 };
 use sl_rlv::{
-    RlvAttachmentPoint, RlvDebugSetting, RlvDebugValue, RlvEnvRequest, RlvEnvSource, RlvExtSource,
-    RlvObjectAttachment, RlvReply, RlvSkyBody, RlvSkyField, RlvSkyValue, RlvState, is_rlv_line,
+    DEFAULT_FIELD_OF_VIEW, RlvAttachmentPoint, RlvCameraView, RlvDebugSetting, RlvDebugValue,
+    RlvEnvRequest, RlvEnvSource, RlvExtSource, RlvObjectAttachment, RlvReply, RlvSkyBody,
+    RlvSkyField, RlvSkyValue, RlvState, is_rlv_line,
 };
 use sl_settings::{Scope, SettingValue};
 use sl_viewer_kit::coords::sky_body_direction;
@@ -73,6 +74,9 @@ pub use sl_rlv::RlvEnvRequest as RlvEnvironmentRequest;
 /// `@setenv` and has taken the menu away. Re-exported for the same reason: the
 /// menu bar reads this seam, not the language crate.
 pub use sl_rlv::can_change_environment;
+/// The camera's distance and field-of-view limits, read by the camera and the
+/// lens, which do not depend on `sl-rlv` themselves.
+pub use sl_rlv::{RlvDistanceRange, RlvFovRange};
 
 /// The `[rlv]` section every RLV setting is grouped under in the settings file.
 pub const RLV_SECTION: &[&str] = &["rlv"];
@@ -575,6 +579,113 @@ impl RlvTeleportCancelLock {
     #[must_use]
     pub const fn is_locked(&self) -> bool {
         self.locked
+    }
+}
+
+/// The RLV camera view — the reference's `CAMERA_RLV_SETCAM_VIEW` preset and
+/// its eye offset, offset scale and focus offset controls ([`RlvCameraView`]).
+///
+/// The RLV layer keeps it in step with the held restrictions and writes the
+/// forced offsets into it; the camera reads the offsets in force and the
+/// limits, and answers the preset switches and view resets it reports.
+#[derive(Resource, Debug, Default, Clone, PartialEq)]
+pub struct RlvCameraControls {
+    /// The RLV view and its three controls.
+    pub view: RlvCameraView,
+    /// What the held restrictions limit the camera to, as of the last change.
+    pub limits: RlvCameraLimits,
+}
+
+/// What the held `@setcam_*` restrictions limit the camera to — the
+/// `RlvActions` camera questions answered once per change of the held set, so
+/// the camera reads them without asking the state machine every frame.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct RlvCameraLimits {
+    /// The camera may not go into mouselook (`!canChangeToMouselook`).
+    pub mouselook_blocked: bool,
+    /// How near and far the camera may be from the avatar's head.
+    pub avatar_distance: Option<RlvDistanceRange>,
+    /// How near and far the camera may be from its default position.
+    pub origin_distance: Option<RlvDistanceRange>,
+    /// The focus is held on the avatar (`@setcam_unlock`).
+    pub focus_on_avatar: bool,
+    /// The field of view's limits, radians.
+    pub fov: Option<RlvFovRange>,
+}
+
+impl RlvCameraLimits {
+    /// The limits `state`'s restrictions set.
+    #[must_use]
+    pub fn of(state: &RlvState) -> Self {
+        let rules = state.camera();
+        Self {
+            mouselook_blocked: !rules.can_change_to_mouselook(),
+            avatar_distance: rules.avatar_distance_limits(),
+            origin_distance: rules.origin_distance_limits(),
+            focus_on_avatar: rules.is_focus_locked_to_avatar(),
+            fov: rules.fov_limits(),
+        }
+    }
+}
+
+/// A field of view an object forced with `@setcam_fov=force`, which holds for
+/// this session only: the reference stops saving `CameraAngle` while RLV has
+/// changed it (`RlvForceHandler<RLV_BHVR_SETCAM_FOV>`).
+///
+/// Written by the RLV layer, applied by the camera's lens. The user moving the
+/// field of view, or the last `@setcam_fovmin` / `@setcam_fovmax` going (when
+/// the reference restores the angle the user had before), drops it.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
+pub struct RlvForcedFov {
+    /// The forced vertical field of view, radians.
+    forced: Option<f32>,
+    /// The user's own field of view is to be put back to the default.
+    reset_to_default: bool,
+    /// The forced value was set while the field of view was clamped, so it
+    /// goes with the clamp.
+    until_unclamped: bool,
+}
+
+impl RlvForcedFov {
+    /// Force `radians`. While the field of view is clamped the value only
+    /// holds until the clamp goes; otherwise forcing the default puts the
+    /// user's own setting back to the default (the reference resumes saving
+    /// it then), and anything else holds for the session.
+    pub const fn force(&mut self, radians: f32, clamped: bool) {
+        if !clamped && radians.to_bits() == DEFAULT_FIELD_OF_VIEW.to_bits() {
+            self.forced = None;
+            self.reset_to_default = true;
+        } else {
+            self.forced = Some(radians);
+        }
+        self.until_unclamped = clamped;
+    }
+
+    /// The last `@setcam_fovmin` / `@setcam_fovmax` went: a value forced
+    /// under the clamp goes with it, and the user's own angle is back, as the
+    /// reference restores the angle it saved when the clamp came.
+    pub const fn unclamped(&mut self) {
+        if self.until_unclamped {
+            self.forced = None;
+            self.until_unclamped = false;
+        }
+    }
+
+    /// The forced field of view, radians, if one holds.
+    #[must_use]
+    pub const fn forced(&self) -> Option<f32> {
+        self.forced
+    }
+
+    /// Drop the forced field of view.
+    pub const fn clear(&mut self) {
+        self.forced = None;
+        self.until_unclamped = false;
+    }
+
+    /// Whether the user's own field of view is to be reset to the default, once.
+    pub const fn take_reset_to_default(&mut self) -> bool {
+        core::mem::replace(&mut self.reset_to_default, false)
     }
 }
 

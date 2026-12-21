@@ -23,8 +23,9 @@ use sl_client_bevy::{
     SlCommand, SlEvent, SlSessionEvent, Vector,
 };
 use sl_rlv::{
-    ISSUER_WAIT_SECONDS, RlvActionSource, RlvActions, RlvAgentFacts, RlvBehaviour, RlvCommand,
-    RlvCurrentCommand, RlvForceAction, RlvGroupThrottle, RlvInventorySource, RlvObject, RlvOutcome,
+    ISSUER_WAIT_SECONDS, RlvActionSource, RlvActions, RlvAgentFacts, RlvBehaviour, RlvCameraFocus,
+    RlvCameraForce, RlvCameraModeRequest, RlvCameraView, RlvCommand, RlvCurrentCommand,
+    RlvFocusTarget, RlvForceAction, RlvGroupThrottle, RlvInventorySource, RlvObject, RlvOutcome,
     RlvOutfit, RlvOutfitPlan, RlvSharedSettings, RlvState, RlvTeleport, RlvTeleportTarget,
     RlvWornInventory, pick_by_prefix, plan_outfit_action,
 };
@@ -32,12 +33,13 @@ use sl_viewer_kit::avatar_assets::AvatarAssetLibrary;
 use sl_viewer_kit::coords::region_handle_at;
 use sl_viewer_settings::ViewerSettings;
 use sl_viewer_world_api::rlv::{
-    RlvTeleportCancelLock, SETTING_HIDE_LOCKED_ATTACHMENTS, SETTING_HIDE_LOCKED_LAYERS, rlv_flag,
-    rlv_shared_settings,
+    RlvCameraControls, RlvForcedFov, RlvTeleportCancelLock, SETTING_HIDE_LOCKED_ATTACHMENTS,
+    SETTING_HIDE_LOCKED_LAYERS, rlv_flag, rlv_shared_settings,
 };
 use sl_viewer_world_api::rlv_gate::RlvWorldView;
 use sl_viewer_world_api::rlv_inventory::{RlvInventoryMirror, RlvOutfitRequest, own_outfit};
 use sl_viewer_world_api::{AvatarControls, AvatarState, ObjectState, SelfGroundSit};
+use sl_viewer_world_api::{CameraLook, CameraLookTarget, CameraRequest, ViewerCamera};
 use uuid::Uuid;
 
 /// Something a forced command asks of the world, carried out once the line has
@@ -64,6 +66,18 @@ pub enum RlvWorldAction {
     },
     /// Set the account's hover height, metres (`@adjustheight=force`).
     HoverHeight(f32),
+    /// Set the field of view, radians (`@setcam_fov=force`), with whether the
+    /// field of view was clamped when the command ran.
+    CameraFov {
+        /// The vertical field of view.
+        radians: f32,
+        /// Whether `@setcam_fovmin` or `@setcam_fovmax` was held.
+        clamped: bool,
+    },
+    /// Switch the camera mode (`@setcam_mode=force`).
+    CameraMode(RlvCameraModeRequest),
+    /// Point the camera at something (`@setcam_focus=force`).
+    CameraFocus(RlvCameraFocus),
 }
 
 /// What the `=force` commands of one line asked for.
@@ -128,6 +142,12 @@ pub trait RlvForceWorld {
 
     /// The agent's own facts the queries read.
     fn agent_facts(&self) -> RlvAgentFacts;
+
+    /// The RLV camera view the forced offsets write, or `None` where the
+    /// viewer has no camera — which fails them.
+    fn camera_view(&mut self) -> Option<&mut RlvCameraView> {
+        None
+    }
 }
 
 /// A world with nothing in it: no inventory, no objects, no groups, no body.
@@ -228,6 +248,11 @@ pub fn decide_force<W: RlvForceWorld>(
     world: &mut W,
     forced: &mut RlvForced,
 ) -> Option<RlvOutcome> {
+    match RlvCameraForce::parse(command) {
+        Ok(Some(camera)) => return Some(decide_camera(state, issuer, camera, world, forced)),
+        Ok(None) => {}
+        Err(outcome) => return Some(outcome),
+    }
     let action = match RlvForceAction::parse(command) {
         Ok(Some(action)) => action,
         Ok(None) => return None,
@@ -336,6 +361,54 @@ pub fn decide_force<W: RlvForceWorld>(
         }
     };
     Some(outcome)
+}
+
+/// Decide one camera `=force` command from `issuer`, as the reference's
+/// camera force handlers do (`rlvhandler.cpp`): `@setcam_fov` is refused while
+/// another object holds `@setcam`, the offsets while the camera preset is
+/// locked against `issuer` ([`RlvCameraView::force_offset`]), and
+/// `@setcam_focus` when its object is not in view. `@setcam_mode` always
+/// succeeds; a mouselook the camera may not enter is refused there, quietly,
+/// as `changeCameraToMouselook` refuses it.
+fn decide_camera<W: RlvForceWorld>(
+    state: &RlvState,
+    issuer: Uuid,
+    camera: RlvCameraForce,
+    world: &mut W,
+    forced: &mut RlvForced,
+) -> RlvOutcome {
+    match camera {
+        RlvCameraForce::Fov(radians) => {
+            let rules = state.camera();
+            if !rules.can_change_fov(issuer) {
+                return RlvOutcome::FailedLock;
+            }
+            forced.actions.push(RlvWorldAction::CameraFov {
+                radians,
+                clamped: rules.is_fov_clamped(),
+            });
+            RlvOutcome::Success
+        }
+        RlvCameraForce::Mode(mode) => {
+            forced.actions.push(RlvWorldAction::CameraMode(mode));
+            RlvOutcome::Success
+        }
+        RlvCameraForce::Focus(focus) => {
+            if let RlvFocusTarget::Object(id) = focus.target {
+                let current = RlvCurrentCommand::new(issuer, RlvBehaviour::SetcamFocus);
+                let known = world.object(id).is_some()
+                    || world.ask(current, |source| source.avatar_position(id).is_some());
+                if !known {
+                    return RlvOutcome::FailedOption;
+                }
+            }
+            forced.actions.push(RlvWorldAction::CameraFocus(focus));
+            RlvOutcome::Success
+        }
+        RlvCameraForce::Offset(offset) => world.camera_view().map_or(RlvOutcome::Failed, |view| {
+            view.force_offset(state, issuer, offset)
+        }),
+    }
 }
 
 // --- The viewer's world ---------------------------------------------------
@@ -544,6 +617,45 @@ pub(crate) struct RlvForceParams<'w, 's> {
     outfit: MessageWriter<'w, RlvOutfitRequest>,
     /// Holds a forced teleport to the end: it offers no Cancel.
     teleport_lock: ResMut<'w, RlvTeleportCancelLock>,
+    /// The camera's side of RLV: the view the forced offsets write, the
+    /// forced field of view, and where mode and focus requests go.
+    camera: RlvForceCamera<'w, 's>,
+}
+
+/// The camera seams the forced commands reach, and what the `@getcam_*`
+/// queries read, bundled as one system parameter.
+#[derive(SystemParam)]
+pub(crate) struct RlvForceCamera<'w, 's> {
+    /// The RLV camera view.
+    controls: ResMut<'w, RlvCameraControls>,
+    /// The field of view `@setcam_fov=force` set.
+    fov: ResMut<'w, RlvForcedFov>,
+    /// Where mode switches and focus requests go.
+    requests: MessageWriter<'w, CameraRequest>,
+    /// The camera, for its distance from the avatar and its field of view.
+    cameras: Query<'w, 's, (&'static GlobalTransform, &'static Projection), With<ViewerCamera>>,
+    /// World poses, for the avatar's.
+    globals: Query<'w, 's, &'static GlobalTransform, Without<ViewerCamera>>,
+}
+
+impl RlvForceCamera<'_, '_> {
+    /// How far the camera is from `anchor` (the agent's body root), metres,
+    /// and the field of view, radians — the `@getcam_avdist` and `@getcam_fov`
+    /// answers (`getCameraPositionGlobal() - getPositionGlobal()`,
+    /// `getDefaultFOV()`).
+    fn facts(&self, anchor: Option<Entity>) -> (Option<f32>, Option<f32>) {
+        let Ok((camera, projection)) = self.cameras.single() else {
+            return (None, None);
+        };
+        let distance = anchor
+            .and_then(|anchor| self.globals.get(anchor).ok())
+            .map(|avatar| camera.translation().distance(avatar.translation()));
+        let fov = match projection {
+            Projection::Perspective(perspective) => Some(perspective.fov),
+            _ => None,
+        };
+        (distance, fov)
+    }
 }
 
 /// One line's view of the viewer's world for [`decide_force`].
@@ -570,6 +682,8 @@ struct ViewerForceWorld<'a, 'w, 's> {
     throttle: &'a mut RlvGroupThrottle,
     /// The agent's facts.
     facts: &'a RlvAgentFacts,
+    /// The RLV camera view.
+    camera: &'a mut RlvCameraView,
 }
 
 impl RlvForceWorld for ViewerForceWorld<'_, '_, '_> {
@@ -617,6 +731,10 @@ impl RlvForceWorld for ViewerForceWorld<'_, '_, '_> {
 
     fn agent_facts(&self) -> RlvAgentFacts {
         self.facts.clone()
+    }
+
+    fn camera_view(&mut self) -> Option<&mut RlvCameraView> {
+        Some(self.camera)
     }
 }
 
@@ -685,6 +803,11 @@ impl RlvForceParams<'_, '_> {
             .avatars
             .as_deref()
             .map(|avatars| avatars.hover_offset(agent));
+        let anchor = self
+            .avatars
+            .as_deref()
+            .and_then(|avatars| avatars.body_root_of(agent));
+        (facts.camera_avatar_distance, facts.camera_field_of_view) = self.camera.facts(anchor);
         let now = self.time.elapsed_secs_f64();
         let flying = controls.as_deref().is_some_and(|controls| controls.flying);
         let force_state = &mut *self.state;
@@ -700,6 +823,7 @@ impl RlvForceParams<'_, '_> {
             now,
             throttle: &mut force_state.throttle,
             facts: &facts,
+            camera: &mut self.camera.controls.view,
         };
         let mut run = crate::intake::apply_owner_say(
             state,
@@ -786,6 +910,27 @@ impl RlvForceParams<'_, '_> {
                     .write(SlCommand(Command::SetAgentPreferences(Box::new(
                         preferences,
                     ))));
+            }
+            RlvWorldAction::CameraFov { radians, clamped } => {
+                self.camera.fov.force(radians, clamped);
+            }
+            RlvWorldAction::CameraMode(mode) => {
+                self.camera.requests.write(match mode {
+                    RlvCameraModeRequest::Mouselook => CameraRequest::Mouselook,
+                    RlvCameraModeRequest::ThirdPerson => CameraRequest::ThirdPerson,
+                    RlvCameraModeRequest::Reset => CameraRequest::Reset,
+                });
+            }
+            RlvWorldAction::CameraFocus(focus) => {
+                let target = match focus.target {
+                    RlvFocusTarget::Region(point) => CameraLookTarget::RegionPoint(point),
+                    RlvFocusTarget::Object(id) => CameraLookTarget::Object(id),
+                };
+                self.camera.requests.write(CameraRequest::Look(CameraLook {
+                    target,
+                    distance: focus.distance,
+                    direction: focus.direction,
+                }));
             }
         }
     }

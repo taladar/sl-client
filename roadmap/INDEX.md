@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1761 |
+| done | 1762 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2256** |
+| **total** | **2257** |
 
 ## ideas (135)
 
@@ -816,13 +816,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   the blocked-object list for an unapproved experience's attachment (blocked by
   `viewer-experience-event-stream` (done), `viewer-rlv-temp-attachment-gate`
   (done))
+- [`viewer-rlv-camera-render-overrides`](ready/viewer-rlv-camera-render-overrides.md)
+  — RLV — @setcam_textures and @setcam_avdist render overrides (blocked by
+  `viewer-rlv-enforce-camera` (done))
 - [`viewer-rlv-console-lines-wrap`](ready/viewer-rlv-console-lines-wrap.md) —
   The RLVa console cuts a long line behind an ellipsis where the reference wraps
   it
-- [`viewer-rlv-enforce-camera`](ready/viewer-rlv-enforce-camera.md) — RLV —
-  camera restrictions and vision overlay (blocked by
-  `viewer-rlv-restriction-state` (done), `viewer-camera-third-person-orbit`
-  (done))
 - [`viewer-rlv-vision-render`](ready/viewer-rlv-vision-render.md) — RLV
   vision-restriction rendering (blocked by `viewer-rlv-restriction-state`
   (done))
@@ -1097,7 +1096,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1761)
+## done (1762)
 
 ### protocol
 
@@ -3133,6 +3132,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rlv-debug-settings-commands`](done/viewer-rlv-debug-settings-commands.md)
   — RLV — @setdebug_*/@getdebug_* allowlist and @setrot (blocked by
   `viewer-rlv-restriction-state` (done))
+- [`viewer-rlv-enforce-camera`](done/viewer-rlv-enforce-camera.md) — RLV —
+  camera restrictions and vision overlay (blocked by
+  `viewer-rlv-restriction-state` (done), `viewer-camera-third-person-orbit`
+  (done))
 - [`viewer-rlv-enforce-forced-actions`](done/viewer-rlv-enforce-forced-actions.md)
   — RLV — forced actions and the #RLV inventory sub-protocol (blocked by
   `viewer-rlv-restriction-state` (done), `viewer-sit-stand-actions` (done),

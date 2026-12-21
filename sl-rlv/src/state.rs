@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 use crate::actions::{RlvActionSource, RlvActions};
 use crate::behaviour::{RlvBehaviour, RlvEntry, RlvLocalModifier};
+use crate::camera::RlvCameraRules;
 use crate::command::{RlvCommand, RlvParam, RlvParamKind};
 use crate::environment::{RlvEnvResult, RlvEnvSource};
 use crate::extension::{RlvDebugSetting, RlvExtResult, RlvExtSource};
@@ -1175,6 +1176,12 @@ impl RlvState {
     }
 
     // --------------------------------------------------------------- queries
+
+    /// The camera section of the façade, over these restrictions.
+    #[must_use]
+    pub const fn camera(&self) -> RlvCameraRules<'_> {
+        RlvCameraRules::new(self)
+    }
 
     /// How many held commands reference-count `behaviour`.
     #[must_use]

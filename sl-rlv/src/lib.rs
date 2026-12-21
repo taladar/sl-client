@@ -124,6 +124,7 @@
 
 mod actions;
 mod behaviour;
+mod camera;
 mod command;
 mod environment;
 mod extension;
@@ -152,6 +153,10 @@ pub use actions::{
 };
 pub use behaviour::{
     RlvBehaviour, RlvBehaviourFlags, RlvEntry, RlvLocalModifier, RlvResolvedBehaviour, RlvValueType,
+};
+pub use camera::{
+    RlvCameraFocus, RlvCameraForce, RlvCameraModeRequest, RlvCameraOffset, RlvCameraRules,
+    RlvCameraView, RlvDistanceRange, RlvFocusTarget, RlvFovRange,
 };
 pub use command::{RLV_PREFIX, RlvCommand, RlvParam, RlvParamKind, RlvParseError};
 pub use environment::{
