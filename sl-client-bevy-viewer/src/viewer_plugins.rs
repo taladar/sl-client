@@ -712,6 +712,10 @@ impl Plugin for ViewerUiPlugins {
             // by name — what `@setenv_preset:<name>` resolves against, and what the
             // environment pickers list. Needs InventoryPlugin's model, so it follows it.
             .add_plugins(SettingsIndexPlugin)
+            // The inventory's RLV side (viewer-rlv-enforce-forced-actions): the
+            // `#RLV` tree and what is worn, mirrored for the RLV engine, the
+            // `#RLV` prefetch, and the outfit changes a forced wear asks for.
+            .add_plugins(sl_viewer_inventory::rlv_outfit::RlvOutfitPlugin)
             .add_plugins(AboutLandmarkPlugin)
             .add_plugins(AvatarPickerPlugin)
             // The group picker (viewer-region-estate-group-picker): the chooser behind

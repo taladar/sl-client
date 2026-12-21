@@ -192,6 +192,43 @@ pub(crate) mod test {
         take_off_from_the_worn_tab(stage, alpha, &name, prim_id).await
     }
 
+    /// Open the Worn tab's menu on `name` and wait for its Detach to be greyed
+    /// (an RLV lock holds the attachment on), then close the menu and the
+    /// inventory again.
+    pub(crate) async fn detach_is_greyed_on_the_worn_tab(
+        alpha: &Viewer,
+        name: &str,
+    ) -> Result<(), BodyError> {
+        let inventory = alpha.ui().window("inventory");
+        if !inventory.is_visible().await? {
+            alpha.press("Ctrl+I").await?;
+            let _shown = alpha.expect(&inventory).to_be_visible().await?;
+        }
+        let search = inventory.test_id("inventory:search").role(Role::Textbox);
+        let _searched = search.fill(name).await?;
+        let worn_tab = inventory.get(Locator::role(Role::Tab).name_key("inventory-tab-worn"));
+        let _tab = worn_tab.click().await?;
+        let every_row = inventory.get(Locator::role(Role::TreeItem));
+        tab_settles_with(&every_row, name).await?;
+        let listed = inventory
+            .get(Locator::role(Role::TreeItem).named(name))
+            .nth(0)
+            .timeout(WAIT);
+        let _listed = alpha.expect(&listed).timeout(WAIT).to_be_visible().await?;
+        let _menu = listed.right_click().await?;
+        let detach = alpha
+            .ui()
+            .locator(Locator::role(Role::MenuItem).name_key("menu-inv-detach-from-yourself"))
+            .timeout(WAIT);
+        let greyed = alpha.expect(&detach).timeout(WAIT).to_be_disabled().await;
+        alpha.press("Escape").await?;
+        let all_tab = inventory.get(Locator::role(Role::Tab).name_key("inventory-tab-everything"));
+        let _tab = all_tab.click().await?;
+        let _closed = inventory.button_key("floater-chrome-close").click().await?;
+        let _greyed = greyed?;
+        Ok(())
+    }
+
     /// Take the worn prim `prim_id`, named `name`, off from the inventory's
     /// Worn tab, once the tab lists it under a folder, and wait for it to
     /// leave the avatar and the tab. On a live grid its item is then deleted.

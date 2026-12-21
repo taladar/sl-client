@@ -42,7 +42,10 @@ use sl_client_bevy::{
     AgentKey, ChatChannel, ChatType, Command, ObjectKey, RegionCoordinates, RegionHandle,
     ScopedObjectId, SlAgentParcel, SlIdentity, Uuid, Vector,
 };
-use sl_rlv::{RlvActionSource, RlvBehaviour, RlvCurrentCommand};
+use sl_rlv::{
+    RlvActionSource, RlvBehaviour, RlvCurrentCommand, RlvOutfit, RlvSharedSettings,
+    RlvWearableSlot, RlvWornInventory,
+};
 
 /// The façade and the vocabulary its answers come in, re-exported so a send
 /// path needs this seam and not the language crate behind it.
@@ -54,8 +57,9 @@ use sl_viewer_settings::ViewerSettings;
 
 use crate::rlv::{
     RlvSession, SETTING_CAN_OOC, SETTING_SHOW_ELLIPSIS, SETTING_SHOW_REDIRECT_CHAT_TYPING,
-    SETTING_SPLIT_REDIRECT_CHAT, rlv_flag, rlv_string,
+    SETTING_SPLIT_REDIRECT_CHAT, rlv_flag, rlv_shared_settings, rlv_string,
 };
+use crate::rlv_inventory::{RlvInventoryMirror, own_outfit};
 use crate::{AvatarState, ObjectState, SelfGroundSit, is_hud_point};
 
 /// The current region's south-west corner, in its own frame.
@@ -235,6 +239,9 @@ pub struct ViewerRlvWorld<'view> {
     sessions: Option<&'view OpenImSessions>,
     /// The four settings the façade reads.
     settings: ChatSettings,
+    /// The object command being carried out, if the question is asked on an
+    /// object's behalf.
+    current: Option<RlvCurrentCommand>,
 }
 
 impl core::fmt::Debug for ViewerRlvWorld<'_> {
@@ -275,11 +282,11 @@ impl RlvActionSource for ViewerRlvWorld<'_> {
         self.sessions.is_some_and(|sessions| sessions.contains(id))
     }
 
-    /// The viewer's own send paths never act on an object's behalf: a forced
-    /// action carries out an object's command, and that is the forced-action
-    /// layer's to name, not a click's.
+    /// The viewer's own send paths never act on an object's behalf, so this is
+    /// `None` for them; a forced action carries out an object's command and
+    /// names it ([`RlvWorldView::with_world`]).
     fn current_command(&self) -> Option<RlvCurrentCommand> {
-        None
+        self.current
     }
 
     fn can_ooc(&self) -> bool {
@@ -317,6 +324,9 @@ pub struct RlvSendSideMirror {
     chat: ChatSettings,
     /// The text a blocked IM carries, as of the last copy.
     blocked_sendim: String,
+    /// How shared folders are read, as of the last copy — what a folder lock
+    /// resolves through.
+    shared: RlvSharedSettings,
 }
 
 impl RlvSendSideMirror {
@@ -327,6 +337,7 @@ impl RlvSendSideMirror {
             ground_sitting: ground_sit.is_some_and(|ground| ground.sitting),
             chat: ChatSettings::read(settings),
             blocked_sendim: rlv_string(settings, "blocked_sendim"),
+            shared: rlv_shared_settings(settings),
         }
     }
 }
@@ -372,6 +383,15 @@ pub fn mirror_gate_inputs(
 pub struct RlvGate<'w, 's> {
     /// The RLV engine; absent in a viewer that never registered it.
     session: Option<Res<'w, RlvSession>>,
+    /// The world the façade asks about.
+    view: RlvWorldView<'w, 's>,
+}
+
+/// The viewer's world as [`RlvGate`] reads it, without the RLV engine — for a
+/// system that holds [`RlvSession`] mutably (the command intake, which carries
+/// out forced actions) and so cannot take the gate.
+#[derive(Debug, SystemParam)]
+pub struct RlvWorldView<'w, 's> {
     /// The ground sit and the settings the façade reads, as copied — see
     /// [`RlvSendSideMirror`] for why not the resources themselves.
     mirror: Option<Res<'w, RlvSendSideMirror>>,
@@ -385,34 +405,20 @@ pub struct RlvGate<'w, 's> {
     avatars: Option<Res<'w, AvatarState>>,
     /// The open IM sessions.
     sessions: Option<Res<'w, OpenImSessions>>,
+    /// The inventory as the RLV rules read it, for the locks on what is worn.
+    inventory: Option<Res<'w, RlvInventoryMirror>>,
     /// Where everything is drawn.
     transforms: Query<'w, 's, &'static GlobalTransform>,
 }
 
-impl RlvGate<'_, '_> {
-    /// Whether nothing is held, so every question is `yes` — RLV off, or on
-    /// with nothing restricting.
-    #[must_use]
-    pub fn is_unrestricted(&self) -> bool {
-        self.session
-            .as_ref()
-            .is_none_or(|session| session.state().restricting_objects().next().is_none())
-    }
-
-    /// Ask the façade one question. `yes` without asking when nothing is held.
-    #[must_use]
-    pub fn allows(&self, ask: impl FnOnce(&RlvActions<'_, ViewerRlvWorld<'_>>) -> bool) -> bool {
-        self.ask(ask).unwrap_or(true)
-    }
-
-    /// Ask the façade a question that is not a yes/no — the chat decision, an
-    /// edit check type — or `None` when nothing is held and the caller should
-    /// go ahead unchanged.
-    pub fn ask<T>(&self, ask: impl FnOnce(&RlvActions<'_, ViewerRlvWorld<'_>>) -> T) -> Option<T> {
-        let session = self.session.as_ref()?;
-        if self.is_unrestricted() {
-            return None;
-        }
+impl RlvWorldView<'_, '_> {
+    /// Build the façade's world source — with `current` the object command
+    /// being carried out, if one is — and hand it to `ask`.
+    pub fn with_world<T>(
+        &self,
+        current: Option<RlvCurrentCommand>,
+        ask: impl FnOnce(&ViewerRlvWorld<'_>) -> T,
+    ) -> T {
         let avatar = |id: Uuid| self.avatar_global(AgentKey::from(id));
         let world = ViewerRlvWorld {
             agent: self.agent_global(),
@@ -424,8 +430,41 @@ impl RlvGate<'_, '_> {
                 .mirror
                 .as_ref()
                 .map_or_else(|| ChatSettings::read(None), |mirror| mirror.chat),
+            current,
         };
-        Some(ask(&RlvActions::new(session.state(), &world)))
+        ask(&world)
+    }
+
+    /// What the agent wears now — the inventory's wearables and gestures and
+    /// the attachments the world shows on it — or `None` before the agent and
+    /// the mirrors are known.
+    #[must_use]
+    pub fn own_outfit(&self) -> Option<RlvOutfit> {
+        let agent = self.identity.as_ref()?.agent_id?;
+        Some(own_outfit(
+            self.inventory.as_deref()?,
+            self.objects.as_deref()?,
+            self.avatars.as_deref()?,
+            agent,
+        ))
+    }
+
+    /// The object the agent sits on, if it sits on one.
+    #[must_use]
+    pub fn seat(&self) -> Option<ObjectKey> {
+        self.parcel.as_ref().and_then(|parcel| parcel.seated_on)
+    }
+
+    /// [`object`](Self::object) by grid-wide key, for a path that holds the
+    /// key rather than the scoped id (an inventory item's worn object, a
+    /// purchase dialog, an object's command naming a seat).
+    #[must_use]
+    pub fn object_by_key(&self, key: ObjectKey) -> Option<RlvObject> {
+        let objects = self.objects.as_ref()?;
+        objects
+            .scoped_by_full_id(key.uuid())
+            .into_iter()
+            .find_map(|scoped| self.object(scoped))
     }
 
     /// Whether the agent sits — on an object, or on the ground, as the
@@ -565,6 +604,105 @@ impl RlvGate<'_, '_> {
             let point = object.transform_point(Vec3::new(local.x, local.y, local.z));
             self.pick_offset(scoped, point)
         })
+    }
+}
+
+impl RlvGate<'_, '_> {
+    /// [`RlvWorldView::is_sitting`].
+    #[must_use]
+    pub fn is_sitting(&self) -> bool {
+        self.view.is_sitting()
+    }
+
+    /// Whether the user may take the worn item `item` off — no lock holds the
+    /// attachment it is, or the layer it is worn on, or a folder it is in
+    /// (`isLockedAttachment` / `isLockedWearable`, which grey the inventory's
+    /// Detach and Take Off). `nostrip` does not count: it stops only forced
+    /// removals. An item that is not worn, or not known, may.
+    #[must_use]
+    pub fn allows_take_off(&self, item: Uuid) -> bool {
+        if self.is_unrestricted() {
+            return true;
+        }
+        let (Some(session), Some(outfit), Some(inventory)) = (
+            self.session.as_ref(),
+            self.view.own_outfit(),
+            self.view.inventory.as_deref(),
+        ) else {
+            return true;
+        };
+        let shared = self
+            .view
+            .mirror
+            .as_ref()
+            .map_or_else(|| rlv_shared_settings(None), |mirror| mirror.shared.clone());
+        let worn = RlvWornInventory::new(inventory, &outfit, &shared);
+        let locks = session.state().locks();
+        if let Some(attachment) = outfit.attachment_of_item(item) {
+            return !locks.is_attachment_locked(attachment, None, &worn);
+        }
+        RlvWearableSlot::all()
+            .find(|&slot| outfit.wearables_on(slot).contains(&item))
+            .is_none_or(|slot| !locks.is_wearable_locked(slot, item, None, &worn))
+    }
+
+    /// [`RlvWorldView::global_from_local`].
+    #[must_use]
+    pub fn global_from_local(&self, local: Vector) -> [f64; 3] {
+        self.view.global_from_local(local)
+    }
+
+    /// [`RlvWorldView::object`].
+    #[must_use]
+    pub fn object(&self, scoped: ScopedObjectId) -> Option<RlvObject> {
+        self.view.object(scoped)
+    }
+
+    /// [`RlvWorldView::object_by_key`].
+    #[must_use]
+    pub fn object_by_key(&self, key: ObjectKey) -> Option<RlvObject> {
+        self.view.object_by_key(key)
+    }
+
+    /// [`RlvWorldView::pick_offset`].
+    #[must_use]
+    pub fn pick_offset(&self, scoped: ScopedObjectId, point: Vec3) -> [f32; 3] {
+        self.view.pick_offset(scoped, point)
+    }
+
+    /// [`RlvWorldView::pick_offset_in_object`].
+    #[must_use]
+    pub fn pick_offset_in_object(&self, scoped: ScopedObjectId, local: &Vector) -> [f32; 3] {
+        self.view.pick_offset_in_object(scoped, local)
+    }
+
+    /// Whether nothing is held, so every question is `yes` — RLV off, or on
+    /// with nothing restricting.
+    #[must_use]
+    pub fn is_unrestricted(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_none_or(|session| session.state().restricting_objects().next().is_none())
+    }
+
+    /// Ask the façade one question. `yes` without asking when nothing is held.
+    #[must_use]
+    pub fn allows(&self, ask: impl FnOnce(&RlvActions<'_, ViewerRlvWorld<'_>>) -> bool) -> bool {
+        self.ask(ask).unwrap_or(true)
+    }
+
+    /// Ask the façade a question that is not a yes/no — the chat decision, an
+    /// edit check type — or `None` when nothing is held and the caller should
+    /// go ahead unchanged.
+    pub fn ask<T>(&self, ask: impl FnOnce(&RlvActions<'_, ViewerRlvWorld<'_>>) -> T) -> Option<T> {
+        let session = self.session.as_ref()?;
+        if self.is_unrestricted() {
+            return None;
+        }
+        Some(
+            self.view
+                .with_world(None, |world| ask(&RlvActions::new(session.state(), world))),
+        )
     }
 
     /// Whether a location teleport to `position` in `region` may start — the
@@ -706,7 +844,7 @@ impl RlvGate<'_, '_> {
         };
         if filtered {
             info!("im: RLV replaces the line with the blocked notice");
-            self.mirror.as_ref().map_or_else(
+            self.view.mirror.as_ref().map_or_else(
                 || rlv_string(None, "blocked_sendim"),
                 |mirror| mirror.blocked_sendim.clone(),
             )
@@ -751,18 +889,6 @@ impl RlvGate<'_, '_> {
         self.allows(|rlv| rlv.can_teleport_to_local(target))
     }
 
-    /// [`object`](Self::object) by grid-wide key, for a path that holds the
-    /// key rather than the scoped id (an inventory item's worn object, a
-    /// purchase dialog).
-    #[must_use]
-    pub fn object_by_key(&self, key: ObjectKey) -> Option<RlvObject> {
-        let objects = self.objects.as_ref()?;
-        objects
-            .scoped_by_full_id(key.uuid())
-            .into_iter()
-            .find_map(|scoped| self.object(scoped))
-    }
-
     /// Whether the linkset `root` may be deleted, returned or duplicated
     /// (`rlvCanDeleteOrReturn`): what the object pie's Delete and Return,
     /// the Delete key and a Shift-drag copy all ask.
@@ -777,16 +903,15 @@ impl RlvGate<'_, '_> {
         let Some(object) = self.object(root) else {
             return false;
         };
-        let editable = self
-            .objects
-            .as_ref()
-            .is_some_and(|objects| objects.agent_owns(&root) || objects.agent_can_modify(&root));
+        let editable =
+            self.view.objects.as_ref().is_some_and(|objects| {
+                objects.agent_owns(&root) || objects.agent_can_modify(&root)
+            });
         // Whether the agent sits on this linkset, which `@unsit` keeps in the
         // world.
         let seated_on_it = self
-            .parcel
-            .as_ref()
-            .and_then(|parcel| parcel.seated_on)
+            .view
+            .seat()
             .and_then(|seat| self.object_by_key(seat))
             .is_some_and(|seat| seat.root == object.root);
         self.allows(|rlv| rlv.can_delete_or_return(&object, editable, seated_on_it))

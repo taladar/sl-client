@@ -344,6 +344,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             Event::ClearFollowCamProperties { object_id } => {
                 info!("follow-cam properties cleared by {object_id}");
             }
+            Event::AssetSavedIntoInventory { item_id, .. } => {
+                info!("an object was saved into item {item_id}");
+            }
             Event::MuteList(entries) => info!("mute list: {} entr(ies)", entries.len()),
             Event::MuteListUnchanged => info!("mute list unchanged (cached)"),
             Event::ObjectAdded(object) => {

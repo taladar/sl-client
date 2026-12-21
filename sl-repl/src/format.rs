@@ -396,6 +396,7 @@ const fn event_name(event: &Event) -> &'static str {
         Event::InventoryFolders(..) => "inventory_folders",
         Event::SetFollowCamProperties { .. } => "set_follow_cam_properties",
         Event::ClearFollowCamProperties { .. } => "clear_follow_cam_properties",
+        Event::AssetSavedIntoInventory { .. } => "asset_saved_into_inventory",
         Event::MuteList(..) => "mute_list",
         Event::MuteListUnchanged => "mute_list_unchanged",
         Event::SitResult { .. } => "sit_result",

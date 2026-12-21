@@ -227,6 +227,8 @@ datagram. It packs four too since 2026-10-20.
 | `llAttachToAvatarTemp` (**held**) | same ids, **no** item; `AttachItemID` its own id | the same | the same |
 | `llDetachFromAvatar` of a temporary attachment (**held**) | killed and gone: not sent back into the world, no item | the same | the same |
 | `llDetachFromAvatar` of the other (**held**) | killed; the item restated on the event queue | the same, over UDP | as the flavour's grid |
+| word that it is stored again (`rlv_worn_object`, **held**) | a `SaveAssetIntoInventory` naming the item, within a tenth of a second of the kill; RLVa's re-attach watchdog wears it again on hearing it | **none**: the watchdog waits its 15 s | as the flavour's grid (Second Life's names the item's asset as the fake keeps it, nil) |
+| the item worn again from the inventory (`rlv_worn_object`, **held**) | a **new** full id on the point | not measured | not measured |
 
 ### The limit
 

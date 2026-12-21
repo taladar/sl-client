@@ -523,17 +523,9 @@ impl Landing<'_> {
             return 0.0;
         };
         let agent: Option<AgentKey> = self.identity.agent_id;
-        let deform = agent
-            .and_then(|agent| self.avatars.deformations(agent))
-            .cloned()
-            .unwrap_or_default();
-        let overrides = agent
-            .and_then(|agent| self.avatars.effective_joint_overrides(agent))
-            .unwrap_or_default();
-        library
-            .skeleton()
-            .body_size_metrics(&deform, &overrides)
-            .map_or(0.0, |metrics| metrics.pelvis_to_foot)
+        agent
+            .and_then(|agent| self.avatars.pelvis_to_foot(library, agent))
+            .unwrap_or(0.0)
     }
 }
 

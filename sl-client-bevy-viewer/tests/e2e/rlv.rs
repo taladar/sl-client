@@ -25,7 +25,11 @@
 //! - on a live grid, a prim worn on the skull from its pie owner-says
 //!   `@detach=n,fly=n`: both are listed under its key at the skull and the
 //!   Locks window holds its attachment lock, `@detach=y` releases the lock
-//!   alone, and taking the prim off lifts `@fly`.
+//!   alone, and taking the prim off lifts `@fly`;
+//! - on a live grid, a rezzed prim's script gives itself to its owner as the
+//!   folder `#RLV/~e2egift`: the accepted gift is filed under `#RLV`, where
+//!   the console's `@getinv` finds it, and on Second Life the script's
+//!   `@notify` hears it accepted into RLV.
 
 #[cfg(test)]
 mod test {
@@ -33,7 +37,9 @@ mod test {
 
     use pretty_assertions::{assert_eq, assert_ne};
     use serde_json::json;
-    use sl_automation_proto::{Locator, Probe, Role, WorldLocator};
+    use sl_automation_proto::{
+        AutomationError, InventoryRoot, Locator, Probe, Role, WorldKind, WorldLocator,
+    };
     use sl_e2e::{BodyError, Need, Stage, StageBuilder};
     use sl_proto::Uuid;
     use sl_viewer_driver::{UiLocator, Viewer};
@@ -885,15 +891,88 @@ mod test {
     /// What the owner says on [`COLLAR_CHANNEL`] to have the collar let go.
     const UNLOCK: &str = "unlock";
 
+    /// What the owner says on [`COLLAR_CHANNEL`] to have the collar take
+    /// itself off.
+    const DROP: &str = "drop";
+
+    /// What the collar says back, after [`HEARD`], each time it is worn.
+    const WORN: &str = "worn";
+
+    /// How long the re-attach watchdog is given to put the collar back: the
+    /// 15 s it waits for the simulator to save the object, a 10 s tick, and
+    /// the wear itself.
+    const PUT_BACK_WITHIN: Duration = Duration::from_secs(90);
+
     /// The collar's script, one line. Once worn it listens on
-    /// [`COLLAR_CHANNEL`] to its owner alone and owner-says `@detach=n` and
-    /// `@fly=n` in one line; when it hears [`UNLOCK`] it owner-says
-    /// `@detach=y`, and it says back to its owner whatever it hears, after
-    /// [`HEARD`]. Rezzed, it says nothing.
+    /// [`COLLAR_CHANNEL`] to its owner alone, owner-says `@detach=n` and
+    /// `@fly=n` in one line and says back [`WORN`]; when it hears [`UNLOCK`]
+    /// it owner-says `@detach=y`, when it hears [`DROP`] it takes itself off
+    /// (`llDetachFromAvatar`, the attach permission an attachment's owner
+    /// grants without asking), and it says back to its owner whatever it
+    /// hears, after [`HEARD`]. Rezzed, it says nothing.
     const COLLAR_SCRIPT: &str = "integer CH = 7358; default { attach(key id) { if (id) { \
-        llListen(CH, \"\", llGetOwner(), \"\"); llOwnerSay(\"@detach=n,fly=n\"); } } \
+        llListen(CH, \"\", llGetOwner(), \"\"); llOwnerSay(\"@detach=n,fly=n\"); \
+        llOwnerSay(\"RV|worn\"); } } \
         listen(integer channel, string name, key id, string said) { \
-        if (said == \"unlock\") llOwnerSay(\"@detach=y\"); llOwnerSay(\"RV|\" + said); } }";
+        if (said == \"unlock\") llOwnerSay(\"@detach=y\"); \
+        if (said == \"drop\") llRequestPermissions(llGetOwner(), PERMISSION_ATTACH); \
+        llOwnerSay(\"RV|\" + said); } \
+        run_time_permissions(integer perms) { \
+        if (perms & PERMISSION_ATTACH) llDetachFromAvatar(); } }";
+
+    /// The full ids of everything the own avatar wears on the skull.
+    async fn on_the_skull(alpha: &Viewer) -> Result<Vec<Uuid>, BodyError> {
+        Ok(alpha
+            .world()
+            .locator(WorldLocator::kind(WorldKind::Attachment).own(true))
+            .nodes()
+            .await?
+            .into_iter()
+            .filter(|node| node.attachment_point == Some(wear::SKULL))
+            .map(|node| node.full_id)
+            .collect())
+    }
+
+    /// Wait until the collar, which took itself off while `@detach=n` held it,
+    /// is worn on the skull again — put back by the re-attach watchdog — and
+    /// return its full id, which a wear from inventory may have renewed.
+    /// `already` is what the skull held besides the collar before it came
+    /// off, never taken for it.
+    async fn put_back_on(alpha: &Viewer, was: Uuid, already: &[Uuid]) -> Result<Uuid, BodyError> {
+        let gone = alpha
+            .world()
+            .locator(WorldLocator::full_id(was))
+            .timeout(WAIT);
+        let _off = alpha
+            .expect_world(&gone)
+            .timeout(WAIT)
+            .to_be_detached()
+            .await?;
+        let started = tokio::time::Instant::now();
+        loop {
+            let worn_twice = speaker_said(alpha)
+                .await?
+                .iter()
+                .filter(|line| line.contains(&format!("{HEARD}{WORN}")))
+                .count()
+                >= 2;
+            // An attachment carries no name until it is selected, so the
+            // collar is the own one on the skull that was not there before.
+            let skull = on_the_skull(alpha).await?;
+            if worn_twice && let Some(&back) = skull.iter().find(|id| !already.contains(id)) {
+                return Ok(back);
+            }
+            if started.elapsed() >= PUT_BACK_WITHIN {
+                return Err(format!(
+                    "the locked collar was not put back on the skull within \
+                     {PUT_BACK_WITHIN:?}: worn again {worn_twice}, on the skull {skull:?} \
+                     beside {already:?}"
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
 
     /// The rows of `floater` held by `object` worn on the skull: the issuer
     /// column names its key and the point it hangs from.
@@ -1006,14 +1085,15 @@ mod test {
     /// the Restrictions window lists both held by the prim's key at the
     /// skull, which the viewer knows only from the world mirror's attachment,
     /// and the Locks window counts the one attachment lock a bare
-    /// `@detach=n` makes. The owner says `unlock` on the collar's channel and
-    /// the script owner-says `@detach=y`: the lock goes and `@fly` stays.
-    /// Taking the prim off from the Worn tab then lifts `@fly` as well, and
-    /// its item is deleted. The lock is released before the prim is taken
-    /// off, and again when a check failed, because nothing in the viewer
-    /// keeps a locked attachment on yet ([[viewer-rlv-enforce-forced-actions]]
-    /// wires the watchdog), and a detach the reference refuses is not what
-    /// the stage is for.
+    /// `@detach=n` makes. Locked, the Worn tab greys its Detach, and when the
+    /// owner says `drop` the script takes the prim off anyway: the re-attach
+    /// watchdog ([[viewer-rlv-enforce-forced-actions]]) wears it again on the
+    /// skull, where it locks itself once more. The owner says `unlock` on the
+    /// collar's channel and the script owner-says `@detach=y`: the lock goes
+    /// and `@fly` stays. Taking the prim off from the Worn tab then lifts
+    /// `@fly` as well, and its item is deleted. The lock is released before
+    /// the prim is taken off, and again when a check failed, since the
+    /// watchdog would otherwise put it back.
     #[sl_e2e::stage_test]
     fn a_worn_objects_lock_is_held_at_its_point_and_released_with_it() -> Result<(), TestError> {
         stage("rlv_worn_object")
@@ -1061,6 +1141,9 @@ mod test {
                     }
                 };
                 let node = wear::wear_by_its_pie(alpha, &build, collar, wear::ON_THE_SKULL).await?;
+                // The collar's full id, renewed if the watchdog's wear from
+                // inventory gave it a new one.
+                let mut current = collar;
                 let worn: Result<(), BodyError> = async {
                     if node.attachment_point != Some(wear::SKULL) {
                         return Err(format!(
@@ -1098,12 +1181,35 @@ mod test {
                     })
                     .await?;
 
+                    // Locked: the Worn tab's Detach is greyed, and a detach
+                    // the script makes anyway is undone.
+                    wear::detach_is_greyed_on_the_worn_tab(alpha, &name).await?;
+                    let already: Vec<Uuid> = on_the_skull(alpha)
+                        .await?
+                        .into_iter()
+                        .filter(|&id| id != collar)
+                        .collect();
+                    say_on(alpha, COLLAR_CHANNEL, DROP).await?;
+                    collar_heard(alpha, DROP).await?;
+                    current = put_back_on(alpha, collar, &already).await?;
+                    tracing::info!(%current, "the watchdog put the collar back");
+                    let back = current;
+                    with_locks(alpha, 1, async |alpha: &Viewer| {
+                        let _locked = alpha
+                            .expect(&held_on_the_skull(alpha, LOCKS, back))
+                            .timeout(WAIT)
+                            .to_contain_text("Attachment")
+                            .await?;
+                        Ok(())
+                    })
+                    .await?;
+
                     say_on(alpha, COLLAR_CHANNEL, UNLOCK).await?;
                     collar_heard(alpha, UNLOCK).await?;
                     with_locks(alpha, 0, async |_alpha: &Viewer| Ok(())).await?;
                     with_restrictions(alpha, 1, 1, async |alpha: &Viewer| {
                         let _fly = alpha
-                            .expect(&held_on_the_skull(alpha, BEHAVIOURS, collar))
+                            .expect(&held_on_the_skull(alpha, BEHAVIOURS, back))
                             .to_contain_text("fly")
                             .await?;
                         Ok(())
@@ -1121,9 +1227,13 @@ mod test {
                         }
                     }
                     if worn.is_err() {
+                        // Heard and answered before Detach is asked for: until
+                        // the lock is gone the Worn tab refuses it.
                         say_on(alpha, COLLAR_CHANNEL, UNLOCK).await?;
+                        collar_heard(alpha, UNLOCK).await?;
+                        with_locks(alpha, 0, async |_alpha: &Viewer| Ok(())).await?;
                     }
-                    wear::take_off_from_the_worn_tab(stage, alpha, &name, collar).await
+                    wear::take_off_from_the_worn_tab(stage, alpha, &name, current).await
                 }
                 .await;
                 match (worn, taken_off) {
@@ -1139,12 +1249,310 @@ mod test {
 
                 with_restrictions(alpha, 0, 0, async |alpha: &Viewer| {
                     let _gone = alpha
-                        .expect(&held_on_the_skull(alpha, BEHAVIOURS, collar))
+                        .expect(&held_on_the_skull(alpha, BEHAVIOURS, current))
                         .to_be_detached()
                         .await?;
                     Ok(())
                 })
                 .await
+            })?;
+        Ok(())
+    }
+
+    // ---- An object's folder given into #RLV, live --------------------------
+
+    /// The name of the prim that gives a folder into `#RLV`.
+    const GIVER: &str = "Gives Into RLV";
+
+    /// The channel the giver hears its owner on.
+    const GIVE_CHANNEL: i32 = 7359;
+
+    /// What the owner says on [`GIVE_CHANNEL`] to have the giver give.
+    const GIVE: &str = "give";
+
+    /// The channel the console's `@getinv` asks its answer on, which nothing
+    /// listens to.
+    const GETINV_CHANNEL: i32 = 7361;
+
+    /// The folder the giver's gift is filed as, under the shared root.
+    const GIFT: &str = "~e2egift";
+
+    /// The shared root's name.
+    const SHARED_ROOT: &str = "#RLV";
+
+    /// The giver's script, one line. It listens to its owner on
+    /// [`GIVE_CHANNEL`] and on 7360; on hearing [`GIVE`] it subscribes to
+    /// the viewer's inventory-offer notices on 7360, so it says back what the
+    /// viewer reports there, and gives itself to its owner as the folder
+    /// `#RLV/~e2egift`. It says back to its owner whatever it hears, after
+    /// [`HEARD`].
+    const GIVER_SCRIPT: &str = "default { state_entry() { \
+        llListen(7359, \"\", llGetOwner(), \"\"); llListen(7360, \"\", llGetOwner(), \"\"); } \
+        listen(integer channel, string name, key id, string said) { \
+        if (channel == 7359 && said == \"give\") { llOwnerSay(\"@notify:7360;inv_offer=add\"); \
+        llGiveInventoryList(llGetOwner(), \"#RLV/~e2egift\", [llGetScriptName()]); } \
+        llOwnerSay(\"RV|\" + said); } }";
+
+    /// The one offer card on screen.
+    fn offer_card(alpha: &Viewer) -> UiLocator {
+        alpha.ui().test_id("offer-invite-card")
+    }
+
+    /// The inventory's rows named `name` directly under the root, the level
+    /// below the root's own.
+    async fn under_the_root(inventory: &UiLocator, name: &str) -> Result<usize, BodyError> {
+        Ok(inventory
+            .get(Locator::role(Role::TreeItem).named(name))
+            .nodes()
+            .await?
+            .into_iter()
+            .filter(|row| row.level == Some(2))
+            .count())
+    }
+
+    /// Make the shared root, `#RLV`, under the inventory's root unless it is
+    /// there: through the root row's New Folder and the inline rename it
+    /// starts. A give into `#RLV` is only one where the folder exists. It is
+    /// left for the next run, an empty folder in the test account.
+    async fn ensure_the_shared_root(alpha: &Viewer) -> Result<(), BodyError> {
+        let inventory = crate::estate_owner::test::inventory(alpha, SHARED_ROOT).await?;
+        let started = tokio::time::Instant::now();
+        // The skeleton loads after login; give the search a moment to find it.
+        while started.elapsed() < Duration::from_secs(5) {
+            if under_the_root(&inventory, SHARED_ROOT).await? > 0 {
+                return close_inventory(alpha, &inventory).await;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let search = inventory.test_id("inventory:search").role(Role::Textbox);
+        let _cleared = search.fill("").await?;
+        let root = inventory
+            .get(Locator::role(Role::TreeItem).named("My Inventory"))
+            .nth(0)
+            .timeout(WAIT);
+        let _menu = root.right_click().await?;
+        let _new = alpha
+            .ui()
+            .locator(Locator::role(Role::MenuItem).name_key("menu-inv-new-folder"))
+            .timeout(WAIT)
+            .click()
+            .await?;
+        let field = inventory.test_id("inventory-rename:field").timeout(WAIT);
+        let _shown = alpha.expect(&field).timeout(WAIT).to_be_visible().await?;
+        let _named = field.fill(SHARED_ROOT).await?;
+        field.press("Enter").await?;
+        let _searched = search.fill(SHARED_ROOT).await?;
+        let made = tokio::time::timeout(WAIT, async {
+            while under_the_root(&inventory, SHARED_ROOT).await.unwrap_or(0) == 0 {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        })
+        .await;
+        if made.is_err() {
+            return Err("the shared root #RLV was not made under My Inventory".into());
+        }
+        close_inventory(alpha, &inventory).await
+    }
+
+    /// Clear the inventory's search, give the keyboard back to the world and
+    /// close the window.
+    async fn close_inventory(alpha: &Viewer, inventory: &UiLocator) -> Result<(), BodyError> {
+        let _cleared = inventory
+            .test_id("inventory:search")
+            .role(Role::Textbox)
+            .fill("")
+            .await?;
+        alpha.press("Escape").await?;
+        let _closed = inventory.button_key("floater-chrome-close").click().await?;
+        let _hidden = alpha.expect(inventory).timeout(WAIT).to_be_hidden().await?;
+        Ok(())
+    }
+
+    /// Ask the console `@getinv` until its answer lists [`GIFT`]: the folder
+    /// the viewer filed is one the shared tree, and so a script, sees.
+    async fn gift_is_shared(alpha: &Viewer) -> Result<(), BodyError> {
+        // Only the answer names the gift: the typed line and its report do
+        // not.
+        let answered = alpha
+            .ui()
+            .window(CONSOLE)
+            .get(Locator::test_id("rlv-console-line").name_containing(GIFT));
+        let started = tokio::time::Instant::now();
+        loop {
+            run(alpha, &format!("@getinv={GETINV_CHANNEL}")).await?;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if answered.count().await? > 0 {
+                return Ok(());
+            }
+            if started.elapsed() >= ANSWERED_WITHIN {
+                return Err(format!(
+                    "@getinv never listed {GIFT} within {ANSWERED_WITHIN:?}: the gift was not \
+                     filed under #RLV"
+                )
+                .into());
+            }
+        }
+    }
+
+    /// Whether the viewer's inventory holds [`GIFT`] under the shared root.
+    async fn gift_filed(alpha: &Viewer) -> Result<bool, BodyError> {
+        match alpha
+            .inventory(InventoryRoot::Agent, &[SHARED_ROOT, GIFT])
+            .await
+        {
+            Ok(folder) => Ok(folder.is_some()),
+            // The path ends at a folder the viewer does not hold: no gift.
+            Err(error)
+                if matches!(
+                    error.automation_error(),
+                    Some(AutomationError::InventoryFolderNotFound { .. })
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Which of the rows named [`GIFT`] (counting from 0, in tree order) sits
+    /// under the shared root rather than, say, in the Trash: the rows come in
+    /// tree order, so it is the one whose nearest folder above it at the
+    /// root's children's level is `#RLV`.
+    async fn gift_row_under_the_root(inventory: &UiLocator) -> Result<Option<u32>, BodyError> {
+        let mut under = None;
+        let mut nth: u32 = 0;
+        for row in inventory.get(Locator::role(Role::TreeItem)).nodes().await? {
+            if row.level == Some(2) {
+                under = row.name.clone();
+            }
+            if row.name.as_deref() == Some(GIFT) {
+                if row.level == Some(3) && under.as_deref() == Some(SHARED_ROOT) {
+                    return Ok(Some(nth));
+                }
+                nth = nth.saturating_add(1);
+            }
+        }
+        Ok(None)
+    }
+
+    /// Delete the folder [`GIFT`] under the shared root, until the viewer's
+    /// inventory holds none there.
+    async fn delete_the_gift(alpha: &Viewer) -> Result<(), BodyError> {
+        let inventory = crate::estate_owner::test::inventory(alpha, GIFT).await?;
+        let gifts = inventory.get(Locator::role(Role::TreeItem).named(GIFT));
+        for _gift in 0..5 {
+            if !gift_filed(alpha).await? {
+                return close_inventory(alpha, &inventory).await;
+            }
+            let Some(nth) = gift_row_under_the_root(&inventory).await? else {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                continue;
+            };
+            let _menu = gifts.clone().nth(nth).timeout(WAIT).right_click().await?;
+            let _deleted = alpha
+                .ui()
+                .locator(Locator::role(Role::MenuItem).name_key("menu-inv-delete"))
+                .timeout(WAIT)
+                .click()
+                .await?;
+            let started = tokio::time::Instant::now();
+            while gift_filed(alpha).await? && started.elapsed() < WAIT {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
+        if gift_filed(alpha).await? {
+            return Err(format!("the {GIFT} folder stayed under #RLV").into());
+        }
+        close_inventory(alpha, &inventory).await
+    }
+
+    /// **An object's folder given into `#RLV`, live**
+    /// ([[viewer-rlv-enforce-forced-actions]]): with RLV on and the shared
+    /// root there, a rezzed prim's script gives itself to its owner as the
+    /// folder `#RLV/~e2egift` (`SL_E2E_GRID=opensim|aditi`; the fake grid
+    /// runs no script the viewer writes). The offer is not accepted on its
+    /// own: its card is accepted, the viewer moves the folder the grid made
+    /// into `#RLV` as `~e2egift`, and the console's `@getinv`, run as the
+    /// agent and answered from the shared tree, lists it. On Second Life,
+    /// whose offer carries the object's SLurl, the script's `@notify`
+    /// subscription hears `accepted_in_rlv inv_offer ~e2egift`; OpenSim's
+    /// carries none, and the reference tells nobody there. The prim and the
+    /// gift are deleted however the checks went.
+    #[sl_e2e::stage_test]
+    fn an_objects_folder_given_into_rlv_is_filed_there() -> Result<(), TestError> {
+        stage("rlv_give_to_rlv")
+            .needs(Need::LiveGrid(
+                "a script that gives a folder to its owner (the fake grid runs none)",
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                objects::arrived(alpha).await?;
+                enable_rlv(alpha).await?;
+                ensure_the_shared_root(alpha).await?;
+                sit::teleport_to(alpha, sit::build_spot(stage)).await?;
+                let (build, _spot) = objects::rez_a_prim(stage, alpha).await?;
+                let giver = objects::the_selected_prim(alpha).await?;
+                let prim = alpha
+                    .world()
+                    .locator(WorldLocator::full_id(giver))
+                    .timeout(WAIT);
+                let gave: Result<(), BodyError> = async {
+                    let _name = objects::name_it(stage, alpha, &build, GIVER).await?;
+                    objects::write_a_script(alpha, &build, GIVER_SCRIPT).await?;
+                    let editor = objects::the_new_script_editor(alpha);
+                    let saved =
+                        editor.get(Locator::role(Role::Text).name_key("script-status-saved"));
+                    let _compiled = alpha
+                        .expect(&saved)
+                        .timeout(COMPILED_WITHIN)
+                        .to_be_visible()
+                        .await?;
+                    let _closed = editor.button_key("floater-chrome-close").click().await?;
+                    let _gone = alpha.expect(&editor).timeout(WAIT).to_be_hidden().await?;
+                    alpha.press("Escape").await?;
+                    alpha.press("Escape").await?;
+                    alpha.press("Ctrl+B").await?;
+                    let _hidden = alpha.expect(&build).timeout(WAIT).to_be_hidden().await?;
+
+                    say_on(alpha, GIVE_CHANNEL, GIVE).await?;
+                    collar_heard(alpha, GIVE).await?;
+                    // Held back for the user, as the reference holds a give
+                    // into #RLV back from auto-accept.
+                    let card = offer_card(alpha);
+                    let _shown = alpha.expect(&card).timeout(WAIT).to_be_visible().await?;
+                    let _accepted = card.test_id("offer-invite-action:Accept").click().await?;
+                    let _answered = alpha.expect(&card).timeout(WAIT).to_be_detached().await?;
+
+                    open_console(alpha).await?;
+                    let shared = gift_is_shared(alpha).await;
+                    close_window(alpha, CONSOLE).await?;
+                    shared?;
+                    if stage.on_grid() == sl_e2e::Grid::Aditi {
+                        collar_heard(alpha, &format!("/accepted_in_rlv inv_offer {GIFT}")).await?;
+                    }
+                    Ok(())
+                }
+                .await;
+
+                // Deleted however the checks went, so that nothing is left
+                // standing, or filed, for the next run.
+                if alpha.ui().window(CONSOLE).is_visible().await? {
+                    close_window(alpha, CONSOLE).await?;
+                }
+                if build.is_visible().await? {
+                    alpha.press("Escape").await?;
+                    alpha.press("Escape").await?;
+                    alpha.press("Ctrl+B").await?;
+                }
+                objects::pie(alpha, &prim, &objects::DELETE).await?;
+                let _deleted = alpha
+                    .expect_world(&prim)
+                    .timeout(WAIT)
+                    .to_be_detached()
+                    .await?;
+                let cleaned = delete_the_gift(alpha).await;
+                gave?;
+                cleaned
             })?;
         Ok(())
     }

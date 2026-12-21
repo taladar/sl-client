@@ -65,12 +65,13 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use sl_client_bevy::{
-    ChatChannel, ChatSource, ChatType, Command, ObjectKey, SlCommand, SlEvent, SlIdentity,
-    SlSessionEvent,
+    AgentKey, ChatChannel, ChatSource, ChatType, Command, ObjectKey, SlCommand, SlEvent,
+    SlIdentity, SlSessionEvent,
 };
 use sl_rlv::{
-    RlvBehaviour, RlvEnvSource, RlvExtSource, RlvNoFacts, RlvObjectAttachment, RlvOutcome,
-    RlvParam, RlvParamKind, RlvQuery, RlvReply, RlvState, is_valid_reply_channel, parse_chat_line,
+    RlvBehaviour, RlvEnvCommand, RlvEnvSource, RlvExtCommand, RlvExtSource, RlvFacts, RlvNoFacts,
+    RlvObjectAttachment, RlvOutcome, RlvParam, RlvParamKind, RlvQuery, RlvReply, RlvState,
+    is_valid_reply_channel, parse_chat_line,
 };
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
@@ -83,7 +84,16 @@ use sl_viewer_world_api::rlv_gate::{RlvBlocked, RlvNotice, RlvSendSideMirror, mi
 use sl_viewer_world_api::{AvatarControls, AvatarState, ObjectState};
 use uuid::Uuid;
 
-use crate::rlv_console::{command_text, is_unset_or_duplicate, outcome_stream, report_line};
+use crate::force::{
+    RlvForceParams, RlvForcePrefs, RlvForceState, RlvForceWorld, RlvForced, decide_force,
+    track_rlv_force_facts,
+};
+use sl_viewer_world_api::rlv_inventory::{RlvNotifyLine, RlvOutfitRequest};
+
+use crate::rlv_console::{
+    command_text, console_lines, is_unset_or_duplicate, outcome_stream, report_line,
+};
+use crate::watchdog::{RlvWatchdog, note_rlv_wear_requests, run_rlv_watchdog};
 
 // --- Pure command handling ------------------------------------------------
 
@@ -101,6 +111,8 @@ pub struct OwnerSayRun {
     /// strings per owner-say line and building it here keeps the decision to
     /// *show* it in one place.
     pub echo: Vec<(RlvConsoleKind, String)>,
+    /// What the line's `=force` commands asked the viewer to do.
+    pub forced: RlvForced,
 }
 
 /// Run one owner-say line against `state` as `issuer`, collecting the replies
@@ -114,18 +126,28 @@ pub struct OwnerSayRun {
 /// query. Nothing in the behaviour dictionary can be shadowed by an extension
 /// that way.
 ///
+/// A `=force` command that is none of those is a **forced action**, decided
+/// against the restrictions held at that point of the line
+/// ([`decide_force`]) and collected in [`OwnerSayRun::forced`] for the system
+/// to carry out.
+///
 /// # Queries the viewer cannot honestly answer
 ///
 /// A query that reads the avatar, the inventory or the camera
-/// ([`RlvQuery::needs_source`]) is **not** answered: this viewer has no
-/// [`RlvQuerySource`](sl_rlv::RlvQuerySource) wired to those mirrors yet, and a
-/// `@getattach` answered all-zeros for a fully dressed avatar is a lie the
-/// script acts on — worse for it than silence. The rest of the language — the
-/// `@version` handshake every device opens with, `@getstatus`, `@getcommand`,
-/// the `@getcam_*` limits — needs no viewer facts and *is* answered, so a
-/// device can tell it is talking to an RLV viewer.
+/// ([`RlvQuery::needs_source`]) is answered from `world`'s inventory, outfit
+/// and agent facts. A world with no inventory
+/// ([`RlvNoWorld`](crate::force::RlvNoWorld)) does **not**
+/// answer it: a `@getattach` answered all-zeros for a fully dressed avatar is a
+/// lie the script acts on — worse for it than silence. The rest of the
+/// language — the `@version` handshake every device opens with, `@getstatus`,
+/// `@getcommand`, the `@getcam_*` limits — needs no viewer facts and is always
+/// answered, so a device can tell it is talking to an RLV viewer.
 ///
 /// Split out from the system so the whole decision is testable without an app.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the line, who said it, and the four seams it may reach are each their own"
+)]
 pub fn apply_owner_say(
     state: &mut RlvState,
     issuer: Uuid,
@@ -134,6 +156,7 @@ pub fn apply_owner_say(
     hide_unset_duplicate: bool,
     ext: &mut impl RlvExtSource,
     env: &mut impl RlvEnvSource,
+    world: &mut impl RlvForceWorld,
 ) -> OwnerSayRun {
     let mut run = OwnerSayRun::default();
     let Some(parsed) = parse_chat_line(line) else {
@@ -158,12 +181,22 @@ pub fn apply_owner_say(
             run.changed = true;
         }
         let mut outcome = applied;
+        let replies_before = run.replies.len();
+        // Whether the command was a read, which owes an answer: one that has
+        // none is one whose channel no reply may go on, which the reference
+        // drops silently and the echo says out loud. `@setrot` asked as a
+        // query is not a read and answers nothing by design.
+        let mut is_read = false;
         // The state machine hands back every `=force` action and every query;
         // one of those may still be an extension command, which is the last
         // place a keyword can be recognised.
         if applied == RlvOutcome::NotAStateChange {
             if let Some(result) = state.run_extension(issuer, &command, ext) {
                 outcome = result.outcome;
+                is_read = matches!(
+                    RlvExtCommand::classify(&command),
+                    Some(RlvExtCommand::GetDebug { .. })
+                );
                 if let Some(heading) = result.rotate_to {
                     run.rotate_to = Some(heading);
                 }
@@ -176,19 +209,41 @@ pub fn apply_owner_say(
                 // and never changes a restriction, so all it can leave behind is
                 // an answer.
                 outcome = result.outcome;
+                is_read = matches!(
+                    RlvEnvCommand::classify(&command),
+                    Some(RlvEnvCommand::GetEnv { .. })
+                );
                 if let Some(reply) = result.reply {
                     run.replies.push(reply);
                 }
+            } else if matches!(command.param, RlvParam::Force) {
+                if let Some(result) = decide_force(state, issuer, &command, world, &mut run.forced)
+                {
+                    outcome = result;
+                }
             } else if is_query {
                 match RlvQuery::classify(&command) {
-                    // See the "Queries the viewer cannot honestly answer"
-                    // section: the answer would be a lie, so there is none.
                     Ok(query) if query.needs_source() => {
-                        outcome = RlvOutcome::Failed;
-                        run.echo.push((
-                            RlvConsoleKind::Error,
-                            format!("@{text}: not answered — the query source is not wired up yet"),
-                        ));
+                        if let Some(worn) = world.worn() {
+                            let locks = state.locks();
+                            let agent_facts = world.agent_facts();
+                            let facts = RlvFacts::new(worn, &locks, &agent_facts);
+                            let answer = state.answer(issuer, &command, &facts);
+                            outcome = answer.outcome;
+                            is_read = true;
+                            if let Some(reply) = answer.reply {
+                                run.replies.push(reply);
+                            }
+                        } else {
+                            // See the "Queries the viewer cannot honestly
+                            // answer" section: the answer would be a lie, so
+                            // there is none.
+                            outcome = RlvOutcome::Failed;
+                            run.echo.push((
+                                RlvConsoleKind::Error,
+                                format!("@{text}: not answered — no inventory to answer from"),
+                            ));
+                        }
                     }
                     // Both the recognised source-free queries and the ones that
                     // do not classify: a failed query is still answered, with an
@@ -196,6 +251,7 @@ pub fn apply_owner_say(
                     _ => {
                         let answer = state.answer(issuer, &command, &source);
                         outcome = answer.outcome;
+                        is_read = true;
                         if let Some(reply) = answer.reply {
                             run.replies.push(reply);
                         }
@@ -208,6 +264,12 @@ pub fn apply_owner_say(
         }
         run.echo
             .push((outcome_stream(outcome), report_line(&text, outcome)));
+        if is_read && run.replies.len() == replies_before {
+            run.echo.push((
+                RlvConsoleKind::Error,
+                "no reply may be chatted on that channel".to_owned(),
+            ));
+        }
     }
     run
 }
@@ -447,6 +509,8 @@ pub struct RlvIntakePlugin;
 impl Plugin for RlvIntakePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RlvObjectWatch>()
+            // What the console queues for the intake to run.
+            .init_resource::<RlvConsoleQueue>()
             // The seam the `@setenv_*` family writes through. Registered here
             // for the same reason the notification message below is: a host
             // that wants the intake without the whole UI still gets a plugin
@@ -463,6 +527,24 @@ impl Plugin for RlvIntakePlugin {
             // The send-side gate's copy of the ground sit and the settings,
             // taken after every write of the frame.
             .init_resource::<RlvSendSideMirror>()
+            // What the forced actions keep between frames, and where an outfit
+            // change goes — the inventory's plugin carries it out, and
+            // registering the message here too keeps an intake-only host
+            // running.
+            .init_resource::<RlvForceState>()
+            .add_message::<RlvOutfitRequest>()
+            // What became of an object's inventory offer, told by the offer
+            // card and the inventory.
+            .add_message::<RlvNotifyLine>()
+            // The re-attach watchdog: told of every wear sent, and of every
+            // attachment that comes and goes.
+            .init_resource::<RlvWatchdog>()
+            .add_systems(
+                Update,
+                (note_rlv_wear_requests, run_rlv_watchdog)
+                    .chain()
+                    .after(take_rlv_owner_say),
+            )
             .add_systems(Last, mirror_gate_inputs)
             .add_systems(
                 Update,
@@ -473,8 +555,12 @@ impl Plugin for RlvIntakePlugin {
                     // Likewise ahead of it, so a command arriving in the same
                     // frame the user blocked its keyword is already refused.
                     apply_blocked_behaviours,
+                    // The groups, the region's hover setting, and the answers a
+                    // waiting `@tpto` or `@setgroup` role needs.
+                    track_rlv_force_facts,
                     take_rlv_owner_say,
                     resolve_rlv_objects,
+                    announce_rlv_notify_lines,
                     // Runs after all three, so a reply an arriving command
                     // produced — and a `@notify` an expiry produced — goes out
                     // in the same frame rather than a frame late.
@@ -674,8 +760,8 @@ fn apply_blocked_behaviours(
 /// writes through, and the session it all lands in.
 ///
 /// A command line reaches the state machine from two places — an object's
-/// owner-say and the console's input field — and both need exactly this, so
-/// neither spells it out.
+/// owner-say and the console's input field — and the intake runs both
+/// ([`RlvConsoleQueue`]).
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct RlvRun<'w> {
     /// Our own agent, whose id a console line is issued under.
@@ -694,12 +780,36 @@ pub(crate) struct RlvRun<'w> {
     pub(crate) session: ResMut<'w, RlvSession>,
 }
 
+/// The lines typed into the RLVa console, waiting to be run with the agent as
+/// the issuer.
+///
+/// The console does not run them itself: a line it runs is an object's line in
+/// every respect but who said it (`RlvFloaterConsole::onInput` calls
+/// `processCommand(gAgent.getID(), …)`), so its forced actions are carried out,
+/// its queries answered from the world and its answers chatted on their
+/// channels — all of which the intake already does for an object, with the
+/// world it holds.
+#[derive(Resource, Debug, Default)]
+pub struct RlvConsoleQueue {
+    /// Oldest first.
+    lines: Vec<String>,
+}
+
+impl RlvConsoleQueue {
+    /// Queue one typed line.
+    pub fn push(&mut self, line: impl Into<String>) {
+        self.lines.push(line.into());
+    }
+}
+
 /// Feed every arriving owner-say `@`-line to the state machine as the object
-/// that said it.
+/// that said it, and every console line as the agent.
 fn take_rlv_owner_say(
     mut events: MessageReader<SlEvent>,
     objects: Option<Res<ObjectState>>,
     run: RlvRun,
+    mut force: RlvForceParams,
+    mut console: ResMut<RlvConsoleQueue>,
 ) {
     let RlvRun {
         identity,
@@ -713,14 +823,26 @@ fn take_rlv_owner_say(
         // Drain, so flipping the master switch on does not replay everything an
         // object said while it was off.
         events.clear();
+        if !console.lines.is_empty() {
+            console.lines.clear();
+        }
         return;
     }
     let agent = identity
         .as_deref()
         .and_then(|identity| identity.agent_id)
-        .map_or_else(Uuid::nil, |agent| agent.uuid());
+        .unwrap_or_else(|| AgentKey::from(Uuid::nil()));
     let hide = rlv_flag(settings.as_deref(), SETTING_DEBUG_HIDE_UNSET_DUPLICATE);
     let debug = rlv_flag(settings.as_deref(), SETTING_DEBUG);
+    // Lines first, then running them: an `@attachthis=force` that waited for
+    // its object to be worn goes ahead of what the objects said this frame,
+    // as it was said before it.
+    let mut lines: Vec<(Uuid, String, bool)> = force
+        .take_ready(agent)
+        .into_iter()
+        .map(|(issuer, line)| (issuer, line, false))
+        .collect();
+    let prefs = RlvForcePrefs::read(settings.as_deref());
     for event in events.read() {
         let SlSessionEvent::ChatReceived(message) = &event.0 else {
             continue;
@@ -752,32 +874,46 @@ fn take_rlv_owner_say(
                 .state_mut()
                 .set_object_attachment(issuer, Some(attachment));
         }
+        lines.push((issuer, message.message.clone(), false));
+    }
+    // What was typed into the console, after what the objects said this frame.
+    if !console.lines.is_empty() {
+        for line in core::mem::take(&mut console.lines) {
+            lines.push((agent.uuid(), line, true));
+        }
+    }
+    for (issuer, line, typed) in lines {
         let mut ext = ViewerRlvExt {
             settings: settings.as_deref_mut(),
             facts: facts.as_deref().copied().unwrap_or_default(),
         };
-        let run = apply_owner_say(
+        let run = force.run_line(
             session.state_mut(),
             issuer,
             agent,
-            &message.message,
+            &line,
             hide,
             &mut ext,
             &mut *environment,
+            &prefs,
+            controls.as_deref_mut(),
         );
         if run.changed {
             session.bump();
         }
-        for reply in run.replies {
-            session.push_reply(reply);
-        }
-        // `RestrainedLoveDebug` exists for exactly this: an echo of every
-        // command an object processed. Until now nothing filled it, because
-        // only the console processed commands and it echoes regardless.
-        if debug {
+        // A typed line is always reported, with its answers; an object's only
+        // under `RestrainedLoveDebug`, which exists for exactly that echo.
+        if typed {
+            for (kind, text) in console_lines(&run) {
+                session.log(kind, text);
+            }
+        } else if debug {
             for (kind, text) in run.echo {
                 session.log(kind, text);
             }
+        }
+        for reply in run.replies {
+            session.push_reply(reply);
         }
         // `@setrot` is the one extension command that moves something: the
         // movement driver picks the heading up on its next frame, exactly as it
@@ -882,6 +1018,18 @@ fn place_issuer(session: &mut RlvSession, object: Uuid, attachment: RlvObjectAtt
     }
 }
 
+/// Hand every [`RlvNotifyLine`] the offer card and the inventory wrote to the
+/// `@notify` subscribers.
+fn announce_rlv_notify_lines(
+    mut lines: MessageReader<RlvNotifyLine>,
+    mut session: ResMut<RlvSession>,
+) {
+    for RlvNotifyLine(text) in lines.read() {
+        debug!("rlv: notify {text}");
+        session.state_mut().notify_subscribers(text);
+    }
+}
+
 /// Shout every queued reply on the channel it names.
 ///
 /// The reference *shouts* (`RlvUtil::sendChatReply` sends `CHAT_TYPE_SHOUT`) so
@@ -924,6 +1072,7 @@ mod tests {
         WORLD_RESET_GRACE_TICKS, apply_owner_say, observe_flag, observe_master_switch,
         place_issuer,
     };
+    use crate::force::RlvNoWorld;
     use bevy::prelude::*;
     use pretty_assertions::{assert_eq, assert_ne};
     use sl_rlv::{
@@ -953,7 +1102,16 @@ mod tests {
             facts: RlvExtFacts::default(),
         };
         let mut env = RlvEnvironmentSlot::default();
-        apply_owner_say(state, COLLAR, AGENT, line, false, &mut ext, &mut env)
+        apply_owner_say(
+            state,
+            COLLAR,
+            AGENT,
+            line,
+            false,
+            &mut ext,
+            &mut env,
+            &mut RlvNoWorld::default(),
+        )
     }
 
     /// The whole point: a line an object says restrains the viewer, attributed
@@ -1090,8 +1248,9 @@ mod tests {
             facts: RlvExtFacts::default(),
         };
         let mut env = RlvEnvironmentSlot::default();
+        let mut world = RlvNoWorld::default();
         apply_owner_say(
-            &mut state, COLLAR, AGENT, "@fly=n", true, &mut ext, &mut env,
+            &mut state, COLLAR, AGENT, "@fly=n", true, &mut ext, &mut env, &mut world,
         );
         let run = apply_owner_say(
             &mut state,
@@ -1101,6 +1260,7 @@ mod tests {
             true,
             &mut ext,
             &mut env,
+            &mut world,
         );
         assert_eq!(run.echo.len(), 1);
         assert!(
@@ -1315,6 +1475,7 @@ mod tests {
             false,
             &mut ext,
             &mut env,
+            &mut RlvNoWorld::default(),
         )
     }
 

@@ -7491,6 +7491,7 @@ default
                     local_ids: vec![scoped(&first, worn.local_id)],
                 })
                 .await?;
+            let mut saved = false;
             let restated = wait_on(&mut first.events, |event| match event {
                 Event::InventoryBulkUpdate { items, .. }
                     if items.iter().any(|item| item.item_id == cube.item_id) =>
@@ -7499,6 +7500,10 @@ default
                 }
                 Event::InventoryItemCreated { item, .. } if item.item_id == cube.item_id => {
                     Some("udp")
+                }
+                Event::AssetSavedIntoInventory { item_id, .. } if *item_id == cube.item_id => {
+                    saved = true;
+                    None
                 }
                 _other => None,
             })
@@ -7511,6 +7516,21 @@ default
                 },
                 "{imitates:?}"
             );
+            // Second Life's word that the object is stored again
+            // (`rlv_worn_object`, 2026-12-20), sent right behind the kill;
+            // OpenSim sends none, and its restatement follows the kill too.
+            if imitates == ImitatedGrid::SecondLife && !saved {
+                wait_on(&mut first.events, |event| match event {
+                    Event::AssetSavedIntoInventory { item_id, .. } if *item_id == cube.item_id => {
+                        Some(())
+                    }
+                    _other => None,
+                })
+                .await?;
+            }
+            if imitates == ImitatedGrid::OpenSim {
+                assert!(!saved, "OpenSim never says an object was saved");
+            }
             wait_on(&mut second.events, killed(worn.local_id)).await?;
 
             let again = wear(&mut first, &cube, sl_proto::AttachmentPoint::Chest).await?;

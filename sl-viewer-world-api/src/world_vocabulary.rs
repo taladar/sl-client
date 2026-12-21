@@ -1224,6 +1224,23 @@ impl AvatarState {
         Some(effective)
     }
 
+    /// `agent`'s pelvis-to-foot height under its current shape and rig — the
+    /// rest shape's while its appearance has not arrived — or `None` when the
+    /// skeleton cannot measure it.
+    #[must_use]
+    pub fn pelvis_to_foot(
+        &self,
+        library: &sl_viewer_kit::avatar_assets::AvatarAssetLibrary,
+        agent: AgentKey,
+    ) -> Option<f32> {
+        let deform = self.deformations(agent).cloned().unwrap_or_default();
+        let overrides = self.effective_joint_overrides(agent).unwrap_or_default();
+        library
+            .skeleton()
+            .body_size_metrics(&deform, &overrides)
+            .map(|metrics| metrics.pelvis_to_foot)
+    }
+
     /// Forget every joint position override recorded for `agent` (R1) — e.g. when
     /// the avatar despawns, so a re-spawn rebuilds them from scratch.
     pub(crate) fn clear_joint_overrides(&mut self, agent: AgentKey) {

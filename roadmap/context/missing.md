@@ -128,7 +128,7 @@ skip list.
 | CreateTrustedCircuit | Low 392 | SKIP — sim↔sim trust |
 | DenyTrustedCircuit | Low 393 | SKIP — sim↔sim trust |
 | FetchInventoryReply | Low 280 | SKIP — deprecated (AIS3) |
-| SaveAssetIntoInventory | Low 272 | SKIP — deprecated (HTTP) |
+| SaveAssetIntoInventory | Low 272 | HANDLED — `Event::AssetSavedIntoInventory` |
 | InitiateDownload | Low 403 | SKIP — deprecated (Xfer) |
 | DerezContainer | Low 104 | SKIP — deprecated |
 | TransferRequest | Low 153 | SKIP — deprecated (HTTP CAPS) |
@@ -146,11 +146,13 @@ skip list.
   `DenyTrustedCircuit` are exchanged between simulators / services, not
   delivered to a viewer's agent circuit.
 - **Deprecated subsystems:** legacy UDP inventory fetch (`FetchInventoryReply`),
-  UDP asset save/download/Xfer (`SaveAssetIntoInventory`, `InitiateDownload`,
-  `TransferRequest`, `TransferAbort`, `AbortXfer`, `DerezContainer`) are
-  superseded by the AIS3 inventory CAPS and HTTP asset CAPS this client already
-  uses; the `NameValuePair` pair is the obsolete NVP mechanism. Revisit only if
-  a concrete need appears.
+  UDP asset download/Xfer (`InitiateDownload`, `TransferRequest`,
+  `TransferAbort`, `AbortXfer`, `DerezContainer`) are superseded by the AIS3
+  inventory CAPS and HTTP asset CAPS this client already uses; the
+  `NameValuePair` pair is the obsolete NVP mechanism. Revisit only if a
+  concrete need appears. `SaveAssetIntoInventory` was listed here too, but it
+  is no asset upload: Second Life tells the viewer with it that a detached
+  attachment is stored again, which RLVa's re-attach watchdog waits for.
 
 ## Inbound batches
 

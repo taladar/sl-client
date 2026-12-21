@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 261 |
+| ready | 260 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1759 |
+| done | 1760 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2256** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (261)
+## ready (260)
 
 ### viewer
 
@@ -823,10 +823,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   camera restrictions and vision overlay (blocked by
   `viewer-rlv-restriction-state` (done), `viewer-camera-third-person-orbit`
   (done))
-- [`viewer-rlv-enforce-forced-actions`](ready/viewer-rlv-enforce-forced-actions.md)
-  — RLV — forced actions and the #RLV inventory sub-protocol (blocked by
-  `viewer-rlv-restriction-state` (done), `viewer-sit-stand-actions` (done),
-  `viewer-inventory-folder-tree` (done))
 - [`viewer-rlv-receive-side-consumers`](ready/viewer-rlv-receive-side-consumers.md)
   — RLV — make the viewer's receive paths ask the RlvActions façade
 - [`viewer-rlv-vision-render`](ready/viewer-rlv-vision-render.md) — RLV
@@ -1103,7 +1099,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1759)
+## done (1760)
 
 ### protocol
 
@@ -3139,6 +3135,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rlv-debug-settings-commands`](done/viewer-rlv-debug-settings-commands.md)
   — RLV — @setdebug_*/@getdebug_* allowlist and @setrot (blocked by
   `viewer-rlv-restriction-state` (done))
+- [`viewer-rlv-enforce-forced-actions`](done/viewer-rlv-enforce-forced-actions.md)
+  — RLV — forced actions and the #RLV inventory sub-protocol (blocked by
+  `viewer-rlv-restriction-state` (done), `viewer-sit-stand-actions` (done),
+  `viewer-inventory-folder-tree` (done))
 - [`viewer-rlv-enforce-receive-side`](done/viewer-rlv-enforce-receive-side.md) —
   RLV — receive-side chat/IM filters and redirect (blocked by
   `viewer-rlv-restriction-state` (done))

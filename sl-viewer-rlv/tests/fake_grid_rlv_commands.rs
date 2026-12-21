@@ -32,7 +32,9 @@ mod test {
     use sl_rlv::RlvBehaviour;
     use sl_settings::{Scope, SettingValue, SettingsStore};
     use sl_viewer_notifications::ShowNotification;
-    use sl_viewer_rlv::intake::{NOTIFY_TOGGLED_OFF, NOTIFY_TOGGLED_ON, RlvIntakePlugin};
+    use sl_viewer_rlv::intake::{
+        NOTIFY_TOGGLED_OFF, NOTIFY_TOGGLED_ON, RlvConsoleQueue, RlvIntakePlugin,
+    };
     use sl_viewer_settings::ViewerSettings;
     use sl_viewer_world_api::rlv::{
         RlvConsoleKind, RlvSession, SETTING_DEBUG, SETTING_ENABLE_TEMP_ATTACH, SETTING_MAIN,
@@ -544,21 +546,25 @@ mod test {
         assert!(status.contains("/fly"), "{status:?}");
         assert!(status.contains("/detach"), "{status:?}");
 
-        // 5. A query that reads the avatar is *not* answered: this viewer has
-        //    no query source wired to its appearance yet, and `@getattach`
-        //    answered all-zeros for a dressed avatar is a lie the script acts
-        //    on. The console says so instead of the grid hearing a wrong answer.
+        // 5. A query that reads the avatar is answered from what it wears: one
+        //    digit per attachment point, `1` where something is worn.
         owner_say(&harness, &agent, &format!("@getattach={REPLY_CHANNEL}"))?;
-        harness.step_until("the console to record the unanswered query", |app| {
-            app.world()
-                .resource::<RlvSession>()
-                .console()
-                .iter()
-                .any(|line| {
-                    line.kind == RlvConsoleKind::Error && line.text.contains("not answered")
-                })
-                .then_some(())
-        })?;
+        let worn = harness.wait_for_server_event(
+            "the @getattach answer",
+            &mut server_events,
+            |event| match event {
+                ServerEvent::Chat {
+                    message, channel, ..
+                } if *channel == ChatChannel(REPLY_CHANNEL)
+                    && !message.is_empty()
+                    && message.chars().all(|digit| matches!(digit, '0' | '1')) =>
+                {
+                    Some(message.clone())
+                }
+                _ => None,
+            },
+        )?;
+        assert!(worn.len() > 30, "{worn:?}");
 
         // 6. Letting go. `@fly=y` lifts what the collar held, and the
         //    subscriber hears that too — the whole point of `@notify` being on
@@ -583,7 +589,50 @@ mod test {
             },
         )?;
 
-        // 7. Nothing told the user their switch moved, because it did not. A
+        // 7. A line typed into the RLVa console runs as an object's does, with
+        //    the agent as the issuer: what it restricts is the agent's own,
+        //    and its query — which reads the issuer's restrictions — is
+        //    answered on the wire, as the reference's `sendChatReply` shouts
+        //    it, and in the console.
+        harness
+            .app
+            .world_mut()
+            .resource_mut::<RlvConsoleQueue>()
+            .push(format!("@fly=n,getstatus={REPLY_CHANNEL}"));
+        let typed = harness.wait_for_server_event(
+            "the typed @getstatus answer",
+            &mut server_events,
+            |event| match event {
+                ServerEvent::Chat {
+                    message,
+                    channel,
+                    chat_type,
+                } if *channel == ChatChannel(REPLY_CHANNEL) && message == "/fly" => {
+                    Some((message.clone(), *chat_type))
+                }
+                _ => None,
+            },
+        )?;
+        assert_eq!(typed.1, ChatType::Shout);
+        assert!(
+            harness.session().state().has_behaviour_from(
+                agent.agent_id().uuid(),
+                RlvBehaviour::Fly,
+                ""
+            ),
+            "the typed restriction is the agent's"
+        );
+        assert!(
+            harness
+                .session()
+                .console()
+                .iter()
+                .any(|line| line.kind == RlvConsoleKind::Reply
+                    && line.text == format!("{REPLY_CHANNEL}: {}", typed.0)),
+            "the answer is shown in the console too"
+        );
+
+        // 8. Nothing told the user their switch moved, because it did not. A
         //    session that logs in with RLV already on must not be greeted by a
         //    card saying it was just turned on.
         assert_eq!(

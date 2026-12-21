@@ -87,6 +87,11 @@ pub enum RlvOutcome {
     /// because the object will stop working against a viewer that finally
     /// drops the shim.
     SuccessDeprecated,
+    /// Accepted, and carried out later (`RLV_RET_SUCCESS_DELAYED`) — an
+    /// `@attachthis=force` from an object that is not on the avatar yet waits
+    /// for it, and a `@tpto` to a region by name waits for the map to say
+    /// where that region is.
+    SuccessDelayed,
     /// The behaviour keyword is not one this decoder knows, or is not a
     /// restriction (`RLV_RET_FAILED_PARAM`).
     FailedParam,
@@ -115,6 +120,10 @@ pub enum RlvOutcome {
     /// [`FailedParam`](Self::FailedParam) on purpose: the object is told this
     /// viewer will not do it, not that it misspelled it.
     FailedDisabled,
+    /// Refused because it came too soon after the last one
+    /// (`RLV_RET_FAILED_THROTTLED`) — `@setgroup=force` changes the group once
+    /// a minute ([`RlvGroupThrottle`](crate::RlvGroupThrottle)).
+    FailedThrottled,
     /// A command this state machine does not own: an action to perform
     /// (`=force`) or a query to answer (`=<channel>`). The consumer dispatches
     /// it.
@@ -127,7 +136,11 @@ impl RlvOutcome {
     pub const fn succeeded(self) -> bool {
         matches!(
             self,
-            Self::Success | Self::SuccessDuplicate | Self::SuccessUnset | Self::SuccessDeprecated
+            Self::Success
+                | Self::SuccessDuplicate
+                | Self::SuccessUnset
+                | Self::SuccessDeprecated
+                | Self::SuccessDelayed
         )
     }
 }
@@ -740,6 +753,18 @@ impl RlvState {
     #[must_use]
     pub const fn has_notifications(&self) -> bool {
         !self.pending.is_empty()
+    }
+
+    /// Tell the `@notify` subscribers something the viewer did on its own
+    /// rather than a command: an inventory offer accepted into `#RLV`
+    /// (`accepted_in_rlv inv_offer <path>`), accepted elsewhere or declined
+    /// (`RlvBehaviourNotifyHandler::sendNotification`, called from
+    /// `llviewermessage.cpp` and `rlvinventory.cpp`).
+    ///
+    /// The filters match `text` as they match a command's
+    /// `behaviour[:option]`, with nothing glued after it.
+    pub fn notify_subscribers(&mut self, text: &str) {
+        self.announce(text, "");
     }
 
     /// Report an added or lifted restriction to the `@notify` subscribers.
@@ -2655,6 +2680,25 @@ mod tests {
             RlvOutcome::FailedDisabled
         );
         assert!(notifications(&mut state).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_viewer_notice_reaches_the_subscribers_its_filter_admits() -> Result<(), TestError> {
+        let mut state = RlvState::new();
+        ok(&mut state, COLLAR, "notify:2222=add")?;
+        ok(&mut state, CUFFS, "notify:3333;inv_offer=add")?;
+        ok(&mut state, CUFFS, "notify:4444;detach=add")?;
+        forget_notifications(&mut state);
+
+        state.notify_subscribers("accepted_in_rlv inv_offer cuffs/left");
+        assert_eq!(
+            notifications(&mut state),
+            vec![
+                "2222 /accepted_in_rlv inv_offer cuffs/left".to_owned(),
+                "3333 /accepted_in_rlv inv_offer cuffs/left".to_owned(),
+            ]
+        );
         Ok(())
     }
 

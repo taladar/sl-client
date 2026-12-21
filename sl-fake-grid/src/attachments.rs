@@ -107,6 +107,11 @@ pub struct AttachmentPolicy {
     /// `MoveInventoryItem`, which its event queue answers; OpenSim names
     /// Objects (`wear_live` and `attachments`, 2026-12-19).
     pub announces_worn_folder: bool,
+    /// Whether an object taken off into its item is followed by a
+    /// `SaveAssetIntoInventory` naming the item, the word RLVa's re-attach
+    /// watchdog waits for. Second Life sends it within a tenth of a second of
+    /// the kill; OpenSim never does (`rlv_worn_object`, 2026-12-20).
+    pub announces_saved_asset: bool,
 }
 
 impl Default for AttachmentPolicy {
@@ -427,6 +432,7 @@ pub(crate) fn detach(
     let mut changes = Vec::new();
     let mut killed = Vec::new();
     let mut restated = Vec::new();
+    let mut saved = Vec::new();
     for root in roots {
         let Some(attached) = world
             .objects
@@ -442,6 +448,7 @@ pub(crate) fn detach(
         };
         if let Some(item) = &item {
             restated.push(item.clone());
+            saved.push((item.item_id, item.asset_id));
         }
         let _off = world.objects.take_off(*root);
         // Until it leaves it stands where it was worn, as nobody's child: what
@@ -473,6 +480,17 @@ pub(crate) fn detach(
         && let Err(error) = sim.send_kill_object(&killed, now)
     {
         tracing::warn!("killing what came off failed: {error}");
+    }
+    // Second Life's word that each is stored again, right behind the kill. The
+    // asset it names is the item's as this grid keeps it: on the Second Life
+    // flavour the object's body is withheld under the item, so that is nil, as
+    // no viewer can fetch an object asset there anyway.
+    if policy.announces_saved_asset {
+        for (item, asset) in saved {
+            if let Err(error) = sim.send_save_asset_into_inventory(item, asset, now) {
+                tracing::warn!("saying {item} was saved failed: {error}");
+            }
+        }
     }
     let restated: Vec<InventoryItem> = match restate {
         Restate::Each => restated,

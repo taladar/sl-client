@@ -94,8 +94,9 @@ use sl_wire::messages::{
     BulkUpdateInventoryItemDataBlock,
 };
 use sl_wire::messages::{
-    ClearFollowCamProperties, ClearFollowCamPropertiesObjectDataBlock, ScriptControlChange,
-    ScriptControlChangeDataBlock, SetFollowCamProperties,
+    ClearFollowCamProperties, ClearFollowCamPropertiesObjectDataBlock, SaveAssetIntoInventory,
+    SaveAssetIntoInventoryAgentDataBlock, SaveAssetIntoInventoryInventoryDataBlock,
+    ScriptControlChange, ScriptControlChangeDataBlock, SetFollowCamProperties,
     SetFollowCamPropertiesCameraPropertyBlock, SetFollowCamPropertiesObjectDataBlock,
 };
 use sl_wire::messages::{
@@ -6392,6 +6393,38 @@ impl SimSession {
                     value: property.value,
                 })
                 .collect(),
+        });
+        self.send(&message, Reliability::Reliable, now)?;
+        Ok(())
+    }
+
+    /// Sends a `SaveAssetIntoInventory` telling the client the object it took
+    /// off was saved into its inventory item `item_id`, now `new_asset_id`, as
+    /// Second Life does on a detach. Surfaces on the client as
+    /// [`Event::AssetSavedIntoInventory`](crate::Event::AssetSavedIntoInventory).
+    /// Sent reliably.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NoCircuit`] if the circuit is not open or no agent is
+    /// bound to it, or a wire error if the message fails to encode.
+    pub fn send_save_asset_into_inventory(
+        &mut self,
+        item_id: InventoryKey,
+        new_asset_id: Uuid,
+        now: Instant,
+    ) -> Result<(), Error> {
+        let (Some(_client), Some(agent)) = (self.client_addr, self.agent_id) else {
+            return Err(Error::NoCircuit);
+        };
+        let message = AnyMessage::SaveAssetIntoInventory(SaveAssetIntoInventory {
+            agent_data: SaveAssetIntoInventoryAgentDataBlock {
+                agent_id: agent.uuid(),
+            },
+            inventory_data: SaveAssetIntoInventoryInventoryDataBlock {
+                item_id: item_id.uuid(),
+                new_asset_id,
+            },
         });
         self.send(&message, Reliability::Reliable, now)?;
         Ok(())

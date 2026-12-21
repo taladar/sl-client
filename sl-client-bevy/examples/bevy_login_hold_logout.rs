@@ -259,6 +259,9 @@ fn on_events(
             SlSessionEvent::ClearFollowCamProperties { object_id } => {
                 info!("follow-cam properties cleared by {object_id}");
             }
+            SlSessionEvent::AssetSavedIntoInventory { item_id, .. } => {
+                info!("an object was saved into item {item_id}");
+            }
             SlSessionEvent::MuteList(entries) => {
                 info!("mute list: {} entr(ies)", entries.len());
             }

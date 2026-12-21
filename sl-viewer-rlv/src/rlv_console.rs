@@ -9,37 +9,28 @@
 //! # What a line does
 //!
 //! The input takes one chat line, in the form an object would `llOwnerSay`:
-//! `@detach=n`, or several commands comma-separated, `@detach=n,fly=n`. Each
-//! command is fed to the one state machine
-//! ([`sl_viewer_world_api::rlv::RlvSession`]) with the **agent's own key** as
-//! the issuer, and its outcome is reported the way the reference reports it:
+//! `@detach=n`, or several commands comma-separated, `@detach=n,fly=n`. The
+//! line is run exactly as an object's line is — by the intake
+//! ([`RlvConsoleQueue`]), with the **agent's own key** as the issuer
+//! (`RlvFloaterConsole::onInput` calls `processCommand(gAgent.getID(), …)`) —
+//! and each command's outcome is reported the way the reference reports it:
 //!
 //! - `INFO:` — accepted, and the held set changed;
 //! - `ERR:` — refused (a keyword the dictionary does not know, an option that
-//!   does not parse, a `=force` action, a duplicate);
+//!   does not parse, a duplicate);
 //! - `RET:` — retained, held back until the viewer knows more.
+//!
+//! So a `=force` command is carried out (`@sit:<uuid>=force`,
+//! `@remoutfit=force`, `@tpto:…=force`), and a query is answered from the
+//! viewer's own inventory, outfit and avatar, as it is for an object. The
+//! answer is shown on the reply stream and — as the reference does, which
+//! sends every answer through `RlvUtil::sendChatReply` — chatted on the
+//! channel the query named, so a script listening there hears it.
 //!
 //! Because the issuer is the agent, closing the window lifts everything typed
 //! into it — the reference clears the agent's own restrictions in `onClose` for
 //! exactly this reason, so an experiment cannot leave the viewer restrained
 //! after the window that made it is gone.
-//!
-//! # Queries are accepted but not answered yet
-//!
-//! `@getoutfit=2222` and its family are *questions about the viewer*, and the
-//! answer is built from facts the state machine does not hold: what is worn on
-//! which point, what the shared `#RLV` folder tree looks like, where the camera
-//! is. Wiring that up is the query layer's own integration
-//! (`viewer-rlv-queries` against a live session); until it lands, a query
-//! command is reported as accepted-but-unanswered rather than being given a
-//! made-up answer, because a wrong `@getattach` reply is worse than none.
-//!
-//! The **extension** commands are the exception, and are answered here:
-//! `@getdebug_<setting>` reads one of the allowlisted debug settings and its
-//! answer is shown on the reply stream, `@setdebug_<setting>:<value>=force`
-//! writes one, and `@setrot:<radians>=force` turns the avatar. They are asked
-//! of [`RlvState::run_extension`] only *after* the state machine has handed the
-//! command back, so nothing in the dictionary can be shadowed by them.
 //!
 //! Reference (Firestorm, read-only): `rlvfloaters.cpp` (`RlvFloaterConsole`),
 //! `floater_rlv_console.xml`.
@@ -51,10 +42,8 @@ use bevy::text::{EditableText, FontCx, LayoutCx};
 use bevy::ui_widgets::Activate;
 use bevy_flair::style::components::ClassList;
 use sl_client_bevy::SlIdentity;
-use sl_rlv::{
-    RLV_PREFIX, RlvCommand, RlvEnvCommand, RlvEnvSource, RlvExtCommand, RlvExtSource, RlvOutcome,
-    RlvParam, RlvReply, RlvState, parse_chat_line,
-};
+use sl_rlv::{RLV_PREFIX, RlvCommand, RlvOutcome, RlvState};
+use sl_viewer_settings::ViewerSettings;
 use sl_viewer_ui_core::i18n::Translated;
 use sl_viewer_ui_core::ui::UiPanelShown;
 use sl_viewer_ui_core::ui::{UiRoot, UiScaffoldSystems, column, row};
@@ -71,12 +60,11 @@ use sl_viewer_ui_widgets::floater::{
 };
 use sl_viewer_ui_widgets::ui_tab::DEFAULT_ELLIPSIS;
 use sl_viewer_ui_widgets::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
-use sl_viewer_world_api::rlv::{
-    RlvConsoleKind, RlvSession, SETTING_DEBUG_HIDE_UNSET_DUPLICATE, ViewerRlvExt, rlv_flag,
-    rlv_is_enabled,
-};
+use sl_viewer_world_api::rlv::{RlvConsoleKind, RlvSession, ViewerRlvExt, rlv_is_enabled};
 use uuid::Uuid;
 
+use crate::force::RlvNoWorld;
+use crate::intake::{OwnerSayRun, RlvConsoleQueue, apply_owner_say};
 use crate::style::{DIM_LABEL_COLOR, FONT_SIZE, LABEL_COLOR, ROW_HEIGHT, spawn_action_button};
 use sl_viewer_ui_core::skin::{
     CONSOLE_ERROR_CLASS, CONSOLE_INFO_CLASS, CONSOLE_REPLY_CLASS, LIST_SURFACE_CLASS, TEXT_CLASS,
@@ -179,6 +167,8 @@ pub const fn outcome_suffix(outcome: RlvOutcome) -> Option<&'static str> {
         RlvOutcome::SuccessDuplicate => Some("already set"),
         RlvOutcome::SuccessUnset => Some("was not set"),
         RlvOutcome::SuccessDeprecated => Some("deprecated spelling"),
+        RlvOutcome::SuccessDelayed => Some("delayed"),
+        RlvOutcome::FailedThrottled => Some("throttled"),
         RlvOutcome::NotAStateChange => Some("not a restriction"),
         RlvOutcome::FailedParam => Some("unknown command"),
         RlvOutcome::FailedOption => Some("bad option"),
@@ -210,142 +200,21 @@ pub const fn is_unset_or_duplicate(outcome: RlvOutcome) -> bool {
     )
 }
 
-/// What running one console line asked of the viewer beyond the state machine.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct ConsoleRun {
-    /// Whether the held set changed, so the floaters watching it rebuild.
-    pub changed: bool,
-    /// The heading `@setrot` asked the avatar to face, if the line carried one.
-    pub rotate_to: Option<f32>,
-}
-
-/// What one of the two extension handlers made of a command, in the shape the
-/// console reports: an outcome, the answer it built, whether it *owed* one, and
-/// the heading only `@setrot` produces.
-struct Handled {
-    /// How the handler says it went.
-    outcome: RlvOutcome,
-    /// The line a script would have heard, if any.
-    reply: Option<RlvReply>,
-    /// Whether this was a **read** — one that owed an answer, so the absence of
-    /// one is worth saying out loud rather than passing over.
-    is_read: bool,
-    /// The heading `@setrot` asks the avatar to face.
-    rotate_to: Option<f32>,
-}
-
-/// Run one command line against `state` as if `issuer` had said it, appending
-/// each command's report to `lines`.
-///
-/// A command the dictionary does not claim is offered to the two extension
-/// handlers before it is reported unknown, in the reference's order: the debug
-/// window (`ext`) — `@getdebug_*`, `@setdebug_*` and `@setrot` — and then the
-/// environment (`env`) — `@getenv_*` and `@setenv_*`.
-///
-/// Split out from the system so the whole decision — parse, apply, classify,
-/// report — is testable without an app.
-pub fn run_line(
-    state: &mut RlvState,
-    issuer: Uuid,
-    line: &str,
-    hide_unset_duplicate: bool,
-    ext: &mut impl RlvExtSource,
-    env: &mut impl RlvEnvSource,
-    lines: &mut Vec<(RlvConsoleKind, String)>,
-) -> ConsoleRun {
-    let mut run = ConsoleRun::default();
-    let Some(parsed) = parse_chat_line(line) else {
-        lines.push((RlvConsoleKind::Error, "not an RLV command line".to_owned()));
-        return run;
-    };
-    for command in parsed {
-        match command {
-            Err(error) => lines.push((RlvConsoleKind::Error, error.to_string())),
-            Ok(command) => {
-                let text = command_text(&command);
-                let is_query = matches!(command.param, RlvParam::Reply { .. });
-                let applied = state.apply(issuer, &command);
-                // The state machine hands back every `=force` action and every
-                // query; one of those may still be an extension command, which
-                // is the last place a keyword can be recognised.
-                let mut handled = None;
-                if applied == RlvOutcome::NotAStateChange {
-                    if let Some(result) = state.run_extension(issuer, &command, ext) {
-                        handled = Some(Handled {
-                            outcome: result.outcome,
-                            reply: result.reply,
-                            is_read: matches!(
-                                RlvExtCommand::classify(&command),
-                                Some(RlvExtCommand::GetDebug { .. })
-                            ),
-                            rotate_to: result.rotate_to,
-                        });
-                    } else if let Some(result) = state.run_environment(issuer, &command, env) {
-                        handled = Some(Handled {
-                            outcome: result.outcome,
-                            reply: result.reply,
-                            is_read: matches!(
-                                RlvEnvCommand::classify(&command),
-                                Some(RlvEnvCommand::GetEnv { .. })
-                            ),
-                            rotate_to: None,
-                        });
-                    }
-                }
-                // Only what the *state machine* applied can have changed the
-                // held set. An extension command answers a question, writes a
-                // setting, turns the avatar or repaints the sky — none of them a
-                // restriction, so none may wake the floaters watching the
-                // revision.
-                if applied.succeeded() {
-                    run.changed = true;
-                }
-                let mut outcome = applied;
-                if let Some(ref result) = handled {
-                    outcome = result.outcome;
-                    if let Some(heading) = result.rotate_to {
-                        run.rotate_to = Some(heading);
-                    }
-                }
-                if hide_unset_duplicate && is_unset_or_duplicate(outcome) {
-                    continue;
-                }
-                lines.push((outcome_stream(outcome), report_line(&text, outcome)));
-                match handled {
-                    // An extension read: the answer, as the asking script would
-                    // have heard it. An empty one is shown as an empty one.
-                    Some(result) => match result.reply {
-                        Some(reply) => lines.push((
-                            RlvConsoleKind::Reply,
-                            format!("{}: {}", reply.channel, reply.message),
-                        )),
-                        // A *read* with no reply is one whose channel no reply
-                        // may go on. The reference drops it silently; in a
-                        // debugging console that is worth saying out loud.
-                        // `@setrot` asked as a query is not a read and answers
-                        // nothing by design, so it says nothing here either.
-                        None if result.is_read => {
-                            lines.push((
-                                RlvConsoleKind::Error,
-                                "no reply may be chatted on that channel".to_owned(),
-                            ));
-                        }
-                        None => {}
-                    },
-                    // See the module documentation: the answer needs facts the
-                    // state machine does not hold, and a wrong answer is worse
-                    // than an honest silence.
-                    None if is_query => lines.push((
-                        RlvConsoleKind::Reply,
-                        "(queries are not answered yet — the query source is not wired up)"
-                            .to_owned(),
-                    )),
-                    None => {}
-                }
-            }
-        }
-    }
-    run
+/// What the console shows for one line it ran: each command's report, then
+/// each answer as the asking script would have heard it, `<channel>: <text>`
+/// (an empty answer shown as an empty one).
+#[must_use]
+pub fn console_lines(run: &OwnerSayRun) -> Vec<(RlvConsoleKind, String)> {
+    run.echo
+        .iter()
+        .cloned()
+        .chain(run.replies.iter().map(|reply| {
+            (
+                RlvConsoleKind::Reply,
+                format!("{}: {}", reply.channel, reply.message),
+            )
+        }))
+        .collect()
 }
 
 /// One command written back the way it arrived —
@@ -402,6 +271,10 @@ pub struct RlvConsolePlugin;
 impl Plugin for RlvConsolePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ConsoleView>()
+            // Where a typed line waits for the intake
+            // ([`RlvIntakePlugin`](crate::intake::RlvIntakePlugin)), which runs
+            // it; a host without the intake only echoes what is typed.
+            .init_resource::<RlvConsoleQueue>()
             .add_systems(
                 Startup,
                 spawn_console_floater.after(UiScaffoldSystems::SpawnRoot),
@@ -573,8 +446,9 @@ const SPECIMEN_LINES: [&str; 4] = [
 
 /// The RLVa console's gallery / `ui_test` specimen: the live content, built by
 /// the same `spawn_console_content` the floater is, with a transcript made by
-/// running `SPECIMEN_LINES` through the live [`run_line`] against a fresh
-/// state and drawn by the live row builder and binder.
+/// running `SPECIMEN_LINES` through the intake's own [`apply_owner_say`]
+/// against a fresh state and an empty world, and drawn by the live row builder
+/// and binder.
 pub fn spawn_rlv_console_specimen(
     commands: &mut Commands,
     parent: Entity,
@@ -590,19 +464,22 @@ pub fn spawn_rlv_console_specimen(
         },
     };
     let mut environment = sl_viewer_world_api::rlv::RlvEnvironmentSlot::default();
+    let mut world = RlvNoWorld::default();
     let mut transcript = Vec::new();
     for line in SPECIMEN_LINES {
         // Echoed first, the way `submit_console_line` logs what was typed.
         transcript.push((RlvConsoleKind::Input, line.to_owned()));
-        let _run = run_line(
+        let run = apply_owner_say(
             &mut state,
+            Uuid::nil(),
             Uuid::nil(),
             line,
             false,
             &mut ext,
             &mut environment,
-            &mut transcript,
+            &mut world,
         );
+        transcript.extend(console_lines(&run));
     }
     for (index, (kind, text)) in transcript.iter().enumerate() {
         let row = spawn_specimen_row(
@@ -641,22 +518,20 @@ pub fn spawn_rlv_console_specimen(
 /// bar relies on that too), so the console owns the key: on a press while the
 /// input has focus, take the text, clear the field, and run it. The press is
 /// consumed so nothing downstream sees it as a second submit.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the key, the focus, the field, its layout, and the three places a line goes"
+)]
 fn submit_console_line(
     mut keyboard: ResMut<ButtonInput<KeyCode>>,
     focus: Res<InputFocus>,
     ui: Option<Res<ConsoleUi>>,
-    run: crate::intake::RlvRun,
+    settings: Option<Res<ViewerSettings>>,
+    mut session: ResMut<RlvSession>,
+    mut queue: ResMut<RlvConsoleQueue>,
     mut fields: Query<&mut EditableText>,
     mut contexts: (ResMut<FontCx>, ResMut<LayoutCx>),
 ) {
-    let crate::intake::RlvRun {
-        identity,
-        mut settings,
-        facts,
-        mut controls,
-        mut environment,
-        mut session,
-    } = run;
     let Some(ui) = ui else {
         return;
     };
@@ -681,52 +556,19 @@ fn submit_console_line(
     driver.move_to_text_start();
     keyboard.clear_just_pressed(KeyCode::Enter);
 
-    {
-        let enabled = rlv_is_enabled(settings.as_deref());
-        let hide = rlv_flag(settings.as_deref(), SETTING_DEBUG_HIDE_UNSET_DUPLICATE);
-        session.log(RlvConsoleKind::Input, typed.clone());
-        match classify(&typed, enabled) {
-            ConsoleVerdict::Empty => {}
-            ConsoleVerdict::Disabled => {
-                session.log(RlvConsoleKind::Error, "RLVa is disabled");
-            }
-            ConsoleVerdict::NotACommand => {
-                session.log(RlvConsoleKind::Error, "Invalid command");
-            }
-            ConsoleVerdict::Run(_commands) => {
-                // The agent is the issuer, so what is typed here can be lifted
-                // by closing the window — see the module documentation.
-                let issuer = identity
-                    .as_deref()
-                    .and_then(|identity| identity.agent_id)
-                    .map_or_else(Uuid::nil, |agent| agent.uuid());
-                let mut ext = ViewerRlvExt {
-                    settings: settings.as_deref_mut(),
-                    facts: facts.as_deref().copied().unwrap_or_default(),
-                };
-                let mut lines = Vec::new();
-                let run = run_line(
-                    session.state_mut(),
-                    issuer,
-                    &typed,
-                    hide,
-                    &mut ext,
-                    &mut *environment,
-                    &mut lines,
-                );
-                for (kind, text) in lines {
-                    session.log(kind, text);
-                }
-                if run.changed {
-                    session.bump();
-                }
-                // `@setrot` is the one extension command that moves something:
-                // the movement driver picks the heading up on its next frame.
-                if let (Some(heading), Some(controls)) = (run.rotate_to, controls.as_mut()) {
-                    controls.forced_heading = Some(heading);
-                }
-            }
+    let enabled = rlv_is_enabled(settings.as_deref());
+    session.log(RlvConsoleKind::Input, typed.clone());
+    match classify(&typed, enabled) {
+        ConsoleVerdict::Empty => {}
+        ConsoleVerdict::Disabled => {
+            session.log(RlvConsoleKind::Error, "RLVa is disabled");
         }
+        ConsoleVerdict::NotACommand => {
+            session.log(RlvConsoleKind::Error, "Invalid command");
+        }
+        // The intake runs it, as the agent — see the module documentation —
+        // and reports it here.
+        ConsoleVerdict::Run(_commands) => queue.push(typed),
     }
 }
 
@@ -918,10 +760,11 @@ fn clear_console_restrictions_on_close(
 #[cfg(test)]
 mod tests {
     use super::{
-        ConsoleRowText, ConsoleRun, ConsoleUi, ConsoleVerdict, bind_console_rows, classify,
-        is_unset_or_duplicate, outcome_stream, outcome_suffix, report_line, run_line,
-        size_console_list,
+        ConsoleRowText, ConsoleUi, ConsoleVerdict, bind_console_rows, classify, console_lines,
+        is_unset_or_duplicate, outcome_stream, outcome_suffix, report_line, size_console_list,
     };
+    use crate::force::RlvNoWorld;
+    use crate::intake::{OwnerSayRun, apply_owner_say};
     use bevy::prelude::*;
     use pretty_assertions::assert_eq;
     use sl_rlv::{RlvDebugSetting, RlvDebugValue, RlvExtSource as _, RlvOutcome, RlvState};
@@ -943,6 +786,30 @@ mod tests {
         }
     }
 
+    /// Run one typed line as the intake runs it — as `issuer`, the agent — in a
+    /// world with nothing in it, and append what the console shows to `lines`.
+    fn run_line(
+        state: &mut RlvState,
+        issuer: Uuid,
+        line: &str,
+        hide_unset_duplicate: bool,
+        ext: &mut ViewerRlvExt<'_>,
+        lines: &mut Vec<(RlvConsoleKind, String)>,
+    ) -> OwnerSayRun {
+        let run = apply_owner_say(
+            state,
+            issuer,
+            issuer,
+            line,
+            hide_unset_duplicate,
+            ext,
+            &mut RlvEnvironmentSlot::default(),
+            &mut RlvNoWorld::default(),
+        );
+        lines.extend(console_lines(&run));
+        run
+    }
+
     /// Run one line with no extension facts, which is what every test that is
     /// not about the extension family wants.
     fn run(
@@ -951,14 +818,13 @@ mod tests {
         line: &str,
         hide_unset_duplicate: bool,
         lines: &mut Vec<(RlvConsoleKind, String)>,
-    ) -> ConsoleRun {
+    ) -> OwnerSayRun {
         run_line(
             state,
             issuer,
             line,
             hide_unset_duplicate,
             &mut ext(RlvExtFacts::default()),
-            &mut RlvEnvironmentSlot::default(),
             lines,
         )
     }
@@ -1190,24 +1056,40 @@ mod tests {
         );
     }
 
-    /// A query is accepted but reported as unanswered, so the person typing it
-    /// is told rather than left waiting for a reply that never comes.
+    /// A query is answered as an object's is, and the answer is shown with the
+    /// channel it goes out on; one that needs an inventory the world does not
+    /// have says so rather than answering wrongly.
     #[test]
-    fn a_query_says_it_is_not_answered_yet() {
+    fn a_query_is_answered_or_says_why_not() -> Result<(), TestError> {
         let agent = Uuid::from_u128(1);
         let mut state = RlvState::new();
         let mut lines = Vec::new();
-        let _run = run(&mut state, agent, "@getoutfit=2222", false, &mut lines);
-
+        let version = run(&mut state, agent, "@version=2222", false, &mut lines);
+        assert_eq!(version.replies.len(), 1, "the answer is chatted, too");
+        let reply = lines
+            .iter()
+            .find(|(kind, _)| *kind == RlvConsoleKind::Reply)
+            .ok_or("no reply line")?;
         assert!(
-            lines.iter().any(|(kind, _)| *kind == RlvConsoleKind::Reply),
+            reply.1.starts_with("2222: RestrainedLife viewer"),
+            "{reply:?}"
+        );
+
+        let mut lines = Vec::new();
+        let outfit = run(&mut state, agent, "@getoutfit=2222", false, &mut lines);
+        assert!(outfit.replies.is_empty());
+        assert!(
+            lines
+                .iter()
+                .any(|(kind, text)| *kind == RlvConsoleKind::Error
+                    && text.contains("no inventory to answer from")),
             "{lines:?}"
         );
+        Ok(())
     }
 
-    /// An extension read *is* answered, on the reply stream, with the channel
-    /// it would have been shouted on — the console is the only place today
-    /// where a `@getdebug_*` gets a real answer.
+    /// An extension read is answered, on the reply stream, with the channel it
+    /// is shouted on.
     #[test]
     fn an_extension_read_is_answered() -> Result<(), TestError> {
         let agent = Uuid::from_u128(1);
@@ -1223,7 +1105,6 @@ mod tests {
             "@getdebug_avatarsex=2222",
             false,
             &mut source,
-            &mut RlvEnvironmentSlot::default(),
             &mut lines,
         );
 
@@ -1274,7 +1155,6 @@ mod tests {
             "@setdebug_renderresolutiondivisor:4=force",
             false,
             &mut source,
-            &mut RlvEnvironmentSlot::default(),
             &mut lines,
         );
         assert_eq!(

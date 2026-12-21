@@ -2843,6 +2843,28 @@ mod test {
     }
 
     #[test]
+    fn a_saved_attachment_reaches_the_client() -> Result<(), TestError> {
+        let now = Instant::now();
+        let (mut client, mut sim) = setup(now)?;
+        drain_client(&mut client);
+
+        let item = sl_proto::InventoryKey::from(uuid::Uuid::from_u128(0x5A7E_0001));
+        let asset = uuid::Uuid::from_u128(0x5A7E_0002);
+        sim.send_save_asset_into_inventory(item, asset, now)?;
+        pump(&mut client, &mut sim, now)?;
+        let events = drain_client(&mut client);
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                Event::AssetSavedIntoInventory { item_id, new_asset_id }
+                    if *item_id == item && *new_asset_id == asset
+            )),
+            "expected an AssetSavedIntoInventory client event, got {events:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn script_camera_and_controls_reach_client() -> Result<(), TestError> {
         let now = Instant::now();
         let (mut client, mut sim) = setup(now)?;

@@ -51,11 +51,13 @@
               protocol, not an accident of naming"
 )]
 
+pub mod force;
 pub mod intake;
 pub mod rlv_behaviours;
 pub mod rlv_console;
 pub mod rlv_locks;
 pub mod rlv_strings;
+pub mod watchdog;
 
 use bevy::prelude::*;
 

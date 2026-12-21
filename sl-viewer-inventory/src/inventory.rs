@@ -2839,11 +2839,17 @@ pub(crate) fn request_folder(
 /// optimistically, so re-querying a page immediately reflects them in the
 /// model (used by [`crate::inventory_actions`] and [`crate::inventory_drag`]).
 pub fn query_folder_page(folder: InventoryFolderKey, commands: &mut MessageWriter<SlCommand>) {
-    commands.write(SlCommand(Command::QueryInventoryFolder {
+    commands.write(SlCommand(folder_page_query(folder)));
+}
+
+/// The page query [`query_folder_page`] sends, for a caller that collects its
+/// commands before writing them.
+pub(crate) const fn folder_page_query(folder: InventoryFolderKey) -> Command {
+    Command::QueryInventoryFolder {
         folder,
         before: None,
         limit: FOLDER_PAGE_LIMIT,
-    }));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3828,12 +3834,19 @@ fn paint_selection(
 }
 
 /// Begin a pending inline rename once its row is on screen: hide the row's
-/// label, put a pre-filled text field in its place, and focus it.
+/// label, put a pre-filled text field in its place, and focus it. A row in the
+/// view but scrolled out of it — a new folder sorted below the fold — is
+/// scrolled to first, as the reference scrolls to the item it edits.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the rename, the view, its rows and list, and the field's focus and nodes"
+)]
 fn start_inline_rename(
     mut rename: ResMut<InlineRename>,
     view: Res<InventoryView>,
     ui: Option<Res<InventoryUi>>,
     rows: Query<(Entity, &VirtualRow, &RowParts, &ChildOf)>,
+    mut lists: Query<&mut VirtualList>,
     mut nodes: Query<&mut Node>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
@@ -3884,6 +3897,10 @@ fn start_inline_rename(
             field,
         });
         return;
+    }
+    // No pooled row shows it: bring it into view, and the next frame binds it.
+    if let Ok(mut list) = lists.get_mut(ui.viewport) {
+        list.scroll_to_index(index);
     }
 }
 
@@ -5667,6 +5684,63 @@ mod tests {
             filtered.iter().any(|name| name == "Blue shirt") && filtered != unfiltered,
             "the rows are the query's: {filtered:?}"
         );
+    }
+
+    /// **A rename waiting on a row scrolled out of view scrolls to it**: a
+    /// New Folder sorted below the fold would otherwise never be bound to a
+    /// pooled row, and its rename never start.
+    #[test]
+    fn a_pending_rename_scrolls_its_row_into_view() -> Result<(), Box<dyn core::error::Error>> {
+        use bevy::input_focus::InputFocus;
+        use bevy::prelude::*;
+        let mut app = App::new();
+        app.insert_resource(sample_model());
+        app.init_resource::<super::InventoryState>();
+        app.init_resource::<super::InventoryView>();
+        app.init_resource::<crate::inventory_actions::WornAttachments>();
+        app.init_resource::<crate::inventory_filters::InventoryFilterState>();
+        app.insert_resource(crate::inventory_filters::SessionLoginTime(0));
+        app.init_resource::<Time>();
+        app.init_resource::<InputFocus>();
+        app.init_resource::<super::InlineRename>();
+        // No pooled rows at all: nothing is on screen.
+        let viewport = app.world_mut().spawn(super::VirtualList::new(20.0)).id();
+        let elsewhere = app.world_mut().spawn_empty().id();
+        app.insert_resource(super::InventoryUi {
+            panel: elsewhere,
+            viewport,
+            search: elsewhere,
+            tab_strip: elsewhere,
+        });
+        app.add_systems(
+            Update,
+            (super::rebuild_view, super::start_inline_rename).chain(),
+        );
+        app.update();
+        let (index, key) = {
+            let rows = app.world().resource::<super::InventoryView>().rows();
+            let index = rows.len().checked_sub(1).ok_or("the sample has no rows")?;
+            (index, rows.get(index).ok_or("no last row")?.key())
+        };
+        app.world_mut()
+            .resource_mut::<super::InlineRename>()
+            .pending = Some(key);
+        app.update();
+        let list = app
+            .world()
+            .get::<super::VirtualList>(viewport)
+            .ok_or("no list")?;
+        // The list as it was, scrolled to the row and nothing else.
+        let mut expected = super::VirtualList::new(20.0);
+        expected.item_count = list.item_count;
+        expected.scroll_to_index(index);
+        assert_eq!(format!("{list:?}"), format!("{expected:?}"));
+        assert_eq!(
+            app.world().resource::<super::InlineRename>().pending,
+            Some(key),
+            "still waiting for a row to bind"
+        );
+        Ok(())
     }
 
     /// The login inventory skeleton triggers a one-shot folder snapshot, so the

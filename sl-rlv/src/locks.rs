@@ -38,6 +38,7 @@ use uuid::Uuid;
 
 use crate::behaviour::{RlvBehaviour, RlvEntry};
 use crate::command::RlvParamKind;
+use crate::inventory::is_folded_folder;
 use crate::query::{RlvAttachmentPoint, RlvWearableSlot};
 use crate::state::{RlvHeldCommand, RlvState};
 
@@ -303,6 +304,13 @@ pub trait RlvLockSource {
 
     /// The name of `item`, for the `nostrip` test.
     fn item_name(&self, item: Uuid) -> Option<String>;
+
+    /// Whether `RLVaEnableLegacyNaming` is on, which lets `(chest)`, `chest`
+    /// and `Hat (chest)` fold a folder as well as `.(chest)`
+    /// ([`is_folded_folder`]). On by default, as in the reference.
+    fn legacy_naming(&self) -> bool {
+        true
+    }
 
     /// Every folder that holds `item` **or a link to it** under `#RLV`.
     ///
@@ -971,7 +979,7 @@ fn folded_parent(folder: Uuid, source: &impl RlvLockSource) -> Option<Uuid> {
     // consumer's tree, which would otherwise hang the viewer.
     for _ in 0..MAX_FOLDER_DEPTH {
         let name = source.folder_name(current)?;
-        if !is_folded_folder_name(&name) {
+        if !is_folded_folder(&name, source.legacy_naming()) {
             return Some(current);
         }
         current = source.folder_parent(current)?;
@@ -985,27 +993,15 @@ fn folded_parent(folder: Uuid, source: &impl RlvLockSource) -> Option<Uuid> {
 /// consumer whose tree has a cycle gets a wrong answer rather than a hang.
 const MAX_FOLDER_DEPTH: usize = 128;
 
-/// Whether a folder name is a *folded* folder: `.(<attachment point>)` or
-/// `.(nostrip)` (`RlvInventory::isFoldedFolder`, `rlvinventory.h:307`).
-#[must_use]
-pub fn is_folded_folder_name(name: &str) -> bool {
-    let Some(inner) = name
-        .strip_prefix(".(")
-        .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return false;
-    };
-    inner == NOSTRIP_FLAG || RlvAttachmentPoint::from_name(inner.trim()).is_some()
-}
-
 /// Whether `item` may be stripped by `@detach` or `@remoutfit`
 /// (`RlvForceWear::isStrippable`, `rlvhelper.cpp:1546`).
 ///
-/// The `nostrip` flag is a naming convention: an item — or any folder above it,
-/// up to the inventory root — whose name contains `nostrip` anywhere is exempt
-/// from being taken off by a command. It is how a creator says "this is part of
-/// the avatar", and it is not an RLV restriction at all: nobody issued it and
-/// nothing lifts it.
+/// The `nostrip` flag is a naming convention: an item whose name contains
+/// `nostrip` anywhere, or whose folder's name does, is exempt from being taken
+/// off by a command. The walk goes further up only through *folded* folders,
+/// so `Outfit/.(nostrip)/Collar` is exempt and `Nostrip/Outfit/Collar` is not.
+/// It is how a creator says "this is part of the avatar", and it is not an RLV
+/// restriction at all: nobody issued it and nothing lifts it.
 #[must_use]
 pub fn is_strippable(item: Uuid, source: &impl RlvLockSource) -> bool {
     if source
@@ -1018,16 +1014,16 @@ pub fn is_strippable(item: Uuid, source: &impl RlvLockSource) -> bool {
     let mut current = source.item_folders(item).into_iter().next();
     for _ in 0..MAX_FOLDER_DEPTH {
         let Some(folder) = current else { break };
-        if folder == root {
+        let Some(name) = source.folder_name(folder) else {
             break;
-        }
-        if source
-            .folder_name(folder)
-            .is_some_and(|name| name.contains(NOSTRIP_FLAG))
-        {
+        };
+        if name.contains(NOSTRIP_FLAG) {
             return false;
         }
-        current = source.folder_parent(folder);
+        let parent = source.folder_parent(folder);
+        current = (parent != Some(root) && is_folded_folder(&name, source.legacy_naming()))
+            .then_some(parent)
+            .flatten();
     }
     true
 }
@@ -1038,7 +1034,7 @@ mod tests {
 
     use super::{
         RlvFolderLockPermission, RlvFolderLockScope, RlvFolderLockSource, RlvLockKind,
-        RlvLockSource, RlvObjectAttachment, RlvWearMask, RlvWornAttachment, is_folded_folder_name,
+        RlvLockSource, RlvObjectAttachment, RlvWearMask, RlvWornAttachment, is_folded_folder,
         is_strippable,
     };
     use crate::{RlvAttachmentPoint, RlvState, RlvWearableSlot, parse_chat_line};
@@ -1586,13 +1582,39 @@ mod tests {
 
     #[test]
     fn folded_folder_names() {
-        assert!(is_folded_folder_name(".(chest)"));
-        assert!(is_folded_folder_name(".(nostrip)"));
-        assert!(is_folded_folder_name(".( left hand )"));
-        assert!(!is_folded_folder_name(".(frobnicate)"));
-        assert!(!is_folded_folder_name("chest"));
-        assert!(!is_folded_folder_name(".hidden"));
-        assert!(!is_folded_folder_name(""));
+        assert!(is_folded_folder(".(chest)", false));
+        assert!(is_folded_folder(".(nostrip)", false));
+        assert!(is_folded_folder(".( left hand )", false));
+        assert!(!is_folded_folder(".(frobnicate)", false));
+        assert!(!is_folded_folder("chest", false));
+        assert!(!is_folded_folder(".hidden", false));
+        assert!(!is_folded_folder("", false));
+        // Legacy naming also folds the older spellings.
+        assert!(is_folded_folder("chest", true));
+        assert!(is_folded_folder("(chest)", true));
+        assert!(is_folded_folder("Hat (skull)", true));
+        assert!(!is_folded_folder("Outfit", true));
+    }
+
+    #[test]
+    fn nostrip_reaches_up_only_through_folded_folders() -> Result<(), TestError> {
+        let outfit = Uuid::from_u128(0x80);
+        let flagged_outfit = Uuid::from_u128(0x81);
+        let folded = Uuid::from_u128(0x82);
+        let plain_child = Uuid::from_u128(0x83);
+        let (in_folded, in_plain_child) = (Uuid::from_u128(0x90), Uuid::from_u128(0x91));
+        let source = Fixture::default()
+            .folder(outfit, INVENTORY_ROOT, "Outfit")
+            .folder(flagged_outfit, outfit, "Gear nostrip")
+            .folder(folded, flagged_outfit, ".(chest)")
+            .folder(plain_child, flagged_outfit, "Shoes")
+            .item(in_folded, folded, "Badge")
+            .item(in_plain_child, plain_child, "Boots");
+        // `.(chest)` folds into `Gear nostrip`, whose flag then counts...
+        assert!(!is_strippable(in_folded, &source));
+        // ... but an ordinary sub-folder does not inherit it.
+        assert!(is_strippable(in_plain_child, &source));
+        Ok(())
     }
 
     #[test]

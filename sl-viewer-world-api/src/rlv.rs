@@ -1215,6 +1215,28 @@ pub fn rlv_flag(settings: Option<&ViewerSettings>, name: &str) -> bool {
     })
 }
 
+/// How the shared `#RLV` folders are read under the user's settings: legacy
+/// naming, shared wear and the two folder-name prefixes.
+#[must_use]
+pub fn rlv_shared_settings(settings: Option<&ViewerSettings>) -> sl_rlv::RlvSharedSettings {
+    let prefix = |name: &str| {
+        let default = RLV_PREFIX_SETTINGS
+            .iter()
+            .find(|(key, _, _)| *key == name)
+            .map_or("", |(_, default, _)| *default);
+        settings
+            .and_then(|settings| settings.store().get_str(name).ok())
+            .map_or_else(|| default.to_owned(), |text| text.to_string())
+    };
+    sl_rlv::RlvSharedSettings::default()
+        .with_prefixes(
+            &prefix(SETTING_WEAR_ADD_PREFIX),
+            &prefix(SETTING_WEAR_REPLACE_PREFIX),
+        )
+        .with_legacy_naming(rlv_flag(settings, SETTING_ENABLE_LEGACY_NAMING))
+        .with_shared_wear(rlv_flag(settings, SETTING_ENABLE_SHARED_WEAR))
+}
+
 /// A Bevy run condition for "RLV is enabled", for a system that must not run at
 /// all while the master switch is off.
 #[must_use]

@@ -671,6 +671,7 @@ impl Survey {
             | Event::InventoryFolders(_)
             | Event::SetFollowCamProperties { .. }
             | Event::ClearFollowCamProperties { .. }
+            | Event::AssetSavedIntoInventory { .. }
             | Event::MuteList(_)
             | Event::MuteListUnchanged
             | Event::MoneyBalance(_)

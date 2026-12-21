@@ -186,6 +186,11 @@ pub(crate) const CAN_RESTORE_TO_WORLD: &str = "can-restore-to-world";
 /// Detach.
 pub(crate) const WORN: &str = "worn";
 
+/// The target wearable / attachment is worn and may come off — enables Take Off
+/// / Detach. Held beside [`WORN`] and withdrawn where an RLV lock holds the
+/// item on (`enable_detach`, `RlvWearableLocks::canRemove`).
+pub(crate) const REMOVABLE: &str = "removable";
+
 /// The target wearable / attachment is not currently worn — enables Wear / Add.
 pub(crate) const NOT_WORN: &str = "not-worn";
 
@@ -666,7 +671,7 @@ pub(crate) static INVENTORY_ITEM_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-take-off", "take-off")
                 .visible_when(IS_CLOTHING)
-                .enabled_when(WORN),
+                .enabled_when(REMOVABLE),
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-edit", "edit-wearable")
@@ -702,7 +707,7 @@ pub(crate) static INVENTORY_ITEM_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-detach-from-yourself", "detach")
                 .visible_when(IS_OBJECT)
-                .enabled_when(WORN),
+                .enabled_when(REMOVABLE),
         ),
         // Settings.
         MenuItemDef::Command(
@@ -1370,6 +1375,9 @@ pub(crate) fn item_conditions(item: &ItemInfo, facts: ItemMenuFacts) -> Vec<&'st
         held.push(CAN_PASTE_LINK);
     }
     held.push(if facts.worn { WORN } else { NOT_WORN });
+    if facts.worn {
+        held.push(REMOVABLE);
+    }
     if facts.worn && facts.touchable_attachment {
         held.push(ATTACHMENT_TOUCHABLE);
     }
@@ -1947,8 +1955,9 @@ pub(crate) fn intersect_conditions(sets: &[Vec<&'static str>]) -> Vec<&'static s
 
 /// Whether RLV leaves the item menu's `condition` standing for `item`: worn
 /// Touch answers to `canTouch` on the attachment (`enable_attachment_touch`),
-/// Restore to World to placing in the world (`@rez`, `@interact`); every
-/// other entry is the item's own business.
+/// Restore to World to placing in the world (`@rez`, `@interact`), Take Off
+/// and Detach to the locks holding the item on; every other entry is the
+/// item's own business.
 fn rlv_leaves_item_entry(
     condition: &str,
     item: &ItemInfo,
@@ -1958,6 +1967,7 @@ fn rlv_leaves_item_entry(
     match condition {
         ATTACHMENT_TOUCHABLE => worn_touch_allowed(item, attachments, rlv),
         CAN_RESTORE_TO_WORLD => rlv.allows(|rlv| rlv.can_rez_in_world()),
+        REMOVABLE => rlv.allows_take_off(worn_item_id(item)),
         _other => true,
     }
 }
@@ -2916,7 +2926,9 @@ fn handle_inventory_menu_actions(
                 let before = set.len();
                 let mut removed = Vec::new();
                 for target_row in &targets {
-                    if let MenuTarget::Item(item) = target_row {
+                    if let MenuTarget::Item(item) = target_row
+                        && rlv.allows_take_off(worn_item_id(item))
+                    {
                         set = take_off_set(&set, item.item_id);
                         removed.push(item.item_id);
                     }
@@ -2953,7 +2965,9 @@ fn handle_inventory_menu_actions(
             "detach" => {
                 let mut removed = Vec::new();
                 for target_row in &targets {
-                    if let MenuTarget::Item(item) = target_row {
+                    if let MenuTarget::Item(item) = target_row
+                        && rlv.allows_take_off(worn_item_id(item))
+                    {
                         commands.write(SlCommand(Command::DetachAttachmentIntoInventory {
                             item_id: item.item_id,
                         }));

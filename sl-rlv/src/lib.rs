@@ -127,14 +127,20 @@ mod behaviour;
 mod command;
 mod environment;
 mod extension;
+mod force;
+mod inventory;
 mod locks;
 mod modifier;
 mod notify;
 mod query;
 mod restriction;
+mod share;
 mod state;
+#[cfg(test)]
+mod test_fixture;
 mod version;
 mod watchdog;
+mod worn;
 
 pub use actions::receive::{
     ALLOWIDLE_AWAY_TIMEOUT_SECONDS, RlvChatKind, RlvChatSource, RlvImDecision, RlvIncomingChat,
@@ -158,11 +164,23 @@ pub use extension::{
     RlvExtCommand, RlvExtResult, RlvExtSource, SETROT_OFFSET, is_debug_setting_locked, parse_bool,
     parse_prefix, writable_debug_setting_names,
 };
+pub use force::{
+    ISSUER_WAIT_SECONDS, MAX_HOVER_Z, MIN_HOVER_Z, RlvAttachRequest, RlvForceAction, RlvForceWear,
+    RlvGenericOption, RlvGroupChoice, RlvGroupThrottle, RlvHeightAdjust, RlvOutfitChange,
+    RlvOutfitPlan, RlvOutfitPlanner, RlvTeleport, RlvTeleportTarget, RlvWearContext,
+    SETGROUP_THROTTLE_SECONDS, pick_by_prefix, plan_outfit_action,
+};
+pub use inventory::{
+    FOLDER_PREFIX_PUT_INV, PUT_INV_MAX_DEPTH, PUT_INV_PREFIX, PUT_INV_SEPARATOR, RlvCollected,
+    RlvInventoryItem, RlvInventorySource, RlvItemKind, RlvOutfitAction, RlvSharedInventory,
+    RlvSharedSettings, attach_point_of_folder_name, attach_point_of_item, is_folded_folder,
+    is_item_strippable,
+};
 pub use locks::{
     NOSTRIP_FLAG, RlvAttachmentLock, RlvAttachmentPointLock, RlvFolderLock,
     RlvFolderLockPermission, RlvFolderLockScope, RlvFolderLockSource, RlvLockKind, RlvLockSource,
     RlvLocks, RlvObjectAttachment, RlvWearMask, RlvWearableTypeLock, RlvWornAttachment,
-    is_folded_folder_name, is_strippable,
+    is_strippable,
 };
 pub use modifier::{
     DEFAULT_FIELD_OF_VIEW, FARTOUCH_DEFAULT, IMG_DEFAULT, RlvComparator, RlvModifier,
@@ -177,6 +195,11 @@ pub use query::{
     STATUS_SEPARATOR, is_valid_reply_channel, split_chat, truncate_chat,
 };
 pub use restriction::{RlvOptionArity, RlvOptionMeaning, RlvRestrictionRule};
+pub use share::{
+    INVENTORY_NAME_MAX_BYTES, NEW_FOLDER_NAME, RlvGivePlan, RlvRenameOnWear,
+    correct_inventory_name, is_give_to_rlv_offer, offered_name_for_notice, plan_give_to_rlv,
+    plan_rename_on_wear,
+};
 pub use state::{
     RlvException, RlvExceptionCheck, RlvExceptionOption, RlvHeldCommand, RlvOutcome, RlvState,
     is_state_change,
@@ -189,6 +212,7 @@ pub use watchdog::{
     ASSET_SAVE_TIMEOUT_SECONDS, REATTACH_RETRY_SECONDS, RlvAttachmentWatchdog, RlvWatchdogAction,
     RlvWatchdogOutcome, RlvWearAction, TICK_INTERVAL_SECONDS, WEAR_TIMEOUT_SECONDS,
 };
+pub use worn::{MAX_CLOTHING_LAYERS, RlvAgentFacts, RlvFacts, RlvOutfit, RlvWornInventory};
 
 /// Whether `line` is an RLV command line — i.e. begins with the `@`
 /// ([`RLV_PREFIX`]).

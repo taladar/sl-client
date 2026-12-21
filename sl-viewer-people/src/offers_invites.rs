@@ -103,6 +103,11 @@ use crate::ui::{column, row};
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
+use crate::world_api::rlv::{SETTING_FORBID_GIVE_TO_RLV, rlv_flag, rlv_is_enabled};
+use crate::world_api::rlv_inventory::{
+    RlvNotifyLine, is_give_to_rlv_offer, offered_name_for_notice,
+};
+use sl_viewer_inventory::rlv_share::{RlvGiveAccepted, shared_root_folder};
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::semantic::{Role, Semantic};
 
@@ -259,6 +264,10 @@ impl Plugin for OffersInvitesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DeferredOffers>()
             .init_resource::<PendingCallingCards>()
+            // Written for the inventory and the RLV intake; registered here
+            // too so the cards run in a host without either.
+            .add_message::<RlvGiveAccepted>()
+            .add_message::<RlvNotifyLine>()
             .add_systems(Startup, register_offers_settings)
             .add_systems(Update, (ingest_offers_invites, ingest_calling_card_offers));
     }
@@ -281,8 +290,8 @@ struct DeferredOffers {
 
 /// Where an offer card is put, bundled as one
 /// [`SystemParam`](bevy::ecs::system::SystemParam): the channel root it is
-/// spawned under, the manager that owns the toast, and the commands that build
-/// it.
+/// spawned under, the manager that owns the toast, the commands that build
+/// it, and where an offer answered without a card is reported to RLV.
 #[derive(bevy::ecs::system::SystemParam)]
 struct OfferSinks<'w, 's> {
     /// The notification channel the card is spawned under.
@@ -291,6 +300,11 @@ struct OfferSinks<'w, 's> {
     manager: ResMut<'w, NotificationManager>,
     /// What builds the card.
     commands: Commands<'w, 's>,
+    /// A give-to-`#RLV` folder accepted without a card, for the inventory to
+    /// file.
+    gives: MessageWriter<'w, RlvGiveAccepted>,
+    /// What became of an object's give-to-`#RLV` offer, for `@notify`.
+    notices: MessageWriter<'w, RlvNotifyLine>,
 }
 
 /// What an offer is judged by, bundled as one
@@ -383,6 +397,11 @@ fn ingest_offers_invites(
             .and_then(|mutes| muted_offer(im, mutes.list()))
         {
             answer_muted_offer(im, muted, &facts.inventory, &mut sl);
+            if muted == MutedOffer::Decline
+                && let Some(offer) = im.inventory_offer()
+            {
+                RlvGive::of(im, &offer, facts.settings.as_deref()).declined(&mut sinks.notices);
+            }
             continue;
         }
         // The standing auto-reject modes (`crate::auto_reject`) answer a whole
@@ -423,16 +442,25 @@ fn ingest_offers_invites(
                 // skeleton still loading) falls back to the card so the offer
                 // is never dropped. This runs *before* the do-not-disturb
                 // deferral: silently filing an item interrupts nobody, so
-                // there is nothing to defer.
+                // there is nothing to defer. A folder RLV files into `#RLV`
+                // is never taken silently (`isGiveToRLVOffer` holds it back).
+                let give = im
+                    .inventory_offer()
+                    .map(|offer| RlvGive::of(im, &offer, facts.settings.as_deref()))
+                    .unwrap_or_default();
                 if auto_accept
+                    && !give.holds_back_auto_accept(&facts.inventory)
                     && let Some(offer) = im.inventory_offer()
-                    && let Some(folder_id) =
-                        inventory_destination(&facts.inventory, offer.asset_type)
+                    && inventory_destination(&facts.inventory, offer.asset_type).is_some()
                 {
-                    sl.write(SlCommand(Command::AcceptInventoryOffer {
+                    accept_inventory_offer(
+                        &facts.inventory,
                         offer,
-                        folder_id,
-                    }));
+                        &give,
+                        &mut sl,
+                        &mut sinks.gives,
+                        &mut sinks.notices,
+                    );
                     continue;
                 }
                 if busy {
@@ -440,7 +468,7 @@ fn ingest_offers_invites(
                     continue;
                 }
                 if let Some(built) =
-                    spawn_inventory_offer_card(&mut sinks.commands, &translator, im)
+                    spawn_inventory_offer_card(&mut sinks.commands, &translator, im, give)
                 {
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
@@ -847,6 +875,7 @@ fn spawn_inventory_offer_card(
     commands: &mut Commands,
     translator: &Translator,
     im: &InstantMessage,
+    give: RlvGive,
 ) -> Option<BuiltOffer> {
     let offer = im.inventory_offer()?;
     let lead = translator.format(
@@ -875,29 +904,38 @@ fn spawn_inventory_offer_card(
     let giver_name = im.from_agent_name.clone();
 
     // Accept: resolve the destination folder from the live inventory and file the
-    // item into it (agent root when the type folder is absent).
+    // item into it (agent root when the type folder is absent); a give-to-`#RLV`
+    // folder goes on into `#RLV`.
+    let accepted = give.clone();
     commands.entity(card.accept).observe(
         move |_activate: On<Activate>,
               inventory: Res<InventoryModel>,
               mut sl: MessageWriter<SlCommand>,
+              mut gives: MessageWriter<RlvGiveAccepted>,
+              mut notices: MessageWriter<RlvNotifyLine>,
               mut resolves: MessageWriter<ResolveNotification>| {
-            if let Some(folder_id) = inventory_destination(&inventory, offer.asset_type) {
-                sl.write(SlCommand(Command::AcceptInventoryOffer {
-                    offer,
-                    folder_id,
-                }));
-            }
+            accept_inventory_offer(
+                &inventory,
+                offer,
+                &accepted,
+                &mut sl,
+                &mut gives,
+                &mut notices,
+            );
             resolves.write(ResolveNotification::chose(root, OfferAnswer::Accept));
         },
     );
 
     // Decline: route the item to Trash.
+    let declined = give.clone();
     commands.entity(card.decline).observe(
         move |_activate: On<Activate>,
               inventory: Res<InventoryModel>,
               mut sl: MessageWriter<SlCommand>,
+              mut notices: MessageWriter<RlvNotifyLine>,
               mut resolves: MessageWriter<ResolveNotification>| {
             decline_inventory(&inventory, &offer, &mut sl);
+            declined.declined(&mut notices);
             resolves.write(ResolveNotification::chose(root, OfferAnswer::Decline));
         },
     );
@@ -905,13 +943,16 @@ fn spawn_inventory_offer_card(
     // Block: decline the item and mute the giver (the sending agent, or the owner
     // of the sending object for a task offer).
     if let Some(block) = card.block {
+        let blocked = give.clone();
         commands.entity(block).observe(
             move |_activate: On<Activate>,
                   inventory: Res<InventoryModel>,
                   mut sl: MessageWriter<SlCommand>,
+                  mut notices: MessageWriter<RlvNotifyLine>,
                   mut blocks: MessageWriter<RequestBlock>,
                   mut resolves: MessageWriter<ResolveNotification>| {
                 decline_inventory(&inventory, &offer, &mut sl);
+                blocked.declined(&mut notices);
                 blocks.write(RequestBlock::new(
                     giver.uuid(),
                     giver_name.clone(),
@@ -927,12 +968,118 @@ fn spawn_inventory_offer_card(
         move |_activate: On<Activate>,
               inventory: Res<InventoryModel>,
               mut sl: MessageWriter<SlCommand>,
+              mut notices: MessageWriter<RlvNotifyLine>,
               mut resolves: MessageWriter<ResolveNotification>| {
             decline_inventory(&inventory, &offer, &mut sl);
+            give.declined(&mut notices);
             resolves.write(ResolveNotification::dismissed(root));
         },
     );
     Some(built)
+}
+
+/// What RLV makes of an inventory offer: the reference's "give to `#RLV`"
+/// (`RlvInventory::isGiveToRLVOffer` and the RLVa blocks of
+/// `LLOfferInfo::inventory_offer_callback`, `llviewermessage.cpp:2262`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct RlvGive {
+    /// RLV is on and the offer is a folder named `#RLV/~…`: its fate is
+    /// reported to `@notify`, whatever becomes of it.
+    prefixed: bool,
+    /// …and `RestrainedLoveForbidGiveToRLV` is off, so it is filed into
+    /// `#RLV` on the accept.
+    file: bool,
+    /// The folder's name, quotes left off.
+    folder_name: String,
+    /// The name an object's offer gives for a notice; `None` for an agent's,
+    /// which is never reported, and for one without a location (OpenSim).
+    notice_name: Option<String>,
+}
+
+impl RlvGive {
+    /// What RLV makes of `offer`, under `settings`.
+    fn of(
+        im: &InstantMessage,
+        offer: &InventoryOffer,
+        settings: Option<&crate::settings::ViewerSettings>,
+    ) -> Self {
+        let text = im.message.as_str();
+        let prefixed = rlv_is_enabled(settings)
+            && is_give_to_rlv_offer(text, offer.asset_type == AssetType::Folder, offer.from_task);
+        if !prefixed {
+            return Self::default();
+        }
+        let notice_name = offer
+            .from_task
+            .then(|| offered_name_for_notice(text))
+            .flatten();
+        let folder_name = if offer.from_task {
+            notice_name
+                .or_else(|| text.strip_prefix('\'')?.strip_suffix('\''))
+                .unwrap_or(text)
+        } else {
+            text
+        };
+        Self {
+            prefixed,
+            file: !rlv_flag(settings, SETTING_FORBID_GIVE_TO_RLV),
+            folder_name: folder_name.to_owned(),
+            notice_name: notice_name.map(str::to_owned),
+        }
+    }
+
+    /// The offer is filed into `#RLV` and there is one, which the reference
+    /// requires before it holds the offer back from auto-accept.
+    fn holds_back_auto_accept(&self, inventory: &InventoryModel) -> bool {
+        self.file && shared_root_folder(inventory).is_some()
+    }
+
+    /// Tell the `@notify` subscribers the offer was declined.
+    fn declined(&self, notices: &mut MessageWriter<RlvNotifyLine>) {
+        if self.prefixed
+            && let Some(name) = &self.notice_name
+        {
+            notices.write(RlvNotifyLine(format!("declined inv_offer {name}")));
+        }
+    }
+}
+
+/// Accept an inventory offer into the folder for its type — or, for a
+/// give-to-`#RLV` object's offer, into `#RLV` — and have a give-to-`#RLV`
+/// folder filed, or report it accepted elsewhere where filing is forbidden.
+fn accept_inventory_offer(
+    inventory: &InventoryModel,
+    offer: InventoryOffer,
+    give: &RlvGive,
+    sl: &mut MessageWriter<SlCommand>,
+    gives: &mut MessageWriter<RlvGiveAccepted>,
+    notices: &mut MessageWriter<RlvNotifyLine>,
+) {
+    let into_rlv = (give.file && offer.from_task)
+        .then(|| shared_root_folder(inventory))
+        .flatten();
+    if let Some(folder_id) = into_rlv.or_else(|| inventory_destination(inventory, offer.asset_type))
+    {
+        sl.write(SlCommand(Command::AcceptInventoryOffer {
+            offer,
+            folder_id,
+        }));
+    }
+    if give.file {
+        gives.write(RlvGiveAccepted {
+            offer_id: offer.transaction_id,
+            folder: match offer.item_id {
+                Some(InventoryItemOrFolderKey::Folder(folder)) => Some(folder),
+                _ => None,
+            },
+            name: give.folder_name.clone(),
+            from_object: offer.from_task,
+        });
+    } else if give.prefixed
+        && let Some(name) = &give.notice_name
+    {
+        notices.write(RlvNotifyLine(format!("accepted_in_inv inv_offer {name}")));
+    }
 }
 
 /// The system folder a freshly accepted inventory offer of a given asset type is
@@ -1904,11 +2051,12 @@ fn wire_specimen_actions(commands: &mut Commands, card: &OfferCard, element: &'s
 #[cfg(test)]
 mod tests {
     use super::{
-        BuiltOffer, CallingCardOffer, CallingCardVerdict, MutedOffer, calling_card_busy_reply,
-        calling_card_decline, decline_command, discard_command, judge_calling_card,
-        lure_rating_key, muted_offer, offer_class, spawn_calling_card_card, spawn_friendship_card,
-        spawn_group_invite_card, spawn_inventory_offer_card, spawn_lure_card,
-        spawn_teleport_request_card, teleport_request_answer,
+        BuiltOffer, CallingCardOffer, CallingCardVerdict, MutedOffer, RlvGive, RlvGiveAccepted,
+        RlvNotifyLine, calling_card_busy_reply, calling_card_decline, decline_command,
+        discard_command, judge_calling_card, lure_rating_key, muted_offer, offer_class,
+        spawn_calling_card_card, spawn_friendship_card, spawn_group_invite_card,
+        spawn_inventory_offer_card, spawn_lure_card, spawn_teleport_request_card,
+        teleport_request_answer,
     };
     use crate::auto_reject::{OfferClass, RejectKind};
     use crate::i18n::{Translator, install_untranslated};
@@ -1931,11 +2079,40 @@ mod tests {
     /// `button` and return the answer its resolve carries — `Ok(None)` for a
     /// resolve that chose nothing.
     fn click(spawn: Spawn, im: InstantMessage, button: &str) -> Result<Option<String>, String> {
+        let app = click_in(InventoryModel::default(), spawn, im, button)?;
+        let messages = app.world().resource::<Messages<ResolveNotification>>();
+        let mut resolves = messages.get_cursor();
+        let resolve = resolves
+            .read(messages)
+            .last()
+            .ok_or_else(|| format!("{button} resolved nothing"))?;
+        Ok(resolve.button.as_deref().map(ToOwned::to_owned))
+    }
+
+    /// An item offer's card, as no RLV offer.
+    fn item_card(
+        commands: &mut Commands,
+        translator: &Translator,
+        im: &InstantMessage,
+    ) -> Option<BuiltOffer> {
+        spawn_inventory_offer_card(commands, translator, im, RlvGive::default())
+    }
+
+    /// Build `im`'s card with `spawn` in a bare app over `inventory`, click the
+    /// button named `button` and hand back the app.
+    fn click_in(
+        inventory: InventoryModel,
+        spawn: Spawn,
+        im: InstantMessage,
+        button: &str,
+    ) -> Result<App, String> {
         let mut app = App::new();
         app.add_message::<ResolveNotification>()
             .add_message::<SlCommand>()
             .add_message::<RequestBlock>()
-            .init_resource::<InventoryModel>();
+            .add_message::<RlvGiveAccepted>()
+            .add_message::<RlvNotifyLine>()
+            .insert_resource(inventory);
         install_untranslated(&mut app);
         let built = app
             .world_mut()
@@ -1961,13 +2138,160 @@ mod tests {
             entity,
             button: None,
         });
-        let messages = app.world().resource::<Messages<ResolveNotification>>();
-        let mut resolves = messages.get_cursor();
-        let resolve = resolves
-            .read(messages)
-            .last()
-            .ok_or_else(|| format!("{button} resolved nothing"))?;
-        Ok(resolve.button.as_deref().map(ToOwned::to_owned))
+        Ok(app)
+    }
+
+    /// The text Second Life gives an object's offer of a folder.
+    const GIVE_TEXT: &str = "'#RLV/~cuffs'  ( http://slurl.com/secondlife/Mauve/128/128/22 )";
+
+    /// An object's give-to-`#RLV` offer of a folder.
+    fn give_offer() -> InstantMessage {
+        let mut im = offer(
+            ImDialog::TaskInventoryOffered,
+            Uuid::from_u128(0x6009),
+            Uuid::from_u128(0x7b),
+        );
+        im.message = GIVE_TEXT.to_owned();
+        // A folder (asset type 8), and nothing else, as an object's offer is.
+        im.binary_bucket = vec![8];
+        im
+    }
+
+    /// The card of [`give_offer`], filed into `#RLV`.
+    fn give_card(
+        commands: &mut Commands,
+        translator: &Translator,
+        im: &InstantMessage,
+    ) -> Option<BuiltOffer> {
+        let give = RlvGive {
+            prefixed: true,
+            file: true,
+            folder_name: "#RLV/~cuffs".to_owned(),
+            notice_name: Some("#RLV/~cuffs".to_owned()),
+        };
+        spawn_inventory_offer_card(commands, translator, im, give)
+    }
+
+    /// An inventory with `#RLV` (0x20) beside Objects (0x30).
+    fn inventory_with_rlv() -> InventoryModel {
+        let folder = |id: u128, parent: Option<u128>, name: &str, folder_type| FolderInfo {
+            folder_id: InventoryFolderKey::from(Uuid::from_u128(id)),
+            parent_id: parent.map(|parent| InventoryFolderKey::from(Uuid::from_u128(parent))),
+            name: name.to_owned(),
+            folder_type,
+            version: 1,
+            state: FolderState::Loaded { version: 1 },
+        };
+        let mut model = InventoryModel::default();
+        model.merge_folders(
+            &[
+                folder(0x10, None, "My Inventory", FolderType::RootInventory),
+                folder(0x20, Some(0x10), "#RLV", FolderType::None),
+                folder(0x21, Some(0x20), "Outfit", FolderType::None),
+                folder(0x30, Some(0x10), "Objects", FolderType::Object),
+            ],
+            false,
+        );
+        model
+    }
+
+    /// Accepting an object's give-to-`#RLV` folder accepts it into `#RLV` and
+    /// hands it to the inventory to file; declining it reports the decline.
+    #[test]
+    fn a_give_to_rlv_offer_is_accepted_into_rlv_and_its_decline_reported() -> Result<(), String> {
+        let app = click_in(
+            inventory_with_rlv(),
+            give_card,
+            give_offer(),
+            "offer-invite-action:Accept",
+        )?;
+        let commands = app.world().resource::<Messages<SlCommand>>();
+        let accepts: Vec<_> = commands
+            .get_cursor()
+            .read(commands)
+            .filter_map(|command| match &command.0 {
+                Command::AcceptInventoryOffer { folder_id, .. } => Some(*folder_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            accepts,
+            vec![InventoryFolderKey::from(Uuid::from_u128(0x20))]
+        );
+        let gives = app.world().resource::<Messages<RlvGiveAccepted>>();
+        let given: Vec<_> = gives.get_cursor().read(gives).cloned().collect();
+        assert_eq!(
+            given,
+            vec![RlvGiveAccepted {
+                offer_id: Uuid::from_u128(0x7b),
+                folder: None,
+                name: "#RLV/~cuffs".to_owned(),
+                from_object: true,
+            }]
+        );
+
+        let app = click_in(
+            inventory_with_rlv(),
+            give_card,
+            give_offer(),
+            "offer-invite-action:Decline",
+        )?;
+        let lines = app.world().resource::<Messages<RlvNotifyLine>>();
+        let said: Vec<_> = lines
+            .get_cursor()
+            .read(lines)
+            .map(|line| line.0.clone())
+            .collect();
+        assert_eq!(said, vec!["declined inv_offer #RLV/~cuffs".to_owned()]);
+        Ok(())
+    }
+
+    /// An offer is a give-to-`#RLV` one only with RLV on, and filed only while
+    /// `RestrainedLoveForbidGiveToRLV` is off; an agent's is never reported.
+    #[test]
+    fn what_rlv_makes_of_an_offer_follows_the_settings() -> Result<(), String> {
+        use crate::world_api::rlv::{SETTING_FORBID_GIVE_TO_RLV, SETTING_MAIN, register_settings};
+        use sl_settings::{Scope, SettingValue, SettingsStore};
+        use sl_viewer_settings::ViewerSettings;
+
+        let im = give_offer();
+        let offer = im.inventory_offer().ok_or("not an offer")?;
+        let mut settings = ViewerSettings::from_store_for_test(SettingsStore::new());
+        register_settings(&mut settings);
+        assert_eq!(
+            RlvGive::of(&im, &offer, Some(&settings)),
+            RlvGive::default()
+        );
+
+        settings.set(Scope::Global, SETTING_MAIN, SettingValue::Bool(true));
+        let give = RlvGive::of(&im, &offer, Some(&settings));
+        assert_eq!(
+            give,
+            RlvGive {
+                prefixed: true,
+                file: true,
+                folder_name: "#RLV/~cuffs".to_owned(),
+                notice_name: Some("#RLV/~cuffs".to_owned()),
+            }
+        );
+
+        // OpenSim quotes the name and says nothing of where the object is.
+        let mut opensim = im.clone();
+        opensim.message = "'#RLV/~cuffs'".to_owned();
+        let give = RlvGive::of(&opensim, &offer, Some(&settings));
+        assert_eq!(
+            (give.file, give.folder_name.as_str(), give.notice_name),
+            (true, "#RLV/~cuffs", None)
+        );
+
+        settings.set(
+            Scope::Global,
+            SETTING_FORBID_GIVE_TO_RLV,
+            SettingValue::Bool(true),
+        );
+        let give = RlvGive::of(&im, &offer, Some(&settings));
+        assert!(give.prefixed && !give.file, "{give:?}");
+        Ok(())
     }
 
     /// The buttons every offer card has, and the answer each records.
@@ -1990,7 +2314,7 @@ mod tests {
             .chain(Uuid::from_u128(0x17e).into_bytes())
             .collect();
         let cards: [(&str, Spawn, InstantMessage); 5] = [
-            ("item", spawn_inventory_offer_card, item_offer.clone()),
+            ("item", item_card, item_offer.clone()),
             ("lure", spawn_lure_card, offer(ImDialog::LureUser, from, id)),
             (
                 "teleport request",
@@ -2018,11 +2342,7 @@ mod tests {
             }
         }
         assert_eq!(
-            click(
-                spawn_inventory_offer_card,
-                item_offer,
-                "offer-invite-action:Block"
-            )?,
+            click(item_card, item_offer, "offer-invite-action:Block")?,
             Some("Block".to_owned()),
             "item: Block"
         );

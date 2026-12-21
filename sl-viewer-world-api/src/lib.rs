@@ -38,6 +38,7 @@ pub mod probe_queue;
 pub mod region_scoped;
 pub mod rlv;
 pub mod rlv_gate;
+pub mod rlv_inventory;
 pub mod schedule_order;
 pub mod settings;
 pub mod targeted_ray_cast;

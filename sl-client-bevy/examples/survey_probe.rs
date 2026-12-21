@@ -204,6 +204,7 @@ fn on_events(
             | SlSessionEvent::InventoryFolders(_)
             | SlSessionEvent::SetFollowCamProperties { .. }
             | SlSessionEvent::ClearFollowCamProperties { .. }
+            | SlSessionEvent::AssetSavedIntoInventory { .. }
             | SlSessionEvent::MuteList(_)
             | SlSessionEvent::MuteListUnchanged
             | SlSessionEvent::MoneyBalance(_)

@@ -882,7 +882,7 @@ fn parse_getcommand_option(option: &str) -> Result<RlvQuery, RlvOutcome> {
 
 /// `@getpath[:<option>]` — a wearable slot, an attachment point, an attachment
 /// by id, or nothing (the issuing object).
-fn parse_path_target(option: &str) -> Result<RlvPathTarget, RlvOutcome> {
+pub(crate) fn parse_path_target(option: &str) -> Result<RlvPathTarget, RlvOutcome> {
     if option.is_empty() {
         return Ok(RlvPathTarget::Issuer);
     }

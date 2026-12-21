@@ -6556,6 +6556,19 @@ impl Session {
                     object_id: ObjectKey::from(clear.object_data.object_id),
                 });
             }
+            AnyMessage::SaveAssetIntoInventory(saved) => {
+                if self.agent_id().map(|agent| agent.uuid()) == Some(saved.agent_data.agent_id) {
+                    self.events.push_back(Event::AssetSavedIntoInventory {
+                        item_id: InventoryKey::from(saved.inventory_data.item_id),
+                        new_asset_id: saved.inventory_data.new_asset_id,
+                    });
+                } else {
+                    tracing::warn!(
+                        agent = %saved.agent_data.agent_id,
+                        "a SaveAssetIntoInventory for another agent; dropped"
+                    );
+                }
+            }
             AnyMessage::AgentAlertMessage(alert) => {
                 let message = trimmed_string(&alert.alert_data.message);
                 let notice = crate::RegionRestartNotice::from_text(&message);

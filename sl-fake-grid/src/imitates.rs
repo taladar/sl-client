@@ -2051,6 +2051,7 @@ impl ImitatedGrid {
                 script_memory: Some(MONO_SCRIPT_MEMORY),
                 default_point: 6,
                 announces_worn_folder: false,
+                announces_saved_asset: true,
             },
             Self::OpenSim => crate::attachments::AttachmentPolicy {
                 replace: crate::attachments::Replace::All,
@@ -2065,6 +2066,7 @@ impl ImitatedGrid {
                 script_memory: None,
                 default_point: 5,
                 announces_worn_folder: true,
+                announces_saved_asset: false,
             },
         }
     }

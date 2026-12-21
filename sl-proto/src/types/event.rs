@@ -1726,6 +1726,18 @@ pub enum Event {
         /// The scripted object that cleared the camera parameters.
         object_id: ObjectKey,
     },
+    /// The simulator saved an object back into the agent's inventory item
+    /// (`SaveAssetIntoInventory`): an attachment that came off is stored again,
+    /// so wearing the item now wears what was taken off
+    /// (`LLInventoryModel::processSaveAssetIntoInventory`). Second Life sends
+    /// it on a detach; OpenSim sends none. One addressed to another agent is
+    /// dropped.
+    AssetSavedIntoInventory {
+        /// The inventory item the object was saved into.
+        item_id: InventoryKey,
+        /// The asset now holding the object.
+        new_asset_id: Uuid,
+    },
     /// The agent's mute (block) list, in response to
     /// [`Session::request_mute_list`](crate::Session::request_mute_list): the
     /// list was downloaded (via the file-transfer `Xfer` path) and parsed, or is

@@ -50,5 +50,7 @@ pub mod inventory_drag;
 pub mod inventory_filters;
 pub mod inventory_gallery;
 pub mod inventory_properties;
+pub mod rlv_outfit;
+pub mod rlv_share;
 pub mod settings_index;
 pub mod wear_bought;
