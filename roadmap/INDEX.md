@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 256 |
+| ready | 255 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1765 |
+| done | 1766 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (256)
+## ready (255)
 
 ### viewer
 
@@ -812,9 +812,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-resync-animations`](ready/viewer-resync-animations.md) — Resync
   animations action
-- [`viewer-rlv-console-lines-wrap`](ready/viewer-rlv-console-lines-wrap.md) —
-  The RLVa console cuts a long line behind an ellipsis where the reference wraps
-  it
 - [`viewer-screen-space-reflections`](ready/viewer-screen-space-reflections.md)
   — Screen-space reflections (SSR)
 - [`viewer-script-limits`](ready/viewer-script-limits.md) — Script limits —
@@ -1086,7 +1083,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1765)
+## done (1766)
 
 ### protocol
 
@@ -3126,6 +3123,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-rlv-restriction-state` (done))
 - [`viewer-rlv-command-parser`](done/viewer-rlv-command-parser.md) — RLV — parse
   the @-command chat protocol
+- [`viewer-rlv-console-lines-wrap`](done/viewer-rlv-console-lines-wrap.md) — The
+  RLVa console cuts a long line behind an ellipsis where the reference wraps it
 - [`viewer-rlv-debug-settings-commands`](done/viewer-rlv-debug-settings-commands.md)
   — RLV — @setdebug_*/@getdebug_* allowlist and @setrot (blocked by
   `viewer-rlv-restriction-state` (done))

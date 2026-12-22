@@ -35,8 +35,9 @@
 //! Reference (Firestorm, read-only): `rlvfloaters.cpp` (`RlvFloaterConsole`),
 //! `floater_rlv_console.xml`.
 
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::input_focus::InputFocus;
-use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
 use bevy::text::{EditableText, FontCx, LayoutCx};
 use bevy::ui_widgets::Activate;
@@ -45,30 +46,24 @@ use sl_client_bevy::SlIdentity;
 use sl_rlv::{RLV_PREFIX, RlvCommand, RlvOutcome, RlvState};
 use sl_viewer_settings::ViewerSettings;
 use sl_viewer_ui_core::i18n::Translated;
+use sl_viewer_ui_core::scrollbar::{ScrollTarget, ensure_scrollbar_widget, spawn_scrollbar};
 use sl_viewer_ui_core::ui::UiPanelShown;
 use sl_viewer_ui_core::ui::{UiRoot, UiScaffoldSystems, column, row};
-use sl_viewer_ui_core::ui_element::{ContentMayOverflow, TextMayClip};
-use sl_viewer_ui_core::ui_ellipsis::{RevealEllipsis, spawn_ellipsis_marker};
 use sl_viewer_ui_core::ui_font::UiFont;
-use sl_viewer_ui_core::virtual_list::{
-    VirtualList, VirtualRow, VirtualViewport, amend_row_node, layout_virtual_lists,
-    spawn_specimen_row, spawn_virtual_scrollbar,
-};
 use sl_viewer_ui_widgets::floater::{
     DeferredFloaterContent, Floater, FloaterCaps, FloaterHandle, FloaterSpec, floater_panel,
     floater_shown, spawn_floater,
 };
-use sl_viewer_ui_widgets::ui_tab::DEFAULT_ELLIPSIS;
 use sl_viewer_ui_widgets::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
 use sl_viewer_world_api::rlv::{RlvConsoleKind, RlvSession, ViewerRlvExt, rlv_is_enabled};
 use uuid::Uuid;
 
 use crate::force::RlvNoWorld;
 use crate::intake::{OwnerSayRun, RlvConsoleQueue, apply_owner_say};
-use crate::style::{DIM_LABEL_COLOR, FONT_SIZE, LABEL_COLOR, ROW_HEIGHT, spawn_action_button};
+use crate::style::{DIM_LABEL_COLOR, FONT_SIZE, spawn_action_button};
 use sl_viewer_ui_core::skin::{
     CONSOLE_ERROR_CLASS, CONSOLE_INFO_CLASS, CONSOLE_REPLY_CLASS, LIST_SURFACE_CLASS, TEXT_CLASS,
-    set_state_class, set_state_class_on, text_role,
+    set_state_class, text_role,
 };
 
 /// The floater's stable id.
@@ -78,20 +73,13 @@ pub const CONSOLE_FLOATER_ID: &str = "rlv-console";
 /// is only the intrinsic width the fill overrides.
 const INPUT_WIDTH_GLYPHS: f32 = 48.0;
 
-/// Why a transcript line's clip may slice the line it holds: a virtualized
-/// list's rows are one uniform height, so a line longer than the window is
-/// drawn on its one row and cut behind a revealed `…` rather than wrapped into
-/// the rows below it.
-const LINE_CLIP_REASON: &str =
-    "a console line is one uniform-height row, cut at the row's end behind its revealed `…` marker";
+/// Logical pixels the transcript scrolls per wheel notch reported in
+/// [`MouseScrollUnit::Line`] units — the Conversations transcript's step.
+const LINE_SCROLL_PIXELS: f32 = 48.0;
 
-/// The height of a transcript row whose line is drawn at `font_size`:
-/// [`ROW_HEIGHT`] at [`FONT_SIZE`], and in proportion above it, so a larger
-/// font's line stays inside its row instead of spilling into its neighbours.
-/// Never less than [`ROW_HEIGHT`].
-fn console_row_height(font_size: f32) -> f32 {
-    ROW_HEIGHT.max((font_size * ROW_HEIGHT / FONT_SIZE).ceil())
-}
+/// A scroll offset past any transcript's end: `bevy_ui` clamps it to the
+/// scrollable range at layout, so writing it is "show the newest line".
+const SCROLL_TO_BOTTOM: f32 = 1.0e6;
 
 // --- Pure command handling ------------------------------------------------
 
@@ -241,8 +229,10 @@ pub fn command_text(command: &RlvCommand) -> String {
 /// The floater's retained entities.
 #[derive(Resource, Debug)]
 struct ConsoleUi {
-    /// The transcript's virtualized viewport.
-    viewport: Entity,
+    /// The transcript's scrolling box.
+    transcript: Entity,
+    /// The column inside it holding one text node per console line.
+    lines: Entity,
     /// The input field's `EditableText` entity.
     input: Entity,
 }
@@ -251,18 +241,14 @@ struct ConsoleUi {
 /// when a line was appended.
 #[derive(Resource, Debug, Default)]
 struct ConsoleView {
-    /// The console revision the rows were bound at.
+    /// The console revision the lines were written at.
     built_revision: u64,
-    /// Whether the rows have been bound at least once.
+    /// Whether the lines have been written at least once.
     built: bool,
     /// Whether the floater was open on the previous frame, so a close can be
     /// noticed and the agent's own restrictions lifted.
     was_open: bool,
 }
-
-/// Marks a pooled transcript row's text node, so the binder can find it.
-#[derive(Component, Debug, Clone, Copy)]
-struct ConsoleRowText(Entity);
 
 // --- Plugin ---------------------------------------------------------------
 
@@ -272,6 +258,9 @@ pub struct RlvConsolePlugin;
 
 impl Plugin for RlvConsolePlugin {
     fn build(&self, app: &mut App) {
+        // The transcript's bar is the shared widget, which hides it while
+        // every line fits.
+        ensure_scrollbar_widget(app);
         app.init_resource::<ConsoleView>()
             // Where a typed line waits for the intake
             // ([`RlvIntakePlugin`](crate::intake::RlvIntakePlugin)), which runs
@@ -283,15 +272,12 @@ impl Plugin for RlvConsolePlugin {
             )
             .add_systems(
                 Update,
-                submit_console_line
-                    .before(layout_virtual_lists)
-                    .run_if(floater_shown(CONSOLE_FLOATER_ID)),
-            )
-            .add_systems(
-                Update,
-                (size_console_list, bind_console_rows)
+                (
+                    submit_console_line,
+                    bind_console_lines,
+                    scroll_console_transcript,
+                )
                     .chain()
-                    .after(layout_virtual_lists)
                     .run_if(floater_shown(CONSOLE_FLOATER_ID)),
             )
             // Not gated: the whole point is to notice the frame the window
@@ -340,8 +326,14 @@ fn build_console_content(In(handle): In<FloaterHandle>, mut commands: Commands) 
 }
 
 /// Build the console's content into `parent` at `font_size`: the transcript
-/// viewport, the prompt, the input and the Clear button. Shared by the live
-/// floater's first-open build and its specimen.
+/// and its scrollbar, the prompt, the input and the Clear button. Shared by the
+/// live floater's first-open build and its specimen.
+///
+/// The transcript is a plain scrolling column of wrapping lines — the
+/// Conversations transcript's shape — not a virtualized list: it holds at most
+/// [`RLV_CONSOLE_CAPACITY`](sl_viewer_world_api::rlv::RLV_CONSOLE_CAPACITY)
+/// lines, and a list's uniform rows could only cut a long command short where
+/// the reference wraps it.
 fn spawn_console_content(commands: &mut Commands, parent: Entity, font_size: f32) -> ConsoleUi {
     let content = commands
         .spawn((
@@ -356,29 +348,72 @@ fn spawn_console_content(commands: &mut Commands, parent: Entity, font_size: f32
         ))
         .id();
 
-    let viewport = commands
+    // The transcript and its scrollbar share a row that takes the spare
+    // height.
+    let transcript_row = commands
         .spawn((
             Node {
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 min_height: Val::Px(0.0),
-                overflow: Overflow::clip(),
-                position_type: PositionType::Relative,
-                ..default()
+                ..row(Val::ZERO)
             },
-            // The rows' face, from the skin (`--list-bg`): the scrim this
-            // used to paint by hand, plus the field-family text roles the
-            // class re-roots for a light list. See `LIST_SURFACE_CLASS`.
-            ClassList::new_with_classes([LIST_SURFACE_CLASS]),
-            VirtualList::new(console_row_height(font_size)),
-            VirtualViewport,
-            TabIndex(1),
-            Pickable::default(),
-            Name::new("rlv-console-transcript"),
+            Name::new("rlv-console-transcript-row"),
             ChildOf(content),
         ))
         .id();
-    spawn_virtual_scrollbar(commands, viewport);
+    let transcript = commands
+        .spawn((
+            Node {
+                flex_grow: 1.0,
+                min_width: Val::Px(0.0),
+                min_height: Val::Px(0.0),
+                padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)),
+                overflow: Overflow::scroll_y(),
+                // A column, so the lines below are laid out along the
+                // scrolled axis and grow it, rather than being stretched to
+                // this box's height and spilling out of it.
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ScrollPosition::default(),
+            // The lines' face, from the skin (`--list-bg`), plus the
+            // field-family text roles the class re-roots for a light list.
+            // See `LIST_SURFACE_CLASS`.
+            ClassList::new_with_classes([LIST_SURFACE_CLASS]),
+            // Not a focus stop: unlike the virtualized list this replaced, a
+            // scroll box has no keys of its own (the Conversations
+            // transcript's arrangement), so the input is the first stop.
+            // Blocking, so the wheel over the transcript scrolls it and does
+            // not also zoom the world camera.
+            Pickable {
+                should_block_lower: true,
+                is_hoverable: true,
+            },
+            Name::new("rlv-console-transcript"),
+            ChildOf(transcript_row),
+        ))
+        .id();
+    spawn_scrollbar(
+        commands,
+        transcript_row,
+        ScrollTarget::Container(transcript),
+        Node::default(),
+        "rlv-console-transcript-scrollbar",
+    );
+    let lines = commands
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                // Its full height, however long: the scroll box above clips it.
+                flex_shrink: 0.0,
+                ..column(Val::ZERO)
+            },
+            Pickable::IGNORE,
+            Name::new("rlv-console-lines"),
+            ChildOf(transcript),
+        ))
+        .id();
 
     let input_row = commands
         .spawn((
@@ -415,7 +450,11 @@ fn spawn_console_content(commands: &mut Commands, parent: Entity, font_size: f32
     );
     spawn_clear_button(commands, input_row, font_size);
 
-    ConsoleUi { viewport, input }
+    ConsoleUi {
+        transcript,
+        lines,
+        input,
+    }
 }
 
 /// The Clear button: empty the transcript.
@@ -449,8 +488,8 @@ const SPECIMEN_LINES: [&str; 4] = [
 /// The RLVa console's gallery / `ui_test` specimen: the live content, built by
 /// the same `spawn_console_content` the floater is, with a transcript made by
 /// running `SPECIMEN_LINES` through the intake's own [`apply_owner_say`]
-/// against a fresh state and an empty world, and drawn by the live row builder
-/// and binder.
+/// against a fresh state and an empty world, and drawn by the live line
+/// builder.
 pub fn spawn_rlv_console_specimen(
     commands: &mut Commands,
     parent: Entity,
@@ -483,32 +522,15 @@ pub fn spawn_rlv_console_specimen(
         );
         transcript.extend(console_lines(&run));
     }
-    for (index, (kind, text)) in transcript.iter().enumerate() {
-        let row = spawn_specimen_row(
+    for (kind, text) in &transcript {
+        let _line = spawn_console_line(
             commands,
-            ui.viewport,
-            index,
-            console_row_height(cx.font_size),
+            ui.lines,
+            *kind,
+            cx.text(&console_line_text(*kind, text)),
+            cx.font_size,
         );
-        let holder = spawn_console_row(commands, row, cx.font_size);
-        commands
-            .entity(holder)
-            .insert(Text::new(cx.text(&console_line_text(*kind, text))));
-        let kind = *kind;
-        commands
-            .entity(holder)
-            .entry::<ClassList>()
-            .and_modify(move |mut classes| {
-                for (class, of) in CONSOLE_KIND_CLASSES {
-                    set_state_class(&mut classes, class, kind == of);
-                }
-            });
     }
-    let count = transcript.len();
-    commands
-        .entity(ui.viewport)
-        .entry::<VirtualList>()
-        .and_modify(move |mut list| list.item_count = count);
     parent
 }
 
@@ -574,12 +596,20 @@ fn submit_console_line(
     }
 }
 
-/// Keep the transcript's item count in step, and pin it to the newest line.
-fn size_console_list(
+/// Write the console's lines into the transcript whenever one was appended,
+/// trimmed or cleared, and pin the transcript to the newest line.
+///
+/// The text nodes already there are rewritten in place, in order; the console
+/// only grows by appending and shrinks from the front or all at once, so this
+/// spawns only the lines that are new and despawns only the surplus.
+fn bind_console_lines(
+    mut commands: Commands,
     session: Res<RlvSession>,
     ui: Option<Res<ConsoleUi>>,
     mut view: ResMut<ConsoleView>,
-    mut lists: Query<&mut VirtualList>,
+    children: Query<&Children>,
+    mut nodes: Query<(&mut Text, &mut ClassList)>,
+    mut scrolls: Query<&mut ScrollPosition>,
 ) {
     let Some(ui) = ui else {
         return;
@@ -589,65 +619,77 @@ fn size_console_list(
     }
     view.built = true;
     view.built_revision = session.console_revision();
-    if let Ok(mut list) = lists.get_mut(ui.viewport) {
-        let count = session.console().len();
-        list.item_count = count;
-        // A console reads from the bottom: a new line should be the one on
-        // screen, not one the user has to scroll to. The layout pass clamps
-        // this against the live viewport height, so asking for one row past the
-        // end is exactly "scroll to the bottom".
-        list.scroll_to_index(count);
+
+    let existing: Vec<Entity> = children
+        .get(ui.lines)
+        .map(|children| children.iter().collect())
+        .unwrap_or_default();
+    let console = session.console();
+    for (index, line) in console.iter().enumerate() {
+        let value = console_line_text(line.kind, &line.text);
+        let Some(&node) = existing.get(index) else {
+            let _line = spawn_console_line(&mut commands, ui.lines, line.kind, value, FONT_SIZE);
+            continue;
+        };
+        let Ok((mut text, mut classes)) = nodes.get_mut(node) else {
+            continue;
+        };
+        if text.0 != value {
+            text.0 = value;
+        }
+        for (class, of) in CONSOLE_KIND_CLASSES {
+            set_state_class(&mut classes, class, line.kind == of);
+        }
+    }
+    for &surplus in existing.iter().skip(console.len()) {
+        commands.entity(surplus).despawn();
+    }
+    // A console reads from the bottom: a new line should be the one on
+    // screen, not one the user has to scroll to.
+    if let Ok(mut scroll) = scrolls.get_mut(ui.transcript) {
+        scroll.0.y = SCROLL_TO_BOTTOM;
     }
 }
 
-/// Build a freshly-pooled row's text node, and bind every row to the line it
-/// now presents.
-fn bind_console_rows(
-    mut commands: Commands,
-    session: Res<RlvSession>,
+/// Scroll the transcript with the wheel while the pointer is over it.
+///
+/// `bevy_ui` clips a scroll node but does not move it — the app owns the
+/// wheel, as for the Conversations transcript. The offset floors at zero;
+/// `bevy_ui` clamps the far end to the scrollable range at layout.
+fn scroll_console_transcript(
+    wheel: Res<AccumulatedMouseScroll>,
+    hover: Res<HoverMap>,
     ui: Option<Res<ConsoleUi>>,
-    new_rows: Query<(Entity, &ChildOf), Added<VirtualRow>>,
-    rows: Query<(Ref<VirtualRow>, &ChildOf, Ref<ConsoleRowText>)>,
-    mut texts: Query<(&mut Text, &mut TextColor)>,
-    mut classes: Query<&mut ClassList>,
+    parents: Query<&ChildOf>,
+    mut scrolls: Query<&mut ScrollPosition>,
 ) {
+    if wheel.delta.y.abs() < f32::EPSILON {
+        return;
+    }
     let Some(ui) = ui else {
         return;
     };
-    for (row_entity, child_of) in &new_rows {
-        if child_of.parent() != ui.viewport {
-            continue;
+    let over = hover.values().flat_map(|hits| hits.keys()).any(|hovered| {
+        let mut node = *hovered;
+        loop {
+            if node == ui.transcript {
+                return true;
+            }
+            match parents.get(node) {
+                Ok(parent) => node = parent.parent(),
+                Err(_root) => return false,
+            }
         }
-        spawn_console_row(&mut commands, row_entity, FONT_SIZE);
+    });
+    if !over {
+        return;
     }
-
-    let refresh_all = session.is_changed();
-    for (row, child_of, holder) in &rows {
-        if child_of.parent() != ui.viewport {
-            continue;
-        }
-        // A row the pool grew was dressed by this system's own commands, so
-        // the frame its text node lands is a frame after the row was bound:
-        // its `VirtualRow` no longer reads as changed, and without the
-        // holder's arrival counting too the line would stay blank until the
-        // next one was typed.
-        if !refresh_all && !row.is_changed() && !holder.is_added() {
-            continue;
-        }
-        let line = row.index.and_then(|index| session.console().get(index));
-        let value = line.map_or_else(String::new, |line| console_line_text(line.kind, &line.text));
-        if let Ok((mut text, _color)) = texts.get_mut(holder.0)
-            && text.0 != value
-        {
-            text.0 = value;
-        }
-        // What the line *is* — a reply, an accepted command, a refused one —
-        // said as a class. A typed command carries none and reads as plain
-        // text, which is what the parked (empty) row also wants.
-        let kind = line.map(|line| line.kind);
-        for (class, of) in CONSOLE_KIND_CLASSES {
-            set_state_class_on(&mut classes, holder.0, class, kind == Some(of));
-        }
+    let delta = match wheel.unit {
+        MouseScrollUnit::Line => wheel.delta.y * LINE_SCROLL_PIXELS,
+        MouseScrollUnit::Pixel => wheel.delta.y,
+    };
+    if let Ok(mut scroll) = scrolls.get_mut(ui.transcript) {
+        scroll.0.y = (scroll.0.y - delta).max(0.0);
     }
 }
 
@@ -665,64 +707,46 @@ fn console_line_text(kind: RlvConsoleKind, text: &str) -> String {
     format!("{}{text}", kind.prefix())
 }
 
-/// Dress a pooled transcript row: its alignment and padding, and the one text
-/// node the binder writes the line into. Returns that text node, which is also
-/// recorded on the row as [`ConsoleRowText`].
+/// Spawn one transcript line under `lines`: `text`, drawn as a `kind` line,
+/// wrapped at the transcript's width. Returns the text node.
 ///
-/// The line is one row high, whatever its length (the list's rows are
-/// uniform), so it does not wrap: it sits in a shrinking clip container and a
-/// line longer than the window loses its tail behind the shared `…` marker —
-/// the inventory row's and the table cell's arrangement.
-fn spawn_console_row(commands: &mut Commands, row_entity: Entity, font_size: f32) -> Entity {
-    amend_row_node(commands, row_entity, |node| {
-        node.align_items = AlignItems::Center;
-        node.padding = UiRect::horizontal(Val::Px(4.0));
-    });
-    let clip = commands
+/// A line breaks between words where it can and inside one where it must: a
+/// comma-separated command line has no spaces to break at, and is often longer
+/// than the window.
+fn spawn_console_line(
+    commands: &mut Commands,
+    lines: Entity,
+    kind: RlvConsoleKind,
+    text: impl Into<String>,
+    font_size: f32,
+) -> Entity {
+    // What the line *is* — a reply, an accepted command, a refused one — said
+    // as a class. A typed command carries none and reads as plain text.
+    let classes = core::iter::once(TEXT_CLASS).chain(
+        CONSOLE_KIND_CLASSES
+            .iter()
+            .filter(|&&(_class, of)| of == kind)
+            .map(|&(class, _of)| class),
+    );
+    commands
         .spawn((
-            Node {
-                min_width: Val::Px(0.0),
-                overflow: Overflow::clip(),
-                align_items: AlignItems::Center,
+            Text::new(text),
+            TextLayout {
+                linebreak: LineBreak::WordOrCharacter,
                 ..default()
             },
-            ContentMayOverflow {
-                reason: LINE_CLIP_REASON,
-            },
-            TextMayClip {
-                reason: LINE_CLIP_REASON,
-            },
-            Pickable::IGNORE,
-            ChildOf(row_entity),
-        ))
-        .id();
-    let text = commands
-        .spawn((
-            Text::new(String::new()),
-            TextLayout::no_wrap(),
             UiFont::Mono.at(font_size),
-            ClassList::new_with_classes([TEXT_CLASS]),
-            // The line keeps its full width; the clip is what shrinks, so an
-            // over-long line overflows it and reveals the marker.
+            ClassList::new_with_classes(classes),
             Node {
+                width: Val::Percent(100.0),
                 flex_shrink: 0.0,
                 ..default()
             },
             Pickable::IGNORE,
             Name::new("rlv-console-line"),
-            ChildOf(clip),
+            ChildOf(lines),
         ))
-        .id();
-    let marker = spawn_ellipsis_marker(
-        commands,
-        row_entity,
-        font_size,
-        LABEL_COLOR,
-        DEFAULT_ELLIPSIS,
-    );
-    commands.entity(clip).insert(RevealEllipsis { marker });
-    commands.entity(row_entity).insert(ConsoleRowText(text));
-    text
+        .id()
 }
 
 /// Lift everything the console put in force when the window closes.
@@ -762,17 +786,17 @@ fn clear_console_restrictions_on_close(
 #[cfg(test)]
 mod tests {
     use super::{
-        ConsoleRowText, ConsoleUi, ConsoleVerdict, bind_console_rows, classify, console_lines,
-        is_unset_or_duplicate, outcome_stream, outcome_suffix, report_line, size_console_list,
+        ConsoleUi, ConsoleVerdict, SCROLL_TO_BOTTOM, bind_console_lines, classify, console_lines,
+        is_unset_or_duplicate, outcome_stream, outcome_suffix, report_line,
     };
     use crate::force::RlvNoWorld;
     use crate::intake::{OwnerSayRun, apply_owner_say};
     use bevy::prelude::*;
+    use bevy_flair::style::components::ClassList;
     use pretty_assertions::assert_eq;
     use sl_rlv::{RlvDebugSetting, RlvDebugValue, RlvExtSource as _, RlvOutcome, RlvState};
-    use sl_viewer_ui_core::ui::UiDirection;
-    use sl_viewer_ui_core::virtual_list::{VirtualList, layout_virtual_lists};
-    use sl_viewer_world_api::rlv::RlvSession;
+    use sl_viewer_ui_core::skin::{CONSOLE_ERROR_CLASS, CONSOLE_INFO_CLASS};
+    use sl_viewer_world_api::rlv::{RLV_CONSOLE_CAPACITY, RlvSession};
     use sl_viewer_world_api::rlv::{RlvConsoleKind, RlvEnvironmentSlot, RlvExtFacts, ViewerRlvExt};
     use uuid::Uuid;
 
@@ -831,61 +855,56 @@ mod tests {
         )
     }
 
-    /// The console's transcript with the virtual list's pool behind it, but no
-    /// `bevy_ui` layout: the viewport's size is written by hand, as the list's
-    /// own tests do.
+    /// The console's transcript and its binder, with no `bevy_ui` layout: the
+    /// scroll box and the line column are bare nodes.
     fn transcript_app() -> App {
         let mut app = App::new();
-        app.insert_resource(UiDirection::Ltr)
-            .init_resource::<RlvSession>()
+        app.init_resource::<RlvSession>()
             .init_resource::<super::ConsoleView>()
-            .add_systems(
-                Update,
-                (layout_virtual_lists, size_console_list, bind_console_rows).chain(),
-            );
-        let viewport = app
+            .add_systems(Update, bind_console_lines);
+        let transcript = app
             .world_mut()
-            .spawn((
-                VirtualList::new(super::console_row_height(super::FONT_SIZE)),
-                Node::default(),
-                ComputedNode {
-                    size: Vec2::new(400.0, 200.0),
-                    ..ComputedNode::DEFAULT
-                },
-            ))
+            .spawn((Node::default(), ScrollPosition::default()))
+            .id();
+        let lines = app
+            .world_mut()
+            .spawn((Node::default(), ChildOf(transcript)))
             .id();
         let input = app.world_mut().spawn_empty().id();
-        app.insert_resource(ConsoleUi { viewport, input });
+        app.insert_resource(ConsoleUi {
+            transcript,
+            lines,
+            input,
+        });
         app
     }
 
-    /// Every bound transcript row's text, in item order.
-    fn shown_lines(app: &mut App) -> Vec<String> {
-        let mut rows = app.world_mut().query::<(
-            &sl_viewer_ui_core::virtual_list::VirtualRow,
-            &ConsoleRowText,
-        )>();
-        let mut bound: Vec<(usize, Entity)> = rows
-            .iter(app.world())
-            .filter_map(|(row, holder)| row.index.map(|index| (index, holder.0)))
-            .collect();
-        bound.sort_unstable_by_key(|&(index, _)| index);
-        bound
+    /// The transcript's line nodes, in order.
+    fn line_nodes(app: &App) -> Vec<Entity> {
+        let lines = app.world().resource::<ConsoleUi>().lines;
+        app.world()
+            .get::<Children>(lines)
+            .map(|children| children.iter().collect())
+            .unwrap_or_default()
+    }
+
+    /// Every transcript line's text, in order.
+    fn shown_lines(app: &App) -> Vec<String> {
+        line_nodes(app)
             .into_iter()
-            .map(|(_, holder)| {
+            .map(|node| {
                 app.world()
-                    .get::<Text>(holder)
+                    .get::<Text>(node)
                     .map(|text| text.0.clone())
                     .unwrap_or_default()
             })
             .collect()
     }
 
-    /// **A line shows as soon as it is logged**, not when the next one is: the
-    /// rows the pool grows for new lines are dressed by the binder's own
-    /// commands, a frame after they were bound, and must still be bound once
-    /// their text node lands. (Found by the RLVa console's end-to-end test: the
-    /// transcript showed every command one submit late.)
+    /// **A line shows as soon as it is logged**, not when the next one is.
+    /// (Found by the RLVa console's end-to-end test, against the virtualized
+    /// list this replaced: the transcript showed every command one submit
+    /// late.)
     #[test]
     fn a_logged_line_shows_without_waiting_for_the_next() {
         let mut app = transcript_app();
@@ -895,26 +914,109 @@ mod tests {
         app.world_mut()
             .resource_mut::<RlvSession>()
             .log(RlvConsoleKind::Info, "first");
-        for _frame in 0..3 {
-            app.update();
-        }
-        assert_eq!(shown_lines(&mut app), vec!["INFO: first".to_owned()]);
+        app.update();
+        assert_eq!(shown_lines(&app), vec!["INFO: first".to_owned()]);
         {
             let mut session = app.world_mut().resource_mut::<RlvSession>();
             session.log(RlvConsoleKind::Input, "@fly=n");
             session.log(RlvConsoleKind::Info, "@fly=n");
         }
-        for _frame in 0..3 {
-            app.update();
-        }
+        app.update();
         assert_eq!(
-            shown_lines(&mut app),
+            shown_lines(&app),
             vec![
                 "INFO: first".to_owned(),
                 "> @fly=n".to_owned(),
                 "INFO: @fly=n".to_owned(),
             ]
         );
+    }
+
+    /// **A long line is one node that wraps**, never cut: it keeps every
+    /// character, breaks inside a word where it has to (a command line has no
+    /// spaces), and nothing clips it or stands in for its tail.
+    #[test]
+    fn a_long_line_is_kept_whole_and_wraps() -> Result<(), TestError> {
+        let mut app = transcript_app();
+        let long = format!("@{}", vec!["detach=n"; 40].join(","));
+        app.world_mut()
+            .resource_mut::<RlvSession>()
+            .log(RlvConsoleKind::Input, long.clone());
+        app.update();
+        assert_eq!(shown_lines(&app), vec![format!("> {long}")]);
+        let node = *line_nodes(&app).first().ok_or("no line node")?;
+        let layout = app
+            .world()
+            .get::<TextLayout>(node)
+            .ok_or("the line has no text layout")?;
+        assert_eq!(layout.linebreak, LineBreak::WordOrCharacter);
+        let width = app.world().get::<Node>(node).ok_or("no node")?.width;
+        assert_eq!(
+            width,
+            Val::Percent(100.0),
+            "it wraps at the transcript's width"
+        );
+        Ok(())
+    }
+
+    /// The nodes follow the console as it is appended to, trimmed from the
+    /// front at its capacity, and cleared, with each line's class following
+    /// its kind; and every change pins the transcript to its newest line.
+    #[test]
+    fn the_lines_follow_the_console_and_pin_to_the_bottom() -> Result<(), TestError> {
+        let mut app = transcript_app();
+        {
+            let mut session = app.world_mut().resource_mut::<RlvSession>();
+            session.log(RlvConsoleKind::Info, "kept");
+            session.log(RlvConsoleKind::Error, "refused");
+        }
+        app.update();
+        let nodes = line_nodes(&app);
+        let classes = |app: &App, index: usize| -> Result<(bool, bool), TestError> {
+            let node = *line_nodes(app).get(index).ok_or("no such line")?;
+            let list = app.world().get::<ClassList>(node).ok_or("no class list")?;
+            Ok((
+                list.contains(CONSOLE_INFO_CLASS),
+                list.contains(CONSOLE_ERROR_CLASS),
+            ))
+        };
+        assert_eq!(classes(&app, 0)?, (true, false));
+        assert_eq!(classes(&app, 1)?, (false, true));
+        let transcript = app.world().resource::<ConsoleUi>().transcript;
+        let scrolled = app
+            .world()
+            .get::<ScrollPosition>(transcript)
+            .ok_or("no scroll position")?
+            .0
+            .y;
+        assert!(
+            (scrolled - SCROLL_TO_BOTTOM).abs() < f32::EPSILON,
+            "pinned to the newest line, not at {scrolled}"
+        );
+
+        // Filled past its capacity, the console drops its oldest lines; the
+        // nodes already there are rewritten, not respawned.
+        {
+            let mut session = app.world_mut().resource_mut::<RlvSession>();
+            for index in 0..RLV_CONSOLE_CAPACITY {
+                session.log(RlvConsoleKind::Error, format!("line {index}"));
+            }
+        }
+        app.update();
+        let shown = shown_lines(&app);
+        assert_eq!(shown.len(), RLV_CONSOLE_CAPACITY);
+        assert_eq!(shown.first().map(String::as_str), Some("ERR: line 0"));
+        assert_eq!(line_nodes(&app).get(..2), Some(nodes.as_slice()));
+        assert_eq!(
+            classes(&app, 0)?,
+            (false, true),
+            "the kind moved with the text"
+        );
+
+        app.world_mut().resource_mut::<RlvSession>().clear_console();
+        app.update();
+        assert!(shown_lines(&app).is_empty());
+        Ok(())
     }
 
     /// The four things a submitted line can be.

@@ -196,6 +196,45 @@ mod test {
         Ok(())
     }
 
+    /// Type a refused command far longer than the console is wide, and check
+    /// its echo is drawn whole: wrapped onto several lines inside the window,
+    /// not cut at the window's edge. A refused command holds nothing, so the
+    /// stage's counts are untouched.
+    async fn expect_long_line_wraps(alpha: &Viewer) -> Result<(), BodyError> {
+        let long = format!("@notacommand:{}=n", "abcdefgh".repeat(24));
+        let echo = format!("> {long}");
+        run(alpha, &long).await?;
+        expect_line(alpha, &echo).await?;
+        let console = alpha.ui().window(CONSOLE);
+        let long_line = console
+            .get(Locator::test_id("rlv-console-line").named(&echo))
+            .node()
+            .await?
+            .bounds;
+        let short_line = console
+            .get(Locator::test_id("rlv-console-line").named("> @notacommand=n"))
+            .node()
+            .await?
+            .bounds;
+        let window = console.node().await?.bounds;
+        if long_line.height < 2.0 * short_line.height {
+            return Err(format!(
+                "a {}-character line is {} px tall against one line's {} px: it did not wrap",
+                echo.chars().count(),
+                long_line.height,
+                short_line.height
+            )
+            .into());
+        }
+        if long_line.x < window.x || long_line.x + long_line.width > window.x + window.width {
+            return Err(format!(
+                "the wrapped line {long_line:?} runs outside the console {window:?}"
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     // ---- The console, the menu, Restrictions and Locks -------------------
 
     /// **The RLVa menu and the windows onto the held state**: every entry
@@ -252,6 +291,7 @@ mod test {
             expect_line(alpha, "INFO: @fly=n").await?;
             run(alpha, "@notacommand=n").await?;
             expect_line(alpha, "ERR: @notacommand=n (unknown command)").await?;
+            expect_long_line_wraps(alpha).await?;
             run(alpha, "@remattach:chest=n,addoutfit:gloves=n").await?;
             expect_line(alpha, "INFO: @remattach:chest=n").await?;
             expect_line(alpha, "INFO: @addoutfit:gloves=n").await?;
