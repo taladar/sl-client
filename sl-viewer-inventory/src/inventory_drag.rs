@@ -19,14 +19,15 @@
 //!    space below the rows means the agent root). A move within the own tree, a
 //!    **copy** when the source is a Library row (that is how the Library is
 //!    used), rejected into the Library or into a folder's own subtree.
-//! 2. **Over an avatar in the UI** — a people-list row ([`AgentDropTarget`]) or
-//!    a floating name tag ([`AvatarPickTarget`]): **give** the item / folder
+//! 2. **Over an avatar in the UI** — a people-list row or the profile floater
+//!    ([`AgentDropTarget`]): **give** the item / folder
 //!    ([`Command::GiveInventory`]); onto **yourself**: wear it instead, exactly
 //!    as the reference treats a self-drop.
 //! 3. **Over other blocking UI** — the drag cancels (a floater is not a drop
 //!    target).
-//! 4. **Over the world** — the mesh-accurate avatar pick resolves a body under
-//!    the pointer (give / self-wear); otherwise an **object** item rezzes at
+//! 4. **Over the world** — the mesh-accurate avatar pick resolves a body, or
+//!    a floating name tag, under the pointer (give / self-wear); otherwise an
+//!    **object** item rezzes at
 //!    the world point under the pointer ([`Command::RezObjectFromInventory`]),
 //!    the reference's drag-rez.
 //!
@@ -76,7 +77,6 @@ use crate::skin_palette::SkinPalette;
 use crate::ui::UiRoot;
 use crate::ui_font::UiFont;
 use crate::virtual_list::{VirtualList, VirtualRow};
-use crate::world_api::AvatarPickTarget;
 use crate::world_api::ViewerCamera;
 use crate::world_api::WorldPhase;
 use crate::world_api::pointer_over_blocking_ui;
@@ -119,8 +119,8 @@ const AUTO_EXPAND_SECS: f64 = 0.7;
 
 /// An avatar-keyed UI drop target: dropping a dragged inventory row on a node
 /// carrying this gives the item to that agent. The people list stamps its rows
-/// with it; the floating name tags already carry the equivalent
-/// [`AvatarPickTarget`], which the drop resolution also accepts.
+/// with it, and the profile floater its root. A floating name tag is no UI
+/// node: a drop on one reaches its avatar through the world pick.
 #[derive(Component, Debug, Clone, Copy)]
 pub struct AgentDropTarget(pub AgentKey);
 
@@ -529,10 +529,8 @@ pub(crate) struct DropTargets<'w, 's> {
     node_sizes: Query<'w, 's, &'static ComputedNode>,
     /// Parent links, walked up from a hit node to its target.
     child_of: Query<'w, 's, &'static ChildOf>,
-    /// An avatar row / tag: give the item to that resident.
+    /// An avatar row / profile: give the item to that resident.
     agent_targets: Query<'w, 's, &'static AgentDropTarget>,
-    /// An avatar's rendered body, likewise.
-    pick_targets: Query<'w, 's, &'static AvatarPickTarget>,
     /// An object's Contents tab: copy the item into the prim.
     contents_targets: Query<'w, 's, &'static ContentsDropTarget>,
     /// A notecard's body: embed the item in it.
@@ -902,7 +900,6 @@ pub(crate) fn on_row_drag_end(
         node_sizes,
         child_of,
         agent_targets,
-        pick_targets,
         contents_targets,
         notecard_targets,
         item_targets,
@@ -985,13 +982,13 @@ pub(crate) fn on_row_drag_end(
     // nothing under it in the world, stays silent as it always has.
     let (sources, broken) = (&active.resolved, &active.broken_links);
 
-    // 2. An avatar-keyed UI node under the pointer: a people row, a name tag,
-    //    or the profile floater (whose root carries the target — the hovered
-    //    node is one of its children, so walk up).
+    // 2. An avatar-keyed UI node under the pointer: a people row or the
+    //    profile floater (whose root carries the target — the hovered node is
+    //    one of its children, so walk up).
     let ui_agent = hover_map
         .values()
         .flat_map(|hits| hits.keys())
-        .find_map(|hovered| agent_target_at(*hovered, &agent_targets, &pick_targets, &child_of));
+        .find_map(|hovered| agent_target_at(*hovered, &agent_targets, &child_of));
     if let Some(agent) = ui_agent {
         debug!("inventory drop: onto an avatar's UI node");
         report_broken_links(broken, &mut notices);
@@ -1288,22 +1285,18 @@ fn drop_into_folder(
 }
 
 /// The agent a hovered UI node drops onto, if any: the node's own (or its
-/// nearest ancestor's) [`AgentDropTarget`] or [`AvatarPickTarget`]. The
-/// ancestor walk is what lets a container stamp its **root** — the profile
-/// floater does — while the pointer hovers one of its children.
+/// nearest ancestor's) [`AgentDropTarget`]. The ancestor walk is what lets a
+/// container stamp its **root** — the profile floater does — while the pointer
+/// hovers one of its children.
 fn agent_target_at(
     hovered: Entity,
     agent_targets: &Query<&AgentDropTarget>,
-    pick_targets: &Query<&AvatarPickTarget>,
     child_of: &Query<&ChildOf>,
 ) -> Option<AgentKey> {
     let mut node = hovered;
     loop {
         if let Ok(target) = agent_targets.get(node) {
             return Some(target.0);
-        }
-        if let Ok(target) = pick_targets.get(node) {
-            return Some(target.agent());
         }
         match child_of.get(node) {
             Ok(parent) => node = parent.parent(),
@@ -1632,7 +1625,6 @@ mod tests {
     };
     use crate::inventory::InventoryModel;
     use crate::inventory_actions::MenuTarget;
-    use crate::world_api::AvatarPickTarget;
     use bevy::ecs::system::SystemState;
     use bevy::prelude::{ChildOf, Query, World};
     use pretty_assertions::assert_eq;
@@ -1807,50 +1799,37 @@ mod tests {
 
     /// The UI drop-target lookup finds a target on the hovered node itself, on
     /// an ancestor (the profile floater stamps its **root** while a child is
-    /// hovered — `viewer-inventory-give-via-profile`), accepts the name tags'
-    /// `AvatarPickTarget`, and yields nothing on an untargeted tree.
+    /// hovered — `viewer-inventory-give-via-profile`), and yields nothing on an
+    /// untargeted tree.
     #[test]
     fn agent_drop_target_resolves_through_ancestors() {
         let mut world = World::new();
         let floater_agent = AgentKey::from(Uuid::from_u128(0xAA));
-        let tag_agent = AgentKey::from(Uuid::from_u128(0xBB));
         // A floater root carrying the target, with a nested child.
         let root = world.spawn(AgentDropTarget(floater_agent)).id();
         let middle = world.spawn(ChildOf(root)).id();
         let leaf = world.spawn(ChildOf(middle)).id();
-        // A name tag carrying the pick target directly.
-        let tag = world.spawn(AvatarPickTarget::new(tag_agent)).id();
         // An unrelated node with no target anywhere above it.
         let bare_parent = world.spawn(()).id();
         let bare = world.spawn(ChildOf(bare_parent)).id();
-        let mut queries = SystemState::<(
-            Query<&AgentDropTarget>,
-            Query<&AvatarPickTarget>,
-            Query<&ChildOf>,
-        )>::new(&mut world);
+        let mut queries =
+            SystemState::<(Query<&AgentDropTarget>, Query<&ChildOf>)>::new(&mut world);
         // `SystemState::get` is fallible and `expect` is denied workspace-wide,
         // so an unbuildable query set fails the assertion below instead.
         let queries = queries.get(&world).ok();
         assert!(queries.is_some(), "the test queries must build");
-        let Some((agent_targets, pick_targets, child_of)) = queries else {
+        let Some((agent_targets, child_of)) = queries else {
             return;
         };
         assert_eq!(
-            agent_target_at(root, &agent_targets, &pick_targets, &child_of),
+            agent_target_at(root, &agent_targets, &child_of),
             Some(floater_agent)
         );
         assert_eq!(
-            agent_target_at(leaf, &agent_targets, &pick_targets, &child_of),
+            agent_target_at(leaf, &agent_targets, &child_of),
             Some(floater_agent)
         );
-        assert_eq!(
-            agent_target_at(tag, &agent_targets, &pick_targets, &child_of),
-            Some(tag_agent)
-        );
-        assert_eq!(
-            agent_target_at(bare, &agent_targets, &pick_targets, &child_of),
-            None
-        );
+        assert_eq!(agent_target_at(bare, &agent_targets, &child_of), None);
     }
 
     /// A loaded folder of the agent's tree (or the Library's).

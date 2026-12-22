@@ -1754,16 +1754,21 @@ pub(crate) struct NameTagSmooth {
 }
 
 /// The tag's current on-screen bubble rectangle (logical px, window top-left
-/// origin — [`Window::cursor_position`] space) and its camera distance.
-/// Filled by [`follow_tag_anchors`]; the anti-overlap solver shifts it and the
-/// cursor hit test ([`NameTagHitTest`]) reads it.
+/// origin — [`Window::cursor_position`] space), its camera distance and the
+/// position of the avatar it labels. Filled by [`follow_tag_anchors`]; the
+/// anti-overlap solver shifts it and the cursor hit test ([`NameTagHitTest`])
+/// reads it.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct NameTagScreenRect {
     /// The bubble rect, or `None` while the tag projects off-screen.
     pub(crate) rect: Option<Rect>,
-    /// Camera→tag distance, metres (front-most-wins ordering for the hit
-    /// test).
+    /// Camera→tag distance, metres (the screen-coverage LOD's front-to-back
+    /// order).
     pub(crate) camera_distance: f32,
+    /// The labelled avatar's position (its anchor, Bevy world space): a hit on
+    /// the tag is placed on the camera-facing plane through it, as the
+    /// reference's `LLHUDNameTag::lineSegmentIntersect` places it.
+    pub(crate) anchor: Vec3,
 }
 
 /// The renderer-side components of one tag entity, composed by
@@ -1947,6 +1952,7 @@ pub(crate) fn follow_tag_anchors(
             screen_rect.set_if_neq(NameTagScreenRect {
                 rect: None,
                 camera_distance: f32::INFINITY,
+                anchor: anchor.translation,
             });
             continue;
         }
@@ -2004,6 +2010,7 @@ pub(crate) fn follow_tag_anchors(
             screen_rect.set_if_neq(NameTagScreenRect {
                 rect: None,
                 camera_distance,
+                anchor: base,
             });
             continue;
         }
@@ -2026,6 +2033,7 @@ pub(crate) fn follow_tag_anchors(
             screen_rect.set_if_neq(NameTagScreenRect {
                 rect: None,
                 camera_distance,
+                anchor: base,
             });
             continue;
         };
@@ -2053,6 +2061,7 @@ pub(crate) fn follow_tag_anchors(
         screen_rect.set_if_neq(NameTagScreenRect {
             rect,
             camera_distance,
+            anchor: base,
         });
     }
 }
@@ -2106,10 +2115,11 @@ pub(crate) fn assign_tag_lod(
         covered += area;
         if level.max_lines() == 0 {
             visibility.set_if_neq(Visibility::Hidden);
-            screen_rect.set_if_neq(NameTagScreenRect {
+            let hidden = NameTagScreenRect {
                 rect: None,
-                camera_distance: screen_rect.camera_distance,
-            });
+                ..*screen_rect
+            };
+            screen_rect.set_if_neq(hidden);
         }
     }
 }
@@ -2375,7 +2385,7 @@ pub(crate) fn solve_tag_overlap(
             };
             let updated = NameTagScreenRect {
                 rect: Some(shifted),
-                camera_distance: screen_rect.camera_distance,
+                ..*screen_rect
             };
             screen_rect.set_if_neq(updated);
         }
@@ -2404,14 +2414,39 @@ pub(crate) fn sync_tag_pages(
     }
 }
 
-/// Resolve which avatar's name tag (if any) is under the cursor — the tag is
-/// a valid avatar pick target (right-click opens the avatar menu, matching
-/// the reference), and no picking backend covers our custom tag meshes, so
-/// this is a stored-rect test against `NameTagScreenRect`. The front-most
-/// (nearest-camera) tag wins where tags overlap.
+/// The opacity below which a tag is no pick target (`LLHUDNameTag::
+/// lineSegmentIntersect` refuses a tag whose faded alpha is under `0.01`).
+const MIN_PICKABLE_ALPHA: f32 = 0.01;
+
+/// A cursor ray's hit on a name tag: the avatar it labels and where the hit
+/// lands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NameTagHit {
+    /// The avatar the tag labels.
+    pub agent: AgentKey,
+    /// The hit, on the camera-facing plane through the avatar (Bevy world
+    /// space).
+    pub point: Vec3,
+    /// How far along the ray the hit lies, metres.
+    pub distance: f32,
+}
+
+/// Resolve which avatar's name tag (if any) a cursor ray strikes. The tag is a
+/// pick target like the avatar's own body (`LLPipeline::
+/// lineSegmentIntersectInWorld` tests every tag beside the world), and no
+/// picking backend covers the custom tag meshes, so this is a stored-rect test
+/// against `NameTagScreenRect`, which the world pick
+/// (`sl_viewer_world_view::gpu_pick`) folds into every resolved pick.
+///
+/// Where the cursor falls inside a tag, the hit is placed where the reference
+/// places it: on the plane through the labelled avatar facing the camera,
+/// "so the camera does not focus on some seemingly random point several
+/// meters in front of the nametag". The hit's distance is therefore the
+/// avatar's, so the nearest tag wins where tags overlap, and a tag is behind
+/// whatever stands in front of its avatar.
 #[derive(Debug, bevy::ecs::system::SystemParam)]
 pub struct NameTagHitTest<'w, 's> {
-    /// Every live tag's pick identity, screen rect and visibility.
+    /// Every live tag's pick identity, screen rect, visibility and opacity.
     tags: Query<
         'w,
         's,
@@ -2419,27 +2454,37 @@ pub struct NameTagHitTest<'w, 's> {
             &'static AvatarPickTarget,
             &'static NameTagScreenRect,
             &'static Visibility,
+            Option<&'static NameTagBrief>,
         ),
         With<NameTag>,
     >,
 }
 
 impl NameTagHitTest<'_, '_> {
-    /// The agent whose tag contains `cursor` (logical px, window top-left
-    /// origin), if any.
+    /// The nearest tag containing `cursor` (logical px, window top-left
+    /// origin), struck by `ray` (the world ray through the cursor) from a
+    /// camera looking along `forward`, if any.
     #[must_use]
-    pub fn agent_at(&self, cursor: Vec2) -> Option<AgentKey> {
+    pub fn hit(&self, cursor: Vec2, ray: Ray3d, forward: Dir3) -> Option<NameTagHit> {
         self.tags
             .iter()
-            .filter(|(_, _, visibility)| **visibility != Visibility::Hidden)
-            .filter_map(|(pick, screen_rect, _)| {
-                screen_rect
-                    .rect
-                    .filter(|rect| rect.contains(cursor))
-                    .map(|_| (pick.agent(), screen_rect.camera_distance))
+            .filter(|(_, _, visibility, brief)| {
+                **visibility != Visibility::Hidden
+                    && brief.is_none_or(|brief| brief.alpha >= MIN_PICKABLE_ALPHA)
             })
-            .min_by(|left, right| left.1.total_cmp(&right.1))
-            .map(|(agent, _)| agent)
+            .filter(|(_, screen_rect, _, _)| {
+                screen_rect.rect.is_some_and(|rect| rect.contains(cursor))
+            })
+            .filter_map(|(pick, screen_rect, _, _)| {
+                let distance =
+                    ray.intersect_plane(screen_rect.anchor, InfinitePlane3d { normal: forward })?;
+                Some(NameTagHit {
+                    agent: pick.agent(),
+                    point: ray.get_point(distance),
+                    distance,
+                })
+            })
+            .min_by(|left, right| left.distance.total_cmp(&right.distance))
     }
 }
 
@@ -3125,6 +3170,138 @@ mod tests {
             Some(Visibility::Inherited)
         );
         Ok(())
+    }
+
+    /// What [`take_tag_hit`] found at the cursor of [`TagProbe`].
+    #[derive(Resource, Default)]
+    struct TagProbe {
+        /// The cursor to test, logical px.
+        cursor: Vec2,
+        /// The hit, once the system ran.
+        hit: Option<super::NameTagHit>,
+    }
+
+    /// Run the tag hit test the way the world pick does: the ray through the
+    /// probe's cursor, the camera's forward as the plane normal.
+    ///
+    /// The ray is built by hand for [`placement_app`]'s camera (identity pose,
+    /// one world unit per pixel, centred on 640 x 360): its orthographic matrix
+    /// is not Bevy's reverse-Z one, so `viewport_to_world` would start the ray
+    /// at the far plane and aim it back at the camera.
+    fn take_tag_hit(
+        tags: super::NameTagHitTest,
+        cameras: Query<&GlobalTransform, With<sl_viewer_world_api::ViewerCamera>>,
+        mut probe: ResMut<TagProbe>,
+    ) {
+        let Ok(transform) = cameras.single() else {
+            return;
+        };
+        let cursor = probe.cursor;
+        let ray = Ray3d::new(
+            Vec3::new(cursor.x - 640.0, 360.0 - cursor.y, 0.0),
+            transform.forward(),
+        );
+        probe.hit = tags.hit(cursor, ray, transform.forward());
+    }
+
+    /// A click on a tag is a click on the avatar it labels, where the
+    /// reference puts it: on the camera-facing plane through the avatar, so the
+    /// nearer of two overlapping tags wins by its avatar's distance. A tag that
+    /// is not drawn is no target, and a cursor beside every tag hits none.
+    #[test]
+    fn a_tag_hit_lands_on_its_avatars_plane_and_the_nearest_wins() -> Result<(), &'static str> {
+        let mut app = placement_app();
+        app.init_resource::<TagProbe>();
+        app.add_systems(Update, take_tag_hit.after(super::follow_tag_anchors));
+        let far: sl_client_bevy::AgentKey = sl_client_bevy::Uuid::from_u128(6).into();
+        let near: sl_client_bevy::AgentKey = sl_client_bevy::Uuid::from_u128(7).into();
+        let far_tag = spawn_tag(&mut app, Vec3::new(0.0, 0.0, -10.0), far);
+        let near_tag = spawn_tag(&mut app, Vec3::new(1.0, 0.0, -5.0), near);
+        // A tag's bubble size comes from its text layout, which this app does
+        // not run: give both a 100 x 20 px bubble, so they overlap on screen.
+        for tag in [far_tag, near_tag] {
+            app.world_mut()
+                .entity_mut(tag)
+                .insert(super::NameTagPixelSize(Vec2::new(100.0, 20.0)));
+        }
+        // The orthographic fixture camera puts the far tag's bubble at x
+        // 590..690, y 314.7..334.7 and the near one's 1 px to the right.
+        app.world_mut().resource_mut::<TagProbe>().cursor = Vec2::new(640.0, 325.0);
+        app.update();
+        let hit = app
+            .world()
+            .resource::<TagProbe>()
+            .hit
+            .ok_or("the cursor is inside both tags")?;
+        assert_eq!(hit.agent, near, "the nearer avatar's tag wins");
+        assert!(
+            (hit.point.z - -5.0).abs() < 1e-4,
+            "the hit lies on the near avatar's plane, not on its tag: {:?}",
+            hit.point
+        );
+        // The ray starts at the camera plane, 5 m in front of the near avatar.
+        assert!(
+            (hit.distance - 5.0).abs() < 1e-4,
+            "the distance is the ray's to that plane: {hit:?}"
+        );
+
+        // The near avatar stops being drawn: its tag goes, and the far one is
+        // what the cursor is over.
+        let anchor = app
+            .world()
+            .get::<NameTag>(near_tag)
+            .map(|tag| tag.anchor)
+            .ok_or("the tag names its anchor")?;
+        app.world_mut()
+            .entity_mut(anchor)
+            .insert(Visibility::Hidden);
+        app.update();
+        let hit = app
+            .world()
+            .resource::<TagProbe>()
+            .hit
+            .ok_or("the far tag is still under the cursor")?;
+        assert_eq!(hit.agent, far);
+        assert!((hit.point.z - -10.0).abs() < 1e-4, "{:?}", hit.point);
+
+        // Beside every tag: no hit.
+        app.world_mut().resource_mut::<TagProbe>().cursor = Vec2::new(100.0, 100.0);
+        app.update();
+        assert_eq!(app.world().resource::<TagProbe>().hit, None);
+        Ok(())
+    }
+
+    /// A tag the brief mode has faded out is no pick target, as the reference
+    /// refuses a tag whose alpha is under `0.01`.
+    #[test]
+    fn a_faded_tag_is_no_target() {
+        let mut app = placement_app();
+        app.init_resource::<TagProbe>();
+        app.add_systems(Update, take_tag_hit.after(super::follow_tag_anchors));
+        let agent: sl_client_bevy::AgentKey = sl_client_bevy::Uuid::from_u128(8).into();
+        let tag = spawn_tag(&mut app, Vec3::new(0.0, 0.0, -10.0), agent);
+        app.world_mut()
+            .entity_mut(tag)
+            .insert(super::NameTagPixelSize(Vec2::new(100.0, 20.0)));
+        app.world_mut().resource_mut::<TagProbe>().cursor = Vec2::new(640.0, 325.0);
+        app.update();
+        assert_eq!(
+            app.world().resource::<TagProbe>().hit.map(|hit| hit.agent),
+            Some(agent)
+        );
+        // Fade it out after placement, as the brief mode's last frame does.
+        app.add_systems(
+            Update,
+            (|mut briefs: Query<&mut super::NameTagBrief>| {
+                for mut brief in &mut briefs {
+                    brief.alpha = 0.005;
+                }
+            })
+            .after(super::follow_tag_anchors)
+            .before(take_tag_hit),
+        );
+        app.update();
+        assert_eq!(app.world().resource::<TagProbe>().hit, None);
     }
 
     /// A tag past the fade cutoff (fade start + range, default 25 m) hides.

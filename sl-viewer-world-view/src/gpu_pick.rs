@@ -20,8 +20,13 @@
 //! (`encode_pick_tag`) — assigned at spawn by the `assign_*` systems (avatar
 //! submeshes via [`AvatarPickTarget`], prim faces via [`PrimFaceEntity`],
 //! terrain patches, water planes) and freed on despawn. Name tags keep their
-//! own `MeshTag` meaning (the billboard atlas channel) and are simply never
-//! pick-tagged; HUD attachments are excluded from the pick view by their HUD
+//! own `MeshTag` meaning (the billboard atlas channel) and are never drawn
+//! into the ID target: each submission takes the [`NameTagHitTest`] rect test
+//! at its cursor instead, and the resolve answers with whichever is nearer,
+//! the drawn hit or the tagged avatar — the reference's world pick tests every
+//! avatar's tag beside the world (`LLPipeline::lineSegmentIntersectInWorld`),
+//! so every consumer below sees a click on a tag as a click on its avatar.
+//! HUD attachments are excluded from the pick view by their HUD
 //! [`RenderLayers`] and keep the [`crate::hud_pick`] orthographic test.
 //!
 //! Consumers ([`GpuPicker::request`] → [`GpuPickResolved`]): the hover
@@ -67,6 +72,7 @@ use sl_viewer_world_api::{
     AvatarPickTarget, PickProbes, ProbeHit, ProbeTarget, TerrainSurface, ViewerCamera, WorldPhase,
     on_hud_layer,
 };
+use sl_viewer_world_objects::name_tag_billboard::NameTagHitTest;
 use sl_viewer_world_objects::objects::{PrimFaceEntity, SceneObject, WornPickTarget};
 use sl_viewer_world_scene::water::WaterCell;
 
@@ -848,6 +854,9 @@ struct PendingPick {
     world_from_clip: Mat4,
     /// The purposes riding this submission.
     purposes: Vec<PickPurpose>,
+    /// The name tag the cursor was over at submission, as a hit on its avatar
+    /// ([`name_tag_hit`]), to be weighed against what the ID target shows.
+    tag: Option<GpuPickHit>,
     /// Frames since submission (for the timeout).
     age: u32,
 }
@@ -1033,6 +1042,40 @@ fn crop_clip_from_world(
     crop.mul_mat4(&clip_from_view.mul_mat4(&view_from_world))
 }
 
+/// The name tag under `cursor`, as a hit on the avatar it labels — the world
+/// pick's tag test (`LLPipeline::lineSegmentIntersectInWorld` tests every
+/// avatar's tag after the world). The tags are not drawn into the ID target,
+/// so this is [`NameTagHitTest`]'s rect test, taken with the camera of the
+/// submission.
+fn name_tag_hit(
+    tags: &NameTagHitTest,
+    cursor: Vec2,
+    ray: Ray3d,
+    camera_transform: &GlobalTransform,
+) -> Option<GpuPickHit> {
+    tags.hit(cursor, ray, camera_transform.forward())
+        .map(|hit| GpuPickHit {
+            resolution: PickResolution::Avatar {
+                agent: hit.agent,
+                worn: None,
+            },
+            world_point: hit.point,
+            distance: hit.distance,
+        })
+}
+
+/// What a pick struck: the nearer of what the ID target (or the CPU ray)
+/// showed and the name tag under the cursor. A tag at the same distance wins,
+/// as the reference's tag test runs against the segment the world hit has
+/// already shortened, end point included.
+fn nearer_hit(world: Option<GpuPickHit>, tag: Option<GpuPickHit>) -> Option<GpuPickHit> {
+    match (world, tag) {
+        (Some(world), Some(tag)) if world.distance < tag.distance => Some(world),
+        (world, None) => world,
+        (_world, tag) => tag,
+    }
+}
+
 /// Unproject the centre pixel's depth through the submitting frame's inverse
 /// cropped `clip_from_world` (the centre texel sits at NDC (0, 0)).
 fn unproject_centre(world_from_clip: &Mat4, depth: f32) -> Option<Vec3> {
@@ -1096,13 +1139,16 @@ fn setup_gpu_pick_targets(mut commands: Commands, mut images: ResMut<Assets<Imag
 /// picks are in flight.
 #[expect(
     clippy::type_complexity,
-    reason = "a query's term list is its type; splitting it loses the single-query guarantee"
+    clippy::too_many_arguments,
+    reason = "a query's term list is its type; splitting it loses the single-query guarantee, \
+              and a Bevy system's parameters are its data access"
 )]
 pub(crate) fn submit_gpu_picks(
     mut picker: ResMut<GpuPicker>,
     mut submission: ResMut<GpuPickSubmission>,
     targets: Option<Res<GpuPickTargets>>,
     camera: Query<(&Camera, &GlobalTransform), With<ViewerCamera>>,
+    tags: NameTagHitTest,
     candidates: Query<(
         Entity,
         &PickId,
@@ -1226,6 +1272,7 @@ pub(crate) fn submit_gpu_picks(
             ray,
             world_from_clip: clip_from_world.inverse(),
             purposes,
+            tag: name_tag_hit(&tags, cursor, ray, camera_transform),
             age: 0,
         });
     }
@@ -1280,17 +1327,15 @@ fn on_pick_readback(
     };
     let pending = picker.pending.remove(position);
     let blocked = overlay_blocks(touch.as_deref(), pending.cursor);
-    let hit = registry
-        .resolve(tag)
-        .filter(|_| !blocked)
-        .and_then(|resolution| {
-            let world_point = unproject_centre(&pending.world_from_clip, depth)?;
-            Some(GpuPickHit {
-                resolution,
-                world_point,
-                distance: pending.ray.origin.distance(world_point),
-            })
-        });
+    let world = registry.resolve(tag).and_then(|resolution| {
+        let world_point = unproject_centre(&pending.world_from_clip, depth)?;
+        Some(GpuPickHit {
+            resolution,
+            world_point,
+            distance: pending.ray.origin.distance(world_point),
+        })
+    });
+    let hit = nearer_hit(world, pending.tag).filter(|_| !blocked);
     for purpose in pending.purposes {
         resolved.write(GpuPickResolved {
             purpose,
@@ -1515,11 +1560,13 @@ impl Plugin for CpuPickResolverPlugin {
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system: the ray cast's inputs, the registry it resolves through, \
-              the overlay touch block it honours and the writer it answers on"
+              the name tags beside it, the overlay touch block it honours and the writer \
+              it answers on"
 )]
 fn resolve_cpu_picks(
     mut picker: ResMut<GpuPicker>,
     camera: Query<(&Camera, &GlobalTransform), With<ViewerCamera>>,
+    tags: NameTagHitTest,
     tagged: Query<&PickId>,
     layers: Query<&RenderLayers>,
     mut ray_cast: MeshRayCast,
@@ -1554,10 +1601,9 @@ fn resolve_cpu_picks(
         .with_visibility(bevy::picking::mesh_picking::ray_cast::RayCastVisibility::Visible)
         .with_filter(&filter);
     let blocked = overlay_blocks(touch.as_deref(), cursor);
-    let hit = ray_cast
+    let world = ray_cast
         .cast_ray(ray, &settings)
         .first()
-        .filter(|_| !blocked)
         .and_then(|(entity, hit)| {
             let resolution = registry.resolve_entity(*entity)?;
             Some(GpuPickHit {
@@ -1566,6 +1612,8 @@ fn resolve_cpu_picks(
                 distance: hit.distance,
             })
         });
+    let tag = name_tag_hit(&tags, cursor, ray, camera_transform);
+    let hit = nearer_hit(world, tag).filter(|_| !blocked);
     for purpose in purposes {
         resolved.write(GpuPickResolved {
             purpose,
@@ -1673,6 +1721,56 @@ mod tests {
             1,
             "a changed mesh handle must re-warm at rez, not defer to first pick"
         );
+    }
+
+    /// A name tag weighs in against what is drawn by distance: the nearer one
+    /// is the pick, a tag at the same distance wins (the reference tests tags
+    /// against the segment the world hit has shortened, its end included), and
+    /// either alone is the answer.
+    #[test]
+    fn the_nearer_of_the_drawn_hit_and_the_name_tag_is_the_pick() {
+        let [face] = test_entities::<1>();
+        let agent = AgentKey::from(Uuid::from_u128(0x7A6));
+        let world = |distance: f32| super::GpuPickHit {
+            resolution: PickResolution::ObjectFace {
+                entity: face,
+                scoped: scoped(3),
+                face: PrimFaceId::new(0),
+            },
+            world_point: Vec3::new(0.0, 0.0, -distance),
+            distance,
+        };
+        let tag = |distance: f32| super::GpuPickHit {
+            resolution: PickResolution::Avatar { agent, worn: None },
+            world_point: Vec3::new(0.0, 0.0, -distance),
+            distance,
+        };
+        let resolution = |hit: Option<super::GpuPickHit>| hit.map(|hit| hit.resolution);
+        assert_eq!(
+            resolution(super::nearer_hit(Some(world(8.0)), Some(tag(5.0)))),
+            Some(PickResolution::Avatar { agent, worn: None }),
+            "a tag whose avatar stands in front of the prim is the pick"
+        );
+        assert_eq!(
+            resolution(super::nearer_hit(Some(world(3.0)), Some(tag(5.0)))),
+            resolution(Some(world(3.0))),
+            "a prim in front of the tagged avatar hides its tag"
+        );
+        assert_eq!(
+            resolution(super::nearer_hit(Some(world(5.0)), Some(tag(5.0)))),
+            Some(PickResolution::Avatar { agent, worn: None }),
+            "at the same distance the tag wins"
+        );
+        assert_eq!(
+            resolution(super::nearer_hit(None, Some(tag(5.0)))),
+            Some(PickResolution::Avatar { agent, worn: None }),
+            "a tag over the sky is still the pick"
+        );
+        assert_eq!(
+            resolution(super::nearer_hit(Some(world(3.0)), None)),
+            resolution(Some(world(3.0)))
+        );
+        assert_eq!(resolution(super::nearer_hit(None, None)), None);
     }
 
     /// A convenience scoped id for the registry tests.

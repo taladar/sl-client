@@ -68,16 +68,16 @@
 //! placeholder sphere, each rigged body part, each worn rigged submesh, and the
 //! floating name tag — carries [`crate::world_api::AvatarPickTarget`] with the
 //! avatar's agent id. `request_avatar_menu_on_right_click` resolves a
-//! right-click to an agent two ways, mirroring the reference's "name tag or the
-//! avatar itself": the on-screen tag rect test
-//! ([`crate::name_tag_billboard::NameTagHitTest`] — tags are world-space
-//! billboard meshes no picking backend covers) or the **GPU ID-buffer pick**
-//! ([`crate::gpu_pick`]) against exactly what is drawn — the avatar's
-//! GPU-posed pixels, an object face, or bare terrain — resolved a frame later
-//! by [`resolve_right_click_pick`]. The same tag identity is what the
-//! inventory drag-and-drop onto an avatar reuses to find its drop target,
-//! which is why the identity lives on the entities rather than in a menu-only
-//! lookup.
+//! right-click through the **GPU ID-buffer pick** ([`crate::gpu_pick`])
+//! against exactly what is drawn — the avatar's GPU-posed pixels, an object
+//! face, or bare terrain — resolved a frame later by
+//! [`resolve_right_click_pick`]. The name tag answers through the same pick,
+//! mirroring the reference's "name tag or the avatar itself": the pick weighs
+//! the tag's rect test
+//! ([`sl_viewer_world_objects::name_tag_billboard::NameTagHitTest`] — tags
+//! are world-space billboard meshes the ID target does not draw) against the
+//! drawn hit, so a tag resolves to its avatar for every world pick, not only
+//! this menu's.
 //!
 //! Reference (Firestorm, read-only): `menu_pie_avatar_self.xml`,
 //! `menu_pie_avatar_other.xml` (the compass positions), and
@@ -102,7 +102,6 @@ use crate::intents::{ConversationKey, OpenConversation};
 use crate::land_menu::OpenLandMenu;
 use crate::menu::UNIMPLEMENTED;
 use crate::menu_params::MenuConditionFacts;
-use crate::name_tag_billboard::NameTagHitTest;
 use crate::object_menu::OpenObjectMenu;
 use crate::objects::ObjectPicker;
 use crate::pie_menu::{Compass, OpenPieMenu, PieAction, PieContent, PieEntry, PieMenuDef};
@@ -896,9 +895,9 @@ fn setup_pick_inspector(mut commands: Commands) {
 
 /// What stands between the cursor and a world pick, bundled as one
 /// [`SystemParam`](bevy::ecs::system::SystemParam): the window the cursor is
-/// read from, the HUD ray that occludes the world behind it, the UI hover map
-/// and its pickables, and the name-tag hit test — in the reference's occlusion
-/// order, UI then HUD then name tag then world.
+/// read from, the HUD ray that occludes the world behind it, and the UI hover
+/// map and its pickables — in the reference's occlusion order, UI then HUD
+/// then the world (name tags included).
 #[derive(bevy::ecs::system::SystemParam)]
 struct PickOcclusion<'w, 's> {
     /// The window the cursor position is read from.
@@ -909,21 +908,8 @@ struct PickOcclusion<'w, 's> {
     hover_map: Res<'w, HoverMap>,
     /// Which of those are pickable.
     pickables: Query<'w, 's, &'static Pickable>,
-    /// The name-tag hit test, which claims a click on a tag.
-    tag_hit: NameTagHitTest<'w, 's>,
     /// The pickables' laid-out sizes, for the hit test.
     node_sizes: Query<'w, 's, &'static ComputedNode>,
-}
-
-/// What a right-click raises, bundled as one
-/// [`SystemParam`](bevy::ecs::system::SystemParam): the avatar pie and, when the
-/// pick landed on something worn, the attachment pie instead.
-#[derive(bevy::ecs::system::SystemParam)]
-struct RightClickOut<'w> {
-    /// The avatar pie a right-click on an avatar opens.
-    requests: MessageWriter<'w, OpenAvatarMenu>,
-    /// The attachment pie a right-click on something worn opens.
-    attachment_requests: MessageWriter<'w, OpenAttachmentMenu>,
 }
 
 /// Everything an avatar-menu action raises, bundled as one
@@ -953,8 +939,8 @@ struct AvatarMenuOut<'w> {
 }
 
 /// Rewrite the pick inspector each frame with what a pick at the cursor would
-/// hit: the name-tag hit, the UI-occlusion verdict, the HUD-occlusion
-/// verdict, and the latest resolved GPU ID-buffer pick (requested at
+/// hit: the UI-occlusion verdict, the HUD-occlusion verdict, and the latest
+/// resolved GPU ID-buffer pick, name tags included (requested at
 /// ~[`crate::gpu_pick::PICK_HZ`] Hz while the inspector runs), so the failing
 /// stage is visible without a click.
 fn update_pick_inspector(
@@ -999,10 +985,6 @@ fn update_pick_inspector(
     let mut lines = vec![
         format!("cursor {:.0},{:.0}", cursor.x, cursor.y),
         format!("UI blocked={ui_blocked}  HUD={hud}"),
-        match occlusion.tag_hit.agent_at(cursor) {
-            Some(agent) => format!("tag (2d)→ {agent}"),
-            None => "tag (2d)→ (none)".to_owned(),
-        },
     ];
     match last_pick.as_ref() {
         Some(pick) => match pick.hit.as_ref() {
@@ -1036,23 +1018,23 @@ fn update_pick_inspector(
 /// ([`crate::attachment_menu`]), or the land pie ([`crate::land_menu`]) — and
 /// ask for it.
 ///
-/// Avatar resolution has two paths, matching the reference's "the name tag or
-/// the avatar itself":
+/// An avatar is picked by "the name tag or the avatar itself", as in the
+/// reference, both through the **GPU ID-buffer pick** ([`crate::gpu_pick`]):
 ///
-/// 1. **The name tag** — a world-space billboard whose on-screen bubble rect is
-///    hit by the [`NameTagHitTest`] cursor-vs-rect test (no picking backend
-///    covers the tag meshes). Checked first, and it wins even over the body
-///    behind it.
-/// 2. **The body / sphere** — no mesh-picking backend is installed (the viewer
-///    raycasts on demand, like [`crate::hud_pick`]), so this casts a ray from the
-///    world camera through the cursor and resolves it **mesh-accurately** via
-///    the **GPU ID-buffer pick** ([`crate::gpu_pick`]): the avatar's drawn,
-///    GPU-posed pixels decide, so a click just *off* an avatar's silhouette
-///    picks nothing, matching the reference — and a click on an animated
-///    avatar is pixel-accurate, morphs and physics included. A hit whose
-///    pixel belongs to a **worn rigged submesh** resolves past the avatar to
-///    the worn object, which gets the attachment pie (self vs other by the
+/// 1. **The body / sphere** — no mesh-picking backend is installed, so the pick
+///    resolves the cursor **mesh-accurately** against what is drawn: the
+///    avatar's GPU-posed pixels decide, so a click just *off* an avatar's
+///    silhouette picks nothing, matching the reference — and a click on an
+///    animated avatar is pixel-accurate, morphs and physics included. A hit
+///    whose pixel belongs to a **worn rigged submesh** resolves past the avatar
+///    to the worn object, which gets the attachment pie (self vs other by the
 ///    wearer), as the reference dispatches (`lltoolpie.cpp` `isAttachment()`).
+/// 2. **The name tag** — a world-space billboard the ID target does not draw,
+///    whose on-screen bubble rect the pick tests beside it
+///    ([`sl_viewer_world_objects::name_tag_billboard::NameTagHitTest`]),
+///    placing the hit on the
+///    plane through its avatar facing the camera. The nearer of the two wins,
+///    so a tag is in front of whatever stands behind its avatar.
 ///
 /// The same pick names an object face or bare terrain — the ID buffer's depth
 /// test already arbitrated nearest-wins between them, so an object standing
@@ -1080,12 +1062,8 @@ fn request_avatar_menu_on_right_click(
     occlusion: PickOcclusion,
     object_picker: ObjectPicker,
     mut picker: ResMut<GpuPicker>,
-    out: RightClickOut,
+    mut attachment_requests: MessageWriter<OpenAttachmentMenu>,
 ) {
-    let RightClickOut {
-        mut requests,
-        mut attachment_requests,
-    } = out;
     // Track the gesture: a press starts it, motion accumulates, a release decides.
     if buttons.just_pressed(MouseButton::Right) {
         gesture.down = true;
@@ -1110,10 +1088,11 @@ fn request_avatar_menu_on_right_click(
         return;
     };
 
-    // Occlusion order: UI, then the name tag, then HUD attachments, then the
-    // world — the reference's order (its views take the mouse before anything
-    // in the world does), and the hover tip's. A tag is drawn in the world,
-    // under the floaters, so a click on a floater over a tag is the floater's.
+    // Occlusion order: UI, then HUD attachments, then the world, name tags
+    // included — the reference's order (its views take the mouse before
+    // anything in the world does, and `pickImmediate` tries the HUD before the
+    // world), and the hover tip's. A tag is drawn in the world, under the
+    // floaters, so a click on a floater over a tag is the floater's.
     if pointer_over_blocking_ui(
         &occlusion.hover_map,
         &occlusion.pickables,
@@ -1125,16 +1104,12 @@ fn request_avatar_menu_on_right_click(
         // and do not suppress this.
         return;
     }
-    let agent = if let Some(agent) = occlusion.tag_hit.agent_at(cursor) {
-        // The name tag: the screen-space rect test against the visible tags,
-        // the avatar's own overlay, in front of its body and the HUDs.
-        Some(agent)
-    } else if let Some((entity, hit)) = occlusion.hud.hit(cursor) {
+    if let Some((entity, hit)) = occlusion.hud.hit(cursor) {
         // A HUD attachment is under the cursor: it occludes the world (so no
-        // avatar or object pie opens behind it), and — only the agent's own
-        // HUDs being routed to the screen and shown — it gets the
-        // attachment-self pie, resolved through the same orthographic HUD ray
-        // the left-click touch uses. A HUD hit that resolves to no tracked
+        // avatar or object pie opens behind it, nor a name tag's), and — only
+        // the agent's own HUDs being routed to the screen and shown — it gets
+        // the attachment-self pie, resolved through the same orthographic HUD
+        // ray the left-click touch uses. A HUD hit that resolves to no tracked
         // object still consumes the click (occlusion).
         if let Some(hit) = object_picker.resolve_hud_hit(entity, &hit) {
             attachment_requests.write(OpenAttachmentMenu {
@@ -1146,18 +1121,13 @@ fn request_avatar_menu_on_right_click(
             });
         }
         return;
-    } else {
-        // 3. The world: request the GPU ID-buffer pick at the cursor. The
-        // depth test arbitrates avatar / object / terrain nearest-wins in the
-        // pick view itself; `resolve_right_click_pick` routes the readback to
-        // the right pie 1–2 frames later.
-        picker.request(cursor, PickPurpose::RightClick);
-        None
-    };
-
-    if let Some(agent) = agent {
-        requests.write(OpenAvatarMenu { agent, at: cursor });
     }
+    // The world: request the GPU ID-buffer pick at the cursor. The depth test
+    // arbitrates avatar / object / terrain nearest-wins in the pick view
+    // itself, and the resolve weighs the name tag under the cursor against it;
+    // `resolve_right_click_pick` routes the readback to the right pie 1–2
+    // frames later.
+    picker.request(cursor, PickPurpose::RightClick);
 }
 
 /// Route a resolved right-click GPU pick to its pie: an avatar's own pixels to

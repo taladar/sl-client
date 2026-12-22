@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 254 |
+| ready | 253 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1768 |
+| done | 1769 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (254)
+## ready (253)
 
 ### viewer
 
@@ -636,8 +636,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-multiline-editor-scrollbar`](ready/viewer-multiline-editor-scrollbar.md)
   — Multi-line text fields scroll with no scrollbar, and no table scrolls
   sideways
-- [`viewer-name-tags-click-select`](ready/viewer-name-tags-click-select.md) —
-  Name tags — click a tag to select the avatar
 - [`viewer-neighbor-region-parcels`](ready/viewer-neighbor-region-parcels.md) —
   Neighbour-region parcel tracking (About Land on neighbours)
 - [`viewer-network-debug-tools`](ready/viewer-network-debug-tools.md) — Network
@@ -1077,7 +1075,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1768)
+## done (1769)
 
 ### protocol
 
@@ -2381,6 +2379,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — My Environments' status messages can be replaced by the item count
 - [`viewer-name-tags-billboard-render`](done/viewer-name-tags-billboard-render.md)
   — Name tags — world-space billboard renderer
+- [`viewer-name-tags-click-select`](done/viewer-name-tags-click-select.md) —
+  Name tags — click a tag to select the avatar
 - [`viewer-name-tags-complexity-distance`](done/viewer-name-tags-complexity-distance.md)
   — Name tags — complexity (ARC) lines (blocked by
   `viewer-avatar-complexity-limit` (done))

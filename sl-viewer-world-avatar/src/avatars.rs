@@ -1571,10 +1571,10 @@ fn spawn_label(
                 head: None,
                 head_clearance: 0.0,
             },
-            // The name tag is a valid avatar pick target (a right-click on it
-            // opens the avatar menu, matching the reference) — resolved by the
-            // `NameTagHitTest` rect test, since no picking backend covers the
-            // custom tag meshes.
+            // The name tag is a pick target for its avatar (a click on it is a
+            // click on the avatar, matching the reference) — resolved by the
+            // `NameTagHitTest` rect test the world pick runs beside the ID
+            // target, which does not draw the custom tag meshes.
             AvatarPickTarget { agent },
         ))
         .id()

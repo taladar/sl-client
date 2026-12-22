@@ -57,8 +57,9 @@ pub struct AvatarAnchor;
 /// mesh-body avatar the base body is hidden, so the worn mesh *is* the
 /// silhouette), and the floating name tag. That breadth is the point — a ray
 /// that hits any body part, or a pointer over the name tag (resolved by the
-/// `name_tag_billboard::NameTagHitTest` rect test — tags are custom
-/// billboard meshes no picking backend covers), resolves to the
+/// `name_tag_billboard::NameTagHitTest` rect test the world pick runs beside
+/// its ID target — tags are custom billboard meshes it does not draw),
+/// resolves to the
 /// same agent through one component, so a caller never has to know *which* piece
 /// it hit. Kept separate from `AvatarBodyPart` (which also holds an agent) so
 /// non-mesh pieces (the sphere, the name tag) can carry the identity too, and

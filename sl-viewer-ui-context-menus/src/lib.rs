@@ -45,7 +45,6 @@ pub(crate) use sl_viewer_world_avatar::avatar_complexity;
 pub(crate) use sl_viewer_world_avatar::avatar_render_settings;
 pub(crate) use sl_viewer_world_avatar::avatars;
 pub(crate) use sl_viewer_world_avatar::derender;
-pub(crate) use sl_viewer_world_objects::name_tag_billboard;
 pub(crate) use sl_viewer_world_objects::objects;
 pub(crate) use sl_viewer_world_view::gpu_pick;
 pub(crate) use sl_viewer_world_view::hud_pick;

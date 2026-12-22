@@ -14,10 +14,10 @@
 //!   off by default), from the held [`sl_client_bevy::SlAgentParcel`].
 //!
 //! The pick reuses the same cursor + occlusion arbitration the right-click
-//! world menu does (the avatar context menu): the name-tag rect test wins first,
-//! then UI / HUD occlusion suppress, then the **GPU ID-buffer pick**
-//! ([`crate::gpu_pick`]) resolves what is drawn under the cursor — avatar,
-//! object face or bare land — with the depth test doing the nearest-wins
+//! world menu does (the avatar context menu): UI / HUD occlusion suppress, then
+//! the **GPU ID-buffer pick** ([`crate::gpu_pick`]) resolves what is under the
+//! cursor — avatar (a name tag counting as its avatar), object face or bare
+//! land — with the depth test doing the nearest-wins
 //! arbitration the old `MeshRayCast` distance comparisons did on the CPU. It
 //! runs on a dwell timer that resets on cursor motion, so the tip only appears
 //! once the pointer has settled — and never while a mouse button is held (a
@@ -48,7 +48,6 @@ use sl_viewer_world_api::AvatarState;
 use sl_viewer_world_api::ObjectState;
 use sl_viewer_world_api::pointer_over_blocking_ui;
 use sl_viewer_world_api::rlv_display::RlvDisplayFilter;
-use sl_viewer_world_objects::name_tag_billboard::NameTagHitTest;
 use sl_viewer_world_objects::objects::ObjectSlMotion;
 
 /// Master toggle: show in-world hover tooltips (object + avatar). Default on.
@@ -192,10 +191,10 @@ fn ingest_object_properties_family(
 }
 
 /// What the cursor is resting on, resolved from the GPU ID-buffer pick by
-/// [`ingest_hover_picks`] (or the synchronous name-tag rect test).
+/// [`ingest_hover_picks`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HoverTarget {
-    /// An avatar (its name-tag rect, or its posed body / a worn attachment's
+    /// An avatar (its name tag, or its posed body / a worn attachment's
     /// wearer).
     Avatar(AgentKey),
     /// An in-world object (or a worn attachment), by its linkset root, plus the
@@ -229,7 +228,7 @@ const TOOLTIP_FLAGS: &[(u32, &str)] = &[
 ];
 
 /// The cursor-occlusion machinery bundled as one system param — the HUD ray
-/// cast, the name-tag rect test, and the UI-occlusion inputs — so
+/// cast and the UI-occlusion inputs — so
 /// `update_hover_tooltip` stays within Bevy's per-system parameter limit. The
 /// world resolution itself is the asynchronous GPU ID-buffer pick
 /// ([`crate::gpu_pick`]); only the HUD-occlusion ray (the orthographic HUD test
@@ -245,9 +244,6 @@ struct HoverPick<'w, 's> {
     pickables: Query<'w, 's, &'static Pickable>,
     /// Computed node sizes, for the UI-occlusion test.
     node_sizes: Query<'w, 's, &'static ComputedNode>,
-    /// The name-tag rect test (tags are custom billboard meshes no picking
-    /// backend covers; the 2D rect test is exact and cheap, so it stays CPU).
-    tag_hit: NameTagHitTest<'w, 's>,
 }
 
 impl HoverPick<'_, '_> {
@@ -554,12 +550,7 @@ fn update_hover_tooltip(
         out.state.since_pick = 0.0;
     }
 
-    // The name-tag rect test wins over the world pick (the reference's tag →
-    // world order); it is synchronous and exact, so it stays CPU.
-    let target = match pick.tag_hit.agent_at(cursor) {
-        Some(agent) => Some(HoverTarget::Avatar(agent)),
-        None => out.state.target,
-    };
+    let target = out.state.target;
     // The cursor is at rest, so between pick refreshes nothing the box shows
     // moves: keep the composed lines until the target changes or the next
     // refresh (which also picks up a properties / name / cost reply).
