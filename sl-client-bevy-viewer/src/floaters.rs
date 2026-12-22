@@ -805,6 +805,25 @@ mod tests {
         assert_eq!(ids.len(), total, "two registered floaters share an id");
     }
 
+    /// Every window RLV's information hiding can keep shut is a registered
+    /// floater: the veto matches by id, so a misspelt one would veto nothing.
+    #[test]
+    fn every_window_rlv_can_shut_is_registered() {
+        let ids: BTreeSet<&str> = FLOATERS.iter().map(|floater| floater.id).collect();
+        let rules = sl_viewer_world_api::rlv::RlvDisplayRules::default();
+        let gated = sl_viewer_rlv::display::gated_floaters(&rules.0);
+        let unknown: Vec<&str> = gated
+            .iter()
+            .map(|(id, _shut)| *id)
+            .filter(|id| !ids.contains(id))
+            .collect();
+        assert_eq!(
+            unknown,
+            Vec::<&str>::new(),
+            "RLV gates unregistered floaters"
+        );
+    }
+
     /// The registry has to be non-empty, or every sweep over it passes by
     /// iterating over nothing.
     #[test]

@@ -344,7 +344,10 @@ fn open_avatar_inspector(
     avatars: Res<AvatarState>,
     translator: Translator,
     mut commands: Commands,
-    mut sl: MessageWriter<SlCommand>,
+    (mut sl, display): (
+        MessageWriter<SlCommand>,
+        sl_viewer_world_api::rlv_display::RlvDisplayFilter,
+    ),
 ) {
     let InspectorHost {
         windows,
@@ -355,6 +358,12 @@ fn open_avatar_inspector(
     let Some(request) = requests.last().copied() else {
         return;
     };
+    // RLV's `@shownames`: the card would name the resident and lead to their
+    // profile, so it is not offered for one whose name is hidden
+    // (`LLToolPie::handleTooltipObject` withholds its inspect button).
+    if !display.can_show_name(request.agent.uuid()) {
+        return;
+    }
     close_active(&mut commands, &mut active);
 
     let card = build_card(&mut commands, &root, &windows, request.at);

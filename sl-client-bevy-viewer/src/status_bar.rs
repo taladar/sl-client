@@ -78,6 +78,7 @@ use crate::settings::ViewerSettings;
 use crate::slt;
 use crate::ui_font::UiFont;
 use crate::ui_perf::FixedSlotContentSize;
+use crate::world_api::rlv_display::RlvDisplayFilter;
 use crate::world_api::{AgentRegionPosition, SHOW_COORDINATES_KEY};
 use sl_viewer_kit::grid_currency::GridCurrency;
 use sl_viewer_ui_core::skin_palette::SkinPalette;
@@ -699,6 +700,7 @@ fn update_status_readouts(
     diagnostics: Res<DiagnosticsStore>,
     facts: StatusFacts,
     mut readouts: Query<(&StatusReadout, &mut Text)>,
+    display: RlvDisplayFilter,
 ) {
     let StatusFacts {
         balance,
@@ -708,20 +710,24 @@ fn update_status_readouts(
         settings,
         regions,
     } = facts;
+    // `@showloc` names the region and the parcel by the hidden texts and drops
+    // the coordinates (`LLAgentUI::buildLocationString`).
     let region_name = regions
         .single()
         .ok()
         .and_then(|region| region.0.sim_name.as_ref())
-        .map(|name| name.to_string());
+        .map(|name| display.region_name(name.as_ref()).into_owned());
     let parcel_name = agent_parcel
         .current
         .as_ref()
         .map(|parcel| parcel.name.clone())
-        .filter(|name| !name.is_empty());
+        .filter(|name| !name.is_empty())
+        .map(|name| display.parcel_name(&name).into_owned());
     let show_coords = settings
         .as_ref()
         .and_then(|settings| settings.store().get_bool(SHOW_COORDINATES_KEY).ok())
-        .unwrap_or(true);
+        .unwrap_or(true)
+        && display.can_show_location();
 
     for (readout, mut text) in &mut readouts {
         let next = match readout {

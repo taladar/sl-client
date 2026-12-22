@@ -385,6 +385,12 @@ impl Default for RlvState {
 }
 
 impl RlvState {
+    /// What the held restrictions let the viewer show.
+    #[must_use]
+    pub fn info_hiding(&self) -> crate::display::RlvInfoHiding {
+        crate::display::RlvInfoHiding::of(self)
+    }
+
     /// A state machine with nothing in force.
     #[must_use]
     pub fn new() -> Self {

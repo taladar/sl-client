@@ -321,7 +321,11 @@ struct OfferSinks<'w, 's> {
 /// and group rosters an offer is classified against, and the inventory an
 /// auto-accepted item is filed into.
 #[derive(Debug, bevy::ecs::system::SystemParam)]
-struct OfferFacts<'w> {
+struct OfferFacts<'w, 's> {
+    /// What RLV's `@shownames` leaves of a sender's name.
+    display: crate::world_api::rlv_display::RlvDisplayFilter<'w, 's>,
+    /// The name cache the anonym of a hidden sender is taken from.
+    avatars: Option<Res<'w, crate::world_api::AvatarState>>,
     /// The auto-accept / auto-reject settings.
     settings: Option<Res<'w, crate::settings::ViewerSettings>>,
     /// Our presence, which defers an offer while do-not-disturb is on.
@@ -335,6 +339,29 @@ struct OfferFacts<'w> {
     /// The mute list, which answers an offer from a muted sender before
     /// anything else does ([`muted_offer`]).
     mutes: Option<Res<'w, crate::social::MuteModel>>,
+}
+
+impl OfferFacts<'_, '_> {
+    /// `im` with its sender named as RLV's `@shownames` lets a card name them
+    /// ([`RlvDisplayFilter::sender_name`](crate::world_api::rlv_display::RlvDisplayFilter::sender_name)):
+    /// a nearby hidden resident's offer, request or invitation comes from their
+    /// anonym (`LLOfferInfo`, `LLIMProcessing::processNewMessage`).
+    fn named_sender<'im>(&self, im: &'im InstantMessage) -> Cow<'im, InstantMessage> {
+        let Some(avatars) = self.avatars.as_deref() else {
+            return Cow::Borrowed(im);
+        };
+        match self
+            .display
+            .sender_name(avatars, im.from_agent_id, &im.from_agent_name)
+        {
+            Cow::Borrowed(name) if name == im.from_agent_name => Cow::Borrowed(im),
+            name => {
+                let mut named = im.clone();
+                named.from_agent_name = name.into_owned();
+                Cow::Owned(named)
+            }
+        }
+    }
 }
 
 /// Read the event stream; for each received offer / invite IM, build its card and
@@ -367,7 +394,8 @@ fn ingest_offers_invites(
     // frame's work is the fresh offers plus, on the falling edge, the held ones.
     let busy = facts
         .presence
-        .is_some_and(|presence| presence.is_do_not_disturb());
+        .as_deref()
+        .is_some_and(crate::social::PresenceState::is_do_not_disturb);
     let mut pending: Vec<InstantMessage> = if !busy && deferred.was_busy {
         let held = std::mem::take(&mut deferred.held);
         if !held.is_empty() {
@@ -475,6 +503,10 @@ fn ingest_offers_invites(
             }
         }
         let im: &InstantMessage = &shown;
+        // The card names the sender as RLV lets it (held back under Do Not
+        // Disturb as it came, so the name is judged when it is shown).
+        let named = facts.named_sender(im);
+        let card: &InstantMessage = &named;
         match im.dialog {
             ImDialog::InventoryOffered | ImDialog::TaskInventoryOffered => {
                 // An agent's gift is in the inventory already, and Second
@@ -518,7 +550,7 @@ fn ingest_offers_invites(
                     continue;
                 }
                 if let Some(built) =
-                    spawn_inventory_offer_card(&mut sinks.commands, &translator, im, give)
+                    spawn_inventory_offer_card(&mut sinks.commands, &translator, card, give)
                 {
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
@@ -533,23 +565,24 @@ fn ingest_offers_invites(
             }
             ImDialog::TeleportRequest => {
                 if let Some(built) =
-                    spawn_teleport_request_card(&mut sinks.commands, &translator, im)
+                    spawn_teleport_request_card(&mut sinks.commands, &translator, card)
                 {
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
             }
             ImDialog::LureUser => {
-                if let Some(built) = spawn_lure_card(&mut sinks.commands, &translator, im) {
+                if let Some(built) = spawn_lure_card(&mut sinks.commands, &translator, card) {
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
             }
             ImDialog::FriendshipOffered => {
-                if let Some(built) = spawn_friendship_card(&mut sinks.commands, &translator, im) {
+                if let Some(built) = spawn_friendship_card(&mut sinks.commands, &translator, card) {
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
             }
             ImDialog::GroupInvitation => {
-                if let Some(built) = spawn_group_invite_card(&mut sinks.commands, &translator, im) {
+                if let Some(built) = spawn_group_invite_card(&mut sinks.commands, &translator, card)
+                {
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
             }
@@ -1654,6 +1687,7 @@ fn ingest_calling_card_offers(
     busy_facts: BusyReplyFacts,
     senders: CallingCardSenders,
     mut sl: MessageWriter<SlCommand>,
+    display: crate::world_api::rlv_display::RlvDisplayFilter,
 ) {
     let CallingCardSenders {
         mut pending,
@@ -1718,6 +1752,10 @@ fn ingest_calling_card_offers(
                 still_waiting.push(offer);
             }
             CallingCardVerdict::Ask { name } => {
+                let name = match avatars.as_deref() {
+                    Some(avatars) => display.sender_name(avatars, offer.from, &name).into_owned(),
+                    None => name,
+                };
                 let built = spawn_calling_card_card(&mut sinks.commands, &translator, offer, &name);
                 adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
             }

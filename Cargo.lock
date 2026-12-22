@@ -9732,6 +9732,7 @@ name = "sl-rlv"
 version = "0.1.0"
 dependencies = [
  "pretty_assertions",
+ "regex",
  "thiserror 2.0.21",
  "uuid",
 ]

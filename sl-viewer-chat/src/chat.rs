@@ -39,6 +39,7 @@ use crate::ui::UiRoot;
 use crate::ui::UiScaffoldSystems;
 use crate::ui_font::UiFont;
 use crate::world_api::rlv::swallows_owner_say;
+use crate::world_api::rlv_display::RlvDisplayFilter;
 use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{
     ObjectState, SETTING_CHAT_FONT_SIZE, SETTING_CHAT_MAX_LINES, SETTING_NEARBY_TOAST_LIFETIME,
@@ -354,6 +355,8 @@ pub struct ChatOverlayGates<'w> {
     pub objects: Option<Res<'w, ObjectState>>,
     /// The mute list the block filter reads.
     pub mutes: Option<Res<'w, MuteModel>>,
+    /// The name cache a hidden speaker's anonym is found in.
+    pub avatars: Option<Res<'w, crate::world_api::AvatarState>>,
 }
 
 /// Spawn a fresh, fully-opaque [`ChatOverlayLine`] under the container for each
@@ -365,13 +368,14 @@ pub fn update_chat_overlay(
     mut overlay: ResMut<ChatOverlay>,
     container: Query<Entity, With<ChatOverlayContainer>>,
     gates: ChatOverlayGates,
-    rlv: RlvGate,
+    (rlv, display): (RlvGate, RlvDisplayFilter),
 ) {
     let ChatOverlayGates {
         settings,
         identity,
         objects,
         mutes,
+        avatars,
     } = gates;
     let Ok(container) = container.single() else {
         return;
@@ -425,6 +429,11 @@ pub fn update_chat_overlay(
             // What a worn object's `@recvchat` / `@recvemote` leaves of it.
             && let Some(heard) = rlv.heard_chat(message)
         {
+            // What `@shownames` and `@showloc` leave of who spoke and what.
+            let heard = match avatars.as_deref() {
+                Some(avatars) => display.heard_chat(&heard, avatars),
+                None => heard.into_owned(),
+            };
             spawn_line(
                 format_chat_line(&heard),
                 classify_source(&heard, own_agent),

@@ -102,7 +102,7 @@ use sl_client_bevy::{AgentKey, Command, SlAgentParcel, SlCommand, SurfaceInfo};
 
 use crate::avatar_menu::{
     AvatarMenuTarget, OTHER_MUTE_PIE, SELF_RESET_PIE, SELF_SITTING, SELF_STANDING,
-    TARGET_NOT_FRIEND,
+    TARGET_NAME_SHOWN, TARGET_NOT_FRIEND,
 };
 use crate::derender::RequestDerender;
 use crate::edit_tool::BuildToolsSurfaces;
@@ -637,7 +637,7 @@ pub static ATTACHMENT_OTHER_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-profile",
                 action: "profile",
-                when: None,
+                when: Some(TARGET_NAME_SHOWN),
             }),
         },
         PieEntry {
@@ -681,7 +681,7 @@ pub static ATTACHMENT_OTHER_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-im",
                 action: "im",
-                when: None,
+                when: Some(TARGET_NAME_SHOWN),
             }),
         },
     ],
@@ -773,7 +773,10 @@ fn open_attachment_menu(
     (rlv, objects): (RlvGate, Res<ObjectState>),
     mut target: ResMut<AttachmentMenuTarget>,
     mut avatar_target: ResMut<AvatarMenuTarget>,
-    mut pies: MessageWriter<OpenPieMenu>,
+    (mut pies, display): (
+        MessageWriter<OpenPieMenu>,
+        crate::world_api::rlv_display::RlvDisplayFilter,
+    ),
 ) {
     let MenuConditionFacts {
         identity,
@@ -838,6 +841,9 @@ fn open_attachment_menu(
         } else {
             if !friends.is_friend(wearer) {
                 conditions.push(TARGET_NOT_FRIEND);
+            }
+            if display.can_show_name(wearer.uuid()) {
+                conditions.push(TARGET_NAME_SHOWN);
             }
             &ATTACHMENT_OTHER_PIE
         };
@@ -948,7 +954,7 @@ mod tests {
         ATTACHMENT_OTHER_PIE, ATTACHMENT_SELF_PIE, SELF_MORE_PIE, TARGET_DROPPABLE,
         TARGET_TOUCHABLE,
     };
-    use crate::avatar_menu::{SELF_SITTING, SELF_STANDING, TARGET_NOT_FRIEND};
+    use crate::avatar_menu::{SELF_SITTING, SELF_STANDING, TARGET_NAME_SHOWN, TARGET_NOT_FRIEND};
     use crate::menu::UNIMPLEMENTED;
     use crate::object_menu::TARGET_EDITABLE;
     use crate::pie_menu::{
@@ -1200,18 +1206,26 @@ mod tests {
         Ok(())
     }
 
-    /// On another avatar's attachment IM is always live, Add as Friend tracks
-    /// friendship, and the placeholders keep their slots disabled.
+    /// On another avatar's attachment IM is live unless RLV hides the wearer's
+    /// name, Add as Friend tracks friendship, and the placeholders keep their
+    /// slots disabled.
     #[test]
     fn other_pie_wires_im_and_add_friend_and_greys_the_rest() -> Result<(), TestError> {
         // A stranger's attachment: IM live, Add as Friend live.
         let stranger = resolve_slots(
             &ATTACHMENT_OTHER_PIE,
-            &PieConditions::new([TARGET_NOT_FRIEND]),
+            &PieConditions::new([TARGET_NOT_FRIEND, TARGET_NAME_SHOWN]),
         );
         let im = slot_at(&stranger, Compass::SouthEast)?;
         assert_eq!(im.outcome, SlotOutcome::Action("im"));
-        assert!(im.enabled, "IM must always be live on another's attachment");
+        assert!(im.enabled, "IM must be live on another's attachment");
+        // Under `@shownames` IM and Profile grey out.
+        let anonymous = resolve_slots(
+            &ATTACHMENT_OTHER_PIE,
+            &PieConditions::new([TARGET_NOT_FRIEND]),
+        );
+        assert!(!slot_at(&anonymous, Compass::SouthEast)?.enabled, "IM");
+        assert!(!slot_at(&anonymous, Compass::East)?.enabled, "Profile");
         // Profile is wired (it routes to the *wearer* through the shared avatar
         // dispatch), so clicking an avatar's worn mesh body still offers it.
         let profile = slot_at(&stranger, Compass::East)?;

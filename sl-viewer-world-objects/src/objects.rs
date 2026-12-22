@@ -3242,6 +3242,7 @@ fn apply_floating_text(entity: Entity, object: &Object, is_hud: bool, commands: 
         commands.entity(entity).remove::<ObjectFloatingText>();
     } else {
         commands.entity(entity).insert(ObjectFloatingText {
+            object: object.full_id.uuid(),
             text: object.text.clone(),
             raw_color: object.text_color,
         });

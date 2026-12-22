@@ -263,10 +263,16 @@ impl Plugin for FloaterPlugin {
             // Late, and before the stack pass reads the z-order: this is the
             // one place that turns "a window became visible" into a raise, and
             // it must see every flip `Update` made, whoever made it.
+            .init_resource::<FloaterOpenVeto>()
+            .add_message::<FloaterOpenRefused>()
             .add_systems(
                 PostUpdate,
                 (
-                    (raise_floaters_on_open, renumber_floater_z)
+                    (
+                        enforce_floater_veto,
+                        raise_floaters_on_open,
+                        renumber_floater_z,
+                    )
                         .chain()
                         .before(bevy::ui::UiSystems::Stack),
                     close_owned_floaters,
@@ -705,6 +711,81 @@ pub struct FloaterOwner(pub Entity);
 /// value raises only on the false → true edge.
 #[derive(Component, Debug, Clone, Copy)]
 struct FloaterWasShown(bool);
+
+/// The floaters that **may not be shown** right now, by [`Floater::id`] — the
+/// reference's `LLFloaterReg::setValidateCallback`, which RLVa uses to keep the
+/// mini-map, the world map, the inventory and the asset previews shut.
+///
+/// A window may be opened from a menu, a toolbar button, a shortcut, another
+/// feature's intent or the floater persistence at login, and each of those
+/// writes [`UiPanelShown`] its own way; so the veto is not asked by any of
+/// them. The floater manager watches every floater instead and closes a
+/// vetoed one the frame it is shown, before it is laid out or drawn, telling
+/// whoever set the veto through [`FloaterOpenRefused`]. A window that was
+/// already open when its id was vetoed closes the same way.
+#[derive(Resource, Debug, Default, Clone, PartialEq, Eq)]
+pub struct FloaterOpenVeto {
+    /// The vetoed ids.
+    ids: std::collections::BTreeSet<&'static str>,
+}
+
+impl FloaterOpenVeto {
+    /// Veto (`vetoed`) or allow the floater `id`.
+    pub fn set(&mut self, id: &'static str, vetoed: bool) {
+        if vetoed {
+            self.ids.insert(id);
+        } else {
+            self.ids.remove(id);
+        }
+    }
+
+    /// Whether the floater `id` may not be shown.
+    #[must_use]
+    pub fn vetoes(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+}
+
+/// A vetoed floater was closed ([`FloaterOpenVeto`]).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FloaterOpenRefused {
+    /// The floater's [`Floater::id`].
+    pub id: &'static str,
+    /// Whether it had been open before — closed because the veto arrived, not
+    /// refused because somebody just tried to open it.
+    pub was_open: bool,
+}
+
+/// Close every shown floater [`FloaterOpenVeto`] vetoes: a keyed instance
+/// ends, as its close does, and a singleton hides.
+///
+/// Runs in `PostUpdate` ahead of [`raise_floaters_on_open`], so a refused
+/// window is never raised, laid out or drawn, whichever `Update` system
+/// opened it.
+fn enforce_floater_veto(
+    veto: Res<FloaterOpenVeto>,
+    mut floaters: Query<(Entity, &Floater, &mut UiPanelShown, &FloaterWasShown)>,
+    mut refused: MessageWriter<FloaterOpenRefused>,
+    mut commands: Commands,
+) {
+    if veto.ids.is_empty() {
+        return;
+    }
+    for (entity, floater, mut shown, was_shown) in &mut floaters {
+        if !shown.0 || !veto.vetoes(floater.id) {
+            continue;
+        }
+        refused.write(FloaterOpenRefused {
+            id: floater.id,
+            was_open: was_shown.0,
+        });
+        if floater.key.is_some() {
+            commands.entity(entity).despawn();
+        } else {
+            shown.0 = false;
+        }
+    }
+}
 
 /// The chrome operations routed through [`FloaterCommand`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2924,13 +3005,14 @@ mod tests {
     use super::{
         ActiveFloater, BOTTOM_BAR_Z, CASCADE_STEP, DefaultDockHost, DeferredFloaterContent,
         FLOATER_Z_CEILING, FLOATER_Z_RENUMBER_AT, Floater, FloaterCaps, FloaterCloseGuard,
-        FloaterCloseRequested, FloaterCommand, FloaterHandle, FloaterKey, FloaterOp, FloaterOwner,
-        FloaterParts, FloaterSpec, FloaterSystems, FloaterZTop, KeyedFloaterOpen, KeyedFloaters,
-        MIN_VISIBLE, RESIZE_FLOOR, apply_floater_commands, apply_floater_content,
-        apply_floater_glyphs, apply_floater_inset, build_deferred_floater_content,
-        clamp_floaters_on_screen, clamp_position, close_owned_floaters, drag_position, fit_on_open,
-        floater_panel, highlight_active_floater, picker_identity, raise_floaters_on_open,
-        renumber_floater_z, resize_size, snap_rect_of, spawn_floater, toggle_floater,
+        FloaterCloseRequested, FloaterCommand, FloaterHandle, FloaterKey, FloaterOp,
+        FloaterOpenRefused, FloaterOpenVeto, FloaterOwner, FloaterParts, FloaterSpec,
+        FloaterSystems, FloaterZTop, KeyedFloaterOpen, KeyedFloaters, MIN_VISIBLE, RESIZE_FLOOR,
+        apply_floater_commands, apply_floater_content, apply_floater_glyphs, apply_floater_inset,
+        build_deferred_floater_content, clamp_floaters_on_screen, clamp_position,
+        close_owned_floaters, drag_position, enforce_floater_veto, fit_on_open, floater_panel,
+        highlight_active_floater, picker_identity, raise_floaters_on_open, renumber_floater_z,
+        resize_size, snap_rect_of, spawn_floater, toggle_floater,
     };
     use bevy::picking::backend::HitData;
     use bevy::picking::pointer::PointerId;
@@ -2973,10 +3055,17 @@ mod tests {
             // Where the plugin puts them: the raise must see every `Update`
             // flip, whoever made it, and the owner sweep writes its close for
             // the *next* frame's command pass (see `close_owned_floaters`).
+            .init_resource::<FloaterOpenVeto>()
+            .add_message::<FloaterOpenRefused>()
             .add_systems(
                 PostUpdate,
                 (
-                    (raise_floaters_on_open, renumber_floater_z).chain(),
+                    (
+                        enforce_floater_veto,
+                        raise_floaters_on_open,
+                        renumber_floater_z,
+                    )
+                        .chain(),
                     close_owned_floaters,
                 ),
             );
@@ -3109,6 +3198,73 @@ mod tests {
             .resource_mut::<Messages<FloaterCommand>>()
             .write(FloaterCommand { floater, op });
         app.update();
+    }
+
+    /// The refusals [`enforce_floater_veto`] reported since the last call.
+    fn refusals(app: &mut App) -> Vec<FloaterOpenRefused> {
+        app.world_mut()
+            .resource_mut::<Messages<FloaterOpenRefused>>()
+            .drain()
+            .collect()
+    }
+
+    /// A vetoed singleton is hidden again the frame it is shown, and reported
+    /// as refused; one already open when the veto arrives closes and is
+    /// reported as open before; a keyed instance ends; lifting the veto lets
+    /// the window open.
+    #[test]
+    fn a_vetoed_floater_does_not_stay_open() -> Result<(), TestError> {
+        let (mut app, root, _host) = floater_app();
+        let floater = spawn_one(&mut app, root);
+        let shown = |app: &App| {
+            app.world()
+                .get::<UiPanelShown>(floater)
+                .map(|shown| shown.0)
+        };
+
+        // Open before the veto: the veto closes it, as already open.
+        show(&mut app, floater);
+        assert_eq!(shown(&app), Some(true));
+        refusals(&mut app);
+        app.world_mut()
+            .resource_mut::<FloaterOpenVeto>()
+            .set("test", true);
+        app.update();
+        assert_eq!(shown(&app), Some(false));
+        assert_eq!(
+            refusals(&mut app),
+            vec![FloaterOpenRefused {
+                id: "test",
+                was_open: true
+            }]
+        );
+
+        // Opened under the veto: refused, never left shown.
+        show(&mut app, floater);
+        assert_eq!(shown(&app), Some(false));
+        assert_eq!(
+            refusals(&mut app),
+            vec![FloaterOpenRefused {
+                id: "test",
+                was_open: false
+            }]
+        );
+
+        // A keyed instance ends rather than hides.
+        app.world_mut()
+            .resource_mut::<FloaterOpenVeto>()
+            .set(KEYED_ID, true);
+        open_keyed(&mut app, "subject")?;
+        app.update();
+        assert_eq!(keyed_count(&mut app), 0);
+
+        // Lifted: the window opens and stays.
+        app.world_mut()
+            .resource_mut::<FloaterOpenVeto>()
+            .set("test", false);
+        show(&mut app, floater);
+        assert_eq!(shown(&app), Some(true));
+        Ok(())
     }
 
     /// A drag moves the floater with the pointer under LTR, and mirrors the inline

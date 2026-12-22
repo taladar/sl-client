@@ -75,9 +75,10 @@ use sl_rlv::{
 };
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
+use sl_viewer_ui_core::i18n::Translator;
 use sl_viewer_world_api::rlv::{
-    RlvCameraControls, RlvCameraLimits, RlvForcedFov, RlvRenderOverrides, RlvVisionEffects,
-    rlv_link_position,
+    RlvCameraControls, RlvCameraLimits, RlvDisplayRules, RlvForcedFov, RlvRenderOverrides,
+    RlvViewKind, RlvVisionEffects, rlv_link_position,
 };
 use sl_viewer_world_api::rlv::{
     RlvConsoleKind, RlvEnvironmentSlot, RlvExtFacts, RlvSession, SETTING_DEBUG,
@@ -551,6 +552,23 @@ impl Plugin for RlvIntakePlugin {
             .init_resource::<RlvRenderOverrides>()
             .add_message::<CameraRequest>()
             .add_systems(Update, sync_rlv_camera.after(drain_rlv_replies))
+            // What `@show*` and `@view*` let the display surfaces show.
+            .init_resource::<RlvDisplayRules>()
+            .init_resource::<sl_viewer_world_api::rlv_display::RlvHiddenTexts>()
+            // The floater manager's own registration, repeated (both are
+            // idempotent) for a host that runs RLV without the floaters.
+            .add_message::<sl_viewer_ui_widgets::floater::FloaterOpenRefused>()
+            .add_systems(
+                Update,
+                (
+                    sync_rlv_display,
+                    crate::display::apply_rlv_floater_veto,
+                    crate::display::report_refused_floaters,
+                )
+                    .chain()
+                    .after(drain_rlv_replies),
+            )
+            .add_systems(Update, crate::display::sync_rlv_hidden_texts)
             // The `@setsphere` and `@setoverlay` effects, brought up to date
             // with the held restrictions for the renderers to draw.
             .init_resource::<RlvVisionEffects>()
@@ -633,6 +651,28 @@ fn sync_rlv_camera(
     render.set_if_neq(RlvRenderOverrides::of(state));
 }
 
+/// Keep what the viewer may show in step with the held restrictions whenever
+/// they change. Written only when the answer differs, so the display surfaces'
+/// change detection fires exactly when a `@show*` or `@view*` restriction came
+/// or went; with RLV switched off (no session) nothing is hidden.
+fn sync_rlv_display(
+    session: Option<Res<RlvSession>>,
+    mut rules: ResMut<RlvDisplayRules>,
+    mut seen: Local<Option<u64>>,
+) {
+    let Some(session) = session else {
+        if seen.take().is_some() {
+            rules.set_if_neq(RlvDisplayRules::default());
+        }
+        return;
+    };
+    if *seen == Some(session.revision()) {
+        return;
+    }
+    *seen = Some(session.revision());
+    rules.set_if_neq(RlvDisplayRules::of(session.state()));
+}
+
 /// Keep the vision effects in step with the held restrictions whenever they
 /// change: an effect for every object that took `@setsphere` or
 /// `@setoverlay`, its knob writes applied in the order they were made, and
@@ -672,6 +712,17 @@ pub const fn blocked_template(notice: &RlvNotice) -> &'static str {
         RlvNotice::StartConference { .. } => "RLVaBlockedStartConference",
         RlvNotice::PermissionAttach { .. } => "RLVaBlockedPermissionAttach",
         RlvNotice::PermissionTeleport { .. } => "RLVaBlockedPermissionTeleport",
+        RlvNotice::View { .. } => "RLVaBlockedViewXxx",
+    }
+}
+
+/// The Fluent key of the lower-case asset-type word a refused preview's
+/// notice names (`LLAssetType::lookupHumanReadable`).
+const fn view_kind_key(kind: RlvViewKind) -> &'static str {
+    match kind {
+        RlvViewKind::Notecard => "rlv-view-kind-notecard",
+        RlvViewKind::Script => "rlv-view-kind-script",
+        RlvViewKind::Texture => "rlv-view-kind-texture",
     }
 }
 
@@ -680,6 +731,9 @@ pub const fn blocked_template(notice: &RlvNotice) -> &'static str {
 fn notify_blocked(
     blocked: On<RlvBlocked>,
     avatars: Option<Res<AvatarState>>,
+    // Optional for a host without localisation (a test app), which names the
+    // asset type by its key.
+    translator: Option<Translator>,
     notifications: Option<ResMut<Messages<ShowNotification>>>,
 ) {
     // An app without the notification surface (a test harness, the gallery)
@@ -704,6 +758,13 @@ fn notify_blocked(
         RlvNotice::PermissionAttach { object } | RlvNotice::PermissionTeleport { object } => {
             notice.arg("OBJECT", object.clone())
         }
+        RlvNotice::View { kind } => notice.arg(
+            "TYPE",
+            translator.as_ref().map_or_else(
+                || view_kind_key(*kind).to_owned(),
+                |translator| translator.get(view_kind_key(*kind)),
+            ),
+        ),
         RlvNotice::Teleport | RlvNotice::AutoPilot => notice,
     });
 }

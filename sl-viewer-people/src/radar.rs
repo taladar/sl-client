@@ -109,6 +109,7 @@ use crate::virtual_list::{VirtualList, VirtualRow, layout_virtual_lists};
 use crate::world_api::AvatarState;
 use crate::world_api::DerenderKind;
 use crate::world_api::TerrainState;
+use crate::world_api::rlv_display::RlvDisplayFilter;
 use crate::world_api::rlv_gate::RlvRefusals;
 
 /// The radar floater's stable id (persistence, `SL_VIEWER_OPEN_FLOATER`).
@@ -664,6 +665,9 @@ struct RadarView {
     /// The region's render-info revision the rows were built at, so a newly
     /// stated complexity refreshes its Reported cell.
     built_reported_revision: u64,
+    /// What RLV left the radar when the rows were built (`None` before the
+    /// first build).
+    built_rlv: Option<RadarRlv>,
 }
 
 impl RadarView {
@@ -797,6 +801,36 @@ struct RadarRowFacts<'w> {
     reported: Res<'w, sl_viewer_world_avatar::avatar_render_info::ReportedComplexity>,
     /// Our own agent, whose region the Region cell is stated relative to.
     identity: Res<'w, SlIdentity>,
+    /// What RLV's `@shownames` and `@shownearby` hide.
+    rlv: Option<Res<'w, crate::world_api::rlv::RlvDisplayRules>>,
+}
+
+/// What RLV leaves the radar: everything, rows under anonym names
+/// (`@shownames`), or no rows at all (`@shownearby`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RadarRlv {
+    /// Nothing hidden.
+    Open,
+    /// `@shownames`: every row reads as its anonym, without the username,
+    /// title, age or friend colour that would say who it is
+    /// (`FSRadarEntry::getRadarName`, `FSRadar::updateRadarList`).
+    Anonymous,
+    /// `@shownearby`: nobody is listed and no alert is raised
+    /// (`FSRadar::updateRadarList`'s `canShowNearbyAgents`).
+    Blind,
+}
+
+impl RadarRlv {
+    /// What `rules` (absent without an RLV layer) leave the radar.
+    fn of(rules: Option<&crate::world_api::rlv::RlvDisplayRules>) -> Self {
+        match rules {
+            Some(rules) if !rules.can_show_nearby_agents() => Self::Blind,
+            // The reference asks whether `@shownames` is held at all, not
+            // whether this one resident is excepted.
+            Some(rules) if rules.names_hidden() => Self::Anonymous,
+            _ => Self::Open,
+        }
+    }
 }
 
 /// The facts a radar row menu's conditions are read from, bundled as one
@@ -813,6 +847,9 @@ struct RadarMenuFacts<'w> {
     mutes: Res<'w, MuteModel>,
     /// The model, for whether a full position is known (Teleport To).
     state: Res<'w, RadarState>,
+    /// What RLV hides: under `@shownames` a row opens neither its menu nor
+    /// its profile (`FSRadarListCtrl::handleRightMouseDown`).
+    rlv: Option<Res<'w, crate::world_api::rlv::RlvDisplayRules>>,
 }
 
 /// The per-agent labels a multi-select radar menu carries, bundled as one
@@ -1393,10 +1430,14 @@ fn sweep_radar(
     ranges: Res<ChatRanges>,
     settings: Option<Res<ViewerSettings>>,
     mut out: RadarSweepOut,
+    rlv: Option<Res<crate::world_api::rlv::RlvDisplayRules>>,
 ) {
     if !state.timer.tick(time.delta()).just_finished() {
         return;
     }
+    // `@shownearby` sweeps nobody and raises nothing — not even the "left"
+    // alerts an emptied sweep would otherwise read as everyone leaving.
+    let blind = RadarRlv::of(rlv.as_deref()) == RadarRlv::Blind;
     let Some(own_agent) = world.identity.agent_id else {
         return;
     };
@@ -1461,8 +1502,13 @@ fn sweep_radar(
         now_seconds: time.elapsed_secs_f64(),
         age_alert_days,
     };
+    if blind {
+        samples.clear();
+    }
     for alert in state.model.sweep(&samples, &cfg) {
-        out.alerts.write(RadarAlertMessage(alert));
+        if !blind {
+            out.alerts.write(RadarAlertMessage(alert));
+        }
     }
     // Backfill: names for unresolved rows (batched by the avatar module) and
     // a throttled trickle of profile-properties requests (age / payment).
@@ -1515,7 +1561,9 @@ fn report_radar_alerts(
     avatars: Res<AvatarState>,
     translator: Translator,
     mut channels: RadarAlertChannels,
+    rlv: Option<Res<crate::world_api::rlv::RlvDisplayRules>>,
 ) {
+    let anonymous = RadarRlv::of(rlv.as_deref()) == RadarRlv::Anonymous;
     let Some(settings) = settings.as_deref() else {
         // No settings store (the gallery): drop the alerts unreported.
         alerts.clear();
@@ -1535,11 +1583,18 @@ fn report_radar_alerts(
             RadarAlertKind::SimLeave => SETTING_SIM_LEAVE,
             RadarAlertKind::Age => SETTING_AGE_ALERT,
         };
-        if !enabled(setting) {
+        // The age alert tells how old an account is, which `@shownames`
+        // keeps from the user with the age column.
+        if !enabled(setting) || (anonymous && alert.kind == RadarAlertKind::Age) {
             continue;
         }
         let message = alert_message(&translator, &state, alert);
         let name = avatars.label_text(alert.agent);
+        let name = if anonymous {
+            RlvDisplayFilter::anonym_of(&avatars, alert.agent, &name).to_owned()
+        } else {
+            name
+        };
         if toast_output {
             channels.toasts.write(
                 ShowNotification::new("RadarAlert")
@@ -1682,9 +1737,12 @@ fn rebuild_radar_view(
         && radar.view.built_limit == limit
         && radar.view.built_complexity_revision == facts.complexity.revision()
         && radar.view.built_reported_revision == facts.reported.revision()
+        && radar.view.built_rlv == Some(RadarRlv::of(facts.rlv.as_deref()))
     {
         return;
     }
+    let rlv = RadarRlv::of(facts.rlv.as_deref());
+    radar.view.built_rlv = Some(rlv);
     radar.view.built_revision = radar.state.model.revision();
     radar.view.built_sort_revision = sort_revision;
     radar.view.built_filter.clone_from(&radar.state.filter);
@@ -1698,22 +1756,37 @@ fn rebuild_radar_view(
         .state
         .model
         .entries()
+        .filter(|_| rlv != RadarRlv::Blind)
         .map(|(agent, entry)| {
             let record = facts.avatars.name_record(*agent);
             let username = record
                 .and_then(|record| record.username.clone())
                 .unwrap_or_default();
+            let anonymous = rlv == RadarRlv::Anonymous;
             RadarRow {
                 agent: *agent,
-                name: facts.avatars.label_text(*agent),
-                username,
-                title: facts
-                    .avatars
-                    .title_of(*agent)
-                    .unwrap_or_default()
-                    .to_owned(),
+                name: if anonymous {
+                    RlvDisplayFilter::anonym_of(
+                        &facts.avatars,
+                        *agent,
+                        &facts.avatars.label_text(*agent),
+                    )
+                    .to_owned()
+                } else {
+                    facts.avatars.label_text(*agent)
+                },
+                username: if anonymous { String::new() } else { username },
+                title: if anonymous {
+                    String::new()
+                } else {
+                    facts
+                        .avatars
+                        .title_of(*agent)
+                        .unwrap_or_default()
+                        .to_owned()
+                },
                 payment: entry.payment,
-                age_days: entry.age_days,
+                age_days: entry.age_days.filter(|_| !anonymous),
                 seen_seconds: elapsed_seconds(now, entry.first_seen),
                 distance: entry.last_distance,
                 coarse_only: entry.coarse_only,
@@ -1721,10 +1794,11 @@ fn rebuild_radar_view(
                 typing: facts.statuses.is_typing(*agent),
                 sitting: facts.avatars.is_seated(*agent),
                 away: AWAY_ANIM.is_some_and(|away| facts.playback.is_playing(*agent, away)),
-                friend: facts
-                    .friends
-                    .as_deref()
-                    .is_some_and(|friends| friends.is_friend(*agent)),
+                friend: !anonymous
+                    && facts
+                        .friends
+                        .as_deref()
+                        .is_some_and(|friends| friends.is_friend(*agent)),
                 muted: facts.mutes.is_muted(agent.uuid()),
                 complexity: facts.complexity.complexity(*agent).map(|cost| cost.score),
                 reported_complexity: facts.reported.reported(*agent),
@@ -1758,7 +1832,13 @@ fn rebuild_radar_view(
     if let Ok(mut list) = widgets.lists.get_mut(ui.viewport) {
         list.item_count = radar.view.rows.len();
     }
-    let label = radar_counts_label(&translator, radar.view.counts);
+    // `@shownearby` puts the reason where the counts were (the list's comment
+    // text, `blocked_nearby`).
+    let label = if rlv == RadarRlv::Blind {
+        translator.get("rlv-blocked-nearby")
+    } else {
+        radar_counts_label(&translator, radar.view.counts)
+    };
     if let Ok(mut text) = widgets.texts.get_mut(ui.counts_text)
         && text.0 != label
     {
@@ -2215,7 +2295,9 @@ fn on_radar_row_press(
     };
     press.propagate(false);
     click.focus.set(ui.viewport, FocusCause::Navigated);
+    let anonymous = RadarRlv::of(facts.rlv.as_deref()) != RadarRlv::Open;
     match press.button {
+        PointerButton::Primary | PointerButton::Secondary if anonymous => {}
         PointerButton::Primary => {
             let now = click.time.elapsed_secs();
             if click.clicks.agent == Some(agent)
@@ -2406,13 +2488,16 @@ fn handle_radar_actions(
     mut actions: MessageReader<UiAction>,
     target: Res<RadarMenuTarget>,
     model: RadarActionModel,
-    mut tracking: ResMut<MapTracking>,
-    mut marks: ResMut<MinimapMarks>,
+    (mut tracking, mut marks): (ResMut<MapTracking>, ResMut<MinimapMarks>),
     mut out: RadarActionOut,
     mut rlv: RlvRefusals,
+    display: Option<Res<crate::world_api::rlv::RlvDisplayRules>>,
 ) {
+    // A row the user cannot name is one they cannot act on either: the
+    // reference disables the action buttons and the menu under `@shownames`.
+    let anonymous = RadarRlv::of(display.as_deref()) != RadarRlv::Open;
     for action in actions.read() {
-        if action.element != RADAR_ELEMENT {
+        if action.element != RADAR_ELEMENT || anonymous {
             continue;
         }
         let agents = target.agents.as_slice();

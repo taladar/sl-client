@@ -4008,6 +4008,9 @@ notification-rl-va-blocked-start-conference = Unable to start conference with [R
 # answered without the permission RLV refused.
 notification-rl-va-blocked-permission-attach = Attempt to attach '[OBJECT]' was denied due to RLV restrictions
 notification-rl-va-blocked-permission-teleport = '[OBJECT]' was denied permission to teleport you due to RLV restrictions
+# rlva_strings.xml's blocked_viewxxx: a preview window refused under @viewnote, @viewscript or
+# @viewtexture. [TYPE] is one of the rlv-view-kind-* words.
+notification-rl-va-blocked-view-xxx = Unable to open [TYPE] due to RLV restrictions
 
 ## The reference `ignoretext` lines — one per suppressible / checkbox-only
 ## notification, keyed notification-ignoretext-<kebab-of-name>. The alerts
@@ -5195,6 +5198,18 @@ about-credits-intro = sl-client-bevy-viewer is an independent open-source viewer
 about-credits-protocol = Second Life and the Second Life protocol are by Linden Research, Inc. (Linden Lab). This viewer speaks the same protocols but shares no code with the official viewer.
 about-credits-reference = The Firestorm viewer project and the OpenSimulator project served as read-only behavioural references; their source made faithful reimplementation possible.
 about-credits-engine = Rendering and UI are built on the Bevy engine and the wider Rust ecosystem — see the Licenses tab for every crate this viewer ships with.
+
+## RLV information hiding (viewer-rlv-enforce-info-hiding): what a hidden place
+## reads as under @showloc (rlva_strings.xml's hidden_region, hidden_parcel and
+## hidden_generic), and the asset types a refused preview's notice names.
+rlv-hidden-region = (Hidden region)
+rlv-hidden-parcel = (Hidden parcel)
+rlv-hidden-generic = (Hidden)
+rlv-view-kind-notecard = notecard
+rlv-view-kind-script = script
+rlv-view-kind-texture = texture
+# Shown in place of the nearby lists while @shownearby holds (blocked_nearby).
+rlv-blocked-nearby = Unable to see the presence of nearby avatars due to RLV restrictions
 
 ## The RLVa control surface (viewer-rlva-floaters-toggles) — the four windows
 ## onto the live RLV restriction state, reached from the RLVa menu.

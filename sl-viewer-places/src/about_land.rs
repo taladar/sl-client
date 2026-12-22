@@ -119,6 +119,7 @@ use crate::virtual_list::{VirtualList, VirtualRow, layout_virtual_lists};
 use crate::world_api::AgentRegionPosition;
 use crate::world_api::AvatarState;
 use crate::world_api::SelectionSet;
+use crate::world_api::rlv::{RlvDisplayRules, RlvParcelAccess};
 use crate::world_api::rlv_gate::RlvGate;
 use sl_viewer_social::AgentGodLevel;
 
@@ -1371,6 +1372,7 @@ impl Plugin for AboutLandPlugin {
                 Update,
                 (answer_return_confirmations, unhighlight_on_close).after(open_about_land),
             )
+            .add_systems(Update, close_land_under_showloc.after(open_about_land))
             .add_systems(
                 Update,
                 (
@@ -2426,6 +2428,70 @@ struct LandPickers<'w> {
     group_pickers: MessageWriter<'w, OpenGroupPicker>,
     /// The texture picker (the ground textures, the media texture).
     texture_pickers: MessageWriter<'w, OpenTexturePicker>,
+}
+
+/// What RLV's `@showloc` sees of the user's standing on `parcel`
+/// (`RlvUIEnabler::canViewParcelProperties`): their own land, or a group's
+/// they may return objects on, stays open to them. Unlike
+/// [`ReturnRights`], an agent-owned parcel need not be leased and a god is
+/// no exception.
+fn rlv_parcel_access(
+    parcel: &ParcelInfo,
+    agent: Option<AgentKey>,
+    groups: Option<&GroupsModel>,
+) -> RlvParcelAccess {
+    match parcel.owner {
+        OwnerKey::Agent(owner) if Some(owner) == agent => RlvParcelAccess::Owned,
+        OwnerKey::Agent(_) => RlvParcelAccess::Foreign,
+        OwnerKey::Group(group) => match groups {
+            Some(groups) if groups.is_member(group) => RlvParcelAccess::GroupOwned {
+                can_return: groups.has_power(
+                    group,
+                    group_powers::LAND_RETURN_GROUP_OWNED
+                        | group_powers::LAND_RETURN_GROUP_SET
+                        | group_powers::LAND_RETURN_NON_GROUP,
+                ),
+            },
+            _ => RlvParcelAccess::Foreign,
+        },
+    }
+}
+
+/// Close About Land under RLV's `@showloc`: every window the moment the
+/// restriction arrives (`RlvUIEnabler::onToggleShowLoc`), and, while it holds,
+/// a window on a parcel the user may not manage as soon as its parcel
+/// resolves — the reference refuses that one at the open
+/// (`filterFloaterShowLoc`), where this viewer does not know the parcel yet.
+fn close_land_under_showloc(
+    rules: Option<Res<RlvDisplayRules>>,
+    identity: Res<SlIdentity>,
+    groups: Option<Res<GroupsModel>>,
+    windows: Query<(Entity, &AboutLandState)>,
+    mut closes: MessageWriter<FloaterCommand>,
+) {
+    let Some(rules) = rules else {
+        return;
+    };
+    if rules.can_show_location() {
+        return;
+    }
+    let arrived = rules.is_changed();
+    for (window, state) in &windows {
+        let refused = match &state.parcel {
+            Some(parcel) => !rules.can_view_parcel_properties(rlv_parcel_access(
+                parcel,
+                identity.agent_id,
+                groups.as_deref(),
+            )),
+            None => false,
+        };
+        if arrived || refused {
+            closes.write(FloaterCommand {
+                floater: window,
+                op: FloaterOp::CloseNow,
+            });
+        }
+    }
 }
 
 /// Open a window on the requested parcel — this parcel's window if it is

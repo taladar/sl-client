@@ -2068,7 +2068,15 @@ fn log_notification_responses(
 pub fn ingest_alert_messages(
     mut events: MessageReader<SlEvent>,
     mut show: MessageWriter<ShowNotification>,
+    display: sl_viewer_world_api::rlv_display::RlvDisplayFilter,
+    avatars: Option<Res<sl_viewer_world_api::AvatarState>>,
 ) {
+    // A simulator's own words, not a catalogued notice, lose every place and
+    // every hidden name under RLV (`process_alert_core`).
+    let filtered = |text: &str| match avatars.as_deref() {
+        Some(avatars) => display.filter_text(text, avatars),
+        None => text.to_owned(),
+    };
     for event in events.read() {
         match &event.0 {
             SlSessionEvent::AlertMessage {
@@ -2100,7 +2108,7 @@ pub fn ingest_alert_messages(
                     }
                     NamedAlert::Plain(text) | NamedAlert::Important(text) if !text.is_empty() => {
                         show.write(
-                            ShowNotification::new("SystemMessage").with_body(text.to_owned()),
+                            ShowNotification::new("SystemMessage").with_body(filtered(text)),
                         );
                     }
                     NamedAlert::Plain(_empty) | NamedAlert::Important(_empty) => {}
@@ -2120,11 +2128,11 @@ pub fn ingest_alert_messages(
                         } else {
                             "SystemMessage"
                         };
-                        show.write(ShowNotification::new(template_name).with_body(text.to_owned()));
+                        show.write(ShowNotification::new(template_name).with_body(filtered(text)));
                     }
                     NamedAlert::Important(text) if !text.is_empty() => {
                         show.write(
-                            ShowNotification::new("SystemMessage").with_body(text.to_owned()),
+                            ShowNotification::new("SystemMessage").with_body(filtered(text)),
                         );
                     }
                     NamedAlert::Plain(_empty) | NamedAlert::Important(_empty) => {}

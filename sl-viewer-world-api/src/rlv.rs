@@ -49,8 +49,8 @@ use sl_client_bevy::{
     SkySettings, TextureKey, Uuid, azimuth_altitude_to_rotation,
 };
 use sl_rlv::{
-    DEFAULT_FIELD_OF_VIEW, RlvAttachmentPoint, RlvCameraView, RlvDebugSetting, RlvDebugValue,
-    RlvEnvRequest, RlvEnvSource, RlvExtSource, RlvLinkPosition, RlvObjectAttachment, RlvReply,
+    DEFAULT_FIELD_OF_VIEW, RlvCameraView, RlvDebugSetting, RlvDebugValue, RlvEnvRequest,
+    RlvEnvSource, RlvExtSource, RlvInfoHiding, RlvLinkPosition, RlvObjectAttachment, RlvReply,
     RlvSkyBody, RlvSkyField, RlvSkyValue, RlvState, RlvVision, is_rlv_line,
 };
 use sl_settings::{Scope, SettingValue};
@@ -70,6 +70,10 @@ const NO_RESOLUTION_DIVISOR: u32 = 1;
 /// behind it.
 pub use sl_rlv::RlvEnvRequest as RlvEnvironmentRequest;
 
+/// The information-hiding answers and the anonymiser that rewrites names and
+/// places, re-exported so a display surface needs this seam and not the
+/// language crate behind it.
+pub use sl_rlv::anonym;
 /// Whether the user may still change their own environment, or an object holds
 /// `@setenv` and has taken the menu away. Re-exported for the same reason: the
 /// menu bar reads this seam, not the language crate.
@@ -77,9 +81,13 @@ pub use sl_rlv::can_change_environment;
 /// Whether Quick Preferences and Phototools offer their environment presets:
 /// neither `@setenv` nor `@setsphere` is held.
 pub use sl_rlv::can_pick_environment_presets;
+/// The attachment points and the body regions they are on, which say what
+/// `@showselfhead` hides of the own avatar.
+pub use sl_rlv::{RlvAttachGroup, RlvAttachmentPoint};
 /// The camera's distance and field-of-view limits, read by the camera and the
 /// lens, which do not depend on `sl-rlv` themselves.
 pub use sl_rlv::{RlvDistanceRange, RlvFovRange};
+pub use sl_rlv::{RlvHoverTextPlace, RlvParcelAccess, RlvViewKind};
 
 /// The `[rlv]` section every RLV setting is grouped under in the settings file.
 pub const RLV_SECTION: &[&str] = &["rlv"];
@@ -150,8 +158,10 @@ pub const SETTING_ENABLE_IM_QUERY: &str = "RLVaEnableIMQuery";
 /// The menu condition key that holds while [`SETTING_ENABLE_IM_QUERY`] is on.
 pub const COND_ENABLE_IM_QUERY: &str = "rlv-enable-im-query-on";
 
-/// `RLVaEnableLegacyNaming` — use the legacy naming rules when anonymising a
-/// resident's name.
+/// `RLVaEnableLegacyNaming` — accept the legacy attachment-point folder names
+/// in the shared `#RLV` folder (a point named anywhere in parentheses, not
+/// only `.(point)`). Despite the name it has nothing to do with how a hidden
+/// resident's name is anonymised.
 pub const SETTING_ENABLE_LEGACY_NAMING: &str = "RLVaEnableLegacyNaming";
 
 /// The menu condition key that holds while [`SETTING_ENABLE_LEGACY_NAMING`] is on.
@@ -704,6 +714,31 @@ impl RlvRenderOverrides {
             forced_texture: rules.forced_texture().map(TextureKey::from),
             silhouette_distance: rules.silhouette_distance(),
         }
+    }
+}
+
+/// What the held restrictions let the viewer **show** — `@shownames`,
+/// `@showloc`, the maps, hover text, the user's own avatar and the rest of the
+/// information-hiding family ([`RlvInfoHiding`]).
+///
+/// The RLV layer writes it only when the answer changes, so a display surface
+/// can rebuild what it shows on this resource's change detection — the
+/// reference's `onToggleShowNames` and friends, which invalidate every name
+/// tag and hover text when a restriction comes or goes. With RLV switched off
+/// it hides nothing.
+///
+/// Every surface that shows a name, a location or hover text asks this one
+/// value (through [`RlvDisplayFilter`](crate::rlv_display::RlvDisplayFilter)
+/// where it has text to rewrite), so a restriction cannot be honoured in one
+/// window and leak through another.
+#[derive(Resource, Debug, Default, Clone, PartialEq, Deref)]
+pub struct RlvDisplayRules(pub RlvInfoHiding);
+
+impl RlvDisplayRules {
+    /// What `state`'s restrictions hide.
+    #[must_use]
+    pub fn of(state: &RlvState) -> Self {
+        Self(state.info_hiding())
     }
 }
 

@@ -1625,6 +1625,7 @@ impl Plugin for AboutRegionPlugin {
                     .after(FloaterSystems::Commands)
                     .before(layout_virtual_lists),
             )
+            .add_systems(Update, close_region_under_showloc.after(open_about_region))
             .add_systems(
                 Update,
                 (
@@ -2912,6 +2913,39 @@ fn open_about_region(
                 restart_region_open(&mut state, &mut dirty);
             }
         }
+    }
+}
+
+/// Close Region / Estate under RLV's `@showloc`: every window the moment the
+/// restriction arrives (`RlvUIEnabler::onToggleShowLoc`), and while it holds
+/// any window opened by someone who neither owns the region nor manages its
+/// estate (`RlvUIEnabler::canViewRegionProperties`, which has no god
+/// exception).
+fn close_region_under_showloc(
+    rules: Option<Res<crate::world_api::rlv::RlvDisplayRules>>,
+    identity: Res<SlIdentity>,
+    current: Query<&SlRegionIdentity, With<SlCurrentRegion>>,
+    windows: Query<Entity, With<AboutRegionState>>,
+    mut closes: MessageWriter<crate::floater::FloaterCommand>,
+) {
+    let Some(rules) = rules else {
+        return;
+    };
+    if rules.can_show_location() {
+        return;
+    }
+    let own = identity.agent_id.map(|agent| agent.uuid());
+    let manages = current.single().is_ok_and(|region| {
+        region.0.is_estate_manager || (own.is_some() && region.0.owner() == own)
+    });
+    if !rules.is_changed() && rules.can_view_region_properties(manages) {
+        return;
+    }
+    for window in &windows {
+        closes.write(crate::floater::FloaterCommand {
+            floater: window,
+            op: crate::floater::FloaterOp::CloseNow,
+        });
     }
 }
 

@@ -1924,7 +1924,11 @@ pub(crate) fn follow_tag_anchors(
             brief.shown_at = Some(now);
         }
         let is_own = own_agent.is_some() && pick.map(AvatarPickTarget::agent) == own_agent;
-        if !show_tags || (is_own && !show_own) {
+        // A tag composed with no lines is one RLV's `@shownametags` took away.
+        let emptied = content
+            .as_ref()
+            .is_some_and(|content| content.lines.is_empty());
+        if !show_tags || (is_own && !show_own) || emptied {
             visibility.set_if_neq(Visibility::Hidden);
             brief.set_if_neq(NameTagBrief::default());
             continue;

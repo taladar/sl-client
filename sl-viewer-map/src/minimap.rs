@@ -75,6 +75,7 @@ use crate::world_api::AvatarState;
 use crate::world_api::ObjectDebugInfo;
 use crate::world_api::ObjectState;
 use crate::world_api::TerrainState;
+use crate::world_api::rlv_display::RlvDisplayFilter;
 use crate::world_api::rlv_gate::RlvRefusals;
 use crate::world_api::{CameraMode, ViewerCamera};
 use sl_viewer_ui_core::double_click::DoubleClickWindow;
@@ -1193,6 +1194,9 @@ struct DotFacts<'w, 's> {
     ranges: Res<'w, ChatRanges>,
     /// The regions the dots are placed on, and which one is current.
     regions: Query<'w, 's, (&'static SlRegion, Option<&'static SlCurrentRegion>)>,
+    /// What RLV hides: a resident whose name `@shownames` hides is drawn in
+    /// the plain dot colour, which would otherwise say "friend" or "marked".
+    rlv: Option<Res<'w, crate::world_api::rlv::RlvDisplayRules>>,
 }
 
 /// What a hover is resolved through, bundled as one
@@ -1208,6 +1212,9 @@ struct HoverLookup<'w, 's> {
     parcels: Query<'w, 's, (&'static SlParcel, &'static ChildOf)>,
     /// The region handles those parcels resolve against.
     region_handles: Query<'w, 's, &'static SlRegion>,
+    /// What RLV's `@shownames` and `@showloc` leave of a hovered name or
+    /// place (`LLNetMap::handleToolTip`).
+    display: RlvDisplayFilter<'w, 's>,
 }
 
 /// The hover label's own nodes, bundled as one
@@ -1258,6 +1265,9 @@ struct MinimapNames<'w> {
     avatars: ResMut<'w, AvatarState>,
     /// The translator, for a placeholder while a name resolves.
     translator: Translator<'w>,
+    /// What RLV hides: under `@shownames` the name entries are disabled and
+    /// the View Profiles list is not offered.
+    rlv: Option<Res<'w, crate::world_api::rlv::RlvDisplayRules>>,
 }
 
 /// What a minimap right-click opens, bundled as one
@@ -2054,7 +2064,17 @@ fn composite_minimap(
         tracking,
         ranges,
         regions,
+        rlv,
     } = dots;
+    let own_id = identity.agent_id.map(|own| own.uuid()).unwrap_or_default();
+    let name_shown = |agent: AgentKey| {
+        rlv.as_deref()
+            .is_none_or(|rules| rules.can_show_name(agent.uuid(), own_id))
+    };
+    // The dot colours depend on the rules, which the stamp does not hold.
+    if rlv.as_ref().is_some_and(DetectChanges::is_changed) {
+        state.last_stamp = None;
+    }
     let Some(ui) = ui else {
         return;
     };
@@ -2221,14 +2241,19 @@ fn composite_minimap(
         .zip(altitudes.iter())
         .map(|(dot, altitude)| ResolvedDot {
             view: dot.view,
-            color: avatar_color(
-                dot.agent,
-                friends.as_deref(),
-                mutes.as_deref(),
-                &avatars,
-                &marks,
-                &palette,
-            ),
+            // `LLNetMap::draw`: a hidden resident's dot is the plain colour.
+            color: if name_shown(dot.agent) {
+                avatar_color(
+                    dot.agent,
+                    friends.as_deref(),
+                    mutes.as_deref(),
+                    &avatars,
+                    &marks,
+                    &palette,
+                )
+            } else {
+                palette.base
+            },
             glyph: minimap_math::height_glyph(*altitude, dot.altitude_unknown, state.camera.2),
         })
         .collect();
@@ -2721,6 +2746,7 @@ fn update_minimap_hover(
         regions,
         parcels,
         region_handles,
+        display,
     } = lookup;
     let HoverLabels {
         mut nodes,
@@ -2742,6 +2768,7 @@ fn update_minimap_hover(
             let name = avatars
                 .shown_name_of(agent)
                 .map_or_else(|| agent.uuid().to_string(), ToOwned::to_owned);
+            let name = display.avatar_name(&avatars, agent, &name).into_owned();
             let dot = state.dots.iter().find(|dot| dot.agent == agent);
             let unknown = dot.is_some_and(|dot| dot.altitude_unknown);
             let distance = dot.map_or(0.0, |dot| dot.distance);
@@ -2776,7 +2803,7 @@ fn update_minimap_hover(
                 }) {
                     lines.push(translator.format(
                         "minimap-tooltip-region",
-                        &TransArgs::new().text("name", &name),
+                        &TransArgs::new().text("name", &display.region_name(&name)),
                     ));
                 }
                 if store.get_bool(SETTING_PROPERTY_LINES).unwrap_or(true) {
@@ -2786,7 +2813,7 @@ fn update_minimap_hover(
                     if let Some(info) =
                         parcel_at(&parcels, &region_handles, handle, local_x, local_y)
                     {
-                        parcel_tooltip_lines(&translator, &avatars, info, &mut lines);
+                        parcel_tooltip_lines(&translator, &avatars, &display, info, &mut lines);
                     }
                 }
             }
@@ -2888,13 +2915,14 @@ type ParcelInfoRef = sl_client_bevy::ParcelInfo;
 fn parcel_tooltip_lines(
     translator: &Translator,
     avatars: &AvatarState,
+    display: &RlvDisplayFilter,
     info: &ParcelInfoRef,
     lines: &mut Vec<String>,
 ) {
     if !info.name.is_empty() {
         lines.push(translator.format(
             "minimap-tooltip-parcel",
-            &TransArgs::new().text("name", &info.name),
+            &TransArgs::new().text("name", &display.parcel_name(&info.name)),
         ));
     }
     if let OwnerKey::Agent(agent) = info.owner
@@ -2902,7 +2930,7 @@ fn parcel_tooltip_lines(
     {
         lines.push(translator.format(
             "minimap-tooltip-owner",
-            &TransArgs::new().text("name", name),
+            &TransArgs::new().text("name", &display.avatar_name(avatars, agent, name)),
         ));
     }
     if let Some(price) = &info.sale_price {
@@ -3137,7 +3165,9 @@ fn on_minimap_context(
     let MinimapNames {
         mut avatars,
         translator,
+        rlv,
     } = names;
+    let names_shown = rlv.as_deref().is_none_or(|rules| !rules.names_hidden());
     let MinimapMenuOut {
         mut menus,
         mut labels,
@@ -3156,7 +3186,7 @@ fn on_minimap_context(
     let (closest, all) = dots_near(&state.dots, cursor, pick_radius);
     // The list is only worth having when it says something the single entries
     // do not: one avatar under the cursor is the plain case.
-    let listed = if all.len() > 1 {
+    let listed = if all.len() > 1 && names_shown {
         all.clone()
     } else {
         Vec::new()
@@ -3184,6 +3214,9 @@ fn on_minimap_context(
     }
     if tracking.target.is_some() {
         conditions.push(COND_TRACKING);
+    }
+    if names_shown {
+        conditions.push(COND_NAMES_SHOWN);
     }
     for (condition, preset) in [
         (COND_ZOOM_VERY_CLOSE, minimap_math::MAP_SCALE_VERY_CLOSE),
@@ -3310,6 +3343,10 @@ const COND_MANY_AVATARS: &str = "minimap-many-avatars";
 /// Condition: a tracking beacon is active.
 const COND_TRACKING: &str = "minimap-tracking";
 
+/// No `@shownames` is held: the entries that would say or act on who an avatar
+/// is are enabled (`LLNetMap::handleRightMouseDown`'s `can_show_names`).
+const COND_NAMES_SHOWN: &str = "minimap-names-shown";
+
 /// Condition: the scale matches the Very Close preset.
 const COND_ZOOM_VERY_CLOSE: &str = "minimap-zoom-very-close";
 
@@ -3391,14 +3428,24 @@ static MINIMAP_MARK_MENU: MenuDef = MenuDef {
 static MINIMAP_MORE_MENU: MenuDef = MenuDef {
     label_key: "menu-minimap-more-options",
     items: &[
-        MenuItemDef::Command(MenuCommand::new("menu-minimap-im", "im")),
-        MenuItemDef::Command(MenuCommand::new("menu-minimap-add-friend", "add-friend")),
-        MenuItemDef::Command(MenuCommand::new("menu-minimap-add-to-set", "add-to-set")),
-        MenuItemDef::Command(MenuCommand::new(
-            "menu-minimap-offer-teleport",
-            "offer-teleport",
-        )),
-        MenuItemDef::Command(MenuCommand::new("menu-minimap-block", "block")),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-minimap-im", "im").enabled_when(COND_NAMES_SHOWN),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-minimap-add-friend", "add-friend")
+                .enabled_when(COND_NAMES_SHOWN),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-minimap-add-to-set", "add-to-set")
+                .enabled_when(COND_NAMES_SHOWN),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-minimap-offer-teleport", "offer-teleport")
+                .enabled_when(COND_NAMES_SHOWN),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-minimap-block", "block").enabled_when(COND_NAMES_SHOWN),
+        ),
     ],
 };
 
@@ -3495,7 +3542,9 @@ static MINIMAP_MENU: MenuDef = MenuDef {
     label_key: "menu-minimap-minimap",
     items: &[
         MenuItemDef::Command(
-            MenuCommand::new("menu-minimap-view-profile", "profile").visible_when(COND_ONE_AVATAR),
+            MenuCommand::new("menu-minimap-view-profile", "profile")
+                .visible_when(COND_ONE_AVATAR)
+                .enabled_when(COND_NAMES_SHOWN),
         ),
         MenuItemDef::DynamicSubmenu {
             label_key: "menu-minimap-view-profiles",
@@ -3503,7 +3552,8 @@ static MINIMAP_MENU: MenuDef = MenuDef {
         },
         MenuItemDef::Command(
             MenuCommand::new("menu-minimap-add-to-set", "add-to-set-multiple")
-                .visible_when(COND_MANY_AVATARS),
+                .visible_when(COND_MANY_AVATARS)
+                .enabled_when(COND_NAMES_SHOWN),
         ),
         MenuItemDef::SubmenuWhen(&MINIMAP_MARK_MENU, COND_AVATAR),
         MenuItemDef::SubmenuWhen(&MINIMAP_MORE_MENU, COND_ONE_AVATAR),

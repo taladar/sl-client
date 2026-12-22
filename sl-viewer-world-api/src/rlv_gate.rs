@@ -141,6 +141,12 @@ pub enum RlvNotice {
         /// The object whose script asked, by its name.
         object: String,
     },
+    /// `blocked_viewxxx`: a notecard, script or texture window did not open
+    /// (`@viewnote`, `@viewscript`, `@viewtexture`).
+    View {
+        /// Which kind of window.
+        kind: crate::rlv::RlvViewKind,
+    },
 }
 
 /// Raised (with [`Commands::trigger`]) when a send path refused something RLV

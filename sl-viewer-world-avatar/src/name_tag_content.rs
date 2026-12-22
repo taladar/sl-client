@@ -258,6 +258,23 @@ pub(crate) struct TagInputs<'a> {
     /// The colour the avatar is marked with on the minimap, which wins over
     /// every other tag colour.
     pub(crate) mark_color: Option<Color>,
+    /// What the information-hiding restrictions leave of the tag.
+    pub(crate) rlv: RlvTag,
+}
+
+/// What RLV's information hiding leaves of one avatar's name tag
+/// (`LLVOAvatar::idleUpdateNameTagText` under RLVa).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum RlvTag {
+    /// Nothing hidden.
+    #[default]
+    Whole,
+    /// `@shownames` hides who this is: the name line reads as this anonym,
+    /// and the group title, the username line, the client tag and the friend
+    /// colour — every line that would tell who it is — are left out.
+    Anonymous(&'static str),
+    /// `@shownametags` hides the whole tag.
+    Hidden,
 }
 
 /// The name-tag content toggles, resolved from the settings store once per
@@ -524,6 +541,32 @@ pub(crate) fn compose_tag(
     toggles: &TagToggles,
     colors: &TagColors,
 ) -> TagContent {
+    let anonym = match inputs.rlv {
+        RlvTag::Hidden => {
+            // No lines: the billboard draws no tag at all.
+            return TagContent {
+                lines: Vec::new(),
+                base_color: colors.default,
+            };
+        }
+        RlvTag::Anonymous(anonym) => Some(anonym),
+        RlvTag::Whole => None,
+    };
+    // An anonymous tag gives away nothing the name would: no friend colour,
+    // no title, no client tag, no username (`fRlvShowAvName`).
+    let anonymous;
+    let inputs = if anonym.is_some() {
+        anonymous = TagInputs {
+            is_friend: false,
+            title: None,
+            client_tag: None,
+            record: None,
+            ..inputs.clone()
+        };
+        &anonymous
+    } else {
+        inputs
+    };
     // --- The whole-tag colour (the reference's precedence chain). ---
     // A user-given alias counts as a custom name too: the shown name is not
     // this person's legacy name, so it gets the mismatch colour and the
@@ -646,6 +689,7 @@ pub(crate) fn compose_tag(
             }
         })
         .map_or_else(|| inputs.provisional.clone(), str::to_owned);
+    let name = anonym.map_or(name, str::to_owned);
     // A client tag names the viewer after the name, as `Name (Viewer)`.
     let name = match inputs
         .client_tag
@@ -878,6 +922,33 @@ pub struct NameTagFacts<'w> {
     listed_attachments: Res<'w, crate::name_tag_rez::ListedAttachments>,
     /// The decoded textures, for whether an avatar's bakes have arrived.
     decoded: Option<Res<'w, sl_viewer_world_api::DecodedTextures>>,
+    /// What RLV's `@shownames` and `@shownametags` hide.
+    rlv: Option<Res<'w, sl_viewer_world_api::rlv::RlvDisplayRules>>,
+}
+
+/// What RLV leaves of `agent`'s tag, `distance` metres from the user's own
+/// avatar (infinitely far while unmeasured).
+fn rlv_tag(
+    facts: &NameTagFacts<'_>,
+    agent: AgentKey,
+    own: Option<AgentKey>,
+    distance: f32,
+) -> RlvTag {
+    let Some(rules) = facts.rlv.as_deref() else {
+        return RlvTag::Whole;
+    };
+    let own = own.map(|own| own.uuid()).unwrap_or_default();
+    if !rules.can_show_name_tag(agent.uuid(), own, distance) {
+        RlvTag::Hidden
+    } else if !rules.can_show_name(agent.uuid(), own) {
+        let legacy = facts
+            .avatars
+            .name_of(agent)
+            .map_or_else(|| facts.avatars.label_text(agent), str::to_owned);
+        RlvTag::Anonymous(sl_viewer_world_api::rlv::anonym::anonym(&legacy))
+    } else {
+        RlvTag::Whole
+    }
 }
 
 /// Recompose every labelled avatar's [`TagContent`] from the live inputs
@@ -1004,6 +1075,12 @@ pub fn compose_name_tags(
                 .as_ref()
                 .and_then(|tints| tints.contact_set(agent)),
             mark_color: facts.tints.as_ref().and_then(|tints| tints.mark(agent)),
+            rlv: rlv_tag(
+                &facts,
+                agent,
+                own_agent,
+                distance_cache.get(&agent).copied().unwrap_or(f32::INFINITY),
+            ),
         };
         let composed = compose_tag(&inputs, &toggles, &colors);
         if *content != composed {
@@ -1023,7 +1100,7 @@ mod tests {
     use crate::name_tag_client_tags::ClientTag;
     use crate::name_tag_rez::RezStatus;
     use bevy::prelude::*;
-    use pretty_assertions::assert_eq;
+    use pretty_assertions::{assert_eq, assert_ne};
     use sl_viewer_world_api::NameRecord;
 
     /// A record with a custom display name (username line shows).
@@ -1083,6 +1160,33 @@ mod tests {
         );
         // A custom display name renders on the LtGray mismatch base.
         assert_eq!(content.base_color, NAME_TAG_MISMATCH);
+    }
+
+    /// `@shownames` leaves the status and distance lines and replaces the name
+    /// with the anonym, dropping the title and the username that would say
+    /// who it is; `@shownametags` leaves no line at all.
+    #[test]
+    fn rlv_anonymises_or_hides_the_tag() {
+        let record = custom_record();
+        let inputs = TagInputs {
+            record: Some(&record),
+            title: Some("Crew Chief"),
+            is_typing: true,
+            is_friend: true,
+            distance_m: Some(3.0),
+            rlv: super::RlvTag::Anonymous("A stranger"),
+            ..TagInputs::default()
+        };
+        let content = compose_tag(&inputs, &TagToggles::default(), &TagColors::default());
+        assert_eq!(texts(&content), vec!["Typing", "A stranger", "3.00 m"]);
+        assert_ne!(content.base_color, TagColors::default().friend);
+
+        let hidden = TagInputs {
+            rlv: super::RlvTag::Hidden,
+            ..inputs
+        };
+        let content = compose_tag(&hidden, &TagToggles::default(), &TagColors::default());
+        assert!(content.lines.is_empty());
     }
 
     /// Toggles with the render-cost line shown for everyone, rated against a

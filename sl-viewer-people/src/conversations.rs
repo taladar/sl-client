@@ -66,6 +66,7 @@
 //! the reference also hangs off this floater are separate, already-existing tasks
 //! and are deliberately not built here.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::skin_palette::SkinPalette;
@@ -1881,7 +1882,9 @@ fn text_muted(mutes: Option<&MuteModel>, id: Uuid, name: &str) -> bool {
 /// gate reads, the mute list the block filter reads, and the presence whose
 /// Do Not Disturb keeps a chat-session invitation out.
 #[derive(Debug, bevy::ecs::system::SystemParam)]
-pub(crate) struct ConversationFacts<'w> {
+pub(crate) struct ConversationFacts<'w, 's> {
+    /// What RLV's information hiding leaves of a nearby line.
+    display: crate::world_api::rlv_display::RlvDisplayFilter<'w, 's>,
     /// Our presence, so a chat-session invitation is dropped under Do Not
     /// Disturb.
     presence: Option<Res<'w, crate::social::PresenceState>>,
@@ -1986,8 +1989,11 @@ pub(crate) fn ingest_conversation_events(
                     && !mutes.is_some_and(|mutes| chat_text_muted(mutes.list(), message))
                     // What a worn object's `@recvchat` / `@recvemote` leaves
                     // of it — the same answer the overlay gets.
-                    && let Some(heard) = world.p0().heard_chat(message)
+                    && let Some(heard) = world.p0().heard_chat(message).map(Cow::into_owned)
                 {
+                    // What `@shownames` and `@showloc` leave of who spoke and
+                    // what — the same answer the overlay gets.
+                    let heard = facts.display.heard_chat(&heard, &world.p1());
                     model.push_nearby(
                         &heard.from_name,
                         &heard.source,
@@ -2008,12 +2014,11 @@ pub(crate) fn ingest_conversation_events(
                 // that carries no text, and so would slip past the filter on
                 // `ChatReceived` and announce them anyway.
                 if typing_is_shown(*typing, *audible) && !text_muted(mutes, *source_id, from_name) {
-                    model.set_typing(
-                        ConversationKey::Nearby,
-                        AgentKey::from(*source_id),
-                        from_name,
-                        *typing,
-                    );
+                    let agent = AgentKey::from(*source_id);
+                    // A hidden resident types under their anonym, as they speak.
+                    let avatars = world.p1();
+                    let name = facts.display.avatar_name(&avatars, agent, from_name);
+                    model.set_typing(ConversationKey::Nearby, agent, &name, *typing);
                 }
             }
             SlSessionEvent::InstantMessageReceived(im)

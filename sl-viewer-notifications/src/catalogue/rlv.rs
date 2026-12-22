@@ -171,6 +171,22 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         form: NO_FORM,
         input: None,
     },
+    // `blocked_viewxxx`: a notecard, script or texture window refused under
+    // `@viewnote`, `@viewscript` or `@viewtexture`, naming the asset type.
+    NotificationTemplate {
+        name: "RLVaBlockedViewXxx",
+        kind: NotificationKind::Tip,
+        message_key: "notification-rl-va-blocked-view-xxx",
+        title_key: None,
+        priority: NotificationPriority::Low,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: NO_FORM,
+        input: None,
+    },
     NotificationTemplate {
         name: "RLVaToggledOff",
         kind: NotificationKind::Alert,

@@ -59,39 +59,93 @@ use sl_viewer_world_api::{
 };
 use sl_viewer_world_objects::objects::WornPickTarget;
 
-/// How much of the own avatar the current camera mode draws.
+/// How much of the own avatar the current camera mode and RLV draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnAvatarView {
-    /// Everything: any mode but mouselook.
+    /// Everything: any mode but mouselook, with no RLV restriction on it.
     Whole,
-    /// Mouselook with the body shown: everything but the head and what is worn
-    /// on it.
-    Headless,
-    /// Mouselook with the body hidden: nothing.
+    /// Everything but the head and what is worn on it — mouselook with the
+    /// body shown, or `@showselfhead`.
+    Headless(HeadlessBy),
+    /// Nothing: mouselook with the body hidden, or `@showself`
+    /// (`LLAgent::needsRenderAvatar`).
     Hidden,
 }
 
-impl OwnAvatarView {
-    /// The view for camera `mode` under the `FirstPersonAvatarVisible` setting.
+/// What took the own avatar's head away, which decides which worn objects go
+/// with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadlessBy {
+    /// Mouselook: an object worn on a point not visible in first person.
+    FirstPerson,
+    /// RLV's `@showselfhead`: an object worn on a head point
+    /// (`LLVOAvatarSelf::updateAttachmentVisibility`'s `RLV_ATTACHGROUP_HEAD`).
+    Rlv,
+    /// Both at once: either kind.
+    Both,
+}
+
+/// What RLV hides of the own avatar (`@showself`, `@showselfhead`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RlvSelfView {
+    /// Nothing.
+    #[default]
+    Shown,
+    /// The head and what is worn on it.
+    Headless,
+    /// The whole avatar.
+    Hidden,
+}
+
+impl RlvSelfView {
+    /// What the RLV display rules hide, from a resource a host may leave out.
     #[must_use]
-    pub const fn of(mode: CameraMode, body_visible: FirstPersonAvatarVisible) -> Self {
-        match (mode, body_visible.0) {
-            (CameraMode::Mouselook, true) => Self::Headless,
-            (CameraMode::Mouselook, false) => Self::Hidden,
-            (CameraMode::ThirdPerson | CameraMode::Flycam, _) => Self::Whole,
+    pub fn of(rules: Option<&sl_viewer_world_api::rlv::RlvDisplayRules>) -> Self {
+        match rules {
+            Some(rules) if !rules.can_show_self() => Self::Hidden,
+            Some(rules) if !rules.can_show_self_head() => Self::Headless,
+            _ => Self::Shown,
+        }
+    }
+}
+
+impl OwnAvatarView {
+    /// The view for camera `mode` under the `FirstPersonAvatarVisible` setting
+    /// and what RLV hides.
+    #[must_use]
+    pub const fn of(
+        mode: CameraMode,
+        body_visible: FirstPersonAvatarVisible,
+        rlv: RlvSelfView,
+    ) -> Self {
+        match (mode, body_visible.0, rlv) {
+            (_, _, RlvSelfView::Hidden) | (CameraMode::Mouselook, false, _) => Self::Hidden,
+            (CameraMode::Mouselook, true, RlvSelfView::Shown) => {
+                Self::Headless(HeadlessBy::FirstPerson)
+            }
+            (CameraMode::Mouselook, true, RlvSelfView::Headless) => {
+                Self::Headless(HeadlessBy::Both)
+            }
+            (CameraMode::ThirdPerson | CameraMode::Flycam, _, RlvSelfView::Headless) => {
+                Self::Headless(HeadlessBy::Rlv)
+            }
+            (CameraMode::ThirdPerson | CameraMode::Flycam, _, RlvSelfView::Shown) => Self::Whole,
         }
     }
 
     /// The view the world is in right now, from resources a host may leave out:
-    /// no camera mode is third person, and no setting is the default.
+    /// no camera mode is third person, no setting is the default, and no RLV
+    /// rules hide nothing.
     #[must_use]
     pub fn current(
         mode: Option<&CameraMode>,
         body_visible: Option<&FirstPersonAvatarVisible>,
+        rlv: Option<&sl_viewer_world_api::rlv::RlvDisplayRules>,
     ) -> Self {
         Self::of(
             mode.copied().unwrap_or_default(),
             body_visible.copied().unwrap_or_default(),
+            RlvSelfView::of(rlv),
         )
     }
 
@@ -99,21 +153,29 @@ impl OwnAvatarView {
     /// to leave it on the body root's.
     #[must_use]
     pub const fn base_part_layers(self, region: BodyRegion) -> Option<FirstPersonLayers> {
+        // `@showselfhead` takes the head out of the view the same way
+        // (`needsRenderHead`), the shadow pass keeping it.
         match (self, region) {
-            (Self::Headless, BodyRegion::Head | BodyRegion::Hair) => {
+            (Self::Headless(_), BodyRegion::Head | BodyRegion::Hair) => {
                 Some(FirstPersonLayers::ShadowOnly)
             }
-            (Self::Headless, BodyRegion::Eyes) => Some(FirstPersonLayers::ProbeOnly),
-            (Self::Headless, BodyRegion::Upper | BodyRegion::Lower | BodyRegion::Skirt)
+            (Self::Headless(_), BodyRegion::Eyes) => Some(FirstPersonLayers::ProbeOnly),
+            (Self::Headless(_), BodyRegion::Upper | BodyRegion::Lower | BodyRegion::Skirt)
             | (Self::Whole | Self::Hidden, _) => None,
         }
     }
 
     /// Whether this view removes an object worn on a point whose
-    /// `visible_in_first_person` is `visible_in_first_person`.
+    /// `visible_in_first_person` is `visible_in_first_person` and which is
+    /// (`on_head`) or is not on the head.
     #[must_use]
-    pub const fn hides_worn_on(self, visible_in_first_person: bool) -> bool {
-        matches!(self, Self::Headless) && !visible_in_first_person
+    pub const fn hides_worn_on(self, visible_in_first_person: bool, on_head: bool) -> bool {
+        match self {
+            Self::Headless(HeadlessBy::FirstPerson) => !visible_in_first_person,
+            Self::Headless(HeadlessBy::Rlv) => on_head,
+            Self::Headless(HeadlessBy::Both) => !visible_in_first_person || on_head,
+            Self::Whole | Self::Hidden => false,
+        }
     }
 }
 
@@ -150,6 +212,8 @@ pub struct FirstPersonGate<'w> {
     body_visible: Option<Res<'w, FirstPersonAvatarVisible>>,
     /// Our own agent, whose body and attachments are affected.
     identity: Option<Res<'w, SlIdentity>>,
+    /// What RLV's `@showself` and `@showselfhead` hide.
+    rlv: Option<Res<'w, sl_viewer_world_api::rlv::RlvDisplayRules>>,
 }
 
 /// The entities the first-person view hides and reveals, bundled as one
@@ -201,7 +265,11 @@ pub(crate) fn apply_first_person_view(
     objects: Res<ObjectState>,
     mut targets: FirstPersonTargets,
 ) {
-    let view = OwnAvatarView::current(gate.mode.as_deref(), gate.body_visible.as_deref());
+    let view = OwnAvatarView::current(
+        gate.mode.as_deref(),
+        gate.body_visible.as_deref(),
+        gate.rlv.as_deref(),
+    );
     let own = gate
         .identity
         .as_deref()
@@ -225,7 +293,8 @@ pub(crate) fn apply_first_person_view(
                 continue;
             };
             point_visible.insert(point, marker.visible_in_first_person);
-            let wanted = if view.hides_worn_on(marker.visible_in_first_person) {
+            let wanted = if view.hides_worn_on(marker.visible_in_first_person, is_head_point(point))
+            {
                 Visibility::Hidden
             } else {
                 Visibility::Inherited
@@ -238,11 +307,22 @@ pub(crate) fn apply_first_person_view(
         let hidden = Some(wearer.agent) == own
             && objects
                 .attachment_point_of(worn.scoped)
-                .and_then(|point| point_visible.get(&point).copied())
-                .is_some_and(|visible| view.hides_worn_on(visible));
+                .and_then(|point| {
+                    point_visible
+                        .get(&point)
+                        .map(|visible| view.hides_worn_on(*visible, is_head_point(point)))
+                })
+                .unwrap_or(false);
         let wanted = hidden.then_some(FirstPersonLayers::ProbeOnly);
         reconcile_layers(&mut targets.commands, entity, current, wanted);
     }
+}
+
+/// Whether attachment point `point` is on the head, the group `@showselfhead`
+/// hides.
+fn is_head_point(point: u8) -> bool {
+    sl_viewer_world_api::rlv::RlvAttachmentPoint::from_index(point)
+        .is_some_and(|point| point.group() == sl_viewer_world_api::rlv::RlvAttachGroup::Head)
 }
 
 /// Move `entity` onto the `wanted` override, or off the one it `current`ly has.
@@ -274,7 +354,7 @@ fn reconcile_layers(
 mod tests {
     use pretty_assertions::assert_eq;
 
-    use super::{FirstPersonLayers, OwnAvatarView};
+    use super::{FirstPersonLayers, HeadlessBy, OwnAvatarView, RlvSelfView};
     use sl_viewer_kit::avatar_assets::BodyRegion;
     use sl_viewer_world_api::{CameraMode, FirstPersonAvatarVisible};
 
@@ -285,31 +365,78 @@ mod tests {
         for body_visible in [true, false] {
             let setting = FirstPersonAvatarVisible(body_visible);
             assert_eq!(
-                OwnAvatarView::of(CameraMode::ThirdPerson, setting),
+                OwnAvatarView::of(CameraMode::ThirdPerson, setting, RlvSelfView::Shown),
                 OwnAvatarView::Whole
             );
             assert_eq!(
-                OwnAvatarView::of(CameraMode::Flycam, setting),
+                OwnAvatarView::of(CameraMode::Flycam, setting, RlvSelfView::Shown),
                 OwnAvatarView::Whole
             );
         }
         assert_eq!(
-            OwnAvatarView::of(CameraMode::Mouselook, FirstPersonAvatarVisible(true)),
-            OwnAvatarView::Headless
+            OwnAvatarView::of(
+                CameraMode::Mouselook,
+                FirstPersonAvatarVisible(true),
+                RlvSelfView::Shown
+            ),
+            OwnAvatarView::Headless(HeadlessBy::FirstPerson)
         );
         assert_eq!(
-            OwnAvatarView::of(CameraMode::Mouselook, FirstPersonAvatarVisible(false)),
+            OwnAvatarView::of(
+                CameraMode::Mouselook,
+                FirstPersonAvatarVisible(false),
+                RlvSelfView::Shown
+            ),
             OwnAvatarView::Hidden
         );
-        // A host with neither resource draws the whole avatar.
-        assert_eq!(OwnAvatarView::current(None, None), OwnAvatarView::Whole);
+        // A host with none of the resources draws the whole avatar.
+        assert_eq!(
+            OwnAvatarView::current(None, None, None),
+            OwnAvatarView::Whole
+        );
+    }
+
+    /// `@showself` hides the avatar in every mode; `@showselfhead` takes its
+    /// head in every mode, on top of what mouselook takes.
+    #[test]
+    fn rlv_hides_the_self_or_its_head_in_every_mode() {
+        let shown = FirstPersonAvatarVisible(true);
+        for mode in [
+            CameraMode::ThirdPerson,
+            CameraMode::Flycam,
+            CameraMode::Mouselook,
+        ] {
+            assert_eq!(
+                OwnAvatarView::of(mode, shown, RlvSelfView::Hidden),
+                OwnAvatarView::Hidden
+            );
+        }
+        assert_eq!(
+            OwnAvatarView::of(CameraMode::ThirdPerson, shown, RlvSelfView::Headless),
+            OwnAvatarView::Headless(HeadlessBy::Rlv)
+        );
+        assert_eq!(
+            OwnAvatarView::of(CameraMode::Mouselook, shown, RlvSelfView::Headless),
+            OwnAvatarView::Headless(HeadlessBy::Both)
+        );
+        // Under @showselfhead alone, what goes is what is on the head — a hat
+        // visible in first person included, a watch not.
+        let rlv = OwnAvatarView::Headless(HeadlessBy::Rlv);
+        assert!(rlv.hides_worn_on(true, true));
+        assert!(!rlv.hides_worn_on(false, false));
+        let both = OwnAvatarView::Headless(HeadlessBy::Both);
+        assert!(both.hides_worn_on(true, true));
+        assert!(both.hides_worn_on(false, false));
+        assert!(!both.hides_worn_on(true, false));
+        assert!(super::is_head_point(2), "the skull");
+        assert!(!super::is_head_point(5), "the left hand");
     }
 
     /// With the body shown in mouselook, the head and hair keep their shadow,
     /// the eyeballs lose theirs too, and the body below the neck is untouched.
     #[test]
     fn a_headless_view_layers_exactly_the_head_parts() {
-        let view = OwnAvatarView::Headless;
+        let view = OwnAvatarView::Headless(HeadlessBy::FirstPerson);
         let layered: Vec<(BodyRegion, Option<FirstPersonLayers>)> = [
             BodyRegion::Head,
             BodyRegion::Hair,
@@ -342,9 +469,10 @@ mod tests {
     /// through the anchor instead, so it needs nothing per point.
     #[test]
     fn only_a_headless_view_removes_what_is_worn_on_the_head() {
-        assert!(OwnAvatarView::Headless.hides_worn_on(false));
-        assert!(!OwnAvatarView::Headless.hides_worn_on(true));
-        assert!(!OwnAvatarView::Whole.hides_worn_on(false));
-        assert!(!OwnAvatarView::Hidden.hides_worn_on(false));
+        let headless = OwnAvatarView::Headless(HeadlessBy::FirstPerson);
+        assert!(headless.hides_worn_on(false, false));
+        assert!(!headless.hides_worn_on(true, true));
+        assert!(!OwnAvatarView::Whole.hides_worn_on(false, true));
+        assert!(!OwnAvatarView::Hidden.hides_worn_on(false, true));
     }
 }

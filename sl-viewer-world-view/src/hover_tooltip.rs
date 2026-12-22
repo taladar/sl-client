@@ -47,6 +47,7 @@ use sl_viewer_ui_core::ui::{UiRoot, UiScaffoldSystems};
 use sl_viewer_world_api::AvatarState;
 use sl_viewer_world_api::ObjectState;
 use sl_viewer_world_api::pointer_over_blocking_ui;
+use sl_viewer_world_api::rlv_display::RlvDisplayFilter;
 use sl_viewer_world_objects::name_tag_billboard::NameTagHitTest;
 use sl_viewer_world_objects::objects::ObjectSlMotion;
 
@@ -320,16 +321,18 @@ fn setup_hover_tooltip(mut commands: Commands, root: Res<UiRoot>) {
 /// The name resolvers a tooltip reads — the same sources the name tags and the
 /// about-land floater use.
 #[derive(SystemParam)]
-struct HoverNames<'w> {
+struct HoverNames<'w, 's> {
     /// Avatar name records (display / legacy / provisional).
     avatars: Res<'w, AvatarState>,
     /// Group names (for a group-owned object or parcel).
     groups: Option<Res<'w, GroupsModel>>,
     /// The UI translator for the static labels.
     translator: Translator<'w>,
+    /// What RLV's `@shownames` and `@showloc` leave of a name or a place.
+    display: RlvDisplayFilter<'w, 's>,
 }
 
-impl HoverNames<'_> {
+impl HoverNames<'_, '_> {
     /// Resolve an owner (agent or group) to a display string, firing a name
     /// request (de-duplicated through `requested`) when it has not resolved yet.
     fn owner_name(
@@ -341,7 +344,13 @@ impl HoverNames<'_> {
         match owner {
             OwnerKey::Agent(agent) => {
                 if let Some(name) = self.avatars.shown_name_of(agent) {
-                    name.to_owned()
+                    // `LLToolPie::handleTooltipObject` anonymises every owner
+                    // while `@shownames` is held at all.
+                    if self.display.rules().names_hidden() {
+                        RlvDisplayFilter::anonym_of(&self.avatars, agent, name).to_owned()
+                    } else {
+                        name.to_owned()
+                    }
                 } else {
                     if requested.insert(agent.uuid()) {
                         commands.write(SlCommand(Command::RequestAvatarNames(vec![agent])));
@@ -560,7 +569,9 @@ fn update_hover_tooltip(
     out.state.rendered_target = target;
 
     let lines = match target {
-        Some(HoverTarget::Avatar(agent)) => Some(vec![names.avatars.label_text(agent)]),
+        Some(HoverTarget::Avatar(agent)) => {
+            Some(vec![names.display.avatar_label(&names.avatars, agent)])
+        }
         Some(HoverTarget::Object {
             root,
             root_scoped,
@@ -718,8 +729,11 @@ fn object_lines(
     }
     lines.push(prims);
 
-    // Position (region coordinates) and own-avatar distance.
-    if let Some(position) = extras.position {
+    // Position (region coordinates) and own-avatar distance; `@showloc` keeps
+    // the distance and drops the position.
+    if let Some(position) = extras.position
+        && names.display.can_show_location()
+    {
         lines.push(format!(
             "{} <{:.2}, {:.2}, {:.2}>",
             names.translator.get("hovertip-position"),
@@ -745,7 +759,7 @@ fn land_lines(
     commands: &mut MessageWriter<SlCommand>,
 ) -> Option<Vec<String>> {
     let info = parcel?.current.as_ref()?;
-    let mut lines = vec![info.name.clone()];
+    let mut lines = vec![names.display.parcel_name(&info.name).into_owned()];
     let owner = names.owner_name(info.owner, &mut state.requested_names, commands);
     lines.push(format!(
         "{} {owner}",

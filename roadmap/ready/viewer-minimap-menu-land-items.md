@@ -25,7 +25,10 @@ The minimap context menu's location entries, waiting on their floaters:
   tracking (`MapTracking` is already the shared resource).
 
 RLV can disable the location / world-map items
-([[viewer-rlv-enforce-info-hiding]]).
+([[viewer-rlv-enforce-info-hiding]]): grey *Place Profile* under `@showloc`
+and *World Map* under `@showworldmap`, from `RlvDisplayRules`
+(`can_show_location`, `can_show_world_map`), as the mini-map's
+`minimap-names-shown` condition already does for the name items.
 
 Audit 2026-10-15: both blockers are done and the floaters exist — the top
 menu bar's *About Land* / *Place Profile* open `about_land::OpenAboutLand`

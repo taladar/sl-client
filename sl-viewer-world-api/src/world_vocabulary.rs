@@ -747,6 +747,13 @@ impl AvatarState {
         ids
     }
 
+    /// Whether `agent` is an avatar this viewer knows in-world, as a full
+    /// object or a coarse map dot — the reference's `RlvUtil::isNearbyAgent`.
+    #[must_use]
+    pub fn is_nearby(&self, agent: AgentKey) -> bool {
+        self.objects.contains_key(&agent) || self.coarse.contains_key(&agent)
+    }
+
     /// Every avatar this viewer currently knows in-world, with the anchor
     /// entity whose transform places it — full objects first, then the
     /// coarse-only dots. The avatar picker's Near Me tab reads this.

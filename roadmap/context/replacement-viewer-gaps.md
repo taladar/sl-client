@@ -438,10 +438,10 @@ everyone else, text chat already works.
 `viewer-rlv-send-side-consumers` (done 2026-12-20) made the viewer's send
 paths (touch, edit, chat, teleport, …) ask the `RlvActions` façade; since
 then the floaters, the receive side, the camera, the forced actions, the
-vision effects, the blocked-object list and the console's wrapping lines
-(2026-12-22) are done too. Left: `viewer-rlv-enforce-info-hiding` (blocked on
-name tags and the mini-map). For the segment that uses RLV this is a tier-1
-subsystem; for everyone else it is invisible.
+vision effects, the blocked-object list, the console's wrapping lines and
+the information hiding (`viewer-rlv-enforce-info-hiding`, 2026-12-22) are
+done too. For the segment that uses RLV this is a tier-1 subsystem; for
+everyone else it is invisible.
 
 **Render features a resident notices.** One of these reads as a defect
 rather than an absence: `viewer-antialiasing-post` — MSAA does not work with

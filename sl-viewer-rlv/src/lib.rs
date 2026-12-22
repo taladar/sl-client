@@ -54,6 +54,7 @@
 )]
 
 pub mod blocked;
+pub mod display;
 pub mod force;
 pub mod intake;
 pub mod rlv_behaviours;

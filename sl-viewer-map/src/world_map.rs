@@ -72,6 +72,7 @@ use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
 use crate::ui_spinner::{SpinStep, SpinnerSpec, spawn_spinner};
 use crate::ui_text::set_editor_text;
 use crate::ui_text_input::{TextInputKind, TextInputSpec};
+use crate::world_api::rlv_display::RlvDisplayFilter;
 use crate::world_api::rlv_gate::RlvRefusals;
 use crate::world_api::{AvatarState, MaturityCeiling, highest_shown_maturity};
 use crate::world_map_math::{
@@ -1648,9 +1649,9 @@ fn drive_world_map_location(
     mut state: ResMut<WorldMapState>,
     model: Res<WorldMapModel>,
     mut tracking: ResMut<MapTracking>,
-    translator: Translator,
     widgets: LocationWidgets,
     panels: Query<&UiPanelShown>,
+    (translator, display, mut visibilities): (Translator, RlvDisplayFilter, Query<&mut Visibility>),
 ) {
     let LocationWidgets {
         mut fields,
@@ -1663,6 +1664,18 @@ fn drive_world_map_location(
     };
     if !panels.get(ui.root).is_ok_and(|shown| shown.0) {
         return;
+    }
+    // `@showloc` hides the coordinate fields
+    // (`LLFloaterWorldMap::enableTeleportCoordsDisplay`).
+    let location_shown = display.can_show_location();
+    for field in [ui.field_x, ui.field_y, ui.field_z] {
+        if let Ok(mut visibility) = visibilities.get_mut(field) {
+            visibility.set_if_neq(if location_shown {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+        }
     }
     if let Some((x, y)) = state.pending_local.take() {
         for (entity, value) in [(ui.field_x, x), (ui.field_y, y)] {
@@ -1726,6 +1739,10 @@ fn drive_world_map_location(
         (None, _) => translator.get("worldmap-location-none"),
         (Some(_), Some(None)) => translator.get("worldmap-location-loading"),
         (Some(_), Some(Some(CellVerdict::Empty))) => translator.get("worldmap-location-invalid"),
+        // The location field reads as the hidden region under `@showloc`.
+        (Some(_), Some(Some(CellVerdict::Region)) | None) if !location_shown => {
+            display.hidden_texts().region
+        }
         (Some(selected), Some(Some(CellVerdict::Region)) | None) => {
             location_readout(&model, selected, (x, y, z))
         }
@@ -2498,6 +2515,7 @@ fn layout_world_map_labels(
     model: Res<WorldMapModel>,
     settings: Res<ViewerSettings>,
     labels: MapLabels,
+    rlv: Option<Res<crate::world_api::rlv::RlvDisplayRules>>,
 ) {
     let MapLabels {
         computed,
@@ -2514,7 +2532,11 @@ fn layout_world_map_labels(
         .store()
         .get_bool(SETTING_REGION_NAMES)
         .unwrap_or(true)
-        && state.scale >= world_map_math::REGION_NAME_MIN_SCALE;
+        && state.scale >= world_map_math::REGION_NAME_MIN_SCALE
+        // `@showloc` draws no region names at all (`LLWorldMapView::draw`).
+        && rlv
+            .as_deref()
+            .is_none_or(|rules| rules.can_show_location());
     let Ok(surface_node) = computed.get(ui.surface) else {
         return;
     };
@@ -2643,7 +2665,7 @@ fn update_world_map_hover(
     model: Res<WorldMapModel>,
     settings: Option<Res<ViewerSettings>>,
     ceiling: Option<Res<MaturityCeiling>>,
-    translator: Translator,
+    (translator, display): (Translator, RlvDisplayFilter),
     labels: MapLabels,
 ) {
     let MapLabels {
@@ -2674,7 +2696,7 @@ fn update_world_map_hover(
             );
             if let Some(info) = model.regions.get(&key) {
                 let highest = highest_shown_maturity(settings.as_deref(), ceiling.as_deref());
-                region_tooltip_lines(&translator, info, highest, &mut lines);
+                region_tooltip_lines(&translator, &display, info, highest, &mut lines);
             }
         }
         if let Ok(node) = nodes.get_mut(ui.tooltip) {
@@ -2740,14 +2762,17 @@ fn marker_tooltip_lines(translator: &Translator, marker: &MarkerInfo, lines: &mu
 /// raise it for.
 fn region_tooltip_lines(
     translator: &Translator,
+    display: &RlvDisplayFilter,
     info: &MapRegionInfo,
     highest: Maturity,
     lines: &mut Vec<String>,
 ) {
     if let Some(name) = &info.name {
+        // `LLWorldMapView::handleToolTip` under `@showloc`: the hidden-region
+        // text in the name's place.
         lines.push(translator.format(
             "worldmap-tooltip-region",
-            &TransArgs::new().text("name", name.as_ref()),
+            &TransArgs::new().text("name", &display.region_name(name.as_ref())),
         ));
     }
     let maturity_key = match info.maturity {

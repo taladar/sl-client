@@ -123,10 +123,12 @@
 //! decodes a line it is handed.
 
 mod actions;
+pub mod anonym;
 mod behaviour;
 mod blocked;
 mod camera;
 mod command;
+mod display;
 mod environment;
 mod extension;
 mod force;
@@ -166,6 +168,7 @@ pub use camera::{
     RlvCameraView, RlvDistanceRange, RlvFocusTarget, RlvFovRange,
 };
 pub use command::{RLV_PREFIX, RlvCommand, RlvParam, RlvParamKind, RlvParseError};
+pub use display::{RlvHoverTextPlace, RlvInfoHiding, RlvParcelAccess, RlvViewKind};
 pub use environment::{
     RLV_ENV_SETTINGS, RlvColorComponent, RlvEnvCommand, RlvEnvKind, RlvEnvRequest, RlvEnvResult,
     RlvEnvSetting, RlvEnvSettingDef, RlvEnvSource, RlvEnvValue, RlvSkyBody, RlvSkyField,

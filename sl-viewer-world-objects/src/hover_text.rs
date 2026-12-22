@@ -39,6 +39,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::text::TextBounds;
+use sl_viewer_world_api::rlv::RlvHoverTextPlace;
+use sl_viewer_world_api::rlv_display::RlvDisplayFilter;
 
 use crate::name_tag_billboard::tag_render_layers;
 use crate::name_tag_billboard::{
@@ -122,6 +124,8 @@ pub fn register_settings(settings: &mut sl_viewer_settings::ViewerSettings) {
 /// `llSetText("")` clears it); a terse motion update never touches it.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ObjectFloatingText {
+    /// The object the text floats over, which `@showhovertext:<uuid>` names.
+    pub(crate) object: sl_client_bevy::Uuid,
     /// The text (already trimmed of the trailing NUL by the decode).
     pub(crate) text: String,
     /// The RGBA colour, **as transmitted** — the alpha byte is inverted on the
@@ -139,10 +143,16 @@ impl ObjectFloatingText {
 
     /// The composed tag content: one line per `\r` / `\n`-separated source line,
     /// all in the object's colour at the name font tier (`getFontSansSerif`).
+    #[cfg(test)]
     fn to_content(&self) -> TagContent {
+        self.content_of(&self.text)
+    }
+
+    /// [`Self::to_content`] of `text` — the object's text as RLV lets it be
+    /// drawn — or a content with no lines when RLV hides it.
+    fn content_of(&self, text: &str) -> TagContent {
         let color = self.color();
-        let lines: Vec<TagLine> = self
-            .text
+        let lines: Vec<TagLine> = text
             .split(['\r', '\n'])
             .map(|line| TagLine {
                 text: line.to_owned(),
@@ -233,21 +243,50 @@ fn object_pull_radius(scale: &sl_client_bevy::Vector) -> f32 {
 /// [`ObjectFloatingText`]: a changed text (re)composes the billboard's content
 /// in place (spawning it on first sight), the compare-then-assign on
 /// [`TagContent`] keeping the layout pipeline quiet when nothing shown changed.
+///
+/// The text is drawn as RLV's information hiding lets it be
+/// ([`RlvDisplayFilter::hover_text`]): gone under `@showhovertext*`, and with
+/// the location and the hidden names taken out under `@showloc`, `@shownames`
+/// and `@shownearby`. When those restrictions change every text is composed
+/// again, as the reference's `LLHUDText::refreshAllObjectText`.
 pub(crate) fn sync_object_hover_text(
     mut commands: Commands,
-    changed: Query<
-        (
-            Entity,
-            &ObjectFloatingText,
-            &ObjectSlMotion,
-            Option<&HoverTextLabel>,
-        ),
-        Changed<ObjectFloatingText>,
-    >,
+    texts: Query<(
+        Entity,
+        Ref<ObjectFloatingText>,
+        &ObjectSlMotion,
+        Option<&HoverTextLabel>,
+    )>,
     mut contents: Query<(&mut TagContent, &mut NameTagPullRadius), With<HoverText>>,
+    rlv: RlvDisplayFilter,
+    avatars: Option<Res<sl_viewer_world_api::AvatarState>>,
 ) {
-    for (object, floating, motion, label) in &changed {
-        let content = floating.to_content();
+    let recompose_all = rlv.is_changed();
+    for (object, floating, motion, label) in &texts {
+        if !recompose_all && !floating.is_changed() {
+            continue;
+        }
+        // Floating text on a HUD is never mirrored here, so every text is a
+        // world object's or a body attachment's.
+        let shown = match avatars.as_deref() {
+            Some(avatars) => rlv.hover_text(
+                floating.object,
+                RlvHoverTextPlace::World,
+                &floating.text,
+                avatars,
+            ),
+            None => rlv
+                .rules()
+                .can_show_hover_text(floating.object, RlvHoverTextPlace::World)
+                .then(|| floating.text.clone()),
+        };
+        let content = shown.map_or_else(
+            || TagContent {
+                lines: Vec::new(),
+                base_color: floating.color(),
+            },
+            |text| floating.content_of(&text),
+        );
         let pull_radius = object_pull_radius(&motion.scale);
         if let Some(label) = label {
             if let Ok((mut existing, mut radius)) = contents.get_mut(label.0) {
@@ -364,7 +403,7 @@ pub(crate) fn follow_hover_text(
     cameras: Query<&GlobalTransform, With<sl_viewer_world_api::ViewerCamera>>,
     objects: HoverTextObjects,
     settings: Option<Res<sl_viewer_settings::ViewerSettings>>,
-    mut billboards: Query<(&HoverText, &mut Transform, &mut Visibility)>,
+    mut billboards: Query<(&HoverText, &TagContent, &mut Transform, &mut Visibility)>,
     mut logged: Local<bevy::ecs::entity::EntityHashSet>,
 ) {
     let Ok(camera_transform) = cameras.single() else {
@@ -378,12 +417,13 @@ pub(crate) fn follow_hover_text(
     // lift so a "too low" report can be read against the object's real size.
     let log_anchor = std::env::var_os("SL_VIEWER_LOG_HOVER_TEXT").is_some();
 
-    for (hover, mut transform, mut visibility) in &mut billboards {
+    for (hover, content, mut transform, mut visibility) in &mut billboards {
         let Ok((object_world, motion)) = objects.objects.get(hover.object) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        if !placement.show {
+        // No lines: RLV hides this text (`@showhovertext*`).
+        if !placement.show || content.lines.is_empty() {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
@@ -508,12 +548,14 @@ mod tests {
     #[test]
     fn alpha_byte_is_inverted() {
         let opaque = ObjectFloatingText {
+            object: sl_client_bevy::Uuid::nil(),
             text: "Vendor".to_owned(),
             raw_color: [255, 128, 0, 0],
         };
         assert!((opaque.color().to_srgba().alpha - 1.0).abs() < f32::EPSILON);
 
         let invisible = ObjectFloatingText {
+            object: sl_client_bevy::Uuid::nil(),
             text: "Hidden".to_owned(),
             raw_color: [255, 255, 255, 255],
         };
@@ -525,6 +567,7 @@ mod tests {
     #[test]
     fn multiline_splits_on_cr_and_lf() {
         let floating = ObjectFloatingText {
+            object: sl_client_bevy::Uuid::nil(),
             text: "Line 1\nLine 2\rLine 3".to_owned(),
             raw_color: [10, 20, 30, 0],
         };
@@ -586,6 +629,7 @@ mod tests {
         );
 
         let text = || ObjectFloatingText {
+            object: sl_client_bevy::Uuid::nil(),
             text: "Vendor".to_owned(),
             raw_color: [255, 255, 255, 0],
         };

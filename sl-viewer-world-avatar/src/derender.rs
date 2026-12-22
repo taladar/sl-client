@@ -602,6 +602,18 @@ pub(crate) fn clear_friends_only_on_teleport(
     info!("friends-only render filter cleared on teleport");
 }
 
+/// What decides whether the own avatar is drawn at all
+/// ([`OwnAvatarView::current`]).
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct OwnViewFacts<'w> {
+    /// The camera mode (mouselook hides the body unless shown in first person).
+    mode: Option<Res<'w, CameraMode>>,
+    /// Whether the body is shown in first person.
+    body_visible: Option<Res<'w, FirstPersonAvatarVisible>>,
+    /// RLV's `@showself` / `@showselfhead`.
+    rlv: Option<Res<'w, sl_viewer_world_api::rlv::RlvDisplayRules>>,
+}
+
 /// Hide (rather than despawn) the placeholder of every avatar the viewer is not
 /// drawing, and un-hide the rest.
 ///
@@ -615,8 +627,8 @@ pub(crate) fn clear_friends_only_on_teleport(
 /// positions directly).
 ///
 /// It is also where the **own** avatar disappears in mouselook when the
-/// `FirstPersonAvatarVisible` setting hides the body
-/// ([`OwnAvatarView::Hidden`]). That used to be a second system writing the same
+/// `FirstPersonAvatarVisible` setting hides the body, and under RLV's
+/// `@showself` ([`OwnAvatarView::Hidden`]). That used to be a second system writing the same
 /// anchor's `Visibility` every frame, unordered against this one, so which of
 /// the two won was down to the scheduler: one writer per component is what
 /// makes the result the rules' and not the executor's.
@@ -624,14 +636,16 @@ pub(crate) fn hide_suppressed_avatars(
     list: Res<DerenderList>,
     avatars: Res<AvatarState>,
     identity: Option<Res<SlIdentity>>,
-    mode: Option<Res<CameraMode>>,
-    body_visible: Option<Res<FirstPersonAvatarVisible>>,
+    own_view: OwnViewFacts,
     suppress_all: Option<Res<sl_viewer_world_api::SuppressAllAvatars>>,
     mut visibilities: Query<&mut Visibility>,
 ) {
     let own = identity.as_deref().and_then(|identity| identity.agent_id);
-    let own_hidden =
-        OwnAvatarView::current(mode.as_deref(), body_visible.as_deref()) == OwnAvatarView::Hidden;
+    let own_hidden = OwnAvatarView::current(
+        own_view.mode.as_deref(),
+        own_view.body_visible.as_deref(),
+        own_view.rlv.as_deref(),
+    ) == OwnAvatarView::Hidden;
     for (agent, anchor) in avatars.known_agents() {
         let Ok(mut visibility) = visibilities.get_mut(anchor) else {
             continue;

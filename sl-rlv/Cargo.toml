@@ -16,6 +16,7 @@ publish = { workspace = true }
 exclude = { workspace = true }
 
 [dependencies]
+regex = { workspace = true }
 thiserror = { workspace = true }
 uuid = { workspace = true }
 

@@ -138,6 +138,12 @@ pub const SELF_STANDING: &str = "self-standing";
 /// Friend", matching the reference's `Avatar.EnableAddFriend`.
 pub const TARGET_NOT_FRIEND: &str = "target-not-friend";
 
+/// Holds when RLV's `@shownames` lets the user see who the picked agent is —
+/// enables the slices that would say or act on it: Profile, IM, Add to Set and
+/// the alias (the reference's `RLV.CanShowName` on
+/// `menu_pie_avatar_other.xml`).
+pub const TARGET_NAME_SHOWN: &str = "target-name-shown";
+
 /// Holds when the picked agent is **not** already pinned to "always draw in
 /// full" — enables More ▸ Render ▸ Fully.
 pub const TARGET_RENDER_NOT_FULLY: &str = "target-render-not-fully";
@@ -220,7 +226,7 @@ static OTHER_ADD_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-add-to-set",
                 action: "add-to-set",
-                when: None,
+                when: Some(TARGET_NAME_SHOWN),
             }),
         },
         // A **deliberate addition**: the reference reaches its pseudonyms only
@@ -232,7 +238,7 @@ static OTHER_ADD_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-set-alias",
                 action: "set-alias",
-                when: None,
+                when: Some(TARGET_NAME_SHOWN),
             }),
         },
     ],
@@ -443,7 +449,7 @@ pub static AVATAR_OTHER_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-profile",
                 action: "profile",
-                when: None,
+                when: Some(TARGET_NAME_SHOWN),
             }),
         },
         PieEntry {
@@ -487,7 +493,7 @@ pub static AVATAR_OTHER_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-im",
                 action: "im",
-                when: None,
+                when: Some(TARGET_NAME_SHOWN),
             }),
         },
     ],
@@ -1255,6 +1261,7 @@ fn open_avatar_menu(
     rlv: RlvGate,
     mut target: ResMut<AvatarMenuTarget>,
     mut pies: MessageWriter<OpenPieMenu>,
+    display: crate::world_api::rlv_display::RlvDisplayFilter,
 ) {
     let MenuConditionFacts {
         identity,
@@ -1281,6 +1288,9 @@ fn open_avatar_menu(
             let mut conditions = Vec::new();
             if !friends.is_friend(request.agent) {
                 conditions.push(TARGET_NOT_FRIEND);
+            }
+            if display.can_show_name(request.agent.uuid()) {
+                conditions.push(TARGET_NAME_SHOWN);
             }
             // The Render sub-pie greys out the decision already in force for
             // this person, so the pie also *reads* their standing exception.
@@ -1528,8 +1538,8 @@ fn clear_ground_sit_on_move(
 #[cfg(test)]
 mod tests {
     use super::{
-        AVATAR_OTHER_PIE, AVATAR_SELF_PIE, SELF_SITTING, SELF_STANDING, TARGET_NOT_FRIEND,
-        UNIMPLEMENTED,
+        AVATAR_OTHER_PIE, AVATAR_SELF_PIE, SELF_SITTING, SELF_STANDING, TARGET_NAME_SHOWN,
+        TARGET_NOT_FRIEND, UNIMPLEMENTED,
     };
     use crate::pie_menu::{
         Compass, PieAddress, PieConditions, PieContent, PieMenuDef, ResolvedSlot, SlotOutcome,
@@ -1784,11 +1794,17 @@ mod tests {
             "Add as Friend must be disabled for a friend"
         );
 
-        // IM is unconditional on the other-avatar root.
-        let other = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::default());
+        // IM is live on the other-avatar root whenever RLV lets the user see
+        // who it is.
+        let other = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::new([TARGET_NAME_SHOWN]));
         let im = slot_at(&other, Compass::SouthEast)?;
         assert_eq!(im.outcome, SlotOutcome::Action("im"));
-        assert!(im.enabled, "IM must always be available on another avatar");
+        assert!(im.enabled, "IM must be available on another avatar");
+
+        // Under `@shownames` IM and Profile are greyed (`RLV.CanShowName`).
+        let anonymous = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::default());
+        assert!(!slot_at(&anonymous, Compass::SouthEast)?.enabled, "IM");
+        assert!(!slot_at(&anonymous, Compass::East)?.enabled, "Profile");
         Ok(())
     }
 
@@ -1828,9 +1844,9 @@ mod tests {
     /// reference menu shape is present even before the features are.
     #[test]
     fn unimplemented_entries_are_disabled_but_present() -> Result<(), TestError> {
-        // No conditions held except standing (so Sit/Stand resolve) — the shape
-        // the live viewer opens the other pie in has no sentinel.
-        let other = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::default());
+        // No conditions held but the name being shown (no RLV) — the shape the
+        // live viewer opens the other pie in has no sentinel.
+        let other = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::new([TARGET_NAME_SHOWN]));
         let go_to = slot_at(&other, Compass::North)?;
         assert_eq!(go_to.outcome, SlotOutcome::Action("go-to"));
         assert!(
@@ -1846,7 +1862,8 @@ mod tests {
             !slot_at(&other, Compass::SouthWest)?.enabled,
             "Pay is a placeholder and must read disabled"
         );
-        // Profile went live with the profile floater: unconditional, like IM.
+        // Profile went live with the profile floater: gated only on RLV's
+        // `@shownames`, like IM.
         let profile = slot_at(&other, Compass::East)?;
         assert_eq!(profile.outcome, SlotOutcome::Action("profile"));
         assert!(

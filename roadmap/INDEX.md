@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 255 |
+| ready | 254 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1767 |
+| done | 1768 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (255)
+## ready (254)
 
 ### viewer
 
@@ -810,10 +810,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-resync-animations`](ready/viewer-resync-animations.md) — Resync
   animations action
-- [`viewer-rlv-enforce-info-hiding`](ready/viewer-rlv-enforce-info-hiding.md) —
-  RLV — information hiding / anonymisation layer (blocked by
-  `viewer-rlv-restriction-state` (done), `viewer-name-tags-decorations` (done),
-  `viewer-minimap` (done))
 - [`viewer-screen-space-reflections`](ready/viewer-screen-space-reflections.md)
   — Screen-space reflections (SSR)
 - [`viewer-script-limits`](ready/viewer-script-limits.md) — Script limits —
@@ -1081,7 +1077,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1767)
+## done (1768)
 
 ### protocol
 
@@ -3136,6 +3132,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — RLV — forced actions and the #RLV inventory sub-protocol (blocked by
   `viewer-rlv-restriction-state` (done), `viewer-sit-stand-actions` (done),
   `viewer-inventory-folder-tree` (done))
+- [`viewer-rlv-enforce-info-hiding`](done/viewer-rlv-enforce-info-hiding.md) —
+  RLV — information hiding / anonymisation layer (blocked by
+  `viewer-rlv-restriction-state` (done), `viewer-name-tags-decorations` (done),
+  `viewer-minimap` (done))
 - [`viewer-rlv-enforce-receive-side`](done/viewer-rlv-enforce-receive-side.md) —
   RLV — receive-side chat/IM filters and redirect (blocked by
   `viewer-rlv-restriction-state` (done))
