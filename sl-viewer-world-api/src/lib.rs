@@ -28,6 +28,7 @@
 
 pub mod content_rating;
 pub mod edit_selection;
+pub mod name_tag_tints;
 pub mod object_components;
 pub mod object_flags;
 pub mod object_graph;
@@ -51,6 +52,7 @@ pub mod world_vocabulary;
 
 pub use content_rating::*;
 pub use edit_selection::*;
+pub use name_tag_tints::*;
 pub use object_components::*;
 pub use object_flags::*;
 pub use object_graph::*;

@@ -27,8 +27,13 @@ voice-activity plus gain/mute commands):
   audio backend's settings).
 - **Speaking indicators elsewhere** — the same per-agent activity data
   drives indicators in the conversations floater's participant lists
-  ([[viewer-social-im-conversations]]) and the voice dot near the name
-  tag ([[viewer-name-tags-decorations]] hooks it in).
+  ([[viewer-social-im-conversations]]) and the **voice dot over the
+  avatar's head**: the reference's `LLVoiceVisualizer`
+  (`LLVOAvatar::mVoiceVisualizer`, `idleUpdateVoiceVisualizer`), a dot
+  with sound waves drawn above the head — not part of the name tag
+  itself — sized by the speaker's amplitude. Moved here from
+  [[viewer-name-tags-decorations]], which finished without it because
+  there was no voice activity to drive it.
 
 Reference (Firestorm, read-only): `fsfloatervoicecontrols`,
 `floater_fs_voice_controls.xml`, `llvoicechannel`,

@@ -3095,6 +3095,7 @@ fn apply_command(
             session.undo_land(now)?;
         }
         Command::SetDrawDistance(far) => session.set_draw_distance(far.clone()),
+        Command::SetHideTitle(hide) => session.set_hide_title(*hide),
         Command::RequestMapBlocks {
             min_x,
             max_x,

@@ -352,6 +352,7 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity, font_siz
         SliderStep(0.05),
         font_size,
     );
+    spawn_name_tag_decoration_rows(commands, panel, font_size);
 
     spawn_pref_section(commands, panel, "preferences-section-away", font_size);
     spawn_pref_combo(
@@ -388,6 +389,85 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity, font_siz
             ("preferences-afk-10-min", SettingValue::U32(600)),
             ("preferences-afk-30-min", SettingValue::U32(1_800)),
             ("preferences-afk-60-min", SettingValue::U32(3_600)),
+        ],
+        font_size,
+    );
+}
+
+/// The name-tag rows of `viewer-name-tags-decorations`: the brief mode, the
+/// placement, the own title, and the contact-set and client-tag colouring.
+fn spawn_name_tag_decoration_rows(commands: &mut Commands, panel: Entity, font_size: f32) {
+    use crate::name_tag_billboard as billboard;
+    use crate::name_tag_content as content;
+    crate::preferences::spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-name-tag-show-briefly",
+        SettingBinding::global(billboard::SETTING_SHOW_BRIEFLY),
+        font_size,
+    );
+    spawn_pref_slider(
+        commands,
+        panel,
+        "preferences-row-name-tag-show-time",
+        SettingBinding::global(billboard::SETTING_SHOW_TIME),
+        SliderRange::new(1.0, 60.0),
+        SliderStep(1.0),
+        font_size,
+    );
+    crate::preferences::spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-name-tag-legacy-position",
+        SettingBinding::global(billboard::SETTING_LEGACY_POSITION),
+        font_size,
+    );
+    spawn_pref_slider(
+        commands,
+        panel,
+        "preferences-row-name-tag-z-offset",
+        SettingBinding::global(billboard::SETTING_Z_OFFSET),
+        SliderRange::new(-2.0, 2.0),
+        SliderStep(0.1),
+        font_size,
+    );
+    crate::preferences::spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-name-tag-hide-own-title",
+        SettingBinding::global(content::SETTING_HIDE_OWN_GROUP_TITLE),
+        font_size,
+    );
+    crate::preferences::spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-name-tag-contact-set-color",
+        SettingBinding::global(content::SETTING_CONTACT_SET_COLOR),
+        font_size,
+    );
+    spawn_pref_combo(
+        commands,
+        panel,
+        "preferences-row-name-tag-client-tags",
+        SettingBinding::global(content::SETTING_CLIENT_TAG_VISIBILITY),
+        &[
+            ("preferences-client-tags-off", SettingValue::U32(0)),
+            ("preferences-client-tags-known", SettingValue::U32(1)),
+            ("preferences-client-tags-list", SettingValue::U32(2)),
+            ("preferences-client-tags-all", SettingValue::U32(3)),
+        ],
+        font_size,
+    );
+    spawn_pref_combo(
+        commands,
+        panel,
+        "preferences-row-name-tag-client-tag-color",
+        SettingBinding::global(content::SETTING_CLIENT_TAG_COLOR),
+        &[
+            ("preferences-client-tag-color-off", SettingValue::U32(0)),
+            ("preferences-client-tag-color-viewer", SettingValue::U32(1)),
+            ("preferences-client-tag-color-tag", SettingValue::U32(2)),
+            ("preferences-client-tag-color-own", SettingValue::U32(3)),
         ],
         font_size,
     );

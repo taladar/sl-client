@@ -38,7 +38,13 @@ use std::collections::HashSet;
 
 use sl_client_bevy::{AgentKey, ChatAudible, SlEvent, SlSessionEvent};
 
-use sl_viewer_world_objects::name_tag_billboard::{NameTag, TagContent, TagLine, TagLineSize};
+use sl_viewer_world_objects::name_tag_billboard::{
+    NameTag, TagContent, TagLine, TagLineOverflow, TagLineSize,
+};
+
+use crate::name_tag_client_tags::ClientTag;
+use crate::name_tag_rez::RezStatus;
+pub use crate::name_tag_rez::SETTING_SHOW_REZ_STATE;
 
 // Every tag-line toggle but the autorespond one is bound by the preferences
 // general tab, so the keys live in `sl-viewer-settings`; the defaults and the
@@ -53,10 +59,10 @@ use sl_viewer_world_objects::name_tag_billboard::{NameTag, TagContent, TagLine, 
 // the box the number appears only on an avatar the complexity limit is actually
 // doing something about.
 pub use sl_viewer_settings::keys::name_tag_content::{
-    SETTING_COLOR_BY_DISTANCE, SETTING_SHOW_COMPLEXITY, SETTING_SHOW_COMPLEXITY_WHEN_LIMITED_ONLY,
-    SETTING_SHOW_DISPLAY_NAMES, SETTING_SHOW_DISTANCE, SETTING_SHOW_FRIEND_COLOR,
-    SETTING_SHOW_GROUP_TITLES, SETTING_SHOW_OWN_COMPLEXITY, SETTING_SHOW_TYPING,
-    SETTING_SHOW_USERNAMES,
+    SETTING_COLOR_BY_DISTANCE, SETTING_CONTACT_SET_COLOR, SETTING_HIDE_OWN_GROUP_TITLE,
+    SETTING_SHOW_COMPLEXITY, SETTING_SHOW_COMPLEXITY_WHEN_LIMITED_ONLY, SETTING_SHOW_DISPLAY_NAMES,
+    SETTING_SHOW_DISTANCE, SETTING_SHOW_FRIEND_COLOR, SETTING_SHOW_GROUP_TITLES,
+    SETTING_SHOW_OWN_COMPLEXITY, SETTING_SHOW_TYPING, SETTING_SHOW_USERNAMES,
 };
 
 /// Show the `Auto-Response` status on the **own** tag while an autorespond
@@ -194,7 +200,7 @@ pub fn ingest_tag_statuses(
     reason = "each flag is an independent avatar state feeding one line or colour of \
               the tag; folding them into enums would just obscure the mapping"
 )]
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct TagInputs<'a> {
     /// Whether this is the logged-in avatar's own tag.
     pub(crate) is_self: bool,
@@ -241,6 +247,17 @@ pub(crate) struct TagInputs<'a> {
     /// Whether the viewer is currently limiting this avatar (drawing them as a
     /// jellydoll) — what the "only when limited" mode keys off.
     pub(crate) is_limited: bool,
+    /// How far the avatar has rezzed: a cloud's `Loading...` status, and the
+    /// rez-state debug line.
+    pub(crate) rez_status: Option<RezStatus>,
+    /// The avatar's client tag, resolved under the client-tag settings.
+    pub(crate) client_tag: Option<ClientTag>,
+    /// The contact-set colour the people layer gives this tag, if the user
+    /// colours tags by contact set and the avatar is in a set.
+    pub(crate) contact_set_color: Option<Color>,
+    /// The colour the avatar is marked with on the minimap, which wins over
+    /// every other tag colour.
+    pub(crate) mark_color: Option<Color>,
 }
 
 /// The name-tag content toggles, resolved from the settings store once per
@@ -280,6 +297,10 @@ pub(crate) struct TagToggles {
     /// The attachment-area limit, in square metres, past which the texture-area
     /// line appears; `0` = no limit, so it never does.
     pub(crate) area_limit_m2: f32,
+    /// [`SETTING_SHOW_REZ_STATE`].
+    pub(crate) show_rez_state: bool,
+    /// [`SETTING_HIDE_OWN_GROUP_TITLE`].
+    pub(crate) hide_own_group_title: bool,
 }
 
 impl Default for TagToggles {
@@ -298,6 +319,8 @@ impl Default for TagToggles {
             complexity_when_limited_only: true,
             complexity_limit: 0,
             area_limit_m2: 0.0,
+            show_rez_state: false,
+            hide_own_group_title: false,
         }
     }
 }
@@ -331,6 +354,8 @@ impl TagToggles {
             area_limit_m2: store
                 .get_f32(crate::avatar_complexity::SETTING_SURFACE_AREA_LIMIT)
                 .unwrap_or(0.0),
+            show_rez_state: get(SETTING_SHOW_REZ_STATE, false),
+            hide_own_group_title: get(SETTING_HIDE_OWN_GROUP_TITLE, false),
         }
     }
 }
@@ -486,8 +511,14 @@ fn is_linden(record: Option<&sl_viewer_world_api::NameRecord>) -> bool {
 /// Assemble one avatar's tag content — the reference's
 /// `idleUpdateNameTagText` line order and `getNameTagColor` precedence, pure
 /// and unit-testable. Line order, top to bottom: status (comma-joined
-/// `Away` / `Unavailable` / `Auto-Response` / `Blocked` / `Typing`), group
-/// title, name, username, distance.
+/// `Away` / `Unavailable` / `Auto-Response` / `Blocked` /
+/// `(Editing Appearance)` / `Loading...` / `Typing`), group title, name (with
+/// a client tag's `(Viewer)`), username, distance, render cost, rez state.
+///
+/// The colour chain is the reference's: the identity colour (self, a friend,
+/// blocked, a Linden, else the display-name base), then a contact set's colour,
+/// then a minimap mark's; where the user picked none of those, a whole-tag
+/// distance tint and then a client tag's colour may still apply.
 pub(crate) fn compose_tag(
     inputs: &TagInputs<'_>,
     toggles: &TagToggles,
@@ -508,27 +539,48 @@ pub(crate) fn compose_tag(
     } else {
         colors.default
     };
-    let base_color = if inputs.is_self {
+    let shows_friend_color = inputs.is_friend && toggles.show_friend_color;
+    let identity_color = if inputs.is_self {
         colors.self_
-    } else if inputs.is_friend && toggles.show_friend_color {
+    } else if shows_friend_color {
         colors.friend
     } else if inputs.is_muted {
         colors.muted
     } else if is_linden(inputs.record) {
         colors.linden
-    } else if toggles.color_by_distance {
-        // The whole-tag distance tint applies only when no identity colour
-        // (self / friend) claimed the tag.
-        inputs.distance_m.map_or(display_base, |distance| {
-            distance_band_color(distance, colors)
-        })
     } else {
         display_base
+    };
+    // A contact set's colour, then a minimap mark, override the identity
+    // colour (`getNameTagColor`: contact sets after `colorize`, the mark last).
+    let marked_color = inputs
+        .mark_color
+        .or(inputs.contact_set_color)
+        .unwrap_or(identity_color);
+    // What the user picked for this person — a friend colour, a contact set, a
+    // mark — is never overridden by the two automatic tints below
+    // (`special_color_override`).
+    let user_picked =
+        shows_friend_color || inputs.contact_set_color.is_some() || inputs.mark_color.is_some();
+    let base_color = if user_picked || inputs.is_self {
+        marked_color
+    } else if toggles.color_by_distance
+        && let Some(distance) = inputs.distance_m
+    {
+        // The distance tint wins over a client tag's colour, as the reference
+        // applies it after.
+        distance_band_color(distance, colors)
+    } else {
+        inputs
+            .client_tag
+            .as_ref()
+            .and_then(|tag| tag.color)
+            .unwrap_or(marked_color)
     };
 
     let mut lines = Vec::new();
 
-    // --- Status line (small, tag colour): Away, Blocked, Typing. ---
+    // --- Status line (small, tag colour), in the reference's order. ---
     let mut states: Vec<&str> = Vec::new();
     if inputs.is_away {
         states.push("Away");
@@ -541,13 +593,18 @@ pub(crate) fn compose_tag(
     if inputs.is_autoresponse && toggles.show_autoresponse {
         states.push("Auto-Response");
     }
+    if inputs.is_muted && !inputs.is_self {
+        states.push("Blocked");
+    }
     // The reference shows this for the own and other avatars alike (the CUSTOMIZE
     // animation is signalled either way).
     if inputs.is_editing_appearance {
         states.push("(Editing Appearance)");
     }
-    if inputs.is_muted && !inputs.is_self {
-        states.push("Blocked");
+    // A cloud says it is still loading — unless it is blocked, which says
+    // more about it.
+    if inputs.rez_status == Some(RezStatus::MissingParts) && !inputs.is_muted {
+        states.push("Loading...");
     }
     if inputs.is_typing && toggles.show_typing && !inputs.is_self {
         states.push("Typing");
@@ -557,18 +614,22 @@ pub(crate) fn compose_tag(
             text: states.join(", "),
             size: TagLineSize::Small,
             color: base_color,
+            overflow: TagLineOverflow::Wrap,
         });
     }
 
-    // --- Group title (small, tag colour). ---
+    // --- Group title (small, tag colour). Your own can be hidden, which the
+    // simulator is told too, so nobody else sees it either. ---
     if toggles.show_group_titles
+        && !(inputs.is_self && toggles.hide_own_group_title)
         && let Some(title) = inputs.title
         && !title.is_empty()
     {
         lines.push(TagLine {
-            text: title.to_owned(),
+            text: title.chars().map(replace_control).collect(),
             size: TagLineSize::Small,
             color: base_color,
+            overflow: TagLineOverflow::Ellipsis,
         });
     }
 
@@ -585,10 +646,20 @@ pub(crate) fn compose_tag(
             }
         })
         .map_or_else(|| inputs.provisional.clone(), str::to_owned);
+    // A client tag names the viewer after the name, as `Name (Viewer)`.
+    let name = match inputs
+        .client_tag
+        .as_ref()
+        .and_then(|tag| tag.name.as_deref())
+    {
+        Some(viewer) => format!("{name} ({viewer})"),
+        None => name,
+    };
     lines.push(TagLine {
         text: name,
         size: TagLineSize::Name,
         color: base_color,
+        overflow: TagLineOverflow::Ellipsis,
     });
 
     // --- Username line (small, desaturated) under a custom display name. ---
@@ -600,6 +671,7 @@ pub(crate) fn compose_tag(
             text: username.to_owned(),
             size: TagLineSize::Small,
             color: scale_rgb(base_color, USERNAME_DESATURATE),
+            overflow: TagLineOverflow::Ellipsis,
         });
     }
 
@@ -612,6 +684,7 @@ pub(crate) fn compose_tag(
             text: format!("{distance:.2} m"),
             size: TagLineSize::Small,
             color: distance_band_color(distance, colors),
+            overflow: TagLineOverflow::Wrap,
         });
     }
 
@@ -635,6 +708,7 @@ pub(crate) fn compose_tag(
             } else {
                 complexity_color(complexity, toggles.complexity_limit)
             },
+            overflow: TagLineOverflow::Wrap,
         });
         if toggles.area_limit_m2 > 0.0 && inputs.attachment_area_m2 > toggles.area_limit_m2 {
             let area = inputs.attachment_area_m2.round();
@@ -642,11 +716,97 @@ pub(crate) fn compose_tag(
                 text: format!("Texture Area: {area:.0} m²"),
                 size: TagLineSize::Small,
                 color: TEXTURE_AREA_COLOR,
+                overflow: TagLineOverflow::Wrap,
             });
         }
     }
 
+    // --- The rez-state debug line (small, tag colour), last. ---
+    if toggles.show_rez_state
+        && let Some(status) = inputs.rez_status
+    {
+        lines.push(TagLine {
+            text: status.label().to_owned(),
+            size: TagLineSize::Small,
+            color: base_color,
+            overflow: TagLineOverflow::Ellipsis,
+        });
+    }
+
     TagContent { lines, base_color }
+}
+
+/// A group title's ASCII control characters drawn as the reference draws them
+/// (`LLStringFn::replace_ascii_controlchars` with `LL_UNKNOWN_CHAR`, `?`): a
+/// title is anyone's free text, and a control character has no glyph.
+const fn replace_control(character: char) -> char {
+    if character.is_ascii_control() {
+        '?'
+    } else {
+        character
+    }
+}
+
+/// The two client-tag modes, from the settings store (off and the per-UUID
+/// colouring, the reference's defaults, without one).
+fn client_tag_modes(
+    settings: Option<&sl_viewer_settings::ViewerSettings>,
+) -> (
+    crate::name_tag_client_tags::ClientTagVisibility,
+    crate::name_tag_client_tags::ClientTagColoring,
+) {
+    use crate::name_tag_client_tags::{
+        ClientTagColoring, ClientTagVisibility, SETTING_CLIENT_TAG_COLOR,
+        SETTING_CLIENT_TAG_VISIBILITY,
+    };
+    let Some(settings) = settings else {
+        return (ClientTagVisibility::default(), ClientTagColoring::default());
+    };
+    let store = settings.store();
+    (
+        store.get_u32(SETTING_CLIENT_TAG_VISIBILITY).map_or_else(
+            |_| ClientTagVisibility::default(),
+            ClientTagVisibility::from_setting,
+        ),
+        store.get_u32(SETTING_CLIENT_TAG_COLOR).map_or_else(
+            |_| ClientTagColoring::default(),
+            ClientTagColoring::from_setting,
+        ),
+    )
+}
+
+/// Tell the simulator to hide (or show) the own group title whenever
+/// [`SETTING_HIDE_OWN_GROUP_TITLE`] changes, and again for each new login
+/// (the session starts with the flag clear) — the reference sets the
+/// `AgentUpdate` hide-title flag from `RenderHideGroupTitle` on every send.
+pub fn send_hide_own_group_title(
+    settings: Option<Res<sl_viewer_settings::ViewerSettings>>,
+    identity: Option<Res<sl_client_bevy::SlIdentity>>,
+    mut writer: MessageWriter<sl_client_bevy::SlCommand>,
+    mut sent: Local<Option<(sl_client_bevy::Uuid, bool)>>,
+) {
+    // Each login is a new session id, and a new session starts with the flag
+    // clear.
+    let Some(session) = identity.and_then(|identity| identity.session_id) else {
+        *sent = None;
+        return;
+    };
+    let hide = settings.is_some_and(|settings| {
+        settings
+            .store()
+            .get_bool(SETTING_HIDE_OWN_GROUP_TITLE)
+            .unwrap_or(false)
+    });
+    let told = match *sent {
+        Some((told_session, told_hide)) if told_session == session => told_hide,
+        _ => false,
+    };
+    if told != hide {
+        writer.write(sl_client_bevy::SlCommand(
+            sl_client_bevy::Command::SetHideTitle(hide),
+        ));
+    }
+    *sent = Some((session, hide));
 }
 
 /// The AWAY built-in animation's id, resolved once — the signalled-set entry
@@ -710,6 +870,14 @@ pub struct NameTagFacts<'w> {
     identity: Option<Res<'w, sl_client_bevy::SlIdentity>>,
     /// The settings store the content toggles and colours are read from.
     settings: Option<Res<'w, sl_viewer_settings::ViewerSettings>>,
+    /// The contact-set and minimap-mark colours the people layer publishes.
+    tints: Option<Res<'w, sl_viewer_world_api::NameTagTints>>,
+    /// Each avatar's client-tag face.
+    client_faces: Res<'w, crate::name_tag_client_tags::ClientTagFaces>,
+    /// Each avatar's listed attachments, for the rez state.
+    listed_attachments: Res<'w, crate::name_tag_rez::ListedAttachments>,
+    /// The decoded textures, for whether an avatar's bakes have arrived.
+    decoded: Option<Res<'w, sl_viewer_world_api::DecodedTextures>>,
 }
 
 /// Recompose every labelled avatar's [`TagContent`] from the live inputs
@@ -728,6 +896,7 @@ pub fn compose_name_tags(
 ) {
     let toggles = TagToggles::from_settings(facts.settings.as_deref());
     let colors = TagColors::from_settings(facts.settings.as_deref());
+    let (tag_visibility, tag_coloring) = client_tag_modes(facts.settings.as_deref());
     // Autorespond is local-only state, so it can only ever mark the own tag.
     let autoresponse = sl_viewer_world_api::shows_autoresponse(facts.settings.as_deref());
     let own_agent = facts
@@ -818,6 +987,23 @@ pub fn compose_name_tags(
                 .complexity
                 .as_ref()
                 .is_some_and(|complexity| complexity.is_jellied(agent)),
+            rez_status: Some(crate::name_tag_rez::rez_status(
+                &crate::name_tag_rez::rez_facts(
+                    agent,
+                    &facts.avatars,
+                    facts.decoded.as_deref(),
+                    measured.map_or(0, |cost| cost.attachments),
+                    facts.listed_attachments.listed(agent),
+                ),
+            )),
+            client_tag: facts.client_faces.face(agent).and_then(|face| {
+                crate::name_tag_client_tags::resolve_client_tag(face, tag_visibility, tag_coloring)
+            }),
+            contact_set_color: facts
+                .tints
+                .as_ref()
+                .and_then(|tints| tints.contact_set(agent)),
+            mark_color: facts.tints.as_ref().and_then(|tints| tints.mark(agent)),
         };
         let composed = compose_tag(&inputs, &toggles, &colors);
         if *content != composed {
@@ -831,9 +1017,11 @@ mod tests {
     use super::{
         COMPLEXITY_UNRATED_COLOR, DISTANCE_BEYOND_COLOR, DISTANCE_CHAT_COLOR, DISTANCE_SHOUT_COLOR,
         DISTANCE_WHISPER_COLOR, NAME_TAG_FRIEND, NAME_TAG_LINDEN, NAME_TAG_MISMATCH,
-        NAME_TAG_MUTED, TEXTURE_AREA_COLOR, TagColors, TagInputs, TagLineSize, TagToggles,
-        complexity_color, compose_tag, distance_band_color, shows_complexity,
+        NAME_TAG_MUTED, TEXTURE_AREA_COLOR, TagColors, TagInputs, TagLineOverflow, TagLineSize,
+        TagToggles, complexity_color, compose_tag, distance_band_color, shows_complexity,
     };
+    use crate::name_tag_client_tags::ClientTag;
+    use crate::name_tag_rez::RezStatus;
     use bevy::prelude::*;
     use pretty_assertions::assert_eq;
     use sl_viewer_world_api::NameRecord;
@@ -1287,6 +1475,174 @@ mod tests {
         assert_eq!(
             compose_tag(&inputs, &TagToggles::default(), &TagColors::default()),
             compose_tag(&inputs, &TagToggles::default(), &TagColors::default()),
+        );
+    }
+
+    /// The status line runs in the reference's order, a cloud says it is
+    /// loading unless it is blocked, and the rez-state line comes last when
+    /// asked for.
+    #[test]
+    fn statuses_loading_and_the_rez_line() {
+        let record = custom_record();
+        let cloud = TagInputs {
+            record: Some(&record),
+            is_away: true,
+            is_typing: true,
+            is_editing_appearance: true,
+            rez_status: Some(RezStatus::MissingParts),
+            ..TagInputs::default()
+        };
+        let toggles = TagToggles {
+            show_rez_state: true,
+            ..TagToggles::default()
+        };
+        assert_eq!(
+            texts(&compose_tag(&cloud, &toggles, &TagColors::default())),
+            vec![
+                "Away, (Editing Appearance), Loading..., Typing",
+                "Shiny Name",
+                "avatar.tester",
+                "missing parts",
+            ],
+        );
+        let blocked = TagInputs {
+            is_muted: true,
+            is_typing: false,
+            is_editing_appearance: false,
+            ..cloud
+        };
+        assert_eq!(
+            texts(&compose_tag(
+                &blocked,
+                &TagToggles::default(),
+                &TagColors::default()
+            )),
+            vec!["Away, Blocked", "Shiny Name", "avatar.tester"],
+            "a blocked cloud is not announced as loading, and the rez line is off by default"
+        );
+    }
+
+    /// Hiding your own group title hides it on your tag only.
+    #[test]
+    fn the_own_title_can_be_hidden() {
+        let record = custom_record();
+        let toggles = TagToggles {
+            hide_own_group_title: true,
+            ..TagToggles::default()
+        };
+        let own = TagInputs {
+            record: Some(&record),
+            title: Some("Crew Chief"),
+            is_self: true,
+            ..TagInputs::default()
+        };
+        assert_eq!(
+            texts(&compose_tag(&own, &toggles, &TagColors::default())),
+            vec!["Shiny Name", "avatar.tester"],
+        );
+        let other = TagInputs {
+            is_self: false,
+            ..own
+        };
+        assert_eq!(
+            texts(&compose_tag(&other, &toggles, &TagColors::default())),
+            vec!["Crew Chief", "Shiny Name", "avatar.tester"],
+        );
+    }
+
+    /// A client tag names the viewer after the name and colours the tag where
+    /// nothing the user picked does; a contact set's colour beats it, and a
+    /// minimap mark beats everything, friends included.
+    #[test]
+    fn client_tags_contact_sets_and_marks_colour_in_order() {
+        let record = custom_record();
+        let viewer_color = Color::srgb(0.0, 1.0, 0.0);
+        let set_color = Color::srgb(0.5, 0.0, 0.5);
+        let mark_color = Color::srgb(1.0, 0.5, 0.0);
+        let tagged = TagInputs {
+            record: Some(&record),
+            client_tag: Some(ClientTag {
+                name: Some("Kokua".to_owned()),
+                color: Some(viewer_color),
+            }),
+            ..TagInputs::default()
+        };
+        let content = compose_tag(&tagged, &TagToggles::default(), &TagColors::default());
+        assert_eq!(texts(&content), vec!["Shiny Name (Kokua)", "avatar.tester"]);
+        assert_eq!(content.base_color, viewer_color);
+
+        let in_a_set = TagInputs {
+            contact_set_color: Some(set_color),
+            ..tagged.clone()
+        };
+        assert_eq!(
+            compose_tag(&in_a_set, &TagToggles::default(), &TagColors::default()).base_color,
+            set_color
+        );
+
+        let marked_friend = TagInputs {
+            is_friend: true,
+            mark_color: Some(mark_color),
+            ..in_a_set
+        };
+        assert_eq!(
+            compose_tag(
+                &marked_friend,
+                &TagToggles::default(),
+                &TagColors::default()
+            )
+            .base_color,
+            mark_color
+        );
+
+        // A distance tint takes over from a client tag's colour, but never
+        // from a colour the user picked.
+        let by_distance = TagToggles {
+            color_by_distance: true,
+            ..TagToggles::default()
+        };
+        let far_tagged = TagInputs {
+            distance_m: Some(50.0),
+            ..tagged
+        };
+        assert_eq!(
+            compose_tag(&far_tagged, &by_distance, &TagColors::default()).base_color,
+            DISTANCE_SHOUT_COLOR
+        );
+        let far_in_a_set = TagInputs {
+            contact_set_color: Some(set_color),
+            ..far_tagged
+        };
+        assert_eq!(
+            compose_tag(&far_in_a_set, &by_distance, &TagColors::default()).base_color,
+            set_color
+        );
+    }
+
+    /// The lines a tag cuts with an ellipsis rather than wrap: the title and
+    /// the names, which the reference adds with `use_ellipses`.
+    #[test]
+    fn titles_and_names_cut_rather_than_wrap() {
+        let record = custom_record();
+        let inputs = TagInputs {
+            record: Some(&record),
+            title: Some("Crew Chief"),
+            is_away: true,
+            distance_m: Some(5.0),
+            ..TagInputs::default()
+        };
+        let content = compose_tag(&inputs, &TagToggles::default(), &TagColors::default());
+        let overflow: Vec<TagLineOverflow> =
+            content.lines.iter().map(|line| line.overflow).collect();
+        assert_eq!(
+            overflow,
+            vec![
+                TagLineOverflow::Wrap,
+                TagLineOverflow::Ellipsis,
+                TagLineOverflow::Ellipsis,
+                TagLineOverflow::Ellipsis,
+                TagLineOverflow::Wrap,
+            ]
         );
     }
 }

@@ -2,7 +2,7 @@
 
 use super::caps_event::CapsEvent;
 use super::chat_session::VoiceRequestState;
-use super::circuit::EMPTY_BINARY_BUCKET;
+use super::circuit::{AU_FLAGS_HIDE_TITLE, EMPTY_BINARY_BUCKET};
 use super::conversions::{
     EnvironmentReply, OutgoingIm, ZERO_VECTOR, active_group, agent_drop_group_from_llsd,
     agent_list_updates_from_llsd, agent_state_preferences_from_llsd, agent_state_update_from_llsd,
@@ -301,6 +301,7 @@ impl Session {
             departed: BTreeMap::new(),
             next_circuit_id: 1,
             draw_distance: DEFAULT_DRAW_DISTANCE,
+            agent_flags: 0,
             controls: ControlFlags::empty(),
             throttle: None,
             body_rotation: IDENTITY_ROTATION,
@@ -612,6 +613,23 @@ impl Session {
             circuit.draw_distance = draw_distance.clone();
         }
         self.draw_distance = draw_distance;
+    }
+
+    /// Ask the simulator to hide (or show again) the agent's group title from
+    /// everyone, through the hide-title flag of every `AgentUpdate` from now on
+    /// (the reference's `RenderHideGroupTitle`). Second Life honours it;
+    /// OpenSim ignores the flag.
+    pub const fn set_hide_title(&mut self, hide: bool) {
+        self.agent_flags = if hide {
+            self.agent_flags | AU_FLAGS_HIDE_TITLE
+        } else {
+            self.agent_flags & !AU_FLAGS_HIDE_TITLE
+        };
+    }
+
+    /// The `AU_FLAGS_*` byte every `AgentUpdate` carries.
+    const fn agent_update_flags(&self) -> u8 {
+        self.agent_flags
     }
 
     /// The current region's capability-seed URL, once login (or a teleport) has
@@ -2519,9 +2537,11 @@ impl Session {
         // way the root circuit is kept advertised. Send one immediately and arm
         // the cadence.
         let controls = self.controls.bits();
+        let agent_flags = self.agent_update_flags();
         let body = self.body_rotation.clone();
         let head = self.head_rotation.clone();
-        let _ignored = child.send_agent_update(controls, body, head, &self.camera, now);
+        let _ignored =
+            child.send_agent_update(controls, agent_flags, body, head, &self.camera, now);
         child.timers.agent_update = Some(deadline(now, AGENT_UPDATE_INTERVAL));
         // Arm the keep-alive ping on the child circuit too, so the link to the
         // neighbour is measured the same way as the root (the first ping goes out
@@ -7139,11 +7159,12 @@ impl Session {
             .is_some_and(|d| now >= d)
         {
             let controls = self.controls.bits();
+            let agent_flags = self.agent_update_flags();
             let body = self.body_rotation.clone();
             let head = self.head_rotation.clone();
             let camera = self.camera.clone();
             if let Some(circuit) = self.circuit.as_mut() {
-                circuit.send_agent_update(controls, body, head, &camera, now)?;
+                circuit.send_agent_update(controls, agent_flags, body, head, &camera, now)?;
                 circuit.timers.agent_update = Some(deadline(now, AGENT_UPDATE_INTERVAL));
             }
         }
@@ -7176,6 +7197,7 @@ impl Session {
     /// session over a circuit it can live without.
     fn run_child_circuit_timers(&mut self, now: Instant) {
         let controls = self.controls.bits();
+        let agent_flags = self.agent_update_flags();
         let body = self.body_rotation.clone();
         let head = self.head_rotation.clone();
         let camera = self.camera.clone();
@@ -7197,9 +7219,14 @@ impl Session {
                 tracing::warn!(%addr, %error, "failed to flush owed acks on a child circuit");
             }
             if child.timers.agent_update.is_some_and(|d| now >= d) {
-                if let Err(error) =
-                    child.send_agent_update(controls, body.clone(), head.clone(), &camera, now)
-                {
+                if let Err(error) = child.send_agent_update(
+                    controls,
+                    agent_flags,
+                    body.clone(),
+                    head.clone(),
+                    &camera,
+                    now,
+                ) {
                     tracing::warn!(%addr, %error, "failed to send an agent update on a child circuit");
                 }
                 child.timers.agent_update = Some(deadline(now, AGENT_UPDATE_INTERVAL));
@@ -7710,11 +7737,12 @@ impl Session {
     /// are not persisted, so the next keep-alive clears them.
     fn send_agent_update_now(&mut self, extra: ControlFlags, now: Instant) -> Result<(), Error> {
         let controls = self.controls.union(extra).bits();
+        let agent_flags = self.agent_update_flags();
         let body = self.body_rotation.clone();
         let head = self.head_rotation.clone();
         let camera = self.camera.clone();
         if let Some(circuit) = self.circuit.as_mut() {
-            circuit.send_agent_update(controls, body, head, &camera, now)?;
+            circuit.send_agent_update(controls, agent_flags, body, head, &camera, now)?;
         } else {
             return Err(Error::NoCircuit);
         }
@@ -7796,6 +7824,7 @@ impl Session {
     pub fn set_camera(&mut self, camera: Camera, now: Instant) -> Result<(), Error> {
         self.camera = camera;
         let controls = self.controls.bits();
+        let agent_flags = self.agent_update_flags();
         let body = self.body_rotation.clone();
         let head = self.head_rotation.clone();
         let camera = self.camera.clone();
@@ -7803,11 +7832,17 @@ impl Session {
         // interest list for this agent. Best-effort per child — a wire-encode
         // failure must not abort the root send.
         for child in self.children.values_mut() {
-            let _ignored =
-                child.send_agent_update(controls, body.clone(), head.clone(), &camera, now);
+            let _ignored = child.send_agent_update(
+                controls,
+                agent_flags,
+                body.clone(),
+                head.clone(),
+                &camera,
+                now,
+            );
         }
         let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
-        circuit.send_agent_update(controls, body, head, &camera, now)?;
+        circuit.send_agent_update(controls, agent_flags, body, head, &camera, now)?;
         Ok(())
     }
 

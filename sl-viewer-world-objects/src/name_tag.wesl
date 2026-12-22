@@ -8,8 +8,10 @@
 // Per-frame data reaches the shader without touching the material asset (which
 // would recreate its bind group every frame):
 // - the anchor's world position rides the entity transform (mesh uniform);
-// - the anti-overlap screen offset rides the per-instance `MeshTag` u32 (two
-//   offset-biased u16 pixel components, billboard-local, +y up);
+// - the anti-overlap screen offset and the tag's own opacity ride the
+//   per-instance `MeshTag` u32 (two offset-biased 12-bit pixel components,
+//   billboard-local, +y up, in bits 20-31 and 8-19; the opacity byte, which
+//   fades a tag shown briefly, in bits 0-7);
 // - the distance fade is computed here from the view position, so tags fade
 //   with range (`alpha = 1 − (dist − fade_start) / fade_range`, the reference's
 //   `mFadeDistance`/`mFadeRange`) with zero CPU writes.
@@ -59,14 +61,16 @@ struct VertexOutput {
     @location(1) uv1: vec2<f32>,
     @location(2) color: vec4<f32>,
     @location(3) anchor_dist: f32,
+    // The tag's own opacity from its mesh tag (constant across the tag).
+    @location(4) tag_alpha: f32,
 }
 
 // Tag-local pixel coordinates are stored ÷ 1024 so the mesh AABB stays tiny and
 // the Transparent3d sort key (the transformed AABB centre) stays on the anchor.
 const UNITS_TO_PIXELS: f32 = 1024.0;
 
-// The bias added to each signed 16-bit `MeshTag` offset component.
-const TAG_OFFSET_BIAS: f32 = 32768.0;
+// The bias added to each signed 12-bit `MeshTag` offset component.
+const TAG_OFFSET_BIAS: f32 = 2048.0;
 
 // The minimum distance, metres, the pulled billboard is kept from the camera, so
 // the camera-pull never drags it behind the near plane (Bevy's default near is
@@ -110,12 +114,13 @@ fn vertex(in: Vertex) -> VertexOutput {
     let up = view_bindings::view.world_from_view[1].xyz;
 
     // Per-instance anti-overlap offset (billboard-local px, +y up), packed as
-    // two offset-biased u16s in the mesh tag.
+    // two offset-biased 12-bit fields in the mesh tag, above its opacity byte.
     let tag_bits = mesh_functions::get_tag(in.instance_index);
     let overlap_offset = vec2<f32>(
-        f32(tag_bits >> 16u),
-        f32(tag_bits & 0xffffu),
+        f32(tag_bits >> 20u),
+        f32((tag_bits >> 8u) & 0xfffu),
     ) - TAG_OFFSET_BIAS;
+    out.tag_alpha = f32(tag_bits & 0xffu) / 255.0;
 
     let local_px = in.position.xy * UNITS_TO_PIXELS + overlap_offset;
     let world = pulled + (right * local_px.x + up * local_px.y) * metres_per_pixel;
@@ -166,7 +171,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let sampled = textureSample(atlas_texture, atlas_sampler, in.uv0);
         color = sampled * in.color;
     }
-    color.a = color.a * fade;
+    color.a = color.a * fade * in.tag_alpha;
     if color.a <= 0.001 {
         discard;
     }

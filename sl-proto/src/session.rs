@@ -2029,6 +2029,9 @@ pub struct Session {
     next_circuit_id: u64,
     /// The draw distance (metres) advertised in keep-alive `AgentUpdate`s.
     draw_distance: Distance,
+    /// The `AU_FLAGS_*` byte keep-alive `AgentUpdate`s carry: whether they ask
+    /// the simulator to hide the group title ([`Session::set_hide_title`]).
+    agent_flags: u8,
     /// The agent control flags advertised in keep-alive `AgentUpdate`s; the
     /// simulator moves the agent accordingly.
     controls: ControlFlags,

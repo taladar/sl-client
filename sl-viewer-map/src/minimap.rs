@@ -655,6 +655,11 @@ impl MinimapMarks {
         self.colors.get(&agent).copied()
     }
 
+    /// Every mark, for the name tags that take the mark colour too.
+    pub fn iter(&self) -> impl Iterator<Item = (AgentKey, Rgba)> + '_ {
+        self.colors.iter().map(|(agent, color)| (*agent, *color))
+    }
+
     /// Mark every one of `agents` in `color`.
     pub fn mark(&mut self, agents: &[AgentKey], color: Rgba) {
         for agent in agents {

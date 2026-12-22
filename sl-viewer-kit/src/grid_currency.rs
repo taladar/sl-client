@@ -49,6 +49,14 @@ impl GridCurrency {
                 LINDEN_SYMBOL
             })
     }
+
+    /// Whether the current region announced itself as an OpenSim one (its
+    /// simulator features carry `OpenSimExtras`) — the reference's
+    /// `!isInSecondLife()`, for the few features it keeps to one grid family.
+    #[must_use]
+    pub const fn is_opensim(&self) -> bool {
+        self.opensim
+    }
 }
 
 /// `symbol` when it names one: trimmed, and not empty.

@@ -96,6 +96,9 @@ fn register_state(app: &mut App) {
     // The run's debug avatar knobs; the viewer inserts its own first.
     app.init_resource::<crate::avatar_overrides::AvatarOverrides>();
     app.init_resource::<crate::name_tag_content::NameTagStatuses>();
+    app.init_resource::<crate::name_tag_client_tags::ClientTagFaces>();
+    app.init_resource::<crate::name_tag_rez::ListedAttachments>();
+    app.init_resource::<sl_viewer_world_api::NameTagTints>();
     app.init_resource::<crate::look_at::LookAtTargets>();
     app.init_resource::<crate::look_at::LookAtMotion>();
     app.init_resource::<crate::reach::PointAtTargets>();
@@ -223,7 +226,12 @@ fn avatar_fold_pipeline() -> ScheduleConfigs<ScheduleSystem> {
 /// group memberships whose titles the tags show.
 fn name_tag_pipeline() -> ScheduleConfigs<ScheduleSystem> {
     (
-        crate::name_tag_content::ingest_tag_statuses,
+        (
+            crate::name_tag_content::ingest_tag_statuses,
+            crate::name_tag_client_tags::ingest_client_tag_faces,
+            crate::name_tag_rez::ingest_listed_attachments,
+            crate::name_tag_content::send_hide_own_group_title,
+        ),
         crate::name_tag_content::compose_name_tags
             .after(update_avatar_objects)
             .after(update_coarse_avatars)

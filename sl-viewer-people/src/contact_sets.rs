@@ -989,6 +989,7 @@ impl Plugin for ContactSetsPlugin {
                     load_contact_sets,
                     apply_contact_set_requests,
                     apply_name_aliases,
+                    publish_name_tag_tints,
                     refresh_contact_set_names,
                     flush_contact_sets,
                 )
@@ -1087,6 +1088,53 @@ pub(crate) fn apply_name_aliases(
                 .collect(),
         );
     }
+}
+
+/// Publish the name-tag colours this layer decides: each filed resident's
+/// contact-set colour while the user colours tags by contact set
+/// (`FSContactSetsColorizeNameTag`), and every minimap mark, which the tag takes
+/// over everything (`LLVOAvatar::getNameTagColor`). Recomputed only when the
+/// sets, the marks or the settings moved.
+pub(crate) fn publish_name_tag_tints(
+    sets: Res<ContactSets>,
+    marks: Option<Res<sl_viewer_map::minimap::MinimapMarks>>,
+    settings: Option<Res<ViewerSettings>>,
+    tints: Option<ResMut<crate::world_api::NameTagTints>>,
+    mut published: Local<Option<u64>>,
+) {
+    let Some(mut tints) = tints else {
+        return;
+    };
+    let marks_moved = marks.as_ref().is_some_and(DetectChanges::is_changed);
+    let settings_moved = settings.as_ref().is_some_and(DetectChanges::is_changed);
+    if *published == Some(sets.revision()) && !marks_moved && !settings_moved {
+        return;
+    }
+    *published = Some(sets.revision());
+    let colorize = settings.as_ref().is_some_and(|settings| {
+        settings
+            .store()
+            .get_bool(crate::settings::keys::name_tag_content::SETTING_CONTACT_SET_COLOR)
+            .unwrap_or(false)
+    });
+    let contact_sets = if colorize {
+        sets.everyone_filed()
+            .into_iter()
+            .filter_map(|agent| sets.color_of(agent).map(|color| (agent, color)))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+    crate::world_api::NameTagTints::set_contact_sets(&mut tints, contact_sets);
+    let mark_colors = marks
+        .map(|marks| {
+            marks
+                .iter()
+                .map(|(agent, [r, g, b, a])| (agent, Color::srgba_u8(r, g, b, a)))
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::world_api::NameTagTints::set_marks(&mut tints, mark_colors);
 }
 
 /// Keep the name cache warm for every resident the store knows — filed in a set

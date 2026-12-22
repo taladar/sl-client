@@ -2093,6 +2093,33 @@ mod test {
         Ok(())
     }
 
+    /// Hiding the group title sets the `AgentUpdate` hide-title flag
+    /// (`AU_FLAGS_HIDETITLE`, `0x01`) on every update from then on, and
+    /// showing it again clears it.
+    #[test]
+    fn set_hide_title_flags_every_agent_update() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        drain(&mut session)?;
+        let flags_of = |messages: &[AnyMessage]| {
+            messages.iter().find_map(|m| match m {
+                AnyMessage::AgentUpdate(update) => Some(update.agent_data.flags),
+                _ => None,
+            })
+        };
+
+        session.set_hide_title(true);
+        session.set_controls(ControlFlags::AT_POS, now)?;
+        assert_eq!(flags_of(&drain(&mut session)?), Some(0x01));
+        session.handle_timeout(after(now, 1100)?);
+        assert_eq!(flags_of(&drain(&mut session)?), Some(0x01));
+
+        session.set_hide_title(false);
+        session.handle_timeout(after(now, 2200)?);
+        assert_eq!(flags_of(&drain(&mut session)?), Some(0x00));
+        Ok(())
+    }
+
     /// Finds the agent-data block of the first `AgentUpdate` in a batch.
     fn first_agent_update(
         messages: &[AnyMessage],

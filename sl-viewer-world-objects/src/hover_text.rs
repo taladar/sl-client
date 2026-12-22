@@ -43,7 +43,7 @@ use bevy::text::TextBounds;
 use crate::name_tag_billboard::tag_render_layers;
 use crate::name_tag_billboard::{
     HoverTextMaterials, NEUTRAL_MESH_TAG, NameTagMaterial, NameTagPixelSize, NameTagPullRadius,
-    TagContent, TagLine, TagLineSize, TagText, WorldTextOverlay, WorldTextStyle,
+    TagContent, TagLine, TagLineOverflow, TagLineSize, TagText, WorldTextOverlay, WorldTextStyle,
 };
 use crate::objects::{ObjectSlMotion, SceneObject};
 
@@ -148,6 +148,8 @@ impl ObjectFloatingText {
                 text: line.to_owned(),
                 size: TagLineSize::Name,
                 color,
+                // `LLHUDText` wraps a long `llSetText` line; only a name tag cuts.
+                overflow: TagLineOverflow::Wrap,
             })
             .collect();
         TagContent {

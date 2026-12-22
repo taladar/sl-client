@@ -1462,6 +1462,10 @@ pub enum Command {
     },
     /// Set the draw distance advertised in keep-alive `AgentUpdate`s.
     SetDrawDistance(Distance),
+    /// Hide (`true`) or show the agent's group title to everyone, through the
+    /// hide-title flag of the keep-alive `AgentUpdate`s
+    /// ([`Session::set_hide_title`](crate::Session::set_hide_title)).
+    SetHideTitle(bool),
     /// Request world-map blocks for a grid-coordinate rectangle (region
     /// indices); each region arrives as an [`Event::MapBlock`](crate::Event::MapBlock).
     RequestMapBlocks {
@@ -3463,6 +3467,7 @@ impl Command {
             Self::RequestEconomyData => "RequestEconomyData",
             Self::SendMoneyTransfer { .. } => "SendMoneyTransfer",
             Self::SetDrawDistance(..) => "SetDrawDistance",
+            Self::SetHideTitle(..) => "SetHideTitle",
             Self::RequestMapBlocks { .. } => "RequestMapBlocks",
             Self::RequestMapByName { .. } => "RequestMapByName",
             Self::RequestMapItems { .. } => "RequestMapItems",

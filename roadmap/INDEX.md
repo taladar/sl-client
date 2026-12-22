@@ -13,10 +13,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | --- | --- |
 | ideas | 135 |
 | ready | 255 |
-| blocked | 35 |
+| blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1766 |
+| done | 1767 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -638,8 +638,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   sideways
 - [`viewer-name-tags-click-select`](ready/viewer-name-tags-click-select.md) —
   Name tags — click a tag to select the avatar
-- [`viewer-name-tags-decorations`](ready/viewer-name-tags-decorations.md) — Name
-  tags — remaining decorations
 - [`viewer-neighbor-region-parcels`](ready/viewer-neighbor-region-parcels.md) —
   Neighbour-region parcel tracking (About Land on neighbours)
 - [`viewer-network-debug-tools`](ready/viewer-network-debug-tools.md) — Network
@@ -812,6 +810,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-resync-animations`](ready/viewer-resync-animations.md) — Resync
   animations action
+- [`viewer-rlv-enforce-info-hiding`](ready/viewer-rlv-enforce-info-hiding.md) —
+  RLV — information hiding / anonymisation layer (blocked by
+  `viewer-rlv-restriction-state` (done), `viewer-name-tags-decorations` (done),
+  `viewer-minimap` (done))
 - [`viewer-screen-space-reflections`](ready/viewer-screen-space-reflections.md)
   — Screen-space reflections (SSR)
 - [`viewer-script-limits`](ready/viewer-script-limits.md) — Script limits —
@@ -931,7 +933,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
-## blocked (35)
+## blocked (34)
 
 ### viewer
 
@@ -1001,10 +1003,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   toggle axis — every effect must differ where it should and nowhere else
   (blocked by `viewer-render-context-matrix` (done),
   `viewer-render-overrides-resource` (done), `viewer-render-rig-glow-pass`)
-- [`viewer-rlv-enforce-info-hiding`](blocked/viewer-rlv-enforce-info-hiding.md)
-  — RLV — information hiding / anonymisation layer (blocked by
-  `viewer-rlv-restriction-state` (done), `viewer-name-tags-decorations`,
-  `viewer-minimap` (done))
 - [`viewer-script-mirror-upload-watch`](blocked/viewer-script-mirror-upload-watch.md)
   — Scripts on disk — file watch, headless upload, three-way sync (blocked by
   `viewer-script-mirror-download`)
@@ -1083,7 +1081,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1766)
+## done (1767)
 
 ### protocol
 
@@ -2390,6 +2388,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-name-tags-complexity-distance`](done/viewer-name-tags-complexity-distance.md)
   — Name tags — complexity (ARC) lines (blocked by
   `viewer-avatar-complexity-limit` (done))
+- [`viewer-name-tags-decorations`](done/viewer-name-tags-decorations.md) — Name
+  tags — remaining decorations
 - [`viewer-name-tags-display-names`](done/viewer-name-tags-display-names.md) —
   Name tags — wire GetDisplayNames caps into the tag
 - [`viewer-name-tags-lost-to-probe-cameras`](done/viewer-name-tags-lost-to-probe-cameras.md)

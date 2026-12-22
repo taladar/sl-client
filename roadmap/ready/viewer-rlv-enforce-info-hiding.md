@@ -2,7 +2,7 @@
 id: viewer-rlv-enforce-info-hiding
 title: RLV — information hiding / anonymisation layer
 topic: viewer
-status: blocked
+status: ready
 origin: user request (2026-07); split from viewer-rlva-enforcement
 blocked_by: [viewer-rlv-restriction-state, viewer-name-tags-decorations, viewer-minimap]
 ---

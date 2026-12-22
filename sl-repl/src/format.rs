@@ -683,6 +683,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::RequestEconomyData => "request_economy_data",
         Command::SendMoneyTransfer { .. } => "send_money_transfer",
         Command::SetDrawDistance(..) => "set_draw_distance",
+        Command::SetHideTitle(..) => "set_hide_title",
         Command::RequestMapBlocks { .. } => "request_map_blocks",
         Command::RequestMapByName { .. } => "request_map_by_name",
         Command::RequestMapItems { .. } => "request_map_items",

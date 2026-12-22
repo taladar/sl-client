@@ -232,6 +232,25 @@ pub mod name_tag_billboard {
     /// Whether the logged-in avatar's own tag is shown (the reference
     /// `RenderNameShowSelf`).
     pub const SETTING_SHOW_OWN_NAME_TAG: &str = "ShowOwnNameTag";
+
+    /// Show tags **briefly**: a tag shows for [`SETTING_SHOW_TIME`] after it
+    /// appears or changes, then fades out (the reference `AvatarNameTagMode`'s
+    /// third state, "show briefly"; default off).
+    pub const SETTING_SHOW_BRIEFLY: &str = "NameTagShowBriefly";
+
+    /// How long a tag shows in the brief mode, seconds (the reference
+    /// `RenderNameShowTime`, default 10, its spinner 1–60).
+    pub const SETTING_SHOW_TIME: &str = "NameTagShowTime";
+
+    /// Raise (or lower) every avatar's tag by this many metres (Firestorm
+    /// `FSNameTagZOffsetCorrection`, kept there in tenths of a metre; default
+    /// 0).
+    pub const SETTING_Z_OFFSET: &str = "NameTagZOffset";
+
+    /// Keep a tag at the avatar's position, above its standing height, rather
+    /// than following its head as animations move it (Firestorm
+    /// `FSLegacyNametagPosition`, default on).
+    pub const SETTING_LEGACY_POSITION: &str = "NameTagLegacyPosition";
 }
 
 /// The object mesh-detail key owned by `sl-viewer-world-objects`'
@@ -304,6 +323,24 @@ pub mod name_tag_content {
     /// Show other avatars' render cost **only** when the viewer is limiting
     /// them (Firestorm `FSTagShowTooComplexOnlyARW`, default on).
     pub const SETTING_SHOW_COMPLEXITY_WHEN_LIMITED_ONLY: &str = "ShowComplexityWhenLimitedOnly";
+
+    /// Hide your own group title — on your tag, and, through the `AgentUpdate`
+    /// hide-title flag, from everyone else (the reference
+    /// `RenderHideGroupTitle`, default off).
+    pub const SETTING_HIDE_OWN_GROUP_TITLE: &str = "HideOwnGroupTitle";
+
+    /// Colour a tag with its resident's contact-set colour (Firestorm
+    /// `FSContactSetsColorizeNameTag`, default off).
+    pub const SETTING_CONTACT_SET_COLOR: &str = "ContactSetsColorizeNameTag";
+
+    /// Which client tags show, `0`–`3` (Firestorm `FSClientTagsVisibility`,
+    /// default 0 = none). See `sl-viewer-world-avatar`'s
+    /// `name_tag_client_tags`.
+    pub const SETTING_CLIENT_TAG_VISIBILITY: &str = "ClientTagsVisibility";
+
+    /// How client tags colour a tag, `0`–`3` (Firestorm `FSColorClienttags`,
+    /// default 2).
+    pub const SETTING_CLIENT_TAG_COLOR: &str = "ColorClientTags";
 }
 
 /// The avatar complexity budget owned by `sl-viewer-world-avatar`'s

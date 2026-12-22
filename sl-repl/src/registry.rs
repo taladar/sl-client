@@ -4434,6 +4434,11 @@ fn all_specs() -> Vec<CommandSpec> {
             },
         },
         CommandSpec {
+            name: "set_hide_title",
+            usage: "<hide: true|false>",
+            build: |args, ctx| Ok(Command::SetHideTitle(args.req_bool(ctx, "hide", 0)?)),
+        },
+        CommandSpec {
             name: "request_map_blocks",
             usage: "<min_x> <max_x> <min_y> <max_y> [flags]",
             build: |args, ctx| {

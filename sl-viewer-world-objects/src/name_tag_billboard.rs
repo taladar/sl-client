@@ -19,7 +19,7 @@
 //! Per-frame state deliberately never touches a material asset (mutating one
 //! recreates its whole bind group): the anchor position rides the entity
 //! [`Transform`], and the anti-overlap screen offset rides the per-instance
-//! [`MeshTag`] (packed by `pack_overlap_offset`).
+//! [`MeshTag`] (packed by `pack_mesh_tag`).
 //!
 //! Camera queries here must stay qualified `With<ViewerCamera>` — the P33.2
 //! reflection-probe cameras make any unqualified `single()` fail every frame
@@ -56,7 +56,7 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 use bevy::text::{
     ComputedTextBlock, FontAtlasSet, FontCx, LayoutCx, LetterSpacing, LineHeight, ScaleCx,
-    TextBounds, TextLayoutInfo, TextPipeline, TextReader, TextSection,
+    TextBounds, TextElement, TextLayoutInfo, TextPipeline, TextReader, TextSection,
 };
 use bevy::window::PrimaryWindow;
 
@@ -112,22 +112,39 @@ pub const DEFAULT_FADE_RANGE_METRES: f32 = 5.0;
 // by `follow_tag_anchors`; the full reference toggle set is the separate
 // `viewer-name-tags-preferences` task.
 pub use sl_viewer_settings::keys::name_tag_billboard::{
-    SETTING_BUBBLE_OPACITY, SETTING_FADE_RANGE, SETTING_FADE_START, SETTING_SHOW_NAME_TAGS,
-    SETTING_SHOW_OWN_NAME_TAG,
+    SETTING_BUBBLE_OPACITY, SETTING_FADE_RANGE, SETTING_FADE_START, SETTING_LEGACY_POSITION,
+    SETTING_SHOW_BRIEFLY, SETTING_SHOW_NAME_TAGS, SETTING_SHOW_OWN_NAME_TAG, SETTING_SHOW_TIME,
+    SETTING_Z_OFFSET,
 };
 
-/// The neutral (no anti-overlap offset) [`MeshTag`] value: both packed
-/// components at the `+32768` bias.
-pub(crate) const NEUTRAL_MESH_TAG: u32 = 0x8000_8000;
+/// How long a tag shows in the brief mode by default, seconds (the reference
+/// `RenderNameShowTime`).
+pub const DEFAULT_SHOW_TIME_SECONDS: f32 = 10.0;
 
-/// The bias added to each signed offset component when packing into a
-/// [`MeshTag`] half (mirrors `TAG_OFFSET_BIAS` in `name_tag.wesl`).
-const TAG_OFFSET_BIAS: i32 = 0x8000;
+/// How long a tag takes to fade out at the end of its brief showing, seconds
+/// (the reference `RenderNameFadeDuration`, a debug-only knob kept constant
+/// here).
+const BRIEF_FADE_SECONDS: f32 = 1.0;
 
-/// Pack a billboard-local anti-overlap offset (physical px, +y up) into a
-/// [`MeshTag`] value: each component rounded to whole pixels, offset-biased by
-/// `+32768`, and clamped into `u16` range (x in the high half, y in the low).
-pub(crate) fn pack_overlap_offset(offset: Vec2) -> u32 {
+/// The neutral [`MeshTag`] value: no anti-overlap offset (both 12-bit
+/// components at their bias) and full opacity.
+pub(crate) const NEUTRAL_MESH_TAG: u32 = 0x8008_00FF;
+
+/// The bias added to each signed offset component when packing into its
+/// 12-bit field of a [`MeshTag`] (mirrors `TAG_OFFSET_BIAS` in
+/// `name_tag.wesl`).
+const TAG_OFFSET_BIAS: i32 = 0x800;
+
+/// The largest offset component a [`MeshTag`] carries, physical px — well
+/// past the solver's bound of one and a half tag heights.
+const TAG_OFFSET_LIMIT: f32 = 2047.0;
+
+/// Pack a tag's per-instance state into its [`MeshTag`]: the billboard-local
+/// anti-overlap offset (physical px, +y up), each component rounded to whole
+/// pixels, biased by `+2048` and clamped into 12 bits (x in bits 20–31, y in
+/// bits 8–19), and the tag's own opacity (the brief mode's fade) in the low
+/// byte.
+pub(crate) fn pack_mesh_tag(offset: Vec2, alpha: f32) -> u32 {
     /// Round one component to whole pixels and clamp it into the biased range.
     fn pack_component(value: f32) -> u32 {
         // NaN falls out as the neutral bias (`clamp` keeps ±∞ in range, and a
@@ -137,32 +154,50 @@ pub(crate) fn pack_overlap_offset(offset: Vec2) -> u32 {
         } else {
             0.0
         };
-        let clamped = rounded.clamp(-32_768.0, 32_767.0);
+        let clamped = rounded.clamp(-TAG_OFFSET_LIMIT - 1.0, TAG_OFFSET_LIMIT);
         #[expect(
             clippy::as_conversions,
             clippy::cast_possible_truncation,
-            reason = "clamped to the i16 range just above, and whole after `round`"
+            reason = "clamped to the 12-bit range just above, and whole after `round`"
         )]
         let signed = clamped as i32;
-        u32::try_from(signed.saturating_add(TAG_OFFSET_BIAS)).unwrap_or(0x8000)
+        u32::try_from(signed.saturating_add(TAG_OFFSET_BIAS)).unwrap_or(0x800)
     }
-    (pack_component(offset.x) << 16) | pack_component(offset.y)
+    let alpha = if alpha.is_finite() {
+        alpha.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0–1 above, so the rounded byte is 0–255"
+    )]
+    let alpha_byte = (alpha * 255.0).round() as u32;
+    (pack_component(offset.x) << 20) | (pack_component(offset.y) << 8) | alpha_byte
 }
 
-/// Unpack a [`MeshTag`] value produced by `pack_overlap_offset` back into the
-/// billboard-local pixel offset (test-only: the runtime write guard compares
-/// packed values directly).
+/// Unpack a [`MeshTag`] value produced by [`pack_mesh_tag`] back into the
+/// billboard-local pixel offset and the opacity byte (test-only: the runtime
+/// write guard compares packed values directly).
 #[cfg(test)]
-pub(crate) fn unpack_overlap_offset(packed: u32) -> Vec2 {
-    /// Undo the bias on one 16-bit half.
-    fn unpack_component(half: u32) -> f32 {
-        let biased = i32::try_from(half & 0xFFFF).unwrap_or(TAG_OFFSET_BIAS);
+pub(crate) fn unpack_mesh_tag(packed: u32) -> (Vec2, u8) {
+    /// Undo the bias on one 12-bit field.
+    fn unpack_component(field: u32) -> f32 {
+        let biased = i32::try_from(field & 0xFFF).unwrap_or(TAG_OFFSET_BIAS);
         let unbiased = biased.saturating_sub(TAG_OFFSET_BIAS);
-        // The biased half is at most 65535, so the unbiased value fits i16
+        // The biased field is at most 4095, so the unbiased value fits i16
         // exactly — and i16 → f32 is lossless.
         i16::try_from(unbiased).map_or(0.0, f32::from)
     }
-    Vec2::new(unpack_component(packed >> 16), unpack_component(packed))
+    (
+        Vec2::new(
+            unpack_component(packed >> 20),
+            unpack_component(packed >> 8),
+        ),
+        u8::try_from(packed & 0xFF).unwrap_or(u8::MAX),
+    )
 }
 
 /// The name-tag billboard material: the shared fade/lift params and the glyph
@@ -311,11 +346,279 @@ impl TextSection for TagText {
     }
 }
 
+/// Marks a tag line ([`TextSpan`]) that is cut to one line with an ellipsis
+/// rather than wrapped when it is wider than the tag
+/// ([`TagLineOverflow::Ellipsis`]).
+#[derive(Component, Debug, Default, Clone, Copy)]
+pub(crate) struct TagSpanEllipsis;
+
+/// What a cut line ends with (the reference's `"..."`, three full stops).
+const ELLIPSIS: &str = "...";
+
+/// One shaped cluster of a tag block: the line it landed on, its byte range in
+/// the block's text, and its advance (physical px).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ClusterSample {
+    /// The layout line the cluster sits on.
+    pub(crate) line: usize,
+    /// Where the cluster's text starts in the block.
+    pub(crate) start: usize,
+    /// Where it ends.
+    pub(crate) end: usize,
+    /// Its horizontal advance.
+    pub(crate) advance: f32,
+}
+
+/// Every cluster of a laid-out block, in line then logical order.
+fn cluster_samples(computed: &ComputedTextBlock) -> Vec<ClusterSample> {
+    let mut samples = Vec::new();
+    for (line_index, line) in computed.buffer().lines().enumerate() {
+        for run in line.runs() {
+            for cluster in run.clusters() {
+                let range = cluster.text_range();
+                samples.push(ClusterSample {
+                    line: line_index,
+                    start: range.start,
+                    end: range.end,
+                    advance: cluster.advance(),
+                });
+            }
+        }
+    }
+    samples
+}
+
+/// Where to cut a section of a block (its text at `range`) so that it plus an
+/// ellipsis `ellipsis_width` wide fits on one line `max_width` wide: the byte
+/// offset into the section of the first cluster that no longer fits, or
+/// `None` when the section already sits on one line
+/// (`LLHUDNameTag::addLine`'s `use_ellipses`).
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "finite pixel advances and byte offsets inside the range"
+)]
+pub(crate) fn ellipsis_cut(
+    samples: &[ClusterSample],
+    range: &core::ops::Range<usize>,
+    max_width: f32,
+    ellipsis_width: f32,
+) -> Option<usize> {
+    let mut section: Vec<&ClusterSample> = samples
+        .iter()
+        .filter(|sample| range.contains(&sample.start))
+        .collect();
+    let first_line = section.first()?.line;
+    if section.iter().all(|sample| sample.line == first_line) {
+        return None;
+    }
+    section.sort_by_key(|sample| sample.start);
+    let budget = max_width - ellipsis_width;
+    let mut width = 0.0_f32;
+    for sample in section {
+        width += sample.advance;
+        if width > budget {
+            return Some(sample.start - range.start);
+        }
+    }
+    None
+}
+
+/// The byte range each element's text takes in the block, as
+/// [`TextPipeline::update_buffer`] concatenates them.
+fn section_ranges<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<core::ops::Range<usize>> {
+    let mut start = 0_usize;
+    texts
+        .map(|text| {
+            let end = start.saturating_add(text.len());
+            let range = start..end;
+            start = end;
+            range
+        })
+        .collect()
+}
+
+/// An element's text (an inline box has none).
+const fn element_text<'a>(element: &'a TextElement<'_>) -> &'a str {
+    match element {
+        TextElement::Text { text, .. } => text,
+        TextElement::Box(_) => "",
+    }
+}
+
+/// The shared text resources one tag block is shaped with.
+struct TagShaping<'p> {
+    /// The text pipeline.
+    pipeline: &'p mut TextPipeline,
+    /// The loaded fonts.
+    fonts: &'p Assets<bevy::text::Font>,
+    /// The font context.
+    font_cx: &'p mut FontCx,
+    /// The layout context.
+    layout_cx: &'p mut LayoutCx,
+    /// The block's line breaking and justification.
+    block: TextLayout,
+    /// The bounds, physical px.
+    bounds: TextBounds,
+    /// The camera's scale factor.
+    scale_factor: f32,
+    /// The window's logical size.
+    viewport: Vec2,
+    /// The root em size.
+    rem_size: RemSize,
+}
+
+impl TagShaping<'_> {
+    /// Shape `elements` into `computed`, each element's text replaced where
+    /// `replaced` has one.
+    fn shape(
+        &mut self,
+        elements: &[(Entity, usize, TextElement<'_>)],
+        replaced: &[Option<String>],
+        computed: &mut ComputedTextBlock,
+    ) -> Result<(), TextError> {
+        let spans = elements
+            .iter()
+            .zip(replaced)
+            .map(|((entity, depth, element), replacement)| {
+                let element = match (element, replacement) {
+                    (
+                        TextElement::Text {
+                            font,
+                            color,
+                            line_height,
+                            letter_spacing,
+                            ..
+                        },
+                        Some(text),
+                    ) => TextElement::Text {
+                        text: text.as_str(),
+                        font,
+                        color: *color,
+                        line_height: *line_height,
+                        letter_spacing: *letter_spacing,
+                    },
+                    _ => element.clone(),
+                };
+                (*entity, *depth, element)
+            });
+        self.pipeline.update_buffer(
+            self.fonts,
+            spans,
+            self.block.linebreak,
+            self.block.justify,
+            self.bounds,
+            self.scale_factor,
+            computed,
+            self.font_cx,
+            self.layout_cx,
+            self.viewport,
+            self.rem_size,
+        )
+    }
+
+    /// Shape a tag block, cutting each line marked in `ellipsis` that would
+    /// wrap down to one line ending in an ellipsis: shaped as is first, then
+    /// with each overflowing line cut to fit the width alone, then — with the
+    /// ellipsis's own width measured from that pass — cut to fit beside it.
+    fn shape_with_ellipses(
+        &mut self,
+        elements: &[(Entity, usize, TextElement<'_>)],
+        ellipsis: &[bool],
+        computed: &mut ComputedTextBlock,
+    ) -> Result<(), TextError> {
+        let mut replaced: Vec<Option<String>> = vec![None; elements.len()];
+        self.shape(elements, &replaced, computed)?;
+        let Some(max_width) = self.bounds.width else {
+            return Ok(());
+        };
+        if !ellipsis.contains(&true) {
+            return Ok(());
+        }
+        let samples = cluster_samples(computed);
+        let ranges = section_ranges(elements.iter().map(|(_, _, element)| element_text(element)));
+        // Each cut line: its index and its content's range in the first pass.
+        let mut cut_lines: Vec<(usize, core::ops::Range<usize>)> = Vec::new();
+        for (index, ((_, _, element), range)) in elements.iter().zip(&ranges).enumerate() {
+            if !ellipsis.get(index).copied().unwrap_or(false) {
+                continue;
+            }
+            let text = element_text(element);
+            let content = range.start..range.start.saturating_add(line_content(text).len());
+            if let Some(cut) = ellipsis_cut(&samples, &content, max_width, 0.0)
+                && let Some(slot) = replaced.get_mut(index)
+            {
+                *slot = Some(ellipsized(text, cut));
+                cut_lines.push((index, content));
+            }
+        }
+        if cut_lines.is_empty() {
+            return Ok(());
+        }
+        self.shape(elements, &replaced, computed)?;
+        let measured = cluster_samples(computed);
+        let cut_ranges = section_ranges(elements.iter().zip(&replaced).map(
+            |((_, _, element), replacement)| {
+                replacement
+                    .as_deref()
+                    .unwrap_or_else(|| element_text(element))
+            },
+        ));
+        let mut recut = false;
+        for (index, content) in cut_lines {
+            let (Some(range), Some(Some(text)), Some((_, _, element))) = (
+                cut_ranges.get(index),
+                replaced.get(index),
+                elements.get(index),
+            ) else {
+                continue;
+            };
+            let dots_end = range.start.saturating_add(line_content(text).len());
+            let dots = dots_end.saturating_sub(ELLIPSIS.len())..dots_end;
+            let ellipsis_width: f32 = measured
+                .iter()
+                .filter(|sample| dots.contains(&sample.start))
+                .map(|sample| sample.advance)
+                .sum();
+            if let Some(cut) = ellipsis_cut(&samples, &content, max_width, ellipsis_width) {
+                let next = ellipsized(element_text(element), cut);
+                if Some(&next) != replaced.get(index).and_then(Option::as_ref)
+                    && let Some(slot) = replaced.get_mut(index)
+                {
+                    *slot = Some(next);
+                    recut = true;
+                }
+            }
+        }
+        if recut {
+            self.shape(elements, &replaced, computed)?;
+        }
+        Ok(())
+    }
+}
+
+/// A line's text without the newline that separates it from the next.
+fn line_content(text: &str) -> &str {
+    text.strip_suffix('\n').unwrap_or(text)
+}
+
+/// `text` cut at `cut` bytes into its content, with trailing whitespace dropped
+/// and the ellipsis (and the newline, if it had one) appended.
+fn ellipsized(text: &str, cut: usize) -> String {
+    let content = line_content(text);
+    let kept = content.get(..cut).unwrap_or(content).trim_end();
+    let newline = if text.len() == content.len() {
+        ""
+    } else {
+        "\n"
+    };
+    format!("{kept}{ELLIPSIS}{newline}")
+}
+
 // The tag vocabulary both writers fill in (`TagContent`, `TagLine`,
 // `TagLineSize`) and its font tiers live in the world API, below every layer
 // that reads them; re-exported here, where the renderer that draws it lives.
 pub use sl_viewer_world_api::world_vocabulary::{
-    NAME_FONT_SIZE_PX, SMALL_FONT_SIZE_PX, TagContent, TagLine, TagLineSize,
+    NAME_FONT_SIZE_PX, SMALL_FONT_SIZE_PX, TagContent, TagLine, TagLineOverflow, TagLineSize,
 };
 
 /// The extra leading, logical px, added to each line's height over its font
@@ -335,24 +638,42 @@ fn tag_line_height(font_size: f32) -> LineHeight {
 /// [`TextLayoutInfo`] changed, because that is what makes [`build_tag_meshes`]
 /// re-pour the vertex colours it bakes the text with — nothing else would
 /// (`viewer-hover-text-colour-change-not-redrawn`).
+#[expect(
+    clippy::type_complexity,
+    reason = "the span row and the change filter are clearer inline than behind aliases"
+)]
 pub(crate) fn sync_tag_spans(
     mut commands: Commands,
-    changed: Query<(Entity, &TagContent, Option<&Children>), Changed<TagContent>>,
+    changed: Query<
+        (Entity, &TagContent, Option<&NameTagLod>, Option<&Children>),
+        Or<(Changed<TagContent>, Changed<NameTagLod>)>,
+    >,
     mut spans: Query<(
         &mut TextSpan,
         &mut TextFont,
         &mut TextColor,
         &mut LineHeight,
+        Has<TagSpanEllipsis>,
     )>,
     mut layouts: Query<&mut TextLayoutInfo>,
+    mut roots: Query<&mut TagText>,
 ) {
-    for (root, content, children) in &changed {
+    for (root, content, lod, children) in &changed {
         // Whether any existing span's colour actually moved — the one kind of
         // change that reaches no further on its own (see the rebuild below).
         let mut recoloured = false;
-        let last_index = content.lines.len().saturating_sub(1);
-        let desired: Vec<(String, f32, Color)> = content
-            .lines
+        // Whether a span's overflow rule flipped with its text unchanged, which
+        // the layout would not notice on its own.
+        let mut overflow_flipped = false;
+        // A crowded screen keeps only a tag's last lines (the name and what
+        // follows it), dropping from the top.
+        let shown = lod.map_or(content.lines.len(), |lod| {
+            lod.max_lines().min(content.lines.len())
+        });
+        let skipped = content.lines.len().saturating_sub(shown);
+        let lines = content.lines.get(skipped..).unwrap_or_default();
+        let last_index = lines.len().saturating_sub(1);
+        let desired: Vec<(String, f32, Color, bool)> = lines
             .iter()
             .enumerate()
             .map(|(index, line)| {
@@ -360,7 +681,12 @@ pub(crate) fn sync_tag_spans(
                 if index < last_index {
                     text.push('\n');
                 }
-                (text, line.size.font_size_px(), line.color)
+                (
+                    text,
+                    line.size.font_size_px(),
+                    line.color,
+                    line.overflow == TagLineOverflow::Ellipsis,
+                )
             })
             .collect();
 
@@ -374,15 +700,24 @@ pub(crate) fn sync_tag_spans(
 
         let mut desired_lines = desired.into_iter();
         for child in &existing {
-            let Some((text, size, color)) = desired_lines.next() else {
+            let Some((text, size, color, ellipsis)) = desired_lines.next() else {
                 // More spans than lines: despawn the excess.
                 commands.entity(*child).try_despawn();
                 continue;
             };
-            let Ok((mut span, mut font, mut text_color, mut line_height)) = spans.get_mut(*child)
+            let Ok((mut span, mut font, mut text_color, mut line_height, marked)) =
+                spans.get_mut(*child)
             else {
                 continue;
             };
+            if marked != ellipsis {
+                if ellipsis {
+                    commands.entity(*child).insert(TagSpanEllipsis);
+                } else {
+                    commands.entity(*child).remove::<TagSpanEllipsis>();
+                }
+                overflow_flipped |= span.0 == text;
+            }
             if span.0 != text {
                 span.0 = text;
             }
@@ -401,16 +736,24 @@ pub(crate) fn sync_tag_spans(
         }
         // More lines than spans: append the remainder (appending keeps
         // `Children` order = line order).
-        for (text, size, color) in desired_lines {
-            let span = commands
-                .spawn((
-                    TextSpan(text),
-                    UiFont::Sans.at(size),
-                    TextColor(color),
-                    tag_line_height(size),
-                ))
-                .id();
+        for (text, size, color, ellipsis) in desired_lines {
+            let mut span = commands.spawn((
+                TextSpan(text),
+                UiFont::Sans.at(size),
+                TextColor(color),
+                tag_line_height(size),
+            ));
+            if ellipsis {
+                span.insert(TagSpanEllipsis);
+            }
+            let span = span.id();
             commands.entity(root).add_child(span);
+        }
+        // The marker reaches the layout only through a text change; with the
+        // text the same, relayout by hand (the marker lands with the commands,
+        // before the layout runs).
+        if overflow_flipped && let Ok(mut tag_text) = roots.get_mut(root) {
+            tag_text.set_changed();
         }
 
         // A **colour-only** change reaches nothing on its own, and the tag keeps
@@ -510,6 +853,7 @@ pub(crate) fn layout_tag_text(
         Ref<FontHinting>,
     )>,
     mut text_reader: TextReader<TagText>,
+    ellipsis_spans: Query<(), With<TagSpanEllipsis>>,
     mut font_cx: ResMut<FontCx>,
     mut layout_cx: ResMut<LayoutCx>,
     mut scale_cx: ResMut<ScaleCx>,
@@ -568,19 +912,23 @@ pub(crate) fn layout_tag_text(
         };
 
         if text_changed {
-            match text_pipeline.update_buffer(
-                &fonts,
-                text_reader.iter(entity),
-                block.linebreak,
-                block.justify,
-                text_bounds,
+            let elements: Vec<_> = text_reader.iter(entity).collect();
+            let ellipsis: Vec<bool> = elements
+                .iter()
+                .map(|(span, _, _)| ellipsis_spans.contains(*span))
+                .collect();
+            let mut shaping = TagShaping {
+                pipeline: &mut text_pipeline,
+                fonts: &fonts,
+                font_cx: &mut font_cx,
+                layout_cx: &mut layout_cx,
+                block: *block,
+                bounds: text_bounds,
                 scale_factor,
-                &mut computed,
-                &mut font_cx,
-                &mut layout_cx,
-                logical_viewport_size,
-                *rem_size,
-            ) {
+                viewport: logical_viewport_size,
+                rem_size: *rem_size,
+            };
+            match shaping.shape_with_ellipses(&elements, &ellipsis, &mut computed) {
                 Err(
                     TextError::NoSuchFont
                     | TextError::NoSuchFontFamily(_)
@@ -1323,6 +1671,74 @@ pub struct NameTag {
     /// The height, in metres above the anchor's world position, at which to
     /// float the tag (a sphere's top or a body's head).
     pub tag_height: f32,
+    /// The entity posed at the avatar's head joint, a child of
+    /// [`Self::anchor`], which a tag follows when the user turned the legacy
+    /// placement off; `None` for an avatar without a skeleton.
+    pub head: Option<Entity>,
+    /// How far above the head joint the tag floats in that placement, metres
+    /// (the reference's `NAMETAG_VERT_OFFSET_WEIGHT` share of the body
+    /// height).
+    pub head_clearance: f32,
+}
+
+/// Which of the reference's screen-coverage levels a tag is drawn at
+/// (`LLHUDNameTag::setLOD`): the more of the screen the tags in front of it
+/// already cover, the fewer of its lines show, until none does.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NameTagLod(u8);
+
+impl NameTagLod {
+    /// The level for the share of the window the nearer tags cover
+    /// (`LOD_0/1/2_SCREEN_COVERAGE`).
+    fn for_coverage(coverage: f32) -> Self {
+        if coverage > 0.40 {
+            Self(3)
+        } else if coverage > 0.30 {
+            Self(2)
+        } else if coverage > 0.15 {
+            Self(1)
+        } else {
+            Self(0)
+        }
+    }
+
+    /// The most lines a tag shows at this level, the **last** ones kept
+    /// (`getMaxLines` over an avatar tag's 11): all of them, half, a third,
+    /// none — at the last level the tag is not drawn at all.
+    pub(crate) const fn max_lines(self) -> usize {
+        match self.0 {
+            0 => 11,
+            1 => 5,
+            2 => 3,
+            _ => 0,
+        }
+    }
+}
+
+/// A tag's brief-mode clock: when it was last (re)shown, and the opacity that
+/// leaves it, which the overlap solver packs into the tag's [`MeshTag`].
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) struct NameTagBrief {
+    /// When the tag last appeared or changed, seconds of app time; `None`
+    /// while it is not on screen.
+    shown_at: Option<f32>,
+    /// The opacity the brief mode leaves the tag at (`1` outside the mode).
+    alpha: f32,
+}
+
+/// The opacity of a tag shown briefly `elapsed` seconds after it appeared, or
+/// `None` once its time is over (`idleUpdateNameTag`'s `RENDER_NAME_FADE`):
+/// full until the last [`BRIEF_FADE_SECONDS`] of `show_time`, then fading out.
+fn brief_alpha(elapsed: f32, show_time: f32) -> Option<f32> {
+    if elapsed >= show_time {
+        return None;
+    }
+    let fade_start = show_time - BRIEF_FADE_SECONDS;
+    Some(if elapsed > fade_start {
+        (1.0 - (elapsed - fade_start) / BRIEF_FADE_SECONDS).clamp(0.0, 1.0)
+    } else {
+        1.0
+    })
 }
 
 /// Per-tag anchor-follow smoothing state (the reference's smoothed
@@ -1370,7 +1786,11 @@ pub fn name_tag_render_bundle(pull_radius: f32) -> impl Bundle {
         NameTagPixelSize::default(),
         NameTagScreenRect::default(),
         NameTagSmooth::default(),
-        NameTagOverlapOffset::default(),
+        (
+            NameTagOverlapOffset::default(),
+            NameTagLod::default(),
+            NameTagBrief::default(),
+        ),
         bevy::mesh::MeshTag::new(NEUTRAL_MESH_TAG),
         // An overlay, not world translucency: never drawn before the sea.
         WorldTextOverlay,
@@ -1420,20 +1840,25 @@ fn tag_page_render_bundle(mesh: Handle<Mesh>, material: Handle<NameTagMaterial>)
 /// transform *is* their world pose — and unlike `GlobalTransform` it is
 /// current this frame).
 #[expect(
+    clippy::too_many_arguments,
     clippy::type_complexity,
     clippy::arithmetic_side_effects,
-    reason = "the per-tag query row is the placement state in one fetch, and the \
-              smoothing / projection math is finite metre- and pixel-space geometry"
+    reason = "a system's parameters are its data access, the per-tag query row is the \
+              placement state in one fetch, and the smoothing / projection math is \
+              finite metre- and pixel-space geometry"
 )]
 pub(crate) fn follow_tag_anchors(
     time: Res<Time>,
     cameras: Query<(&Camera, &GlobalTransform), With<sl_viewer_world_api::ViewerCamera>>,
     anchors: Query<(&Transform, Option<&Visibility>), (With<AvatarAnchor>, Without<NameTag>)>,
+    heads: Query<&Transform, (Without<AvatarAnchor>, Without<NameTag>)>,
     mut tags: Query<
         (
             &NameTag,
             Option<&AvatarPickTarget>,
             &NameTagPixelSize,
+            Option<Ref<TagContent>>,
+            &mut NameTagBrief,
             &mut NameTagSmooth,
             &mut Transform,
             &mut Visibility,
@@ -1450,14 +1875,25 @@ pub(crate) fn follow_tag_anchors(
     };
     // The preferences gates (optional resources, so a headless test's bare
     // world runs ungated): a store without the keys means "shown".
-    let show_tags = settings
-        .as_ref()
-        .and_then(|settings| settings.store().get_bool(SETTING_SHOW_NAME_TAGS).ok())
-        .unwrap_or(true);
-    let show_own = settings
-        .as_ref()
-        .and_then(|settings| settings.store().get_bool(SETTING_SHOW_OWN_NAME_TAG).ok())
-        .unwrap_or(true);
+    let store = settings.as_ref().map(|settings| settings.store());
+    let flag = |name: &str, default: bool| {
+        store
+            .and_then(|store| store.get_bool(name).ok())
+            .unwrap_or(default)
+    };
+    let number = |name: &str, default: f32| {
+        store
+            .and_then(|store| store.get_f32(name).ok())
+            .filter(|value| value.is_finite())
+            .unwrap_or(default)
+    };
+    let show_tags = flag(SETTING_SHOW_NAME_TAGS, true);
+    let show_own = flag(SETTING_SHOW_OWN_NAME_TAG, true);
+    let show_briefly = flag(SETTING_SHOW_BRIEFLY, false);
+    let show_time = number(SETTING_SHOW_TIME, DEFAULT_SHOW_TIME_SECONDS).max(BRIEF_FADE_SECONDS);
+    let z_offset = number(SETTING_Z_OFFSET, 0.0);
+    let legacy_position = flag(SETTING_LEGACY_POSITION, true);
+    let now = time.elapsed_secs();
     let own_agent = identity.as_ref().and_then(|identity| identity.agent_id);
     let (fade_start, fade_range) = registry.as_ref().map_or(
         (DEFAULT_FADE_START_METRES, DEFAULT_FADE_RANGE_METRES),
@@ -1470,16 +1906,32 @@ pub(crate) fn follow_tag_anchors(
     // time constant (`1 − e^(−dt/tc)`).
     let approach = 1.0 - (-time.delta_secs() / SMOOTHING_TIME_CONSTANT_SECS).exp();
 
-    for (tag, pick, pixel_size, mut smooth, mut transform, mut visibility, mut screen_rect) in
-        &mut tags
+    for (
+        tag,
+        pick,
+        pixel_size,
+        content,
+        mut brief,
+        mut smooth,
+        mut transform,
+        mut visibility,
+        mut screen_rect,
+    ) in &mut tags
     {
+        // A tag that changed starts its brief showing over (the reference's
+        // `clearNameTag` resets `mTimeVisible`).
+        if content.is_some_and(|content| content.is_changed()) && brief.shown_at.is_some() {
+            brief.shown_at = Some(now);
+        }
         let is_own = own_agent.is_some() && pick.map(AvatarPickTarget::agent) == own_agent;
         if !show_tags || (is_own && !show_own) {
             visibility.set_if_neq(Visibility::Hidden);
+            brief.set_if_neq(NameTagBrief::default());
             continue;
         }
         let Ok((anchor, anchor_visibility)) = anchors.get(tag.anchor) else {
             visibility.set_if_neq(Visibility::Hidden);
+            brief.set_if_neq(NameTagBrief::default());
             continue;
         };
         // An avatar the viewer does not draw (derendered, filtered out) keeps
@@ -1487,6 +1939,7 @@ pub(crate) fn follow_tag_anchors(
         // goes with it, as the reference's goes with the killed object.
         if anchor_visibility == Some(&Visibility::Hidden) {
             visibility.set_if_neq(Visibility::Hidden);
+            brief.set_if_neq(NameTagBrief::default());
             screen_rect.set_if_neq(NameTagScreenRect {
                 rect: None,
                 camera_distance: f32::INFINITY,
@@ -1495,8 +1948,19 @@ pub(crate) fn follow_tag_anchors(
         }
         let base = anchor.translation;
         // Float the tag above the avatar (per-component add to avoid the
-        // `arithmetic_side_effects` lint on the glam `Vec3` operator).
-        let head = Vec3::new(base.x, base.y + tag.tag_height, base.z);
+        // `arithmetic_side_effects` lint on the glam `Vec3` operator): over
+        // its standing height, or — with the legacy placement off — over its
+        // posed head, so it follows a sitting or dancing avatar
+        // (`idleCalcNameTagPosition`), raised by the user's offset either way.
+        let followed_head = tag
+            .head
+            .filter(|_| !legacy_position)
+            .and_then(|head| heads.get(head).ok())
+            .map(|head| anchor.transform_point(head.translation));
+        let head = match followed_head {
+            Some(joint) => Vec3::new(joint.x, joint.y + tag.head_clearance + z_offset, joint.z),
+            None => Vec3::new(base.x, base.y + tag.tag_height + z_offset, base.z),
+        };
 
         // Dead band, then exponential approach (snap on first placement and
         // when settled, so a stationary avatar writes nothing). The vertical
@@ -1532,12 +1996,39 @@ pub(crate) fn follow_tag_anchors(
         let camera_distance = camera_position.distance(position);
         if camera_distance > hide_beyond {
             visibility.set_if_neq(Visibility::Hidden);
+            brief.set_if_neq(NameTagBrief::default());
             screen_rect.set_if_neq(NameTagScreenRect {
                 rect: None,
                 camera_distance,
             });
             continue;
         }
+        // The brief mode: shown for its time after it came into view or
+        // changed, fading out over the last second, then hidden until it
+        // changes or leaves the view and comes back (the reference resets the
+        // clock while the avatar is not visible).
+        let shown_at = brief.shown_at.unwrap_or(now);
+        let alpha = if show_briefly {
+            brief_alpha(now - shown_at, show_time)
+        } else {
+            Some(1.0)
+        };
+        let Some(alpha) = alpha else {
+            brief.set_if_neq(NameTagBrief {
+                shown_at: Some(shown_at),
+                alpha: 0.0,
+            });
+            visibility.set_if_neq(Visibility::Hidden);
+            screen_rect.set_if_neq(NameTagScreenRect {
+                rect: None,
+                camera_distance,
+            });
+            continue;
+        };
+        brief.set_if_neq(NameTagBrief {
+            shown_at: Some(shown_at),
+            alpha,
+        });
         visibility.set_if_neq(Visibility::Inherited);
 
         // The bubble's on-screen rect (logical px): bottom-centred on the
@@ -1559,6 +2050,63 @@ pub(crate) fn follow_tag_anchors(
             rect,
             camera_distance,
         });
+    }
+}
+
+/// Thin out tags that crowd the screen (`LLHUDNameTag::updateAll`): walking the
+/// on-screen tags front to back, each takes the level the tags **in front of
+/// it** leave — a sixth of the window covered drops it to its last five lines,
+/// three tenths to its last three, two fifths hides it — so the nearest tags
+/// stay whole and a crowd's far tags give way. A tag's own area counts for the
+/// ones behind it whatever it is drawn at, as in the reference.
+pub(crate) fn assign_tag_lod(
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    mut tags: Query<
+        (
+            Entity,
+            &mut NameTagLod,
+            &mut NameTagScreenRect,
+            &mut Visibility,
+        ),
+        With<NameTag>,
+    >,
+) {
+    let Some(window) = window else {
+        return;
+    };
+    let window_area = window.width() * window.height();
+    if window_area <= 0.0 {
+        return;
+    }
+    let mut order: Vec<(Entity, f32, f32)> = tags
+        .iter()
+        .filter(|(_, _, _, visibility)| **visibility != Visibility::Hidden)
+        .filter_map(|(entity, _, screen_rect, _)| {
+            screen_rect.rect.map(|rect| {
+                (
+                    entity,
+                    screen_rect.camera_distance,
+                    rect.width() * rect.height(),
+                )
+            })
+        })
+        .collect();
+    order.sort_by(|left, right| left.1.total_cmp(&right.1).then(left.0.cmp(&right.0)));
+    let mut covered = 0.0_f32;
+    for (entity, _distance, area) in order {
+        let Ok((_, mut lod, mut screen_rect, mut visibility)) = tags.get_mut(entity) else {
+            continue;
+        };
+        let level = NameTagLod::for_coverage(covered / window_area);
+        lod.set_if_neq(level);
+        covered += area;
+        if level.max_lines() == 0 {
+            visibility.set_if_neq(Visibility::Hidden);
+            screen_rect.set_if_neq(NameTagScreenRect {
+                rect: None,
+                camera_distance: screen_rect.camera_distance,
+            });
+        }
     }
 }
 
@@ -1720,6 +2268,7 @@ pub(crate) fn solve_tag_overlap(
             &mut NameTagScreenRect,
             &mut NameTagOverlapOffset,
             &mut MeshTag,
+            &NameTagBrief,
             &Visibility,
         ),
         With<NameTag>,
@@ -1745,10 +2294,10 @@ pub(crate) fn solve_tag_overlap(
     // Gather the visible, on-screen tags in a deterministic order.
     let mut entries: Vec<(AgentKey, Rect, f32)> = tags
         .iter()
-        .filter(|(_, _, screen_rect, _, _, visibility)| {
+        .filter(|(_, _, screen_rect, _, _, _, visibility)| {
             **visibility != Visibility::Hidden && screen_rect.rect.is_some()
         })
-        .filter_map(|(pick, pixel_size, screen_rect, _, _, _)| {
+        .filter_map(|(pick, pixel_size, screen_rect, _, _, _, _)| {
             screen_rect.rect.map(|rect| {
                 let buffered = Rect {
                     min: rect.min - Vec2::splat(OVERLAP_BUFFER_PX),
@@ -1784,7 +2333,7 @@ pub(crate) fn solve_tag_overlap(
     // reference's offset damping).
     let approach = (1.0 - (-dt / SMOOTHING_TIME_CONSTANT_SECS).exp()).clamp(0.0, 1.0);
 
-    for (pick, _, mut screen_rect, mut overlap, mut mesh_tag, visibility) in &mut tags {
+    for (pick, _, mut screen_rect, mut overlap, mut mesh_tag, brief, visibility) in &mut tags {
         if *visibility == Visibility::Hidden {
             continue;
         }
@@ -1805,10 +2354,10 @@ pub(crate) fn solve_tag_overlap(
 
         // Viewport axes (+y down, logical) → billboard-local (+y up,
         // physical) for the shader; whole-pixel packing is the write guard.
-        let packed = pack_overlap_offset(Vec2::new(
-            current.x * scale_factor,
-            -current.y * scale_factor,
-        ));
+        let packed = pack_mesh_tag(
+            Vec2::new(current.x * scale_factor, -current.y * scale_factor),
+            brief.alpha,
+        );
         if mesh_tag.value != packed {
             mesh_tag.value = packed;
         }
@@ -1926,6 +2475,7 @@ impl Plugin for NameTagBillboardPlugin {
                         .after(bevy::camera::CameraUpdateSystems),
                     build_tag_meshes,
                     follow_tag_anchors,
+                    assign_tag_lod,
                     solve_tag_overlap,
                     sync_tag_pages,
                 )
@@ -1949,10 +2499,11 @@ pub const fn tag_render_layers() -> RenderLayers {
 #[cfg(test)]
 mod tests {
     use super::{
-        GlyphQuadInput, NEUTRAL_MESH_TAG, NameTag, SETTING_SHOW_NAME_TAGS,
-        SETTING_SHOW_OWN_NAME_TAG, TagContent, TagLine, TagLineSize, TagPageGeometry, TagText,
-        WorldTextOverlay, build_tag_mesh_data, empty_tag_mesh, pack_overlap_offset, sync_tag_spans,
-        unpack_overlap_offset, viewport_size_changed, write_page_mesh,
+        ClusterSample, GlyphQuadInput, NEUTRAL_MESH_TAG, NameTag, NameTagLod,
+        SETTING_SHOW_NAME_TAGS, SETTING_SHOW_OWN_NAME_TAG, TagContent, TagLine, TagLineOverflow,
+        TagLineSize, TagPageGeometry, TagSpanEllipsis, TagText, WorldTextOverlay, brief_alpha,
+        build_tag_mesh_data, ellipsis_cut, ellipsized, empty_tag_mesh, pack_mesh_tag,
+        sync_tag_spans, unpack_mesh_tag, viewport_size_changed, write_page_mesh,
     };
     use bevy::prelude::*;
     use bevy::text::TextLayoutInfo;
@@ -1991,11 +2542,13 @@ mod tests {
                     text: "Tester Title".to_owned(),
                     size: TagLineSize::Small,
                     color: Color::srgb(0.9, 0.9, 0.9),
+                    overflow: TagLineOverflow::Ellipsis,
                 },
                 TagLine {
                     text: "Avatar Tester".to_owned(),
                     size: TagLineSize::Name,
                     color: Color::WHITE,
+                    overflow: TagLineOverflow::Ellipsis,
                 },
             ],
             base_color: Color::WHITE,
@@ -2049,6 +2602,112 @@ mod tests {
                 ("Avatar Tester".to_owned(), FontSize::Px(16.0), Color::WHITE),
             ],
         );
+    }
+
+    /// A crowded screen keeps only a tag's last lines, and the lines that cut
+    /// rather than wrap carry the ellipsis marker.
+    #[test]
+    fn lod_drops_the_top_lines_and_ellipsis_lines_are_marked() {
+        let mut app = span_app();
+        let lines: Vec<TagLine> = (0..7)
+            .map(|index| TagLine {
+                text: format!("line {index}"),
+                size: TagLineSize::Small,
+                color: Color::WHITE,
+                overflow: if index == 6 {
+                    TagLineOverflow::Ellipsis
+                } else {
+                    TagLineOverflow::Wrap
+                },
+            })
+            .collect();
+        let root = app
+            .world_mut()
+            .spawn((
+                TagText::default(),
+                TagContent {
+                    lines,
+                    base_color: Color::WHITE,
+                },
+                NameTagLod(2),
+            ))
+            .id();
+        app.update();
+        let texts: Vec<String> = span_rows(&mut app, root)
+            .into_iter()
+            .map(|(text, _, _)| text)
+            .collect();
+        assert_eq!(texts, vec!["line 4\n", "line 5\n", "line 6"]);
+        let marked: Vec<bool> = app
+            .world_mut()
+            .get::<Children>(root)
+            .map(|children| children.iter().collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|child| app.world().get::<TagSpanEllipsis>(child).is_some())
+            .collect();
+        assert_eq!(marked, vec![false, false, true]);
+
+        // Back to the whole tag when the crowd thins.
+        if let Some(mut lod) = app.world_mut().get_mut::<NameTagLod>(root) {
+            *lod = NameTagLod(0);
+        }
+        app.update();
+        assert_eq!(span_rows(&mut app, root).len(), 7);
+    }
+
+    /// The coverage levels and the lines each keeps, as the reference's.
+    #[test]
+    fn coverage_levels_follow_the_reference() {
+        assert_eq!(
+            [0.0, 0.15, 0.16, 0.30, 0.31, 0.40, 0.41]
+                .map(|coverage| NameTagLod::for_coverage(coverage).max_lines()),
+            [11, 11, 5, 5, 3, 3, 0]
+        );
+    }
+
+    /// A brief tag shows fully, fades over its last second, then is gone.
+    #[test]
+    fn a_brief_tag_fades_out_over_its_last_second() {
+        assert_eq!(brief_alpha(0.0, 10.0), Some(1.0));
+        assert_eq!(brief_alpha(9.0, 10.0), Some(1.0));
+        assert_eq!(brief_alpha(9.5, 10.0), Some(0.5));
+        assert_eq!(brief_alpha(10.0, 10.0), None);
+    }
+
+    /// Ten clusters of 10 px each, the first `on_first` on line 0 and the rest
+    /// wrapped onto line 1, starting at byte `offset`.
+    fn wrapped_samples(offset: usize, on_first: usize) -> Vec<ClusterSample> {
+        (0..10)
+            .map(|index| ClusterSample {
+                line: usize::from(index >= on_first),
+                start: offset.saturating_add(index),
+                end: offset.saturating_add(index).saturating_add(1),
+                advance: 10.0,
+            })
+            .collect()
+    }
+
+    /// A line that fits is left alone; one that wraps is cut at the first
+    /// cluster past the width the ellipsis leaves.
+    #[test]
+    fn the_ellipsis_cut_leaves_room_for_the_dots() {
+        let fits: Vec<ClusterSample> = wrapped_samples(5, 10);
+        assert_eq!(ellipsis_cut(&fits, &(5..15), 100.0, 0.0), None);
+
+        let wraps = wrapped_samples(5, 7);
+        // 70 px of width: 7 clusters fit alone, 5 beside 20 px of dots.
+        assert_eq!(ellipsis_cut(&wraps, &(5..15), 70.0, 0.0), Some(7));
+        assert_eq!(ellipsis_cut(&wraps, &(5..15), 70.0, 20.0), Some(5));
+        // Another line's clusters do not count.
+        assert_eq!(ellipsis_cut(&wraps, &(20..30), 70.0, 0.0), None);
+    }
+
+    /// The cut text drops trailing whitespace and keeps the line break.
+    #[test]
+    fn ellipsized_keeps_the_line_break() {
+        assert_eq!(ellipsized("A long title\n", 7), "A long...\n");
+        assert_eq!(ellipsized("A long name", 6), "A long...");
     }
 
     /// A content change rewrites the existing span entities in place — no
@@ -2188,22 +2847,27 @@ mod tests {
         );
     }
 
-    /// Zero offset packs to the neutral tag and round-trips.
+    /// Zero offset at full opacity packs to the neutral tag and round-trips.
     #[test]
     fn neutral_offset_round_trips() {
-        assert_eq!(pack_overlap_offset(Vec2::ZERO), NEUTRAL_MESH_TAG);
-        assert_eq!(unpack_overlap_offset(NEUTRAL_MESH_TAG), Vec2::ZERO);
+        assert_eq!(pack_mesh_tag(Vec2::ZERO, 1.0), NEUTRAL_MESH_TAG);
+        assert_eq!(unpack_mesh_tag(NEUTRAL_MESH_TAG), (Vec2::ZERO, 255));
     }
 
-    /// Positive and negative offsets survive the biased u16 round trip.
+    /// Positive and negative offsets survive the biased 12-bit round trip,
+    /// beside any opacity.
     #[test]
     fn signed_offsets_round_trip() {
-        for offset in [
-            Vec2::new(12.0, -34.0),
-            Vec2::new(-1.0, 1.0),
-            Vec2::new(500.0, -500.0),
+        for (offset, alpha, byte) in [
+            (Vec2::new(12.0, -34.0), 1.0, 255),
+            (Vec2::new(-1.0, 1.0), 0.0, 0),
+            (Vec2::new(500.0, -500.0), 0.5, 128),
+            (Vec2::new(-2048.0, 2047.0), 1.0, 255),
         ] {
-            assert_eq!(unpack_overlap_offset(pack_overlap_offset(offset)), offset);
+            assert_eq!(
+                unpack_mesh_tag(pack_mesh_tag(offset, alpha)),
+                (offset, byte)
+            );
         }
     }
 
@@ -2211,21 +2875,19 @@ mod tests {
     #[test]
     fn offsets_round_to_whole_pixels() {
         assert_eq!(
-            unpack_overlap_offset(pack_overlap_offset(Vec2::new(1.4, -1.6))),
+            unpack_mesh_tag(pack_mesh_tag(Vec2::new(1.4, -1.6), 1.0)).0,
             Vec2::new(1.0, -2.0),
         );
     }
 
-    /// Out-of-range and non-finite components clamp instead of wrapping.
+    /// Out-of-range and non-finite components clamp instead of wrapping into
+    /// the neighbouring field.
     #[test]
     fn extreme_offsets_clamp() {
-        let packed = pack_overlap_offset(Vec2::new(1.0e9, -1.0e9));
-        assert_eq!(
-            unpack_overlap_offset(packed),
-            Vec2::new(32_767.0, -32_768.0)
-        );
-        let nan = pack_overlap_offset(Vec2::new(f32::NAN, f32::NAN));
-        assert_eq!(unpack_overlap_offset(nan), Vec2::ZERO);
+        let packed = pack_mesh_tag(Vec2::new(1.0e9, -1.0e9), 2.0);
+        assert_eq!(unpack_mesh_tag(packed), (Vec2::new(2047.0, -2048.0), 255));
+        let nan = pack_mesh_tag(Vec2::new(f32::NAN, f32::NAN), f32::NAN);
+        assert_eq!(unpack_mesh_tag(nan), (Vec2::ZERO, 255));
     }
 
     /// One glyph centred at (10, 20), 4×6 px, on page 0.
@@ -2381,6 +3043,8 @@ mod tests {
                 NameTag {
                     anchor,
                     tag_height: 0.3,
+                    head: None,
+                    head_clearance: 0.0,
                 },
                 sl_viewer_world_api::AvatarPickTarget::new(agent),
             ))

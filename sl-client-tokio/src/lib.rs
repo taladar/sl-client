@@ -2079,6 +2079,9 @@ impl Client {
                             Some(Command::SetDrawDistance(far)) => {
                                 self.session.set_draw_distance(far);
                             }
+                            Some(Command::SetHideTitle(hide)) => {
+                                self.session.set_hide_title(hide);
+                            }
                             Some(Command::RequestMapBlocks { min_x, max_x, min_y, max_y, flags }) => {
                                 self.session.request_map_blocks((min_x, max_x), (min_y, max_y), flags, Instant::now())?;
                             }

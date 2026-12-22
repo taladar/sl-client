@@ -1547,6 +1547,21 @@ impl TagLineSize {
     }
 }
 
+/// What the renderer does with a tag line wider than the tag
+/// (`llhudnametag.cpp`'s `NAMETAG_MAX_WIDTH`, 298 px).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TagLineOverflow {
+    /// Wrap onto further lines, at a word boundary where there is one (the
+    /// reference's plain `addLine`): status, distance and cost lines, and
+    /// every line of an object's floating text.
+    #[default]
+    Wrap,
+    /// Stay on one line, cut anywhere and ended with `...` (the reference's
+    /// `use_ellipses` lines: the group title, the names and the rez state), so
+    /// a long name cannot make a tag tall.
+    Ellipsis,
+}
+
 /// One composed line of world-anchored text, top-to-bottom order in
 /// [`TagContent::lines`].
 #[derive(Debug, Clone, PartialEq)]
@@ -1557,6 +1572,8 @@ pub struct TagLine {
     pub size: TagLineSize,
     /// The line's colour.
     pub color: Color,
+    /// How a line too wide for the tag is drawn.
+    pub overflow: TagLineOverflow,
 }
 
 /// The composed content of one billboard; a component on the tag (label)
@@ -1587,6 +1604,7 @@ impl TagContent {
                 text: name.into(),
                 size: TagLineSize::Name,
                 color: Color::WHITE,
+                overflow: TagLineOverflow::Ellipsis,
             }],
             base_color: Color::WHITE,
         }

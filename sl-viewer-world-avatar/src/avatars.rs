@@ -187,6 +187,10 @@ const BODY_TAG_HEIGHT: f32 = 1.9;
 /// correction in spirit.
 const HEAD_TOP_MARGIN: f32 = 0.18;
 
+/// The share of an avatar's body height its tag floats above the head joint
+/// when it follows the head (the reference's `NAMETAG_VERT_OFFSET_WEIGHT`).
+const NAMETAG_VERT_OFFSET_WEIGHT: f32 = 0.17;
+
 /// A skin-toned base colour for the un-textured Phase-13.2 body, before the
 /// baked-texture phases (P14) drape real textures over it.
 const BODY_COLOR: Color = Color::srgb(0.85, 0.70, 0.62);
@@ -494,6 +498,70 @@ pub fn register_settings(settings: &mut sl_viewer_settings::ViewerSettings) {
         sl_settings::SettingValue::F32(0.5),
         "setting-desc-BubbleOpacity",
     );
+    register_name_tag_decoration_settings(settings);
+}
+
+/// Register the name-tag settings beyond the content toggles: the brief mode,
+/// placement, the hidden own title, contact-set and client-tag colouring, and
+/// the rez-state debug line.
+fn register_name_tag_decoration_settings(settings: &mut sl_viewer_settings::ViewerSettings) {
+    use sl_settings::SettingValue;
+    use sl_viewer_world_objects::name_tag_billboard as billboard;
+    let rows: [(&str, SettingValue, &str); 9] = [
+        (
+            billboard::SETTING_SHOW_BRIEFLY,
+            SettingValue::Bool(false),
+            "setting-desc-NameTagShowBriefly",
+        ),
+        (
+            billboard::SETTING_SHOW_TIME,
+            SettingValue::F32(billboard::DEFAULT_SHOW_TIME_SECONDS),
+            "setting-desc-NameTagShowTime",
+        ),
+        (
+            billboard::SETTING_Z_OFFSET,
+            SettingValue::F32(0.0),
+            "setting-desc-NameTagZOffset",
+        ),
+        (
+            billboard::SETTING_LEGACY_POSITION,
+            SettingValue::Bool(true),
+            "setting-desc-NameTagLegacyPosition",
+        ),
+        (
+            crate::name_tag_content::SETTING_HIDE_OWN_GROUP_TITLE,
+            SettingValue::Bool(false),
+            "setting-desc-HideOwnGroupTitle",
+        ),
+        (
+            crate::name_tag_content::SETTING_CONTACT_SET_COLOR,
+            SettingValue::Bool(false),
+            "setting-desc-ContactSetsColorizeNameTag",
+        ),
+        (
+            crate::name_tag_client_tags::SETTING_CLIENT_TAG_VISIBILITY,
+            SettingValue::U32(0),
+            "setting-desc-ClientTagsVisibility",
+        ),
+        (
+            crate::name_tag_client_tags::SETTING_CLIENT_TAG_COLOR,
+            SettingValue::U32(2),
+            "setting-desc-ColorClientTags",
+        ),
+        (
+            crate::name_tag_rez::SETTING_SHOW_REZ_STATE,
+            SettingValue::Bool(false),
+            "setting-desc-NameTagDebugAVRezState",
+        ),
+    ];
+    for (name, value, description) in rows {
+        if name == crate::name_tag_rez::SETTING_SHOW_REZ_STATE {
+            // A debug knob, not saved — as the reference's.
+            settings.register_transient(name, value, description);
+        } else {
+            settings.register_in(NAME_TAG_SECTION, name, value, description);
+        }
+    }
 }
 
 /// The shared placeholder sphere mesh and material, built once and reused by
@@ -1392,6 +1460,17 @@ pub fn fit_avatar_tag_heights(
             if (tag.tag_height - desired).abs() > 0.05 {
                 tag.tag_height = desired;
             }
+            // The head-following placement: the posed head joint, plus the
+            // reference's share of the body height above it
+            // (`NAMETAG_VERT_OFFSET_WEIGHT`).
+            let head = avatars.head_socket_of(agent);
+            let clearance = quantise(metrics.body_size_z * NAMETAG_VERT_OFFSET_WEIGHT);
+            if tag.head != head {
+                tag.head = head;
+            }
+            if (tag.head_clearance - clearance).abs() > 0.005 {
+                tag.head_clearance = clearance;
+            }
         }
     }
 }
@@ -1484,7 +1563,14 @@ fn spawn_label(
             // The initial content: the resolved (or provisional) name as a
             // plain white line; the content composer refines it.
             TagContent::plain_name(state.label_text(agent)),
-            NameTag { anchor, tag_height },
+            // The head to follow, and how far above it, are filled in by
+            // `fit_avatar_tag_heights` once the skeleton is shaped.
+            NameTag {
+                anchor,
+                tag_height,
+                head: None,
+                head_clearance: 0.0,
+            },
             // The name tag is a valid avatar pick target (a right-click on it
             // opens the avatar menu, matching the reference) — resolved by the
             // `NameTagHitTest` rect test, since no picking backend covers the

@@ -352,6 +352,11 @@ const fn severity_of(message: &AnyMessage) -> ReliableSeverity {
 /// splits it, the MTU permitting.
 const SELECTION_OBJECTS_PER_MESSAGE: usize = 254;
 
+/// The `AgentUpdate` agent flag asking the simulator not to show the agent's
+/// group title to anyone (`AU_FLAGS_HIDETITLE`, set by the reference while
+/// `RenderHideGroupTitle` is on). OpenSim reads the byte but ignores this bit.
+pub(crate) const AU_FLAGS_HIDE_TITLE: u8 = 0x01;
+
 /// How many item blocks one legacy `FetchInventory` carries. The reference
 /// fills a message until `isSendFull` says another block would cross its
 /// 1200-byte MTU; each block is two ids (32 bytes), so 32 blocks keep the
@@ -745,6 +750,7 @@ impl Circuit {
     }
 
     /// Queues an `AgentUpdate` unreliably carrying the given control flags,
+    /// agent flags (the `AU_FLAGS_*` byte, e.g. [`AU_FLAGS_HIDE_TITLE`]),
     /// body/head rotation and camera viewpoint.
     ///
     /// The `camera` position and axes, together with the configured draw
@@ -755,6 +761,7 @@ impl Circuit {
     pub(crate) fn send_agent_update(
         &mut self,
         control_flags: u32,
+        flags: u8,
         body_rotation: Rotation,
         head_rotation: Rotation,
         camera: &Camera,
@@ -773,7 +780,7 @@ impl Circuit {
                 camera_up_axis: camera.up_axis.clone(),
                 far: far_from_distance(&self.draw_distance),
                 control_flags,
-                flags: 0,
+                flags,
             },
         });
         self.send(&message, Reliability::Unreliable, now)
