@@ -50,8 +50,8 @@ use sl_client_bevy::{
 };
 use sl_rlv::{
     DEFAULT_FIELD_OF_VIEW, RlvAttachmentPoint, RlvCameraView, RlvDebugSetting, RlvDebugValue,
-    RlvEnvRequest, RlvEnvSource, RlvExtSource, RlvObjectAttachment, RlvReply, RlvSkyBody,
-    RlvSkyField, RlvSkyValue, RlvState, is_rlv_line,
+    RlvEnvRequest, RlvEnvSource, RlvExtSource, RlvLinkPosition, RlvObjectAttachment, RlvReply,
+    RlvSkyBody, RlvSkyField, RlvSkyValue, RlvState, RlvVision, is_rlv_line,
 };
 use sl_settings::{Scope, SettingValue};
 use sl_viewer_kit::coords::sky_body_direction;
@@ -74,6 +74,9 @@ pub use sl_rlv::RlvEnvRequest as RlvEnvironmentRequest;
 /// `@setenv` and has taken the menu away. Re-exported for the same reason: the
 /// menu bar reads this seam, not the language crate.
 pub use sl_rlv::can_change_environment;
+/// Whether Quick Preferences and Phototools offer their environment presets:
+/// neither `@setenv` nor `@setsphere` is held.
+pub use sl_rlv::can_pick_environment_presets;
 /// The camera's distance and field-of-view limits, read by the camera and the
 /// lens, which do not depend on `sl-rlv` themselves.
 pub use sl_rlv::{RlvDistanceRange, RlvFovRange};
@@ -671,6 +674,79 @@ impl RlvRenderOverrides {
             forced_texture: rules.forced_texture().map(TextureKey::from),
             silhouette_distance: rules.silhouette_distance(),
         }
+    }
+}
+
+/// The `@setsphere` and `@setoverlay` effects in force ([`RlvVision`]): the
+/// vision spheres the world's post-process draws and the overlays laid over
+/// the world view.
+///
+/// The RLV layer brings it up to date whenever the held restrictions change;
+/// between changes the effects only animate, so the renderers ask it what to
+/// draw every frame, at [`RlvVisionEffects::now`].
+#[derive(Resource, Debug, Default)]
+pub struct RlvVisionEffects {
+    /// The effects.
+    pub vision: RlvVision,
+}
+
+impl RlvVisionEffects {
+    /// The clock the effects animate on, seconds: the real time since the app
+    /// started, which a paused or scaled virtual clock does not stop.
+    #[must_use]
+    pub fn now(time: &Time<Real>) -> f64 {
+        time.elapsed_secs_f64()
+    }
+}
+
+/// Where `object` sits in its linkset, as the RLV overlay selection asks it
+/// (`Rlv::getObjectRootId` and `Rlv::getObjectLinkNumber`): the linkset root
+/// the object's parent chain ends at (an attachment's own root, not the avatar
+/// wearing it), and `1` for that root, `2` and up for its children, `0` for a
+/// prim with no children or an object the viewer does not have.
+///
+/// The children are numbered in the object mirror's stable order, which is
+/// not the simulator's link order (the wire does not carry it); what the
+/// overlays need from it is that the root draws first.
+#[must_use]
+pub fn rlv_link_position(objects: Option<&ObjectState>, object: Uuid) -> RlvLinkPosition {
+    let Some(objects) = objects else {
+        return RlvLinkPosition::alone(object);
+    };
+    let Some(summary) = objects
+        .scoped_by_full_id(object)
+        .into_iter()
+        .find_map(|scoped| objects.pick_summary(scoped))
+    else {
+        return RlvLinkPosition::alone(object);
+    };
+    let root = summary.root_full.uuid();
+    let mut children: Vec<_> = objects
+        .children_of(&summary.root_scoped)
+        .iter()
+        .filter(|&&child| child != summary.root_scoped)
+        .copied()
+        .collect();
+    if children.is_empty() {
+        return RlvLinkPosition {
+            root,
+            link_number: 0,
+        };
+    }
+    if summary.picked_scoped == summary.root_scoped {
+        return RlvLinkPosition {
+            root,
+            link_number: 1,
+        };
+    }
+    children.sort_by_key(|scoped| scoped.id);
+    let index = children
+        .iter()
+        .position(|&child| child == summary.picked_scoped)
+        .unwrap_or(children.len());
+    RlvLinkPosition {
+        root,
+        link_number: u32::try_from(index).unwrap_or(u32::MAX).saturating_add(2),
     }
 }
 

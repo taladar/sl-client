@@ -61,6 +61,7 @@ use crate::ui_element::ElementCx;
 use crate::ui_font::UiFont;
 use crate::ui_slider::{SliderFormat, SliderLabels, SliderStyle, spawn_slider};
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
+use crate::world_api::rlv::{RlvSession, can_pick_environment_presets};
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::semantic::LabelledBy;
 use sl_viewer_ui_widgets::floater_persist::FloaterOpenExempt;
@@ -1232,13 +1233,16 @@ fn apply_env_combos(
 }
 
 /// Keep the environment combos showing the current [`EnvironmentState`] (so an
-/// external change — the World ▸ Environment menu — is reflected), and disable the
-/// time combo while the shared group is selected (time has no effect then).
+/// external change — the World ▸ Environment menu — is reflected), disable the
+/// time combo while the shared group is selected (time has no effect then), and
+/// disable both while `@setenv` or `@setsphere` is held
+/// (`FloaterQuickPrefs::enableWindlightButtons`).
 fn sync_env_combos(
     combos: Option<Res<QuickPrefEnvCombos>>,
     environment: Option<Res<EnvironmentState>>,
+    rlv: Option<Res<RlvSession>>,
     mut selections: Query<&mut ComboSelection>,
-    time_disabled: Query<Has<InteractionDisabled>>,
+    disabled: Query<Has<InteractionDisabled>>,
     mut commands: Commands,
 ) {
     let Some(combos) = combos else {
@@ -1247,23 +1251,47 @@ fn sync_env_combos(
     let Some(environment) = environment else {
         return;
     };
+    // No session means no restrictions, as for the menu.
+    let allowed = rlv
+        .as_deref()
+        .is_none_or(|session| can_pick_environment_presets(session.state()));
     show_environment(
         &combos,
         &environment,
+        allowed,
         &mut selections,
-        &time_disabled,
+        &disabled,
         &mut commands,
     );
 }
 
-/// Show `environment` in the pair of combos: select its group and time, and
-/// disable the time combo when the group gives a time no meaning. The drawing
-/// half of [`sync_env_combos`], shared with the specimen.
+/// Grey (and so refuse) `entity` exactly when `want_disabled`, touching it only
+/// when that changes.
+fn set_disabled(
+    commands: &mut Commands,
+    disabled: &Query<Has<InteractionDisabled>>,
+    entity: Entity,
+    want_disabled: bool,
+) {
+    if disabled.get(entity).unwrap_or(false) != want_disabled {
+        if want_disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        } else {
+            commands.entity(entity).remove::<InteractionDisabled>();
+        }
+    }
+}
+
+/// Show `environment` in the pair of combos: select its group and time, disable
+/// the time combo when the group gives a time no meaning, and disable both
+/// unless `allowed`. The drawing half of [`sync_env_combos`], shared with the
+/// specimen.
 fn show_environment(
     combos: &QuickPrefEnvCombos,
     environment: &EnvironmentState,
+    allowed: bool,
     selections: &mut Query<&mut ComboSelection>,
-    time_disabled: &Query<Has<InteractionDisabled>>,
+    disabled: &Query<Has<InteractionDisabled>>,
     commands: &mut Commands,
 ) {
     let (group_index, time_index) =
@@ -1281,14 +1309,14 @@ fn show_environment(
     // Disable the time combo while shared (group 0) or custom: a time only means
     // something once a preset group pins the sky, and under Custom the sky comes
     // from a settings asset that carries its own.
-    let want_disabled = group_index == 0 || group_index == ENV_GROUP_CUSTOM;
-    if time_disabled.get(combos.time).unwrap_or(false) != want_disabled {
-        if want_disabled {
-            commands.entity(combos.time).insert(InteractionDisabled);
-        } else {
-            commands.entity(combos.time).remove::<InteractionDisabled>();
-        }
-    }
+    let time_meaningless = group_index == 0 || group_index == ENV_GROUP_CUSTOM;
+    set_disabled(commands, disabled, combos.group, !allowed);
+    set_disabled(
+        commands,
+        disabled,
+        combos.time,
+        !allowed || time_meaningless,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1368,6 +1396,7 @@ fn compose_quick_prefs_specimen(
     show_environment(
         &combos,
         &EnvironmentState::default(),
+        true,
         &mut selections,
         &time_disabled,
         &mut commands,
@@ -1396,6 +1425,7 @@ mod tests {
     use crate::settings::ViewerSettings;
     use crate::sky_presets::FixedSky;
     use crate::ui_combo::{ComboChanged, ComboSelection};
+    use crate::world_api::rlv::RlvSession;
 
     /// A boxed error so tests can use `?` instead of the disallowed
     /// `unwrap` / `expect`.
@@ -1752,6 +1782,72 @@ mod tests {
                 .contains::<bevy::ui::InteractionDisabled>(),
             "time combo enabled once a group is pinned",
         );
+        Ok(())
+    }
+
+    /// Hold or lift one RLV `line` for an object on the session.
+    fn rlv_line(app: &mut App, line: &str) -> Result<(), TestError> {
+        let parsed = sl_rlv::parse_chat_line(line).ok_or("not an RLV line")?;
+        let command = parsed
+            .first()
+            .ok_or("no command")?
+            .as_ref()
+            .map_err(ToString::to_string)?;
+        let mut session = app
+            .world_mut()
+            .get_resource_mut::<RlvSession>()
+            .ok_or("rlv session present")?;
+        session
+            .state_mut()
+            .apply(sl_client_bevy::Uuid::from_u128(1), command);
+        Ok(())
+    }
+
+    /// `@setsphere` and `@setenv` each grey both environment combos, and
+    /// lifting them gives back what the environment alone decides.
+    #[test]
+    fn a_sphere_or_setenv_greys_the_environment_combos() -> Result<(), TestError> {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(RlvSession::default());
+        let mut environment = EnvironmentState::default();
+        environment.set_fixed(Some(FixedEnvironment::Modern(FixedSky::Sunset)));
+        app.insert_resource(environment);
+        let group = app
+            .world_mut()
+            .spawn(ComboSelection {
+                element: ENV_GROUP_ELEMENT,
+                active: 0,
+            })
+            .id();
+        let time = app
+            .world_mut()
+            .spawn(ComboSelection {
+                element: ENV_TIME_ELEMENT,
+                active: 0,
+            })
+            .id();
+        app.insert_resource(QuickPrefEnvCombos { group, time });
+        app.add_systems(Update, sync_env_combos);
+        let greyed = |app: &App| {
+            [group, time].map(|combo| {
+                app.world()
+                    .entity(combo)
+                    .contains::<bevy::ui::InteractionDisabled>()
+            })
+        };
+
+        app.update();
+        assert_eq!(greyed(&app), [false, false], "a pinned group, no RLV");
+
+        for (hold, lift) in [("@setsphere=n", "@setsphere=y"), ("@setenv=n", "@setenv=y")] {
+            rlv_line(&mut app, hold)?;
+            app.update();
+            assert_eq!(greyed(&app), [true, true], "{hold} greys both");
+            rlv_line(&mut app, lift)?;
+            app.update();
+            assert_eq!(greyed(&app), [false, false], "{lift} gives them back");
+        }
         Ok(())
     }
 

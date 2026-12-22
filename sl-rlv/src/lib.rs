@@ -140,6 +140,7 @@ mod state;
 #[cfg(test)]
 mod test_fixture;
 mod version;
+mod vision;
 mod watchdog;
 mod worn;
 
@@ -162,7 +163,7 @@ pub use command::{RLV_PREFIX, RlvCommand, RlvParam, RlvParamKind, RlvParseError}
 pub use environment::{
     RLV_ENV_SETTINGS, RlvColorComponent, RlvEnvCommand, RlvEnvKind, RlvEnvRequest, RlvEnvResult,
     RlvEnvSetting, RlvEnvSettingDef, RlvEnvSource, RlvEnvValue, RlvSkyBody, RlvSkyField,
-    RlvSkyKind, RlvSkyValue, can_change_environment,
+    RlvSkyKind, RlvSkyValue, can_change_environment, can_pick_environment_presets,
 };
 pub use extension::{
     RLV_DEBUG_SETTINGS, RlvDebugKind, RlvDebugSetting, RlvDebugSettingDef, RlvDebugValue,
@@ -206,12 +207,16 @@ pub use share::{
     plan_rename_on_wear,
 };
 pub use state::{
-    RlvException, RlvExceptionCheck, RlvExceptionOption, RlvHeldCommand, RlvOutcome, RlvState,
-    is_state_change,
+    RlvException, RlvExceptionCheck, RlvExceptionOption, RlvHeldCommand, RlvModifierWrite,
+    RlvOutcome, RlvState, is_state_change,
 };
 pub use version::{
     RLV_VERSION, RLV_VERSION_COMPAT, RLVA_IMPL_ID, RLVA_VERSION, version_impl_num_reply,
     version_num_reply, version_reply,
+};
+pub use vision::{
+    RlvLerp, RlvLinkPosition, RlvOverlayFrame, RlvSphereFrame, RlvSphereMode, RlvSphereOrigin,
+    RlvTween, RlvVision,
 };
 pub use watchdog::{
     ASSET_SAVE_TIMEOUT_SECONDS, REATTACH_RETRY_SECONDS, RlvAttachmentWatchdog, RlvWatchdogAction,

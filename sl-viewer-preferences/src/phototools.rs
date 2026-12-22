@@ -32,7 +32,9 @@
 //! is the same pin the menu shows a check mark for. They are therefore built by
 //! hand rather than from the table, and they
 //! carry the same `@setenv` restriction the menu entries do: a collar holding
-//! the sky takes the buttons here too.
+//! the sky takes the buttons here too. As in the reference
+//! (`FloaterQuickPrefs::enableWindlightButtons`), `@setsphere` takes them as
+//! well, though it leaves the menu alone.
 //!
 //! What this window deliberately does **not** do is grow a second sun-and-moon
 //! column. The full local override — the colour swatches, the atmosphere
@@ -89,7 +91,7 @@ use crate::ui_tab::{
     DEFAULT_ELLIPSIS, TabPlacement, TabSpec, fill_tab_container, spawn_tab_container,
 };
 use crate::ui_text_input::{TextInputKind, TextInputSpec};
-use crate::world_api::rlv::{RlvSession, can_change_environment};
+use crate::world_api::rlv::{RlvSession, can_pick_environment_presets};
 
 /// The stable floater id: its geometry-persistence key, its menu-toggle handle,
 /// and its id in the floater registry and the sweeps.
@@ -646,7 +648,7 @@ struct PhotoSharedButton;
 #[derive(Component, Debug, Clone, Copy)]
 struct PhotoPersonalLightingButton;
 
-/// Marks every control the `@setenv` restriction takes away, so one system
+/// Marks every control `@setenv` and `@setsphere` take away, so one system
 /// greys and refuses them together.
 #[derive(Component, Debug, Clone, Copy)]
 struct PhotoEnvGated;
@@ -904,7 +906,7 @@ fn on_personal_lighting_button(
 }
 
 /// Keep the environment controls showing the environment in force, and refuse
-/// them while `@setenv` holds the sky.
+/// them while `@setenv` holds the sky or `@setsphere` draws over it.
 ///
 /// The group combo follows an external pin (the World ▸ Environment menu, a
 /// script) because it is the same state; a **local settings asset** — a sky from
@@ -920,7 +922,7 @@ fn sync_environment_controls(
 ) {
     let allowed = rlv
         .as_deref()
-        .is_none_or(|session| can_change_environment(session.state()));
+        .is_none_or(|session| can_pick_environment_presets(session.state()));
     let fixed = environment.as_deref().and_then(EnvironmentState::fixed);
     show_environment_controls(
         allowed,
@@ -1717,7 +1719,7 @@ fn sample_environment() -> EnvironmentState {
 }
 
 /// The specimen's environment pass: [`show_environment_controls`] over the
-/// [`sample_environment`], with no `@setenv` restriction.
+/// [`sample_environment`], with no `@setenv` or `@setsphere` restriction.
 fn compose_environment_specimen(
     In(slot): In<Entity>,
     mut groups: Query<(Entity, &mut ComboSelection), With<PhotoEnvGroupCombo>>,

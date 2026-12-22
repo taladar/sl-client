@@ -43,6 +43,7 @@ sl-cef = { path = "../sl-cef", version = "0.1.0" }
 sl-client-bevy = { workspace = true, features = [
   "bevy_pbr",
 ] }
+sl-rlv = { path = "../sl-rlv", version = "0.1.0" }
 sl-settings = { path = "../sl-settings", version = "0.1.0" }
 sl-types = { workspace = true }
 sl-viewer-intents = { workspace = true }
@@ -64,6 +65,7 @@ url = { workspace = true }
 wgpu-types = { workspace = true }
 
 [dev-dependencies]
+bytes = { workspace = true }
 pretty_assertions = { workspace = true }
 sl-proto = { workspace = true }
 sl-viewer-testkit = { workspace = true }

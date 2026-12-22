@@ -625,6 +625,109 @@ mod test {
         Ok(())
     }
 
+    /// A pixel the red vision sphere drew.
+    fn sphere_red(pixel: [u8; 3]) -> bool {
+        let [red, green, blue] = pixel;
+        red > 200 && green < 40 && blue < 40
+    }
+
+    /// A pixel of the catalogue's red-and-green checker, drawn untinted.
+    fn checker_cell(pixel: [u8; 3]) -> bool {
+        let [red, green, blue] = pixel;
+        blue < 60 && (red > 180 && green < 60 || green > 180 && red < 60)
+    }
+
+    /// The share of the screenshot at `path`, in percent, that `class`
+    /// accepts.
+    fn percent_of(path: &std::path::Path, class: fn([u8; 3]) -> bool) -> Result<usize, BodyError> {
+        let image = image::open(path)
+            .map_err(|error| format!("reading {}: {error}", path.display()))?
+            .to_rgb8();
+        let total = image.pixels().len().max(1);
+        let matching = image.pixels().filter(|pixel| class(pixel.0)).count();
+        Ok(matching
+            .saturating_mul(100)
+            .checked_div(total)
+            .unwrap_or_default())
+    }
+
+    /// Screenshot `alpha` until at least (`more`) or less than (`!more`)
+    /// `percent` of the frame is what `class` accepts, failing with `what`.
+    async fn frame_until(
+        stage: &Stage,
+        alpha: &Viewer,
+        what: &str,
+        class: fn([u8; 3]) -> bool,
+        more: bool,
+        percent: usize,
+    ) -> Result<(), BodyError> {
+        let artifacts = stage.artifacts("Alpha")?.to_path_buf();
+        let started = tokio::time::Instant::now();
+        loop {
+            let shot = alpha
+                .screenshot(&artifacts.join(format!("{what}.png")), None)
+                .await?;
+            let share = percent_of(&shot.path, class)?;
+            if (share >= percent) == more {
+                return Ok(());
+            }
+            if started.elapsed() >= WAIT {
+                return Err(format!("{what}: {share}% of the frame matches").into());
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
+    /// **The vision sphere** ([[viewer-rlv-vision-render]]), typed into the
+    /// console: `@setsphere` with its defaults reaches everything beyond the
+    /// avatar at full strength, so a red `color` paints the whole world red
+    /// behind the interface, and lifting it gives the world back.
+    #[sl_e2e::stage_test]
+    fn the_console_paints_the_world_with_a_vision_sphere() -> Result<(), TestError> {
+        stage("rlv_vision_sphere").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            enable_rlv(alpha).await?;
+            open_console(alpha).await?;
+            frame_until(stage, alpha, "sphere-before", sphere_red, false, 5).await?;
+            run(alpha, "@setsphere=n,setsphere_color:1/0/0=force").await?;
+            frame_until(stage, alpha, "sphere-held", sphere_red, true, 50).await?;
+            run(alpha, "@setsphere=y").await?;
+            frame_until(stage, alpha, "sphere-lifted", sphere_red, false, 5).await?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// **The screen overlay** ([[viewer-rlv-vision-render]]), typed into the
+    /// console: `@setoverlay` with the catalogue's checker as its texture
+    /// covers the world view with it once it decodes, and lifting it takes
+    /// it away.
+    #[sl_e2e::stage_test]
+    fn the_console_lays_an_overlay_over_the_world() -> Result<(), TestError> {
+        let catalogue = sl_fake_grid::fixtures::scenarios::scenario("catalogue")
+            .ok_or("the catalogue scenario is not registered")?
+            .dress(sl_fake_grid::RegionConfig::default());
+        let checker = sl_fake_grid::fixtures::catalogue::CHECKER_TEXTURE.uuid();
+        stage("rlv_vision_overlay")
+            .region(catalogue)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                enable_rlv(alpha).await?;
+                open_console(alpha).await?;
+                frame_until(stage, alpha, "overlay-before", checker_cell, false, 20).await?;
+                run(
+                    alpha,
+                    &format!("@setoverlay=n,setoverlay_texture:{checker}=force"),
+                )
+                .await?;
+                frame_until(stage, alpha, "overlay-held", checker_cell, true, 50).await?;
+                run(alpha, "@setoverlay=y").await?;
+                frame_until(stage, alpha, "overlay-lifted", checker_cell, false, 20).await?;
+                Ok(())
+            })?;
+        Ok(())
+    }
+
     // ---- Library presets by name -----------------------------------------
 
     /// How long the Library's `Environments` folder may take to be fetched

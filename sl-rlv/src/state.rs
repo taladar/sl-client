@@ -36,7 +36,8 @@ use crate::behaviour::{RlvBehaviour, RlvEntry, RlvLocalModifier};
 use crate::camera::RlvCameraRules;
 use crate::command::{RlvCommand, RlvParam, RlvParamKind};
 use crate::environment::{RlvEnvResult, RlvEnvSource};
-use crate::extension::{RlvDebugSetting, RlvExtResult, RlvExtSource};
+use crate::extension::{RlvDebugSetting, RlvExtResult, RlvExtSource, parse_prefix};
+use crate::force::parse_vector;
 use crate::locks::{RlvLocks, RlvObjectAttachment};
 use crate::modifier::{DEFAULT_FIELD_OF_VIEW, RlvModifier, RlvModifierState, RlvModifierValue};
 use crate::notify::{RlvNotification, RlvNotifyRegistry};
@@ -106,6 +107,10 @@ pub enum RlvOutcome {
     /// A local modifier was addressed on an object that does not hold the
     /// restriction it belongs to (`RLV_RET_FAILED_UNHELDBEHAVIOUR`).
     FailedUnheldBehaviour,
+    /// A command that configures an object's own effect came from an object
+    /// holding no restriction at all (`RLV_RET_FAILED_NOBEHAVIOUR`) —
+    /// `@setoverlay_tween=force` before any `@setoverlay=n`.
+    FailedNoBehaviour,
     /// The command was understood but could not be carried out with what the
     /// viewer has right now (`RLV_RET_FAILED`) — a query asked about an avatar
     /// that is not there yet.
@@ -243,6 +248,35 @@ struct RlvObject {
     /// The per-object values it set on its own effect
     /// (`@setsphere_mode:1=force`).
     modifiers: BTreeMap<RlvLocalModifier, RlvModifierValue>,
+    /// The last write to each of those values, clears included, in the order
+    /// they were made — what an effect that animates between values replays.
+    writes: BTreeMap<RlvLocalModifier, RlvModifierWrite>,
+    /// When each behaviour it holds bare was last added, as a write sequence
+    /// number: an effect lifted and added again is a new effect.
+    bare_since: BTreeMap<RlvBehaviour, u64>,
+}
+
+/// One write to an object's own effect knob ([`RlvLocalModifier`]), as
+/// [`RlvState::local_modifier_writes`] reports it.
+///
+/// The reference does not keep the values: it hands each write to the effect
+/// the moment it arrives (`RlvSphereEffect::onColorChanged` and friends), and
+/// the effect either jumps to it or starts animating towards it. A consumer
+/// that looks at the state only after a whole line of commands has gone through
+/// needs the writes in the order they were made to do the same, because two
+/// knobs share one effect value (`@setsphere`'s `color` and `param`) and a
+/// write after `tween` animates where one before it jumps.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RlvModifierWrite {
+    /// Where the write falls among every effect and modifier write the state
+    /// has taken; later writes have larger numbers.
+    pub seq: u64,
+    /// The value written, or `None` when the write cleared the knob back to
+    /// the effect's default.
+    pub value: Option<RlvModifierValue>,
+    /// Seconds to animate to the value over, when the write asked for that
+    /// (`@setoverlay_tween=force`); `None` for an ordinary write.
+    pub tween: Option<f32>,
 }
 
 impl RlvObject {
@@ -317,6 +351,8 @@ pub struct RlvState {
     /// (`RlvExtGetSet::m_PseudoDebug`). Kept verbatim, because that is what the
     /// reference hands back.
     pseudo_debug: BTreeMap<RlvDebugSetting, String>,
+    /// The last write sequence number handed out ([`RlvModifierWrite::seq`]).
+    write_seq: u64,
 }
 
 impl Default for RlvState {
@@ -333,6 +369,7 @@ impl Default for RlvState {
             pending: Vec::new(),
             attachments: BTreeMap::new(),
             pseudo_debug: BTreeMap::new(),
+            write_seq: 0,
         }
     }
 }
@@ -554,6 +591,9 @@ impl RlvState {
             }
             RlvParam::Force => match command.modifier {
                 Some(modifier) => self.set_local_modifier(object, modifier, command),
+                None if command.behaviour == RlvBehaviour::SetoverlayTween => {
+                    self.tween_overlay(object, command)
+                }
                 None => RlvOutcome::NotAStateChange,
             },
             RlvParam::Reply { .. } => RlvOutcome::NotAStateChange,
@@ -601,7 +641,20 @@ impl RlvState {
             );
             return outcome;
         }
+        if command.option.is_none() {
+            let seq = self.next_write_seq();
+            if let Some(entry) = self.objects.get_mut(&object) {
+                let _previous = entry.bare_since.insert(command.behaviour, seq);
+            }
+        }
         outcome
+    }
+
+    /// The next number in the order every effect and modifier write is told
+    /// apart by.
+    const fn next_write_seq(&mut self) -> u64 {
+        self.write_seq = self.write_seq.wrapping_add(1);
+        self.write_seq
     }
 
     /// Remove a restriction (`RLV_TYPE_REMOVE`, `rlvhandler.cpp:543`).
@@ -1072,6 +1125,12 @@ impl RlvState {
             entry
                 .modifiers
                 .retain(|modifier, _| modifier.behaviour() != command.behaviour);
+            entry
+                .writes
+                .retain(|modifier, _| modifier.behaviour() != command.behaviour);
+            if command.option.is_none() {
+                let _lifted = entry.bare_since.remove(&command.behaviour);
+            }
         }
         let counted = rule.refcount_as.unwrap_or(command.behaviour);
         if let Some(count) = self.counts.get_mut(&counted) {
@@ -1166,11 +1225,71 @@ impl RlvState {
             },
             None => None,
         };
+        self.write_local_modifier(object, modifier, value, None);
+        RlvOutcome::Success
+    }
+
+    /// Store one write to `object`'s own effect knob, and note it among the
+    /// writes [`RlvState::local_modifier_writes`] replays.
+    fn write_local_modifier(
+        &mut self,
+        object: Uuid,
+        modifier: RlvLocalModifier,
+        value: Option<RlvModifierValue>,
+        tween: Option<f32>,
+    ) {
+        let seq = self.next_write_seq();
         if let Some(entry) = self.objects.get_mut(&object) {
             match value {
                 Some(value) => entry.modifiers.insert(modifier, value),
                 None => entry.modifiers.remove(&modifier),
             };
+            let _previous = entry
+                .writes
+                .insert(modifier, RlvModifierWrite { seq, value, tween });
+        }
+    }
+
+    /// `@setoverlay_tween:[<alpha>];[<tint>];<duration>=force` — animate the
+    /// overlay to a new alpha, tint or both over `duration` seconds
+    /// (`RlvForceHandler<RLV_BHVR_SETOVERLAY_TWEEN>`, `rlvhandler.cpp:3182`).
+    ///
+    /// The values land in the overlay's `alpha` and `tint` knobs like any other
+    /// write, marked as tweened so the effect animates rather than jumps. An
+    /// object holding nothing is told so; one holding something but no
+    /// `@setoverlay` has no overlay to animate, which the reference reports as
+    /// a lock. The option is three `;`-separated fields; the duration must
+    /// parse, while an alpha or tint that does not is simply left alone.
+    fn tween_overlay(&mut self, object: Uuid, command: &RlvCommand) -> RlvOutcome {
+        let Some(entry) = self.objects.get(&object) else {
+            return RlvOutcome::FailedNoBehaviour;
+        };
+        if !entry.holds(RlvBehaviour::Setoverlay, "", false) {
+            return RlvOutcome::FailedLock;
+        }
+        let option = command.option.as_deref().unwrap_or_default();
+        let fields: Vec<&str> = option.split(';').collect();
+        let [alpha, tint, duration] = fields.as_slice() else {
+            return RlvOutcome::FailedOption;
+        };
+        let Some(duration) = parse_prefix::<f32>(duration) else {
+            return RlvOutcome::FailedOption;
+        };
+        if let Some(alpha) = parse_prefix::<f32>(alpha) {
+            self.write_local_modifier(
+                object,
+                RlvLocalModifier::OverlayAlpha,
+                Some(RlvModifierValue::Float(alpha)),
+                Some(duration),
+            );
+        }
+        if let Some(tint) = parse_vector::<f32>(tint) {
+            self.write_local_modifier(
+                object,
+                RlvLocalModifier::OverlayTint,
+                Some(RlvModifierValue::Vector3(tint)),
+                Some(duration),
+            );
         }
         RlvOutcome::Success
     }
@@ -1410,6 +1529,42 @@ impl RlvState {
             .get(&object)
             .and_then(|entry| entry.modifiers.get(&modifier))
             .copied()
+    }
+
+    /// The last write `object` made to each of its own effect knobs, clears
+    /// included, oldest first — see [`RlvModifierWrite`]. Lifting the
+    /// restriction a knob belongs to forgets its writes along with its value.
+    #[must_use]
+    pub fn local_modifier_writes(&self, object: Uuid) -> Vec<(RlvLocalModifier, RlvModifierWrite)> {
+        let mut writes: Vec<(RlvLocalModifier, RlvModifierWrite)> = self
+            .objects
+            .get(&object)
+            .map(|entry| {
+                entry
+                    .writes
+                    .iter()
+                    .map(|(&modifier, &write)| (modifier, write))
+                    .collect()
+            })
+            .unwrap_or_default();
+        writes.sort_by_key(|&(_, write)| write.seq);
+        writes
+    }
+
+    /// When `object` last took `behaviour` bare, as a write sequence number
+    /// comparable with [`RlvModifierWrite::seq`]; `None` while it does not hold
+    /// it bare.
+    ///
+    /// An effect the behaviour stands for (`@setsphere`, `@setoverlay`) that
+    /// was lifted and added again between two looks is a new effect with its
+    /// knobs back at their defaults, which a changed number says.
+    #[must_use]
+    pub fn effect_since(&self, object: Uuid, behaviour: RlvBehaviour) -> Option<u64> {
+        let entry = self.objects.get(&object)?;
+        if !entry.holds_bare(behaviour, false) {
+            return None;
+        }
+        entry.bare_since.get(&behaviour).copied()
     }
 
     /// The enforcement façade over these restrictions — [`RlvActions::new`],
@@ -1670,7 +1825,9 @@ fn parse_distance(text: &str) -> Option<f32> {
 pub const fn is_state_change(command: &RlvCommand) -> bool {
     match command.param.kind() {
         RlvParamKind::AddRem | RlvParamKind::Clear => true,
-        RlvParamKind::Force => command.modifier.is_some(),
+        RlvParamKind::Force => {
+            command.modifier.is_some() || matches!(command.behaviour, RlvBehaviour::SetoverlayTween)
+        }
         RlvParamKind::Reply => false,
     }
 }
@@ -1684,7 +1841,7 @@ mod tests {
     };
     use crate::behaviour::{RlvBehaviour, RlvEntry, RlvLocalModifier};
     use crate::command::{RlvCommand, RlvParamKind};
-    use crate::environment::can_change_environment;
+    use crate::environment::{can_change_environment, can_pick_environment_presets};
     use crate::modifier::{
         DEFAULT_FIELD_OF_VIEW, FARTOUCH_DEFAULT, IMG_DEFAULT, RlvModifier, RlvModifierValue,
     };
@@ -2626,6 +2783,28 @@ mod tests {
         // one-object limit shares its shape with.
         ok(&mut state, COLLAR, "fly=n")?;
         ok(&mut state, COLLAR, "setdebug=n")?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_sphere_takes_the_presets_but_not_the_environment() -> Result<(), TestError> {
+        let mut state = RlvState::new();
+        assert!(can_pick_environment_presets(&state));
+
+        ok(&mut state, COLLAR, "setsphere=n")?;
+        assert!(
+            !can_pick_environment_presets(&state),
+            "quickprefs greys its presets under @setsphere"
+        );
+        assert!(
+            can_change_environment(&state),
+            "the environment menu and editors stay open under @setsphere"
+        );
+
+        ok(&mut state, COLLAR, "setsphere=y")?;
+        assert!(can_pick_environment_presets(&state));
+        ok(&mut state, COLLAR, "setenv=n")?;
+        assert!(!can_pick_environment_presets(&state));
         Ok(())
     }
 

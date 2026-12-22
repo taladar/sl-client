@@ -311,6 +311,10 @@ impl Plugin for ViewerRenderPlugins {
             // write the glow mask into their alpha (see `glow.rs`); the Bevy `Bloom` above
             // stays active meanwhile.
             app.add_plugins(SlGlowPlugin);
+            // The RLVa vision spheres (`@setsphere`): post-process passes over
+            // the finished frame, after the glow, as the reference runs its
+            // visual effects. Inert while no object holds a sphere.
+            app.add_plugins(sl_viewer_world_scene::rlv_sphere::RlvSpherePlugin);
             // The reference viewer's `RenderResolutionDivisor`: renders the 3D
             // world into an image 1/n the size of the window and stretches it
             // back over the view, leaving the interface at full resolution.
@@ -408,6 +412,9 @@ impl Plugin for ViewerWorldPlugins {
         ));
         // The screen-space HUD screen with its viewport-anchored attachment points.
         app.add_plugins(crate::hud::HudScreenPlugin);
+        // The RLVa screen overlays (`@setoverlay`), drawn on the HUD camera
+        // under the HUD attachments, and the world touches they block.
+        app.add_plugins(sl_viewer_world_view::rlv_overlay::RlvOverlayPlugin);
         // The radial (pie) menu widget (viewer-ui-radial-menu): the mechanism only —
         // which entries a given pie holds is per-domain and belongs with the domain.
         app.add_plugins(PieMenuPlugin);

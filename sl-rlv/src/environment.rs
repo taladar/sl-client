@@ -653,6 +653,20 @@ pub fn can_change_environment(state: &RlvState) -> bool {
     !state.has_behaviour(RlvBehaviour::Setenv)
 }
 
+/// Whether the Quick Preferences and Phototools windows offer their environment
+/// preset controls (`FloaterQuickPrefs::enableWindlightButtons`,
+/// `quickprefs.cpp`).
+///
+/// Wider than [`can_change_environment`]: the reference greys these controls
+/// under `@setsphere` too, since a vision sphere is drawn over the sky and a
+/// preset picked under it would change what the sphere hides. The World ▸
+/// Environment menu and the environment editors stay open under `@setsphere`
+/// alone, as they do in the reference.
+#[must_use]
+pub fn can_pick_environment_presets(state: &RlvState) -> bool {
+    can_change_environment(state) && !state.has_behaviour(RlvBehaviour::Setsphere)
+}
+
 /// Which of the two lookup directions a subkey is being resolved for — the
 /// reference keeps a separate map per direction, so a write-only row is simply
 /// absent when a read looks for it.

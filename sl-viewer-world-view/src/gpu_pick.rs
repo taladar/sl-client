@@ -1248,6 +1248,14 @@ pub(crate) fn submit_gpu_picks(
     }
 }
 
+/// Whether an RLV overlay holding `@setoverlay_touch` covers `cursor`, so the
+/// world pick there finds nothing (`RlvOverlayEffect::hitTest`, which the
+/// reference's `LLViewerWindow::pickImmediate` asks before it hits an object
+/// or the land).
+fn overlay_blocks(touch: Option<&crate::rlv_overlay::RlvOverlayTouch>, cursor: Vec2) -> bool {
+    touch.is_some_and(|touch| touch.blocks(cursor))
+}
+
 /// The readback observer: parse the centre texel, match its sequence to the
 /// in-flight pick, resolve the tag through the registry, unproject the depth,
 /// and deliver a [`GpuPickResolved`] per purpose.
@@ -1255,6 +1263,7 @@ fn on_pick_readback(
     readback: On<ReadbackComplete>,
     mut picker: ResMut<GpuPicker>,
     registry: Res<PickRegistry>,
+    touch: Option<Res<crate::rlv_overlay::RlvOverlayTouch>>,
     mut resolved: MessageWriter<GpuPickResolved>,
 ) {
     let Some((tag, depth, sequence)) = parse_centre_pixel(&readback.data) else {
@@ -1270,14 +1279,18 @@ fn on_pick_readback(
         return;
     };
     let pending = picker.pending.remove(position);
-    let hit = registry.resolve(tag).and_then(|resolution| {
-        let world_point = unproject_centre(&pending.world_from_clip, depth)?;
-        Some(GpuPickHit {
-            resolution,
-            world_point,
-            distance: pending.ray.origin.distance(world_point),
-        })
-    });
+    let blocked = overlay_blocks(touch.as_deref(), pending.cursor);
+    let hit = registry
+        .resolve(tag)
+        .filter(|_| !blocked)
+        .and_then(|resolution| {
+            let world_point = unproject_centre(&pending.world_from_clip, depth)?;
+            Some(GpuPickHit {
+                resolution,
+                world_point,
+                distance: pending.ray.origin.distance(world_point),
+            })
+        });
     for purpose in pending.purposes {
         resolved.write(GpuPickResolved {
             purpose,
@@ -1499,6 +1512,11 @@ impl Plugin for CpuPickResolverPlugin {
 /// visible in), resolve the nearest hit through the registry, and deliver a
 /// [`GpuPickResolved`] per purpose. A missing camera drops the requests
 /// unanswered, exactly as the GPU submission does.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system: the ray cast's inputs, the registry it resolves through, \
+              the overlay touch block it honours and the writer it answers on"
+)]
 fn resolve_cpu_picks(
     mut picker: ResMut<GpuPicker>,
     camera: Query<(&Camera, &GlobalTransform), With<ViewerCamera>>,
@@ -1506,6 +1524,7 @@ fn resolve_cpu_picks(
     layers: Query<&RenderLayers>,
     mut ray_cast: MeshRayCast,
     registry: Res<PickRegistry>,
+    touch: Option<Res<crate::rlv_overlay::RlvOverlayTouch>>,
     mut resolved: MessageWriter<GpuPickResolved>,
 ) {
     let Some(PickBatch {
@@ -1534,9 +1553,11 @@ fn resolve_cpu_picks(
     let settings = MeshRayCastSettings::default()
         .with_visibility(bevy::picking::mesh_picking::ray_cast::RayCastVisibility::Visible)
         .with_filter(&filter);
+    let blocked = overlay_blocks(touch.as_deref(), cursor);
     let hit = ray_cast
         .cast_ray(ray, &settings)
         .first()
+        .filter(|_| !blocked)
         .and_then(|(entity, hit)| {
             let resolution = registry.resolve_entity(*entity)?;
             Some(GpuPickHit {

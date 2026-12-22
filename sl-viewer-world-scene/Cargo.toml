@@ -35,6 +35,7 @@ serde_json = { workspace = true }
 sl-client-bevy = { workspace = true, features = [
   "bevy_pbr",
 ] }
+sl-rlv = { path = "../sl-rlv", version = "0.1.0" }
 sl-settings = { path = "../sl-settings", version = "0.1.0" }
 sl-terrain = { path = "../sl-terrain", version = "0.1.0" }
 sl-viewer-kit = { workspace = true }

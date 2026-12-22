@@ -76,7 +76,8 @@ use sl_rlv::{
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
 use sl_viewer_world_api::rlv::{
-    RlvCameraControls, RlvCameraLimits, RlvForcedFov, RlvRenderOverrides,
+    RlvCameraControls, RlvCameraLimits, RlvForcedFov, RlvRenderOverrides, RlvVisionEffects,
+    rlv_link_position,
 };
 use sl_viewer_world_api::rlv::{
     RlvConsoleKind, RlvEnvironmentSlot, RlvExtFacts, RlvSession, SETTING_DEBUG,
@@ -546,6 +547,10 @@ impl Plugin for RlvIntakePlugin {
             .init_resource::<RlvRenderOverrides>()
             .add_message::<CameraRequest>()
             .add_systems(Update, sync_rlv_camera.after(drain_rlv_replies))
+            // The `@setsphere` and `@setoverlay` effects, brought up to date
+            // with the held restrictions for the renderers to draw.
+            .init_resource::<RlvVisionEffects>()
+            .add_systems(Update, sync_rlv_vision.after(drain_rlv_replies))
             .add_message::<RlvOutfitRequest>()
             // What became of an object's inventory offer, told by the offer
             // card and the inventory.
@@ -619,6 +624,34 @@ fn sync_rlv_camera(
         fov.unclamped();
     }
     render.set_if_neq(RlvRenderOverrides::of(state));
+}
+
+/// Keep the vision effects in step with the held restrictions whenever they
+/// change: an effect for every object that took `@setsphere` or
+/// `@setoverlay`, its knob writes applied in the order they were made, and
+/// the overlay linkset to show picked from the object mirror. With no RLV
+/// session there are no effects.
+fn sync_rlv_vision(
+    session: Option<Res<RlvSession>>,
+    objects: Option<Res<ObjectState>>,
+    time: Res<Time<Real>>,
+    mut effects: ResMut<RlvVisionEffects>,
+    mut seen: Local<Option<u64>>,
+) {
+    let Some(session) = session else {
+        if seen.take().is_some() {
+            effects.vision = sl_rlv::RlvVision::new();
+        }
+        return;
+    };
+    if *seen == Some(session.revision()) {
+        return;
+    }
+    *seen = Some(session.revision());
+    let now = RlvVisionEffects::now(&time);
+    effects.vision.sync(session.state(), now, |object| {
+        rlv_link_position(objects.as_deref(), object)
+    });
 }
 
 /// The notice template a refusal raises (`RlvUtil::notifyBlocked`).

@@ -79,6 +79,8 @@ use crate::ui_combo::{
 };
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
+use crate::world_api::rlv::{RlvSession, can_pick_environment_presets};
+use bevy::ui::InteractionDisabled;
 use sl_viewer_ui_core::glyph;
 
 /// The Fluent key of the *Region default* sentinel (`QP_WL_Region_Default`).
@@ -504,10 +506,12 @@ fn spawn_step_button(
 /// Observer: turn a prev / next press into a [`StepPreset`].
 fn on_step_button(
     activate: On<Activate>,
-    buttons: Query<&PresetStepButton>,
+    buttons: Query<(&PresetStepButton, Has<InteractionDisabled>)>,
     mut steps: MessageWriter<StepPreset>,
 ) {
-    if let Ok(button) = buttons.get(activate.entity) {
+    // Bevy's `InteractionDisabled` only tells the a11y tree and the skin;
+    // refusing the press is this observer's half of [`gate_preset_controls`].
+    if let Ok((button, false)) = buttons.get(activate.entity) {
         steps.write(StepPreset {
             kind: button.kind,
             scope: button.scope,
@@ -887,6 +891,35 @@ fn step_preset_combo(
     }
 }
 
+/// The filter matching every preset combo anchor and prev / next button.
+type PresetControl = Or<(With<PresetCombo>, With<PresetStepButton>)>;
+
+/// Grey every host's preset combos and prev / next buttons while `@setenv` or
+/// `@setsphere` is held, as `FloaterQuickPrefs::enableWindlightButtons` does,
+/// and give them back when both are lifted.
+///
+/// A disabled combo does not open, and [`on_step_button`] refuses a disabled
+/// button's press, so the grey is also the refusal.
+fn gate_preset_controls(
+    rlv: Option<Res<RlvSession>>,
+    controls: Query<(Entity, Has<InteractionDisabled>), PresetControl>,
+    mut commands: Commands,
+) {
+    // No session means no restrictions, as for the menu.
+    let allowed = rlv
+        .as_deref()
+        .is_none_or(|session| can_pick_environment_presets(session.state()));
+    for (entity, disabled) in &controls {
+        if disabled == allowed {
+            if allowed {
+                commands.entity(entity).remove::<InteractionDisabled>();
+            } else {
+                commands.entity(entity).insert(InteractionDisabled);
+            }
+        }
+    }
+}
+
 /// The preset combos' runtime: the row lists, the pick, the prev / next walk and
 /// the sync back from the environment.
 #[derive(Debug, Clone, Copy, Default)]
@@ -909,6 +942,7 @@ impl Plugin for QuickPrefsEnvironmentPlugin {
                     apply_preset_pick,
                     step_preset_combo,
                     sync_preset_combos,
+                    gate_preset_controls,
                 )
                     .chain(),
             );
@@ -1378,6 +1412,59 @@ mod tests {
             app.world().resource::<EnvironmentState>().fixed().is_some(),
             "a legacy pick from the second host pins a fixed environment"
         );
+        Ok(())
+    }
+
+    /// **`@setsphere` greys every host's preset combos and step buttons**, as
+    /// `enableWindlightButtons` does, and lifting it gives them back.
+    #[test]
+    fn a_sphere_greys_the_preset_controls() -> Result<(), TestError> {
+        use crate::world_api::rlv::RlvSession;
+        use bevy::ui::InteractionDisabled;
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(RlvSession::default())
+            .add_systems(Update, super::gate_preset_controls);
+        let combo = app
+            .world_mut()
+            .spawn(super::PresetCombo {
+                kind: SettingsKind::Water,
+                scope: super::QUICK_PREFS_HOST.scope,
+            })
+            .id();
+        let step = app
+            .world_mut()
+            .spawn(super::PresetStepButton {
+                kind: SettingsKind::Water,
+                scope: super::PHOTOTOOLS_HOST.scope,
+                forward: true,
+            })
+            .id();
+        let greyed = |app: &App| {
+            [combo, step].map(|entity| app.world().entity(entity).contains::<InteractionDisabled>())
+        };
+        let apply = |app: &mut App, line: &str| -> Result<(), TestError> {
+            let parsed = sl_rlv::parse_chat_line(line).ok_or("not an RLV line")?;
+            let command = parsed
+                .first()
+                .ok_or("no command")?
+                .as_ref()
+                .map_err(ToString::to_string)?;
+            app.world_mut()
+                .resource_mut::<RlvSession>()
+                .state_mut()
+                .apply(Uuid::from_u128(1), command);
+            app.update();
+            Ok(())
+        };
+
+        app.update();
+        assert_eq!(greyed(&app), [false, false]);
+        apply(&mut app, "@setsphere=n")?;
+        assert_eq!(greyed(&app), [true, true]);
+        apply(&mut app, "@setsphere=y")?;
+        assert_eq!(greyed(&app), [false, false]);
         Ok(())
     }
 }

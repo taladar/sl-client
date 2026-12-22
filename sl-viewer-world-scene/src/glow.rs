@@ -254,12 +254,19 @@ impl Plugin for SlGlowPlugin {
                 Core3d,
                 sl_glow_system
                     .in_set(Core3dSystems::PostProcess)
+                    .in_set(SlGlowPass)
                     // After the tone mapper, whose display-space output the reference
                     // glow (`renderFinalize`) is built and composited over.
                     .after(SlTonemapPass),
             );
     }
 }
+
+/// The render-schedule label for the glow pass, so the passes the reference
+/// runs after its glow (the RLVa vision spheres) can order themselves after
+/// it.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SlGlowPass;
 
 /// The glow pipelines' global data: the three bind-group layouts (extract / blur /
 /// combine), the sampler, and the fullscreen vertex shader.

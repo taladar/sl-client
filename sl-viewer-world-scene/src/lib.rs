@@ -40,6 +40,7 @@ mod plugin;
 pub mod probes;
 pub mod render_overrides;
 pub mod resolution_divisor;
+pub mod rlv_sphere;
 pub mod sky;
 pub mod terrain;
 pub mod terrain_disk_cache;

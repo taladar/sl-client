@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 258 |
+| ready | 257 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1763 |
+| done | 1764 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (258)
+## ready (257)
 
 ### viewer
 
@@ -819,9 +819,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-rlv-console-lines-wrap`](ready/viewer-rlv-console-lines-wrap.md) —
   The RLVa console cuts a long line behind an ellipsis where the reference wraps
   it
-- [`viewer-rlv-vision-render`](ready/viewer-rlv-vision-render.md) — RLV
-  vision-restriction rendering (blocked by `viewer-rlv-restriction-state`
-  (done))
 - [`viewer-screen-space-reflections`](ready/viewer-screen-space-reflections.md)
   — Screen-space reflections (SSR)
 - [`viewer-script-limits`](ready/viewer-script-limits.md) — Script limits —
@@ -1093,7 +1090,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1763)
+## done (1764)
 
 ### protocol
 
@@ -3163,6 +3160,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   RLV — make the viewer's send paths ask the RlvActions façade
 - [`viewer-rlv-temp-attachment-gate`](done/viewer-rlv-temp-attachment-gate.md) —
   RLV — the temporary-attachment half of the owner-say gate
+- [`viewer-rlv-vision-render`](done/viewer-rlv-vision-render.md) — RLV
+  vision-restriction rendering (blocked by `viewer-rlv-restriction-state`
+  (done))
 - [`viewer-rlva-floaters-toggles`](done/viewer-rlva-floaters-toggles.md) — "RLVa
   UI: console, restrictions/strings/locks floaters + toggles" (blocked by
   `viewer-rlv-restriction-state` (done))

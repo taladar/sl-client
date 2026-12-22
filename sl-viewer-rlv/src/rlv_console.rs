@@ -174,6 +174,7 @@ pub const fn outcome_suffix(outcome: RlvOutcome) -> Option<&'static str> {
         RlvOutcome::FailedOption => Some("bad option"),
         RlvOutcome::FailedLock => Some("already held by another object"),
         RlvOutcome::FailedUnheldBehaviour => Some("behaviour not held"),
+        RlvOutcome::FailedNoBehaviour => Some("no active behaviours"),
         RlvOutcome::FailedNoSharedRoot => Some("no #RLV folder"),
         RlvOutcome::FailedDisabled => Some("turned off in your settings"),
         _ => Some("failed"),
