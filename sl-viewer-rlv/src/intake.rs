@@ -88,6 +88,7 @@ use sl_viewer_world_api::rlv_gate::{RlvBlocked, RlvNotice, RlvViewerMirror, mirr
 use sl_viewer_world_api::{AvatarControls, AvatarState, CameraRequest, ObjectState};
 use uuid::Uuid;
 
+use crate::blocked::{RlvExperienceAttachWatch, watch_experience_attachments};
 use crate::force::{
     RlvForceParams, RlvForcePrefs, RlvForceState, RlvForceWorld, RlvForced, decide_force,
     track_rlv_force_facts,
@@ -513,6 +514,9 @@ pub struct RlvIntakePlugin;
 impl Plugin for RlvIntakePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RlvObjectWatch>()
+            // What the blocked-object feed keeps: attach reports waiting for
+            // their experience's rating, and the ratings learned.
+            .init_resource::<RlvExperienceAttachWatch>()
             // What the console queues for the intake to run.
             .init_resource::<RlvConsoleQueue>()
             // The seam the `@setenv_*` family writes through. Registered here
@@ -577,6 +581,9 @@ impl Plugin for RlvIntakePlugin {
                     // The groups, the region's hover setting, and the answers a
                     // waiting `@tpto` or `@setgroup` role needs.
                     track_rlv_force_facts,
+                    // Ahead of the intake, so an object blocked this frame is
+                    // refused the commands it sent in the same one.
+                    watch_experience_attachments,
                     take_rlv_owner_say,
                     resolve_rlv_objects,
                     announce_rlv_notify_lines,
@@ -1081,8 +1088,37 @@ fn resolve_rlv_objects(
         watch.forget(object);
         session.bump();
     }
-    // Anything that stopped restricting is no longer worth watching.
-    let held: Vec<Uuid> = session.state().restricting_objects().collect();
+    // A blocked object is watched the same way, for the moment it comes off:
+    // it holds nothing (it was cleared when it was blocked), so the walk above
+    // never sees it. The reference unblocks a temporary attachment in its
+    // detach hook (`RlvHandler::onDetach`); "gone from the mirror for a few
+    // checks" is this viewer's detach, with the teleport purge excused as
+    // above.
+    let blocked: Vec<Uuid> = session.state().blocked_objects().blocked_ids().collect();
+    for object in &blocked {
+        if session
+            .state()
+            .restricting_objects()
+            .any(|held| held == *object)
+        {
+            continue;
+        }
+        if objects.entity_of(ObjectKey::from(*object)).is_some() {
+            watch.seen(*object);
+        } else if watch.missed(*object) {
+            info!("rlv: unblocking {object}, which came off");
+            session.state_mut().blocked_objects_mut().remove(*object);
+            watch.forget(*object);
+            session.bump();
+        }
+    }
+    // Anything that stopped restricting, and is not blocked, is no longer
+    // worth watching.
+    let held: Vec<Uuid> = session
+        .state()
+        .restricting_objects()
+        .chain(session.state().blocked_objects().blocked_ids())
+        .collect();
     watch.retain(&held);
 }
 

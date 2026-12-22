@@ -124,6 +124,7 @@
 
 mod actions;
 mod behaviour;
+mod blocked;
 mod camera;
 mod command;
 mod environment;
@@ -154,6 +155,11 @@ pub use actions::{
 };
 pub use behaviour::{
     RlvBehaviour, RlvBehaviourFlags, RlvEntry, RlvLocalModifier, RlvResolvedBehaviour, RlvValueType,
+};
+pub use blocked::{
+    BLOCKED_OBJECT_RESOLVE_SECONDS, DEFAULT_BLOCKED_EXPERIENCES,
+    DEFAULT_EXPERIENCE_MATURITY_THRESHOLD, RlvBlockedObject, RlvBlockedObjects,
+    RlvExperiencePolicy,
 };
 pub use camera::{
     RlvCameraFocus, RlvCameraForce, RlvCameraModeRequest, RlvCameraOffset, RlvCameraRules,

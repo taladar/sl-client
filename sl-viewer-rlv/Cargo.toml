@@ -19,7 +19,9 @@ publish.workspace = true
 bevy = { version = "0.20.1" }
 bevy_flair = { version = "0.9.0" }
 sl-client-bevy = { workspace = true }
-sl-rlv = { path = "../sl-rlv", version = "0.1.0" }
+# The attachment report's type, which the runtime does not re-export.
+sl-proto = { workspace = true }
+sl-rlv ={ path = "../sl-rlv", version = "0.1.0" }
 sl-settings = { path = "../sl-settings", version = "0.1.0" }
 sl-viewer-kit = { workspace = true }
 sl-viewer-notifications = { workspace = true }
@@ -35,7 +37,6 @@ pretty_assertions = { workspace = true }
 # The loopback grid the `fake_grid_rlv_commands` tier drives a real owner-say
 # through; `sync` for its `broadcast` receivers, `rt-multi-thread` to host it.
 sl-fake-grid = { path = "../sl-fake-grid", version = "0.1.0" }
-sl-proto = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 
 [lints]

@@ -6017,11 +6017,13 @@ setting-desc-OnlineStatusHidden = Server state: hide my online status from the p
 setting-desc-PreferredMaturity = The maturity rating ceiling to ask the grid for: PG, M or A
 setting-desc-PrimTextMaxDrawDistance = Hard maximum distance in metres at which floating object text is drawn
 setting-desc-QuitAfterSecondsOfAFK = Seconds of being away before the viewer logs out (0 = never)
+setting-desc-RLVaBlockedExperiences = Experiences whose attachments may never give RLV commands (ids separated by ;)
 setting-desc-RLVaDebugHideUnsetDuplicate = Hide the console echo of a command that changed nothing
 setting-desc-RLVaEnableIMQuery = Answer @list and @except asked over instant message
 setting-desc-RLVaEnableLegacyNaming = Use the legacy naming rules when anonymising a resident
 setting-desc-RLVaEnableSharedWear = Allow wearing items from the shared #RLV folder by hand
 setting-desc-RLVaEnableTemporaryAttachments = Allow scripts to attach temporary attachments
+setting-desc-RLVaExperienceMaturityThreshold = The lowest rating an experience needs before its attachments may give RLV commands: 0 none, 1 General, 2 Moderate, 3 Adult
 setting-desc-RLVaHideLockedAttachments = Hide a locked attachment instead of greying it out
 setting-desc-RLVaHideLockedInventory = Hide a locked item from the inventory listing
 setting-desc-RLVaHideLockedLayers = Hide a locked clothing layer instead of greying it out

@@ -400,6 +400,36 @@ pub const RLV_PREFIX_SETTINGS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// `RLVaExperienceMaturityThreshold` — the lowest rating an experience needs
+/// before what it attaches may command the viewer: 0 none, 1 General, 2
+/// Moderate, 3 Adult.
+pub const SETTING_EXPERIENCE_MATURITY_THRESHOLD: &str = "RLVaExperienceMaturityThreshold";
+
+/// `RLVaBlockedExperiences` — the experiences whose attachments may never
+/// command the viewer, a `;`-separated list of ids compared as written.
+pub const SETTING_BLOCKED_EXPERIENCES: &str = "RLVaBlockedExperiences";
+
+/// Which experiences' attachments may command the viewer, under the user's
+/// settings ([`sl_rlv::RlvExperiencePolicy`]).
+#[must_use]
+pub fn rlv_experience_policy(settings: Option<&ViewerSettings>) -> sl_rlv::RlvExperiencePolicy {
+    let store = settings.map(ViewerSettings::store);
+    let threshold = store
+        .and_then(|store| store.get_i32(SETTING_EXPERIENCE_MATURITY_THRESHOLD).ok())
+        .unwrap_or(sl_rlv::DEFAULT_EXPERIENCE_MATURITY_THRESHOLD);
+    let blocked = store
+        .and_then(|store| store.get_str(SETTING_BLOCKED_EXPERIENCES).ok())
+        .map_or_else(
+            || sl_rlv::DEFAULT_BLOCKED_EXPERIENCES.to_owned(),
+            |text| text.to_string(),
+        );
+    sl_rlv::RlvExperiencePolicy::new(
+        rlv_flag(settings, SETTING_ENABLE_TEMP_ATTACH),
+        threshold,
+        &blocked,
+    )
+}
+
 // --- The response strings (`rlva_strings.xml`) -----------------------------
 
 /// One customisable RLVa response string: the key `sl-rlv` and the enforcement
@@ -1448,6 +1478,18 @@ pub fn register_settings(settings: &mut ViewerSettings) {
             description_key,
         );
     }
+    settings.register_in(
+        RLV_SECTION,
+        SETTING_EXPERIENCE_MATURITY_THRESHOLD,
+        SettingValue::I32(sl_rlv::DEFAULT_EXPERIENCE_MATURITY_THRESHOLD),
+        "setting-desc-RLVaExperienceMaturityThreshold",
+    );
+    settings.register_in(
+        RLV_SECTION,
+        SETTING_BLOCKED_EXPERIENCES,
+        SettingValue::String(sl_rlv::DEFAULT_BLOCKED_EXPERIENCES.to_owned()),
+        "setting-desc-RLVaBlockedExperiences",
+    );
     for entry in RLV_STRINGS {
         settings.register_in(
             RLV_STRINGS_SECTION,

@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 use crate::actions::{RlvActionSource, RlvActions};
 use crate::behaviour::{RlvBehaviour, RlvEntry, RlvLocalModifier};
+use crate::blocked::RlvBlockedObjects;
 use crate::camera::RlvCameraRules;
 use crate::command::{RlvCommand, RlvParam, RlvParamKind};
 use crate::environment::{RlvEnvResult, RlvEnvSource};
@@ -130,6 +131,12 @@ pub enum RlvOutcome {
     /// (`RLV_RET_FAILED_THROTTLED`) — `@setgroup=force` changes the group once
     /// a minute ([`RlvGroupThrottle`](crate::RlvGroupThrottle)).
     FailedThrottled,
+    /// The issuing object is on the blocked-object list
+    /// (`RLV_RET_FAILED_BLOCKED`) — a temporary attachment an experience the
+    /// user has not approved put on the agent
+    /// ([`RlvBlockedObjects`](crate::RlvBlockedObjects)). Every command of
+    /// such an object is refused but a remove and a `@clear`.
+    FailedBlocked,
     /// A command this state machine does not own: an action to perform
     /// (`=force`) or a query to answer (`=<channel>`). The consumer dispatches
     /// it.
@@ -353,6 +360,8 @@ pub struct RlvState {
     pseudo_debug: BTreeMap<RlvDebugSetting, String>,
     /// The last write sequence number handed out ([`RlvModifierWrite::seq`]).
     write_seq: u64,
+    /// The objects whose commands are refused (`m_BlockedObjects`).
+    blocked_objects: RlvBlockedObjects,
 }
 
 impl Default for RlvState {
@@ -370,6 +379,7 @@ impl Default for RlvState {
             attachments: BTreeMap::new(),
             pseudo_debug: BTreeMap::new(),
             write_seq: 0,
+            blocked_objects: RlvBlockedObjects::default(),
         }
     }
 }
@@ -379,6 +389,19 @@ impl RlvState {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The objects whose commands are refused with
+    /// [`RlvOutcome::FailedBlocked`].
+    #[must_use]
+    pub const fn blocked_objects(&self) -> &RlvBlockedObjects {
+        &self.blocked_objects
+    }
+
+    /// The blocked-object list, for the consumer that fills it from the
+    /// experience reports and empties it as the objects come off.
+    pub const fn blocked_objects_mut(&mut self) -> &mut RlvBlockedObjects {
+        &mut self.blocked_objects
     }
 
     /// Whether the RLVa experimental command set is enabled.
@@ -545,8 +568,15 @@ impl RlvState {
     /// through it (`rlvhandler.cpp:472`). A keyword this viewer does not speak
     /// tells the listening object nothing about what the wearer is holding.
     pub fn apply(&mut self, object: Uuid, command: &RlvCommand) -> RlvOutcome {
-        // Ahead of everything else, in the reference's own position — a blocked
-        // keyword is not a command this viewer has, whatever it would have meant.
+        // A blocked object first, as in the reference — but never its remove or
+        // `@clear`, so a block cannot strand a restriction on the agent.
+        if self.blocked_objects.is_blocked(object)
+            && !matches!(command.param, RlvParam::Remove | RlvParam::Clear { .. })
+        {
+            return RlvOutcome::FailedBlocked;
+        }
+        // Then, in the reference's own position — a blocked keyword is not a
+        // command this viewer has, whatever it would have meant.
         if self.is_command_blocked(command) {
             return RlvOutcome::FailedDisabled;
         }

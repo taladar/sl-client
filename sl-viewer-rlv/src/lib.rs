@@ -22,7 +22,9 @@
 //!
 //! It is also where the **command intake** lives ([`intake`]): the owner-say
 //! gate a worn collar actually speaks through, the one seam every answer is
-//! chatted back by, and the pass that lifts a vanished object's restrictions.
+//! chatted back by, and the pass that lifts a vanished object's restrictions —
+//! and its feed of objects not to obey at all ([`blocked`]): what an
+//! experience the user has not approved attached to them.
 //! That is not a window, but it is the same feature and the same state — and
 //! keeping it here rather than one tier down keeps the world-API crate what it
 //! is, a crate of types with no schedules of its own.
@@ -51,6 +53,7 @@
               protocol, not an accident of naming"
 )]
 
+pub mod blocked;
 pub mod force;
 pub mod intake;
 pub mod rlv_behaviours;

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 257 |
+| ready | 256 |
 | blocked | 35 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1764 |
+| done | 1765 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (257)
+## ready (256)
 
 ### viewer
 
@@ -812,10 +812,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-resync-animations`](ready/viewer-resync-animations.md) — Resync
   animations action
-- [`viewer-rlv-blocked-objects`](ready/viewer-rlv-blocked-objects.md) — RLV —
-  the blocked-object list for an unapproved experience's attachment (blocked by
-  `viewer-experience-event-stream` (done), `viewer-rlv-temp-attachment-gate`
-  (done))
 - [`viewer-rlv-console-lines-wrap`](ready/viewer-rlv-console-lines-wrap.md) —
   The RLVa console cuts a long line behind an ellipsis where the reference wraps
   it
@@ -1090,7 +1086,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1764)
+## done (1765)
 
 ### protocol
 
@@ -3118,6 +3114,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   resolved / too many rigged-pending objects
 - [`viewer-rlv-blocked-behaviours`](done/viewer-rlv-blocked-behaviours.md) — RLV
   — blocked behaviours, and RestrainedLoveNoSetEnv as the one that uses them
+- [`viewer-rlv-blocked-objects`](done/viewer-rlv-blocked-objects.md) — RLV — the
+  blocked-object list for an unapproved experience's attachment (blocked by
+  `viewer-experience-event-stream` (done), `viewer-rlv-temp-attachment-gate`
+  (done))
 - [`viewer-rlv-camera-render-overrides`](done/viewer-rlv-camera-render-overrides.md)
   — RLV — @setcam_textures and @setcam_avdist render overrides (blocked by
   `viewer-rlv-enforce-camera` (done))

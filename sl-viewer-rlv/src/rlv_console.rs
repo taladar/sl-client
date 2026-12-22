@@ -169,6 +169,7 @@ pub const fn outcome_suffix(outcome: RlvOutcome) -> Option<&'static str> {
         RlvOutcome::SuccessDeprecated => Some("deprecated spelling"),
         RlvOutcome::SuccessDelayed => Some("delayed"),
         RlvOutcome::FailedThrottled => Some("throttled"),
+        RlvOutcome::FailedBlocked => Some("blocked object"),
         RlvOutcome::NotAStateChange => Some("not a restriction"),
         RlvOutcome::FailedParam => Some("unknown command"),
         RlvOutcome::FailedOption => Some("bad option"),

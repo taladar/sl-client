@@ -436,10 +436,10 @@ everyone else, text chat already works.
 
 **RLV.** The engine is largely ours; the user-facing half is not.
 `viewer-rlv-send-side-consumers` (done 2026-12-20) made the viewer's send
-paths (touch, edit, chat, teleport, …) ask the `RlvActions` façade. Next:
-`viewer-rlva-floaters-toggles` (in progress), `viewer-rlv-enforce-camera`,
-`viewer-rlv-enforce-forced-actions`, `viewer-rlv-enforce-info-hiding`,
-`viewer-rlv-vision-render`, `viewer-rlv-blocked-objects`,
+paths (touch, edit, chat, teleport, …) ask the `RlvActions` façade; since
+then the floaters, the receive side, the camera, the forced actions, the
+vision effects and the blocked-object list (2026-12-22) are done too. Left:
+`viewer-rlv-enforce-info-hiding` (blocked on name tags and the mini-map) and
 `viewer-rlv-console-lines-wrap` (the console cuts a long line behind an
 ellipsis where the reference wraps it). For the segment
 that uses RLV this is a tier-1 subsystem; for everyone else it is invisible.

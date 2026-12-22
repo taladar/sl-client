@@ -33,7 +33,7 @@ mod test {
     use sl_settings::{Scope, SettingValue, SettingsStore};
     use sl_viewer_notifications::ShowNotification;
     use sl_viewer_rlv::intake::{
-        NOTIFY_TOGGLED_OFF, NOTIFY_TOGGLED_ON, RlvConsoleQueue, RlvIntakePlugin,
+        NOTIFY_TOGGLED_OFF, NOTIFY_TOGGLED_ON, RlvConsoleQueue, RlvIntakePlugin, RlvObjectWatch,
     };
     use sl_viewer_settings::ViewerSettings;
     use sl_viewer_world_api::rlv::{
@@ -105,6 +105,12 @@ mod test {
         mut objects: ResMut<ObjectState>,
     ) {
         for event in events.read() {
+            // A kill takes the object out of the mirror, which is how the
+            // expiry pass tells an attachment came off.
+            if let SlSessionEvent::ObjectRemoved { local_id, .. } = &event.0 {
+                let _removed = objects.remove_object(*local_id, &mut commands);
+                continue;
+            }
             let (SlSessionEvent::ObjectAdded(object) | SlSessionEvent::ObjectUpdated(object)) =
                 &event.0
             else {
@@ -428,6 +434,64 @@ mod test {
             )
         }))?;
         Ok(())
+    }
+
+    /// Have the grid attach [`TEMP_ATTACHMENT`] to the agent as a temporary
+    /// attachment, wait until the viewer's mirror agrees it is one, and
+    /// answer its region-local id.
+    ///
+    /// `attached_to` writes the point into the state byte and the item id
+    /// into the `AttachItemID` name-value the way a simulator does; naming the
+    /// object's own id there is what makes it *temporary*.
+    fn attach_temp(
+        harness: &mut Harness,
+        agent: &sl_fake_grid::FakeAgent,
+    ) -> Result<sl_proto::RegionLocalObjectId, TestError> {
+        let now = agent.now();
+        let owner = agent.agent_id();
+        let local_id = harness.runtime.block_on(agent.with_world(|world, sim| {
+            let local_id = world.mint_local_id();
+            let object = PrimFixture::boxed(
+                local_id,
+                ObjectKey::from(TEMP_ATTACHMENT),
+                owner,
+                Vector {
+                    x: 128.0,
+                    y: 128.0,
+                    z: 25.0,
+                },
+                Vector {
+                    x: 0.2,
+                    y: 0.2,
+                    z: 0.2,
+                },
+            )
+            .attached_to(
+                world.avatar_local_id,
+                RIGHT_HAND,
+                InventoryKey::from(TEMP_ATTACHMENT),
+                Vector {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+                Rotation {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                    s: 1.0,
+                },
+            )
+            .build();
+            world.objects.push(object.clone());
+            let _sent = sim.send_object_update(&[object], REAL_TIME_DILATION, now);
+            local_id
+        }));
+        harness.step_until("the temp attachment to be mirrored", |app| {
+            let objects = app.world().resource::<ObjectState>();
+            is_temp_attachment(objects, ObjectKey::from(TEMP_ATTACHMENT)).then_some(())
+        })?;
+        Ok(local_id)
     }
 
     /// The whole surface in one session: a collar restrains the viewer, is
@@ -773,55 +837,7 @@ mod test {
         let agent = harness.logged_in_agent()?;
         harness.wait_until_in_world()?;
 
-        // The grid attaches it. `attached_to` writes the point into the state
-        // byte and the item id into the `AttachItemID` name-value the way a
-        // simulator does; naming the object's own id there is what makes it
-        // *temporary*.
-        let now = agent.now();
-        let owner = agent.agent_id();
-        harness.runtime.block_on(agent.with_world(|world, sim| {
-            let local_id = world.mint_local_id();
-            let object = PrimFixture::boxed(
-                local_id,
-                ObjectKey::from(TEMP_ATTACHMENT),
-                owner,
-                Vector {
-                    x: 128.0,
-                    y: 128.0,
-                    z: 25.0,
-                },
-                Vector {
-                    x: 0.2,
-                    y: 0.2,
-                    z: 0.2,
-                },
-            )
-            .attached_to(
-                world.avatar_local_id,
-                RIGHT_HAND,
-                InventoryKey::from(TEMP_ATTACHMENT),
-                Vector {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 0.0,
-                },
-                Rotation {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 0.0,
-                    s: 1.0,
-                },
-            )
-            .build();
-            world.objects.push(object.clone());
-            let _sent = sim.send_object_update(&[object], REAL_TIME_DILATION, now);
-        }));
-
-        // Wait until the viewer's object mirror knows it, and agrees it is one.
-        harness.step_until("the temp attachment to be mirrored", |app| {
-            let objects = app.world().resource::<ObjectState>();
-            is_temp_attachment(objects, ObjectKey::from(TEMP_ATTACHMENT)).then_some(())
-        })?;
+        let _local_id = attach_temp(&mut harness, &agent)?;
 
         // 1. The roster's default is the reference's: temp attachments are
         //    obeyed, so it restrains like anything else.
@@ -884,6 +900,190 @@ mod test {
                 .has_behaviour_from(COLLAR, RlvBehaviour::Fly, ""),
             "the restriction must be the collar's, not the refused attachment's"
         );
+        Ok(())
+    }
+
+    /// The name the experience report and the attachment report give the
+    /// temporary attachment.
+    const TEMP_NAME: &str = "Experience Cuffs";
+
+    /// Report over UDP that `experience` attached the object called `name`
+    /// to the agent — the `ExperienceEvent` a region sends after an
+    /// experience's `llAttachToAvatarTemp`.
+    fn report_attach(
+        harness: &Harness,
+        agent: &sl_fake_grid::FakeAgent,
+        experience: sl_client_bevy::ExperienceKey,
+        name: &str,
+    ) -> Result<(), TestError> {
+        let event = sl_proto::ExperienceEvent {
+            experience_id: experience,
+            owner_id: agent.agent_id().uuid(),
+            permission: Some(sl_proto::ExperienceEventPermission::Attach),
+            is_attachment: true,
+            object_name: name.to_owned(),
+            parcel_name: "Fake Parcel".to_owned(),
+        };
+        harness
+            .runtime
+            .block_on(agent.with_sim(|sim| sim.send_experience_event(&event, agent.now())))?;
+        Ok(())
+    }
+
+    /// An experience the user has not approved attaches something, and the
+    /// viewer stops obeying it — the blocked-object list end to end.
+    ///
+    /// The experience report travels over UDP and the experience's rating
+    /// comes from the grid's `GetExperienceInfo` (its General-rated stranger
+    /// experience, below the reference's default Moderate threshold); the
+    /// viewer then asks for the `AttachmentResources` report over the real
+    /// capability. The one stand-in is that report's **content**: the fake
+    /// grid lists only attachments running a script, and a script can only be
+    /// put in a prim through a scenario, so the answer that names the
+    /// temporary attachment is written into the app beside the grid's own.
+    ///
+    /// Then: what it said before it was named is cleared, its next commands
+    /// are refused while a collar's are obeyed, its `@clear` still passes, an
+    /// approved (Moderate) experience's attachment is not blocked, and the
+    /// block goes when the attachment comes off.
+    #[test]
+    fn an_unapproved_experiences_attachment_is_not_obeyed() -> Result<(), TestError> {
+        let mut harness = Harness::start(true)?;
+        let agent = harness.logged_in_agent()?;
+        harness.wait_until_in_world()?;
+        let local_id = attach_temp(&mut harness, &agent)?;
+
+        // It speaks before the region has said who attached it.
+        owner_say_from(&harness, &agent, TEMP_ATTACHMENT, "@fly=n")?;
+        harness.step_until("the temp attachment's restriction", |app| {
+            app.world()
+                .resource::<RlvSession>()
+                .state()
+                .has_behaviour(RlvBehaviour::Fly)
+                .then_some(())
+        })?;
+
+        // 1. An unapproved experience attached it: the name is blocked, and
+        //    the viewer asks the grid for the attachment report.
+        report_attach(
+            &harness,
+            &agent,
+            sl_fake_grid::experiences::stranger_experience(),
+            TEMP_NAME,
+        )?;
+        harness.step_until("the name to be blocked", |app| {
+            app.world()
+                .resource::<RlvSession>()
+                .state()
+                .blocked_objects()
+                .has_unresolved()
+                .then_some(())
+        })?;
+        harness.step_until("the grid's attachment report", |app| {
+            app.world()
+                .resource::<Recorded>()
+                .events
+                .iter()
+                .any(|event| matches!(event, SlSessionEvent::AttachmentResources(_)))
+                .then_some(())
+        })?;
+
+        // 2. The report names it: it is cleared and blocked.
+        let report = sl_proto::AttachmentResourcesReport {
+            attachments: vec![sl_proto::AttachmentLocation {
+                location: "ATTACH_RHAND".to_owned(),
+                objects: vec![sl_proto::ScriptedObjectInfo {
+                    id: TEMP_ATTACHMENT,
+                    name: TEMP_NAME.to_owned(),
+                    ..sl_proto::ScriptedObjectInfo::default()
+                }],
+            }],
+            ..sl_proto::AttachmentResourcesReport::default()
+        };
+        harness
+            .app
+            .world_mut()
+            .write_message(SlEvent(SlSessionEvent::AttachmentResources(Box::new(
+                report,
+            ))));
+        harness.step_until("the temp attachment to be blocked and cleared", |app| {
+            let state = app.world().resource::<RlvSession>().state();
+            (state.blocked_objects().is_blocked(TEMP_ATTACHMENT)
+                && !state.has_behaviour(RlvBehaviour::Fly))
+            .then_some(())
+        })?;
+
+        // 3. Refused from now on, and the console says why; a collar is not.
+        owner_say_from(&harness, &agent, TEMP_ATTACHMENT, "@tplm=n")?;
+        owner_say(&harness, &agent, "@fly=n")?;
+        harness.step_until("the collar to be obeyed", |app| {
+            app.world()
+                .resource::<RlvSession>()
+                .state()
+                .has_behaviour(RlvBehaviour::Fly)
+                .then_some(())
+        })?;
+        harness.settle();
+        assert!(
+            !harness.session().state().has_behaviour(RlvBehaviour::Tplm),
+            "a blocked object must not restrain the viewer"
+        );
+        assert!(
+            harness
+                .session()
+                .console()
+                .iter()
+                .any(|line| line.kind == RlvConsoleKind::Error
+                    && line.text.contains("tplm=n (blocked object)")),
+            "the refusal is echoed under RestrainedLoveDebug"
+        );
+
+        // 4. An approved experience's attachment is not blocked.
+        let approved = sl_fake_grid::experiences::catalogue()
+            .into_iter()
+            .find(|info| info.maturity == 21)
+            .ok_or("the catalogue holds no Moderate experience")?;
+        report_attach(&harness, &agent, approved.public_id, "Approved Hat")?;
+        harness.step_until("the approved experience's rating", |app| {
+            app.world()
+                .resource::<Recorded>()
+                .events
+                .iter()
+                .any(|event| {
+                    matches!(event, SlSessionEvent::ExperienceInfo(infos)
+                        if infos.iter().any(|info| info.public_id == approved.public_id))
+                })
+                .then_some(())
+        })?;
+        harness.settle();
+        assert!(
+            !harness.session().state().blocked_objects().has_unresolved(),
+            "an approved experience's attachment must not be blocked"
+        );
+
+        // 5. It comes off, and the block goes with it. The expiry pass must
+        //    have seen it present first, or its absence reads as "not
+        //    streamed yet" and is given ten minutes.
+        harness.step_until("the expiry pass to have seen the blocked object", |app| {
+            app.world()
+                .resource::<RlvObjectWatch>()
+                .get(TEMP_ATTACHMENT)
+                .is_some_and(|watch| watch.resolved)
+                .then_some(())
+        })?;
+        harness.runtime.block_on(agent.with_world(|world, sim| {
+            let _removed = world.objects.remove(local_id);
+            let _sent = sim.send_kill_object(&[local_id], agent.now());
+        }));
+        harness.step_until("the block to be lifted with the attachment", |app| {
+            (!app
+                .world()
+                .resource::<RlvSession>()
+                .state()
+                .blocked_objects()
+                .is_blocked(TEMP_ATTACHMENT))
+            .then_some(())
+        })?;
         Ok(())
     }
 }
