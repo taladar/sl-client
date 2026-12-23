@@ -2137,6 +2137,10 @@ fn register_people_settings(settings: Option<ResMut<ViewerSettings>>) {
 /// notify is announced anyway, provided [`SETTING_CONTACT_SET_NOTIFY`] is on —
 /// the reference's own two-part gate in `llnotificationtiphandler`, which is why
 /// the decision is per friend rather than one early return.
+///
+/// Each tip raised is also written into an **open** IM with that friend as a
+/// system line ([`crate::incoming_im::friend_status_line`]), as the reference's
+/// `on_avatar_name_cache_notify` does; it never opens one.
 fn notify_friend_presence(
     mut events: MessageReader<SlEvent>,
     model: Res<FriendsModel>,
@@ -2144,6 +2148,7 @@ fn notify_friend_presence(
     settings: Option<Res<ViewerSettings>>,
     translator: Translator,
     mut show: MessageWriter<crate::notifications::ShowNotification>,
+    mut notices: MessageWriter<crate::conversations::ConversationNotice>,
 ) {
     let enabled = settings
         .as_deref()
@@ -2175,12 +2180,23 @@ fn notify_friend_presence(
             let name = model
                 .shown_name_of(agent)
                 .map_or_else(|| short_id(agent.uuid()), ToOwned::to_owned);
-            show.write(
-                crate::notifications::ShowNotification::new("FriendOnlineOffline")
-                    .arg("NAME", name)
-                    .arg("STATUS", status.clone())
-                    .with_context(agent.uuid().to_string()),
-            );
+            let notification = crate::notifications::ShowNotification::new("FriendOnlineOffline")
+                .arg("NAME", name)
+                .arg("STATUS", status.clone())
+                .with_context(agent.uuid().to_string());
+            // The same words go into an open IM with that friend, as a system
+            // line (the reference's online / offline notification handler in
+            // `LLIMModel`); whether its tab
+            // lights up is `FSIMChatFlashOnFriendStatusChange`'s.
+            notices.write(crate::incoming_im::friend_status_line(
+                agent,
+                crate::notifications::substitute(
+                    &translator.get("notification-friend-online-offline"),
+                    &notification.args,
+                ),
+                settings.as_deref(),
+            ));
+            show.write(notification);
         }
     }
 }

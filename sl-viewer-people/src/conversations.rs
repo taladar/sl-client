@@ -59,7 +59,10 @@
 //! A new message to a conversation you are not looking at raises an **unread**
 //! badge on its tab and makes the tab (when the window is open) and the toolbar
 //! Conversations button (when it is closed) **flash** — but the window is never
-//! popped open over what you are doing. Selecting the tab clears its unread.
+//! popped open over what you are doing. Selecting the tab clears its unread;
+//! showing the window ends the toolbar flash. Which lines raise which cue
+//! (`LineCue`) and the switches over them are
+//! [`crate::incoming_im`]'s.
 //!
 //! Reference (Firestorm, read-only): `llfloaterimcontainer`, `llfloaterimsession`,
 //! `llconversationview`, `fsfloaternearbychat`. The friends and group **lists**
@@ -476,6 +479,46 @@ pub struct ConversationModel {
     group_names: BTreeMap<GroupKey, String>,
     /// Resolved conference names, harvested from conference invites.
     conference_names: BTreeMap<ImSessionId, String>,
+    /// The conversations a resident spoke in while the window was closed — the
+    /// reference's `FSFloaterIMContainer::mFlashingSessions`, which is what
+    /// makes the toolbar Conversations button ask for attention. Emptied when
+    /// the window is shown, not when a tab is read: opening the window is
+    /// having seen that something arrived.
+    toolbar_flash: BTreeSet<ConversationKey>,
+    /// Whether, and for which conversations, a resident's line may join
+    /// [`Self::toolbar_flash`] — kept current by `sync_attention_policy`.
+    attention: AttentionPolicy,
+}
+
+/// What decides whether a resident's line asks for the toolbar's attention:
+/// the window being closed, the two reference toggles (`FSNotifyIMFlash` for
+/// IM / group / conference lines, `FSNotifyNearbyChatFlash` for nearby chat)
+/// and Do Not Disturb, under which the reference raises no cue at all
+/// (`on_new_message`'s early return).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct AttentionPolicy {
+    /// Whether the Conversations window is shown.
+    pub(crate) window_shown: bool,
+    /// Which lines flash the toolbar button.
+    pub(crate) flashes: crate::incoming_im::ToolbarFlashToggles,
+    /// Whether Do Not Disturb is on.
+    pub(crate) do_not_disturb: bool,
+}
+
+/// Which attention cues a new transcript line raises.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineCue {
+    /// A resident's (or an object's) line: unread on a tab that is not the
+    /// active one, and the toolbar button while the window is closed.
+    Speaker,
+    /// A line of the grid's or the viewer's own (a grid notice, an
+    /// autoresponse note, an incoming-IM announcement): unread, but never the
+    /// toolbar — the reference skips "toasting" anything not from a
+    /// participant, and the toolbar flash sits behind that.
+    Notice,
+    /// A line that is only recorded: no unread, no toolbar. A friend's
+    /// online / offline line while `FSIMChatFlashOnFriendStatusChange` is off.
+    Recorded,
 }
 
 impl Default for ConversationModel {
@@ -486,6 +529,8 @@ impl Default for ConversationModel {
             active: ConversationKey::Nearby,
             group_names: BTreeMap::new(),
             conference_names: BTreeMap::new(),
+            toolbar_flash: BTreeSet::new(),
+            attention: AttentionPolicy::default(),
         }
     }
 }
@@ -518,6 +563,12 @@ impl ConversationModel {
         self.index_of(key).is_some()
     }
 
+    /// Opens `key`'s conversation, for another module's tests.
+    #[cfg(test)]
+    pub(crate) fn open_for_test(&mut self, key: ConversationKey) {
+        self.ensure(key);
+    }
+
     /// The index of `key`, creating the conversation (appended after the existing
     /// tabs) if it does not exist. Nearby is always present, so only IM / group /
     /// conference keys are ever created here.
@@ -544,9 +595,9 @@ impl ConversationModel {
     }
 
     /// Appends a line to `key`'s transcript (creating the conversation if new),
-    /// bumping its revision and, for a **remote** line to a non-active tab, its
-    /// unread count.
-    fn push_line(&mut self, key: ConversationKey, line: TranscriptLine) {
+    /// bumping its revision and raising the attention cues `cue` asks for — an
+    /// own line raises none.
+    fn push_line(&mut self, key: ConversationKey, line: TranscriptLine, cue: LineCue) {
         let active = self.active;
         let index = self.ensure(key);
         let is_own = line.own;
@@ -556,10 +607,40 @@ impl ConversationModel {
                 entry.lines.pop_front();
             }
             entry.revision = entry.revision.wrapping_add(1);
-            if !is_own && key != active {
+            if !is_own && cue != LineCue::Recorded && key != active {
                 entry.unread = entry.unread.saturating_add(1);
             }
         }
+        if !is_own && cue == LineCue::Speaker && self.flashes_toolbar(key) {
+            self.toolbar_flash.insert(key);
+        }
+    }
+
+    /// Whether a resident's line in `key` asks for the toolbar's attention
+    /// under the current [`AttentionPolicy`].
+    const fn flashes_toolbar(&self, key: ConversationKey) -> bool {
+        let policy = self.attention;
+        !policy.window_shown
+            && !policy.do_not_disturb
+            && if key.is_nearby() {
+                policy.flashes.nearby
+            } else {
+                policy.flashes.ims
+            }
+    }
+
+    /// Takes the current [`AttentionPolicy`]; showing the window empties the
+    /// toolbar cue, as the reference's `FSFloaterIMContainer::setVisible` does.
+    pub(crate) fn set_attention_policy(&mut self, policy: AttentionPolicy) {
+        if policy.window_shown {
+            self.toolbar_flash.clear();
+        }
+        self.attention = policy;
+    }
+
+    /// The current [`AttentionPolicy`].
+    pub(crate) const fn attention_policy(&self) -> AttentionPolicy {
+        self.attention
     }
 
     /// A remote speaker's line for `key` (also clears that speaker's typing flag).
@@ -579,6 +660,7 @@ impl ConversationModel {
                 body: body.to_owned(),
                 chat_type: None,
             },
+            LineCue::Speaker,
         );
         self.clear_typing(key, speaker_id);
     }
@@ -595,6 +677,7 @@ impl ConversationModel {
                 body: body.to_owned(),
                 chat_type: None,
             },
+            LineCue::Notice,
         );
     }
 
@@ -629,6 +712,7 @@ impl ConversationModel {
                 body: body.to_owned(),
                 chat_type: Some(chat_type),
             },
+            LineCue::Speaker,
         );
     }
 
@@ -644,6 +728,7 @@ impl ConversationModel {
                 body: body.to_owned(),
                 chat_type: None,
             },
+            LineCue::Speaker,
         );
     }
 
@@ -687,15 +772,23 @@ impl ConversationModel {
         }
     }
 
-    /// Sets or clears a typist for `key`. A typing notification for an existing
-    /// conversation (or a new one-to-one IM) opens / updates it; a stop just
-    /// clears the flag.
-    fn set_typing(&mut self, key: ConversationKey, agent: AgentKey, name: &str, typing: bool) {
+    /// Sets or clears a typist for `key`. A typing notification updates an
+    /// existing conversation (and Nearby, which always exists); it opens a new
+    /// one-to-one IM only when `opens_direct` — the reference's
+    /// `FSAnnounceIncomingIM`, off by default, without which a typist is just
+    /// not shown until their message arrives (`LLIMMgr::processIMTypingCore`
+    /// finds no floater). A stop just clears the flag.
+    fn set_typing(
+        &mut self,
+        key: ConversationKey,
+        agent: AgentKey,
+        name: &str,
+        typing: bool,
+        opens_direct: bool,
+    ) {
         if typing {
-            // A one-to-one typing notification opens the IM (the reference does);
-            // a group / conference typing only updates an already-open session.
             if key.is_nearby()
-                || matches!(key, ConversationKey::Direct(_))
+                || (opens_direct && matches!(key, ConversationKey::Direct(_)))
                 || self.index_of(key).is_some()
             {
                 let index = self.ensure(key);
@@ -769,6 +862,9 @@ impl ConversationModel {
         if self.active == from {
             self.active = to;
         }
+        if self.toolbar_flash.remove(&from) {
+            self.toolbar_flash.insert(to);
+        }
         true
     }
 
@@ -785,6 +881,9 @@ impl ConversationModel {
         if self.active == key {
             self.active = ConversationKey::Nearby;
         }
+        // A closed conversation stops asking for attention
+        // (`FSFloaterIMContainer::removeFloater`).
+        self.toolbar_flash.remove(&key);
         true
     }
 
@@ -814,20 +913,20 @@ impl ConversationModel {
         }
     }
 
-    /// Whether any **IM / group / conference** conversation (not nearby chat) has
-    /// unread lines — what makes the toolbar Conversations button flash while the
-    /// window is closed.
+    /// Whether a resident spoke in any conversation while the window was closed
+    /// — what makes the toolbar Conversations button flash (the reference's
+    /// `checkFlashing`). Which conversations count is the `AttentionPolicy`'s
+    /// (`FSNotifyIMFlash`, `FSNotifyNearbyChatFlash`); opening the window, or
+    /// closing every such conversation, ends it.
     #[must_use]
-    pub fn has_im_attention(&self) -> bool {
-        self.entries
-            .iter()
-            .any(|entry| !entry.key.is_nearby() && entry.unread > 0)
+    pub fn wants_toolbar_attention(&self) -> bool {
+        !self.toolbar_flash.is_empty()
     }
 
     /// The conversation an [`SlSessionEvent::ImTyping`] belongs to: an existing
     /// group / conference session keyed by the wire session id, else the
     /// one-to-one IM with the typist.
-    fn typing_key(&self, from_agent_id: AgentKey, session_id: Uuid) -> ConversationKey {
+    pub(crate) fn typing_key(&self, from_agent_id: AgentKey, session_id: Uuid) -> ConversationKey {
         let group = ConversationKey::Group(GroupKey::from(session_id));
         if self.index_of(group).is_some() {
             return group;
@@ -1022,15 +1121,36 @@ pub(crate) use crate::intents::NearbyChatNotice;
 /// A viewer-generated system line for a **keyed** conversation — the IM /
 /// group / conference sibling of [`NearbyChatNotice`]. Written by a producer
 /// that has something to say *inside* a conversation rather than about the
-/// world, today the presence auto-reply's "autoresponse sent" note
-/// ([`crate::presence`]). The line opens the conversation if it is not open
-/// yet, exactly as an incoming message would.
+/// world: the presence auto-reply's "autoresponse sent" note
+/// ([`crate::presence`]), the incoming-IM announcement and a friend's online /
+/// offline line ([`crate::incoming_im`]). The line opens the conversation if
+/// it is not open yet, exactly as an incoming message would, unless
+/// `only_if_open`.
 #[derive(Message, Debug, Clone)]
 pub(crate) struct ConversationNotice {
     /// The conversation the line belongs to.
     pub(crate) key: ConversationKey,
     /// The line body, shown with no speaker label.
     pub(crate) body: String,
+    /// Which attention cues the line raises.
+    pub(crate) cue: LineCue,
+    /// Whether the line is dropped when no conversation is open for `key` —
+    /// as the reference's online / offline notification handler writes only
+    /// into a session that exists.
+    pub(crate) only_if_open: bool,
+}
+
+impl ConversationNotice {
+    /// A notice line that opens its conversation and counts as unread, as the
+    /// reference's system lines do.
+    pub(crate) const fn new(key: ConversationKey, body: String) -> Self {
+        Self {
+            key,
+            body,
+            cue: LineCue::Notice,
+            only_if_open: false,
+        }
+    }
 }
 
 /// Which surface currently owns the conversations floater's shared strip and
@@ -1131,6 +1251,7 @@ impl Plugin for ConversationsPlugin {
             .add_systems(
                 Update,
                 (
+                    sync_attention_policy,
                     ingest_conversation_events,
                     ingest_nearby_notices,
                     ingest_conversation_notices,
@@ -1812,6 +1933,31 @@ fn mark_conversations_root(world: &mut World, content: Entity) {
 // Ingest
 // ---------------------------------------------------------------------------
 
+/// Keep the model's [`AttentionPolicy`] current — whether the window is shown,
+/// the two toolbar-flash toggles and Do Not Disturb — ahead of the ingest that
+/// reads it. Written only on a real change, so an idle frame does not mark the
+/// model changed.
+fn sync_attention_policy(
+    floaters: Query<(&Floater, &crate::ui::UiPanelShown)>,
+    settings: Option<Res<crate::settings::ViewerSettings>>,
+    presence: Option<Res<crate::social::PresenceState>>,
+    mut model: ResMut<ConversationModel>,
+) {
+    let window_shown = floaters
+        .iter()
+        .any(|(floater, shown)| floater.id == CONVERSATIONS_FLOATER_ID && shown.0);
+    let policy = AttentionPolicy {
+        window_shown,
+        flashes: crate::incoming_im::ToolbarFlashToggles::read(settings.as_deref()),
+        do_not_disturb: presence
+            .as_deref()
+            .is_some_and(crate::social::PresenceState::is_do_not_disturb),
+    };
+    if model.attention_policy() != policy {
+        model.set_attention_policy(policy);
+    }
+}
+
 /// Fold viewer-generated [`NearbyChatNotice`] lines into the Nearby
 /// transcript as system lines (with a clickable speaker when an agent is
 /// attached).
@@ -1831,17 +1977,21 @@ fn ingest_nearby_notices(
                 body: notice.body.clone(),
                 chat_type: None,
             },
+            LineCue::Notice,
         );
     }
 }
 
 /// Fold viewer-generated [`ConversationNotice`] lines into their keyed
 /// conversation as speaker-less system lines.
-fn ingest_conversation_notices(
+pub(crate) fn ingest_conversation_notices(
     mut notices: MessageReader<ConversationNotice>,
     mut model: ResMut<ConversationModel>,
 ) {
     for notice in notices.read() {
+        if notice.only_if_open && !model.has_conversation(notice.key) {
+            continue;
+        }
         model.push_line(
             notice.key,
             TranscriptLine {
@@ -1851,6 +2001,7 @@ fn ingest_conversation_notices(
                 body: notice.body.clone(),
                 chat_type: None,
             },
+            notice.cue,
         );
     }
 }
@@ -1961,7 +2112,8 @@ struct RefreshMemo<'s> {
 /// A **blocked** resident is filtered at this ingest, which is where the
 /// reference does it too: not their nearby chat, not their IM, not their line
 /// in a group or conference (live or in the server's backlog), and not their
-/// typing notification — because a one-to-one typing notice *opens the tab*
+/// typing notification — because with the incoming-IM announcement on, a
+/// one-to-one typing notice *opens the tab*
 /// ([`ConversationModel::set_typing`]), so letting it through would put a
 /// blocked resident's name on screen with nothing said. See [`text_muted`]
 /// for what "blocked" means per aspect.
@@ -2029,7 +2181,7 @@ pub(crate) fn ingest_conversation_events(
                     // A hidden resident types under their anonym, as they speak.
                     let avatars = world.p1();
                     let name = facts.display.avatar_name(&avatars, agent, from_name);
-                    model.set_typing(ConversationKey::Nearby, agent, &name, *typing);
+                    model.set_typing(ConversationKey::Nearby, agent, &name, *typing, false);
                 }
             }
             SlSessionEvent::InstantMessageReceived(im)
@@ -2089,14 +2241,20 @@ pub(crate) fn ingest_conversation_events(
                 session_id,
                 typing,
             } => {
-                // As for nearby typing — and this one is the sharper edge: a
-                // one-to-one typing notice *opens* the IM tab, so a blocked
-                // resident could put their name on screen without saying a
-                // word.
+                // As for nearby typing — and this one is the sharper edge:
+                // with the incoming-IM announcement on, a one-to-one typing
+                // notice *opens* the IM tab, so a blocked resident could put
+                // their name on screen without saying a word.
                 if !text_muted(mutes, from_agent_id.uuid(), from_agent_name) {
                     let key = model.typing_key(*from_agent_id, *session_id);
                     world.p1().note_legacy_name(*from_agent_id, from_agent_name);
-                    model.set_typing(key, *from_agent_id, from_agent_name, *typing);
+                    model.set_typing(
+                        key,
+                        *from_agent_id,
+                        from_agent_name,
+                        *typing,
+                        crate::incoming_im::announces_incoming_ims(facts.settings.as_deref()),
+                    );
                 }
             }
             SlSessionEvent::GroupSessionMessage {
@@ -3409,9 +3567,9 @@ fn position_conversations_dock_host(
 #[cfg(test)]
 mod tests {
     use super::{
-        Command, ConferencePlan, ConversationKey, ConversationModel, ConversationTitle, MuteModel,
-        SpeakerLink, TranscriptLine, command_for, conference_plan, conversation_readouts,
-        line_text, tab_address, tab_label,
+        AttentionPolicy, Command, ConferencePlan, ConversationKey, ConversationModel,
+        ConversationNotice, ConversationTitle, LineCue, MuteModel, SpeakerLink, TranscriptLine,
+        command_for, conference_plan, conversation_readouts, line_text, tab_address, tab_label,
     };
     use bevy::app::{App, Update};
     use bevy::prelude::{Messages, World};
@@ -3785,7 +3943,13 @@ mod tests {
         let group = GroupKey::from(Uuid::from_u128(6));
         model.ensure(ConversationKey::Group(group));
         let typist = AgentKey::from(Uuid::from_u128(7));
-        model.set_typing(ConversationKey::Group(group), typist, "Avatar Six", true);
+        model.set_typing(
+            ConversationKey::Group(group),
+            typist,
+            "Avatar Six",
+            true,
+            false,
+        );
         assert_eq!(
             get(&model, ConversationKey::Group(group)).map(|c| c.typing.len()),
             Some(1)
@@ -3816,27 +3980,170 @@ mod tests {
         );
     }
 
-    /// Only IM / group / conference unread flashes the toolbar button; nearby
-    /// unread does not.
+    /// A one-to-one typing start opens no conversation by default — the typist
+    /// shows only once there is one — and opens it with the announcement on.
     #[test]
-    fn only_im_unread_is_attention() {
+    fn a_typing_start_opens_an_im_only_when_announcing() {
+        let mut model = ConversationModel::default();
+        let peer = AgentKey::from(Uuid::from_u128(12));
+        let key = ConversationKey::Direct(peer);
+        model.set_typing(key, peer, "Avatar Twelve", true, false);
+        assert_eq!(model.has_conversation(key), false);
+        model.set_typing(key, peer, "Avatar Twelve", true, true);
+        assert_eq!(get(&model, key).map(|c| c.typing.len()), Some(1));
+        // Once open, a typing start shows without the announcement too.
+        model.set_typing(key, peer, "Avatar Twelve", false, false);
+        model.set_typing(key, peer, "Avatar Twelve", true, false);
+        assert_eq!(get(&model, key).map(|c| c.typing.len()), Some(1));
+    }
+
+    /// A resident's line flashes the toolbar button while the window is closed
+    /// — an IM and nearby chat alike, each behind its own switch — and showing
+    /// the window ends it, whether or not the tab was read.
+    #[test]
+    fn a_line_while_the_window_is_closed_flashes_the_toolbar() {
         let mut model = ConversationModel::default();
         let peer = AgentKey::from(Uuid::from_u128(10));
-        // Nearby unread (arrives while another tab is active) is not attention.
-        model.select(ConversationKey::Direct(peer));
-        model.ensure(ConversationKey::Direct(peer));
+        let key = ConversationKey::Direct(peer);
+        model.push_remote(key, peer, "Avatar Ten", "hi");
+        assert_eq!(model.wants_toolbar_attention(), true);
+        model.set_attention_policy(AttentionPolicy {
+            window_shown: true,
+            ..AttentionPolicy::default()
+        });
+        assert_eq!(model.wants_toolbar_attention(), false);
+        assert_eq!(
+            get(&model, key).map(|c| c.unread),
+            Some(1),
+            "the tab stays unread"
+        );
+        // While shown nothing new flashes it.
+        model.push_remote(key, peer, "Avatar Ten", "still there?");
+        assert_eq!(model.wants_toolbar_attention(), false);
+        // Closed again, nearby chat flashes it too — unless switched off.
+        model.set_attention_policy(AttentionPolicy::default());
         model.push_nearby(
             "Avatar Ten",
-            &ChatSource::System,
+            &ChatSource::Agent(peer),
             ChatType::Normal,
             "hello",
             None,
         );
-        assert_eq!(model.has_im_attention(), false);
-        // A direct IM to a non-active tab is.
-        model.select(ConversationKey::Nearby);
-        model.push_remote(ConversationKey::Direct(peer), peer, "Avatar Ten", "hi");
-        assert_eq!(model.has_im_attention(), true);
+        assert_eq!(model.wants_toolbar_attention(), true);
+        model.set_attention_policy(AttentionPolicy {
+            window_shown: true,
+            ..AttentionPolicy::default()
+        });
+        model.set_attention_policy(AttentionPolicy {
+            flashes: crate::incoming_im::ToolbarFlashToggles {
+                nearby: false,
+                ims: true,
+            },
+            ..AttentionPolicy::default()
+        });
+        model.push_nearby(
+            "Avatar Ten",
+            &ChatSource::Agent(peer),
+            ChatType::Normal,
+            "again",
+            None,
+        );
+        assert_eq!(model.wants_toolbar_attention(), false);
+    }
+
+    /// The IM switch, Do Not Disturb, an own line and a line of the grid's or
+    /// the viewer's own raise no toolbar flash; closing the conversation ends
+    /// one that was raised.
+    #[test]
+    fn what_does_not_flash_the_toolbar() {
+        let peer = AgentKey::from(Uuid::from_u128(11));
+        let key = ConversationKey::Direct(peer);
+        for policy in [
+            AttentionPolicy {
+                flashes: crate::incoming_im::ToolbarFlashToggles {
+                    ims: false,
+                    nearby: true,
+                },
+                ..AttentionPolicy::default()
+            },
+            AttentionPolicy {
+                do_not_disturb: true,
+                ..AttentionPolicy::default()
+            },
+        ] {
+            let mut model = ConversationModel::default();
+            model.set_attention_policy(policy);
+            model.push_remote(key, peer, "Avatar Eleven", "hi");
+            assert_eq!(model.wants_toolbar_attention(), false, "{policy:?}");
+        }
+        let mut model = ConversationModel::default();
+        model.push_own(key, "hello");
+        model.push_notice(key, "Second Life", "User not online");
+        model.push_line(
+            key,
+            TranscriptLine {
+                own: false,
+                speaker: String::new(),
+                speaker_link: SpeakerLink::None,
+                body: "Incoming message from Avatar Eleven".to_owned(),
+                chat_type: None,
+            },
+            LineCue::Notice,
+        );
+        assert_eq!(model.wants_toolbar_attention(), false);
+        assert_eq!(
+            get(&model, key).map(|c| c.unread),
+            Some(2),
+            "the notices count as unread"
+        );
+        model.push_remote(key, peer, "Avatar Eleven", "hi");
+        assert_eq!(model.wants_toolbar_attention(), true);
+        model.close(key);
+        assert_eq!(model.wants_toolbar_attention(), false);
+    }
+
+    /// A recorded line (a friend's online line with its tab flash off) counts
+    /// as nothing new, and a notice meant only for an open conversation opens
+    /// none.
+    #[test]
+    fn a_recorded_line_raises_nothing_and_only_if_open_opens_nothing() {
+        let peer = AgentKey::from(Uuid::from_u128(13));
+        let key = ConversationKey::Direct(peer);
+        let mut app = App::new();
+        app.add_message::<ConversationNotice>()
+            .init_resource::<ConversationModel>()
+            .add_systems(Update, super::ingest_conversation_notices);
+        let notice = |cue| ConversationNotice {
+            key,
+            body: "Avatar Thirteen is online.".to_owned(),
+            cue,
+            only_if_open: true,
+        };
+        app.world_mut().write_message(notice(LineCue::Recorded));
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<ConversationModel>()
+                .has_conversation(key),
+            false
+        );
+        app.world_mut()
+            .resource_mut::<ConversationModel>()
+            .ensure(key);
+        app.world_mut().write_message(notice(LineCue::Recorded));
+        app.update();
+        let model = app.world().resource::<ConversationModel>();
+        assert_eq!(
+            get(model, key).map(|c| (c.lines.len(), c.unread)),
+            Some((1, 0))
+        );
+        app.world_mut().write_message(notice(LineCue::Notice));
+        app.update();
+        let model = app.world().resource::<ConversationModel>();
+        assert_eq!(
+            get(model, key).map(|c| (c.lines.len(), c.unread)),
+            Some((2, 1))
+        );
     }
 
     /// Each conversation key maps to its matching send command; Nearby maps to

@@ -82,6 +82,13 @@ const NOTICE_WINDOW: Duration = Duration::from_secs(45);
 /// [`QUIET`] on a fake grid.
 pub(crate) const FAKE_QUIET: Duration = Duration::from_millis(400);
 
+/// [`NOTICE_WINDOW`] on a fake grid. The fake sends a return's message at
+/// once, but under a loaded machine (the commit hook's full suite) it has been
+/// heard later than [`FAKE_QUIET`] after the kill's quiet spell, and recorded
+/// as no message at all. The window closes a quiet spell after the message, so
+/// only a leg that hears none waits it out.
+const FAKE_NOTICE_WINDOW: Duration = Duration::from_secs(5);
+
 /// How long the temporary prim is watched for. Second Life's stand a minute;
 /// OpenSim's are swept on a timer of its own.
 const TEMPORARY_WINDOW: Duration = Duration::from_secs(600);
@@ -804,7 +811,7 @@ impl Pace {
             Self {
                 quiet: FAKE_QUIET,
                 settle_idle: FAKE_SETTLE_IDLE,
-                notice: FAKE_QUIET,
+                notice: FAKE_NOTICE_WINDOW,
             }
         } else {
             Self {

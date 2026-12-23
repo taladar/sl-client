@@ -1340,8 +1340,24 @@ fn on_preferences_cancel(
 // The control guards: the account scope, and the environment pins.
 // ---------------------------------------------------------------------------
 
+/// Settings that only mean something while another switch is on, as `(setting,
+/// switch)`: the control of the first is greyed while the second is off — the
+/// reference's `enabled_control`.
+const DEPENDENT_SETTINGS: &[(&str, &str)] = &[(
+    crate::incoming_im::SETTING_FLASH_ON_OBJECT_IM,
+    crate::incoming_im::SETTING_FLASH_ON_MESSAGE,
+)];
+
+/// Whether `name` depends on a switch ([`DEPENDENT_SETTINGS`]) that is off.
+fn switched_off(settings: &ViewerSettings, name: &str) -> bool {
+    DEPENDENT_SETTINGS
+        .iter()
+        .filter(|(dependent, _switch)| *dependent == name)
+        .any(|(_dependent, switch)| !settings.store().get_bool(switch).unwrap_or(true))
+}
+
 /// Disable every control under the floater that cannot actually change what it
-/// claims to, for either of the two reasons the shell knows about:
+/// claims to, for any of the three reasons the shell knows about:
 ///
 /// - **the account guard** — a control bound to a per-avatar setting, while the
 ///   account scope has not loaded (pre-login): an edit then could not be
@@ -1349,11 +1365,13 @@ fn on_preferences_cancel(
 /// - **an environment pin** — a control whose setting a `SL_VIEWER_*` knob is
 ///   holding for the session ([`EnvPinnedSettings`]): the store still records
 ///   the edit and the per-frame apply pass still reads the environment, so the
-///   control would move and change nothing.
+///   control would move and change nothing;
+/// - **a switch that is off** — a control whose setting only takes effect
+///   under another ([`DEPENDENT_SETTINGS`]).
 ///
-/// One system for both, because they share one piece of state: two systems
-/// inserting and removing [`InteractionDisabled`] from the same entity would
-/// each undo the other's verdict every frame.
+/// One system for all three, because they share one piece of state: two
+/// systems inserting and removing [`InteractionDisabled`] from the same entity
+/// would each undo the other's verdict every frame.
 ///
 /// The widgets natively refuse input under [`InteractionDisabled`]; insert /
 /// remove only on a state mismatch to avoid archetype churn.
@@ -1376,13 +1394,18 @@ fn guard_pref_bindings(
         let pinned = pins
             .as_deref()
             .is_some_and(|pins| pins.disables_control(binding.name()));
-        if binding.scope() != Scope::Account && !pinned {
+        let dependent = DEPENDENT_SETTINGS
+            .iter()
+            .any(|(setting, _switch)| *setting == binding.name());
+        if binding.scope() != Scope::Account && !pinned && !dependent {
             continue;
         }
         if !is_descendant_of(entity, ui.root, &parents) {
             continue;
         }
-        let want_disabled = pinned || (binding.scope() == Scope::Account && account_guarded);
+        let want_disabled = pinned
+            || (binding.scope() == Scope::Account && account_guarded)
+            || switched_off(&settings, binding.name());
         if want_disabled && !disabled {
             commands.entity(entity).insert(InteractionDisabled);
         } else if !want_disabled && disabled {
@@ -2242,6 +2265,64 @@ mod tests {
                 .entity(account_control)
                 .contains::<InteractionDisabled>(),
             "the guard lifts once the account scope has loaded"
+        );
+        Ok(())
+    }
+
+    /// A control whose setting only acts under another switch is greyed while
+    /// that switch is off, and live again once it is on.
+    #[test]
+    fn a_dependent_row_follows_its_switch() -> Result<(), TestError> {
+        use crate::incoming_im::{SETTING_FLASH_ON_MESSAGE, SETTING_FLASH_ON_OBJECT_IM};
+        let mut app = app(|store| {
+            store
+                .register(
+                    SETTING_FLASH_ON_MESSAGE,
+                    SettingValue::Bool(false),
+                    "switch",
+                )
+                .ok();
+            store
+                .register(
+                    SETTING_FLASH_ON_OBJECT_IM,
+                    SettingValue::Bool(true),
+                    "dependent",
+                )
+                .ok();
+        });
+        let fixture = spawn_fixture(
+            &mut app,
+            [
+                SettingBinding::global(SETTING_FLASH_ON_MESSAGE),
+                SettingBinding::global(SETTING_FLASH_ON_OBJECT_IM),
+            ],
+            ["a", "b"],
+        );
+        app.update();
+        let (_, _, switch_control) = fixture.rows[0];
+        let (_, _, dependent_control) = fixture.rows[1];
+        let disabled = |app: &App, control: Entity| {
+            app.world()
+                .entity(control)
+                .contains::<InteractionDisabled>()
+        };
+        assert!(
+            disabled(&app, dependent_control),
+            "greyed while the switch is off"
+        );
+        assert!(
+            !disabled(&app, switch_control),
+            "the switch itself stays live"
+        );
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            Scope::Global,
+            SETTING_FLASH_ON_MESSAGE,
+            SettingValue::Bool(true),
+        );
+        app.update();
+        assert!(
+            !disabled(&app, dependent_control),
+            "live once the switch is on"
         );
         Ok(())
     }

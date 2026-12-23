@@ -70,6 +70,9 @@ conversations-you = You
 # The "someone is typing" status line under a transcript.
 conversations-typing-one = { $name } is typing…
 conversations-typing-many = Several people are typing…
+# The line a resident's typing start posts into the IM it opens, with the
+# incoming-IM announcement on (the reference `IM_announce_incoming`).
+conversations-announce-incoming = Incoming message from { $name }
 
 ## The People / Contacts surface (viewer-social-people-panel), hosted as a pinned
 ## tab inside the Conversations floater: the Friends list plus a Groups
@@ -4632,6 +4635,12 @@ preferences-chat-font-medium = Medium
 preferences-chat-font-large = Large
 preferences-row-nearby-toast-lifetime = Nearby chat stays on screen for (s)
 preferences-row-chat-max-lines = Most nearby chat lines shown at once
+# How an incoming message asks for attention (viewer-announce-incoming-im).
+preferences-section-im-attention = Incoming messages
+preferences-row-announce-incoming-im = Announce incoming IMs as soon as the sender starts typing
+preferences-row-flash-on-friend-status = Flash IM tabs when friends come online or go offline
+preferences-row-notify-nearby-chat-flash = Flash the Conversations toolbar button when nearby chat arrives while it is closed
+preferences-row-notify-im-flash = Flash the Conversations toolbar button when an IM arrives while it is closed
 preferences-section-script-errors = Script errors
 preferences-row-script-errors-show-in = Show script errors and warnings in
 preferences-script-errors-window = The Script Errors window
@@ -4806,6 +4815,8 @@ preferences-row-friend-online-toasts = Notify me when my friends log in or out
 preferences-row-contact-set-online-toasts = … and for contact sets set to notify, even when that is off
 preferences-row-group-notice-toasts = Show a toast when a group notice arrives
 preferences-row-auto-accept-inventory = Automatically accept incoming inventory offers
+preferences-row-flash-on-message = Flash the app icon when a message arrives and the viewer is not in focus
+preferences-row-flash-on-object-im = … also for instant messages from objects
 # The radar's enter / leave reports (viewer-avatar-radar): opt-in per-avatar
 # toggles, the output channel, and the young-account alert.
 preferences-section-radar-alerts = Radar reports
@@ -6011,10 +6022,16 @@ setting-desc-EnvironmentRepeatedTogglesShared = Picking the environment preset t
 setting-desc-ExperienceLogDays = How many days of experience events to keep in the per-account log (0 keeps none, 14 is the reference's maximum)
 setting-desc-ExperienceSearchMaturity = The highest content rating experience search results may carry (13 General, 21 Moderate, 42 Adult)
 setting-desc-FSAllowDoubleClickOnScriptedObjects = Let a double-click teleport land on an object that takes a click itself (a touch script, or a click action other than sit)
+setting-desc-FSAnnounceIncomingIM = Open an IM and announce it as soon as the sender starts typing, before the message arrives
 setting-desc-FSBlockClickSit = Keep a left click on an object set to sit from seating the avatar; the click touches it instead, where a script listens for touches
 setting-desc-FSBrowserHomePage = The page a web browser window opened without an address shows
 setting-desc-FSDisableMouseWheelCameraZoom = Keep the mouse wheel from zooming the camera (drag zoom still works)
+setting-desc-FSFlashOnMessage = Ask the desktop for attention when a message arrives while the viewer is not focused
+setting-desc-FSFlashOnObjectIM = With FSFlashOnMessage, ask for attention for an object's instant message too
+setting-desc-FSIMChatFlashOnFriendStatusChange = Light up a friend's IM tab when they come online or go offline
 setting-desc-FSLimitFramerate = Cap the frame rate at FramePerSecondLimit (thermals / battery)
+setting-desc-FSNotifyIMFlash = Flash the Conversations toolbar button when an IM, group or conference line arrives while the window is closed
+setting-desc-FSNotifyNearbyChatFlash = Flash the Conversations toolbar button when nearby chat arrives while the window is closed
 setting-desc-FadeRange = Metres past the fade start at which name tags are fully hidden
 setting-desc-FadeStartDistance = Distance in metres at which name tags start to fade
 setting-desc-FirstPersonAvatarVisible = Show my own avatar (and its attachments) while in mouselook

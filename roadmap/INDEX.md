@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 250 |
+| ready | 249 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1772 |
+| done | 1773 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (250)
+## ready (249)
 
 ### viewer
 
@@ -337,8 +337,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-animation-overrider`](ready/viewer-animation-overrider.md) —
   Animation Overrider (client-side AO) (blocked by `viewer-ui-widget-scaffold`
   (done))
-- [`viewer-announce-incoming-im`](ready/viewer-announce-incoming-im.md) —
-  Announce/auto-open on incoming IM typing
 - [`viewer-anti-spam-filter`](ready/viewer-anti-spam-filter.md) — Incoming-event
   anti-spam / flood protection
 - [`viewer-antialiasing-post`](ready/viewer-antialiasing-post.md) — Post-process
@@ -1070,7 +1068,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1772)
+## done (1773)
 
 ### protocol
 
@@ -1480,6 +1478,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   avatars
 - [`viewer-animesh-intermittent-render`](done/viewer-animesh-intermittent-render.md)
   — Animesh intermittently fails to render (timing race, not deterministic)
+- [`viewer-announce-incoming-im`](done/viewer-announce-incoming-im.md) —
+  Announce/auto-open on incoming IM typing
 - [`viewer-appearance-editor-bodyparts`](done/viewer-appearance-editor-bodyparts.md)
   — Edit Shape / Skin / Hair / Eyes — body-part editors (blocked by
   `viewer-appearance-editor-shell` (done))

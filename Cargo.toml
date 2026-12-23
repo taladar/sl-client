@@ -217,6 +217,10 @@ tracing-subscriber = { version = "0.3.23" }
 url = { version = "2.5.9" }
 uuid = { version = "1.29.3" }
 wgpu-types = { version = "30" }
+# The window system behind `bevy_winit`, for what Bevy's `Window` does not
+# expose (the viewer's attention request). Must be the line `bevy_winit` uses
+# (0.30 for Bevy 0.20), so both name one winit: re-pin on every Bevy upgrade.
+winit = { version = "0.30.13", default-features = false }
 
 [workspace.lints.clippy]
 allow_attributes = "deny"

@@ -744,13 +744,13 @@ fn update_toolbar_button_states(
 ) {
     let nearby_chat = nearby_chat.as_deref();
     // The Conversations button asks to be noticed while the window is closed and
-    // an IM / group / conference has unread lines — the reference's toolbar
+    // a resident spoke there since it was last shown — the reference's toolbar
     // attention cue (the window is never popped open over what the user is
     // doing). What that *looks* like is the skin's: `.sk-attention` carries the
     // animation, so nothing here flips a colour twice a second any more.
     let conversations_want_attention = conversation_model
         .as_deref()
-        .is_some_and(ConversationModel::has_im_attention);
+        .is_some_and(ConversationModel::wants_toolbar_attention);
     for (entity, button, mut classes, checked, refused) in &mut buttons {
         let visual = match resolve_target_open(button.target, &floaters, nearby_chat, &panels) {
             Some(true) => ToolbarButtonVisual::Active,

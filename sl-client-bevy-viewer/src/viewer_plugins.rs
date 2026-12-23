@@ -978,6 +978,12 @@ impl Plugin for ViewerUiPlugins {
             // writes, and the canned IM replies they send. After the conversations
             // plugin, whose ingest the auto-reply orders itself ahead of.
             .add_plugins(crate::presence::PresencePlugin)
+            // How an incoming message asks for attention (viewer-announce-incoming-im):
+            // the incoming-IM announcement, ordered ahead of the presence auto-reply
+            // and the conversations ingest, and the desktop's attention for an
+            // unfocused window, which `window_attention` carries to the window system.
+            .add_plugins(sl_viewer_people::incoming_im::IncomingImPlugin)
+            .add_plugins(crate::window_attention::WindowAttentionPlugin)
             // The About Land floater (viewer-parcel-options-general): the parcel's
             // General / Covenant / Objects tabs. Subject-bound, persistence-exempt;
             // opened from the top-bar location read-out and the land pie.

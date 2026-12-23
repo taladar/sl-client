@@ -202,6 +202,23 @@ pub(crate) fn build_alerts_tab(commands: &mut Commands, panel: Entity, font_size
         SettingBinding::account(crate::offers_invites::SETTING_AUTO_ACCEPT_INVENTORY),
         font_size,
     );
+    // The desktop's attention for a message while the viewer is not focused
+    // (`viewer-announce-incoming-im`), where the reference keeps it: the alerts
+    // panel's People tab.
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-flash-on-message",
+        SettingBinding::global(crate::incoming_im::SETTING_FLASH_ON_MESSAGE),
+        font_size,
+    );
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-flash-on-object-im",
+        SettingBinding::global(crate::incoming_im::SETTING_FLASH_ON_OBJECT_IM),
+        font_size,
+    );
 
     // The radar's enter / leave reports (viewer-avatar-radar): each an opt-in
     // per-avatar toggle, plus the output channel and the young-account alert.

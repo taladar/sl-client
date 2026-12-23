@@ -92,6 +92,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::preferences_graphics::register_settings,
     crate::preferences_network_cache::register_settings,
     crate::presence::register_settings,
+    crate::incoming_im::register_settings,
     crate::auto_reject::register_settings,
     crate::skin_colors::register_settings,
     crate::session::register_settings,
@@ -221,6 +222,7 @@ pub(crate) use sl_viewer_edit::gizmos;
 pub(crate) use sl_viewer_people::group_notice;
 pub(crate) use sl_viewer_people::group_profile;
 pub(crate) use sl_viewer_people::groups;
+pub(crate) use sl_viewer_people::incoming_im;
 pub(crate) use sl_viewer_pickers::group_picker;
 pub(crate) use sl_viewer_world_avatar::gpu_avatar_spike;
 pub(crate) use sl_viewer_world_avatar::gpu_avatars;
@@ -339,6 +341,7 @@ mod render_readback;
 #[cfg(test)]
 mod render_stage;
 mod viewer_plugins;
+mod window_attention;
 #[cfg(test)]
 mod world_test;
 pub(crate) use sl_viewer_world_scene::render_overrides;

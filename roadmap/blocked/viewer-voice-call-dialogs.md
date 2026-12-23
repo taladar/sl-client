@@ -34,7 +34,11 @@ Parity-audit extension: the friends-only gate — only friends may start
 voice calls / IM sessions (`VoiceCallsFriendsOnly`, privacy tab) — and
 per-type call auto-reject toggles: reject group calls
 (`VoiceCallsRejectGroup`), ad-hoc/conference calls, and P2P calls
-(the `VoiceCallsReject*` family on the sound tab).
+(the `VoiceCallsReject*` family on the sound tab). The friends-only gate
+also covers the incoming-IM announcement ([[viewer-announce-incoming-im]]):
+the reference's `typingNameCallback` posts it only for a friend while
+`VoiceCallsFriendsOnly` is on (`sl-viewer-people`'s `incoming_im`,
+`announced_typist`).
 
 ## Voice invitations are left alone until this lands (2026-11-05)
 

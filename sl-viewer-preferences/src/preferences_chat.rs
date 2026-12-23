@@ -325,6 +325,41 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity, font_size: 
         font_size,
     );
 
+    // How an incoming message asks for attention (`viewer-announce-incoming-im`):
+    // the reference keeps these four on its chat panel's Notifications tab.
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-im-attention",
+        font_size,
+    );
+    for (label_key, setting) in [
+        (
+            "preferences-row-announce-incoming-im",
+            crate::incoming_im::SETTING_ANNOUNCE_INCOMING_IM,
+        ),
+        (
+            "preferences-row-flash-on-friend-status",
+            crate::incoming_im::SETTING_FLASH_ON_FRIEND_STATUS,
+        ),
+        (
+            "preferences-row-notify-nearby-chat-flash",
+            crate::incoming_im::SETTING_NOTIFY_NEARBY_CHAT_FLASH,
+        ),
+        (
+            "preferences-row-notify-im-flash",
+            crate::incoming_im::SETTING_NOTIFY_IM_FLASH,
+        ),
+    ] {
+        spawn_pref_checkbox(
+            commands,
+            panel,
+            label_key,
+            SettingBinding::global(setting),
+            font_size,
+        );
+    }
+
     spawn_pref_section(
         commands,
         panel,

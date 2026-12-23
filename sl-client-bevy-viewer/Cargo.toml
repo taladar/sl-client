@@ -246,6 +246,7 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "tracing-log"
 tracing-tracy = { version = "0.12.0", optional = true }
 unic-langid = { version = "0.9.6", features = ["macros"] }
 url = { workspace = true }
+winit = { workspace = true }
 
 # The Linux screen-reader adapter (AT-SPI over D-Bus, for Orca), which Bevy
 # leaves off by default; the Windows and macOS adapters are always compiled in.

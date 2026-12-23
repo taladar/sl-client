@@ -277,7 +277,11 @@ impl Plugin for PresencePlugin {
                 // The reply decision asks whether a conversation with the
                 // sender is already open, which must mean "before this IM" —
                 // so it runs ahead of the ingest that would open one.
-                auto_respond_to_ims.before(crate::conversations::ingest_conversation_events),
+                // After the incoming-IM announcement, so the "Autoresponse
+                // sent" line follows it as in the reference.
+                auto_respond_to_ims
+                    .after(crate::incoming_im::IncomingImAnnouncement)
+                    .before(crate::conversations::ingest_conversation_events),
             ),
         );
     }
@@ -506,7 +510,9 @@ fn apply_sit_on_away(
 }
 
 /// Answer an incoming IM with the canned reply of whichever mode is on, once
-/// per conversation, and note the reply in that conversation's transcript.
+/// per conversation, and note the reply in that conversation's transcript —
+/// or, with the incoming-IM announcement on ([`crate::incoming_im`]), answer
+/// the typing start that opens the conversation instead.
 fn auto_respond_to_ims(
     mut events: MessageReader<SlEvent>,
     presence: Res<PresenceState>,
@@ -526,79 +532,96 @@ fn auto_respond_to_ims(
         ),
         send_muted: bool_setting(facts.settings.as_deref(), SETTING_SEND_MUTED_RESPONSE),
     };
+    let announces = crate::incoming_im::announces_incoming_ims(facts.settings.as_deref());
     for event in events.read() {
-        let SlSessionEvent::InstantMessageReceived(im) = &event.0 else {
-            continue;
+        let (sender, sender_name) = match &event.0 {
+            // Only a typed 1:1 IM from a live sender is answered: a group or
+            // conference line, an offer, another client's auto-reply, and a
+            // store-and-forward offline IM all fall through (the reference's
+            // `offline == IM_ONLINE` and `from_id.notNull()` guards).
+            SlSessionEvent::InstantMessageReceived(im)
+                if im.dialog == ImDialog::Message
+                    && !im.from_group
+                    && !im.offline
+                    && !crate::conversations::is_grid_notice(im) =>
+            {
+                (im.from_agent_id, im.from_agent_name.as_str())
+            }
+            // With the incoming-IM announcement on, a resident *starting* to
+            // type opens the conversation — so the reply goes now, or it would
+            // never go: by the time their message arrives the conversation is
+            // open. The reference sends it from the same callback that posts
+            // the announcement (`typingNameCallback`), and spares a Linden.
+            SlSessionEvent::ImTyping {
+                from_agent_id,
+                from_agent_name,
+                session_id,
+                typing: true,
+            } if announces
+                && facts.conversations.typing_key(*from_agent_id, *session_id)
+                    == ConversationKey::Direct(*from_agent_id)
+                && !crate::world_api::rlv_gate::is_linden_name(from_agent_name) =>
+            {
+                (*from_agent_id, from_agent_name.as_str())
+            }
+            _other => continue,
         };
-        // Only a typed 1:1 IM from a live sender is answered: a group or
-        // conference line, an offer, another client's auto-reply, and a
-        // store-and-forward offline IM all fall through (the reference's
-        // `offline == IM_ONLINE` and `from_id.notNull()` guards).
-        if im.dialog != ImDialog::Message
-            || im.from_group
-            || im.offline
-            || crate::conversations::is_grid_notice(im)
-            || im.from_agent_id.uuid().is_nil()
-            || facts.identity.agent_id == Some(im.from_agent_id)
-        {
+        if sender.uuid().is_nil() || facts.identity.agent_id == Some(sender) {
             continue;
         }
         let is_friend = facts
             .friends
             .as_deref()
-            .is_some_and(|friends| friends.is_friend(im.from_agent_id));
+            .is_some_and(|friends| friends.is_friend(sender));
         // A sender whose words RLV keeps from the user gets no canned reply
         // either: they are told `blocked_recvim_remote` instead
         // (`llimprocessing.cpp:983`).
-        if !rlv.allows_receive_im(im.from_agent_id.uuid()) {
+        if !rlv.allows_receive_im(sender.uuid()) {
             continue;
         }
         let is_blocked = facts
             .mutes
             .as_deref()
-            .is_some_and(|mutes| mutes.text_muted(im.from_agent_id.uuid(), &im.from_agent_name));
+            .is_some_and(|mutes| mutes.text_muted(sender.uuid(), sender_name));
         let Some(mode) = reply_for(modes, is_friend, is_blocked) else {
             continue;
         };
         // Once per conversation, as the reference does: an already-open
         // conversation means this resident has had the reply.
-        let key = ConversationKey::Direct(im.from_agent_id);
+        let key = ConversationKey::Direct(sender);
         if facts.conversations.has_conversation(key) {
             continue;
         }
         let Some(message) = reply_text(
             facts.settings.as_deref(),
             facts.sets.as_deref(),
-            im.from_agent_id,
+            sender,
             mode,
         ) else {
             continue;
         };
         commands.write(SlCommand(Command::AutoResponse {
-            to_agent_id: im.from_agent_id,
+            to_agent_id: sender,
             message: message.clone(),
         }));
-        notices.write(ConversationNotice {
+        notices.write(ConversationNotice::new(
             key,
-            body: format!("Autoresponse sent: {message}"),
-        });
+            format!("Autoresponse sent: {message}"),
+        ));
         // The reference's `FSAutoresponseItemUUID`: an autoresponse can carry an
         // inventory item along with the text (a landmark, a notecard saying more
         // than the reply has room for). Only the *mode* replies send it — the
         // blocked-sender reply exists to tell someone they are blocked, and
         // handing them a gift with it would be absurd.
         if mode != ReplyMode::Muted
-            && let Some((item, command)) = autoresponse_item(
-                facts.settings.as_deref(),
-                &facts.inventory,
-                im.from_agent_id,
-            )
+            && let Some((item, command)) =
+                autoresponse_item(facts.settings.as_deref(), &facts.inventory, sender)
         {
             commands.write(SlCommand(command));
-            notices.write(ConversationNotice {
+            notices.write(ConversationNotice::new(
                 key,
-                body: format!("Autoresponse item sent: {item}"),
-            });
+                format!("Autoresponse item sent: {item}"),
+            ));
         }
     }
 }
@@ -929,6 +952,106 @@ mod tests {
             None
         );
         Ok(())
+    }
+
+    /// An app running the auto-reply and the notice ingest (whose "Autoresponse
+    /// sent" line opens the conversation, as the full viewer's announcement or
+    /// message would), away with the away reply on, and the incoming-IM
+    /// announcement `announce`.
+    fn reply_app(announce: bool) -> bevy::app::App {
+        use crate::settings::ViewerSettings;
+        use bevy::prelude::IntoScheduleConfigs as _;
+        use sl_settings::{Scope, SettingValue};
+        let mut settings = ViewerSettings::declared_for_test(&[
+            super::register_settings,
+            crate::incoming_im::register_settings,
+        ]);
+        settings.set(
+            Scope::Global,
+            super::SETTING_SEND_AWAY_RESPONSE,
+            SettingValue::Bool(true),
+        );
+        settings.set(
+            Scope::Global,
+            crate::incoming_im::SETTING_ANNOUNCE_INCOMING_IM,
+            SettingValue::Bool(announce),
+        );
+        let mut presence = PresenceState::default();
+        presence.set_away(true);
+        let mut app = bevy::app::App::new();
+        app.add_message::<sl_client_bevy::SlEvent>()
+            .add_message::<sl_client_bevy::SlCommand>()
+            .add_message::<crate::conversations::ConversationNotice>()
+            .insert_resource(settings)
+            .insert_resource(presence)
+            .init_resource::<crate::inventory::InventoryModel>()
+            .init_resource::<crate::conversations::ConversationModel>()
+            .init_resource::<sl_client_bevy::SlIdentity>()
+            .add_systems(
+                bevy::app::Update,
+                (
+                    super::auto_respond_to_ims,
+                    crate::conversations::ingest_conversation_notices,
+                )
+                    .chain(),
+            );
+        app
+    }
+
+    /// The auto-replies `app` sent so far.
+    fn replies(app: &bevy::app::App) -> usize {
+        app.world()
+            .resource::<bevy::prelude::Messages<sl_client_bevy::SlCommand>>()
+            .iter_current_update_messages()
+            .filter(|command| matches!(command.0, sl_client_bevy::Command::AutoResponse { .. }))
+            .count()
+    }
+
+    /// A typing start, then the message, from `sender`.
+    fn typing_then_message(sender: AgentKey) -> [sl_client_bevy::SlSessionEvent; 2] {
+        use sl_client_bevy::{ImDialog, InstantMessage, RegionCoordinates, SlSessionEvent, Uuid};
+        [
+            SlSessionEvent::ImTyping {
+                from_agent_id: sender,
+                from_agent_name: "Avatar Bee".to_owned(),
+                session_id: Uuid::from_u128(0x5E55),
+                typing: true,
+            },
+            SlSessionEvent::InstantMessageReceived(Box::new(InstantMessage {
+                from_agent_id: sender,
+                from_agent_name: "Avatar Bee".to_owned(),
+                to_agent_id: AgentKey::from(Uuid::from_u128(1)),
+                dialog: ImDialog::Message,
+                from_group: false,
+                region_id: Some(Uuid::from_u128(0x2E61)),
+                position: RegionCoordinates::new(128.0, 128.0, 25.0),
+                offline: false,
+                timestamp: None,
+                id: Uuid::from_u128(0x5E55),
+                parent_estate_id: 0,
+                message: "are you there?".to_owned(),
+                binary_bucket: Vec::new(),
+            })),
+        ]
+    }
+
+    /// The reply goes once, at whichever event opens the conversation: the
+    /// message by default (a typing start opens nothing — see
+    /// `conversations`' `a_typing_start_opens_an_im_only_when_announcing`,
+    /// whose opposite once left the message unanswered), the typing start with
+    /// the announcement on.
+    #[test]
+    fn the_away_reply_goes_once_when_the_conversation_opens() {
+        let sender = AgentKey::from(sl_client_bevy::Uuid::from_u128(0xBEE));
+        for (announce, per_event) in [(false, [0, 1]), (true, [1, 0])] {
+            let mut app = reply_app(announce);
+            for (event, expected) in typing_then_message(sender).into_iter().zip(per_event) {
+                app.world_mut()
+                    .write_message(sl_client_bevy::SlEvent(event));
+                app.update();
+                assert_eq!(replies(&app), expected, "announce {announce}");
+            }
+        }
     }
 
     /// A direct conversation key names the resident the reply is addressed to.

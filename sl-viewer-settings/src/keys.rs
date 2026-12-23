@@ -58,6 +58,38 @@ pub mod presence {
     pub const SETTING_QUIT_AFTER_AFK: &str = "QuitAfterSecondsOfAFK";
 }
 
+/// Keys owned by `sl-viewer-people`'s `incoming_im` (how an incoming message
+/// asks for attention), drawn on the preferences chat and alerts tabs. All
+/// global and under the reference's own names, as it keeps them in
+/// `gSavedSettings`.
+pub mod incoming_im {
+    /// Whether a resident *starting* to type an IM opens the conversation and
+    /// posts "Incoming message from …" before the message itself arrives
+    /// (default off).
+    pub const SETTING_ANNOUNCE_INCOMING_IM: &str = "FSAnnounceIncomingIM";
+
+    /// Whether a friend's online / offline line in their open IM lights up its
+    /// tab (default off).
+    pub const SETTING_FLASH_ON_FRIEND_STATUS: &str = "FSIMChatFlashOnFriendStatusChange";
+
+    /// Whether nearby chat flashes the toolbar Conversations button while the
+    /// window is closed (default on).
+    pub const SETTING_NOTIFY_NEARBY_CHAT_FLASH: &str = "FSNotifyNearbyChatFlash";
+
+    /// Whether an IM, group or conference line flashes the toolbar
+    /// Conversations button while the window is closed (default on).
+    pub const SETTING_NOTIFY_IM_FLASH: &str = "FSNotifyIMFlash";
+
+    /// Whether an incoming message asks the desktop for attention (flashes the
+    /// taskbar entry, marks the window urgent) while the viewer is not focused
+    /// (default off).
+    pub const SETTING_FLASH_ON_MESSAGE: &str = "FSFlashOnMessage";
+
+    /// Whether, under [`SETTING_FLASH_ON_MESSAGE`], an object's IM does so too
+    /// (default on).
+    pub const SETTING_FLASH_ON_OBJECT_IM: &str = "FSFlashOnObjectIM";
+}
+
 /// Keys owned by `sl-viewer-people`'s `people` (the friends list), drawn on the
 /// preferences alerts tab.
 pub mod people {

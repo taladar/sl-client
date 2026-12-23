@@ -65,9 +65,9 @@ pub(crate) use sl_viewer_settings as settings;
 // name lives is a question about the name, not about what else the crate
 // happens to owe that dependency.
 pub(crate) use sl_viewer_settings::keys::{
-    auto_reject, avatar_complexity, derender, exposure, glow, group_notice, hover_text, minimap,
-    name_tag_billboard, name_tag_content, offers_invites, parcel_borders, particles, people,
-    presence, probes, radar, render_priority, tonemap, web_auth, world_map,
+    auto_reject, avatar_complexity, derender, exposure, glow, group_notice, hover_text,
+    incoming_im, minimap, name_tag_billboard, name_tag_content, offers_invites, parcel_borders,
+    particles, people, presence, probes, radar, render_priority, tonemap, web_auth, world_map,
 };
 pub(crate) use sl_viewer_ui_core::i18n;
 pub(crate) use sl_viewer_ui_core::skin;
