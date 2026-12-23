@@ -26,6 +26,7 @@
 //! keeping: a single upward reference added here would put the whole feature
 //! tier back underneath the world.
 
+pub mod chat_tints;
 pub mod content_rating;
 pub mod edit_selection;
 pub mod name_tag_tints;
@@ -51,6 +52,7 @@ pub mod world_scoped;
 pub mod world_state;
 pub mod world_vocabulary;
 
+pub use chat_tints::*;
 pub use content_rating::*;
 pub use edit_selection::*;
 pub use name_tag_tints::*;

@@ -207,8 +207,9 @@ pub(crate) fn unpack_mesh_tag(packed: u32) -> (Vec2, u8) {
 /// bind group).
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 pub(crate) struct NameTagMaterial {
-    /// `x` = fade-start distance (m), `y` = fade range (m), `z` = base
-    /// screen-space lift (px), `w` = unused.
+    /// `x` = fade-start distance (m), `y` = fade range (m), `z` = `1` to pin
+    /// the tag to the screen's edge while its anchor is out of view (a chat
+    /// bubble), else `0`; `w` = unused.
     #[uniform(0)]
     pub(crate) params: Vec4,
     /// The glyph-atlas page (bubble-only meshes bind a 1×1 white fallback).
@@ -218,13 +219,24 @@ pub(crate) struct NameTagMaterial {
 }
 
 impl NameTagMaterial {
-    /// Build the material for one atlas page with the given fade settings.
-    pub(crate) const fn new(atlas: Handle<Image>, fade_start: f32, fade_range: f32) -> Self {
+    /// Build the material for one atlas page with the given fade settings,
+    /// pinned to the screen's edge or not.
+    pub(crate) const fn new(
+        atlas: Handle<Image>,
+        fade_start: f32,
+        fade_range: f32,
+        pinned: bool,
+    ) -> Self {
         Self {
-            params: Vec4::new(fade_start, fade_range, 0.0, 0.0),
+            params: material_params(fade_start, fade_range, pinned),
             atlas,
         }
     }
+}
+
+/// The material's `params` uniform (see [`NameTagMaterial::params`]).
+pub(crate) const fn material_params(fade_start: f32, fade_range: f32, pinned: bool) -> Vec4 {
+    Vec4::new(fade_start, fade_range, if pinned { 1.0 } else { 0.0 }, 0.0)
 }
 
 impl Material for NameTagMaterial {
@@ -272,6 +284,7 @@ impl Material for NameTagMaterial {
             Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
             Mesh::ATTRIBUTE_UV_1.at_shader_location(2),
             Mesh::ATTRIBUTE_COLOR.at_shader_location(3),
+            ATTRIBUTE_TAG_FRAME.at_shader_location(4),
         ])?;
         descriptor.vertex.buffers = vec![vertex_layout];
         descriptor.primitive.cull_mode = None;
@@ -351,6 +364,13 @@ impl TextSection for TagText {
 /// ([`TagLineOverflow::Ellipsis`]).
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub(crate) struct TagSpanEllipsis;
+
+/// How many of a tag block's leading lines are a chat bubble's header
+/// ([`TagLayout::ChatBubble`]), as [`sync_tag_spans`] last laid them out;
+/// `None` on a plain tag. The mesh builder draws those lines' band, leaves
+/// their glyphs unshadowed, and gives a bubble the bubble materials.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TagHeaderLines(pub(crate) Option<usize>);
 
 /// What a cut line ends with (the reference's `"..."`, three full stops).
 const ELLIPSIS: &str = "...";
@@ -618,8 +638,52 @@ fn ellipsized(text: &str, cut: usize) -> String {
 // `TagLineSize`) and its font tiers live in the world API, below every layer
 // that reads them; re-exported here, where the renderer that draws it lives.
 pub use sl_viewer_world_api::world_vocabulary::{
-    NAME_FONT_SIZE_PX, SMALL_FONT_SIZE_PX, TagContent, TagLine, TagLineOverflow, TagLineSize,
+    NAME_FONT_SIZE_PX, SMALL_FONT_SIZE_PX, TagContent, TagLayout, TagLine, TagLineOverflow,
+    TagLineSize, TagLineStyle,
 };
+
+/// The font a tag line is drawn in: the sans face at its tier's size, in the
+/// line's style.
+fn tag_line_font(size: f32, style: TagLineStyle) -> TextFont {
+    let mut font = UiFont::Sans.at(size);
+    match style {
+        TagLineStyle::Normal => {}
+        TagLineStyle::Italic => font.style = bevy::text::FontStyle::Italic,
+        TagLineStyle::Bold => font.weight = bevy::text::FontWeight::BOLD,
+    }
+    font
+}
+
+/// The lines of `content` a tag draws at its screen-coverage level, and how
+/// many of them lead as the chat bubble's header: a plain tag keeps its last
+/// lines (the name and what follows it, dropping from the top), a chat bubble
+/// keeps its whole header and the newest of what was said — the reference's
+/// `getMaxLines` counts only a bubble's text lines, never its labels.
+pub(crate) fn shown_lines(content: &TagContent, max_lines: usize) -> (Vec<&TagLine>, usize) {
+    if max_lines == 0 {
+        return (Vec::new(), 0);
+    }
+    if content.layout.is_chat_bubble() {
+        let header = content.layout.header_lines().min(content.lines.len());
+        let (labels, body) = content.lines.split_at(header);
+        let dropped = body.len().saturating_sub(max_lines);
+        let kept = labels
+            .iter()
+            .chain(body.get(dropped..).unwrap_or_default())
+            .collect();
+        return (kept, header);
+    }
+    let skipped = content.lines.len().saturating_sub(max_lines);
+    (
+        content
+            .lines
+            .get(skipped..)
+            .unwrap_or_default()
+            .iter()
+            .collect(),
+        0,
+    )
+}
 
 /// The extra leading, logical px, added to each line's height over its font
 /// size — the reference's `LINE_PADDING` between tag lines.
@@ -656,7 +720,11 @@ pub(crate) fn sync_tag_spans(
         Has<TagSpanEllipsis>,
     )>,
     mut layouts: Query<&mut TextLayoutInfo>,
-    mut roots: Query<&mut TagText>,
+    mut roots: Query<(
+        &mut TagText,
+        Option<&mut TextLayout>,
+        Option<&mut TagHeaderLines>,
+    )>,
 ) {
     for (root, content, lod, children) in &changed {
         // Whether any existing span's colour actually moved — the one kind of
@@ -665,15 +733,12 @@ pub(crate) fn sync_tag_spans(
         // Whether a span's overflow rule flipped with its text unchanged, which
         // the layout would not notice on its own.
         let mut overflow_flipped = false;
-        // A crowded screen keeps only a tag's last lines (the name and what
-        // follows it), dropping from the top.
-        let shown = lod.map_or(content.lines.len(), |lod| {
-            lod.max_lines().min(content.lines.len())
-        });
-        let skipped = content.lines.len().saturating_sub(shown);
-        let lines = content.lines.get(skipped..).unwrap_or_default();
+        // A crowded screen keeps only some of a tag's lines: the last ones of a
+        // plain tag, the header and the newest chat of a bubble.
+        let max_lines = lod.map_or(usize::MAX, |lod| lod.max_lines());
+        let (lines, header_lines) = shown_lines(content, max_lines);
         let last_index = lines.len().saturating_sub(1);
-        let desired: Vec<(String, f32, Color, bool)> = lines
+        let desired: Vec<(String, TextFont, LineHeight, Color, bool)> = lines
             .iter()
             .enumerate()
             .map(|(index, line)| {
@@ -681,14 +746,44 @@ pub(crate) fn sync_tag_spans(
                 if index < last_index {
                     text.push('\n');
                 }
+                let size = line.size.font_size_px();
                 (
                     text,
-                    line.size.font_size_px(),
+                    tag_line_font(size, line.style),
+                    tag_line_height(size),
                     line.color,
                     line.overflow == TagLineOverflow::Ellipsis,
                 )
             })
             .collect();
+        // A bubble's lines start at its left edge, a plain tag's are centred
+        // (`setTextAlignment`), and the mesh builder needs to know which lines
+        // are the bubble's header.
+        if let Ok((_, layout, header)) = roots.get_mut(root) {
+            let justify = if content.layout.is_chat_bubble() {
+                Justify::Left
+            } else {
+                Justify::Center
+            };
+            if let Some(mut layout) = layout
+                && layout.justify != justify
+            {
+                layout.justify = justify;
+            }
+            let wanted = TagHeaderLines(content.layout.is_chat_bubble().then_some(header_lines));
+            match header {
+                Some(mut header) => {
+                    if *header != wanted {
+                        *header = wanted;
+                        recoloured = true;
+                    }
+                }
+                None => {
+                    commands.entity(root).insert(wanted);
+                    recoloured |= wanted.0.is_some();
+                }
+            }
+        }
 
         // The root's existing span children, in order (non-span children —
         // none are expected under a tag root — are left alone).
@@ -700,7 +795,8 @@ pub(crate) fn sync_tag_spans(
 
         let mut desired_lines = desired.into_iter();
         for child in &existing {
-            let Some((text, size, color, ellipsis)) = desired_lines.next() else {
+            let Some((text, wanted_font, wanted_height, color, ellipsis)) = desired_lines.next()
+            else {
                 // More spans than lines: despawn the excess.
                 commands.entity(*child).try_despawn();
                 continue;
@@ -721,7 +817,6 @@ pub(crate) fn sync_tag_spans(
             if span.0 != text {
                 span.0 = text;
             }
-            let wanted_font = UiFont::Sans.at(size);
             if *font != wanted_font {
                 *font = wanted_font;
             }
@@ -729,20 +824,14 @@ pub(crate) fn sync_tag_spans(
                 text_color.0 = color;
                 recoloured = true;
             }
-            let wanted_height = tag_line_height(size);
             if *line_height != wanted_height {
                 *line_height = wanted_height;
             }
         }
         // More lines than spans: append the remainder (appending keeps
         // `Children` order = line order).
-        for (text, size, color, ellipsis) in desired_lines {
-            let mut span = commands.spawn((
-                TextSpan(text),
-                UiFont::Sans.at(size),
-                TextColor(color),
-                tag_line_height(size),
-            ));
+        for (text, font, line_height, color, ellipsis) in desired_lines {
+            let mut span = commands.spawn((TextSpan(text), font, TextColor(color), line_height));
             if ellipsis {
                 span.insert(TagSpanEllipsis);
             }
@@ -752,7 +841,7 @@ pub(crate) fn sync_tag_spans(
         // The marker reaches the layout only through a text change; with the
         // text the same, relayout by hand (the marker lands with the commands,
         // before the layout runs).
-        if overflow_flipped && let Ok(mut tag_text) = roots.get_mut(root) {
+        if overflow_flipped && let Ok((mut tag_text, _, _)) = roots.get_mut(root) {
             tag_text.set_changed();
         }
 
@@ -1046,6 +1135,11 @@ const SHADOW_OFFSET_PX: Vec2 = Vec2::new(1.0, -1.0);
 /// [`NameTagMaterials::bubble_opacity`].
 const BUBBLE_COLOR: Color = Color::BLACK;
 
+/// The colour of a chat bubble's header band: the tag's own colour, which the
+/// reference never sets on an avatar's tag, so it is its default white; the
+/// alpha is the backdrop's.
+const HEADER_BAND_COLOR: Color = Color::WHITE;
+
 /// The shared per-atlas-page tag materials and the current tag appearance
 /// parameters. Materials are created once per atlas page and **never mutated
 /// per frame** — mutating a material recreates its bind group. The settings
@@ -1061,11 +1155,38 @@ pub(crate) struct NameTagMaterials {
     pub(crate) fade_range: f32,
     /// The bubble backdrop's alpha (the reference's `ChatBubbleOpacity`).
     pub(crate) bubble_opacity: f32,
+    /// Whether this registry's tags stay pinned to the screen's edge while
+    /// their anchor is out of view (the chat bubbles').
+    pinned: bool,
 }
 
 impl Default for NameTagMaterials {
     fn default() -> Self {
         Self::with_fade(DEFAULT_FADE_START_METRES, DEFAULT_FADE_RANGE_METRES, 0.5)
+    }
+}
+
+/// How much farther a chat bubble is seen than a plain tag: the reference
+/// fades a tag showing chat from `CHAT_NORMAL_RADIUS * 2` rather than
+/// `CHAT_NORMAL_RADIUS` (`setFadeDistance`).
+pub(crate) const CHAT_BUBBLE_FADE_FACTOR: f32 = 2.0;
+
+/// The chat-bubble materials: the name tags' own, but fading from twice the
+/// distance and pinned to the screen's edge while their avatar is out of view
+/// (`setVisibleOffScreen(true)`) — a separate registry, as the hover text's is,
+/// because both live in the shared material.
+#[derive(Resource, Debug)]
+pub(crate) struct ChatBubbleMaterials(pub(crate) NameTagMaterials);
+
+impl Default for ChatBubbleMaterials {
+    fn default() -> Self {
+        let mut materials = NameTagMaterials::with_fade(
+            DEFAULT_FADE_START_METRES * CHAT_BUBBLE_FADE_FACTOR,
+            DEFAULT_FADE_RANGE_METRES,
+            0.5,
+        );
+        materials.pinned = true;
+        Self(materials)
     }
 }
 
@@ -1127,7 +1248,13 @@ impl NameTagMaterials {
             fade_start,
             fade_range,
             bubble_opacity,
+            pinned: false,
         }
+    }
+
+    /// The `params` uniform of this registry's materials.
+    pub(crate) const fn params(&self) -> Vec4 {
+        material_params(self.fade_start, self.fade_range, self.pinned)
     }
 
     /// The shared material for one atlas page, created on first use. The
@@ -1147,6 +1274,7 @@ impl NameTagMaterials {
             atlas_handle,
             self.fade_start,
             self.fade_range,
+            self.pinned,
         ));
         self.by_atlas.insert(atlas, handle.clone());
         handle
@@ -1177,6 +1305,10 @@ pub(crate) struct GlyphQuadInput {
     /// colour (emoji) glyphs — atlas pages store white + alpha for masks, so
     /// `sample × tint` is correct for both.
     pub(crate) color: LinearRgba,
+    /// Whether the glyph is on a chat bubble's header line, which sits on the
+    /// light band and is drawn without a drop shadow (the reference's labels,
+    /// `LLFontGL::NO_SHADOW`).
+    pub(crate) header: bool,
 }
 
 /// The geometry of one page mesh: parallel vertex arrays + triangle indices,
@@ -1193,7 +1325,21 @@ pub(crate) struct TagPageGeometry {
     pub(crate) colors: Vec<[f32; 4]>,
     /// Triangle list indices.
     pub(crate) indices: Vec<u32>,
+    /// The whole tag's frame, physical px: its half width and the height of
+    /// its top above the anchor. Every vertex carries it
+    /// ([`ATTRIBUTE_TAG_FRAME`]), so the shader can keep a pinned chat bubble
+    /// whole on screen.
+    pub(crate) frame: [f32; 2],
 }
+
+/// The vertex attribute carrying a tag's frame ([`TagPageGeometry::frame`]) to
+/// the shader, at `@location(4)`.
+pub(crate) const ATTRIBUTE_TAG_FRAME: bevy::mesh::MeshVertexAttribute =
+    bevy::mesh::MeshVertexAttribute::new(
+        "NameTagFrame",
+        0x7c2f_31d8_9b4a_0001,
+        bevy::render::render_resource::VertexFormat::Float32x2,
+    );
 
 impl TagPageGeometry {
     /// Append one camera-facing quad.
@@ -1268,11 +1414,6 @@ pub(crate) struct TagMeshData {
 /// reference (`LLHUDText` renders bare text + drop shadow), so it passes `false`.
 /// The bubble-sized padding is kept either way, so the text keeps its small
 /// breathing room and the bottom-anchored geometry is identical.
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "finite pixel-space layout geometry; the glam / float operators are the \
-              readable form"
-)]
 pub(crate) fn build_tag_mesh_data(
     glyphs: &[GlyphQuadInput],
     pull_radius: f32,
@@ -1289,6 +1430,56 @@ pub(crate) fn build_tag_mesh_data(
             bubble_size: Vec2::ZERO,
         };
     }
+    let mut data = build_tag_mesh_quads(
+        glyphs,
+        pull_radius,
+        scale_factor,
+        bubble_opacity,
+        lift_px,
+        draw_bubble,
+    );
+    let frame = [data.bubble_size.x * 0.5, lift_px + data.bubble_size.y];
+    for page in &mut data.pages {
+        page.frame = frame;
+    }
+    data
+}
+
+/// Where a chat bubble's header band ends, in layout space (+y down): midway
+/// between the header's lowest glyph and the body's highest, or at the bubble's
+/// own bottom (`bubble_bottom`) when the bubble holds nothing but its header.
+/// `None` when no glyph is a header glyph.
+pub(crate) fn header_band_bottom(glyphs: &[GlyphQuadInput], bubble_bottom: f32) -> Option<f32> {
+    let header_bottom = glyphs
+        .iter()
+        .filter(|glyph| glyph.header)
+        .map(|glyph| glyph.center.y + glyph.size.y * 0.5)
+        .reduce(f32::max)?;
+    let body_top = glyphs
+        .iter()
+        .filter(|glyph| !glyph.header)
+        .map(|glyph| glyph.center.y - glyph.size.y * 0.5)
+        .reduce(f32::min);
+    Some(body_top.map_or(bubble_bottom, |top| {
+        f32::midpoint(header_bottom, top.max(header_bottom))
+    }))
+}
+
+/// [`build_tag_mesh_data`] for a tag with glyphs: the quads, without the
+/// frame.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "finite pixel-space layout geometry; the glam / float operators are the \
+              readable form"
+)]
+fn build_tag_mesh_quads(
+    glyphs: &[GlyphQuadInput],
+    pull_radius: f32,
+    scale_factor: f32,
+    bubble_opacity: f32,
+    lift_px: f32,
+    draw_bubble: bool,
+) -> TagMeshData {
     let page_count = glyphs
         .iter()
         .map(|glyph| glyph.page.saturating_add(1))
@@ -1350,9 +1541,46 @@ pub(crate) fn build_tag_mesh_data(
         )
     };
 
+    // A chat bubble's header band, over the backdrop and under the text: the
+    // reference's `Rounded_Rect_Top`, in the tag's own colour — white — at the
+    // backdrop's opacity. Rounded at the top only: its SDF is a rounded rect
+    // twice the band's height centred on the band's bottom edge, of which the
+    // quad covers the upper half, so the bottom corners fall inside it.
+    let bubble_bottom_layout = bbox_center.y + bubble_half.y;
+    if draw_bubble
+        && let Some(band_bottom) = header_band_bottom(glyphs, bubble_bottom_layout)
+        && let Some(page0) = pages.first_mut()
+    {
+        let top = bubble_center.y + bubble_half.y;
+        let bottom = to_local(Vec2::new(0.0, band_bottom)).y.min(top);
+        let height = top - bottom;
+        if height > 0.0 {
+            let half = Vec2::new(bubble_half.x, height * 0.5);
+            let sdf_half = [bubble_half.x, height];
+            let mut band = HEADER_BAND_COLOR.to_linear();
+            band.alpha = bubble_opacity;
+            page0.push_quad(
+                Vec2::new(bubble_center.x, bottom + half.y),
+                half,
+                pull_radius,
+                [[-sdf_half[0], -sdf_half[1]]; 4],
+                [
+                    [-bubble_half.x, 0.0],
+                    [bubble_half.x, 0.0],
+                    [bubble_half.x, height],
+                    [-bubble_half.x, height],
+                ],
+                band.to_f32_array(),
+            );
+        }
+    }
+
     let shadow_offset = SHADOW_OFFSET_PX * scale_factor;
     for pass in [TagQuadPass::Shadow, TagQuadPass::Glyph] {
         for glyph in glyphs {
+            if pass == TagQuadPass::Shadow && glyph.header {
+                continue;
+            }
             let Some(page) = pages.get_mut(glyph.page) else {
                 continue;
             };
@@ -1389,6 +1617,10 @@ enum TagQuadPass {
 
 /// Pour one page's geometry into a mesh asset.
 fn write_page_mesh(mesh: &mut Mesh, geometry: TagPageGeometry) {
+    mesh.insert_attribute(
+        ATTRIBUTE_TAG_FRAME,
+        vec![geometry.frame; geometry.positions.len()],
+    );
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, geometry.positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, geometry.uvs0);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, geometry.uvs1);
@@ -1423,13 +1655,15 @@ pub(crate) fn build_tag_meshes(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<NameTagMaterial>>,
     mut images: ResMut<Assets<Image>>,
-    mut registry: ResMut<NameTagMaterials>,
-    mut hover_registry: ResMut<HoverTextMaterials>,
+    (mut registry, mut hover_registry, mut bubble_registry): (
+        ResMut<NameTagMaterials>,
+        ResMut<HoverTextMaterials>,
+        ResMut<ChatBubbleMaterials>,
+    ),
     mut changed: Query<
         (
             Entity,
-            &TextLayoutInfo,
-            &ComputedTextBlock,
+            (&TextLayoutInfo, &ComputedTextBlock, Option<&TagHeaderLines>),
             &NameTagPullRadius,
             &mut NameTagPixelSize,
             Option<&Mesh3d>,
@@ -1441,16 +1675,29 @@ pub(crate) fn build_tag_meshes(
     colors: Query<&TextColor>,
     pages: Query<(), With<NameTagPage>>,
 ) {
-    for (entity, layout, computed, pull_radius, mut pixel_size, mesh3d, children, style) in
-        &mut changed
+    for (
+        entity,
+        (layout, computed, header_lines),
+        pull_radius,
+        mut pixel_size,
+        mesh3d,
+        children,
+        style,
+    ) in &mut changed
     {
         // Absent style = name tag (the historical default).
         let style = style.copied().unwrap_or(WorldTextStyle::NAME_TAG);
+        // The leading lines a chat bubble draws as its header; the block's
+        // sections are its root (0) and then one per line.
+        let bubble_header = header_lines.and_then(|header| header.0);
+        let header_lines = bubble_header.unwrap_or(0);
         // Select the fade registry this entity samples; a bare `&mut` to the
         // chosen `ResMut`'s inner value, so `material_for` / `bubble_opacity`
         // read through one binding below.
         let registry: &mut NameTagMaterials = if style.use_hover_registry {
             &mut hover_registry.0
+        } else if bubble_header.is_some() {
+            &mut bubble_registry.0
         } else {
             &mut registry
         };
@@ -1490,6 +1737,10 @@ pub(crate) fn build_tag_meshes(
             } else {
                 LinearRgba::WHITE
             };
+            // Section 0 is the block's empty root; line `n` is section `n + 1`.
+            let line = usize::try_from(glyph.section_index)
+                .unwrap_or(usize::MAX)
+                .wrapping_sub(1);
             quads.push(GlyphQuadInput {
                 center: glyph.position,
                 size: glyph.atlas_info.rect.size(),
@@ -1497,6 +1748,7 @@ pub(crate) fn build_tag_meshes(
                 uv_max: glyph.atlas_info.rect.max / atlas_size,
                 page,
                 color,
+                header: line < header_lines,
             });
         }
 
@@ -1598,6 +1850,7 @@ pub(crate) fn build_tag_meshes(
 pub(crate) fn apply_name_tag_settings(
     settings: Option<Res<sl_viewer_settings::ViewerSettings>>,
     mut registry: ResMut<NameTagMaterials>,
+    mut bubbles: ResMut<ChatBubbleMaterials>,
     mut materials: ResMut<Assets<NameTagMaterial>>,
     mut layouts: Query<&mut TextLayoutInfo, With<TagText>>,
 ) {
@@ -1616,18 +1869,27 @@ pub(crate) fn apply_name_tag_settings(
         .unwrap_or(DEFAULT_FADE_RANGE_METRES);
     let bubble_opacity = store.get_f32(SETTING_BUBBLE_OPACITY).unwrap_or(0.5);
 
-    if fade_start != registry.fade_start || fade_range != registry.fade_range {
-        registry.fade_start = fade_start;
-        registry.fade_range = fade_range;
-        let handles: Vec<Handle<NameTagMaterial>> = registry.handles().cloned().collect();
-        for handle in handles {
-            if let Some(mut material) = materials.get_mut(&handle) {
-                material.params = Vec4::new(fade_start, fade_range, 0.0, 0.0);
+    let mut restyled = false;
+    for (registry, fade_start) in [
+        (&mut *registry, fade_start),
+        (&mut bubbles.0, fade_start * CHAT_BUBBLE_FADE_FACTOR),
+    ] {
+        if fade_start != registry.fade_start || fade_range != registry.fade_range {
+            registry.fade_start = fade_start;
+            registry.fade_range = fade_range;
+            let params = registry.params();
+            for handle in registry.handles() {
+                if let Some(mut material) = materials.get_mut(handle) {
+                    material.params = params;
+                }
             }
         }
+        if bubble_opacity != registry.bubble_opacity {
+            registry.bubble_opacity = bubble_opacity;
+            restyled = true;
+        }
     }
-    if bubble_opacity != registry.bubble_opacity {
-        registry.bubble_opacity = bubble_opacity;
+    if restyled {
         for mut layout in &mut layouts {
             layout.set_changed();
         }
@@ -1871,13 +2133,24 @@ pub(crate) fn follow_tag_anchors(
         ),
         Without<AvatarAnchor>,
     >,
-    registry: Option<Res<NameTagMaterials>>,
+    (registry, bubble_registry): (
+        Option<Res<NameTagMaterials>>,
+        Option<Res<ChatBubbleMaterials>>,
+    ),
     settings: Option<Res<sl_viewer_settings::ViewerSettings>>,
-    identity: Option<Res<SlIdentity>>,
+    (identity, camera_mode): (
+        Option<Res<SlIdentity>>,
+        Option<Res<sl_viewer_world_api::CameraMode>>,
+    ),
 ) {
     let Ok((camera, camera_transform)) = cameras.single() else {
         return;
     };
+    // The own tag is never drawn from inside the own head (`idleUpdateNameTag`
+    // refuses it in mouselook, chat bubble or not).
+    let mouselook = camera_mode
+        .as_deref()
+        .is_some_and(|mode| *mode == sl_viewer_world_api::CameraMode::Mouselook);
     // The preferences gates (optional resources, so a headless test's bare
     // world runs ungated): a store without the keys means "shown".
     let store = settings.as_ref().map(|settings| settings.store());
@@ -1905,6 +2178,10 @@ pub(crate) fn follow_tag_anchors(
         |r| (r.fade_start, r.fade_range),
     );
     let hide_beyond = fade_start + fade_range;
+    let bubble_hide_beyond = bubble_registry.as_ref().map_or(
+        DEFAULT_FADE_START_METRES * CHAT_BUBBLE_FADE_FACTOR + DEFAULT_FADE_RANGE_METRES,
+        |r| r.0.fade_start + r.0.fade_range,
+    );
     let camera_position = camera_transform.translation();
     let scale_factor = camera.target_scaling_factor().unwrap_or(1.0);
     // Frame-rate-independent exponential approach factor for the smoothing
@@ -1933,7 +2210,13 @@ pub(crate) fn follow_tag_anchors(
         let emptied = content
             .as_ref()
             .is_some_and(|content| content.lines.is_empty());
-        if !show_tags || (is_own && !show_own) || emptied {
+        // A chat bubble shows whatever the tag settings say (`render_name =
+        // visible_chat || visible_typing || …`), and is never shown briefly.
+        let bubble = content
+            .as_ref()
+            .is_some_and(|content| content.layout.is_chat_bubble());
+        let hidden_by_settings = !bubble && (!show_tags || (is_own && !show_own));
+        if hidden_by_settings || (is_own && mouselook) || emptied {
             visibility.set_if_neq(Visibility::Hidden);
             brief.set_if_neq(NameTagBrief::default());
             continue;
@@ -2004,7 +2287,13 @@ pub(crate) fn follow_tag_anchors(
         // Distance cutoff: fully faded tags stop rendering at all (the
         // reference culls at fade distance + range).
         let camera_distance = camera_position.distance(position);
-        if camera_distance > hide_beyond {
+        if camera_distance
+            > if bubble {
+                bubble_hide_beyond
+            } else {
+                hide_beyond
+            }
+        {
             visibility.set_if_neq(Visibility::Hidden);
             brief.set_if_neq(NameTagBrief::default());
             screen_rect.set_if_neq(NameTagScreenRect {
@@ -2019,7 +2308,7 @@ pub(crate) fn follow_tag_anchors(
         // changes or leaves the view and comes back (the reference resets the
         // clock while the avatar is not visible).
         let shown_at = brief.shown_at.unwrap_or(now);
-        let alpha = if show_briefly {
+        let alpha = if show_briefly && !bubble {
             brief_alpha(now - shown_at, show_time)
         } else {
             Some(1.0)
@@ -2505,6 +2794,7 @@ impl Plugin for NameTagBillboardPlugin {
         });
         app.add_plugins(MaterialPlugin::<NameTagMaterial>::default())
             .init_resource::<NameTagMaterials>()
+            .init_resource::<ChatBubbleMaterials>()
             .init_resource::<TagLayoutBudget>()
             // Materialise changed tag content as text spans, lay the spans out
             // through the shared text pipeline, rebuild changed tag meshes, then
@@ -2549,10 +2839,11 @@ pub const fn tag_render_layers() -> RenderLayers {
 mod tests {
     use super::{
         ClusterSample, GlyphQuadInput, NEUTRAL_MESH_TAG, NameTag, NameTagLod,
-        SETTING_SHOW_NAME_TAGS, SETTING_SHOW_OWN_NAME_TAG, TagContent, TagLine, TagLineOverflow,
-        TagLineSize, TagPageGeometry, TagSpanEllipsis, TagText, WorldTextOverlay, brief_alpha,
-        build_tag_mesh_data, ellipsis_cut, ellipsized, empty_tag_mesh, pack_mesh_tag,
-        sync_tag_spans, unpack_mesh_tag, viewport_size_changed, write_page_mesh,
+        SETTING_SHOW_NAME_TAGS, SETTING_SHOW_OWN_NAME_TAG, TagContent, TagHeaderLines, TagLayout,
+        TagLine, TagLineOverflow, TagLineSize, TagLineStyle, TagPageGeometry, TagSpanEllipsis,
+        TagText, WorldTextOverlay, brief_alpha, build_tag_mesh_data, ellipsis_cut, ellipsized,
+        empty_tag_mesh, header_band_bottom, pack_mesh_tag, shown_lines, sync_tag_spans,
+        unpack_mesh_tag, viewport_size_changed, write_page_mesh,
     };
     use bevy::prelude::*;
     use bevy::text::TextLayoutInfo;
@@ -2592,15 +2883,18 @@ mod tests {
                     size: TagLineSize::Small,
                     color: Color::srgb(0.9, 0.9, 0.9),
                     overflow: TagLineOverflow::Ellipsis,
+                    style: TagLineStyle::Normal,
                 },
                 TagLine {
                     text: "Avatar Tester".to_owned(),
                     size: TagLineSize::Name,
                     color: Color::WHITE,
                     overflow: TagLineOverflow::Ellipsis,
+                    style: TagLineStyle::Normal,
                 },
             ],
             base_color: Color::WHITE,
+            layout: TagLayout::Plain,
         }
     }
 
@@ -2668,6 +2962,7 @@ mod tests {
                 } else {
                     TagLineOverflow::Wrap
                 },
+                style: TagLineStyle::Normal,
             })
             .collect();
         let root = app
@@ -2677,6 +2972,7 @@ mod tests {
                 TagContent {
                     lines,
                     base_color: Color::WHITE,
+                    layout: TagLayout::Plain,
                 },
                 NameTagLod(2),
             ))
@@ -2948,6 +3244,7 @@ mod tests {
             uv_max: Vec2::new(0.5, 0.75),
             page: 0,
             color: LinearRgba::new(1.0, 0.0, 0.0, 1.0),
+            header: false,
         }
     }
 
@@ -2986,6 +3283,127 @@ mod tests {
             page.positions
                 .iter()
                 .all(|p| (p[2] - 0.5).abs() < f32::EPSILON)
+        );
+    }
+
+    /// A chat bubble's header glyphs sit on a light band of their own and cast
+    /// no shadow, the body's glyphs do, and every vertex carries the bubble's
+    /// frame for the shader's on-screen clamp.
+    #[test]
+    fn a_bubble_header_gets_a_band_and_no_shadow() {
+        let header = GlyphQuadInput {
+            header: true,
+            ..one_glyph()
+        };
+        let body = GlyphQuadInput {
+            center: Vec2::new(10.0, 40.0),
+            ..one_glyph()
+        };
+        let glyphs = [header.clone(), body.clone()];
+        let data = build_tag_mesh_data(&glyphs, 0.5, 1.0, 0.5, 2.0, true);
+        let page = data.pages.first().cloned().unwrap_or_default();
+        // Bubble, band, header glyph, body shadow, body glyph: five quads.
+        assert_eq!(page.positions.len(), 20);
+        // The band is the second quad, white at the bubble's opacity.
+        assert_eq!(page.colors.get(4), Some(&[1.0, 1.0, 1.0, 0.5]));
+        // Exactly one shadow (black, opaque): the body glyph's.
+        let shadows = page
+            .colors
+            .iter()
+            .step_by(4)
+            .filter(|color| color.map(f32::to_bits) == [0.0_f32, 0.0, 0.0, 1.0].map(f32::to_bits))
+            .count();
+        assert_eq!(shadows, 1);
+        let frame = [data.bubble_size.x * 0.5, 2.0 + data.bubble_size.y];
+        assert_eq!(page.frame.map(f32::to_bits), frame.map(f32::to_bits));
+        // The band ends midway between the header's bottom and the body's top.
+        assert_eq!(header_band_bottom(&glyphs, 99.0), Some(30.0));
+        assert_eq!(header_band_bottom(&[header], 99.0), Some(99.0));
+        assert_eq!(header_band_bottom(&[body], 99.0), None);
+    }
+
+    /// A bubble keeps its whole header and the newest of what was said when
+    /// the level of detail cuts lines; a plain tag keeps its last lines.
+    #[test]
+    fn a_bubble_drops_its_oldest_chat_lines_not_its_header() {
+        let line = |text: &str| TagLine {
+            text: text.to_owned(),
+            size: TagLineSize::Name,
+            color: Color::WHITE,
+            overflow: TagLineOverflow::Wrap,
+            style: TagLineStyle::Normal,
+        };
+        let mut content = TagContent {
+            lines: vec![
+                line("title"),
+                line("name"),
+                line("one"),
+                line("two"),
+                line("three"),
+            ],
+            base_color: Color::WHITE,
+            layout: TagLayout::ChatBubble { header_lines: 2 },
+        };
+        let texts = |(lines, header): (Vec<&TagLine>, usize)| {
+            (
+                lines
+                    .into_iter()
+                    .map(|line| line.text.clone())
+                    .collect::<Vec<_>>(),
+                header,
+            )
+        };
+        assert_eq!(
+            texts(shown_lines(&content, 2)),
+            (
+                vec![
+                    "title".to_owned(),
+                    "name".to_owned(),
+                    "two".to_owned(),
+                    "three".to_owned()
+                ],
+                2
+            )
+        );
+        assert_eq!(texts(shown_lines(&content, 0)), (Vec::new(), 0));
+        content.layout = TagLayout::Plain;
+        assert_eq!(
+            texts(shown_lines(&content, 2)),
+            (vec!["two".to_owned(), "three".to_owned()], 0)
+        );
+    }
+
+    /// A bubble's spans are left-aligned, carry each line's face, and the root
+    /// records how many of its lines are the header.
+    #[test]
+    fn bubble_spans_are_left_aligned_and_styled() {
+        let mut app = span_app();
+        let mut content = two_line_content();
+        content.layout = TagLayout::ChatBubble { header_lines: 1 };
+        if let Some(last) = content.lines.last_mut() {
+            last.style = TagLineStyle::Italic;
+        }
+        let root = app.world_mut().spawn((TagText::default(), content)).id();
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(
+            world.get::<TextLayout>(root).map(|layout| layout.justify),
+            Some(Justify::Left)
+        );
+        assert_eq!(
+            world.get::<TagHeaderLines>(root).map(|header| header.0),
+            Some(Some(1))
+        );
+        let styles: Vec<bevy::text::FontStyle> = world
+            .get::<Children>(root)
+            .map(|children| children.iter().collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|child| world.get::<TextFont>(child).map(|font| font.style))
+            .collect();
+        assert_eq!(
+            styles,
+            vec![bevy::text::FontStyle::Normal, bevy::text::FontStyle::Italic]
         );
     }
 

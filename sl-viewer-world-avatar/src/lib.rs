@@ -44,6 +44,7 @@ pub mod avatars;
 pub mod bake_inputs;
 pub mod bake_publish;
 pub mod body_physics;
+pub mod chat_bubbles;
 pub mod derender;
 pub mod first_person;
 pub mod gpu_avatar_spike;

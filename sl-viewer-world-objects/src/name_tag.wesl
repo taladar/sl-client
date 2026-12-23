@@ -28,16 +28,27 @@
 //   centre in pixels (interpolating to the fragment's local position — the
 //   rounded-rect SDF sample point); glyph vertices carry `(0, 0)`;
 // - `color`: linear premultiplied-nothing straight RGBA — the bubble tint, the
-//   drop-shadow black, or the glyph line colour (white for colour emoji).
+//   drop-shadow black, or the glyph line colour (white for colour emoji);
+// - `frame`: the whole tag's half width and the height of its top above the
+//   anchor, physical pixels — the same on every vertex of a tag. A pinned tag
+//   (a chat bubble, `params.z` = 1) is kept whole on screen with it.
+//
+// A pinned tag is placed in screen space rather than on a world billboard
+// (`LLHUDNameTag::updateScreenPos` with `mVisibleOffScreen`): an anchor out of
+// view — beside, above or behind the camera — is projected onto the screen's
+// edge along the line from the centre (`projectPosAgentToScreenEdge`), and the
+// tag is clamped so all of it stays inside the viewport. On screen that is the
+// same picture as the billboard, whose size is constant in pixels anyway.
 
 import bevy_pbr::render::{
     mesh_functions,
     mesh_view_bindings as view_bindings,
 };
 
-// Material params: x = fade-start distance (m), y = fade range (m),
-// z, w = unused (the reference's +25 px screen lift is baked into the mesh,
-// where the layout scale factor is known).
+// Material params: x = fade-start distance (m), y = fade range (m), z = 1 to
+// pin the tag to the screen's edge while its anchor is out of view, w = unused
+// (the reference's +25 px screen lift is baked into the mesh, where the layout
+// scale factor is known).
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: vec4<f32>;
 // The glyph-atlas page this tag mesh (or page mesh) samples.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var atlas_texture: texture_2d<f32>;
@@ -50,6 +61,7 @@ struct Vertex {
     @location(1) uv0: vec2<f32>,
     @location(2) uv1: vec2<f32>,
     @location(3) color: vec4<f32>,
+    @location(4) frame: vec2<f32>,
 }
 
 // Interpolated fragment inputs: the atlas UV (or bubble sentinel), the bubble
@@ -123,13 +135,49 @@ fn vertex(in: Vertex) -> VertexOutput {
     out.tag_alpha = f32(tag_bits & 0xffu) / 255.0;
 
     let local_px = in.position.xy * UNITS_TO_PIXELS + overlap_offset;
-    let world = pulled + (right * local_px.x + up * local_px.y) * metres_per_pixel;
-    out.clip_position = view_bindings::view.clip_from_world * vec4<f32>(world, 1.0);
+    if params.z > 0.5 {
+        out.clip_position = pinned_clip_position(pulled, local_px, in.frame);
+    } else {
+        let world = pulled + (right * local_px.x + up * local_px.y) * metres_per_pixel;
+        out.clip_position = view_bindings::view.clip_from_world * vec4<f32>(world, 1.0);
+    }
     out.uv0 = in.uv0;
     out.uv1 = in.uv1;
     out.color = in.color;
     out.anchor_dist = anchor_dist;
     return out;
+}
+
+// The depth a pinned tag whose anchor is behind the camera is drawn at: any
+// value inside the reverse-Z range does, as the tag tests against no depth.
+const PINNED_BEHIND_DEPTH: f32 = 0.000001;
+
+// The clip position of one vertex `local_px` (pixels from the anchor, +y up) of
+// a pinned tag whose frame is `frame`, anchored at `anchor`: the anchor's
+// screen point, pushed onto the screen's edge when it is out of view and then
+// clamped so the whole tag stays inside the viewport.
+fn pinned_clip_position(anchor: vec3<f32>, local_px: vec2<f32>, frame: vec2<f32>) -> vec4<f32> {
+    let viewport = view_bindings::view.viewport.zw;
+    let clip = view_bindings::view.clip_from_world * vec4<f32>(anchor, 1.0);
+    let in_front = clip.w > 0.0;
+    // Behind the camera, the reference mirrors the projection back, which is
+    // dividing by the magnitude of `w` rather than by `w`.
+    var ndc = clip.xy / max(abs(clip.w), 0.00001);
+    let reach = max(abs(ndc.x), abs(ndc.y));
+    if (!in_front || reach > 1.0) && reach > 0.0 {
+        // The viewport is the square [-1, 1]² in NDC, so the edge point along
+        // the line from the centre is the point scaled down to reach 1.
+        ndc = ndc / reach;
+    }
+    var screen = (ndc * 0.5 + vec2<f32>(0.5, 0.5)) * viewport;
+    screen.x = clamp(screen.x, frame.x, max(viewport.x - frame.x, frame.x));
+    screen.y = clamp(screen.y, 0.0, max(viewport.y - frame.y, 0.0));
+    let position = (screen + local_px) / viewport * 2.0 - vec2<f32>(1.0, 1.0);
+    var depth = PINNED_BEHIND_DEPTH;
+    if in_front {
+        depth = clamp(clip.z / clip.w, PINNED_BEHIND_DEPTH, 1.0);
+    }
+    return vec4<f32>(position, depth, 1.0);
 }
 
 // The bubble's rounded-corner radius, in physical pixels (the reference uses a

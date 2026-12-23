@@ -213,12 +213,22 @@ const TRANSCRIPT_BACKGROUND: Color = Color::srgba(0.0, 0.0, 0.0, 0.25);
 /// preferences colors & skins tab ([`crate::skin_colors`]): on the Nearby tab
 /// by speaker (own / other avatar / object / system), on the IM tabs (direct,
 /// group, conference) our own lines keep the self colour and everything else
-/// takes the IM colour.
+/// takes the IM colour. A resident's line on either goes through the shared
+/// chat colour chain from there (friend, blocked, Linden, contact set) when
+/// `colors` is given.
 fn transcript_line_color(
     key: ConversationKey,
     link: SpeakerLink,
     settings: Option<&crate::settings::ViewerSettings>,
+    colors: Option<&sl_viewer_chat::chat_colors::ChatColorFacts>,
 ) -> Color {
+    if let (SpeakerLink::Agent(agent), Some(colors)) = (link, colors) {
+        let (base, im) = match key {
+            ConversationKey::Nearby => (crate::skin_colors::SETTING_CHAT_OTHERS, false),
+            _im_tab => (crate::skin_colors::SETTING_CHAT_IM, true),
+        };
+        return colors.resident(settings, base, agent, im);
+    }
     let name = match (key, link) {
         (_, SpeakerLink::Own) => crate::skin_colors::SETTING_CHAT_SELF,
         (ConversationKey::Nearby, SpeakerLink::Agent(_)) => crate::skin_colors::SETTING_CHAT_OTHERS,
@@ -1718,6 +1728,7 @@ pub fn spawn_conversations_specimen(
         key: ConversationKey::Nearby,
         font_size: cx.font_size,
         settings: None,
+        colors: None,
         you: &you,
     };
     let line =
@@ -1933,7 +1944,7 @@ struct ConversationChrome<'w, 's> {
 #[derive(Debug, bevy::ecs::system::SystemParam)]
 struct RefreshMemo<'s> {
     /// The palette the transcripts were last rendered with.
-    last_palette: Local<'s, Option<[Color; 6]>>,
+    last_palette: Local<'s, Option<[Color; 9]>>,
     /// The alias revision they were last rendered against.
     last_alias_revision: Local<'s, Option<u64>>,
 }
@@ -2926,13 +2937,15 @@ fn spawn_conversation_tabs(
 /// colours against — grouped as one parameter, which also keeps the refresh
 /// inside Bevy's system-parameter arity.
 #[derive(SystemParam)]
-struct RefreshContext<'w> {
+struct RefreshContext<'w, 's> {
     /// The palette / preference source the transcript colours read.
     settings: Option<Res<'w, crate::settings::ViewerSettings>>,
     /// The contact sets, for a member's set colour and its alias revision.
     sets: Option<Res<'w, crate::contact_sets::ContactSets>>,
     /// The shared avatar cache, for a one-to-one tab's *shown* name.
     avatars: Option<Res<'w, crate::world_api::AvatarState>>,
+    /// What the shared chat colour chain reads about a speaker.
+    colors: sl_viewer_chat::chat_colors::ChatColorFacts<'w, 's>,
 }
 
 /// Keep the view in step with the model: each tab's label and attention state,
@@ -2951,6 +2964,7 @@ fn refresh_conversations(
         settings,
         sets,
         avatars,
+        colors,
     } = context;
     let Some(ui) = ui.as_deref_mut() else {
         return;
@@ -2959,36 +2973,24 @@ fn refresh_conversations(
     // colour-picker drag, a skin switch), so a recolour does not wait for the
     // next arriving line. `u64::MAX` is the established force-rebuild marker.
     let palette = [
-        transcript_line_color(
-            ConversationKey::Nearby,
-            SpeakerLink::Own,
-            settings.as_deref(),
-        ),
-        transcript_line_color(
-            ConversationKey::Nearby,
-            SpeakerLink::Agent(AgentKey::from(sl_client_bevy::Uuid::nil())),
-            settings.as_deref(),
-        ),
-        transcript_line_color(
-            ConversationKey::Nearby,
-            SpeakerLink::Object(ObjectKey::from(sl_client_bevy::Uuid::nil())),
-            settings.as_deref(),
-        ),
-        transcript_line_color(
-            ConversationKey::Nearby,
-            SpeakerLink::None,
-            settings.as_deref(),
-        ),
-        transcript_line_color(
-            ConversationKey::Conference(ImSessionId::from(sl_client_bevy::Uuid::nil())),
-            SpeakerLink::None,
-            settings.as_deref(),
-        ),
-        crate::skin_colors::setting_color(
-            settings.as_deref(),
-            crate::skin_colors::SETTING_CHAT_SCRIPT_ERROR,
-        ),
-    ];
+        crate::skin_colors::SETTING_CHAT_SELF,
+        crate::skin_colors::SETTING_CHAT_OTHERS,
+        crate::skin_colors::SETTING_CHAT_OBJECTS,
+        crate::skin_colors::SETTING_CHAT_SYSTEM,
+        crate::skin_colors::SETTING_CHAT_IM,
+        crate::skin_colors::SETTING_CHAT_SCRIPT_ERROR,
+        crate::skin_colors::SETTING_CHAT_FRIENDS,
+        crate::skin_colors::SETTING_CHAT_MUTED,
+        crate::skin_colors::SETTING_CHAT_LINDEN,
+    ]
+    .map(|name| crate::skin_colors::setting_color(settings.as_deref(), name));
+    // And when who a speaker is to the user moves — a new friend, a block, a
+    // contact-set change, an RLV `@shownames` — which recolours their lines.
+    if colors.is_changed() {
+        for view in ui.views.values_mut() {
+            view.rendered_revision = u64::MAX;
+        }
+    }
     if *memo.last_palette != Some(palette) {
         if memo.last_palette.is_some() {
             for view in ui.views.values_mut() {
@@ -3110,6 +3112,7 @@ fn refresh_conversations(
                 key: entry.key,
                 font_size: transcript_font_size_for_step(transcript_font_step(settings.as_deref())),
                 settings: settings.as_deref(),
+                colors: Some(&colors),
                 you: &you,
             };
             for (line, band) in banded_lines {
@@ -3148,6 +3151,10 @@ struct TranscriptRender<'render> {
     font_size: f32,
     /// The palette / preference source the live lines' colours read.
     settings: Option<&'render crate::settings::ViewerSettings>,
+    /// What the shared chat colour chain reads about a speaker; `None` where
+    /// no world backs the transcript (the gallery specimen), whose residents'
+    /// lines then take the tab's plain colour.
+    colors: Option<&'render sl_viewer_chat::chat_colors::ChatColorFacts<'render, 'render>>,
     /// The localized "You" our own lines are labelled with.
     you: &'render str,
 }
@@ -3181,7 +3188,7 @@ fn spawn_transcript_line(
                 crate::skin_colors::SETTING_CHAT_SCRIPT_ERROR,
             )
         } else {
-            transcript_line_color(render.key, colour_of, render.settings)
+            transcript_line_color(render.key, colour_of, render.settings, render.colors)
         }
     });
     spawn_linkified_text(commands, column, &line_text(line, render.you, alias), style);
@@ -3404,7 +3411,7 @@ mod tests {
     use super::{
         Command, ConferencePlan, ConversationKey, ConversationModel, ConversationTitle, MuteModel,
         SpeakerLink, TranscriptLine, command_for, conference_plan, conversation_readouts,
-        line_text, tab_address, tab_label, transcript_line_color,
+        line_text, tab_address, tab_label,
     };
     use bevy::app::{App, Update};
     use bevy::prelude::{Messages, World};
@@ -3571,43 +3578,45 @@ mod tests {
     #[test]
     fn transcript_colors_choose_by_tab_and_speaker() {
         let palette = |name: &str| crate::skin_colors::setting_color(None, name);
+        // Without the chain's facts, as the gallery specimen draws.
+        let transcript_line_color = |key, link| super::transcript_line_color(key, link, None, None);
         let agent = SpeakerLink::Agent(AgentKey::from(Uuid::from_u128(1)));
         let object = SpeakerLink::Object(ObjectKey::from(Uuid::from_u128(2)));
         let nearby = ConversationKey::Nearby;
         assert_eq!(
-            transcript_line_color(nearby, SpeakerLink::Own, None),
+            transcript_line_color(nearby, SpeakerLink::Own),
             palette(crate::skin_colors::SETTING_CHAT_SELF)
         );
         assert_eq!(
-            transcript_line_color(nearby, agent, None),
+            transcript_line_color(nearby, agent),
             palette(crate::skin_colors::SETTING_CHAT_OTHERS)
         );
         assert_eq!(
-            transcript_line_color(nearby, object, None),
+            transcript_line_color(nearby, object),
             palette(crate::skin_colors::SETTING_CHAT_OBJECTS)
         );
         assert_eq!(
-            transcript_line_color(nearby, SpeakerLink::None, None),
+            transcript_line_color(nearby, SpeakerLink::None),
             palette(crate::skin_colors::SETTING_CHAT_SYSTEM)
         );
 
         let direct = ConversationKey::Direct(AgentKey::from(Uuid::from_u128(3)));
         assert_eq!(
-            transcript_line_color(direct, SpeakerLink::Own, None),
+            transcript_line_color(direct, SpeakerLink::Own),
             palette(crate::skin_colors::SETTING_CHAT_SELF)
         );
         assert_eq!(
-            transcript_line_color(direct, agent, None),
+            transcript_line_color(direct, agent),
             palette(crate::skin_colors::SETTING_CHAT_IM)
         );
         let group = ConversationKey::Group(GroupKey::from(Uuid::from_u128(4)));
         assert_eq!(
-            transcript_line_color(group, agent, None),
+            transcript_line_color(group, agent),
             palette(crate::skin_colors::SETTING_CHAT_IM)
         );
         let conference = ConversationKey::Conference(ImSessionId::from(Uuid::from_u128(5)));
         assert_eq!(
-            transcript_line_color(conference, SpeakerLink::None, None),
+            transcript_line_color(conference, SpeakerLink::None),
             palette(crate::skin_colors::SETTING_CHAT_IM)
         );
     }

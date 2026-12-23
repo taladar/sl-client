@@ -338,6 +338,11 @@
   --chat-system: #e6e6e6;
   /* Script errors: the reference's ScriptErrorColor, Red. */
   --chat-script-error: #ff0000;
+  /* Friends', blocked residents' and Lindens' chat: the reference's
+   * FriendsChatColor (White), MutedChatColor and LindenChatColor (LtBlue). */
+  --chat-friends: #ffffff;
+  --chat-muted: #666666;
+  --chat-linden: #0080ff;
 
   --keyword-alert: #ffc740;
 

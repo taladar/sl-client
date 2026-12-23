@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 253 |
+| ready | 252 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1769 |
+| done | 1770 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (253)
+## ready (252)
 
 ### viewer
 
@@ -423,7 +423,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   auto-replace rules (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-chat-bar-commands`](ready/viewer-chat-bar-commands.md) — Chat-bar
   action commands (`cmd …`)
-- [`viewer-chat-bubbles`](ready/viewer-chat-bubbles.md) — Chat bubbles
 - [`viewer-chat-input-behavior-options`](ready/viewer-chat-input-behavior-options.md)
   — Chat-input behaviour options — send modifiers, OOC, bar toggles
 - [`viewer-chat-input-world-autostart`](ready/viewer-chat-input-world-autostart.md)
@@ -1075,7 +1074,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1769)
+## done (1770)
 
 ### protocol
 
@@ -1878,6 +1877,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-audio-backend` (done))
 - [`viewer-cef-profile-shared-between-viewers`](done/viewer-cef-profile-shared-between-viewers.md)
   — Two viewers could not both run web media (one shared CEF profile)
+- [`viewer-chat-bubbles`](done/viewer-chat-bubbles.md) — Chat bubbles
 - [`viewer-chat-channel-and-commands`](done/viewer-chat-channel-and-commands.md)
   — Chat channels, whisper/shout & /me (blocked by `viewer-ui-text-input-emoji`
   (done))

@@ -44,6 +44,7 @@ pub(crate) use sl_viewer_ui_widgets::ui_text_input;
 pub(crate) use sl_viewer_world_api as world_api;
 
 pub mod chat;
+pub mod chat_colors;
 pub mod chat_input;
 pub mod emoji_complete;
 pub mod emoji_picker;

@@ -389,18 +389,7 @@ fn label_text(
 /// field arrives.
 fn agent_label(record: &NameRecord, style: AgentNameStyle) -> Option<String> {
     match style {
-        AgentNameStyle::Complete => {
-            // "Display Name (username)" when the display name is a real custom
-            // name; otherwise the plain legacy / display name.
-            match (
-                record.display_name.as_deref(),
-                record.username.as_deref(),
-                record.is_display_name_default,
-            ) {
-                (Some(display), Some(username), false) => Some(format!("{display} ({username})")),
-                _default => record.preferred_name().map(str::to_owned),
-            }
-        }
+        AgentNameStyle::Complete => record.complete_name(),
         AgentNameStyle::Display => record.preferred_name().map(str::to_owned),
         AgentNameStyle::Username => record
             .username

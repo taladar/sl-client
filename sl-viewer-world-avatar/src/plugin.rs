@@ -96,9 +96,11 @@ fn register_state(app: &mut App) {
     // The run's debug avatar knobs; the viewer inserts its own first.
     app.init_resource::<crate::avatar_overrides::AvatarOverrides>();
     app.init_resource::<crate::name_tag_content::NameTagStatuses>();
+    app.init_resource::<crate::chat_bubbles::ChatBubbles>();
     app.init_resource::<crate::name_tag_client_tags::ClientTagFaces>();
     app.init_resource::<crate::name_tag_rez::ListedAttachments>();
     app.init_resource::<sl_viewer_world_api::NameTagTints>();
+    app.init_resource::<sl_viewer_world_api::ChatTints>();
     app.init_resource::<crate::look_at::LookAtTargets>();
     app.init_resource::<crate::look_at::LookAtMotion>();
     app.init_resource::<crate::reach::PointAtTargets>();
@@ -228,6 +230,7 @@ fn name_tag_pipeline() -> ScheduleConfigs<ScheduleSystem> {
     (
         (
             crate::name_tag_content::ingest_tag_statuses,
+            crate::chat_bubbles::ingest_chat_bubbles,
             crate::name_tag_client_tags::ingest_client_tag_faces,
             crate::name_tag_rez::ingest_listed_attachments,
             crate::name_tag_content::send_hide_own_group_title,

@@ -471,6 +471,27 @@ fn spawn_name_tag_decoration_rows(commands: &mut Commands, panel: Entity, font_s
         ],
         font_size,
     );
+    crate::preferences::spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-name-tag-chat-bubbles",
+        SettingBinding::global(content::SETTING_USE_CHAT_BUBBLES),
+        font_size,
+    );
+    crate::preferences::spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-name-tag-typing-bubbles",
+        SettingBinding::global(content::SETTING_USE_TYPING_BUBBLES),
+        font_size,
+    );
+    crate::preferences::spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-name-tag-chat-contact-set-color",
+        SettingBinding::global(content::SETTING_CONTACT_SET_CHAT_COLOR),
+        font_size,
+    );
 }
 
 /// A [`SettingValue::String`] from a literal, so the option tables read flat.

@@ -162,6 +162,9 @@ pub(crate) fn build_colors_skins_tab(commands: &mut Commands, panel: Entity, fon
         crate::skin_colors::SETTING_CHAT_IM,
         crate::skin_colors::SETTING_CHAT_SYSTEM,
         crate::skin_colors::SETTING_CHAT_SCRIPT_ERROR,
+        crate::skin_colors::SETTING_CHAT_FRIENDS,
+        crate::skin_colors::SETTING_CHAT_MUTED,
+        crate::skin_colors::SETTING_CHAT_LINDEN,
         crate::skin_colors::SETTING_KEYWORD_ALERT,
     ] {
         spawn_color_row(commands, panel, setting, font_size);
@@ -246,6 +249,9 @@ fn row_label_key(setting: &str) -> &'static str {
         "ChatColorIm" => "preferences-row-chat-color-im",
         "ChatColorSystem" => "preferences-row-chat-color-system",
         "ChatColorScriptError" => "preferences-row-chat-color-script-error",
+        "ChatColorFriends" => "preferences-row-chat-color-friends",
+        "ChatColorMuted" => "preferences-row-chat-color-muted",
+        "ChatColorLinden" => "preferences-row-chat-color-linden",
         "KeywordAlertColor" => "preferences-row-keyword-alert-color",
         "NameTagColorDefault" => "preferences-row-name-tag-color-default",
         "NameTagColorSelf" => "preferences-row-name-tag-color-self",

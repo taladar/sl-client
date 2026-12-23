@@ -507,7 +507,17 @@ pub fn register_settings(settings: &mut sl_viewer_settings::ViewerSettings) {
 fn register_name_tag_decoration_settings(settings: &mut sl_viewer_settings::ViewerSettings) {
     use sl_settings::SettingValue;
     use sl_viewer_world_objects::name_tag_billboard as billboard;
-    let rows: [(&str, SettingValue, &str); 9] = [
+    let rows: [(&str, SettingValue, &str); 12] = [
+        (
+            crate::chat_bubbles::SETTING_USE_CHAT_BUBBLES,
+            SettingValue::Bool(false),
+            "setting-desc-UseChatBubbles",
+        ),
+        (
+            crate::chat_bubbles::SETTING_USE_TYPING_BUBBLES,
+            SettingValue::Bool(false),
+            "setting-desc-UseTypingBubbles",
+        ),
         (
             billboard::SETTING_SHOW_BRIEFLY,
             SettingValue::Bool(false),
@@ -537,6 +547,11 @@ fn register_name_tag_decoration_settings(settings: &mut sl_viewer_settings::View
             crate::name_tag_content::SETTING_CONTACT_SET_COLOR,
             SettingValue::Bool(false),
             "setting-desc-ContactSetsColorizeNameTag",
+        ),
+        (
+            crate::name_tag_content::SETTING_CONTACT_SET_CHAT_COLOR,
+            SettingValue::Bool(false),
+            "setting-desc-ContactSetsColorizeChat",
         ),
         (
             crate::name_tag_client_tags::SETTING_CLIENT_TAG_VISIBILITY,

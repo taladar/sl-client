@@ -45,7 +45,8 @@ use sl_viewer_world_api::rlv_display::RlvDisplayFilter;
 use crate::name_tag_billboard::tag_render_layers;
 use crate::name_tag_billboard::{
     HoverTextMaterials, NEUTRAL_MESH_TAG, NameTagMaterial, NameTagPixelSize, NameTagPullRadius,
-    TagContent, TagLine, TagLineOverflow, TagLineSize, TagText, WorldTextOverlay, WorldTextStyle,
+    TagContent, TagLayout, TagLine, TagLineOverflow, TagLineSize, TagLineStyle, TagText,
+    WorldTextOverlay, WorldTextStyle,
 };
 use crate::objects::{ObjectSlMotion, SceneObject};
 
@@ -160,11 +161,13 @@ impl ObjectFloatingText {
                 color,
                 // `LLHUDText` wraps a long `llSetText` line; only a name tag cuts.
                 overflow: TagLineOverflow::Wrap,
+                style: TagLineStyle::Normal,
             })
             .collect();
         TagContent {
             lines,
             base_color: color,
+            layout: TagLayout::Plain,
         }
     }
 }
@@ -284,6 +287,7 @@ pub(crate) fn sync_object_hover_text(
             || TagContent {
                 lines: Vec::new(),
                 base_color: floating.color(),
+                layout: TagLayout::Plain,
             },
             |text| floating.content_of(&text),
         );

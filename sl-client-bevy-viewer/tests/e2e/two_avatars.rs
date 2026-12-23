@@ -1121,6 +1121,141 @@ pub(crate) mod test {
         Ok(())
     }
 
+    /// The NPC `npc` says `text` at `chat_type` loudness, as the grid relays a
+    /// resident's nearby chat.
+    async fn npc_says(
+        stage: &Stage,
+        npc: &sl_automation_proto::WorldNode,
+        chat_type: ChatType,
+        text: &str,
+    ) -> Result<(), BodyError> {
+        let agent = stage.agent("Alpha").await?;
+        let now = agent.now();
+        let position = npc.position.unwrap_or_default();
+        let (id, text) = (npc.full_id, text.to_owned());
+        agent
+            .with_sim(move |sim| {
+                sim.send_chat_from_simulator(
+                    NEAR_NPC,
+                    ChatSource::Agent(AgentKey::from(id)),
+                    id,
+                    chat_type,
+                    1,
+                    Vector {
+                        x: position[0],
+                        y: position[1],
+                        z: position[2],
+                    },
+                    &text,
+                    now,
+                )
+            })
+            .await
+            .map_err(|error| format!("the NPC's chat: {error}"))?;
+        Ok(())
+    }
+
+    /// **Chat bubbles**: with `UseChatBubbles` on, what a resident says shows
+    /// in their name tag (a shout with the reference's `shouts: ` prefix, an
+    /// emote under their name), and with `UseTypingBubbles` on too, their
+    /// typing shows as dots after it; with chat bubbles off the tag is the
+    /// plain one again. The frame is kept as an artifact for a look at the
+    /// bubble.
+    #[sl_e2e::stage_test]
+    fn what_a_resident_says_shows_in_their_name_tag() -> Result<(), TestError> {
+        stage("chat_bubbles", &["Alpha"])
+            .region(catalogue()?)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let _chat = alpha.set_setting("UseChatBubbles", json!(true)).await?;
+                let _typing = alpha.set_setting("UseTypingBubbles", json!(true)).await?;
+                let npc = alpha.world().avatar(NEAR_NPC).timeout(WAIT).node().await?;
+
+                npc_says(stage, &npc, ChatType::Normal, "hello from the bubble").await?;
+                npc_says(stage, &npc, ChatType::Shout, "over here").await?;
+                npc_says(stage, &npc, ChatType::Normal, "/me waves").await?;
+                let tag = tag_with(alpha, NEAR_NPC, "waves").await?;
+                let lines: Vec<&str> = tag.lines().collect();
+                let said = |line: &str| lines.iter().position(|shown| *shown == line);
+                let (Some(hello), Some(shout), Some(_)) = (
+                    said("hello from the bubble"),
+                    said("shouts: over here"),
+                    lines.iter().position(|shown| shown.ends_with(" waves")),
+                ) else {
+                    return Err(format!("the bubble holds what was said: {tag:?}").into());
+                };
+                assert!(hello < shout, "oldest first: {tag:?}");
+
+                let agent = stage.agent("Alpha").await?;
+                let now = agent.now();
+                let id = npc.full_id;
+                let position = npc.position.unwrap_or_default();
+                agent
+                    .with_sim(move |sim| {
+                        sim.send_chat_from_simulator(
+                            NEAR_NPC,
+                            ChatSource::Agent(AgentKey::from(id)),
+                            id,
+                            ChatType::StartTyping,
+                            1,
+                            Vector {
+                                x: position[0],
+                                y: position[1],
+                                z: position[2],
+                            },
+                            "",
+                            now,
+                        )
+                    })
+                    .await
+                    .map_err(|error| format!("the NPC's typing: {error}"))?;
+                let started = Instant::now();
+                let typing = loop {
+                    let tag = alpha.world().avatar(NEAR_NPC).node().await?.name_tag;
+                    let tag = tag.unwrap_or_default();
+                    let dots = tag
+                        .lines()
+                        .last()
+                        .is_some_and(|line| !line.is_empty() && line.chars().all(|c| c == '.'));
+                    if dots || started.elapsed() >= WAIT {
+                        break tag;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                };
+                assert!(
+                    typing
+                        .lines()
+                        .last()
+                        .is_some_and(|line| line.starts_with('.')),
+                    "the typing dots follow what was said: {typing:?}"
+                );
+                // Frame the NPC, so the frame shows its bubble over it rather
+                // than pinned to the screen's edge.
+                let _framed = alpha.world().avatar(NEAR_NPC).hover().await?;
+                let artifacts = stage.artifacts("Alpha")?.to_path_buf();
+                let _shot = alpha
+                    .screenshot(&artifacts.join("chat-bubble.png"), None)
+                    .await?;
+
+                let _off = alpha.set_setting("UseChatBubbles", json!(false)).await?;
+                let _off = alpha.set_setting("UseTypingBubbles", json!(false)).await?;
+                let started = Instant::now();
+                loop {
+                    let tag = alpha.world().avatar(NEAR_NPC).node().await?.name_tag;
+                    let tag = tag.unwrap_or_default();
+                    if !tag.contains("over here") {
+                        break;
+                    }
+                    if started.elapsed() >= WAIT {
+                        return Err(format!("the plain tag came back: {tag:?}").into());
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                Ok(())
+            })?;
+        Ok(())
+    }
+
     /// The viewer's own `AvatarAnimation`s in its event log, oldest first:
     /// whether each lists the typing animation, and its
     /// `PhysicalAvatarEventList` as the log writes it.

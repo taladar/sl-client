@@ -39,7 +39,7 @@ use std::collections::HashSet;
 use sl_client_bevy::{AgentKey, ChatAudible, SlEvent, SlSessionEvent};
 
 use sl_viewer_world_objects::name_tag_billboard::{
-    NameTag, TagContent, TagLine, TagLineOverflow, TagLineSize,
+    NameTag, TagContent, TagLayout, TagLine, TagLineOverflow, TagLineSize, TagLineStyle,
 };
 
 use crate::name_tag_client_tags::ClientTag;
@@ -59,10 +59,11 @@ pub use crate::name_tag_rez::SETTING_SHOW_REZ_STATE;
 // the box the number appears only on an avatar the complexity limit is actually
 // doing something about.
 pub use sl_viewer_settings::keys::name_tag_content::{
-    SETTING_COLOR_BY_DISTANCE, SETTING_CONTACT_SET_COLOR, SETTING_HIDE_OWN_GROUP_TITLE,
-    SETTING_SHOW_COMPLEXITY, SETTING_SHOW_COMPLEXITY_WHEN_LIMITED_ONLY, SETTING_SHOW_DISPLAY_NAMES,
-    SETTING_SHOW_DISTANCE, SETTING_SHOW_FRIEND_COLOR, SETTING_SHOW_GROUP_TITLES,
-    SETTING_SHOW_OWN_COMPLEXITY, SETTING_SHOW_TYPING, SETTING_SHOW_USERNAMES,
+    SETTING_COLOR_BY_DISTANCE, SETTING_CONTACT_SET_CHAT_COLOR, SETTING_CONTACT_SET_COLOR,
+    SETTING_HIDE_OWN_GROUP_TITLE, SETTING_SHOW_COMPLEXITY,
+    SETTING_SHOW_COMPLEXITY_WHEN_LIMITED_ONLY, SETTING_SHOW_DISPLAY_NAMES, SETTING_SHOW_DISTANCE,
+    SETTING_SHOW_FRIEND_COLOR, SETTING_SHOW_GROUP_TITLES, SETTING_SHOW_OWN_COMPLEXITY,
+    SETTING_SHOW_TYPING, SETTING_SHOW_USERNAMES,
 };
 
 /// Show the `Auto-Response` status on the **own** tag while an autorespond
@@ -260,6 +261,16 @@ pub(crate) struct TagInputs<'a> {
     pub(crate) mark_color: Option<Color>,
     /// What the information-hiding restrictions leave of the tag.
     pub(crate) rlv: RlvTag,
+    /// What the avatar said and typed lately, for its chat bubble.
+    pub(crate) bubble: Option<&'a crate::chat_bubbles::AvatarBubble>,
+    /// The app time, seconds, the bubble's lines are aged against.
+    pub(crate) now: f32,
+    /// The colour another resident's chat-bubble lines start from, from the
+    /// shared chat chain (`None` on the own tag, and where the palette's own
+    /// colour for other residents applies).
+    pub(crate) speaker_chat_color: Option<Color>,
+    /// The name cache, for the residents a bubble's lines mention.
+    pub(crate) names: Option<&'a sl_viewer_world_api::AvatarState>,
 }
 
 /// What RLV's information hiding leaves of one avatar's name tag
@@ -318,6 +329,8 @@ pub(crate) struct TagToggles {
     pub(crate) show_rez_state: bool,
     /// [`SETTING_HIDE_OWN_GROUP_TITLE`].
     pub(crate) hide_own_group_title: bool,
+    /// Which chat bubbles the user asked for.
+    pub(crate) bubbles: crate::chat_bubbles::BubbleToggles,
 }
 
 impl Default for TagToggles {
@@ -338,6 +351,7 @@ impl Default for TagToggles {
             area_limit_m2: 0.0,
             show_rez_state: false,
             hide_own_group_title: false,
+            bubbles: crate::chat_bubbles::BubbleToggles::default(),
         }
     }
 }
@@ -373,6 +387,7 @@ impl TagToggles {
                 .unwrap_or(0.0),
             show_rez_state: get(SETTING_SHOW_REZ_STATE, false),
             hide_own_group_title: get(SETTING_HIDE_OWN_GROUP_TITLE, false),
+            bubbles: crate::chat_bubbles::BubbleToggles::from_settings(Some(settings)),
         }
     }
 }
@@ -406,6 +421,8 @@ pub(crate) struct TagColors {
     pub(crate) distance_shout: Color,
     /// Distance-band colour beyond shout range.
     pub(crate) distance_beyond: Color,
+    /// The chat bubbles' line colours.
+    pub(crate) bubbles: crate::chat_bubbles::BubbleColors,
 }
 
 impl Default for TagColors {
@@ -421,6 +438,7 @@ impl Default for TagColors {
             distance_chat: DISTANCE_CHAT_COLOR,
             distance_shout: DISTANCE_SHOUT_COLOR,
             distance_beyond: DISTANCE_BEYOND_COLOR,
+            bubbles: crate::chat_bubbles::BubbleColors::default(),
         }
     }
 }
@@ -445,6 +463,7 @@ impl TagColors {
             distance_beyond: color(
                 sl_viewer_ui_core::skin_colors::SETTING_NAME_TAG_DISTANCE_BEYOND,
             ),
+            bubbles: crate::chat_bubbles::BubbleColors::from_settings(settings),
         }
     }
 }
@@ -536,7 +555,57 @@ fn is_linden(record: Option<&sl_viewer_world_api::NameRecord>) -> bool {
 /// blocked, a Linden, else the display-name base), then a contact set's colour,
 /// then a minimap mark's; where the user picked none of those, a whole-tag
 /// distance tint and then a client tag's colour may still apply.
+///
+/// While the avatar's tag is a chat bubble ([`crate::chat_bubbles`]), those
+/// lines become its header, drawn the reference's way (`addNameTagLine` turned
+/// `addLabel`): dark on the bubble's light band, all at the name's size,
+/// wrapping rather than cut — and what the avatar said follows them. A tag
+/// RLV's `@shownametags` hides keeps no header but still shows what was said:
+/// the reference shows the bubble too, and with it the name in its header,
+/// which is what the restriction was asked to hide.
 pub(crate) fn compose_tag(
+    inputs: &TagInputs<'_>,
+    toggles: &TagToggles,
+    colors: &TagColors,
+) -> TagContent {
+    let plain = compose_plain_tag(inputs, toggles, colors);
+    let bubble = crate::chat_bubbles::BubbleInputs {
+        bubble: inputs.bubble,
+        is_self: inputs.is_self,
+        now: inputs.now,
+        speaker_color: inputs.speaker_chat_color,
+        names: inputs.names,
+    };
+    let Some(body) = crate::chat_bubbles::bubble_body(bubble, toggles.bubbles, colors.bubbles)
+    else {
+        return plain;
+    };
+    let mut lines: Vec<TagLine> = plain
+        .lines
+        .into_iter()
+        .map(|line| TagLine {
+            size: TagLineSize::Name,
+            color: BUBBLE_LABEL_COLOR,
+            overflow: TagLineOverflow::Wrap,
+            style: TagLineStyle::Normal,
+            ..line
+        })
+        .collect();
+    let header_lines = lines.len();
+    lines.extend(body);
+    TagContent {
+        lines,
+        base_color: plain.base_color,
+        layout: TagLayout::ChatBubble { header_lines },
+    }
+}
+
+/// The colour of a chat bubble's header lines (the reference draws its labels
+/// in black, `LLColor4(0, 0, 0, alpha)`).
+const BUBBLE_LABEL_COLOR: Color = Color::BLACK;
+
+/// [`compose_tag`] for a tag that is no chat bubble.
+fn compose_plain_tag(
     inputs: &TagInputs<'_>,
     toggles: &TagToggles,
     colors: &TagColors,
@@ -547,6 +616,7 @@ pub(crate) fn compose_tag(
             return TagContent {
                 lines: Vec::new(),
                 base_color: colors.default,
+                layout: TagLayout::Plain,
             };
         }
         RlvTag::Anonymous(anonym) => Some(anonym),
@@ -658,6 +728,7 @@ pub(crate) fn compose_tag(
             size: TagLineSize::Small,
             color: base_color,
             overflow: TagLineOverflow::Wrap,
+            style: TagLineStyle::Normal,
         });
     }
 
@@ -673,6 +744,7 @@ pub(crate) fn compose_tag(
             size: TagLineSize::Small,
             color: base_color,
             overflow: TagLineOverflow::Ellipsis,
+            style: TagLineStyle::Normal,
         });
     }
 
@@ -704,6 +776,7 @@ pub(crate) fn compose_tag(
         size: TagLineSize::Name,
         color: base_color,
         overflow: TagLineOverflow::Ellipsis,
+        style: TagLineStyle::Normal,
     });
 
     // --- Username line (small, desaturated) under a custom display name. ---
@@ -716,6 +789,7 @@ pub(crate) fn compose_tag(
             size: TagLineSize::Small,
             color: scale_rgb(base_color, USERNAME_DESATURATE),
             overflow: TagLineOverflow::Ellipsis,
+            style: TagLineStyle::Normal,
         });
     }
 
@@ -729,6 +803,7 @@ pub(crate) fn compose_tag(
             size: TagLineSize::Small,
             color: distance_band_color(distance, colors),
             overflow: TagLineOverflow::Wrap,
+            style: TagLineStyle::Normal,
         });
     }
 
@@ -753,6 +828,7 @@ pub(crate) fn compose_tag(
                 complexity_color(complexity, toggles.complexity_limit)
             },
             overflow: TagLineOverflow::Wrap,
+            style: TagLineStyle::Normal,
         });
         if toggles.area_limit_m2 > 0.0 && inputs.attachment_area_m2 > toggles.area_limit_m2 {
             let area = inputs.attachment_area_m2.round();
@@ -761,6 +837,7 @@ pub(crate) fn compose_tag(
                 size: TagLineSize::Small,
                 color: TEXTURE_AREA_COLOR,
                 overflow: TagLineOverflow::Wrap,
+                style: TagLineStyle::Normal,
             });
         }
     }
@@ -774,10 +851,15 @@ pub(crate) fn compose_tag(
             size: TagLineSize::Small,
             color: base_color,
             overflow: TagLineOverflow::Ellipsis,
+            style: TagLineStyle::Normal,
         });
     }
 
-    TagContent { lines, base_color }
+    TagContent {
+        lines,
+        base_color,
+        layout: TagLayout::Plain,
+    }
 }
 
 /// A group title's ASCII control characters drawn as the reference draws them
@@ -864,7 +946,7 @@ pub static AWAY_ANIM: std::sync::LazyLock<Option<sl_client_bevy::Uuid>> =
 /// The DO NOT DISTURB built-in animation's id, resolved once — like AWAY, the
 /// signalled-set entry is the protocol's only carrier of another avatar's
 /// unavailable state.
-static DND_ANIM: std::sync::LazyLock<Option<sl_client_bevy::Uuid>> =
+pub(crate) static DND_ANIM: std::sync::LazyLock<Option<sl_client_bevy::Uuid>> =
     std::sync::LazyLock::new(|| {
         sl_anim::registry::builtin_animation_by_name("do_not_disturb").map(|animation| animation.id)
     });
@@ -924,6 +1006,10 @@ pub struct NameTagFacts<'w> {
     decoded: Option<Res<'w, sl_viewer_world_api::DecodedTextures>>,
     /// What RLV's `@shownames` and `@shownametags` hide.
     rlv: Option<Res<'w, sl_viewer_world_api::rlv::RlvDisplayRules>>,
+    /// What each avatar said and typed lately, for its chat bubble.
+    bubbles: Res<'w, crate::chat_bubbles::ChatBubbles>,
+    /// What the contact sets say about residents' chat colours.
+    chat_tints: Option<Res<'w, sl_viewer_world_api::ChatTints>>,
 }
 
 /// What RLV leaves of `agent`'s tag, `distance` metres from the user's own
@@ -949,6 +1035,41 @@ fn rlv_tag(
     } else {
         RlvTag::Whole
     }
+}
+
+/// The colour another resident's chat-bubble lines start from: the shared chat
+/// chain ([`sl_viewer_world_api::resident_chat_color`]) — friend, blocked,
+/// Linden, a filed non-friend toned down, a contact set's colour — over the
+/// bubble palette, as every chat surface colours the same resident.
+fn speaker_chat_color(facts: &NameTagFacts<'_>, colors: &TagColors, agent: AgentKey) -> Color {
+    let own = facts
+        .identity
+        .as_ref()
+        .and_then(|identity| identity.agent_id)
+        .map(|own| own.uuid())
+        .unwrap_or_default();
+    let speaker = sl_viewer_world_api::ChatSpeaker {
+        is_friend: facts
+            .friends
+            .as_ref()
+            .is_some_and(|friends| friends.is_friend(agent)),
+        is_muted: facts
+            .mutes
+            .as_ref()
+            .is_some_and(|mutes| mutes.is_muted(agent.uuid())),
+        is_linden: is_linden(facts.avatars.name_record(agent)),
+        names_hidden: facts
+            .rlv
+            .as_deref()
+            .is_some_and(|rules| !rules.can_show_name(agent.uuid(), own)),
+        im: false,
+    };
+    sl_viewer_world_api::resident_chat_color(
+        colors.bubbles.palette,
+        facts.chat_tints.as_deref(),
+        agent,
+        speaker,
+    )
 }
 
 /// Recompose every labelled avatar's [`TagContent`] from the live inputs
@@ -1081,6 +1202,10 @@ pub fn compose_name_tags(
                 own_agent,
                 distance_cache.get(&agent).copied().unwrap_or(f32::INFINITY),
             ),
+            bubble: facts.bubbles.bubble(agent),
+            now,
+            speaker_chat_color: (!is_self).then(|| speaker_chat_color(&facts, &colors, agent)),
+            names: Some(&*facts.avatars),
         };
         let composed = compose_tag(&inputs, &toggles, &colors);
         if *content != composed {
@@ -1094,8 +1219,9 @@ mod tests {
     use super::{
         COMPLEXITY_UNRATED_COLOR, DISTANCE_BEYOND_COLOR, DISTANCE_CHAT_COLOR, DISTANCE_SHOUT_COLOR,
         DISTANCE_WHISPER_COLOR, NAME_TAG_FRIEND, NAME_TAG_LINDEN, NAME_TAG_MISMATCH,
-        NAME_TAG_MUTED, TEXTURE_AREA_COLOR, TagColors, TagInputs, TagLineOverflow, TagLineSize,
-        TagToggles, complexity_color, compose_tag, distance_band_color, shows_complexity,
+        NAME_TAG_MUTED, TEXTURE_AREA_COLOR, TagColors, TagInputs, TagLayout, TagLineOverflow,
+        TagLineSize, TagLineStyle, TagToggles, complexity_color, compose_tag, distance_band_color,
+        shows_complexity,
     };
     use crate::name_tag_client_tags::ClientTag;
     use crate::name_tag_rez::RezStatus;
@@ -1187,6 +1313,70 @@ mod tests {
         };
         let content = compose_tag(&hidden, &TagToggles::default(), &TagColors::default());
         assert!(content.lines.is_empty());
+    }
+
+    /// With chat bubbles on, a tag whose avatar said something becomes a bubble:
+    /// the plain tag's lines as dark, wrapping, name-sized labels on top, what
+    /// was said below. With nothing said, or bubbles off, it stays plain, and
+    /// a tag RLV hides keeps only what was said.
+    #[test]
+    fn a_speaking_avatars_tag_becomes_a_chat_bubble() {
+        use crate::chat_bubbles::{AvatarBubble, BubbleChat, BubbleToggles, BubbleVolume};
+        let record = custom_record();
+        let mut bubble = AvatarBubble::default();
+        bubble.add_chat(BubbleChat {
+            text: "shouts: hello".to_owned(),
+            volume: BubbleVolume::Shout,
+            at: 1.0,
+        });
+        let inputs = TagInputs {
+            record: Some(&record),
+            title: Some("Crew Chief"),
+            bubble: Some(&bubble),
+            now: 2.0,
+            ..TagInputs::default()
+        };
+        let toggles = TagToggles {
+            bubbles: BubbleToggles {
+                chat: true,
+                typing: false,
+            },
+            ..TagToggles::default()
+        };
+        let content = compose_tag(&inputs, &toggles, &TagColors::default());
+        assert_eq!(
+            texts(&content),
+            vec!["Crew Chief", "Shiny Name", "avatar.tester", "shouts: hello"],
+        );
+        assert_eq!(content.layout, TagLayout::ChatBubble { header_lines: 3 });
+        let header: Vec<(TagLineSize, Color, TagLineOverflow)> = content
+            .lines
+            .iter()
+            .take(3)
+            .map(|line| (line.size, line.color, line.overflow))
+            .collect();
+        assert!(header == vec![(TagLineSize::Name, Color::BLACK, TagLineOverflow::Wrap); 3]);
+        assert_eq!(
+            content.lines.last().map(|line| line.style),
+            Some(TagLineStyle::Bold)
+        );
+
+        let off = compose_tag(&inputs, &TagToggles::default(), &TagColors::default());
+        assert_eq!(off.layout, TagLayout::Plain);
+        let silent = TagInputs {
+            bubble: None,
+            ..inputs.clone()
+        };
+        let plain = compose_tag(&silent, &toggles, &TagColors::default());
+        assert_eq!(plain.layout, TagLayout::Plain);
+
+        let hidden = TagInputs {
+            rlv: super::RlvTag::Hidden,
+            ..inputs
+        };
+        let content = compose_tag(&hidden, &toggles, &TagColors::default());
+        assert_eq!(texts(&content), vec!["shouts: hello"]);
+        assert_eq!(content.layout, TagLayout::ChatBubble { header_lines: 0 });
     }
 
     /// Toggles with the render-cost line shown for everyone, rated against a

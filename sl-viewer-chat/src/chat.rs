@@ -31,6 +31,7 @@ use sl_client_bevy::{
     chat_text_muted,
 };
 
+use crate::chat_colors::ChatColorFacts;
 use crate::intents::LocalChatNotice;
 use crate::settings::ViewerSettings;
 use crate::social::MuteModel;
@@ -131,8 +132,10 @@ pub struct ChatOverlayContainer;
 pub(crate) enum ChatLineSource {
     /// The own avatar spoke ([`crate::skin_colors::SETTING_CHAT_SELF`]).
     Own,
-    /// Another avatar spoke ([`crate::skin_colors::SETTING_CHAT_OTHERS`]).
-    Others,
+    /// Another avatar spoke: [`crate::skin_colors::SETTING_CHAT_OTHERS`]
+    /// through the shared chat colour chain
+    /// ([`crate::chat_colors::ChatColorFacts`]).
+    Others(AgentKey),
     /// An in-world object spoke ([`crate::skin_colors::SETTING_CHAT_OBJECTS`]).
     Objects,
     /// The system / region, an unknown source, or a viewer-generated notice
@@ -224,18 +227,30 @@ fn classify_source(message: &ChatMessage, own_agent: Option<AgentKey>) -> ChatLi
     }
     match &message.source {
         ChatSource::Agent(agent) if Some(*agent) == own_agent => ChatLineSource::Own,
-        ChatSource::Agent(_) => ChatLineSource::Others,
+        ChatSource::Agent(agent) => ChatLineSource::Others(*agent),
         ChatSource::Object(_) => ChatLineSource::Objects,
         ChatSource::System | ChatSource::Unknown { .. } => ChatLineSource::System,
     }
 }
 
-/// A line's palette colour (opaque; the fade owns the alpha), re-resolved from
-/// the store so an edit on the colors & skins tab applies live.
-fn line_color(source: ChatLineSource, settings: Option<&ViewerSettings>) -> Color {
+/// A line's palette colour (the fade scales its alpha), re-resolved from the
+/// store and the chat colour chain's facts so an edit on the colors & skins
+/// tab, a new friend or a contact-set change applies live.
+fn line_color(
+    source: ChatLineSource,
+    settings: Option<&ViewerSettings>,
+    facts: &ChatColorFacts,
+) -> Color {
     let name = match source {
         ChatLineSource::Own => crate::skin_colors::SETTING_CHAT_SELF,
-        ChatLineSource::Others => crate::skin_colors::SETTING_CHAT_OTHERS,
+        ChatLineSource::Others(agent) => {
+            return facts.resident(
+                settings,
+                crate::skin_colors::SETTING_CHAT_OTHERS,
+                agent,
+                false,
+            );
+        }
         ChatLineSource::Objects => crate::skin_colors::SETTING_CHAT_OBJECTS,
         ChatLineSource::System => crate::skin_colors::SETTING_CHAT_SYSTEM,
         ChatLineSource::ScriptError => crate::skin_colors::SETTING_CHAT_SCRIPT_ERROR,
@@ -368,7 +383,7 @@ pub fn update_chat_overlay(
     mut overlay: ResMut<ChatOverlay>,
     container: Query<Entity, With<ChatOverlayContainer>>,
     gates: ChatOverlayGates,
-    (rlv, display): (RlvGate, RlvDisplayFilter),
+    (rlv, display, colors): (RlvGate, RlvDisplayFilter, ChatColorFacts),
 ) {
     let ChatOverlayGates {
         settings,
@@ -392,7 +407,7 @@ pub fn update_chat_overlay(
         commands.spawn((
             Text::new(line),
             UiFont::Sans.at(font_size),
-            TextColor(line_color(source, settings.as_deref())),
+            TextColor(line_color(source, settings.as_deref(), &colors)),
             // Transparent to picks, like its container: a fading chat line must
             // not block a world click that happens to land on it.
             Pickable::IGNORE,
@@ -466,6 +481,7 @@ pub fn tick_chat_overlay(
     time: Res<Time>,
     mut lines: Query<(Entity, &mut ChatOverlayLine, &mut TextColor)>,
     settings: Option<Res<ViewerSettings>>,
+    colors: ChatColorFacts,
 ) {
     let dt = time.delta_secs();
     let hold = hold_time(settings.as_deref());
@@ -479,8 +495,8 @@ pub fn tick_chat_overlay(
             commands.entity(entity).despawn();
             continue;
         }
-        let wanted =
-            line_color(line.source, settings.as_deref()).with_alpha(line_alpha(line.age, hold));
+        let palette = line_color(line.source, settings.as_deref(), &colors);
+        let wanted = palette.with_alpha(palette.alpha() * line_alpha(line.age, hold));
         if color.0 != wanted {
             color.0 = wanted;
         }
@@ -580,9 +596,12 @@ mod tests {
 
         chat.source = ChatSource::Agent(own);
         assert_eq!(classify_source(&chat, Some(own)), ChatLineSource::Own);
-        assert_eq!(classify_source(&chat, None), ChatLineSource::Others);
+        assert_eq!(classify_source(&chat, None), ChatLineSource::Others(own));
         chat.source = ChatSource::Agent(other);
-        assert_eq!(classify_source(&chat, Some(own)), ChatLineSource::Others);
+        assert_eq!(
+            classify_source(&chat, Some(own)),
+            ChatLineSource::Others(other)
+        );
         chat.source = ChatSource::Object(ObjectKey::from(Uuid::from_u128(3)));
         assert_eq!(classify_source(&chat, Some(own)), ChatLineSource::Objects);
         chat.source = ChatSource::System;
@@ -763,6 +782,76 @@ mod tests {
                 .count(),
             1,
             "an unblocked resident's say still becomes a line"
+        );
+        Ok(())
+    }
+
+    /// A resident's overlay line takes the shared chat colour chain: their
+    /// contact set's colour while chat is coloured by contact set, and a filed
+    /// non-friend's toned down — the fade scaling that opacity, not replacing
+    /// it.
+    #[test]
+    fn overlay_lines_take_the_chat_colour_chain() -> Result<(), TestError> {
+        let coloured = AgentKey::from(Uuid::from_u128(0xC010));
+        let filed = AgentKey::from(Uuid::from_u128(0xF11D));
+        let set_color = Color::srgb(1.0, 0.0, 1.0);
+        let mut tints = crate::world_api::ChatTints::default();
+        crate::world_api::ChatTints::set(
+            &mut &mut tints,
+            std::collections::HashMap::from([(coloured, set_color)]),
+            std::collections::HashSet::from([filed]),
+        );
+
+        let mut app = LayoutTest::new().build();
+        app.add_message::<SlEvent>()
+            .add_message::<LocalChatNotice>()
+            .init_resource::<ChatOverlay>()
+            .insert_resource(tints)
+            // The fade reads the clock; a zero delta keeps the lines opaque.
+            .init_resource::<Time>()
+            .add_systems(
+                Startup,
+                setup_chat_overlay.after(UiScaffoldSystems::SpawnRoot),
+            )
+            .add_systems(
+                Update,
+                (update_chat_overlay, super::tick_chat_overlay).chain(),
+            );
+        settle(&mut app);
+
+        let say = |speaker: AgentKey| {
+            SlEvent(SlSessionEvent::ChatReceived(Box::new(ChatMessage {
+                from_name: "Some Resident".to_owned(),
+                source: ChatSource::Agent(speaker),
+                owner_id: None,
+                chat_type: ChatType::Normal,
+                audible: ChatAudible::Fully,
+                position: RegionCoordinates::new(0.0, 0.0, 0.0),
+                message: "hello".to_owned(),
+            })))
+        };
+        app.world_mut().write_message(say(coloured));
+        app.world_mut().write_message(say(filed));
+        settle(&mut app);
+
+        let mut colors: Vec<(u64, Color)> = app
+            .world_mut()
+            .query::<(&ChatOverlayLine, &TextColor)>()
+            .iter(app.world())
+            .map(|(line, color)| (line.seq, color.0))
+            .collect();
+        colors.sort_by_key(|(seq, _)| *seq);
+        let others =
+            crate::skin_colors::setting_color(None, crate::skin_colors::SETTING_CHAT_OTHERS);
+        assert_eq!(
+            colors
+                .into_iter()
+                .map(|(_, color)| color)
+                .collect::<Vec<_>>(),
+            vec![
+                set_color,
+                others.with_alpha(crate::world_api::NON_FRIEND_OPACITY)
+            ]
         );
         Ok(())
     }

@@ -333,6 +333,11 @@ pub mod name_tag_content {
     /// `FSContactSetsColorizeNameTag`, default off).
     pub const SETTING_CONTACT_SET_COLOR: &str = "ContactSetsColorizeNameTag";
 
+    /// Colour what a resident says — nearby chat, IMs, their chat bubble — with
+    /// their contact-set colour (Firestorm `FSContactSetsColorizeChat`, default
+    /// off).
+    pub const SETTING_CONTACT_SET_CHAT_COLOR: &str = "ContactSetsColorizeChat";
+
     /// Which client tags show, `0`–`3` (Firestorm `FSClientTagsVisibility`,
     /// default 0 = none). See `sl-viewer-world-avatar`'s
     /// `name_tag_client_tags`.
@@ -341,6 +346,14 @@ pub mod name_tag_content {
     /// How client tags colour a tag, `0`–`3` (Firestorm `FSColorClienttags`,
     /// default 2).
     pub const SETTING_CLIENT_TAG_COLOR: &str = "ColorClientTags";
+
+    /// Show what nearby residents say in their name tags, as chat bubbles (the
+    /// reference `UseChatBubbles`, default off).
+    pub const SETTING_USE_CHAT_BUBBLES: &str = "UseChatBubbles";
+
+    /// Show animated typing dots in a typing resident's name tag (the
+    /// reference `UseTypingBubbles`, default off).
+    pub const SETTING_USE_TYPING_BUBBLES: &str = "UseTypingBubbles";
 }
 
 /// The avatar complexity budget owned by `sl-viewer-world-avatar`'s

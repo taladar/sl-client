@@ -235,6 +235,21 @@ impl NameRecord {
         }
     }
 
+    /// The reference's `getCompleteName`: `Display Name (username)` when the
+    /// display name is a custom one, otherwise the plain
+    /// [`Self::preferred_name`]. `None` until a name resolved.
+    #[must_use]
+    pub fn complete_name(&self) -> Option<String> {
+        match (
+            self.display_name.as_deref(),
+            self.username.as_deref(),
+            self.is_display_name_default,
+        ) {
+            (Some(display), Some(username), false) => Some(format!("{display} ({username})")),
+            _default => self.preferred_name().map(str::to_owned),
+        }
+    }
+
     /// [`Self::preferred_name`] with display names switched off (the name tags'
     /// `ShowDisplayNames`): the legacy name, but a **pseudonym still wins** —
     /// the toggle says which of the grid's two names to believe, and an alias is
@@ -1570,6 +1585,20 @@ pub enum TagLineOverflow {
     Ellipsis,
 }
 
+/// The face a tag line is drawn in: a chat bubble's whisper is italic and its
+/// shout bold (`LLFontGL::ITALIC` / `BOLD` in `idleUpdateNameTagText`); every
+/// other line is the plain face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TagLineStyle {
+    /// The plain face.
+    #[default]
+    Normal,
+    /// The italic face (a whispered chat line).
+    Italic,
+    /// The bold face (a shouted chat line).
+    Bold,
+}
+
 /// One composed line of world-anchored text, top-to-bottom order in
 /// [`TagContent::lines`].
 #[derive(Debug, Clone, PartialEq)]
@@ -1582,6 +1611,44 @@ pub struct TagLine {
     pub color: Color,
     /// How a line too wide for the tag is drawn.
     pub overflow: TagLineOverflow,
+    /// The face the line is drawn in.
+    pub style: TagLineStyle,
+}
+
+/// How a tag's lines are arranged (`LLHUDNameTag`'s two modes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TagLayout {
+    /// An ordinary tag: every line centred, with a drop shadow, on the dark
+    /// backdrop.
+    #[default]
+    Plain,
+    /// A chat bubble (`UseChatBubbles` / `UseTypingBubbles`): the first
+    /// `header_lines` lines are the tag's own lines, drawn as the reference's
+    /// *labels* — dark, unshadowed, on a light band across the top of the
+    /// bubble — and the rest are what the avatar said, shadowed. Every line is
+    /// left-aligned, the tag fades out at twice the plain distance, and it
+    /// stays on screen, pinned to the edge, while its avatar is out of view.
+    ChatBubble {
+        /// How many of the leading lines are the header.
+        header_lines: usize,
+    },
+}
+
+impl TagLayout {
+    /// Whether this is a chat bubble.
+    #[must_use]
+    pub const fn is_chat_bubble(self) -> bool {
+        matches!(self, Self::ChatBubble { .. })
+    }
+
+    /// How many leading lines are the header (none for a plain tag).
+    #[must_use]
+    pub const fn header_lines(self) -> usize {
+        match self {
+            Self::Plain => 0,
+            Self::ChatBubble { header_lines } => header_lines,
+        }
+    }
 }
 
 /// The composed content of one billboard; a component on the tag (label)
@@ -1601,6 +1668,8 @@ pub struct TagContent {
     /// The resolved whole-tag colour (the name/status/title line tint; the
     /// bubble itself stays the reference's black backdrop regardless).
     pub base_color: Color,
+    /// How the lines are arranged.
+    pub layout: TagLayout,
 }
 
 impl TagContent {
@@ -1613,8 +1682,10 @@ impl TagContent {
                 size: TagLineSize::Name,
                 color: Color::WHITE,
                 overflow: TagLineOverflow::Ellipsis,
+                style: TagLineStyle::Normal,
             }],
             base_color: Color::WHITE,
+            layout: TagLayout::Plain,
         }
     }
 }

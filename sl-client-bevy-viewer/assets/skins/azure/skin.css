@@ -269,6 +269,9 @@
   --chat-im: #8fd0ff;
   --chat-system: #eaf3ff;
   --chat-script-error: #ff8a80;
+  --chat-friends: #d5e6f8;
+  --chat-muted: #6f89a4;
+  --chat-linden: #38bdf8;
 
   /* Keyword-alert highlight */
   --keyword-alert: #ffd166;

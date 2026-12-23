@@ -89,7 +89,7 @@
 //!
 //! Reference (Firestorm, read-only): `lggcontactsets`, `fspanelcontactsets`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use bevy::color::ColorToComponents as _;
@@ -1090,42 +1090,84 @@ pub(crate) fn apply_name_aliases(
     }
 }
 
-/// Publish the name-tag colours this layer decides: each filed resident's
-/// contact-set colour while the user colours tags by contact set
-/// (`FSContactSetsColorizeNameTag`), and every minimap mark, which the tag takes
-/// over everything (`LLVOAvatar::getNameTagColor`). Recomputed only when the
-/// sets, the marks or the settings moved.
+/// Publish the colours this layer decides for the name tags and for chat:
+/// each filed resident's contact-set colour while the user colours tags by
+/// contact set (`FSContactSetsColorizeNameTag`), every minimap mark, which the
+/// tag takes over everything (`LLVOAvatar::getNameTagColor`), and for every
+/// chat surface ([`crate::world_api::ChatTints`]) who is filed without being a
+/// friend and, while the user colours chat by contact set
+/// (`FSContactSetsColorizeChat`), each filed resident's colour — a non-friend's
+/// toned down, as `LGGContactSets::getFriendColor` tones it. Recomputed only
+/// when the sets, the friends, the marks or the settings moved.
 pub(crate) fn publish_name_tag_tints(
     sets: Res<ContactSets>,
     marks: Option<Res<sl_viewer_map::minimap::MinimapMarks>>,
     settings: Option<Res<ViewerSettings>>,
-    tints: Option<ResMut<crate::world_api::NameTagTints>>,
+    friends: Option<Res<crate::social::FriendsModel>>,
+    (tints, chat_tints): (
+        Option<ResMut<crate::world_api::NameTagTints>>,
+        Option<ResMut<crate::world_api::ChatTints>>,
+    ),
     mut published: Local<Option<u64>>,
 ) {
-    let Some(mut tints) = tints else {
-        return;
+    use crate::settings::keys::name_tag_content::{
+        SETTING_CONTACT_SET_CHAT_COLOR, SETTING_CONTACT_SET_COLOR,
     };
+    if tints.is_none() && chat_tints.is_none() {
+        return;
+    }
     let marks_moved = marks.as_ref().is_some_and(DetectChanges::is_changed);
     let settings_moved = settings.as_ref().is_some_and(DetectChanges::is_changed);
-    if *published == Some(sets.revision()) && !marks_moved && !settings_moved {
+    let friends_moved = friends.as_ref().is_some_and(DetectChanges::is_changed);
+    if *published == Some(sets.revision()) && !marks_moved && !settings_moved && !friends_moved {
         return;
     }
     *published = Some(sets.revision());
-    let colorize = settings.as_ref().is_some_and(|settings| {
+    let enabled = |key: &str| {
         settings
-            .store()
-            .get_bool(crate::settings::keys::name_tag_content::SETTING_CONTACT_SET_COLOR)
-            .unwrap_or(false)
-    });
-    let contact_sets = if colorize {
-        sets.everyone_filed()
-            .into_iter()
-            .filter_map(|agent| sets.color_of(agent).map(|color| (agent, color)))
-            .collect()
-    } else {
-        HashMap::new()
+            .as_ref()
+            .is_some_and(|settings| settings.store().get_bool(key).unwrap_or(false))
     };
-    crate::world_api::NameTagTints::set_contact_sets(&mut tints, contact_sets);
+    let colors_if = |colorize: bool| -> HashMap<AgentKey, Color> {
+        if colorize {
+            sets.everyone_filed()
+                .into_iter()
+                .filter_map(|agent| sets.color_of(agent).map(|color| (agent, color)))
+                .collect()
+        } else {
+            HashMap::new()
+        }
+    };
+    if let Some(mut chat_tints) = chat_tints {
+        let non_friends: HashSet<AgentKey> = sets
+            .everyone_filed()
+            .into_iter()
+            .filter(|agent| {
+                !friends
+                    .as_ref()
+                    .is_some_and(|friends| friends.is_friend(*agent))
+            })
+            .collect();
+        let chat_colors = colors_if(enabled(SETTING_CONTACT_SET_CHAT_COLOR))
+            .into_iter()
+            .map(|(agent, color)| {
+                let color = if non_friends.contains(&agent) {
+                    color.with_alpha(crate::world_api::NON_FRIEND_OPACITY)
+                } else {
+                    color
+                };
+                (agent, color)
+            })
+            .collect();
+        crate::world_api::ChatTints::set(&mut chat_tints, chat_colors, non_friends);
+    }
+    let Some(mut tints) = tints else {
+        return;
+    };
+    crate::world_api::NameTagTints::set_contact_sets(
+        &mut tints,
+        colors_if(enabled(SETTING_CONTACT_SET_COLOR)),
+    );
     let mark_colors = marks
         .map(|marks| {
             marks
@@ -1480,6 +1522,68 @@ mod tests {
     /// Whether `set` holds `who`.
     fn holds(set: &ContactSet, who: AgentKey) -> bool {
         set.members().any(|member| member == who)
+    }
+
+    /// The chat tints the publisher hands every chat surface: who is filed
+    /// without being a friend, and — only while chat is coloured by contact
+    /// set — each filed resident's set colour, a non-friend's toned down.
+    #[test]
+    fn chat_tints_follow_the_sets_the_friends_and_the_setting() -> Result<(), ContactSetRefusal> {
+        use bevy::prelude::{Alpha as _, App, Update};
+        use sl_client_bevy::{Friend, FriendKey, FriendRights};
+        use sl_settings::{Scope, SettingValue, SettingsStore};
+
+        use crate::settings::ViewerSettings;
+        use crate::settings::keys::name_tag_content::SETTING_CONTACT_SET_CHAT_COLOR;
+        use crate::world_api::{ChatTints, NON_FRIEND_OPACITY};
+
+        let friend = agent(1);
+        let stranger = agent(2);
+        let set_color = Color::srgb(0.0, 1.0, 0.0);
+        let mut sets = ContactSets::default();
+        sets.create_set("Builders")?;
+        sets.recolor_set("Builders", set_color)?;
+        sets.add_member("Builders", friend, "Friend Resident")?;
+        sets.add_member("Builders", stranger, "Stranger Resident")?;
+        let mut friends = crate::social::FriendsModel::default();
+        friends.note_friends(&[Friend {
+            id: FriendKey::from(friend.uuid()),
+            rights_granted: FriendRights(0),
+            rights_received: FriendRights(0),
+        }]);
+        let mut settings = ViewerSettings::from_store_for_test(SettingsStore::new());
+        settings.register_in(
+            &[],
+            SETTING_CONTACT_SET_CHAT_COLOR,
+            SettingValue::Bool(false),
+            "",
+        );
+
+        let mut app = App::new();
+        app.insert_resource(sets)
+            .insert_resource(friends)
+            .insert_resource(settings)
+            .init_resource::<ChatTints>()
+            .add_systems(Update, super::publish_name_tag_tints);
+        app.update();
+        let tints = app.world().resource::<ChatTints>();
+        assert!(tints.is_filed_non_friend(stranger));
+        assert!(!tints.is_filed_non_friend(friend));
+        assert_eq!(tints.contact_set(stranger), None, "the setting is off");
+
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            Scope::Global,
+            SETTING_CONTACT_SET_CHAT_COLOR,
+            SettingValue::Bool(true),
+        );
+        app.update();
+        let tints = app.world().resource::<ChatTints>();
+        assert_eq!(tints.contact_set(friend), Some(set_color));
+        assert_eq!(
+            tints.contact_set(stranger),
+            Some(set_color.with_alpha(NON_FRIEND_OPACITY))
+        );
+        Ok(())
     }
 
     /// A model with `count` sets named `Set N`.

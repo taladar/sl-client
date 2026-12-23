@@ -60,6 +60,17 @@ pub const SETTING_CHAT_SYSTEM: &str = "ChatColorSystem";
 /// chat when they are routed there (reference `ScriptErrorColor`).
 pub const SETTING_CHAT_SCRIPT_ERROR: &str = "ChatColorScriptError";
 
+/// Chat colour of friends' lines, in nearby chat, IMs and chat bubbles
+/// (reference `FriendsChatColor`).
+pub const SETTING_CHAT_FRIENDS: &str = "ChatColorFriends";
+
+/// Chat colour of a blocked resident's lines still in a transcript (reference
+/// `MutedChatColor`).
+pub const SETTING_CHAT_MUTED: &str = "ChatColorMuted";
+
+/// Chat colour of Lindens' lines (reference `LindenChatColor`).
+pub const SETTING_CHAT_LINDEN: &str = "ChatColorLinden";
+
 /// The keyword-alert highlight colour. Registered with the palette now; the
 /// chat keyword-alerts feature (`viewer-chat-keyword-alerts`) is its consumer.
 pub const SETTING_KEYWORD_ALERT: &str = "KeywordAlertColor";
@@ -191,6 +202,24 @@ pub const COLOR_TOKENS: &[ColorTokenDef] = &[
         css_var: "chat-script-error",
         fallback: [1.0, 0.25, 0.25],
         description_key: "setting-desc-ChatColorScriptError",
+    },
+    ColorTokenDef {
+        setting: SETTING_CHAT_FRIENDS,
+        css_var: "chat-friends",
+        fallback: [1.0, 1.0, 1.0],
+        description_key: "setting-desc-ChatColorFriends",
+    },
+    ColorTokenDef {
+        setting: SETTING_CHAT_MUTED,
+        css_var: "chat-muted",
+        fallback: [0.4, 0.4, 0.4],
+        description_key: "setting-desc-ChatColorMuted",
+    },
+    ColorTokenDef {
+        setting: SETTING_CHAT_LINDEN,
+        css_var: "chat-linden",
+        fallback: [0.0, 0.5, 1.0],
+        description_key: "setting-desc-ChatColorLinden",
     },
     ColorTokenDef {
         setting: SETTING_KEYWORD_ALERT,
