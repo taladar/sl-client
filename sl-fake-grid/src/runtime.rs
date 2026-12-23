@@ -597,6 +597,9 @@ pub(crate) struct GridCore {
     /// How `AgentPreferences` and `UpdateAgentInformation` answer
     /// ([`ImitatedGrid::preferences_style`]).
     pub(crate) preferences_style: sl_proto::PreferencesStyle,
+    /// How `ServerReleaseNotes` redirects
+    /// ([`ImitatedGrid::release_notes_style`]).
+    pub(crate) release_notes_style: sl_proto::ReleaseNotesStyle,
     /// Every account's balance, where the grid keeps them, starting at
     /// [`ImitatedGrid::upload_funds`] ([`crate::money`]).
     pub(crate) ledger: parking_lot::Mutex<crate::money::Ledger>,
@@ -1283,7 +1286,8 @@ impl GridCore {
                     .with_new_file_policy(self.new_file)
                     .with_display_name_style(self.display_name_style)
                     .with_land_products(self.land_products.clone())
-                    .with_preferences_style(self.preferences_style);
+                    .with_preferences_style(self.preferences_style)
+                    .with_release_notes_style(self.release_notes_style);
             if let Some(surface) = &self.asset_host {
                 caps = caps.with_asset_surface(surface.clone());
             }
@@ -2851,6 +2855,7 @@ impl FakeGridBuilder {
             display_name_style: self.imitates.display_name_style(),
             land_products: self.imitates.land_products(),
             preferences_style: self.imitates.preferences_style(),
+            release_notes_style: self.imitates.release_notes_style(),
             ledger: parking_lot::Mutex::new(crate::money::Ledger::new(
                 self.imitates.upload_funds(),
             )),

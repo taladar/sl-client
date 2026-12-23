@@ -23421,6 +23421,45 @@ mod test {
         }
     }
 
+    /// A runtime's `ServerReleaseNotes` answer is surfaced as the page it
+    /// named, and a failed request as a failure saying why, never as nothing.
+    #[test]
+    fn server_release_notes_answers_are_surfaced() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        drain(&mut session)?;
+        drain_events(&mut session);
+
+        let page = "http://opensimulator.org/wiki/0.9.2.1_Release";
+        session.handle_caps_event(
+            sl_proto::CAP_SERVER_RELEASE_NOTES,
+            &sl_proto::server_release_notes_answer(302, Some(page)),
+            now,
+        )?;
+        session.handle_caps_event(
+            sl_proto::CAP_SERVER_RELEASE_NOTES,
+            &sl_proto::server_release_notes_failure("connection refused"),
+            now,
+        )?;
+        let notes: Vec<sl_proto::ServerReleaseNotes> = drain_events(&mut session)
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::ServerReleaseNotes(notes) => Some(notes),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            notes,
+            vec![
+                sl_proto::ServerReleaseNotes::Page(page.to_owned()),
+                sl_proto::ServerReleaseNotes::Unanswered {
+                    reason: "connection refused".to_owned()
+                },
+            ]
+        );
+        Ok(())
+    }
+
     /// An `UpdateAgentInformation` reply carrying the whole stored set, as
     /// both grids send it, is that set: surfaced, and kept to answer a read.
     #[test]

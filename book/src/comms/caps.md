@@ -303,6 +303,13 @@ non-LLSD or unroutable body → `400`):
   store starts at OpenSim's defaults (access ceiling `M`, language `en-us` and
   public, hover height 0, zero permission masks, god level 0); `god_level` in a
   request is ignored (reply-only).
+- **`ServerReleaseNotes`** answers any request with an empty redirect to the
+  simulator's release-notes page: `302` as `text/html;charset=UTF-8` to
+  OpenSim's default page, or, built
+  `with_release_notes_style(ReleaseNotesStyle::SecondLife)` as the fake grid's
+  Second Life flavour is, `301` with no media type to the
+  `releasenotes.secondlife.com` page named by the last word of the session's
+  channel and version.
 - **`SendUserReport`** parses the abuse report and surfaces it as the
   same `ServerEvent::AbuseReportReceived` the legacy UDP `UserReport`
   path pushes; the reply is an undefined body the client discards.

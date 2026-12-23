@@ -137,3 +137,37 @@ where the region grants it and to `AgentPreferences` where it does not
 reply naming only the preference, as `BunchOfCaps`'s stub sends, changes only
 that field of the set the session holds. The viewer's Preferences > General
 maturity control uses this command.
+
+## The simulator's release notes
+
+The reference viewer's About floater asks `ServerReleaseNotes` for the page of
+the simulator's release notes (`LLFloaterAbout::fetchServerReleaseNotesCoro`).
+It sends a GET with redirects off and shows the answer's `Location:` header,
+because a browser outside the viewer cannot open the capability URL itself.
+Measured on 2026-12-23 by the conformance case `server-release-notes`, which
+sends that GET raw and then asks through our client:
+
+| | Second Life (aditi) | OpenSim (local, stock) | fake grid |
+| --- | --- | --- | --- |
+| granted | yes | yes | yes, both flavours |
+| status | `301 Moved Permanently` | `302 Found` | as the grid it imitates |
+| media type | none | `text/html;charset=UTF-8` | as the grid it imitates |
+| body | empty | empty | empty |
+| `Location:` | `https://releasenotes.secondlife.com/simulator/2026-11-24.45447161591.html` | `http://opensimulator.org/wiki/0.9.2.1_Release` | Second Life's form or OpenSim's default |
+| the page is named by | the release, the last word of the simulator's version | the `[ServerReleaseNotes] ServerReleaseNotesURL` setting, whose default is the page above | as the grid it imitates |
+
+OpenSim's `ServerReleaseNotesModule` grants the capability only when
+`Cap_ServerReleaseNotes` is `localhost` and the URL setting is an absolute URL.
+The fake grid serves it with `ReleaseNotesStyle`. For Second Life the page is
+built from the region's own version, which on the fake grid is its own name and
+version.
+
+Our client sends `Command::RequestServerReleaseNotes` where the region grants
+the capability. Both runtimes send the GET with redirects off and give the
+session the status and the `Location:` header
+(`sl_proto::server_release_notes_answer`), or the reason when no attempt got an
+answer (`server_release_notes_failure`). The answer comes back as
+`Event::ServerReleaseNotes`: a `Page`, `NoPage` with the status, or
+`Unanswered` with the reason. The About floater asks once per region while it
+is open, as the reference asks each time it opens. It adds a "Simulator release
+notes" line to the support block and a Release Notes button that opens the page.

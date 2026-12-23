@@ -430,6 +430,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "avatar-render-info",
     "landmarks-home",
     "maturity-preference",
+    "server-release-notes",
     "script-compile",
     "script-upload",
     "script-running",

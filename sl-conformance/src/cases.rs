@@ -147,6 +147,7 @@ pub mod seated_crossing;
 pub mod seed_capabilities;
 pub mod server_appearance_bake;
 pub mod server_error;
+pub mod server_release_notes;
 pub mod session_mark_read;
 pub mod set_appearance;
 pub mod simulator_features;

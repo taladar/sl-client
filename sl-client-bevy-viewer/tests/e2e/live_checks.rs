@@ -372,10 +372,12 @@ mod test {
     }
 
     /// Open About on a grid imitating `flavour` and wait for its support
-    /// block to hold `wanted`.
+    /// block to hold `wanted`, and for its release-notes line to name a page
+    /// beginning `notes`, which the Release Notes button may then open.
     fn about_block_holds(
         name: &str,
         flavour: ImitatedGrid,
+        notes: &'static str,
         wanted: impl Fn(&str, &RegionConfig) -> String + Send + Sync + 'static,
     ) -> Result<(), TestError> {
         let home = RegionConfig::default();
@@ -392,6 +394,14 @@ mod test {
                     .expect(&block)
                     .to_contain_text(&wanted(stage.home_region(), &config))
                     .await?;
+                let _notes = alpha
+                    .expect(&block)
+                    .to_contain_text(&format!("Simulator release notes: {notes}"))
+                    .await?;
+                let _openable = alpha
+                    .expect(&about.button_key("about-release-notes"))
+                    .to_be_enabled()
+                    .await?;
                 Ok(())
             })?;
         Ok(())
@@ -399,24 +409,28 @@ mod test {
 
     /// **About on Second Life's flavour**: the handshake names the region's
     /// product and SKU, and the window shows them
-    /// (`book/src/gridspec/region-arrival.md`).
+    /// (`book/src/gridspec/region-arrival.md`); the release notes are the
+    /// page of the simulator's release (`book/src/gridspec/capabilities.md`).
     #[sl_e2e::stage_test]
     fn the_about_window_names_a_second_life_flavoured_regions_product() -> Result<(), TestError> {
         about_block_holds(
             "about_product_second_life",
             ImitatedGrid::SecondLife,
+            "https://releasenotes.secondlife.com/simulator/",
             |_region, _config| "Product: Mainland / Full Region (023)".to_owned(),
         )
     }
 
     /// **About on OpenSim's flavour**: the handshake names no product at all,
     /// and the window goes from the region straight to the simulator's host
-    /// with no empty Product line between.
+    /// with no empty Product line between; the release notes are OpenSim's
+    /// default page.
     #[sl_e2e::stage_test]
     fn the_about_window_shows_no_product_on_an_opensim_flavoured_region() -> Result<(), TestError> {
         about_block_holds(
             "about_product_opensim",
             ImitatedGrid::OpenSim,
+            "http://opensimulator.org/wiki/0.9.2.1_Release",
             |region, config| {
                 format!(
                     "Region: {region} ({}, {})\nSimulator host:",

@@ -144,6 +144,9 @@ pub(crate) enum CapsEvent {
     GetMetadata,
     /// Whether the agent may upload mesh.
     MeshUploadFlag,
+    /// The page of the simulator's release notes, as a runtime read it off
+    /// the capability's redirect.
+    ServerReleaseNotes,
     /// The account's email address and its verification state.
     UserInfo,
     /// The land-impact cost of a set of objects.
@@ -283,6 +286,7 @@ impl CapsEvent {
             crate::TASK_INVENTORY_FAILED_TAG => Self::TaskInventoryFailed,
             CAP_GET_METADATA => Self::GetMetadata,
             super::CAP_MESH_UPLOAD_FLAG => Self::MeshUploadFlag,
+            super::CAP_SERVER_RELEASE_NOTES => Self::ServerReleaseNotes,
             CAP_USER_INFO => Self::UserInfo,
             CAP_GET_OBJECT_COST => Self::GetObjectCost,
             CAP_RESOURCE_COST_SELECTED => Self::ResourceCostSelected,

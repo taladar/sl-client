@@ -369,6 +369,13 @@ stored set, which the session keeps as it keeps an `AgentPreferences` reply, so
 the answer is the same `Event::AgentPreferences`
 ([Capabilities § The maturity preference](../gridspec/capabilities.md#the-maturity-preference)).
 
+The page of the simulator's release notes is asked with
+`Command::RequestServerReleaseNotes`. The region's `ServerReleaseNotes` answers
+with a redirect, and the runtimes read its `Location:` with redirects off, as
+the reference's About floater does. The answer is
+`Event::ServerReleaseNotes`
+([Capabilities § The simulator's release notes](../gridspec/capabilities.md#the-simulators-release-notes)).
+
 Two sources look usable and are not used:
 
 - **The `AgentStateUpdate` of every arrival** names a set of preferences
@@ -502,14 +509,15 @@ spans regions is asked of each region, and the replies are summed into one
 >   `RequestSimulatorFeatures`, `RequestAgentPreferences`,
 >   `SetAgentPreferences`, `SetMaturityPreference`, `RequestObjectCost`,
 >   `RequestSelectedCost`, `RequestObjectPhysicsData`,
->   `RequestAttachmentResources`, `RequestLandResources`, `RequestLandStat` are
->   in `sl-proto/src/command.rs`; the matching events (`RegionInfoHandshake`,
->   `RegionLimits`, `EstateInfo`, `EstateAccessList`, `EstateCovenant`,
->   `TelehubInfo`, `AvatarNames`, `GroupNames`, `DisplayNames`, `Environment`,
->   `SimulatorFeatures`, `AgentPreferences`, `ObjectCosts`,
->   `SelectedResourceCost`, `ObjectPhysicsData`, `ObjectPhysicsProperties`,
->   `AttachmentResources`, `LandResourcesUrls`, `LandResourceSummary`,
->   `LandResourceDetail`, `LandStatReply`) are in `sl-proto/src/types/event.rs`.
+>   `RequestAttachmentResources`, `RequestLandResources`, `RequestLandStat`,
+>   `RequestServerReleaseNotes` are in `sl-proto/src/command.rs`; the matching
+>   events (`RegionInfoHandshake`, `RegionLimits`, `EstateInfo`,
+>   `EstateAccessList`, `EstateCovenant`, `TelehubInfo`, `AvatarNames`,
+>   `GroupNames`, `DisplayNames`, `Environment`, `SimulatorFeatures`,
+>   `AgentPreferences`, `ObjectCosts`, `SelectedResourceCost`,
+>   `ObjectPhysicsData`, `ObjectPhysicsProperties`, `AttachmentResources`,
+>   `LandResourcesUrls`, `LandResourceSummary`, `LandResourceDetail`,
+>   `LandStatReply`, `ServerReleaseNotes`) are in `sl-proto/src/types/event.rs`.
 >   The two-step `LandResources` flow lives in the runtimes
 >   (`fetch_land_resources` / `run_land_resources`), which `GET` the follow-up
 >   URLs and forward them under the `LAND_RESOURCE_SUMMARY_TAG` /

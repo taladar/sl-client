@@ -799,6 +799,17 @@ pub const CAP_SEND_USER_REPORT_WITH_SCREENSHOT: &str = "SendUserReportWithScreen
 /// offers an upload and takes a missing capability for "allowed".
 pub const CAP_MESH_UPLOAD_FLAG: &str = "MeshUploadFlag";
 
+/// The HTTP capability that names the simulator's **release notes**
+/// (`ServerReleaseNotes`): a GET the region answers with a redirect whose
+/// `Location:` header is the release-notes page. The reference viewer
+/// (`LLFloaterAbout::fetchServerReleaseNotesCoro`) asks with redirects off and
+/// shows that header, since the capability URL itself is not one an outside
+/// browser can open. Driven by the runtimes' `RequestServerReleaseNotes`
+/// command and surfaced as
+/// [`Event::ServerReleaseNotes`](crate::Event::ServerReleaseNotes). Both grids
+/// grant it.
+pub const CAP_SERVER_RELEASE_NOTES: &str = "ServerReleaseNotes";
+
 /// The HTTP capability that uploads an **inventory thumbnail**
 /// (`InventoryThumbnailUpload`): the two-step uploader, the first request
 /// naming the item or folder (`{ item_id }`, `{ category_id }` or
@@ -1017,6 +1028,7 @@ pub const REQUESTED_CAPABILITIES: &[&str] = &[
     CAP_HOME_LOCATION,
     CAP_UNTRUSTED_SIMULATOR_MESSAGE,
     CAP_UPDATE_AGENT_INFORMATION,
+    CAP_SERVER_RELEASE_NOTES,
 ];
 
 /// The maximum UDP datagram size an I/O driver should be prepared to receive.

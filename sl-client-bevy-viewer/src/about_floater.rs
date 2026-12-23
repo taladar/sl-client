@@ -39,7 +39,13 @@ use crate::ui_spawn::{self, ButtonSpec, UiLabel};
 use crate::ui_tab::{
     DEFAULT_ELLIPSIS, TabPlacement, TabSpec, fill_tab_container, spawn_tab_container,
 };
-use sl_client_bevy::{SlCurrentRegion, SlEvent, SlRegionIdentity, SlSessionEvent};
+use bevy::ui::InteractionDisabled;
+use sl_client_bevy::{
+    CAP_SERVER_RELEASE_NOTES, Command, ServerReleaseNotes, SlCommand, SlCurrentRegion, SlEvent,
+    SlGrantedCapabilities, SlRegionIdentity, SlSessionEvent,
+};
+use sl_viewer_notices::linkified_text::LinkActivated;
+use sl_viewer_platform::url_linkify::{LinkTarget, TextRun, linkify};
 use sl_viewer_ui_core::ui_ellipsis::{RevealEllipsis, spawn_ellipsis_marker};
 
 /// The floater's stable id (menu toggle, geometry persistence, tests).
@@ -123,6 +129,50 @@ struct LicenseSection {
     text: String,
 }
 
+/// Where the current region's release-notes page stands: the reference asks
+/// `ServerReleaseNotes` each time the floater opens on a region, and shows
+/// "Retrieving..." until the redirect names the page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum ReleaseNotes {
+    /// Not asked of this region yet.
+    #[default]
+    NotAsked,
+    /// Asked; no answer yet.
+    Asked,
+    /// The region does not grant `ServerReleaseNotes`.
+    NotGranted,
+    /// The answer.
+    Answered(ServerReleaseNotes),
+}
+
+impl ReleaseNotes {
+    /// The support block's release-notes value: the page, or what stands in
+    /// its place.
+    fn line(&self) -> String {
+        match self {
+            Self::NotAsked | Self::Asked => "Retrieving...".to_owned(),
+            Self::NotGranted => "(the region offers none)".to_owned(),
+            Self::Answered(ServerReleaseNotes::Page(page)) => page.clone(),
+            Self::Answered(ServerReleaseNotes::NoPage { status }) => {
+                format!("(error fetching the page: the region answered {status} with no page)")
+            }
+            Self::Answered(ServerReleaseNotes::Unanswered { reason }) => {
+                format!("(error fetching the page: {reason})")
+            }
+        }
+    }
+
+    /// The page the Release Notes button opens: one the region named that a
+    /// browser can open, as the reference links only a value starting with
+    /// `http` (`LLAppViewer::getViewerInfo`).
+    fn link(&self) -> Option<&str> {
+        match self {
+            Self::Answered(notes) => notes.page().filter(|page| page.starts_with("http")),
+            Self::NotAsked | Self::Asked | Self::NotGranted => None,
+        }
+    }
+}
+
 /// The About floater's model state: the latest session facts tracked from
 /// events, the parsed license sections, and the currently rendered content
 /// (for update-in-place change detection).
@@ -131,6 +181,8 @@ struct AboutState {
     /// The current root region simulator's version/channel string
     /// ([`SlSessionEvent::SimulatorVersion`]).
     simulator_version: Option<String>,
+    /// The current root region's release-notes page.
+    release_notes: ReleaseNotes,
     /// The current root simulator's UDP address.
     sim_host: Option<SocketAddr>,
     /// The parsed license sections (project license first), filled on the
@@ -153,6 +205,8 @@ struct AboutUi {
     license_text: Entity,
     /// The license list rows, in [`AboutState::licenses`] order.
     license_rows: Vec<Entity>,
+    /// The Release Notes button, refused while no page is known.
+    release_notes_button: Entity,
 }
 
 /// The clickable actions of this floater, carried on the pressed entity.
@@ -160,6 +214,8 @@ struct AboutUi {
 enum AboutAction {
     /// Copy the whole support block to the OS clipboard.
     CopyInfo,
+    /// Open the region's release-notes page.
+    OpenReleaseNotes,
     /// Show the license section with this [`AboutState::licenses`] index.
     SelectLicense(usize),
 }
@@ -190,6 +246,9 @@ struct SupportInfo {
     sim_host: Option<String>,
     /// The root simulator's version/channel string.
     simulator_version: Option<String>,
+    /// The root region's release-notes page, or what stands in its place;
+    /// absent without a region.
+    release_notes: Option<String>,
     /// The host system facts, absent until Bevy's `SystemInfo` exists.
     system: Option<SystemFacts>,
     /// The GPU facts from the wgpu adapter, absent in headless runs.
@@ -301,6 +360,9 @@ fn support_block(info: &SupportInfo) -> String {
     if let Some(version) = &info.simulator_version {
         line(format!("Simulator version: {version}"));
     }
+    if let Some(notes) = &info.release_notes {
+        line(format!("Simulator release notes: {notes}"));
+    }
     line(String::new());
 
     if let Some(system) = &info.system {
@@ -411,9 +473,16 @@ impl Plugin for AboutFloaterPlugin {
                 Update,
                 (
                     track_session_events,
-                    (refresh_support_block, refresh_license_pane)
+                    (
+                        request_release_notes,
+                        refresh_support_block,
+                        refresh_release_notes_button,
+                        refresh_license_pane,
+                    )
+                        .chain()
                         .run_if(floater_shown(ABOUT_FLOATER_ID)),
-                ),
+                )
+                    .chain(),
             );
     }
 }
@@ -511,7 +580,8 @@ fn spawn_about_tabs(
         .next()
         .map(|panel| build_licenses_tab(commands, panel, licenses, font_size));
 
-    let (Some(support_text), Some((license_text, license_rows))) = (support_text, license_ui)
+    let (Some((support_text, release_notes_button)), Some((license_text, license_rows))) =
+        (support_text, license_ui)
     else {
         return None;
     };
@@ -519,6 +589,7 @@ fn spawn_about_tabs(
         support_text,
         license_text,
         license_rows,
+        release_notes_button,
     })
 }
 
@@ -580,6 +651,7 @@ fn specimen_support_info() -> SupportInfo {
         }),
         sim_host: Some("127.0.0.1:9000".to_owned()),
         simulator_version: Some("OpenSim 0.9.3 Sample".to_owned()),
+        release_notes: Some("http://opensimulator.org/wiki/Sample_Release".to_owned()),
         system: Some(SystemFacts {
             os: "Linux (Sample)".to_owned(),
             kernel: "6.0.0".to_owned(),
@@ -651,9 +723,10 @@ fn spawn_scroll_column(commands: &mut Commands, parent: Entity, name: &'static s
     content
 }
 
-/// Build the Info tab (intro, the support block, Copy to Clipboard), returning
-/// the support block's `Text` entity.
-fn build_info_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> Entity {
+/// Build the Info tab (intro, the support block, Release Notes and Copy to
+/// Clipboard), returning the support block's `Text` entity and the Release
+/// Notes button, which starts refused: no page is known yet.
+fn build_info_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> (Entity, Entity) {
     let tab = commands
         .spawn((
             Node {
@@ -695,6 +768,17 @@ fn build_info_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> Ent
             ChildOf(tab),
         ))
         .id();
+    let release_notes_button = spawn_about_button(
+        commands,
+        footer,
+        "about-release-notes",
+        AboutAction::OpenReleaseNotes,
+        2,
+        font_size,
+    );
+    commands
+        .entity(release_notes_button)
+        .insert(InteractionDisabled);
     spawn_about_button(
         commands,
         footer,
@@ -703,7 +787,7 @@ fn build_info_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> Ent
         2,
         font_size,
     );
-    support_text
+    (support_text, release_notes_button)
 }
 
 /// Build the Credits tab: translated acknowledgement paragraphs.
@@ -917,9 +1001,71 @@ fn track_session_events(mut events: MessageReader<SlEvent>, mut state: ResMut<Ab
                 // surviving a handover that (unexpectedly) sends none.
                 state.sim_host = Some(*sim);
                 state.simulator_version = None;
+                // The page is the simulator's, so the new region is asked
+                // again, as the reference asks each time the floater opens.
+                state.release_notes = ReleaseNotes::NotAsked;
+            }
+            SlSessionEvent::ServerReleaseNotes(notes)
+                if state.release_notes == ReleaseNotes::Asked =>
+            {
+                state.release_notes = ReleaseNotes::Answered(notes.clone());
             }
             _ => {}
         }
+    }
+}
+
+/// Ask the current region for its release-notes page while the floater is
+/// open, once per region: over `ServerReleaseNotes` where the region grants
+/// it, and saying there is none where its map arrived without it. Before the
+/// map arrives nothing is known, so nothing is asked yet.
+fn request_release_notes(
+    mut state: ResMut<AboutState>,
+    regions: Query<(), With<SlCurrentRegion>>,
+    granted: Option<Res<SlGrantedCapabilities>>,
+    commands: Option<ResMut<Messages<SlCommand>>>,
+) {
+    if state.release_notes != ReleaseNotes::NotAsked || regions.is_empty() {
+        return;
+    }
+    let Some(granted) = granted else {
+        return;
+    };
+    if granted.refuses(CAP_SERVER_RELEASE_NOTES) {
+        state.release_notes = ReleaseNotes::NotGranted;
+    } else if granted.grants(CAP_SERVER_RELEASE_NOTES) {
+        let Some(mut commands) = commands else {
+            warn!("about: no session to ask for the simulator's release notes");
+            return;
+        };
+        commands.write(SlCommand(Command::RequestServerReleaseNotes));
+        state.release_notes = ReleaseNotes::Asked;
+    }
+}
+
+/// Refuse the Release Notes button while no page a browser can open is known,
+/// and let it be pressed once one is.
+fn refresh_release_notes_button(
+    state: Res<AboutState>,
+    ui: Option<Res<AboutUi>>,
+    disabled: Query<Has<InteractionDisabled>>,
+    mut commands: Commands,
+) {
+    let Some(ui) = ui else {
+        return;
+    };
+    let refuse = state.release_notes.link().is_none();
+    let Ok(refused) = disabled.get(ui.release_notes_button) else {
+        return;
+    };
+    if refuse && !refused {
+        commands
+            .entity(ui.release_notes_button)
+            .insert(InteractionDisabled);
+    } else if !refuse && refused {
+        commands
+            .entity(ui.release_notes_button)
+            .remove::<InteractionDisabled>();
     }
 }
 
@@ -984,6 +1130,7 @@ fn refresh_support_block(
         }),
         sim_host: state.sim_host.map(|host| host.to_string()),
         simulator_version: state.simulator_version.clone(),
+        release_notes: (!regions.is_empty()).then(|| state.release_notes.line()),
         system: system_info.map(|system| SystemFacts {
             os: system.os.clone(),
             kernel: system.kernel.clone(),
@@ -1079,22 +1226,58 @@ fn draw_sample_license(
 }
 
 /// The shared press observer of this floater's actions: Copy puts the current
-/// support block on the OS clipboard; a license row selects its section.
+/// support block on the OS clipboard; Release Notes opens the page; a license
+/// row selects its section.
 fn on_about_action(
     press: On<PointerPress>,
-    actions: Query<&AboutAction>,
+    actions: Query<(&AboutAction, Has<InteractionDisabled>)>,
     mut clipboard: ResMut<Clipboard>,
     mut state: ResMut<AboutState>,
+    links: Option<ResMut<Messages<LinkActivated>>>,
 ) {
     if press.button != PointerButton::Primary {
         return;
     }
-    let Ok(action) = actions.get(press.entity) else {
+    let Ok((action, refused)) = actions.get(press.entity) else {
         return;
     };
+    if refused {
+        return;
+    }
     match action {
         AboutAction::CopyInfo => copy_to_clipboard(&mut clipboard, &state.rendered_block),
+        AboutAction::OpenReleaseNotes => {
+            let Some(page) = state.release_notes.link() else {
+                return;
+            };
+            let Some(mut links) = links else {
+                warn!("about: nothing opens links, so the release notes stay shut");
+                return;
+            };
+            match release_notes_link(page) {
+                Some(link) => {
+                    links.write(link);
+                }
+                None => warn!("about: the release-notes page {page:?} is not a web link"),
+            }
+        }
         AboutAction::SelectLicense(index) => state.selected_license = *index,
+    }
+}
+
+/// The link activation that opens `page`, classed as the chat linkifier
+/// classes a web link (a trusted Second Life host opens in the embedded
+/// browser, any other in the system browser), or `None` when `page` is not
+/// one web link.
+fn release_notes_link(page: &str) -> Option<LinkActivated> {
+    match linkify(page).as_slice() {
+        [TextRun::Link(link)] if matches!(link.target, LinkTarget::Web { .. }) => {
+            Some(LinkActivated {
+                target: link.target.clone(),
+                url: link.url.clone(),
+            })
+        }
+        _ => None,
     }
 }
 
@@ -1106,10 +1289,141 @@ fn on_about_action(
 mod test {
     use pretty_assertions::assert_eq;
 
-    use super::{
-        GpuFacts, LicenseSection, RegionFacts, SessionFacts, SupportInfo, SystemFacts,
-        parse_license_sections, support_block,
+    use bevy::prelude::*;
+    use sl_client_bevy::{
+        CAP_SERVER_RELEASE_NOTES, Command, ServerReleaseNotes, SlCommand, SlCurrentRegion, SlEvent,
+        SlGrantedCapabilities, SlSessionEvent,
     };
+    use sl_viewer_platform::url_linkify::LinkTarget;
+
+    use super::{
+        AboutState, GpuFacts, LicenseSection, RegionFacts, ReleaseNotes, SessionFacts, SupportInfo,
+        SystemFacts, parse_license_sections, release_notes_link, request_release_notes,
+        support_block, track_session_events,
+    };
+
+    /// What stands in the support block for each state of the page, and which
+    /// of them the Release Notes button may open.
+    #[test]
+    fn release_notes_lines_and_links() {
+        let page = "https://releasenotes.secondlife.com/simulator/2026-11-24.45447161591.html";
+        let cases = [
+            (ReleaseNotes::NotAsked, "Retrieving...", None),
+            (ReleaseNotes::Asked, "Retrieving...", None),
+            (ReleaseNotes::NotGranted, "(the region offers none)", None),
+            (
+                ReleaseNotes::Answered(ServerReleaseNotes::Page(page.to_owned())),
+                page,
+                Some(page),
+            ),
+            (
+                ReleaseNotes::Answered(ServerReleaseNotes::Page("notes.html".to_owned())),
+                "notes.html",
+                None,
+            ),
+            (
+                ReleaseNotes::Answered(ServerReleaseNotes::NoPage { status: 404 }),
+                "(error fetching the page: the region answered 404 with no page)",
+                None,
+            ),
+            (
+                ReleaseNotes::Answered(ServerReleaseNotes::Unanswered {
+                    reason: "timed out".to_owned(),
+                }),
+                "(error fetching the page: timed out)",
+                None,
+            ),
+        ];
+        for (notes, line, link) in cases {
+            assert_eq!(notes.line(), line, "{notes:?}");
+            assert_eq!(notes.link(), link, "{notes:?}");
+        }
+    }
+
+    /// A Second Life page is a trusted host, opened in the embedded browser;
+    /// OpenSim's is not, opened in the system browser; text that is not one
+    /// web link opens nothing.
+    #[test]
+    fn release_notes_open_as_chat_links_do() {
+        let trusted = release_notes_link(
+            "https://releasenotes.secondlife.com/simulator/2026-11-24.45447161591.html",
+        )
+        .map(|link| link.target);
+        assert_eq!(trusted, Some(LinkTarget::Web { trusted: true }));
+        let untrusted = release_notes_link("http://opensimulator.org/wiki/0.9.2.1_Release")
+            .map(|link| link.target);
+        assert_eq!(untrusted, Some(LinkTarget::Web { trusted: false }));
+        assert!(release_notes_link("see http://example.com/ for notes").is_none());
+    }
+
+    /// The request goes out once per region, only once the region's grants
+    /// are known, and an answer lands only for a question asked; a region
+    /// change asks again, and a region without the capability says so.
+    #[test]
+    fn release_notes_are_asked_once_per_region() -> Result<(), String> {
+        let mut app = App::new();
+        app.add_message::<SlCommand>()
+            .add_message::<SlEvent>()
+            .init_resource::<AboutState>()
+            .add_systems(
+                Update,
+                (track_session_events, request_release_notes).chain(),
+            );
+        let asked = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Messages<SlCommand>>()
+                .drain()
+                .filter(|command| matches!(command.0, Command::RequestServerReleaseNotes))
+                .count()
+        };
+        let notes = |app: &App| app.world().resource::<AboutState>().release_notes.clone();
+
+        // No region, no grants: nothing asked.
+        app.update();
+        assert_eq!(asked(&mut app), 0);
+        app.world_mut().spawn(SlCurrentRegion);
+        app.update();
+        assert_eq!(asked(&mut app), 0);
+        assert_eq!(notes(&app), ReleaseNotes::NotAsked);
+
+        // Granted: asked once.
+        app.insert_resource(SlGrantedCapabilities::from_names([
+            CAP_SERVER_RELEASE_NOTES,
+        ]));
+        app.update();
+        app.update();
+        assert_eq!(asked(&mut app), 1);
+        assert_eq!(notes(&app), ReleaseNotes::Asked);
+
+        let page =
+            ServerReleaseNotes::Page("http://opensimulator.org/wiki/0.9.2.1_Release".to_owned());
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::ServerReleaseNotes(page.clone())));
+        app.update();
+        assert_eq!(notes(&app), ReleaseNotes::Answered(page.clone()));
+
+        // A region change asks the new region; one without the cap says so.
+        app.insert_resource(SlGrantedCapabilities::from_names(["EventQueueGet"]));
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::RegionChanged {
+                region_handle: sl_client_bevy::RegionHandle::default(),
+                sim: "127.0.0.1:9001"
+                    .parse()
+                    .map_err(|error| format!("{error}"))?,
+                circuit: sl_client_bevy::CircuitId::default(),
+                world_reset: true,
+            }));
+        app.update();
+        assert_eq!(notes(&app), ReleaseNotes::NotGranted);
+        assert_eq!(asked(&mut app), 0);
+
+        // An answer nobody asked for is dropped.
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::ServerReleaseNotes(page)));
+        app.update();
+        assert_eq!(notes(&app), ReleaseNotes::NotGranted);
+        Ok(())
+    }
 
     /// A fully-populated info renders every group in stable order.
     #[test]
@@ -1133,6 +1447,7 @@ mod test {
             }),
             sim_host: Some("127.0.0.1:9001".to_owned()),
             simulator_version: Some("OpenSim 0.9.3.1 Yeti Dev".to_owned()),
+            release_notes: Some("http://opensimulator.org/wiki/0.9.2.1_Release".to_owned()),
             system: Some(SystemFacts {
                 os: "Gentoo Linux".to_owned(),
                 kernel: "6.12.1".to_owned(),
@@ -1161,6 +1476,7 @@ mod test {
              Product: Mainland (023)\n\
              Simulator host: 127.0.0.1:9001\n\
              Simulator version: OpenSim 0.9.3.1 Yeti Dev\n\
+             Simulator release notes: http://opensimulator.org/wiki/0.9.2.1_Release\n\
              \n\
              OS: Gentoo Linux\n\
              Kernel: 6.12.1\n\

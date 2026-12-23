@@ -5,13 +5,14 @@ use sl_proto::{
     AVATAR_PICKER_SEARCH_TAG, AgentKey, CAP_CHAT_SESSION_REQUEST, CAP_GET_METADATA,
     CAP_GROUP_API_V1, CAP_HOME_LOCATION, CAP_LAND_RESOURCES, CAP_LSL_SYNTAX, CAP_MODIFY_REGION,
     CAP_REGION_SCHEDULE, CAP_REMOTE_PARCEL_REQUEST, CAP_REQUEST_TASK_INVENTORY,
-    CAP_SEARCH_STAT_REQUEST, CAP_UPLOAD_AGENT_PROFILE_IMAGE, ChatSessionKind, ChatSessionReply,
-    ChatSessionRequestPurpose, ClassifiedKey, EXPERIENCE_QUERY_TAG, InventoryKey,
-    LAND_RESOURCE_DETAIL_TAG, LAND_RESOURCE_SUMMARY_TAG, Llsd, MODIFY_REGION_WRITE_TAG, ObjectKey,
-    ParcelKey, ProfileImage, RemoteParcelRequest, TASK_INVENTORY_FAILED_TAG,
-    TASK_INVENTORY_UNCHANGED_TAG, build_get_metadata_request, build_land_resources_request,
-    build_remote_parcel_request, parse_land_resources_reply, parse_llsd_xml,
-    profile_image_upload_body, profile_image_upload_outcome, stamp_get_metadata_reply,
+    CAP_SEARCH_STAT_REQUEST, CAP_SERVER_RELEASE_NOTES, CAP_UPLOAD_AGENT_PROFILE_IMAGE,
+    ChatSessionKind, ChatSessionReply, ChatSessionRequestPurpose, ClassifiedKey,
+    EXPERIENCE_QUERY_TAG, InventoryKey, LAND_RESOURCE_DETAIL_TAG, LAND_RESOURCE_SUMMARY_TAG, Llsd,
+    MODIFY_REGION_WRITE_TAG, ObjectKey, ParcelKey, ProfileImage, RemoteParcelRequest,
+    TASK_INVENTORY_FAILED_TAG, TASK_INVENTORY_UNCHANGED_TAG, build_get_metadata_request,
+    build_land_resources_request, build_remote_parcel_request, parse_land_resources_reply,
+    parse_llsd_xml, profile_image_upload_body, profile_image_upload_outcome,
+    server_release_notes_answer, server_release_notes_failure, stamp_get_metadata_reply,
     stamp_remote_parcel_request, stamp_search_stat_answer, stamp_task_inventory_cap_reply,
     task_inventory_cap_url, task_inventory_failed_body, task_inventory_unchanged_body,
 };
@@ -51,6 +52,79 @@ pub(crate) async fn post_llsd_oneway(
         }
         Err(error) => tracing::warn!("{what} could not be sent: {error}"),
     }
+}
+
+/// How long one `ServerReleaseNotes` GET may take, the timeout of the
+/// runtime's shared capability client.
+const RELEASE_NOTES_TIMEOUT: core::time::Duration = core::time::Duration::from_secs(60);
+
+/// GETs the `ServerReleaseNotes` capability with redirects **off**, as the
+/// reference viewer asks (`LLFloaterAbout::fetchServerReleaseNotesCoro`), and
+/// forwards what the redirect named to `caps_tx` tagged
+/// [`CAP_SERVER_RELEASE_NOTES`]: the status and the `Location:` header in
+/// [`server_release_notes_answer`], or, when no attempt got an answer, why in
+/// [`server_release_notes_failure`]. A transient status is retried with the
+/// shared backoff, as every capability GET is. Mirrors the bevy
+/// `run_server_release_notes`.
+pub(crate) async fn get_server_release_notes(url: String, caps_tx: mpsc::Sender<(String, Llsd)>) {
+    let http = match crate::http_proxy::client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(RELEASE_NOTES_TIMEOUT)
+        .build()
+    {
+        Ok(http) => http,
+        Err(error) => {
+            let reason = format!("could not build the HTTP client: {error}");
+            deliver(
+                &caps_tx,
+                (
+                    CAP_SERVER_RELEASE_NOTES.to_owned(),
+                    server_release_notes_failure(&reason),
+                ),
+            )
+            .await;
+            return;
+        }
+    };
+    let mut reason = String::from("no attempt was made");
+    for attempt in 0..=MAX_TRANSIENT_RETRIES {
+        match http.get(&url).send().await {
+            Ok(response) if is_transient_status(response.status()) => {
+                tracing::debug!(
+                    capability = CAP_SERVER_RELEASE_NOTES,
+                    status = %response.status(),
+                    attempt,
+                    "a CAPS GET answered a transient status"
+                );
+                reason = format!("the region kept answering {}", response.status());
+            }
+            Ok(response) => {
+                let location = response
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|value| value.to_str().ok());
+                let answer = server_release_notes_answer(response.status().as_u16(), location);
+                deliver(&caps_tx, (CAP_SERVER_RELEASE_NOTES.to_owned(), answer)).await;
+                return;
+            }
+            Err(error) => {
+                tracing::debug!(capability = CAP_SERVER_RELEASE_NOTES, %error, attempt, "a CAPS GET failed");
+                reason = format!("the request failed: {error}");
+            }
+        }
+        if attempt < MAX_TRANSIENT_RETRIES {
+            tokio::time::sleep(transient_backoff(attempt)).await;
+        }
+    }
+    tracing::warn!(capability = CAP_SERVER_RELEASE_NOTES, %reason, "a CAPS GET failed every attempt");
+    deliver(
+        &caps_tx,
+        (
+            CAP_SERVER_RELEASE_NOTES.to_owned(),
+            server_release_notes_failure(&reason),
+        ),
+    )
+    .await;
 }
 
 /// Answers a friendship offer that was kept over the `AcceptFriendship`

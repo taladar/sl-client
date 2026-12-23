@@ -626,6 +626,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             | Event::AssetUploadFailed { .. }
             | Event::ScriptUploaded { .. }
             | Event::MeshUploadFlag(..)
+            | Event::ServerReleaseNotes(..)
             | Event::InventoryThumbnailUploaded { .. }
             | Event::InventoryThumbnailUploadFailed { .. }
             | Event::PostcardSent

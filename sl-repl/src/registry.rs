@@ -5941,6 +5941,11 @@ fn all_specs() -> Vec<CommandSpec> {
             build: |_args, _ctx| Ok(Command::RequestMeshUploadFlag),
         },
         CommandSpec {
+            name: "request_server_release_notes",
+            usage: "",
+            build: |_args, _ctx| Ok(Command::RequestServerReleaseNotes),
+        },
+        CommandSpec {
             name: "upload_inventory_thumbnail",
             usage: "[item_id=<id>] [category_id=<id>] [task_id=<id>] data=<hex>",
             build: |args, ctx| {

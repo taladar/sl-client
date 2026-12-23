@@ -1549,6 +1549,13 @@ pub enum Command {
     /// region does not grant the capability nothing is sent and nothing is
     /// answered, and the reference viewer takes that for "allowed".
     RequestMeshUploadFlag,
+    /// Ask the region which page holds its simulator's release notes, over
+    /// the `ServerReleaseNotes` capability, a GET sent with redirects off as
+    /// the reference sends it; the answer is
+    /// [`Event::ServerReleaseNotes`](crate::Event::ServerReleaseNotes), the
+    /// redirect's `Location:`. Where the region does not grant the capability
+    /// nothing is sent and nothing is answered.
+    RequestServerReleaseNotes,
     /// Upload a thumbnail for an inventory item or folder over the
     /// `InventoryThumbnailUpload` capability (Second Life only): the two-step
     /// upload, the target first and the image as JPEG-2000 second. The grid
@@ -3477,6 +3484,7 @@ impl Command {
             Self::SendPostcard(..) => "SendPostcard",
             Self::SendPostcardViaCaps { .. } => "SendPostcardViaCaps",
             Self::RequestMeshUploadFlag => "RequestMeshUploadFlag",
+            Self::RequestServerReleaseNotes => "RequestServerReleaseNotes",
             Self::UploadInventoryThumbnail { .. } => "UploadInventoryThumbnail",
             Self::RequestObjects { .. } => "RequestObjects",
             Self::ResendCachedObjects { .. } => "ResendCachedObjects",

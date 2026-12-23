@@ -112,9 +112,9 @@ use crate::{
     CAP_REGION_EXPERIENCES, CAP_REGION_SCHEDULE, CAP_REMOTE_PARCEL_REQUEST, CAP_RENDER_MATERIALS,
     CAP_REQUEST_TASK_INVENTORY, CAP_RESOURCE_COST_SELECTED, CAP_SEARCH_STAT_REQUEST,
     CAP_SEND_POSTCARD, CAP_SEND_USER_REPORT, CAP_SEND_USER_REPORT_WITH_SCREENSHOT,
-    CAP_SET_DISPLAY_NAME, CAP_SIMULATOR_FEATURES, CAP_UNTRUSTED_SIMULATOR_MESSAGE,
-    CAP_UPDATE_AGENT_INFORMATION, CAP_UPDATE_AVATAR_APPEARANCE, CAP_UPDATE_EXPERIENCE,
-    CAP_UPDATE_GESTURE_AGENT_INVENTORY, CAP_UPDATE_GESTURE_TASK_INVENTORY,
+    CAP_SERVER_RELEASE_NOTES, CAP_SET_DISPLAY_NAME, CAP_SIMULATOR_FEATURES,
+    CAP_UNTRUSTED_SIMULATOR_MESSAGE, CAP_UPDATE_AGENT_INFORMATION, CAP_UPDATE_AVATAR_APPEARANCE,
+    CAP_UPDATE_EXPERIENCE, CAP_UPDATE_GESTURE_AGENT_INVENTORY, CAP_UPDATE_GESTURE_TASK_INVENTORY,
     CAP_UPDATE_MATERIAL_AGENT_INVENTORY, CAP_UPDATE_MATERIAL_TASK_INVENTORY,
     CAP_UPDATE_NOTECARD_AGENT_INVENTORY, CAP_UPDATE_NOTECARD_TASK_INVENTORY,
     CAP_UPDATE_SCRIPT_AGENT, CAP_UPDATE_SCRIPT_TASK, CAP_UPDATE_SETTINGS_AGENT_INVENTORY,
@@ -217,6 +217,8 @@ const SERVED_CAPABILITIES: &[&str] = &[
     CAP_INTEREST_LIST,
     CAP_SEND_USER_REPORT,
     CAP_SEND_USER_REPORT_WITH_SCREENSHOT,
+    // The simulator's release notes, a redirect.
+    CAP_SERVER_RELEASE_NOTES,
     // The smaller upload capabilities.
     CAP_MESH_UPLOAD_FLAG,
     CAP_INVENTORY_THUMBNAIL_UPLOAD,
@@ -359,6 +361,9 @@ pub enum CapHandler {
     UserReportScreenshot,
     /// The `MeshUploadFlag` GET: whether the agent may upload mesh.
     MeshUploadFlag,
+    /// The `ServerReleaseNotes` GET: a redirect to the simulator's release
+    /// notes.
+    ServerReleaseNotes,
     /// The two-step `InventoryThumbnailUpload`: what the thumbnail is for,
     /// then the image.
     ThumbnailUpload,
@@ -1325,6 +1330,44 @@ pub struct SimCaps {
     land_products: Vec<crate::LandProduct>,
     /// Which grid's `AgentPreferences` and `UpdateAgentInformation` answer.
     preferences_style: PreferencesStyle,
+    /// Which grid's redirect `ServerReleaseNotes` answers with.
+    release_notes_style: ReleaseNotesStyle,
+}
+
+/// Which live grid's `ServerReleaseNotes` redirect a surface imitates
+/// (server-release-notes, 2026-12-23). Both answer any GET with an empty body
+/// and the page in `Location:`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReleaseNotesStyle {
+    /// OpenSim's `ServerReleaseNotesModule`: `302 Found` to the page its
+    /// `[ServerReleaseNotes] ServerReleaseNotesURL` names (by default
+    /// [`OPENSIM_RELEASE_NOTES_PAGE`]), stating its HTTP server's default
+    /// media type, `text/html;charset=UTF-8`.
+    #[default]
+    OpenSim,
+    /// Second Life: `301 Moved Permanently` with no media type, to the page of
+    /// the simulator's release on `releasenotes.secondlife.com`, named by the
+    /// last word of its version (`…/simulator/2026-11-24.45447161591.html`).
+    SecondLife,
+}
+
+/// The page OpenSim's `ServerReleaseNotesModule` names unless configured
+/// otherwise (`OpenSimDefaults.ini`).
+pub const OPENSIM_RELEASE_NOTES_PAGE: &str = "http://opensimulator.org/wiki/0.9.2.1_Release";
+
+impl ReleaseNotesStyle {
+    /// The page this grid names for a simulator whose channel and version
+    /// read `channel_version`.
+    #[must_use]
+    pub fn page(self, channel_version: &str) -> String {
+        match self {
+            Self::OpenSim => OPENSIM_RELEASE_NOTES_PAGE.to_owned(),
+            Self::SecondLife => {
+                let release = channel_version.split_whitespace().last().unwrap_or("");
+                format!("https://releasenotes.secondlife.com/simulator/{release}.html")
+            }
+        }
+    }
 }
 
 /// Which live grid's `AgentPreferences` (and `UpdateAgentInformation`, the
@@ -1423,6 +1466,7 @@ impl SimCaps {
             display_name_style: DisplayNameStyle::Plain,
             land_products: Vec::new(),
             preferences_style: PreferencesStyle::OpenSim,
+            release_notes_style: ReleaseNotesStyle::OpenSim,
         }
     }
 
@@ -1457,6 +1501,14 @@ impl SimCaps {
     #[must_use]
     pub const fn with_preferences_style(mut self, style: PreferencesStyle) -> Self {
         self.preferences_style = style;
+        self
+    }
+
+    /// The same surface with its `ServerReleaseNotes` redirecting as
+    /// `style`'s grid does — OpenSim's by default.
+    #[must_use]
+    pub const fn with_release_notes_style(mut self, style: ReleaseNotesStyle) -> Self {
+        self.release_notes_style = style;
         self
     }
 
@@ -1506,6 +1558,7 @@ impl SimCaps {
             display_name_style: DisplayNameStyle::Plain,
             land_products: Vec::new(),
             preferences_style: PreferencesStyle::OpenSim,
+            release_notes_style: ReleaseNotesStyle::OpenSim,
         }
     }
 
@@ -1551,6 +1604,7 @@ impl SimCaps {
             CAP_SEND_USER_REPORT => Some(CapHandler::UserReport),
             CAP_SEND_USER_REPORT_WITH_SCREENSHOT => Some(CapHandler::UserReportScreenshot),
             CAP_MESH_UPLOAD_FLAG => Some(CapHandler::MeshUploadFlag),
+            CAP_SERVER_RELEASE_NOTES => Some(CapHandler::ServerReleaseNotes),
             CAP_INVENTORY_THUMBNAIL_UPLOAD => Some(CapHandler::ThumbnailUpload),
             CAP_SEND_POSTCARD => Some(CapHandler::Postcard),
             CAP_UPLOAD_AGENT_PROFILE_IMAGE => Some(CapHandler::ProfileImageUpload),
@@ -1743,6 +1797,9 @@ impl SimCaps {
                     }
                     Some(CapHandler::MeshUploadFlag) => {
                         CapsDispatch::Response(self.dispatch_mesh_upload_flag(sim, request))
+                    }
+                    Some(CapHandler::ServerReleaseNotes) => {
+                        CapsDispatch::Response(self.dispatch_server_release_notes(sim))
                     }
                     Some(CapHandler::ThumbnailUpload) => CapsDispatch::Response(
                         self.dispatch_side_upload(sim, request, CAP_INVENTORY_THUMBNAIL_UPLOAD),
@@ -3184,6 +3241,25 @@ impl SimCaps {
             inventory_flags: answer.inventory_flags,
             ..AssetUploadResponse::default()
         }))
+    }
+
+    /// Serves `ServerReleaseNotes`: an empty answer redirecting to the page
+    /// the surface's [`ReleaseNotesStyle`] names for this simulator, with the
+    /// status and media type its grid states. Neither grid looks at the
+    /// method, so neither does this.
+    fn dispatch_server_release_notes(&self, sim: &SimSession) -> CapsResponse {
+        let channel_version = String::from_utf8_lossy(sim.channel_version());
+        let (status, content_type) = match self.release_notes_style {
+            ReleaseNotesStyle::OpenSim => (302, OPENSIM_DEFAULT_CONTENT_TYPE),
+            ReleaseNotesStyle::SecondLife => (301, ""),
+        };
+        CapsResponse {
+            status,
+            content_type,
+            content_range: None,
+            headers: vec![("location", self.release_notes_style.page(&channel_version))],
+            body: Vec::new(),
+        }
     }
 
     /// Serves `MeshUploadFlag`.
@@ -5596,6 +5672,7 @@ mod tests {
             ("HomeLocation", CapStatus::Served),
             ("UntrustedSimulatorMessage", CapStatus::Served),
             ("UpdateAgentInformation", CapStatus::Served),
+            ("ServerReleaseNotes", CapStatus::Served),
         ];
         let actual: Vec<(&str, CapStatus)> = REQUESTED_CAPABILITIES
             .iter()

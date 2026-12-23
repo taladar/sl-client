@@ -5200,6 +5200,7 @@ about-tab-credits = Credits
 about-tab-licenses = Licenses
 about-intro = Support information about this viewer, the connected grid and the host system. Use Copy to Clipboard when reporting a problem.
 about-copy = Copy to Clipboard
+about-release-notes = Release Notes
 about-credits-intro = sl-client-bevy-viewer is an independent open-source viewer for Second Life and OpenSimulator grids, built from scratch in Rust.
 about-credits-protocol = Second Life and the Second Life protocol are by Linden Research, Inc. (Linden Lab). This viewer speaks the same protocols but shares no code with the official viewer.
 about-credits-reference = The Firestorm viewer project and the OpenSimulator project served as read-only behavioural references; their source made faithful reimplementation possible.

@@ -2814,9 +2814,12 @@ its health and pushes an `AgentStateUpdate` whose preferences, as on aditi, are
 not the stored ones (`arrival_preferences`), and then sends `SimStats` every two
 seconds and the time every ten. Its `AgentPreferences` capability refuses a POST
 that sets nothing, `400` as Second Life does
-(`ImitatedGrid::preferences_style`). An OpenSim-flavoured one names
+(`ImitatedGrid::preferences_style`), and its `ServerReleaseNotes` redirects
+`301` to the `releasenotes.secondlife.com` page of its release
+(`ImitatedGrid::release_notes_style`). An OpenSim-flavoured one names
 nothing, sends neither message and one handshake, echoes the stored preferences
-to that empty POST, and sends the statistics — six more of them — every three
+to that empty POST, redirects `ServerReleaseNotes` `302` to OpenSim's default
+page, and sends the statistics — six more of them — every three
 seconds and the time every 2.55. Both open the arrival with an
 `AgentDataUpdate`, and both regions carry the flags the live grids' stock
 regions do (`STOCK_REGION_FLAGS`) where they used to carry none.

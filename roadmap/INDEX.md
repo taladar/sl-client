@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 252 |
+| ready | 251 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1770 |
+| done | 1771 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,12 +325,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (252)
+## ready (251)
 
 ### viewer
 
-- [`viewer-about-release-notes`](ready/viewer-about-release-notes.md) — Link the
-  simulator's release notes from the About floater
 - [`viewer-ambient-wind-sound`](ready/viewer-ambient-wind-sound.md) — Ambient
   wind sound (blocked by `viewer-audio-backend` (done))
 - [`viewer-animation-explorer`](ready/viewer-animation-explorer.md) — Animation
@@ -1074,7 +1072,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1770)
+## done (1771)
 
 ### protocol
 
@@ -1468,6 +1466,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   About Land floater — Options tab
 - [`viewer-about-landmark-floater`](done/viewer-about-landmark-floater.md) —
   About Landmark floater — full detail view
+- [`viewer-about-release-notes`](done/viewer-about-release-notes.md) — Link the
+  simulator's release notes from the About floater
 - [`viewer-add-friend-offers-silently`](done/viewer-add-friend-offers-silently.md)
   — Add Friend sends the offer silently — no message dialog, no feedback
 - [`viewer-agent-hover-height-ingest`](done/viewer-agent-hover-height-ingest.md)

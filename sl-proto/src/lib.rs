@@ -21,6 +21,7 @@ mod object_update;
 mod parcel_caps;
 mod particles;
 mod region_restart;
+mod release_notes_caps;
 mod scoped_id;
 mod session;
 mod sim_agent_profile;
@@ -92,6 +93,9 @@ pub use particles::{
     decode_particle_system, decode_texture_anim, encode_particle_system, encode_texture_anim,
 };
 pub use region_restart::{REGION_RESTART_MINUTES, REGION_RESTART_SECONDS, RegionRestartNotice};
+pub use release_notes_caps::{
+    ServerReleaseNotes, server_release_notes_answer, server_release_notes_failure,
+};
 pub use scoped_id::{CircuitId, ScopedObjectId, ScopedParcelId};
 pub use session::conversions::parse_task_inventory;
 pub use session::{
@@ -117,9 +121,9 @@ pub use session::{
     CAP_REGION_SCHEDULE, CAP_REMOTE_PARCEL_REQUEST, CAP_RENDER_MATERIALS,
     CAP_REQUEST_TASK_INVENTORY, CAP_RESOURCE_COST_SELECTED, CAP_SEARCH_STAT_REQUEST,
     CAP_SEND_POSTCARD, CAP_SEND_USER_REPORT, CAP_SEND_USER_REPORT_WITH_SCREENSHOT,
-    CAP_SET_DISPLAY_NAME, CAP_SIMULATOR_FEATURES, CAP_UNTRUSTED_SIMULATOR_MESSAGE,
-    CAP_UPDATE_AGENT_INFORMATION, CAP_UPDATE_AVATAR_APPEARANCE, CAP_UPDATE_EXPERIENCE,
-    CAP_UPDATE_GESTURE_AGENT_INVENTORY, CAP_UPDATE_GESTURE_TASK_INVENTORY,
+    CAP_SERVER_RELEASE_NOTES, CAP_SET_DISPLAY_NAME, CAP_SIMULATOR_FEATURES,
+    CAP_UNTRUSTED_SIMULATOR_MESSAGE, CAP_UPDATE_AGENT_INFORMATION, CAP_UPDATE_AVATAR_APPEARANCE,
+    CAP_UPDATE_EXPERIENCE, CAP_UPDATE_GESTURE_AGENT_INVENTORY, CAP_UPDATE_GESTURE_TASK_INVENTORY,
     CAP_UPDATE_MATERIAL_AGENT_INVENTORY, CAP_UPDATE_MATERIAL_TASK_INVENTORY,
     CAP_UPDATE_NOTECARD_AGENT_INVENTORY, CAP_UPDATE_NOTECARD_TASK_INVENTORY,
     CAP_UPDATE_SCRIPT_AGENT, CAP_UPDATE_SCRIPT_TASK, CAP_UPDATE_SETTINGS_AGENT_INVENTORY,
@@ -183,10 +187,10 @@ pub use sim_caps::{
     CapHandler, CapsDispatch, CapsRequest, CapsResponse, ChatSessionAnswer, ChatSessionAsk,
     CopyFromNotecardAnswer, DisplayNameStyle, HomeLocationOutcome, HomeLocationStyle,
     LLSD_XML_CONTENT_TYPE, LlsdLabel, MaterialParamsAnswer, MaterialParamsFault,
-    ModifyRegionOutcome, ObjectMediaAnswer, ObjectMediaCall, ObjectMediaFault, PreferencesStyle,
-    RenderMaterialsAnswer, RenderMaterialsCall, RenderMaterialsUnreadable, ScriptUploadAnswer,
-    SimCaps, TaskItemUploadAsk, UntrustedMessageOutcome, UntrustedMessageStyle, UploadedScript,
-    UploadedScriptItem,
+    ModifyRegionOutcome, OPENSIM_RELEASE_NOTES_PAGE, ObjectMediaAnswer, ObjectMediaCall,
+    ObjectMediaFault, PreferencesStyle, ReleaseNotesStyle, RenderMaterialsAnswer,
+    RenderMaterialsCall, RenderMaterialsUnreadable, ScriptUploadAnswer, SimCaps, TaskItemUploadAsk,
+    UntrustedMessageOutcome, UntrustedMessageStyle, UploadedScript, UploadedScriptItem,
 };
 pub use sim_experiences::SimExperiences;
 pub use sim_groups::{

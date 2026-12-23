@@ -70,6 +70,7 @@
 //! | an arriving agent's own appearance ([`BakePolicy::sends_own_appearance`](crate::BakePolicy::sends_own_appearance)) | sent only to a viewer whose handshake reply set `SUPPORTS_SELF_APPEARANCE` | sent whatever the reply's flags |
 //! | the interest-list switch (`InterestList`, in [`withheld_capabilities`](ImitatedGrid::withheld_capabilities)) | granted, and answered with the mode and the one it replaced | not granted |
 //! | an `AgentPreferences` or `UpdateAgentInformation` POST that sets nothing, and the media type of the answers ([`preferences_style`](ImitatedGrid::preferences_style)) | refused, `400` "Bad Request: InvalidArguments" as `text/plain`; the stored set as LLSD | the stored set echoed; every answer `text/html;charset=UTF-8` |
+//! | the simulator's release notes (`ServerReleaseNotes`, [`release_notes_style`](ImitatedGrid::release_notes_style)) | `301`, no media type, to `releasenotes.secondlife.com/simulator/<release>.html`, the release being the last word of the simulator's version | `302` as `text/html;charset=UTF-8` to the configured page, OpenSim's default one |
 //! | a sit on an object the region does not have ([`SitPolicy::unknown_target`]) | refused at once with the named alert `SitFailNotSameRegion` | not answered: the client's own sit timeout ends it |
 //! | where standing up puts the avatar ([`SitPolicy::stand_forward_m`], [`SitPolicy::stand_up_m`]) | 0.34 m in front of where it sat, at the same height | 0.65 m in front and 0.57 m above |
 //! | the seat position in an `AvatarSitResponse` for a seat with a sit target ([`SitPolicy::response_states_seated_position`]) | where the avatar is put: the target raised by 0.35 m | the target as the script set it, 0.35 m below where the avatar is put |
@@ -352,6 +353,18 @@ impl ImitatedGrid {
         match self {
             Self::SecondLife => sl_proto::PreferencesStyle::SecondLife,
             Self::OpenSim => sl_proto::PreferencesStyle::OpenSim,
+        }
+    }
+
+    /// How this grid's `ServerReleaseNotes` redirects: Second Life `301`
+    /// with no media type to the page of the simulator's release, OpenSim
+    /// `302` as `text/html` to the page its configuration names
+    /// (server-release-notes, 2026-12-23).
+    #[must_use]
+    pub const fn release_notes_style(self) -> sl_proto::ReleaseNotesStyle {
+        match self {
+            Self::SecondLife => sl_proto::ReleaseNotesStyle::SecondLife,
+            Self::OpenSim => sl_proto::ReleaseNotesStyle::OpenSim,
         }
     }
 

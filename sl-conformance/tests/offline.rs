@@ -182,6 +182,7 @@ mod test {
         avatar_render_info => "avatar-render-info" [fake_sl, fake_opensim],
         landmarks_home => "landmarks-home" [fake_sl, fake_opensim],
         maturity_preference => "maturity-preference" [fake_sl, fake_opensim],
+        server_release_notes => "server-release-notes" [fake_sl, fake_opensim],
         script_compile => "script-compile" [fake_sl, fake_opensim],
         script_upload => "script-upload" [fake_sl, fake_opensim],
         script_running => "script-running" [fake_sl, fake_opensim],

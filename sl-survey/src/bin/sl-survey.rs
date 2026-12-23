@@ -702,6 +702,7 @@ impl Survey {
             | Event::AssetUploadFailed { .. }
             | Event::ScriptUploaded { .. }
             | Event::MeshUploadFlag(..)
+            | Event::ServerReleaseNotes(..)
             | Event::InventoryThumbnailUploaded { .. }
             | Event::InventoryThumbnailUploadFailed { .. }
             | Event::PostcardSent

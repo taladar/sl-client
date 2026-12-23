@@ -3203,6 +3203,16 @@ fn apply_command(
                 });
             }
         }
+        Command::RequestServerReleaseNotes => {
+            if let Some(caps) = caps
+                && let Some(url) = caps.map.get(CAP_SERVER_RELEASE_NOTES).cloned()
+            {
+                let events_tx = caps.events_tx.clone();
+                crate::log_context::spawn_thread(move || {
+                    crate::http::run_server_release_notes(&url, &events_tx);
+                });
+            }
+        }
         Command::UploadInventoryThumbnail { target, data } => {
             if let Some(caps) = caps {
                 let asset_tx = caps.asset_tx.clone();

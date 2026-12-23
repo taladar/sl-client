@@ -213,8 +213,9 @@ mod test {
         // (UntrustedSimulatorMessage), and the Marketplace's listing service
         // (DirectDelivery), and "Set Home to Here" (HomeLocation), and the
         // avatars' render info (AvatarRenderInfo), and the reference's
-        // maturity road (UpdateAgentInformation).
-        assert_eq!(granted.len(), 90);
+        // maturity road (UpdateAgentInformation), and the simulator's release
+        // notes (ServerReleaseNotes).
+        assert_eq!(granted.len(), 91);
         Ok(())
     }
 
@@ -1540,6 +1541,53 @@ mod test {
         let flag = sl_proto::MeshUploadStatus::from_reply(&parse_llsd_xml(&reply)?);
         assert_eq!(flag, sl_proto::MeshUploadStatus::Valid);
         assert!(flag.allows_upload());
+        Ok(())
+    }
+
+    /// `ServerReleaseNotes` redirects as each grid does: OpenSim `302` to its
+    /// configured page as `text/html`, Second Life `301` with no media type to
+    /// the page of the simulator's release; the body is empty either way, and
+    /// the client reads the page out of the `Location:`.
+    #[test]
+    fn server_release_notes_redirects_as_each_grid_does() -> Result<(), TestError> {
+        let mut sim = new_sim();
+        sim.set_channel_version(b"Second Life Server 2026-11-24.45447161591");
+        let cases = [
+            (
+                sl_proto::ReleaseNotesStyle::OpenSim,
+                302,
+                "text/html;charset=UTF-8",
+                sl_proto::OPENSIM_RELEASE_NOTES_PAGE,
+            ),
+            (
+                sl_proto::ReleaseNotesStyle::SecondLife,
+                301,
+                "",
+                "https://releasenotes.secondlife.com/simulator/2026-11-24.45447161591.html",
+            ),
+        ];
+        for (style, status, content_type, page) in cases {
+            let mut caps = new_caps()?.with_release_notes_style(style);
+            let path = granted_cap_path(&caps, "ServerReleaseNotes")?;
+            let CapsDispatch::Response(response) =
+                caps.dispatch(&mut sim, &request("GET", &path, b""))
+            else {
+                return Err(format!("{style:?}: expected a response").into());
+            };
+            assert_eq!(response.status, status, "{style:?}");
+            assert_eq!(response.content_type, content_type, "{style:?}");
+            assert!(response.body.is_empty(), "{style:?}");
+            let location = response
+                .headers
+                .iter()
+                .find(|(name, _value)| *name == "location")
+                .map(|(_name, value)| value.as_str());
+            assert_eq!(location, Some(page), "{style:?}");
+            let notes = sl_proto::ServerReleaseNotes::from_answer(
+                &sl_proto::server_release_notes_answer(response.status, location),
+            );
+            assert_eq!(notes.page(), Some(page), "{style:?}");
+        }
         Ok(())
     }
 

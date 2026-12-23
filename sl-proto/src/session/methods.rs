@@ -1457,6 +1457,10 @@ impl Session {
                 let status = crate::MeshUploadStatus::from_reply(body);
                 self.events.push_back(Event::MeshUploadFlag(status));
             }
+            CapsEvent::ServerReleaseNotes => {
+                let notes = crate::ServerReleaseNotes::from_answer(body);
+                self.events.push_back(Event::ServerReleaseNotes(notes));
+            }
             // The reply to an `AgentPreferences` POST: the agent's full stored
             // preferences after the (possibly empty) update.
             CapsEvent::AgentPreferences => match parse_agent_preferences(body) {

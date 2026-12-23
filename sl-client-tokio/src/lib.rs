@@ -102,11 +102,11 @@ use crate::fetch::{fetch_asset_http, fetch_mesh_http, fetch_texture_http};
 use crate::http::{
     ChatSessionPost, answer_friendship, answer_group_invitation, delete_caps_llsd,
     fetch_land_resources, fetch_lsl_syntax, get_avatar_picker_search, get_caps_llsd,
-    get_experience_query, get_task_inventory, group_bans, patch_caps_llsd, post_caps_oneway,
-    post_chat_session_request, post_home_location, post_remote_parcel_request,
-    post_script_metadata, put_agent_profile, put_caps_llsd, search_stat, set_display_name,
-    set_region_schedule, set_terrain_material_overrides, settle_environment_change,
-    upload_profile_image,
+    get_experience_query, get_server_release_notes, get_task_inventory, group_bans,
+    patch_caps_llsd, post_caps_oneway, post_chat_session_request, post_home_location,
+    post_remote_parcel_request, post_script_metadata, put_agent_profile, put_caps_llsd,
+    search_stat, set_display_name, set_region_schedule, set_terrain_material_overrides,
+    settle_environment_change, upload_profile_image,
 };
 use crate::inventory::{
     fetch_ais3_folders, fetch_folder_contents, fetch_group_members, fetch_inventory,
@@ -2152,6 +2152,11 @@ impl Client {
                             Some(Command::RequestMeshUploadFlag) => {
                                 if let Some(url) = caps.get(CAP_MESH_UPLOAD_FLAG).cloned() {
                                     tokio::spawn(get_caps_llsd(url, CAP_MESH_UPLOAD_FLAG, http.clone(), caps_tx.clone()));
+                                }
+                            }
+                            Some(Command::RequestServerReleaseNotes) => {
+                                if let Some(url) = caps.get(CAP_SERVER_RELEASE_NOTES).cloned() {
+                                    tokio::spawn(get_server_release_notes(url, caps_tx.clone()));
                                 }
                             }
                             Some(Command::UploadInventoryThumbnail { target, data }) => {

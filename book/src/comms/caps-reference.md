@@ -53,7 +53,7 @@ grants it, and keep the older path (usually a UDP message) where it does not.
 | `SearchStatRequest` | yes | — | current | **used** since 2026-10-15 (`Command::RequestClassifiedClickStats`); the panel is task `viewer-classified-click-stats` |
 | `SearchStatTracking` | yes | — | telemetry | task `viewer-telemetry-opt-in` |
 | `SendPostcard` | yes | — | current | **used** since 2026-10-13 (`Command::SendPostcardViaCaps`); the viewer side is task `viewer-snapshot-postcard` |
-| `ServerReleaseNotes` | yes | yes | current | task `viewer-about-release-notes` |
+| `ServerReleaseNotes` | yes | yes | current | **used** since 2026-12-23 (`Command::RequestServerReleaseNotes`); measured in [Capabilities § The simulator's release notes](../gridspec/capabilities.md#the-simulators-release-notes); the About floater links it |
 | `SetDisplayName` | yes | — | current | **used** since 2026-10-15 (`Command::SetDisplayName`); the dialog is task `viewer-display-name-set` |
 | `SimConsoleAsync` | yes | yes | current (admin) | task `viewer-region-debug-console` |
 | `SpatialVoiceModerationRequest` | yes | — | current | task `viewer-nearby-voice-moderation` |
@@ -216,7 +216,11 @@ description}]`, mapping a land `ProductSKU` to a land-type name. The SKU only
 arrives in the LLSD forms of `DirLandReply` / `PlacesReply`.
 
 **`ServerReleaseNotes`** (`llfloaterabout.cpp`). GET with redirects off; the
-`Location:` header is the release-notes URL.
+`Location:` header is the release-notes URL. Second Life answers `301` with no
+body to its `releasenotes.secondlife.com` page for the simulator's release,
+OpenSim `302` to the page its configuration names
+([Capabilities § The simulator's release notes](../gridspec/capabilities.md#the-simulators-release-notes)).
+Driven by `RequestServerReleaseNotes`.
 
 ## Inventory, assets and objects
 

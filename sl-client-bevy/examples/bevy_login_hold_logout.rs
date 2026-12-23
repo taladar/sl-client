@@ -346,6 +346,7 @@ fn on_events(
             | SlSessionEvent::AssetUploadFailed { .. }
             | SlSessionEvent::ScriptUploaded { .. }
             | SlSessionEvent::MeshUploadFlag(..)
+            | SlSessionEvent::ServerReleaseNotes(..)
             | SlSessionEvent::InventoryThumbnailUploaded { .. }
             | SlSessionEvent::InventoryThumbnailUploadFailed { .. }
             | SlSessionEvent::PostcardSent

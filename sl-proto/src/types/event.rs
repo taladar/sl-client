@@ -2114,6 +2114,9 @@ pub enum Event {
     /// Whether the agent may upload mesh, in reply to a
     /// [`Command::RequestMeshUploadFlag`](crate::Command::RequestMeshUploadFlag).
     MeshUploadFlag(MeshUploadStatus),
+    /// Which page holds the region's simulator release notes, in reply to a
+    /// [`Command::RequestServerReleaseNotes`](crate::Command::RequestServerReleaseNotes).
+    ServerReleaseNotes(crate::ServerReleaseNotes),
     /// An inventory thumbnail was uploaded
     /// ([`Command::UploadInventoryThumbnail`](crate::Command::UploadInventoryThumbnail))
     /// and the grid set it on its target.
