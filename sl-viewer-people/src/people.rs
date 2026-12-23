@@ -13,12 +13,13 @@
 //!
 //! # Scope of this task
 //!
-//! Only the **Friends** list is wired here; the **Groups** and **Blocked**
-//! sub-tabs' content slots are spawned here but filled by [`crate::groups`]
-//! (the `viewer-social-groups` task) and [`crate::blocked`] (the
-//! `viewer-block-list` task). The nearby-avatars-with-distances list is the
-//! separate **radar** (`viewer-avatar-radar`), and the reference's Recent tab
-//! is not built.
+//! Only the **Friends** list is wired here; the **Groups**, **Recent**,
+//! **Blocked** and **Contact Sets** sub-tabs' content slots are spawned here
+//! but filled by [`crate::groups`] (the `viewer-social-groups` task),
+//! [`crate::recent`] (`viewer-recent-people`), [`crate::blocked`] (the
+//! `viewer-block-list` task) and [`crate::contact_sets_panel`]. The
+//! nearby-avatars-with-distances list is the separate **radar**
+//! (`viewer-avatar-radar`).
 //!
 //! # Model + ECS mirror
 //!
@@ -149,6 +150,9 @@ const FRIENDS_TAB_KEY: &str = "people-friends-tab";
 /// The Fluent key for the Groups sub-tab's label.
 const GROUPS_TAB_KEY: &str = "people-groups-tab";
 
+/// The Fluent key for the Recent sub-tab's label.
+const RECENT_TAB_KEY: &str = "people-recent-tab";
+
 /// The Fluent key for the Blocked sub-tab's label.
 const BLOCKED_TAB_KEY: &str = "people-blocked-tab";
 
@@ -223,11 +227,15 @@ const FRIENDS_TAB_INDEX: usize = 0;
 /// The Groups sub-tab's index in the sub-strip.
 const GROUPS_TAB_INDEX: usize = 1;
 
+/// The Recent sub-tab's index in the sub-strip — after Groups, where the
+/// reference's People floater keeps it.
+const RECENT_TAB_INDEX: usize = 2;
+
 /// The Blocked sub-tab's index in the sub-strip.
-const BLOCKED_TAB_INDEX: usize = 2;
+const BLOCKED_TAB_INDEX: usize = 3;
 
 /// The Contact Sets sub-tab's index in the sub-strip.
-const CONTACT_SETS_TAB_INDEX: usize = 3;
+const CONTACT_SETS_TAB_INDEX: usize = 4;
 
 /// The persisted-setting name for the friends-table sort order.
 const FRIENDS_SORT_SETTING: &str = "friends_sort";
@@ -923,6 +931,10 @@ pub(crate) struct PeopleUi {
     /// deferred-into-another-plugin arrangement this pane itself uses with the
     /// `ConversationsUi` strip.
     groups_content: Entity,
+    /// The Recent sub-tab content container, shown for the Recent tab. Like
+    /// [`Self::groups_content`] it is spawned here but filled by
+    /// [`crate::recent`], which owns the recent-people list.
+    recent_content: Entity,
     /// The Blocked sub-tab content container, shown for the Blocked tab. Like
     /// [`Self::groups_content`] it is spawned here (so the sub-tab switch owns
     /// its visibility) but filled by [`crate::blocked`], which owns the mute
@@ -953,6 +965,13 @@ impl PeopleUi {
     /// [`refresh_people`]).
     pub(crate) const fn groups_content(&self) -> Entity {
         self.groups_content
+    }
+
+    /// The Recent sub-tab content container, so [`crate::recent`] can build
+    /// the recent-people list into the same pane (see
+    /// [`Self::groups_content`]).
+    pub(crate) const fn recent_content(&self) -> Entity {
+        self.recent_content
     }
 
     /// The Blocked sub-tab content container, so [`crate::blocked`] can build
@@ -1237,6 +1256,7 @@ fn spawn_people_tab(
         friends_viewport: parts.friends_viewport,
         friend_actions: parts.friend_actions,
         groups_content: parts.groups_content,
+        recent_content: parts.recent_content,
         blocked_content: parts.blocked_content,
         contact_sets_content: parts.contact_sets_content,
         name_arrow: parts.name_arrow,
@@ -1267,6 +1287,8 @@ struct PeoplePaneParts {
     friend_actions: Vec<FriendActionButton>,
     /// The Groups sub-tab's (empty) content slot.
     groups_content: Entity,
+    /// The Recent sub-tab's (empty) content slot.
+    recent_content: Entity,
     /// The Blocked sub-tab's (empty) content slot.
     blocked_content: Entity,
     /// The Contact Sets sub-tab's (empty) content slot.
@@ -1323,6 +1345,7 @@ fn spawn_people_pane(
             labels: &[
                 FRIENDS_TAB_KEY.to_owned(),
                 GROUPS_TAB_KEY.to_owned(),
+                RECENT_TAB_KEY.to_owned(),
                 BLOCKED_TAB_KEY.to_owned(),
                 CONTACT_SETS_TAB_KEY.to_owned(),
             ],
@@ -1345,6 +1368,7 @@ fn spawn_people_pane(
         friend_actions,
     ) = spawn_friends_content(commands, pane, icons, font_size);
     let groups_content = spawn_groups_content(commands, pane);
+    let recent_content = spawn_recent_content(commands, pane);
     let blocked_content = spawn_blocked_content(commands, pane);
     let contact_sets_content = spawn_contact_sets_content(commands, pane);
 
@@ -1357,6 +1381,7 @@ fn spawn_people_pane(
         friends_viewport,
         friend_actions,
         groups_content,
+        recent_content,
         blocked_content,
         contact_sets_content,
         name_arrow,
@@ -1409,6 +1434,7 @@ fn compose_people_specimen(
     });
     let parts = spawn_people_pane(&mut commands, strip, panel_area, &icons, font_size);
     crate::groups::spawn_groups_list(&mut commands, parts.groups_content, font_size);
+    crate::recent::spawn_recent_list(&mut commands, parts.recent_content, font_size);
     crate::blocked::spawn_blocked_list(&mut commands, parts.blocked_content, font_size);
     crate::contact_sets_panel::spawn_contact_sets_list(
         &mut commands,
@@ -1891,6 +1917,25 @@ fn spawn_groups_content(commands: &mut Commands, pane: Entity) -> Entity {
         .id()
 }
 
+/// Spawn the Recent sub-tab content container — the same empty, hidden slot
+/// arrangement as [`spawn_groups_content`]; the recent-people list that fills
+/// it is [`crate::recent`]'s job (the `viewer-recent-people` task).
+fn spawn_recent_content(commands: &mut Commands, pane: Entity) -> Entity {
+    commands
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                flex_grow: 1.0,
+                min_height: Val::Px(0.0),
+                display: Display::None,
+                ..column(Val::ZERO)
+            },
+            Name::new("people-recent-content"),
+            ChildOf(pane),
+        ))
+        .id()
+}
+
 /// Spawn the Contact Sets sub-tab content container — the same empty, hidden
 /// slot arrangement as [`spawn_groups_content`]; the contact-set UI that fills
 /// it is [`crate::contact_sets_panel`]'s job (the `viewer-contact-sets` task).
@@ -2368,6 +2413,11 @@ fn refresh_people(
         &mut chrome.nodes,
         ui.groups_content,
         sub_tab == GROUPS_TAB_INDEX,
+    );
+    set_display(
+        &mut chrome.nodes,
+        ui.recent_content,
+        sub_tab == RECENT_TAB_INDEX,
     );
     set_display(
         &mut chrome.nodes,
@@ -3193,6 +3243,7 @@ mod tests {
             friends_viewport,
             friend_actions: Vec::new(),
             groups_content: Entity::PLACEHOLDER,
+            recent_content: Entity::PLACEHOLDER,
             blocked_content: Entity::PLACEHOLDER,
             contact_sets_content: Entity::PLACEHOLDER,
             name_arrow: Entity::PLACEHOLDER,

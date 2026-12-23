@@ -98,3 +98,4 @@ pub mod people;
 pub mod presence;
 pub mod radar;
 pub mod radar_model;
+pub mod recent;

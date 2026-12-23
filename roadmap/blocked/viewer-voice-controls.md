@@ -41,6 +41,13 @@ Reference (Firestorm, read-only): `fsfloatervoicecontrols`,
 
 Deps: [[viewer-voice-audio]] (transport, activity data, gain control).
 
+## From viewer-recent-people (2026-12-23)
+
+The reference files a caller in Recent People when an incoming call rings
+(`llimview.cpp`, even if it is declined) and a voice channel's other party
+(`llvoicechannel.cpp`). Add those to
+`sl_viewer_people::recent::record_recent_interactions` with the call events.
+
 ## Parity-audit addendum (2026-08-19)
 
 Additional placement from Firestorm: the **voice level monitor

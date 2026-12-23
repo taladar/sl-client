@@ -838,6 +838,11 @@ impl Plugin for ViewerUiPlugins {
             // the Groups sub-tab of the People pane. After PeoplePlugin, whose Groups
             // content slot it fills.
             .add_plugins(GroupsPlugin)
+            // Recent People (viewer-recent-people): the residents the agent dealt with
+            // lately, filed from the wire traffic, and the Recent sub-tab of the People
+            // pane that lists them. After PeoplePlugin, whose Recent content slot it
+            // fills.
+            .add_plugins(sl_viewer_people::recent::RecentPlugin)
             // The Blocked Residents & Objects list (viewer-block-list): the mute list
             // built into the Blocked sub-tab of the People pane, plus the by-name block
             // floater. After PeoplePlugin, whose Blocked content slot it fills.

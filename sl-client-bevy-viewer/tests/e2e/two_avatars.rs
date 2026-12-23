@@ -15,6 +15,8 @@
 //! - an Unavailable reply is sent again once its conversation is closed, and
 //!   a contact set's own reply is the one a member hears;
 //! - the own typing is told to the grid, and another resident's typing shows;
+//! - a resident who spoke nearby and one who sent an IM are listed in the
+//!   Recent tab, the most recent first, and a double-click IMs them;
 //! - the radar's row menu tracks, teleports to, offers friendship to, blocks
 //!   and derenders a resident (with what they wear); its sort survives a
 //!   relog; an arrival raises a toast and a sound; a neighbour region's
@@ -1251,6 +1253,85 @@ pub(crate) mod test {
                     }
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// **Recent People**: a resident speaking in nearby chat and a stranger's
+    /// IM each file them in the People pane's Recent tab, the most recent
+    /// first, each with how long ago; the own avatar is never listed; and a
+    /// double-click on a row opens an IM with them, as the reference's
+    /// `onAvatarListDoubleClicked` does.
+    #[sl_e2e::stage_test]
+    fn who_the_agent_just_dealt_with_is_listed_as_recent() -> Result<(), TestError> {
+        stage("recent_people", &["Alpha"])
+            .region(catalogue()?)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let npc = alpha.world().avatar(NEAR_NPC).timeout(WAIT).node().await?;
+                npc_says(stage, &npc, ChatType::Normal, "remember me").await?;
+                let window = people_tab(alpha, "people-recent-tab").await?;
+                let row =
+                    |name: &str| window.get(Locator::role(Role::ListItem).name_containing(name));
+                let _speaker = alpha
+                    .expect(&row(NEAR_NPC))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+
+                let stranger = AgentKey::from(Uuid::from_u128(STRANGER));
+                deliver(
+                    stage,
+                    "Alpha",
+                    &im_from(stage, "Alpha", stranger, STRANGER_NAME, "Hi there")?,
+                )
+                .await?;
+                // The IM opened its conversation; come back to the list.
+                let window = people_tab(alpha, "people-recent-tab").await?;
+                let _writer = alpha
+                    .expect(&row(STRANGER_NAME))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+
+                let named: Vec<String> = window
+                    .get(Locator::role(Role::ListItem))
+                    .nodes()
+                    .await?
+                    .into_iter()
+                    .filter_map(|node| node.name)
+                    .filter(|name| !name.trim().is_empty())
+                    .collect();
+                let [newest, older] = named.as_slice() else {
+                    return Err(
+                        format!("two residents, no more (not the own avatar): {named:?}").into(),
+                    );
+                };
+                assert!(
+                    newest.contains(STRANGER_NAME) && older.contains(NEAR_NPC),
+                    "the most recent first: {named:?}"
+                );
+                // Fluent wraps the count in isolation marks.
+                let says_seconds = |name: &String| {
+                    name.replace(['\u{2068}', '\u{2069}'], "")
+                        .split_whitespace()
+                        .any(|word| {
+                            word.ends_with('s') && word.trim_end_matches('s').parse::<u64>().is_ok()
+                        })
+                };
+                assert!(
+                    named.iter().all(says_seconds),
+                    "each row says how many seconds ago: {named:?}"
+                );
+
+                let _opened = row(NEAR_NPC).double_click().await?;
+                let conversations = alpha.open_floater("conversations").await?;
+                let _im = alpha
+                    .expect(&conversations.get(Locator::role(Role::Tab).name_containing(NEAR_NPC)))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
                 Ok(())
             })?;
         Ok(())

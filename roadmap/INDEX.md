@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 251 |
+| ready | 250 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1771 |
+| done | 1772 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (251)
+## ready (250)
 
 ### viewer
 
@@ -757,8 +757,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   is logging out while a quit waits for the grid
 - [`viewer-r17a`](ready/viewer-r17a-verify-the-shoe-lift-on-a-shod-avatar.md) —
   Verify the shoe lift live on a shod avatar
-- [`viewer-recent-people`](ready/viewer-recent-people.md) — Recent People — the
-  list of residents you just dealt with, and its tab
 - [`viewer-region-debug-console`](ready/viewer-region-debug-console.md) — Region
   (sim) debug console (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-region-entry-maturity-gate`](ready/viewer-region-entry-maturity-gate.md)
@@ -1072,7 +1070,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1771)
+## done (1772)
 
 ### protocol
 
@@ -3035,6 +3033,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   mirrors (hero probes)
 - [`viewer-reattached-rigged-mesh-renders-static-mislocated`](done/viewer-reattached-rigged-mesh-renders-static-mislocated.md)
   — Re-attached rigged mesh renders static and mislocated (fine at login)
+- [`viewer-recent-people`](done/viewer-recent-people.md) — Recent People — the
+  list of residents you just dealt with, and its tab
 - [`viewer-refused-capability-silent-drops`](done/viewer-refused-capability-silent-drops.md)
   — Commands for a capability the grid refuses are dropped without a word
 - [`viewer-region-environment-panel`](done/viewer-region-environment-panel.md) —

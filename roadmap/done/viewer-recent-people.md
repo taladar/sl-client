@@ -2,7 +2,7 @@
 id: viewer-recent-people
 title: Recent People — the list of residents you just dealt with, and its tab
 topic: viewer
-status: ready
+status: done
 origin: the reference's `LLRecentPeople::add` had no counterpart here, found
   wiring the friendship-offer prompt ([[viewer-add-friend-offers-silently]],
   2026-09-11)
@@ -127,3 +127,52 @@ Reference (Firestorm, read-only): `llrecentpeople.{h,cpp}`,
 `llpanelpeople.cpp` (`LLRecentListUpdater`, `mRecentList`, the
 `People.Recent.ViewSort` handlers), `panel_people.xml` (`recent_panel`),
 `menu_people_recent_view.xml`, `llavatarlist.cpp` (the last-interaction column).
+
+## Done (2026-12-23)
+
+- **Model**: `RecentPeople` in `sl-viewer-social` (`recent.rs`), not
+  `sl-viewer-world-api`: the social models left the world API in its split,
+  and `MuteModel` / `FriendsModel` live there now. Agent to last interaction
+  (the app's elapsed real time), the own agent and the nil id refused, a
+  repeat replacing the time, newest first, a revision for views. No group
+  refusal: every writer hands it an `AgentKey`, and a group session is keyed
+  by a `GroupKey`.
+- **One way in**: not a `NoteRecentInteraction` message but one recorder,
+  `sl_viewer_people::recent::record_recent_interactions`, reading the traffic
+  itself. Received: a resident's nearby-chat line, a 1:1 IM (not a group's),
+  an ad-hoc conference line. Sent: `InstantMessage`, `StartConference`
+  (its invitees), `AcceptFriendship`, `OfferTeleport`, `GiveInventory` /
+  `GiveInventoryFolder`, `AcceptInventoryOffer` / `DeclineInventoryOffer` of
+  a resident's offer (not an object's). And every `RequestFriendship`, as
+  the reference files when the Add Friend dialog opens. A message would have
+  needed a writer in every feature; reading the wire files a surface added
+  later with nothing to remember. The guards sit in that one place: the own
+  agent, a sender whose text is blocked (the reference drops their lines
+  before anything files them), and RLV: a nearby speaker and a teleport
+  offer's target only where `@shownames` does not hide them, a give and an
+  answered offer also when they are not nearby.
+- **The tab**: Recent, after Groups (the reference's place), filled by
+  `sl_viewer_people::recent`. A name filter, a multi-select table of the
+  resident and how long ago (the reference's `[COUNT]s` / `m` / `h` / `d` /
+  `w` / `mon` / `y`, redrawn each second), sorted by age by default (Sort
+  by Most Recent) or by name (Sort by Name) through the headers, the sort
+  and widths persisted. A count line, or "No recent people.". An action
+  column and a right-click menu: Profile (one row), IM (one row an IM,
+  several a conference), Offer Teleport, Add Friend, Remove Friend, Block.
+  A double-click IMs. Under `@shownames` the rows show RLV's stand-in names
+  and a hidden resident cannot be acted on, as on the radar.
+- Tests: the model (own agent, replace, order), which traffic files whom
+  (an object's line, a group IM and an object's offer file nobody), the RLV
+  weighing, the recorder in an app (own line and a blocked resident's line
+  file nobody), the age units, the filter, the sort and the menu tokens.
+  The e2e stage `who_the_agent_just_dealt_with_is_listed_as_recent` has the
+  catalogue NPC speak and a stranger IM, checks both rows, newest first,
+  with their ages and without the own avatar, and double-clicks one into an
+  IM.
+
+Differences from the reference: an open IM or profile with a hidden
+resident does not let a give or an answered offer through under
+`@shownames`; a started conference files its invitees, not its online
+speakers; the view menu's people-icons toggle is not built (the list has no
+icons). The voice triggers wait for voice ([[viewer-voice-controls]]). Not
+checked live.

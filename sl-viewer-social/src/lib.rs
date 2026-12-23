@@ -1,7 +1,8 @@
 //! Who the agent knows, blocks and belongs to, and whether it is here.
 //!
-//! The mute list, the buddy list, the group memberships, the away / Do Not
-//! Disturb state and what the map surfaces are pointing at. `sl-viewer-people`
+//! The mute list, the buddy list, the group memberships, the residents the
+//! agent dealt with lately, the away / Do Not Disturb state and what the map
+//! surfaces are pointing at. `sl-viewer-people`
 //! and the session runtime fill these; the name tags, the radar, the chat
 //! surfaces, the minimap and every menu that offers to block, friend or IM
 //! someone read them.
@@ -28,12 +29,14 @@ pub mod groups;
 pub mod map_tracking;
 pub mod mute;
 pub mod presence;
+pub mod recent;
 
 pub use friends::*;
 pub use groups::*;
 pub use map_tracking::*;
 pub use mute::*;
 pub use presence::*;
+pub use recent::*;
 
 use sl_client_bevy::Uuid;
 

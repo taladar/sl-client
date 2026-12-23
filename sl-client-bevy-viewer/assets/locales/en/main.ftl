@@ -80,6 +80,7 @@ people-tab = People
 # The Friends / Groups / Blocked sub-tabs inside the People pane.
 people-friends-tab = Friends
 people-groups-tab = Groups
+people-recent-tab = Recent
 people-blocked-tab = Blocked
 people-contact-sets-tab = Contact Sets
 # The friends-table column headers (always shown, even for an empty list).
@@ -137,6 +138,38 @@ groups-action-leave = Leave
 groups-leave-confirm-prompt = Leave the group "{ $name }"?
 groups-leave-confirm-yes = Leave
 groups-leave-confirm-no = Cancel
+
+## The Recent People list (viewer-recent-people), hosted in the Recent sub-tab
+## of the People pane — the residents the agent dealt with this session, and
+## how long ago.
+
+# The recent-table column headers.
+recent-col-name = Name
+recent-col-age = When
+# The prompt in the empty filter box above the list.
+recent-filter-placeholder = Filter by name
+# The count line under the list: how many residents the filter shows out of
+# how many are on the list.
+recent-count = { $shown } of { $total } recent
+# The line under an empty list.
+recent-empty = No recent people.
+# How long ago the last interaction was, in the largest whole unit.
+recent-age-seconds = { $count }s
+recent-age-minutes = { $count }m
+recent-age-hours = { $count }h
+recent-age-days = { $count }d
+recent-age-weeks = { $count }w
+recent-age-months = { $count }mon
+recent-age-years = { $count }y
+# The action buttons beside the list, and the row menu's entries.
+recent-action-profile = Profile
+recent-action-im = IM
+recent-action-teleport = Offer Teleport
+recent-action-add-friend = Add Friend
+recent-action-remove-friend = Remove Friend
+recent-action-block = Block
+# The row menu's title.
+menu-recent-recent = Recent
 
 ## The Blocked Residents & Objects list (viewer-block-list), hosted in the
 ## Blocked sub-tab of the People pane — the agent's mute list, with the
