@@ -33,6 +33,7 @@ use crate::error::AudioError;
 use crate::eviction::{Decision, Importance, SoundPriority, VoicePool};
 use crate::listener::Listener;
 use crate::push::{ProducerSlot, PushProducer, PushStreamConfig, install_stream, push_stream};
+use crate::wind::{WindNode, WindTargets};
 
 /// An opaque handle to a playing voice (a clip triggered on the mixer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -264,6 +265,18 @@ pub struct Mixer {
     next_voice: u64,
     /// Monotonic stream id counter.
     next_stream: u64,
+    /// The procedural wind on [`Bus::Ambient`], once [`Mixer::set_wind`] first
+    /// asked for it.
+    wind: Option<WindSource>,
+}
+
+/// The wind node in the graph.
+#[derive(Debug, Clone, Copy)]
+struct WindSource {
+    /// The wind node's id.
+    node_id: NodeID,
+    /// A local copy of its parameters, diffed into parameter changes.
+    node: WindNode,
 }
 
 impl std::fmt::Debug for Mixer {
@@ -300,6 +313,7 @@ impl Mixer {
             listener: Listener::default(),
             next_voice: 0,
             next_stream: 0,
+            wind: None,
         })
     }
 
@@ -660,6 +674,37 @@ impl Mixer {
         }
     }
 
+    /// Set what the procedural wind on [`Bus::Ambient`] sounds like (see
+    /// [`crate::wind`]). The first call adds the wind to the graph; later calls
+    /// change its parameters, which the generator glides towards rather than
+    /// jumping to. A no-op until the device is started.
+    pub fn set_wind(&mut self, targets: WindTargets) {
+        let updated = WindNode::from_targets(targets);
+        if let Some(wind) = self.wind.as_mut() {
+            if wind.node != updated {
+                let mut queue = self.cx.event_queue(wind.node_id);
+                updated.diff(&wind.node, PathBuilder::default(), &mut queue);
+                wind.node = updated;
+            }
+            return;
+        }
+        if self.is_started() {
+            self.wind = self.add_wind(updated);
+        }
+    }
+
+    /// Add a wind node playing `node`'s parameters to the graph, feeding
+    /// [`Bus::Ambient`].
+    fn add_wind(&mut self, node: WindNode) -> Option<WindSource> {
+        let bus_id = self.bus_node_id(Bus::Ambient)?;
+        let node_id = self.cx.add_node(node, None).ok()?;
+        if self.cx.connect_stereo(node_id, bus_id, false).is_err() {
+            self.drop_node(node_id);
+            return None;
+        }
+        Some(WindSource { node_id, node })
+    }
+
     /// Close a pushed-PCM stream, removing its nodes.
     pub fn close_stream(&mut self, id: StreamId) {
         if let Some(stream) = self.streams.remove(&id) {
@@ -698,11 +743,16 @@ impl Mixer {
         let cap = self.pool.capacity();
         self.pool = VoicePool::new(cap);
         self.streams.clear();
+        let wind = self.wind.take().map(|wind| wind.node);
         self.stream = None;
         self.sample_rate = None;
 
         // Open the new device (sets the output sample rate).
         self.start(device)?;
+        // The wind carries on where it was, gliding in again from silence.
+        if let Some(node) = wind {
+            self.wind = self.add_wind(node);
+        }
         let out_sr = self
             .sample_rate
             .ok_or_else(|| AudioError::Stream("no sample rate after restart".to_owned()))?;

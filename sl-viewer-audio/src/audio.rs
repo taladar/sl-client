@@ -177,7 +177,7 @@ fn own_avatar_position(
 /// Runs in `Last` so any sound a producer triggered during `Update` is committed
 /// once, after the scene has settled — a single graph recompile per frame no
 /// matter how many sounds started.
-fn drive_audio(
+pub(crate) fn drive_audio(
     mixer: Option<NonSendMut<Mixer>>,
     camera: Query<&GlobalTransform, With<ViewerCamera>>,
     settings: Option<Res<ViewerSettings>>,

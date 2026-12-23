@@ -216,7 +216,7 @@ use sl_client_common::lsl_syntax_cache::LslSyntaxCache;
 
 pub use crate::world::{
     SlAgentParcel, SlCurrentRegion, SlIdentity, SlNeighbor, SlParcel, SlParcelOverlay, SlRegion,
-    SlRegionFlags, SlRegionIdentity, SlRegionLimits,
+    SlRegionFlags, SlRegionIdentity, SlRegionLimits, SlRegionWind,
 };
 
 /// How long to wait for a single CAPS event-queue long-poll before retrying.

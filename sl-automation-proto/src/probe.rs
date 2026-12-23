@@ -427,6 +427,34 @@ pub struct MaterialsReadout {
     pub faces: Vec<MaterialFaceReadout>,
 }
 
+/// The ambient wind noise: what the viewer hears the wind as, and why. All of
+/// it is computed whether or not an audio device is open; `playing` says
+/// whether one is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WindReadout {
+    /// Whether the wind is to be heard: the agent flies above the water.
+    pub heard: bool,
+    /// How far the wind has faded in, `0` silent to `1` full; it moves over
+    /// two seconds towards `1` while `heard` and towards `0` otherwise.
+    pub fade: f32,
+    /// The region's own (east, north) wind at the agent, in metres per second,
+    /// once the region has sent its wind field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region_wind: Option<[f32; 2]>,
+    /// The apparent wind in the agent's frame (forward, left, up), in metres
+    /// per second: the region's wind scaled by `AudioLevelWind`, less the
+    /// agent's own velocity.
+    pub apparent: [f32; 3],
+    /// The gain the wind noise glides towards.
+    pub gain: f32,
+    /// The filter centre frequency it glides towards, in Hz.
+    pub frequency: f32,
+    /// The share of it the right ear gets, `0` all left to `1` all right.
+    pub pan_right: f32,
+    /// Whether the mixer plays it: an audio device is open.
+    pub playing: bool,
+}
+
 /// One face's glTF render material.
 ///
 /// A material that arrived and is drawn reads `decoded` with `loaded` and a
@@ -825,6 +853,7 @@ mod tests {
     use serde::Serialize;
     use serde::de::DeserializeOwned;
 
+    use super::WindReadout;
     use super::{
         AgentReadout, CameraView, ChatKind, ClockTime, ConversationReadout, ConversationRef,
         DiagnosticLine, DiagnosticsReadout, EnvironmentReadout, InventoryEntry,
@@ -1164,6 +1193,30 @@ mod tests {
         );
         let nothing = round_trip(&MaterialsReadout::default())?;
         assert_eq!(nothing, "{}");
+        Ok(())
+    }
+
+    #[test]
+    fn wind_round_trip() -> Result<(), serde_json::Error> {
+        let json = round_trip(&WindReadout {
+            heard: true,
+            fade: 0.5,
+            region_wind: Some([2.0, -1.0]),
+            apparent: [-10.0, 0.5, 0.0],
+            gain: 0.25,
+            frequency: 120.0,
+            pan_right: 0.5,
+            playing: false,
+        })?;
+        assert_eq!(
+            json,
+            r#"{"heard":true,"fade":0.5,"region_wind":[2.0,-1.0],"apparent":[-10.0,0.5,0.0],"gain":0.25,"frequency":120.0,"pan_right":0.5,"playing":false}"#
+        );
+        let still = round_trip(&WindReadout::default())?;
+        assert_eq!(
+            still,
+            r#"{"heard":false,"fade":0.0,"apparent":[0.0,0.0,0.0],"gain":0.0,"frequency":0.0,"pan_right":0.0,"playing":false}"#
+        );
         Ok(())
     }
 

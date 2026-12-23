@@ -267,6 +267,10 @@ pub enum Verb {
     /// asset, whether it is loaded, whether an override is layered on it, and
     /// the metallic and roughness the face draws with.
     Materials,
+    /// Print the ambient wind noise: whether it is heard and how far it has
+    /// faded in, the region's wind at the agent, the apparent wind, and the
+    /// gain, frequency and pan the noise glides towards.
+    Wind,
     /// Answer the file dialog the viewer waits on — an Import's, a bulk
     /// import's — with a file or a folder, or cancel it; waits for one to be
     /// asked for. Only a `--headless` viewer waits; a windowed one shows the

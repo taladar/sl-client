@@ -36,6 +36,7 @@ pub(crate) use sl_viewer_ui_widgets::settings_binding;
 pub(crate) use sl_viewer_ui_widgets::ui_slider;
 pub(crate) use sl_viewer_world_api as world_api;
 
+pub mod ambient_wind;
 pub mod audio;
 pub mod parcel_audio;
 pub mod volume_panel;

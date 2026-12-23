@@ -1102,6 +1102,8 @@ impl Plugin for ViewerShellPlugins {
         if self.audio_device {
             app.add_plugins(crate::audio::AudioPlugin);
         }
+        // Worked out with or without a device, so the automation reads it.
+        app.add_plugins(crate::ambient_wind::AmbientWindPlugin);
         app
             // The shared sound-asset fetch/decode/cache (viewer-in-world-sounds,
             // viewer-ui-sound-effects) and the in-world spatial-sound producer that

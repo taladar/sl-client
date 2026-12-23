@@ -105,7 +105,7 @@ pub use crate::probe::{
     MirrorsReadout, NotificationReadout, OfferedButton, ParcelMediaReadout, ParticleCloudReadout,
     ParticlesReadout, PbrFactors, QuiescenceReadout, RegionReadout, SelectedObject, SkyReadout,
     SpeakerKind, StatusReadout, TeleportReadout, TeleportState, TranscriptLine, WaterReadout,
-    WorldMapReadout,
+    WindReadout, WorldMapReadout,
 };
 pub use crate::report::FailureReport;
 pub use crate::selector::SelectorError;

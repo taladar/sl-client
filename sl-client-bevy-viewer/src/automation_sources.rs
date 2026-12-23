@@ -39,6 +39,27 @@ pub(crate) fn probe_sources() -> ProbeSources {
         mirrors: Some(mirrors),
         particles: Some(particles),
         materials: Some(materials),
+        wind: Some(wind),
+    }
+}
+
+/// The ambient wind as the audio layer last worked it out, and whether a mixer
+/// plays it.
+fn wind(world: &mut World) -> sl_viewer_automation::WindReadout {
+    use crate::ambient_wind::AmbientWind;
+
+    let Some(wind) = world.get_resource::<AmbientWind>() else {
+        return sl_viewer_automation::WindReadout::default();
+    };
+    sl_viewer_automation::WindReadout {
+        heard: wind.heard,
+        fade: wind.fade,
+        region_wind: wind.region_wind.map(|(east, north)| [east, north]),
+        apparent: wind.apparent,
+        gain: wind.targets.gain,
+        frequency: wind.targets.frequency,
+        pan_right: wind.targets.pan_right,
+        playing: wind.playing,
     }
 }
 

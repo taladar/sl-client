@@ -428,6 +428,7 @@ const fn event_name(event: &Event) -> &'static str {
         Event::ParcelExperiences { .. } => "parcel_experiences",
         Event::TerrainPatch(..) => "terrain_patch",
         Event::TerrainLayerBatch(..) => "terrain_layer_batch",
+        Event::RegionWind(..) => "region_wind",
         Event::TextureReceived(..) => "texture_received",
         Event::TextureNotFound(..) => "texture_not_found",
         Event::AssetReceived(..) => "asset_received",

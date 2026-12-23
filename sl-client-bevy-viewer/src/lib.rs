@@ -100,6 +100,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::particles::register_settings,
     crate::ui_sounds::register_settings,
     crate::audio::register_settings,
+    crate::ambient_wind::register_settings,
     crate::debug_settings::register_settings,
     crate::notification_host::register_settings,
     crate::rlv::register_settings,
@@ -122,6 +123,7 @@ pub(crate) use sl_viewer_world_objects::asset_stats;
 // The platform layer (directory layout, on-disk caches, clipboard, URL
 // linkification) is its own crate; each module is aliased under its old
 // name so every `crate::<module>::…` path in the viewer still resolves.
+pub(crate) use sl_viewer_audio::ambient_wind;
 pub(crate) use sl_viewer_audio::audio;
 pub(crate) use sl_viewer_kit::avatar_assets;
 pub(crate) use sl_viewer_people::auto_reject;

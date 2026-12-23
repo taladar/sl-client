@@ -23,6 +23,8 @@
 //!   device, one volume node per category feeding the master, clip playback
 //!   (2-D and spatial), and a realtime-safe pushed-PCM path for GStreamer / CEF
 //!   / decoded-Opus streams whose clock is not the sound card's.
+//! - [`wind::WindGenerator`] / [`WindTargets`] — the procedural wind the viewer
+//!   synthesises on [`Bus::Ambient`] ([`Mixer::set_wind`]).
 //! - [`AudioMixer`] — the trait the mixer implements, so the backend
 //!   (firewheel today) stays a swap rather than a rewrite.
 //!
@@ -41,6 +43,7 @@ pub mod eviction;
 pub mod listener;
 pub mod mixer;
 pub mod push;
+pub mod wind;
 
 pub use bus::{Bus, BusLevel};
 pub use clip::{ClipCache, DecodedClip, decode_clip};
@@ -52,3 +55,4 @@ pub use mixer::{
     StreamId, VoiceId,
 };
 pub use push::{PushOutcome, PushProducer, PushStreamConfig};
+pub use wind::WindTargets;

@@ -95,9 +95,9 @@ use crate::types::{
     ParcelMediaUpdateInfo, ParcelObjectOwner, ParcelObjectOwnersPart, ParcelOverlayInfo,
     ParcelRect, ParcelReturnType, ParcelUpdate, PermissionField, PickKey, PickUpdate, PlacesResult,
     Postcard, PrimShape, PrimShapeParams, ProfileUpdate, ProposalVoteId, RegionDebugUpdate,
-    RegionHandshakeReplyFlags, RegionInfoUpdate, RegionStats, RegionTerrainUpdate, Reliability,
-    RestoreItem, RezAttachment, RezObjectParams, RezScriptParams, SaleType, ScriptControl,
-    ScriptControlAction, ScriptControlsInfo, ScriptGrantInfo, ScriptLanguage,
+    RegionHandshakeReplyFlags, RegionInfoUpdate, RegionStats, RegionTerrainUpdate, RegionWind,
+    Reliability, RestoreItem, RezAttachment, RezObjectParams, RezScriptParams, SaleType,
+    ScriptControl, ScriptControlAction, ScriptControlsInfo, ScriptGrantInfo, ScriptLanguage,
     ScriptPermissionState, ScriptPermissionStatus, ScriptPermissions, ScriptTeleportRequest,
     ServerError, SimStatId, SimWideDeleteFlags, SimulatorTime, SoundFlags, SoundPreload,
     StartLocationSlot, SurfaceInfo, TaskInventoryKey, TaskInventoryReply, TelehubInfo,
@@ -3957,15 +3957,35 @@ impl Session {
         };
         let cache = self.world.terrain_in_or_default(circuit_id);
         let mut emit = Vec::with_capacity(patches.len());
-        for decoded in patches {
+        let wind_layer = matches!(
+            layer,
+            TerrainLayerType::Wind | TerrainLayerType::WindExtended
+        );
+        for (index, decoded) in patches.into_iter().enumerate() {
             let patch = terrain::into_terrain_patch(decoded, layer, region_handle);
-            cache.insert((layer.code(), patch.patch_x, patch.patch_y), patch.clone());
+            // A wind message's patches share a position and differ by their
+            // place in it (see `SimTerrain`).
+            let component = if wind_layer {
+                u8::try_from(index).unwrap_or(u8::MAX)
+            } else {
+                0
+            };
+            cache.insert(
+                (layer.code(), patch.patch_x, patch.patch_y, component),
+                patch.clone(),
+            );
             emit.push(patch);
         }
+        let wind = wind_layer
+            .then(|| RegionWind::from_patches(region_handle, &emit))
+            .flatten();
         self.events
             .push_back(Event::TerrainLayerBatch(Box::new(batch)));
         for patch in emit {
             self.events.push_back(Event::TerrainPatch(Box::new(patch)));
+        }
+        if let Some(wind) = wind {
+            self.events.push_back(Event::RegionWind(Box::new(wind)));
         }
     }
 
@@ -15228,7 +15248,7 @@ impl Session {
         let cache = self.world.terrain_in(root)?;
         // LAND patches on a standard region are 16×16; locate the patch by its
         // grid position then the cell within it (16 is a non-zero literal).
-        let patch = cache.get(&(TerrainLayerType::Land.code(), x / 16, y / 16))?;
+        let patch = cache.get(&(TerrainLayerType::Land.code(), x / 16, y / 16, 0))?;
         patch.value(x % 16, y % 16)
     }
 

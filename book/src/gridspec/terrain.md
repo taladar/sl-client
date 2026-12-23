@@ -83,7 +83,14 @@ nil, or name PBR materials instead of textures, was not found.
   message was cut or the patch written; `Event::TerrainLayerBatch` carries
   the rest of a message — its headers and the order of its patches — which
   the viewer has no use for and this measurement does.
-- It makes nothing of the wind yet.
+- `Event::RegionWind` pairs a wind message's two patches into the field's
+  east-west and north-south components, which only their order tells apart:
+  both sit at (0, 0), so the session's patch cache keys a wind patch by
+  layer, position and that order (`Session::terrain_patches` holds both).
+  `RegionWind::velocity` reads it at a point as the reference's
+  `LLWind::getVelocity` does, doubled and blended between cells. The
+  viewer's ambient wind noise hears it while flying (`sl-viewer-audio`'s
+  `ambient_wind`).
 - Nil detail ids are replaced with the default textures. Materials in their
   place are `viewer-pbr-terrain`.
 

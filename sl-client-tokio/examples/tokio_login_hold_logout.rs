@@ -616,6 +616,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             | Event::TimeDilation { .. }
             | Event::TerrainPatch(_)
             | Event::TerrainLayerBatch(_)
+            | Event::RegionWind(_)
             | Event::ObjectStreamBatch(_)
             | Event::TextureReceived(_)
             | Event::TextureNotFound(_)

@@ -5968,6 +5968,7 @@ setting-desc-AfkTimeoutSeconds = Seconds of inactivity before going away automat
 setting-desc-AllowTapTapHoldRun = Double-tap and hold a walk key to run
 setting-desc-ApplyColorImmediately = Hand a colour to whatever is being tinted while it is being picked
 setting-desc-AssetCacheSizeMb = Size ceiling in MB for each asset disk cache (takes effect on restart)
+setting-desc-AudioLevelWind = How much of the region's own wind the wind noise carries while flying (the agent's motion is always heard in full)
 setting-desc-AudioOutputDevice = The audio output device, by name (empty: the system default)
 setting-desc-AutoAcceptNewInventory = Silently accept inventory offers into the type-appropriate folder
 setting-desc-AutoLeveling = Ease the flycam horizon back to level

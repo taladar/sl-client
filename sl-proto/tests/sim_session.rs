@@ -10634,6 +10634,44 @@ mod test {
             headers.last().map(|header| (header.2, header.3)),
             Some((2, 1))
         );
+        // The wind's two patches come paired, east-west first, after the
+        // message's patches; the cloud layer pairs into nothing.
+        let winds: Vec<(usize, &sl_proto::RegionWind)> = events
+            .iter()
+            .enumerate()
+            .filter_map(|(at, e)| match e {
+                Event::RegionWind(wind) => Some((at, &**wind)),
+                _ => None,
+            })
+            .collect();
+        let [(wind_at, wind)] = winds.as_slice() else {
+            return Err(format!("one paired wind, got {}", winds.len()).into());
+        };
+        let last_wind_patch = events.iter().rposition(
+            |e| matches!(e, Event::TerrainPatch(patch) if patch.layer == TerrainLayerType::Wind),
+        );
+        assert!(
+            last_wind_patch.is_some_and(|at| at < *wind_at),
+            "the pair follows its patches"
+        );
+        // The cache keeps both components, though they share a position.
+        let cached: Vec<f32> = client
+            .terrain_patches()
+            .filter(|patch| patch.layer == TerrainLayerType::Wind)
+            .filter_map(|patch| patch.value(3, 5))
+            .collect();
+        assert_eq!(cached.len(), 2, "both wind components are cached");
+        assert!(
+            cached.first().is_some_and(|east| (east - 1.5).abs() < 0.05)
+                && cached
+                    .get(1)
+                    .is_some_and(|north| (north + 2.5).abs() < 0.05),
+            "east-west then north-south: {cached:?}"
+        );
+        // Doubled, as the reference reads them.
+        let (east_wind, north_wind) = wind.velocity(100.0, 100.0, 256.0);
+        assert!((east_wind - 3.0).abs() < 0.1, "east {east_wind}");
+        assert!((north_wind + 5.0).abs() < 0.1, "north {north_wind}");
         let received: Vec<TerrainPatch> = events
             .into_iter()
             .filter_map(|e| match e {

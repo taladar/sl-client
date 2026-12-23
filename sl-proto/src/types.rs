@@ -591,8 +591,8 @@ pub use sound::{
     UI_SOUND_WINDOW_OPEN,
 };
 pub use terrain::{
-    FlatPatches, LayerEncoding, LayerPacking, TerrainLayerBatch, TerrainLayerType, TerrainPatch,
-    TerrainPatchHeader,
+    FlatPatches, LayerEncoding, LayerPacking, RegionWind, TerrainLayerBatch, TerrainLayerType,
+    TerrainPatch, TerrainPatchHeader,
 };
 pub use upload::{
     MeshUploadStatus, ThumbnailTarget, build_postcard_request, build_thumbnail_upload_request,

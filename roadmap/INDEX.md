@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 249 |
+| ready | 248 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1773 |
+| done | 1774 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2257** |
@@ -325,12 +325,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (249)
+## ready (248)
 
 ### viewer
 
-- [`viewer-ambient-wind-sound`](ready/viewer-ambient-wind-sound.md) — Ambient
-  wind sound (blocked by `viewer-audio-backend` (done))
 - [`viewer-animation-explorer`](ready/viewer-animation-explorer.md) — Animation
   explorer — what is animating whom (blocked by `viewer-ui-widget-scaffold`
   (done), `viewer-ui-virtualized-list` (done))
@@ -1068,7 +1066,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1773)
+## done (1774)
 
 ### protocol
 
@@ -1476,6 +1474,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-alt-click-focus-shader-pick`](done/viewer-alt-click-focus-shader-pick.md)
   — Alt-click camera focus picks with the shader picker, so it lands on posed
   avatars
+- [`viewer-ambient-wind-sound`](done/viewer-ambient-wind-sound.md) — Ambient
+  wind sound (blocked by `viewer-audio-backend` (done))
 - [`viewer-animesh-intermittent-render`](done/viewer-animesh-intermittent-render.md)
   — Animesh intermittently fails to render (timing race, not deterministic)
 - [`viewer-announce-incoming-im`](done/viewer-announce-incoming-im.md) —

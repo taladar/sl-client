@@ -165,13 +165,17 @@ nothing runs while none are queued.
   drew particles in, and how often it went empty or a re-tuned system
   restarted it — a steady stream keeps one cloud and never empties, so a
   climb in either count is a flicker; what `sl-viewer-ctl particles`
-  prints) and `materials` (each face wearing a glTF render material, by its
+  prints), `materials` (each face wearing a glTF render material, by its
   object's full id and face index: the material asset it names, whether that
   asset is loaded, loading, unavailable or never asked for, whether the grid
   layered an override on it, whether the Build window's Material mode hides
   it, the asset's own factors and what the face's material draws — so "the
   asset never arrived" and "it arrived and was not drawn" read apart; what
-  `sl-viewer-ctl materials` prints).
+  `sl-viewer-ctl materials` prints) and `wind` (the ambient wind noise:
+  whether it is heard, how far it has faded in, the region's wind at the
+  agent, the apparent wind, the gain, frequency and pan the noise glides
+  towards, and whether a mixer plays it — worked out with no audio device
+  too, so a headless run reads it; what `sl-viewer-ctl wind` prints).
 - **Settings** are read and written by the key the settings store keeps
   them under (`ReadSetting` / `WriteSetting`, `Viewer::setting` /
   `set_setting`, `sl-viewer-ctl setting <KEY> [VALUE]`): a value is the bare

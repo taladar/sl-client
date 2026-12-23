@@ -14,7 +14,7 @@ use sl_automation_proto::{
     AgentReadout, CameraView, ClockTime, ConversationReadout, EnvironmentReadout, InventoryEntry,
     InventoryFolderReadout, InventoryRoot, MaterialsReadout, MirrorsReadout, NotificationReadout,
     OfferedButton, ParcelMediaReadout, ParticlesReadout, QuiescenceReadout, RegionReadout,
-    SelectedObject, SkyReadout, StatusReadout, WaterReadout, WorldMapReadout,
+    SelectedObject, SkyReadout, StatusReadout, WaterReadout, WindReadout, WorldMapReadout,
 };
 use sl_client_bevy::{
     FolderState, InventoryFolderKey, SlAgentParcel, SlCurrentRegion, SlIdentity, SlRegion,
@@ -339,6 +339,16 @@ pub fn read_particles(world: &mut World) -> ParticlesReadout {
 pub fn read_materials(world: &mut World) -> MaterialsReadout {
     ProbeSources::of(world)
         .materials
+        .map(|reader| reader(world))
+        .unwrap_or_default()
+}
+
+/// The ambient wind noise, through [`ProbeSources::wind`]. An app without the
+/// audio layer hears no wind.
+#[must_use]
+pub fn read_wind(world: &mut World) -> WindReadout {
+    ProbeSources::of(world)
+        .wind
         .map(|reader| reader(world))
         .unwrap_or_default()
 }

@@ -574,6 +574,55 @@ async fn materials_reads_the_probe_and_prints_a_face_a_line() -> Result<(), Test
 }
 
 #[tokio::test]
+async fn wind_reads_the_probe_and_prints_what_the_noise_is_made_of() -> Result<(), TestError> {
+    use sl_automation_proto::WindReadout;
+    let script: Arc<Script> = Arc::new(|_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Wind(WindReadout {
+                heard: true,
+                fade: 1.0,
+                region_wind: Some([2.0, -1.5]),
+                apparent: [-12.0, 0.5, 0.0],
+                gain: 0.375,
+                frequency: 160.5,
+                pan_right: 0.5,
+                playing: false,
+            }),
+        })
+    });
+    let (printed, asked) = run_verb(Arc::clone(&script), &["wind"], false).await?;
+    assert_eq!(
+        printed,
+        "wind     heard, faded in 1.00, no device\n\
+         region   east 2.00 north -1.50 m/s\n\
+         apparent forward -12.00 left 0.50 up 0.00 m/s\n\
+         noise    gain 0.375 frequency 160.5 Hz right 0.50\n"
+    );
+    match asked.as_slice() {
+        [RequestBody::Read { probe: Probe::Wind }] => {}
+        other => return Err(format!("asked {other:?}").into()),
+    }
+    let (json, _asked) = run_verb(script, &["--json", "wind"], true).await?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
+    assert_eq!(parsed.pointer("/gain"), Some(&json!(0.375)), "{json}");
+
+    let still: Arc<Script> = Arc::new(|_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Wind(WindReadout::default()),
+        })
+    });
+    let (printed, _asked) = run_verb(still, &["wind"], false).await?;
+    assert_eq!(
+        printed,
+        "wind     not heard, faded in 0.00, no device\n\
+         region   no wind field\n\
+         apparent forward 0.00 left 0.00 up 0.00 m/s\n\
+         noise    gain 0.000 frequency 0.0 Hz right 0.00\n"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn world_map_reads_the_probe_and_prints_what_the_map_knows() -> Result<(), TestError> {
     let script: Arc<Script> = Arc::new(|_body| {
         Ok(ResponseBody::Readout {

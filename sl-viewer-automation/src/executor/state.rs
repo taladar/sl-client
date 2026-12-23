@@ -20,7 +20,7 @@ use crate::probe_sources::{FileDialogAnswer, ProbeSources};
 use crate::probes::{
     ProbeError, read_agent, read_conversations, read_environment, read_highlights, read_inventory,
     read_inventory_tree, read_materials, read_mirrors, read_notifications, read_parcel_media,
-    read_particles, read_quiescence, read_selection, read_status, read_world_map,
+    read_particles, read_quiescence, read_selection, read_status, read_wind, read_world_map,
 };
 use crate::screenshot::{ScreenshotTicket, request_screenshot, take_screenshot};
 use crate::ui_model::snapshot;
@@ -55,6 +55,7 @@ pub(super) fn read(world: &mut World, probe: &Probe) -> Result<ProbeReadout, Box
         Probe::Mirrors => ProbeReadout::Mirrors(read_mirrors(world)),
         Probe::Particles => ProbeReadout::Particles(read_particles(world)),
         Probe::Materials => ProbeReadout::Materials(read_materials(world)),
+        Probe::Wind => ProbeReadout::Wind(read_wind(world)),
     })
 }
 

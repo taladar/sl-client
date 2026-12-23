@@ -10,7 +10,7 @@ use sl_automation_proto::{
     AgentReadout, ConversationReadout, ConversationRef, EnvironmentReadout, GroundPoint,
     InventoryFolderReadout, LogEntry, MaterialLoad, MaterialsReadout, MirrorsReadout, NodeState,
     NodeValue, NodeVisibility, NotificationReadout, ParcelMediaReadout, ParticlesReadout, UiNode,
-    ViewerIdentity, WorldMapReadout, WorldNode,
+    ViewerIdentity, WindReadout, WorldMapReadout, WorldNode,
 };
 use sl_viewer_driver::{AnsweredFileDialog, Screenshot};
 
@@ -75,6 +75,8 @@ pub enum Outcome {
     Particles(ParticlesReadout),
     /// The faces wearing a glTF render material.
     Materials(MaterialsReadout),
+    /// The ambient wind noise.
+    Wind(WindReadout),
     /// A setting as it now stands.
     Setting {
         /// The setting's key.
@@ -234,6 +236,7 @@ fn json_of(outcome: &Outcome) -> io::Result<JsonValue> {
         Outcome::Mirrors(mirrors) => to_json(mirrors)?,
         Outcome::Particles(particles) => to_json(particles)?,
         Outcome::Materials(materials) => to_json(materials)?,
+        Outcome::Wind(wind) => to_json(wind)?,
         Outcome::Setting { key, value } => json!({ "setting": key, "value": value }),
         Outcome::FileDialog { answered, picked } => json!({
             "done": if picked.is_some() { "answered" } else { "cancelled" },
@@ -332,6 +335,7 @@ fn text_of(out: &mut impl Write, outcome: &Outcome) -> io::Result<()> {
         Outcome::Mirrors(mirrors) => mirror_lines(out, mirrors)?,
         Outcome::Particles(particles) => particle_lines(out, particles)?,
         Outcome::Materials(materials) => material_lines(out, materials)?,
+        Outcome::Wind(wind) => wind_lines(out, wind)?,
         Outcome::Setting { key, value } => writeln!(out, "{key} = {value}")?,
         Outcome::FileDialog { answered, picked } => match picked {
             Some(path) => writeln!(
@@ -650,6 +654,32 @@ fn particle_lines(out: &mut impl Write, particles: &ParticlesReadout) -> io::Res
         )?;
     }
     Ok(())
+}
+
+/// The wind readout: whether it is heard, the wind it is made from, and what
+/// the noise glides towards.
+fn wind_lines(out: &mut impl Write, wind: &WindReadout) -> io::Result<()> {
+    let heard = if wind.heard { "heard" } else { "not heard" };
+    let playing = if wind.playing { "playing" } else { "no device" };
+    writeln!(
+        out,
+        "wind     {heard}, faded in {:.2}, {playing}",
+        wind.fade
+    )?;
+    match wind.region_wind {
+        Some([east, north]) => writeln!(out, "region   east {east:.2} north {north:.2} m/s")?,
+        None => writeln!(out, "region   no wind field")?,
+    }
+    let [forward, left, up] = wind.apparent;
+    writeln!(
+        out,
+        "apparent forward {forward:.2} left {left:.2} up {up:.2} m/s"
+    )?;
+    writeln!(
+        out,
+        "noise    gain {:.3} frequency {:.1} Hz right {:.2}",
+        wind.gain, wind.frequency, wind.pan_right
+    )
 }
 
 /// The materials readout: a face a line, or that there is none.

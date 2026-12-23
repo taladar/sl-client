@@ -25,7 +25,7 @@ use super::{
     OpenRegionInfo, ParcelAccessEntry, ParcelAccessScope, ParcelDetails, ParcelInfo,
     ParcelMediaCommand, ParcelMediaUpdateInfo, ParcelObjectOwner, ParcelObjectOwnersPart,
     ParcelOverlayInfo, PickInfo, PlacesResult, PlayingAnimation, ProfileImage, RegionIdentity,
-    RegionLimits, RegionStats, RequiredVoiceVersion, ScriptCompileError, ScriptControl,
+    RegionLimits, RegionStats, RegionWind, RequiredVoiceVersion, ScriptCompileError, ScriptControl,
     ScriptDialog, ScriptPermissionRequest, ScriptPermissionState, ScriptTeleportRequest,
     ServerError, SetDisplayNameReply, SimulatorTime, SoundFlags, SoundPreload, TaskInventoryItem,
     TaskInventoryReply, TelehubInfo, TeleportFlags, TerrainLayerBatch, TerrainPatch, Texture,
@@ -2021,6 +2021,12 @@ pub enum Event {
     /// it carried, in order. Emitted once per message, ahead of the
     /// [`Event::TerrainPatch`] of each patch in it.
     TerrainLayerBatch(Box<TerrainLayerBatch>),
+    /// A region's wind field arrived: a wind `LayerData` message's two patches
+    /// paired into their east-west and north-south components. Emitted after
+    /// the message's [`Event::TerrainPatch`]es, which cannot be told apart on
+    /// their own (both sit at patch position (0, 0)). A wind message of any
+    /// other shape emits none.
+    RegionWind(Box<RegionWind>),
     /// A requested texture finished downloading: the reassembled
     /// [`Texture`] from the legacy UDP image path
     /// ([`Session::request_texture`](crate::Session::request_texture)) or the

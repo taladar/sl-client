@@ -24,8 +24,11 @@ use uuid::Uuid;
 /// One region's object cache, keyed by region-local id.
 pub(crate) type SimObjects = BTreeMap<RegionLocalObjectId, Object>;
 
-/// One region's terrain patches, keyed by `(layer code, patch x, patch y)`.
-pub(crate) type SimTerrain = BTreeMap<(u8, u32, u32), TerrainPatch>;
+/// One region's terrain patches, keyed by `(layer code, patch x, patch y,
+/// component)`. The component tells apart patches that share a position: a
+/// wind message's two, both at (0, 0), are its east-west (`0`) and north-south
+/// (`1`) components. Every other layer's patches are component `0`.
+pub(crate) type SimTerrain = BTreeMap<(u8, u32, u32, u8), TerrainPatch>;
 
 /// One region's parcels, keyed by region-local parcel id.
 pub(crate) type SimParcels = BTreeMap<RegionLocalParcelId, ParcelInfo>;

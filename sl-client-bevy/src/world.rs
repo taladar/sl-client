@@ -19,7 +19,7 @@ use bevy::prelude::*;
 
 use sl_proto::{
     AgentKey, CircuitCode, CircuitId, Event as SessionEvent, ParcelInfo, RegionFlags, RegionHandle,
-    RegionIdentity, RegionLimits, RegionLocalParcelId, Uuid,
+    RegionIdentity, RegionLimits, RegionLocalParcelId, RegionWind, Uuid,
 };
 
 use sl_client_common::agent_parcel::AgentParcel;
@@ -154,6 +154,11 @@ pub struct SlRegionLimits(pub RegionLimits);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlRegionFlags(pub RegionFlags);
 
+/// A region's wind field as it last sent it (`Event::RegionWind`). Both grids
+/// resend it every few seconds while the agent is in the region.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct SlRegionWind(pub RegionWind);
+
 /// A parcel within a region (`Event::ParcelProperties`), held on a child entity
 /// of the owning region entity and keyed by its region-local id.
 #[derive(Component, Debug, Clone)]
@@ -242,6 +247,18 @@ pub(crate) fn maintain_world(
                             .insert(handle, (**region_identity).clone());
                     }
                     None => {}
+                }
+            }
+            SessionEvent::RegionWind(wind) => {
+                let entity = if wind.region_handle == RegionHandle(0) {
+                    current_entity(&index)
+                } else {
+                    entity_for_handle(&index, wind.region_handle)
+                };
+                if let Some(entity) = entity {
+                    commands
+                        .entity(entity)
+                        .insert(SlRegionWind((**wind).clone()));
                 }
             }
             SessionEvent::RegionLimits(limits) => {

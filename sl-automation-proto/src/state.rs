@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::probe::{
     AgentReadout, ConversationReadout, EnvironmentReadout, InventoryFolderReadout, InventoryRoot,
     LogEntry, LogStream, MaterialsReadout, MirrorsReadout, NotificationReadout, ParcelMediaReadout,
-    ParticlesReadout, QuiescenceReadout, SelectedObject, StatusReadout, WorldMapReadout,
+    ParticlesReadout, QuiescenceReadout, SelectedObject, StatusReadout, WindReadout,
+    WorldMapReadout,
 };
 
 /// One of the viewer's state readouts.
@@ -73,6 +74,8 @@ pub enum Probe {
     /// The faces wearing a glTF render material, where each material asset
     /// stands and what the face draws ([`MaterialsReadout`]).
     Materials,
+    /// The ambient wind noise and the wind it is made from ([`WindReadout`]).
+    Wind,
 }
 
 impl fmt::Display for Probe {
@@ -102,6 +105,7 @@ impl fmt::Display for Probe {
             Self::Mirrors => f.write_str("mirrors"),
             Self::Particles => f.write_str("particles"),
             Self::Materials => f.write_str("materials"),
+            Self::Wind => f.write_str("wind"),
         }
     }
 }
@@ -144,6 +148,8 @@ pub enum ProbeReadout {
     Particles(ParticlesReadout),
     /// The faces wearing a glTF render material.
     Materials(MaterialsReadout),
+    /// The ambient wind noise.
+    Wind(WindReadout),
 }
 
 /// A test of the JSON value a [`StateCondition::Probe`]'s pointer selects in a

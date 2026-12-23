@@ -178,7 +178,9 @@ assembles patches into the region's terrain and re-applies updates as the land
 is edited. There are also terrain *texture/material* layers describing how the
 heightfield is painted.
 
-The wind is sent in the same encoding, as two patches over the whole region.
+The wind is sent in the same encoding, as two patches over the whole region:
+its east-west component and then its north-south one, which the session pairs
+into one `Event::RegionWind`. A viewer hears it as the rushing air of flight.
 How each grid cuts the ground into messages, the order it sends it in and how
 often the wind comes are measured in
 [Terrain, wind and clouds](../gridspec/terrain.md).

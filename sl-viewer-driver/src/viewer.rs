@@ -13,7 +13,7 @@ use sl_automation_proto::{
     LogStream, MaterialsReadout, MirrorsReadout, NotificationReadout, PROTOCOL_VERSION,
     ParcelMediaReadout, ParticlesReadout, Probe, ProbeReadout, QuiescenceReadout, Request,
     RequestBody, Response, ResponseBody, SelectedObject, StateCondition, StateObservation,
-    StatusReadout, UiNode, ViewerIdentity, ViewerMessage, WorldMapReadout,
+    StatusReadout, UiNode, ViewerIdentity, ViewerMessage, WindReadout, WorldMapReadout,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
@@ -739,6 +739,20 @@ impl Viewer {
             other => {
                 Err(self.unexpected("read materials", &ResponseBody::Readout { readout: other }))
             }
+        }
+    }
+
+    /// The ambient wind noise: whether it is heard, how far it has faded in,
+    /// the wind it is made from and the gain, frequency and pan it glides
+    /// towards.
+    ///
+    /// # Errors
+    ///
+    /// As [`read`](Self::read).
+    pub async fn wind(&self) -> Result<WindReadout, DriverError> {
+        match self.read(Probe::Wind).await? {
+            ProbeReadout::Wind(wind) => Ok(wind),
+            other => Err(self.unexpected("read wind", &ResponseBody::Readout { readout: other })),
         }
     }
 
