@@ -88,6 +88,10 @@ pub mod incoming_im {
     /// Whether, under [`SETTING_FLASH_ON_MESSAGE`], an object's IM does so too
     /// (default on).
     pub const SETTING_FLASH_ON_OBJECT_IM: &str = "FSFlashOnObjectIM";
+
+    /// Whether the viewer window's title starts with the number of unread
+    /// IM, group and conference lines, as `(3) <title>` (default off).
+    pub const SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE: &str = "FSShowMessageCountInWindowTitle";
 }
 
 /// Keys owned by `sl-viewer-people`'s `people` (the friends list), drawn on the

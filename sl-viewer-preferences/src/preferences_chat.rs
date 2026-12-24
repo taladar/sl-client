@@ -350,6 +350,10 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity, font_size: 
             "preferences-row-notify-im-flash",
             crate::incoming_im::SETTING_NOTIFY_IM_FLASH,
         ),
+        (
+            "preferences-row-show-message-count-in-window-title",
+            crate::incoming_im::SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE,
+        ),
     ] {
         spawn_pref_checkbox(
             commands,

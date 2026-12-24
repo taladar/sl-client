@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 248 |
+| ready | 247 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1774 |
+| bugs | 8 |
+| done | 1775 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2257** |
+| **total** | **2258** |
 
 ## ideas (135)
 
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (248)
+## ready (247)
 
 ### viewer
 
@@ -893,8 +893,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-wearable-favorites`](ready/viewer-wearable-favorites.md) — Wearable
   favorites floater (blocked by `viewer-ui-widget-scaffold` (done),
   `viewer-ui-virtualized-list` (done))
-- [`viewer-window-title-unread-count`](ready/viewer-window-title-unread-count.md)
-  — Unread IM/chat count in the window title
 - [`viewer-world-map-script-destination`](ready/viewer-world-map-script-destination.md)
   — Script-requested map destination (llMapDestination) (blocked by
   `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done))
@@ -1043,7 +1041,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
@@ -1063,10 +1061,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
+- [`test-e2e-experience-profile-opens-the-neighbouring-row`](bugs/test-e2e-experience-profile-opens-the-neighbouring-row.md)
+  — The experience-profile stage once opened the neighbouring row's profile
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1774)
+## done (1775)
 
 ### protocol
 
@@ -3616,6 +3616,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-windlight-bulk-import`](done/viewer-windlight-bulk-import.md) —
   Legacy Windlight bulk import (blocked by `viewer-environment-fixed-editor`
   (done))
+- [`viewer-window-title-unread-count`](done/viewer-window-title-unread-count.md)
+  — Unread IM/chat count in the window title
 - [`viewer-world-drag-drop-reactions`](done/viewer-world-drag-drop-reactions.md)
   — Inventory drag&drop onto the world (blocked by
   `viewer-ui-interaction-harness` (done), `viewer-world-test-harness` (done))

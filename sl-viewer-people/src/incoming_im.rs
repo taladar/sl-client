@@ -50,11 +50,25 @@
 //! (default on), and not under Do Not Disturb unless the agent owns the object
 //! (the reference drops those before it gets that far).
 //!
+//! # The window title
+//!
+//! With [`SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE`] on
+//! (`FSShowMessageCountInWindowTitle`, off by default) the viewer window's
+//! title — and with it the taskbar entry and the window list — starts with the
+//! number of unread IM, group and conference lines, as `(3) <title>`, `(99+)`
+//! past [`MAX_TITLE_COUNT`], and goes back to the plain title at none
+//! (`LLIMWellChiclet::updateApplicationWindowTitle`). What counts is
+//! [`ConversationModel::unread_im_count`]: residents' lines that arrived while
+//! their conversation could not be seen. Nearby chat never counts, as the
+//! reference's IM well does not hold it.
+//!
 //! Reference (Firestorm, read-only): `llimview.cpp` (`processIMTypingCore`,
 //! `typingNameCallback`, `on_new_message`), `fsfloaterimcontainer.cpp`
 //! (`addFlashingSession`, `onNewMessageReceived`, `setVisible`),
 //! `llcallingcard.cpp` (`on_avatar_name_cache_notify`), `llimprocessing.cpp`
 //! (the `FSFlashOnMessage` call), `llwindowsdl.cpp` (`flashIcon`),
+//! `llchiclet.cpp` (`LLIMWellChiclet::updateApplicationWindowTitle`,
+//! `LLSysWellChiclet::setCounter`, `LLChicletPanel::onMessageCountChanged`),
 //! `panel_preferences_chat.xml`, `panel_preferences_alerts.xml`.
 
 use bevy::prelude::*;
@@ -71,6 +85,7 @@ use crate::social::{MuteModel, PresenceState};
 pub use sl_viewer_settings::keys::incoming_im::{
     SETTING_ANNOUNCE_INCOMING_IM, SETTING_FLASH_ON_FRIEND_STATUS, SETTING_FLASH_ON_MESSAGE,
     SETTING_FLASH_ON_OBJECT_IM, SETTING_NOTIFY_IM_FLASH, SETTING_NOTIFY_NEARBY_CHAT_FLASH,
+    SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE,
 };
 
 /// The settings section these switches live in.
@@ -82,6 +97,29 @@ const ANNOUNCE_KEY: &str = "conversations-announce-incoming";
 /// How long the desktop is asked to draw attention to the window — the
 /// reference's `flashIcon(5.f)`.
 pub const ATTENTION_SECONDS: f32 = 5.0;
+
+/// The highest count the window title spells out; more reads `99+` — the IM
+/// well's `max_displayed_count`.
+pub const MAX_TITLE_COUNT: u32 = 99;
+
+/// The longest window title, in characters — the reference's
+/// `LLStringUtil::truncate(window_title, 255)`.
+const MAX_TITLE_CHARS: usize = 255;
+
+/// The window title for `base` with `unread` lines waiting: `(<n>) <base>`,
+/// `(99+) <base>` past [`MAX_TITLE_COUNT`], and `base` itself at none — cut to
+/// 255 characters either way.
+#[must_use]
+pub fn window_title(base: &str, unread: u32) -> String {
+    let title = if unread == 0 {
+        base.to_owned()
+    } else if unread > MAX_TITLE_COUNT {
+        format!("({MAX_TITLE_COUNT}+) {base}")
+    } else {
+        format!("({unread}) {base}")
+    };
+    title.chars().take(MAX_TITLE_CHARS).collect()
+}
 
 /// Register the switches with the reference's defaults.
 pub fn register_settings(settings: &mut ViewerSettings) {
@@ -115,6 +153,11 @@ pub fn register_settings(settings: &mut ViewerSettings) {
             SETTING_FLASH_ON_OBJECT_IM,
             true,
             "setting-desc-FSFlashOnObjectIM",
+        ),
+        (
+            SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE,
+            false,
+            "setting-desc-FSShowMessageCountInWindowTitle",
         ),
     ] {
         settings.register_in(
@@ -217,8 +260,38 @@ impl Plugin for IncomingImPlugin {
                     .in_set(IncomingImAnnouncement)
                     .before(crate::conversations::ingest_conversation_events),
                 request_window_attention,
+                show_count_in_window_title.after(crate::conversations::ingest_conversation_events),
             ),
         );
+    }
+}
+
+/// Keep the primary window's title at [`window_title`] for the unread IM count
+/// while [`SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE`] is on, and at its plain
+/// title otherwise. The plain title is the one the window had when this first
+/// ran; the title is written only when it changes.
+fn show_count_in_window_title(
+    settings: Option<Res<ViewerSettings>>,
+    model: Res<ConversationModel>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut base: Local<Option<String>>,
+) {
+    let Ok(mut window) = windows.single_mut() else {
+        return;
+    };
+    let base = base.get_or_insert_with(|| window.title.clone());
+    let unread = if switch(
+        settings.as_deref(),
+        SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE,
+        false,
+    ) {
+        model.unread_im_count()
+    } else {
+        0
+    };
+    let title = window_title(base, unread);
+    if window.title != title {
+        window.title = title;
     }
 }
 
@@ -651,5 +724,89 @@ mod tests {
         assert!(!switch(settings, SETTING_FLASH_ON_MESSAGE, true));
         assert!(switch(settings, SETTING_FLASH_ON_OBJECT_IM, false));
         assert!(!switch(settings, SETTING_FLASH_ON_FRIEND_STATUS, true));
+        assert!(!switch(
+            settings,
+            SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE,
+            true
+        ));
+    }
+
+    /// The count goes in front in brackets, `99+` past the well's limit, and
+    /// not at all at none; the title is cut to 255 characters.
+    #[test]
+    fn the_window_title_carries_the_count() {
+        assert_eq!(window_title("Viewer", 0), "Viewer");
+        assert_eq!(window_title("Viewer", 1), "(1) Viewer");
+        assert_eq!(window_title("Viewer", 99), "(99) Viewer");
+        assert_eq!(window_title("Viewer", 100), "(99+) Viewer");
+        let long = "ü".repeat(300);
+        let cut = window_title(&long, 7);
+        assert_eq!(cut.chars().count(), 255);
+        assert!(cut.starts_with("(7) üü"));
+    }
+
+    /// The system keeps the primary window's title: plain while the switch is
+    /// off, counted while it is on — a shown window on another tab still
+    /// counts — and plain again once it is switched off.
+    #[test]
+    fn the_window_title_follows_the_switch_and_the_count() {
+        let mut app = App::new();
+        app.insert_resource(ConversationModel::default())
+            .insert_resource(ViewerSettings::declared_for_test(&[register_settings]))
+            .add_systems(Update, show_count_in_window_title);
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    title: "Viewer".to_owned(),
+                    ..Window::default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        let title = |app: &App| {
+            app.world()
+                .get::<Window>(window)
+                .map(|window| window.title.clone())
+        };
+        let peer = AgentKey::from(Uuid::from_u128(PEER));
+        app.world_mut()
+            .resource_mut::<ConversationModel>()
+            .push_direct_for_test(peer);
+        app.update();
+        assert_eq!(title(&app).as_deref(), Some("Viewer"), "off by default");
+
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            sl_settings::Scope::Global,
+            SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE,
+            SettingValue::Bool(true),
+        );
+        app.update();
+        assert_eq!(title(&app).as_deref(), Some("(1) Viewer"));
+        app.world_mut()
+            .resource_mut::<ConversationModel>()
+            .push_direct_for_test(peer);
+        app.update();
+        assert_eq!(title(&app).as_deref(), Some("(2) Viewer"));
+
+        app.world_mut()
+            .resource_mut::<ConversationModel>()
+            .set_attention_policy(crate::conversations::AttentionPolicy {
+                window_shown: true,
+                ..crate::conversations::AttentionPolicy::default()
+            });
+        app.update();
+        assert_eq!(
+            title(&app).as_deref(),
+            Some("(2) Viewer"),
+            "not the active tab"
+        );
+        app.world_mut().resource_mut::<ViewerSettings>().set(
+            sl_settings::Scope::Global,
+            SETTING_SHOW_MESSAGE_COUNT_IN_WINDOW_TITLE,
+            SettingValue::Bool(false),
+        );
+        app.update();
+        assert_eq!(title(&app).as_deref(), Some("Viewer"));
     }
 }

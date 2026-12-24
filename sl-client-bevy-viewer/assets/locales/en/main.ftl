@@ -4641,6 +4641,8 @@ preferences-row-announce-incoming-im = Announce incoming IMs as soon as the send
 preferences-row-flash-on-friend-status = Flash IM tabs when friends come online or go offline
 preferences-row-notify-nearby-chat-flash = Flash the Conversations toolbar button when nearby chat arrives while it is closed
 preferences-row-notify-im-flash = Flash the Conversations toolbar button when an IM arrives while it is closed
+# viewer-window-title-unread-count
+preferences-row-show-message-count-in-window-title = Show the number of unread IMs in the viewer's window title
 preferences-section-script-errors = Script errors
 preferences-row-script-errors-show-in = Show script errors and warnings in
 preferences-script-errors-window = The Script Errors window
@@ -6033,6 +6035,7 @@ setting-desc-FSIMChatFlashOnFriendStatusChange = Light up a friend's IM tab when
 setting-desc-FSLimitFramerate = Cap the frame rate at FramePerSecondLimit (thermals / battery)
 setting-desc-FSNotifyIMFlash = Flash the Conversations toolbar button when an IM, group or conference line arrives while the window is closed
 setting-desc-FSNotifyNearbyChatFlash = Flash the Conversations toolbar button when nearby chat arrives while the window is closed
+setting-desc-FSShowMessageCountInWindowTitle = Start the viewer window's title with the number of unread IM, group and conference lines, as "(3) …"
 setting-desc-FadeRange = Metres past the fade start at which name tags are fully hidden
 setting-desc-FadeStartDistance = Distance in metres at which name tags start to fade
 setting-desc-FirstPersonAvatarVisible = Show my own avatar (and its attachments) while in mouselook

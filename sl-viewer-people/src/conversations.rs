@@ -334,6 +334,13 @@ struct Conversation {
     lines: VecDeque<TranscriptLine>,
     /// Unread lines received while this was not the active conversation.
     unread: u32,
+    /// Residents' lines that arrived while this conversation could not be seen
+    /// — not the active tab, or the window closed — and have not been since:
+    /// the reference's per-session `participant_unread`, which the window
+    /// title's count ([`ConversationModel::unread_im_count`]) sums. Unlike
+    /// [`unread`](Self::unread) it skips the grid's and the viewer's own lines
+    /// and counts on the active tab while the window is closed.
+    unseen: u32,
     /// Who is currently typing, id → display name (for the "X is typing…" line).
     typing: BTreeMap<AgentKey, String>,
     /// Persisted **recall** lines rendered *above* the live [`lines`](Self::lines),
@@ -366,6 +373,7 @@ impl Conversation {
             key,
             lines: VecDeque::new(),
             unread: 0,
+            unseen: 0,
             typing: BTreeMap::new(),
             recall: Vec::new(),
             server_history: Vec::new(),
@@ -569,6 +577,13 @@ impl ConversationModel {
         self.ensure(key);
     }
 
+    /// A resident's line from `peer` in their one-to-one conversation, for
+    /// another module's tests.
+    #[cfg(test)]
+    pub(crate) fn push_direct_for_test(&mut self, peer: AgentKey) {
+        self.push_remote(ConversationKey::Direct(peer), peer, "Avatar Test", "hi");
+    }
+
     /// The index of `key`, creating the conversation (appended after the existing
     /// tabs) if it does not exist. Nearby is always present, so only IM / group /
     /// conference keys are ever created here.
@@ -599,6 +614,7 @@ impl ConversationModel {
     /// own line raises none.
     fn push_line(&mut self, key: ConversationKey, line: TranscriptLine, cue: LineCue) {
         let active = self.active;
+        let seen = key == active && self.attention.window_shown;
         let index = self.ensure(key);
         let is_own = line.own;
         if let Some(entry) = self.entries.get_mut(index) {
@@ -609,6 +625,9 @@ impl ConversationModel {
             entry.revision = entry.revision.wrapping_add(1);
             if !is_own && cue != LineCue::Recorded && key != active {
                 entry.unread = entry.unread.saturating_add(1);
+            }
+            if !is_own && cue == LineCue::Speaker && !key.is_nearby() && !seen {
+                entry.unseen = entry.unseen.saturating_add(1);
             }
         }
         if !is_own && cue == LineCue::Speaker && self.flashes_toolbar(key) {
@@ -630,10 +649,15 @@ impl ConversationModel {
     }
 
     /// Takes the current [`AttentionPolicy`]; showing the window empties the
-    /// toolbar cue, as the reference's `FSFloaterIMContainer::setVisible` does.
+    /// toolbar cue, as the reference's `FSFloaterIMContainer::setVisible` does,
+    /// and counts the active conversation as seen.
     pub(crate) fn set_attention_policy(&mut self, policy: AttentionPolicy) {
         if policy.window_shown {
             self.toolbar_flash.clear();
+            let active = self.active;
+            if let Some(entry) = self.entries.iter_mut().find(|entry| entry.key == active) {
+                entry.unseen = 0;
+            }
         }
         self.attention = policy;
     }
@@ -810,13 +834,18 @@ impl ConversationModel {
         }
     }
 
-    /// Makes `key`'s conversation the active one and clears its unread count.
-    /// A no-op if there is no such conversation.
+    /// Makes `key`'s conversation the active one and clears its unread count
+    /// (and, with the window shown, what the window title counts of it). A
+    /// no-op if there is no such conversation.
     fn select(&mut self, key: ConversationKey) {
+        let shown = self.attention.window_shown;
         if let Some(index) = self.index_of(key) {
             self.active = key;
             if let Some(entry) = self.entries.get_mut(index) {
                 entry.unread = 0;
+                if shown {
+                    entry.unseen = 0;
+                }
             }
         }
     }
@@ -854,6 +883,7 @@ impl ConversationModel {
                         entry.lines.pop_front();
                     }
                     entry.unread = entry.unread.saturating_add(moved.unread);
+                    entry.unseen = entry.unseen.saturating_add(moved.unseen);
                     entry.revision = entry.revision.wrapping_add(1);
                 }
             }
@@ -921,6 +951,19 @@ impl ConversationModel {
     #[must_use]
     pub fn wants_toolbar_attention(&self) -> bool {
         !self.toolbar_flash.is_empty()
+    }
+
+    /// How many residents' IM, group and conference lines arrived where they
+    /// could not be seen and have not been since — the reference's
+    /// `LLChicletPanel::getTotalUnreadIMCount`, which the window title shows
+    /// (`crate::incoming_im`). Nearby chat and the grid's and the viewer's own
+    /// lines never count; selecting a conversation with the window shown, or
+    /// showing the window on it, clears its share, and closing it drops it.
+    #[must_use]
+    pub fn unread_im_count(&self) -> u32 {
+        self.entries
+            .iter()
+            .fold(0, |total, entry| total.saturating_add(entry.unseen))
     }
 
     /// The conversation an [`SlSessionEvent::ImTyping`] belongs to: an existing
@@ -4100,6 +4143,57 @@ mod tests {
         assert_eq!(model.wants_toolbar_attention(), true);
         model.close(key);
         assert_eq!(model.wants_toolbar_attention(), false);
+    }
+
+    /// The window title's count: residents' IM, group and conference lines
+    /// that could not be seen — never nearby chat, an own line or a notice —
+    /// counted on the active tab too while the window is closed, cleared by
+    /// showing the window on it or selecting it in the shown window, and
+    /// dropped with a closed conversation.
+    #[test]
+    fn the_unread_im_count_is_what_could_not_be_seen() {
+        let mut model = ConversationModel::default();
+        let peer = AgentKey::from(Uuid::from_u128(12));
+        let direct = ConversationKey::Direct(peer);
+        let group = ConversationKey::Group(GroupKey::from(Uuid::from_u128(13)));
+        model.push_remote(direct, peer, "Avatar Twelve", "hi");
+        model.push_remote(direct, peer, "Avatar Twelve", "are you there?");
+        model.push_remote(group, peer, "Avatar Twelve", "hello all");
+        model.push_nearby(
+            "Avatar Twelve",
+            &ChatSource::Agent(peer),
+            ChatType::Normal,
+            "hello",
+            None,
+        );
+        model.push_own(direct, "here");
+        model.push_notice(direct, "Second Life", "User not online");
+        assert_eq!(model.unread_im_count(), 3);
+
+        // Selecting while the window is closed shows nothing, so nothing is seen.
+        model.select(direct);
+        assert_eq!(model.unread_im_count(), 3);
+        // The active tab still counts while the window is closed.
+        model.push_remote(direct, peer, "Avatar Twelve", "hello?");
+        assert_eq!(model.unread_im_count(), 4);
+        // Showing the window on it clears its share, not the group's.
+        let shown = AttentionPolicy {
+            window_shown: true,
+            ..AttentionPolicy::default()
+        };
+        model.set_attention_policy(shown);
+        assert_eq!(model.unread_im_count(), 1);
+        // A line to the active tab in the shown window is seen as it arrives.
+        model.push_remote(direct, peer, "Avatar Twelve", "oh, hi");
+        assert_eq!(model.unread_im_count(), 1);
+        model.select(group);
+        assert_eq!(model.unread_im_count(), 0);
+
+        model.set_attention_policy(AttentionPolicy::default());
+        model.push_remote(direct, peer, "Avatar Twelve", "bye");
+        assert_eq!(model.unread_im_count(), 1);
+        model.close(direct);
+        assert_eq!(model.unread_im_count(), 0);
     }
 
     /// A recorded line (a friend's online line with its tab flash off) counts
