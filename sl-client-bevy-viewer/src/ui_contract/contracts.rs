@@ -1075,6 +1075,7 @@ pub(crate) const CONTRACTS: &[ElementContract] = &[
             NodeContract::inert("phototools:button:env-time:quick-prefs-time-midnight"),
             NodeContract::inert("phototools:button:env-time:quick-prefs-time-sunrise"),
             NodeContract::inert("phototools:button:env-time:quick-prefs-time-sunset"),
+            NodeContract::inert("phototools:button:pause-clouds:phototools-pause-clouds"),
             NodeContract::inert("phototools:button:personal-lighting:phototools-personal-lighting"),
             NodeContract::inert("phototools:env-group:combo"),
             NodeContract::inert("phototools:mirror-resolution:combo"),

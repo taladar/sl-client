@@ -648,6 +648,11 @@ struct PhotoSharedButton;
 #[derive(Component, Debug, Clone, Copy)]
 struct PhotoPersonalLightingButton;
 
+/// The **Pause Clouds** toggle, lit while the clouds hold still — the same
+/// switch as World ▸ Environment ▸ Pause Clouds.
+#[derive(Debug, Component)]
+struct PhotoPauseCloudsButton;
+
 /// Marks every control `@setenv` and `@setsphere` take away, so one system
 /// greys and refuses them together.
 #[derive(Component, Debug, Clone, Copy)]
@@ -775,6 +780,17 @@ fn build_environment_prologue(commands: &mut Commands, panel: Entity, seed: &str
         .entity(personal)
         .insert((PhotoPersonalLightingButton, PhotoEnvGated))
         .observe(on_personal_lighting_button);
+    let pause = spawn_photo_button(
+        commands,
+        actions,
+        "phototools-pause-clouds",
+        "pause-clouds",
+        font_size,
+    );
+    commands
+        .entity(pause)
+        .insert((PhotoPauseCloudsButton, PhotoEnvGated))
+        .observe(on_pause_clouds_button);
 
     // The three settings-asset tracks, from the same shared rows the Quick
     // Preferences panel hosts — a different `PresetHost`, the same lists.
@@ -905,6 +921,24 @@ fn on_personal_lighting_button(
     toggle_floater(&floaters, &mut panels, PERSONAL_LIGHTING_FLOATER_ID);
 }
 
+/// Observer: hold the clouds still, or let them drift again.
+fn on_pause_clouds_button(
+    activate: On<Activate>,
+    buttons: Query<Has<InteractionDisabled>, With<PhotoPauseCloudsButton>>,
+    environment: Option<ResMut<EnvironmentState>>,
+) {
+    let Ok(disabled) = buttons.get(activate.entity) else {
+        return;
+    };
+    if disabled {
+        return;
+    }
+    if let Some(mut environment) = environment {
+        let paused = environment.cloud_scroll_paused();
+        environment.set_cloud_scroll_paused(!paused);
+    }
+}
+
 /// Keep the environment controls showing the environment in force, and refuse
 /// them while `@setenv` holds the sky or `@setsphere` draws over it.
 ///
@@ -918,12 +952,27 @@ fn sync_environment_controls(
     mut groups: Query<&mut ComboSelection, With<PhotoEnvGroupCombo>>,
     times: Query<(Entity, &PhotoTimeButton, Has<Checked>)>,
     gated: Query<(Entity, Has<InteractionDisabled>), With<PhotoEnvGated>>,
+    pause: Query<(Entity, Has<Checked>), With<PhotoPauseCloudsButton>>,
     mut commands: Commands,
 ) {
     let allowed = rlv
         .as_deref()
         .is_none_or(|session| can_pick_environment_presets(session.state()));
     let fixed = environment.as_deref().and_then(EnvironmentState::fixed);
+    // Pause Clouds is lit while the clouds hold still, whether this button or
+    // the menu entry stopped them.
+    let paused = environment
+        .as_deref()
+        .is_some_and(EnvironmentState::cloud_scroll_paused);
+    for (entity, lit) in &pause {
+        if lit != paused {
+            if paused {
+                commands.entity(entity).insert(Checked);
+            } else {
+                commands.entity(entity).remove::<Checked>();
+            }
+        }
+    }
     show_environment_controls(
         allowed,
         fixed,

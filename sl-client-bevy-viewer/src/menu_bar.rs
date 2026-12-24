@@ -235,6 +235,9 @@ const ENV_MODERN_SUNSET_ACTIVE: &str = "env-modern-sunset-active";
 const ENV_MODERN_MIDNIGHT_ACTIVE: &str = "env-modern-midnight-active";
 /// See [`ENV_DAYCYCLE_SUNRISE_ACTIVE`].
 const ENV_SHARED_ACTIVE: &str = "env-shared-active";
+/// The condition key that holds while the clouds are paused — the check mark
+/// on World ▸ Environment ▸ Pause Clouds.
+const CLOUDS_PAUSED: &str = "clouds-paused";
 
 /// The condition key that holds while the Script Errors window is open — the
 /// check mark on its Advanced menu entry.
@@ -548,6 +551,13 @@ static ENVIRONMENT_MENU: MenuDef = MenuDef {
         // it is gated on the same `@setenv` restriction they are.
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-personal-lighting", "toggle-personal-lighting")
+                .enabled_when(CAN_CHANGE_ENVIRONMENT),
+        ),
+        // Holding the clouds still for a shot — the reference's Pause Clouds,
+        // which it gates on `@setenv` like the presets.
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-pause-clouds", "env-pause-clouds")
+                .checked_when(CLOUDS_PAUSED)
                 .enabled_when(CAN_CHANGE_ENVIRONMENT),
         ),
         // The settings-asset library. Deliberately *not* gated on `@setenv`:
@@ -1389,6 +1399,12 @@ fn update_top_menu_conditions(
     {
         wanted.push(environment_condition(environment.fixed()));
     }
+    if environment
+        .as_deref()
+        .is_some_and(crate::environment::EnvironmentState::cloud_scroll_paused)
+    {
+        wanted.push(CLOUDS_PAUSED);
+    }
     // `@setenv=n` hands one object the sky, and the user's own menu has to stop
     // working while it holds it. No session means no restrictions, so the menu
     // is enabled — which is what the gallery and a logged-out viewer want.
@@ -1782,6 +1798,12 @@ fn handle_top_menu_actions(
                 );
             }
             "env-shared" => set_fixed(&mut environment, None),
+            "env-pause-clouds" => {
+                if let Some(environment) = environment.as_mut() {
+                    let paused = environment.cloud_scroll_paused();
+                    environment.set_cloud_scroll_paused(!paused);
+                }
+            }
             "toggle-personal-lighting" => {
                 toggle_floater(
                     &floaters,
@@ -1907,8 +1929,8 @@ mod tests {
             .collect();
         assert_eq!(
             environment.len(),
-            13,
-            "three groups of four times of day, plus the shared default"
+            14,
+            "three groups of four times of day, the shared default and Pause Clouds"
         );
         for command in environment {
             assert_eq!(
@@ -2065,6 +2087,10 @@ mod tests {
             (
                 "menu-bar-world > menu-bar-environment".to_owned(),
                 "toggle-personal-lighting",
+            ),
+            (
+                "menu-bar-world > menu-bar-environment".to_owned(),
+                "env-pause-clouds",
             ),
             (
                 "menu-bar-world > menu-bar-environment".to_owned(),

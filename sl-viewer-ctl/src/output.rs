@@ -843,6 +843,9 @@ fn environment_lines(out: &mut impl Write, environment: &EnvironmentReadout) -> 
     if !environment.previewing.is_empty() {
         writeln!(out, "preview  {}", environment.previewing.join(", "))?;
     }
+    if environment.clouds_paused {
+        writeln!(out, "clouds   paused")?;
+    }
     Ok(())
 }
 

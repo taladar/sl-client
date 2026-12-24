@@ -181,6 +181,7 @@ mod tests {
                 water: None,
                 previewing: Vec::new(),
                 local: LocalLayerReadout::default(),
+                clouds_paused: false,
             },
             "no environment scene, no sky"
         );
@@ -207,6 +208,7 @@ mod tests {
                 water: None,
                 previewing: Vec::new(),
                 local: LocalLayerReadout::default(),
+                clouds_paused: false,
             },
             "no scene: the slot's sky alone"
         );
@@ -230,6 +232,14 @@ mod tests {
         );
         assert_eq!(readout.previewing, vec!["settings-editor-water".to_owned()]);
         assert!(readout.local.is_empty(), "nothing in the local layer yet");
+        assert!(!readout.clouds_paused, "the clouds drift by default");
+        app.world_mut()
+            .resource_mut::<sl_viewer_world_scene::environment::EnvironmentState>()
+            .set_cloud_scroll_paused(true);
+        assert!(
+            read_environment(app.world_mut()).clouds_paused,
+            "Pause Clouds is read back"
+        );
 
         // A day cycle from one asset, then a sky from another over it: the
         // layer names each track and the asset it came from.

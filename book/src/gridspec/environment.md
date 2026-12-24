@@ -77,3 +77,11 @@ as the capability is missing, which neither login needed.
   an environment of its own (`RegionFixture::give_parcel_environment`), and
   allow the override only where the scene does
   (`SceneFixtures::allow_parcel_environments`).
+- World ▸ Environment ▸ Pause Clouds (also a toggle on Phototools'
+  environment tab) holds the cloud layer where it has drifted to while the
+  sun and the day cycle run on, as the reference's
+  `LLEnvironment::pauseCloudScroll` does. Nothing goes to the grid. The pause
+  outlives every preset, region and environment change until it is toggled
+  off, and it is gated on `@setenv` like the presets are. A sky that stops its
+  clouds resets the offset to zero only while the clouds are not paused, as
+  in the reference, which skips the whole update while paused.

@@ -1199,4 +1199,62 @@ mod test {
             })?;
         Ok(())
     }
+
+    /// **Pause Clouds** ([[viewer-environment-pause-clouds]]): World ▸
+    /// Environment ▸ Pause Clouds holds the clouds still, the pause outlives
+    /// a pinned preset and the return to the shared sky, and the Phototools
+    /// window's toggle, lit while paused, lets them drift again.
+    #[sl_e2e::stage_test]
+    fn pause_clouds_survives_presets_and_phototools_resumes() -> Result<(), TestError> {
+        stage("environment_pause_clouds").run(async |stage: &Stage| {
+            let alpha = &stage.viewer("Alpha")?;
+            let paused = alpha.expect_state(Probe::Environment).at("/clouds_paused");
+            let _drifting = paused.clone().to_be_absent().await?;
+            let _paused = alpha
+                .menu_path(&[
+                    "menu-bar-world",
+                    "menu-bar-environment",
+                    "menu-bar-pause-clouds",
+                ])
+                .await?;
+            let _held = paused.clone().timeout(WAIT).to_equal(json!(true)).await?;
+
+            let _midnight = alpha
+                .menu_path(&[
+                    "menu-bar-world",
+                    "menu-bar-environment",
+                    "menu-bar-legacy",
+                    "menu-bar-midnight",
+                ])
+                .await?;
+            environment_at(alpha, "/local_sky", json!(true)).await?;
+            let _shared = alpha
+                .menu_path(&[
+                    "menu-bar-world",
+                    "menu-bar-environment",
+                    "menu-bar-use-shared-environment",
+                ])
+                .await?;
+            environment_at(alpha, "/local_sky", json!(false)).await?;
+            let _still = paused.clone().to_equal(json!(true)).await?;
+
+            let _opened = alpha
+                .menu_path(&[
+                    "menu-bar-world",
+                    "menu-bar-photo-and-video",
+                    "menu-bar-phototools",
+                ])
+                .await?;
+            let toggle = alpha
+                .ui()
+                .window("phototools")
+                .test_id("phototools:button:pause-clouds:phototools-pause-clouds");
+            let _lit = alpha.expect(&toggle).to_be_checked().await?;
+            let _pressed = toggle.click().await?;
+            let _resumed = paused.timeout(WAIT).to_be_absent().await?;
+            let _unlit = alpha.expect(&toggle).to_be_unchecked().await?;
+            Ok(())
+        })?;
+        Ok(())
+    }
 }

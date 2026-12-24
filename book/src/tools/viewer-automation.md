@@ -151,7 +151,8 @@ nothing runs while none are queued.
   (outstanding work, bucket by bucket), `environment` (the sky and water
   drawn, a cross-fade under way, the editors previewing, and the local
   layer's day, sky and water tracks, each named with the settings asset it
-  was loaded from, so a test can tell two assets of one name apart) and
+  was loaded from, so a test can tell two assets of one name apart, and
+  whether Pause Clouds holds the clouds still) and
   `world_map` (the
   regions the map was told of, each item layer with its counts and whether
   an item is drawn, and the tiles ready, pending and absent — what

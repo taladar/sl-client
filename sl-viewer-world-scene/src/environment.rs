@@ -928,6 +928,11 @@ pub struct EnvironmentState {
     /// A deadline rather than a flag, because a region whose seed fetch fails
     /// never sends a map, and its sky is still worth asking for.
     caps_wait_until: Option<f32>,
+    /// Whether the clouds hold still — World ▸ Environment ▸ Pause Clouds,
+    /// the reference's `LLEnvironment::mCloudScrollPaused`. Kept here rather
+    /// than with the sky so it survives every preset, region and pin change,
+    /// as the reference's does; only the toggle clears it.
+    cloud_scroll_paused: bool,
 }
 
 impl Default for EnvironmentState {
@@ -957,6 +962,7 @@ impl Default for EnvironmentState {
             req_attempts: 0,
             req_next_retry_at: 0.0,
             caps_wait_until: None,
+            cloud_scroll_paused: false,
         }
     }
 }
@@ -982,6 +988,20 @@ impl EnvironmentState {
     #[must_use]
     pub const fn fixed(&self) -> Option<FixedEnvironment> {
         self.fixed
+    }
+
+    /// Whether the clouds hold still (World ▸ Environment ▸ Pause Clouds).
+    /// The rest of the sky, the sun and the day cycle keep running.
+    #[must_use]
+    pub const fn cloud_scroll_paused(&self) -> bool {
+        self.cloud_scroll_paused
+    }
+
+    /// Hold the clouds still, or let them drift again — the reference's
+    /// `pauseCloudScroll` / `resumeCloudScroll`. The clouds stop where they
+    /// are and go on from there; nothing jumps either way.
+    pub const fn set_cloud_scroll_paused(&mut self, paused: bool) {
+        self.cloud_scroll_paused = paused;
     }
 
     /// Pin the rendered environment to `fixed` — a single-frame day cycle holding

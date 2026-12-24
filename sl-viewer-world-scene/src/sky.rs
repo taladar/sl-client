@@ -1649,6 +1649,60 @@ pub(crate) fn setup_clouds(
     });
 }
 
+/// The anchor the GPU integrates the cloud scroll from: the offset `base` at
+/// `at` (`Time::elapsed_secs`), moving at `rate` offset units per second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ScrollAnchor {
+    /// The scroll rate uploaded, in offset units per second.
+    rate: Vec2,
+    /// The accumulated offset at the anchor.
+    base: Vec2,
+    /// When the anchor was taken.
+    at: f32,
+}
+
+/// The new cloud-scroll anchor at `elapsed`, or `None` while `current` still
+/// holds — the reference's `LLEnvironment::updateCloudScroll`, integrated
+/// GPU-side between anchors.
+///
+/// The layer moves at the sky's `sky_rate` unless the clouds are `paused`,
+/// when it moves at zero. A change of the rate the layer moves at re-anchors,
+/// folding what has accumulated so far into the base so the clouds do not
+/// jump; so does an anchor older than [`CLOUD_SCROLL_REANCHOR_SECS`] while the
+/// layer moves, so the shader's single-wrap unwind of its hourly clock always
+/// suffices. A sky that stops its clouds resets the offset to zero, as the
+/// reference's does — but not while paused, where the reference skips the
+/// whole update and the clouds stay where they were.
+fn reanchor_scroll(
+    current: ScrollAnchor,
+    sky_rate: Vec2,
+    paused: bool,
+    elapsed: f32,
+) -> Option<ScrollAnchor> {
+    let rate = if paused { Vec2::ZERO } else { sky_rate };
+    let overdue = elapsed - current.at > CLOUD_SCROLL_REANCHOR_SECS;
+    if rate == current.rate && !(overdue && rate != Vec2::ZERO) {
+        return None;
+    }
+    let dt_anchor = elapsed - current.at;
+    // Per-component `f32` arithmetic (the glam vector operators trip the
+    // workspace `arithmetic_side_effects` lint).
+    let accumulated = Vec2::new(
+        current.base.x + current.rate.x * dt_anchor,
+        current.base.y + current.rate.y * dt_anchor,
+    );
+    let base = if sky_rate == Vec2::ZERO && !paused {
+        Vec2::ZERO
+    } else {
+        accumulated
+    };
+    Some(ScrollAnchor {
+        rate,
+        base,
+        at: elapsed,
+    })
+}
+
 /// Fold the current environment + camera altitude into the cloud material,
 /// accumulate the cloud scroll, and (re)request the sky's cloud-noise texture
 /// boosted.
@@ -1676,11 +1730,8 @@ pub(crate) fn drive_clouds(
     let resolved = resolve_sky(&sky);
 
     // The cloud scroll (`LLEnvironment::updateCloudScroll`) is integrated
-    // GPU-side from `globals.time`; the CPU only maintains the anchor. Re-anchor
-    // when the rate changes (fold the offset accumulated so far into the base so
-    // the layer does not jump — or reset to zero when the rate goes to zero,
-    // like the reference) and periodically, so the shader's single-wrap unwind
-    // of its hourly-wrapping clock always suffices.
+    // GPU-side from `globals.time`; the CPU only maintains the anchor
+    // (`reanchor_scroll`), which a paused layer holds still.
     let [rate_x, rate_y] = sky.cloud_scroll_rate;
     let rate = if rate_x == 0.0 && rate_y == 0.0 {
         Vec2::ZERO
@@ -1689,21 +1740,20 @@ pub(crate) fn drive_clouds(
         // workspace `arithmetic_side_effects` lint).
         Vec2::new(rate_x / CLOUD_SCROLL_DIVISOR, rate_y / CLOUD_SCROLL_DIVISOR)
     };
-    let elapsed = time.elapsed_secs();
-    let overdue = elapsed - state.scroll_anchor_elapsed > CLOUD_SCROLL_REANCHOR_SECS;
-    if rate != state.scroll_rate || (overdue && rate != Vec2::ZERO) {
-        let dt_anchor = elapsed - state.scroll_anchor_elapsed;
-        let accumulated = Vec2::new(
-            state.scroll_base.x + state.scroll_rate.x * dt_anchor,
-            state.scroll_base.y + state.scroll_rate.y * dt_anchor,
-        );
-        state.scroll_base = if rate == Vec2::ZERO {
-            Vec2::ZERO
-        } else {
-            accumulated
-        };
-        state.scroll_rate = rate;
-        state.scroll_anchor_elapsed = elapsed;
+    let current = ScrollAnchor {
+        rate: state.scroll_rate,
+        base: state.scroll_base,
+        at: state.scroll_anchor_elapsed,
+    };
+    if let Some(next) = reanchor_scroll(
+        current,
+        rate,
+        environment.cloud_scroll_paused(),
+        time.elapsed_secs(),
+    ) {
+        state.scroll_base = next.base;
+        state.scroll_rate = next.rate;
+        state.scroll_anchor_elapsed = next.at;
         state.scroll_ref_time = time.elapsed_wrapped().as_secs_f32();
     }
 
@@ -3219,6 +3269,97 @@ mod tests {
         assert!(
             linear.red.is_finite() && linear.green.is_finite() && linear.blue.is_finite(),
             "a black sky produced a non-finite ambient tint: {color:?}"
+        );
+    }
+
+    /// A cloud layer drifting east at 0.1 offset units a second, anchored at
+    /// zero ten seconds in.
+    fn drifting() -> super::ScrollAnchor {
+        super::ScrollAnchor {
+            rate: bevy::math::Vec2::new(0.1, 0.0),
+            base: bevy::math::Vec2::ZERO,
+            at: 10.0,
+        }
+    }
+
+    /// Pausing stops the clouds where they have drifted to, a pause holds
+    /// them there whatever the sky does, and resuming goes on from there:
+    /// nothing jumps either way.
+    #[test]
+    fn paused_clouds_hold_where_they_are_and_go_on_from_there() {
+        use bevy::math::Vec2;
+
+        use super::{ScrollAnchor, reanchor_scroll};
+
+        let sky_rate = Vec2::new(0.1, 0.0);
+        let paused = reanchor_scroll(drifting(), sky_rate, true, 30.0)
+            .expect("a pause re-anchors the drifting layer");
+        assert_eq!(
+            paused,
+            ScrollAnchor {
+                rate: Vec2::ZERO,
+                base: Vec2::new(2.0, 0.0),
+                at: 30.0,
+            },
+            "stopped where twenty seconds of drift took it"
+        );
+        assert_eq!(
+            reanchor_scroll(paused, sky_rate, true, 5000.0),
+            None,
+            "a still layer is never overdue"
+        );
+        assert_eq!(
+            reanchor_scroll(paused, Vec2::ZERO, true, 40.0),
+            None,
+            "a sky that stops its clouds does not reset them while paused"
+        );
+        assert_eq!(
+            reanchor_scroll(paused, Vec2::new(0.0, 0.3), true, 40.0),
+            None,
+            "nor does a new rate move them"
+        );
+        let resumed = reanchor_scroll(paused, sky_rate, false, 60.0)
+            .expect("resuming re-anchors at the sky's rate");
+        assert_eq!(
+            resumed,
+            ScrollAnchor {
+                rate: sky_rate,
+                base: Vec2::new(2.0, 0.0),
+                at: 60.0,
+            },
+            "the clouds go on from where they stopped"
+        );
+    }
+
+    /// Unpaused, the anchor behaves as before: unchanged while the rate holds
+    /// and the anchor is fresh, folded on a new rate, renewed when overdue,
+    /// and reset to zero by a sky that stops its clouds.
+    #[test]
+    fn drifting_clouds_reanchor_as_the_reference_accumulates() {
+        use bevy::math::Vec2;
+
+        use super::{CLOUD_SCROLL_REANCHOR_SECS, reanchor_scroll};
+
+        let sky_rate = Vec2::new(0.1, 0.0);
+        assert_eq!(reanchor_scroll(drifting(), sky_rate, false, 20.0), None);
+        let faster = reanchor_scroll(drifting(), Vec2::new(0.2, 0.0), false, 20.0)
+            .expect("a new rate re-anchors");
+        assert_eq!(faster.base, Vec2::new(1.0, 0.0), "ten seconds folded in");
+        assert_eq!(faster.rate, Vec2::new(0.2, 0.0));
+        let late = 10.0 + CLOUD_SCROLL_REANCHOR_SECS + 1.0;
+        let renewed = reanchor_scroll(drifting(), sky_rate, false, late)
+            .expect("an overdue anchor is renewed");
+        assert_eq!(renewed.rate, sky_rate);
+        assert!(
+            renewed.base.x > 180.0,
+            "the drift so far is kept: {renewed:?}"
+        );
+        let stopped =
+            reanchor_scroll(drifting(), Vec2::ZERO, false, 20.0).expect("a stop re-anchors");
+        assert_eq!(
+            stopped.base,
+            Vec2::ZERO,
+            "a sky that stops its clouds resets them"
         );
     }
 }

@@ -288,6 +288,7 @@ pub fn read_environment(world: &mut World) -> EnvironmentReadout {
         }),
         previewing: scene.previewing,
         local: scene.local,
+        clouds_paused: scene.clouds_paused,
     }
 }
 

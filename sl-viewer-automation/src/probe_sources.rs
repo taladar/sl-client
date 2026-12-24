@@ -88,6 +88,8 @@ pub struct SceneEnvironment {
     pub previewing: Vec<String>,
     /// The local environment layer's tracks and the assets they came from.
     pub local: LocalLayerReadout,
+    /// Whether the clouds hold still.
+    pub clouds_paused: bool,
 }
 
 /// The water the scene draws.

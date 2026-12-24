@@ -337,6 +337,7 @@ fn environment_scene(world: &mut World) -> SceneEnvironment {
             .map(|previewer| previewer.0.to_owned())
             .collect(),
         local: local_layer(state.local()),
+        clouds_paused: state.cloud_scroll_paused(),
     }
 }
 

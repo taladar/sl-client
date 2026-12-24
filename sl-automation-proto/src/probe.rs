@@ -618,6 +618,9 @@ pub struct EnvironmentReadout {
     /// the shared environment, and which settings asset each track came from.
     #[serde(default, skip_serializing_if = "LocalLayerReadout::is_empty")]
     pub local: LocalLayerReadout,
+    /// Whether the clouds hold still (World ▸ Environment ▸ Pause Clouds).
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub clouds_paused: bool,
 }
 
 /// The local environment layer, which holds a day cycle, a fixed sky and a
@@ -1087,10 +1090,11 @@ mod tests {
                     asset: None,
                 }),
             },
+            clouds_paused: true,
         })?;
         assert_eq!(
             json,
-            r#"{"sky":{"name":"Midday","ambient":[1.0,0.0,0.0],"haze_density":0.5,"sun":[0.0,1.5]},"local_sky":true,"transition":0.25,"water":{"name":"Default","fog_density":4.0},"previewing":["settings-editor-sky"],"local":{"day":{"name":"Sunrise","asset":"00000000-0000-0000-0000-000000000001"},"water":{"name":"Edited"}}}"#
+            r#"{"sky":{"name":"Midday","ambient":[1.0,0.0,0.0],"haze_density":0.5,"sun":[0.0,1.5]},"local_sky":true,"transition":0.25,"water":{"name":"Default","fog_density":4.0},"previewing":["settings-editor-sky"],"local":{"day":{"name":"Sunrise","asset":"00000000-0000-0000-0000-000000000001"},"water":{"name":"Edited"}},"clouds_paused":true}"#
         );
         let none = round_trip(&EnvironmentReadout {
             sky: None,
@@ -1099,6 +1103,7 @@ mod tests {
             water: None,
             previewing: Vec::new(),
             local: LocalLayerReadout::default(),
+            clouds_paused: false,
         })?;
         assert_eq!(none, r#"{"local_sky":false}"#);
         Ok(())

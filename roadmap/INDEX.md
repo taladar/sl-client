@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 246 |
+| ready | 245 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1778 |
+| done | 1779 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2259** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (246)
+## ready (245)
 
 ### viewer
 
@@ -472,8 +472,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-object-selection-core` (done))
 - [`viewer-environment-density-profiles`](ready/viewer-environment-density-profiles.md)
   — Render the atmospheric density profiles
-- [`viewer-environment-pause-clouds`](ready/viewer-environment-pause-clouds.md)
-  — Pause cloud animation toggle
 - [`viewer-event-details`](ready/viewer-event-details.md) — Event details
   floater + reminders (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-experience-profile-extended-metadata`](ready/viewer-experience-profile-extended-metadata.md)
@@ -1061,7 +1059,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1778)
+## done (1779)
 
 ### protocol
 
@@ -2014,6 +2012,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — An estate's sky change never reaches a viewer that is already standing there
 - [`viewer-environment-not-requested-after-region-change`](done/viewer-environment-not-requested-after-region-change.md)
   — The region environment is not requested again after a crossing or teleport
+- [`viewer-environment-pause-clouds`](done/viewer-environment-pause-clouds.md) —
+  Pause cloud animation toggle
 - [`viewer-environment-personal-lighting`](done/viewer-environment-personal-lighting.md)
   — Personal lighting — local environment override (blocked by
   `viewer-ui-widget-scaffold` (done))
