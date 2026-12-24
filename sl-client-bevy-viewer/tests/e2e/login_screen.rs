@@ -14,6 +14,9 @@
 //!   with the right password gets in.
 //! - **A second factor.** A challenge shows the token row; the token typed
 //!   there is the same login again, and it gets in.
+//! - **Terms of service.** A grid holding the login for its terms shows them
+//!   over the page; declining them says on the panel that they must be
+//!   agreed to, and accepting them on the next try gets in.
 //! - **The keyboard alone.** The name field has the keyboard when the page
 //!   opens and Log In is greyed until there is a name and a password; `Enter`
 //!   logs in, a refused password comes back selected, so one `Backspace`
@@ -30,6 +33,7 @@ mod test {
 
     use sl_e2e::{Backend, BodyError, Stage, StageBuilder};
     use sl_fake_grid::{ImitatedGrid, RegionConfig};
+    use sl_proto::LoginGates;
     use sl_viewer_driver::Viewer;
 
     /// A failed stage, or a test that could not set one up.
@@ -136,6 +140,53 @@ mod test {
             log_in(stage, alpha, &stage.login_details("Alpha")?.password).await?;
             arrives(stage, alpha).await
         })?;
+        Ok(())
+    }
+
+    /// **Terms declined, then accepted**: a grid holding the login for its
+    /// terms shows them over the page; Cancel says on the panel that they
+    /// must be agreed to, for the grid by its name, and the next Log In shows
+    /// them again, and accepting them gets in.
+    #[sl_e2e::stage_test]
+    fn declined_terms_are_said_on_the_panel_and_accepted_ones_get_in() -> Result<(), TestError> {
+        const TERMS: &str = "The terms of the fake grid.";
+        StageBuilder::new("login_screen_terms")
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .login_screen("Alpha")
+            .region(RegionConfig::default())
+            .configure_grid(|grid| {
+                grid.imitates(ImitatedGrid::SecondLife).gates(LoginGates {
+                    tos_message: Some(TERMS.to_owned()),
+                    ..LoginGates::default()
+                })
+            })
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let password = stage.login_details("Alpha")?.password;
+                add_the_grid(stage, alpha).await?;
+                log_in(stage, alpha, &password).await?;
+                let terms = alpha.ui().window("login-terms");
+                let _shown = alpha.expect(&terms).timeout(WAIT).to_be_visible().await?;
+                let _held = alpha
+                    .expect(&alpha.ui().test_id("login-notice"))
+                    .to_contain_text("holds the login")
+                    .await?;
+                let _cancelled = terms.test_id("login-terms-cancel").click().await?;
+                let _closed = alpha.expect(&terms).to_be_hidden().await?;
+                let _must = alpha
+                    .expect(&alpha.ui().test_id("login-notice"))
+                    .timeout(WAIT)
+                    .to_contain_text("You must agree")
+                    .await?;
+                let _named = alpha
+                    .expect(&alpha.ui().test_id("login-notice"))
+                    .to_contain_text("Fake Grid")
+                    .await?;
+                log_in(stage, alpha, &password).await?;
+                crate::login::test::accept_the_terms(alpha, TERMS).await?;
+                arrives(stage, alpha).await
+            })?;
         Ok(())
     }
 

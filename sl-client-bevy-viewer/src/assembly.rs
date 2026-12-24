@@ -969,6 +969,9 @@ impl ViewerAppBuilder {
             .add_systems(Update, crate::login_flow::answer_second_factor)
             // The login screen, for a viewer started on it.
             .add_plugins(crate::login_screen::LoginScreenPlugin)
+            // What a grid can hold a login for (its terms, a critical
+            // message), on either road in.
+            .add_plugins(crate::login_terms::LoginTermsPlugin)
             .add_plugins(crate::secrets::SecretsPlugin)
             .add_systems(
                 Update,

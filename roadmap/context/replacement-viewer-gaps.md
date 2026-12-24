@@ -18,7 +18,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | Section | Closed | Open |
 | --- | --- | --- |
 | Partly overtaken | `viewer-object-rezzing`, `viewer-menu-touch-object` | `viewer-sit-stand-actions` residue: **next** |
-| Tier 0, session boundary | nothing yet | `viewer-login-screen` (then `viewer-login-tos`), `viewer-disconnect-screen`: **next tier** |
+| Tier 0, session boundary | `viewer-login-screen`, `viewer-login-tos` | `viewer-disconnect-screen`: **next tier** |
 | 1.1 Money | nothing yet | all |
 | 1.2 Gestures, AO | nothing yet | all |
 | 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`) | the outfit editor, favourites, hover height |
@@ -157,7 +157,7 @@ before anything else on this list can matter.
 | Task | Status | Why first |
 | --- | --- | --- |
 | `viewer-login-screen` | ready | There is no front door. Login is `--credentials <toml> --grid <name> --avatar <key>`, the password sits in plain text on disk, the grid is a CLI flag and MFA is a prompt on stdin. Nobody who is not us can log this viewer in. |
-| `viewer-login-tos` | blocked on the above | Second Life hands a returning account a TOS or critical-message interstitial and the login **cannot be completed** without answering it. Today that login simply fails. |
+| `viewer-login-tos` | done (2026-12-24) | Second Life hands a returning account a TOS or critical-message interstitial and the login **cannot be completed** without answering it. Today that login simply fails. |
 | `viewer-disconnect-screen` | ready | On any `LoggedOut` / `Disconnected` the process **exits**. Every dropped connection is indistinguishable from a crash, and the reason the grid gave is lost with the window. |
 
 `viewer-crash-reporter` (ideas) belongs to the same family — there is no

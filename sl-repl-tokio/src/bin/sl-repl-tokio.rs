@@ -9,7 +9,7 @@ use sl_client_tokio::{
 use sl_repl::{Avatar, Credentials};
 use sl_repl_cli::{
     ALREADY_LOGGED_IN_PROMPT, Binary, Flow, InputMode, ReplDriver, RunArgs, is_affirmative,
-    open_recorder, record_line, resolve_login_uri, start_input,
+    open_recorder, record_line, resolve_login_uri, start_input, terms_prompt,
 };
 use tokio::sync::mpsc;
 
@@ -56,7 +56,9 @@ impl std::fmt::Debug for Error {
 /// How the REPL answers what the grid asks at login: a challenge with a code
 /// from the avatar's `mfa_command`, and an "already logged in" refusal (a
 /// stale presence from a prior session) by consulting the user — in
-/// interactive mode only — and retrying with the same request if they confirm.
+/// interactive mode only — and retrying with the same request if they confirm,
+/// and a login held for the terms of service or a critical message by showing
+/// its text and asking, in interactive mode only, whether to accept it.
 /// This deliberately does *not* retry automatically: the user decides, both
 /// because the duplicate may be a real other session and because a grid may
 /// flag rapid repeated attempts.
@@ -91,6 +93,16 @@ impl LoginAnswers for ReplLoginAnswers<'_> {
         }
         tracing::warn!("login rejected: {} ({})", failure.reason, failure.message);
         self.interactive && prompt_yes_no(self.line_rx, ALREADY_LOGGED_IN_PROMPT).await
+    }
+
+    /// Show the terms or the critical message and ask, in interactive mode
+    /// only: a replayed run has nobody to accept them for.
+    async fn accept_terms(&mut self, kind: LoginRejectKind, failure: &LoginFailure) -> bool {
+        let Some(question) = terms_prompt(kind) else {
+            return false;
+        };
+        tracing::warn!("{}", failure.message);
+        self.interactive && prompt_yes_no(self.line_rx, question).await
     }
 }
 

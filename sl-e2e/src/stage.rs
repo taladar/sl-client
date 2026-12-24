@@ -128,6 +128,9 @@ pub struct StageBuilder {
     mfa_tokens: Vec<(String, String)>,
     /// The labels whose viewers start on their login screen.
     login_screens: Vec<String>,
+    /// The labels whose credentials login the grid holds for the body to
+    /// answer.
+    held_logins: Vec<String>,
     /// How every viewer is set up beyond its login.
     setup: ViewerSetup,
 }
@@ -207,6 +210,7 @@ impl core::fmt::Debug for StageBuilder {
             .field("on", &self.on)
             .field("estate_managers", &self.estate_managers)
             .field("login_screens", &self.login_screens)
+            .field("held_logins", &self.held_logins)
             .field("setup", &self.setup)
             .finish_non_exhaustive()
     }
@@ -236,6 +240,7 @@ impl StageBuilder {
             estate_managers: Vec::new(),
             mfa_tokens: Vec::new(),
             login_screens: Vec::new(),
+            held_logins: Vec::new(),
             setup: ViewerSetup::default(),
         }
     }
@@ -314,6 +319,17 @@ impl StageBuilder {
     #[must_use]
     pub fn login_screen(mut self, label: impl Into<String>) -> Self {
         self.login_screens.push(label.into());
+        self
+    }
+
+    /// Viewer `label` logs in with its credentials as usual, but the grid
+    /// holds that login for something the body answers in the viewer — its
+    /// terms, a critical message — so the stage connects the driver and waits
+    /// for nothing more. The body answers the hold and waits for the viewer
+    /// with [`Stage::arrive`].
+    #[must_use]
+    pub fn held_login(mut self, label: impl Into<String>) -> Self {
+        self.held_logins.push(label.into());
         self
     }
 
@@ -1367,6 +1383,9 @@ pub struct Stage {
     /// The labels whose viewers start on their login screen
     /// ([`StageBuilder::login_screen`]).
     login_screens: Vec<String>,
+    /// The labels whose credentials login is held for the body to answer
+    /// ([`StageBuilder::held_login`]).
+    held_logins: Vec<String>,
 }
 
 /// What a resident types into the login screen to log a stage viewer in
@@ -1431,6 +1450,7 @@ impl Stage {
             sockets: OnceLock::new(),
             mfa_tokens: builder.mfa_tokens.clone(),
             login_screens: builder.login_screens.clone(),
+            held_logins: builder.held_logins.clone(),
         };
         match stage.launch(builder).await {
             Ok(()) => Ok(stage),
@@ -1480,7 +1500,7 @@ impl Stage {
         );
         let mut arrivals = tokio::task::JoinSet::new();
         for viewer in &self.viewers {
-            if self.on_login_screen(&viewer.label) {
+            if !self.waits_for_login(&viewer.label) {
                 continue;
             }
             let _task = arrivals.spawn(arrive(viewer.driver()?, self.arrival(), self.settle()));
@@ -1493,8 +1513,9 @@ impl Stage {
         }
         // A live grid's agents and region are known only now.
         for viewer in &mut self.viewers {
-            let on_screen = self.login_screens.contains(&viewer.label);
-            if on_screen || (viewer.agent.is_some() && !self.home.is_empty()) {
+            let unwaited = self.login_screens.contains(&viewer.label)
+                || self.held_logins.contains(&viewer.label);
+            if unwaited || (viewer.agent.is_some() && !self.home.is_empty()) {
                 continue;
             }
             let driver = viewer.driver()?;
@@ -1517,6 +1538,13 @@ impl Stage {
     /// Whether viewer `label` starts on its login screen.
     fn on_login_screen(&self, label: &str) -> bool {
         self.login_screens.iter().any(|screen| screen == label)
+    }
+
+    /// Whether the stage waits for viewer `label` to log in before the body
+    /// runs: not when it starts on its login screen, nor when its login is
+    /// held for the body to answer.
+    fn waits_for_login(&self, label: &str) -> bool {
+        !self.on_login_screen(label) && !self.held_logins.iter().any(|held| held == label)
     }
 
     /// What a resident types into viewer `label`'s login screen to log it in
@@ -1738,7 +1766,7 @@ impl Stage {
                 source,
             })?;
         viewer.connected(driver.clone());
-        if on_screen {
+        if !self.waits_for_login(label) {
             return Ok(());
         }
         let logged_in = driver
@@ -1928,7 +1956,7 @@ impl Stage {
             source,
         })?;
         viewer.running(ViewerRun::Process(Some(running)));
-        let driver = if on_screen {
+        let driver = if !self.waits_for_login(label) {
             connect(viewer, &socket, &launch.log).await?
         } else {
             logged_in(viewer, &socket, &launch.log).await?
@@ -1999,7 +2027,8 @@ impl Stage {
     /// stage's viewers start, and wait for it as the stage's start waits. A
     /// viewer on its login screen ([`StageBuilder::login_screen`]) comes back
     /// to it, and is not waited for: the body logs it in there, and
-    /// [`arrive`](Self::arrive) waits for that.
+    /// [`arrive`](Self::arrive) waits for that. Nor is a viewer whose login
+    /// is held ([`StageBuilder::held_login`]): the body answers the hold.
     ///
     /// # Errors
     ///
@@ -2009,9 +2038,9 @@ impl Stage {
         let viewer = self.stage_viewer(label)?;
         self.start_session(viewer).await?;
         let driver = viewer.driver()?;
-        if self.on_login_screen(label) {
+        if !self.waits_for_login(label) {
             tracing::info!(
-                "stage {}: viewer {label} is back on its login screen",
+                "stage {}: viewer {label} is back, its login for the body to finish",
                 self.name
             );
             return Ok(driver);

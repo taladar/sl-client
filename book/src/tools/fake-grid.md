@@ -2762,10 +2762,10 @@ front of, an MFA challenge it can answer, a `presence` it may retry:
 - a wrong password and an unknown account, which must be **indistinguishable**
   or the endpoint tells a caller which names exist;
 - `tos` and `critical`, refused with the text to display and cleared by the
-  same login re-sent with `agree_to_tos` / `read_critical`. Note that
-  `LoginRequest::new` leaves both flags *set*, which is right for a driver
-  logging into a grid it has already agreed with — a viewer that has to show
-  the terms sends its first attempt without them;
+  same login re-sent with `agree_to_tos` / `read_critical`.
+  `LoginRequest::new` leaves both flags *clear*, as the reference does, so the
+  gate is met first and accepted through `LoginAnswers::accept_terms` (or the
+  viewer's terms window);
 - `presence`, classified as retryable from the message rather than the reason
   code;
 - an MFA challenge, answered by the one-time code or by echoing the

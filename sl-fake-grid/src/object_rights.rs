@@ -399,7 +399,7 @@ pub(crate) fn gate(
             let kept: Vec<_> = object_ids
                 .iter()
                 .copied()
-                .filter(|object_id| world.local_id_of(*object_id).is_some_and(&modify))
+                .filter(|object_id| world.local_id_of(*object_id).is_some_and(modify))
                 .collect();
             narrowed(event, kept.len(), object_ids.len(), |event| match event {
                 ServerEvent::ObjectsUndone { object_ids }

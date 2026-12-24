@@ -8,12 +8,12 @@ use crossbeam_channel::{Receiver, TryRecvError, unbounded};
 use sl_client_bevy::{
     AccountDirsConfig, ChatLogConfig, ClientDirectories, Command, InventoryCacheConfig,
     LoginFailure, LoginParams, MfaChallenge, SlCapabilities, SlClientPlugin, SlCommand,
-    SlDiagnostic, SlEvent, SlIdentity, SlLoginRejected, SlMfaChallenge,
+    SlDiagnostic, SlEvent, SlIdentity, SlLoginAgreement, SlLoginRejected, SlMfaChallenge,
 };
 use sl_repl::{Credentials, ScriptRecorder};
 use sl_repl_cli::{
     ALREADY_LOGGED_IN_PROMPT, Binary, Error, Flow, InputMode, ReplDriver, RunArgs, is_affirmative,
-    open_recorder, record_line, resolve_login_uri, start_input,
+    open_recorder, record_line, resolve_login_uri, start_input, terms_prompt,
 };
 use tracing::{info, warn};
 
@@ -55,6 +55,9 @@ struct MfaOutcome {
     challenge: Option<MfaChallenge>,
     /// The retryable "already logged in" rejection, if login stopped on one.
     rejected: Option<LoginFailure>,
+    /// The terms of service or critical message the login was held for, if
+    /// it stopped on one.
+    held: Option<LoginFailure>,
 }
 
 /// The result of running one Bevy session: the recoverable login outcome (an MFA
@@ -66,6 +69,9 @@ struct SessionOutcome {
     challenge: Option<MfaChallenge>,
     /// The retryable "already logged in" rejection, if login stopped on one.
     rejected: Option<LoginFailure>,
+    /// The terms of service or critical message the login was held for, if
+    /// it stopped on one.
+    held: Option<LoginFailure>,
     /// The recorder, returned for reuse on the next run.
     recorder: Option<ScriptRecorder>,
 }
@@ -85,6 +91,8 @@ struct ReplStreams<'w, 's> {
     mfa: MessageReader<'w, 's, SlMfaChallenge>,
     /// A login the grid refused.
     rejected: MessageReader<'w, 's, SlLoginRejected>,
+    /// A login the grid held for its terms or a critical message.
+    held: MessageReader<'w, 's, SlLoginAgreement>,
 }
 
 /// What the driver writes, bundled as one
@@ -117,6 +125,7 @@ fn repl_driver(
         mut capabilities,
         mut mfa,
         mut rejected,
+        mut held,
     } = streams;
     let ReplOut {
         mut commands,
@@ -154,6 +163,10 @@ fn repl_driver(
     }
     for rejection in rejected.read() {
         outcome.rejected = Some(rejection.0.clone());
+        exit.write(AppExit::Success);
+    }
+    for hold in held.read() {
+        outcome.held = Some(hold.0.clone());
         exit.write(AppExit::Success);
     }
     loop {
@@ -240,16 +253,21 @@ fn run_session(
         .insert_resource(MfaOutcome {
             challenge: None,
             rejected: None,
+            held: None,
         })
         .insert_non_send(Recorder { inner: recorder })
         .add_systems(Update, repl_driver);
     let _exit = app.run();
-    let (challenge, rejected) = app
-        .world()
-        .get_resource::<MfaOutcome>()
-        .map_or((None, None), |outcome| {
-            (outcome.challenge.clone(), outcome.rejected.clone())
-        });
+    let (challenge, rejected, held) =
+        app.world()
+            .get_resource::<MfaOutcome>()
+            .map_or((None, None, None), |outcome| {
+                (
+                    outcome.challenge.clone(),
+                    outcome.rejected.clone(),
+                    outcome.held.clone(),
+                )
+            });
     let recorder = app
         .world_mut()
         .remove_non_send::<Recorder>()
@@ -257,6 +275,7 @@ fn run_session(
     SessionOutcome {
         challenge,
         rejected,
+        held,
         recorder,
     }
 }
@@ -331,6 +350,28 @@ fn run_repl(args: RunArgs) -> Result<(), Error> {
                 continue;
             }
             return Err(Error::AlreadyLoggedIn(refusal));
+        }
+        // The terms of service or a critical message: shown, and accepted
+        // only by the user, in interactive mode only; a replayed run has
+        // nobody to accept them for. Asked once per text: a grid holding the
+        // login again for what was accepted ends the run.
+        if let Some(hold) = outcome.held {
+            let kind = hold.kind();
+            let refusal = format!("{} ({})", hold.reason, hold.message);
+            let accepted = request.clone().accepting(kind);
+            let already = accepted.agree_to_tos == request.agree_to_tos
+                && accepted.read_critical == request.read_critical;
+            warn!("{}", hold.message);
+            if !already
+                && interactive
+                && let Some(question) = terms_prompt(kind)
+                && prompt_yes_no(&line_rx, question)
+            {
+                info!("accepted; logging in again");
+                request = accepted;
+                continue;
+            }
+            return Err(Error::TermsNotAccepted(refusal));
         }
         break;
     }

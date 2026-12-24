@@ -2376,6 +2376,68 @@ pub fn waiting_for(what: &str, failure: TestFailure) -> TestFailure {
     }
 }
 
+/// How long to let the diagnostic channel settle after `LoggedOut` arrives, so
+/// a `LogoutReply`-timeout diagnostic (recorded on a background task in the
+/// same run-loop tick) is visible before it is read.
+const DIAGNOSTIC_GRACE: Duration = Duration::from_millis(500);
+
+/// What one logout looked like from the client.
+#[derive(Debug, Clone, Copy)]
+pub struct Logout {
+    /// From the request to [`Event::LoggedOut`], in seconds.
+    pub seconds: f64,
+    /// Whether the grid sent a `LogoutReply` (rather than the client timing
+    /// out).
+    pub reply_received: bool,
+}
+
+/// Request a logout on `session` and watch it through to [`Event::LoggedOut`].
+///
+/// Both a real `LogoutReply` and the client's logout-timeout fallback surface
+/// the same [`Event::LoggedOut`]; only a
+/// [`Diagnostic::ExpectedReplyMissing`] for `"Logout"` distinguishes them, so
+/// this reads the diagnostics the logout added to tell them apart.
+///
+/// The session's run loop has ended when this returns; the caller still owns
+/// the session (the runner logs the primary out, which is then a no-op).
+///
+/// # Errors
+///
+/// Propagates the send's failure and [`Session::wait_for`]'s — a logout
+/// answered by a bare disconnect, or by nothing within [`REPLY_TIMEOUT`].
+pub async fn log_out(session: &mut Session) -> Result<Logout, TestFailure> {
+    let already = session.diagnostics().len();
+    let started = Instant::now();
+    session.send(Command::Logout).await?;
+    // `wait_for` treats an intervening `Disconnected` as a failure unless the
+    // predicate consumes it, so a logout answered by a bare unsolicited
+    // disconnect (rather than a clean `LoggedOut`) fails.
+    session
+        .wait_for(REPLY_TIMEOUT, |event| {
+            matches!(event, Event::LoggedOut).then_some(())
+        })
+        .await?;
+    let seconds = started.elapsed().as_secs_f64();
+    // The timeout-fallback diagnostic is recorded just before `LoggedOut` on a
+    // separate task; let it settle before reading.
+    tokio::time::sleep(DIAGNOSTIC_GRACE).await;
+    let reply_received = !session
+        .diagnostics()
+        .iter()
+        .skip(already)
+        .any(|diagnostic| {
+            matches!(
+                diagnostic,
+                Diagnostic::ExpectedReplyMissing { request, .. }
+                    if request == Diagnostic::LOGOUT_REQUEST
+            )
+        });
+    Ok(Logout {
+        seconds,
+        reply_received,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2461,66 +2523,4 @@ mod tests {
         );
         Ok(())
     }
-}
-
-/// How long to let the diagnostic channel settle after `LoggedOut` arrives, so
-/// a `LogoutReply`-timeout diagnostic (recorded on a background task in the
-/// same run-loop tick) is visible before it is read.
-const DIAGNOSTIC_GRACE: Duration = Duration::from_millis(500);
-
-/// What one logout looked like from the client.
-#[derive(Debug, Clone, Copy)]
-pub struct Logout {
-    /// From the request to [`Event::LoggedOut`], in seconds.
-    pub seconds: f64,
-    /// Whether the grid sent a `LogoutReply` (rather than the client timing
-    /// out).
-    pub reply_received: bool,
-}
-
-/// Request a logout on `session` and watch it through to [`Event::LoggedOut`].
-///
-/// Both a real `LogoutReply` and the client's logout-timeout fallback surface
-/// the same [`Event::LoggedOut`]; only a
-/// [`Diagnostic::ExpectedReplyMissing`] for `"Logout"` distinguishes them, so
-/// this reads the diagnostics the logout added to tell them apart.
-///
-/// The session's run loop has ended when this returns; the caller still owns
-/// the session (the runner logs the primary out, which is then a no-op).
-///
-/// # Errors
-///
-/// Propagates the send's failure and [`Session::wait_for`]'s — a logout
-/// answered by a bare disconnect, or by nothing within [`REPLY_TIMEOUT`].
-pub async fn log_out(session: &mut Session) -> Result<Logout, TestFailure> {
-    let already = session.diagnostics().len();
-    let started = Instant::now();
-    session.send(Command::Logout).await?;
-    // `wait_for` treats an intervening `Disconnected` as a failure unless the
-    // predicate consumes it, so a logout answered by a bare unsolicited
-    // disconnect (rather than a clean `LoggedOut`) fails.
-    session
-        .wait_for(REPLY_TIMEOUT, |event| {
-            matches!(event, Event::LoggedOut).then_some(())
-        })
-        .await?;
-    let seconds = started.elapsed().as_secs_f64();
-    // The timeout-fallback diagnostic is recorded just before `LoggedOut` on a
-    // separate task; let it settle before reading.
-    tokio::time::sleep(DIAGNOSTIC_GRACE).await;
-    let reply_received = !session
-        .diagnostics()
-        .iter()
-        .skip(already)
-        .any(|diagnostic| {
-            matches!(
-                diagnostic,
-                Diagnostic::ExpectedReplyMissing { request, .. }
-                    if request == Diagnostic::LOGOUT_REQUEST
-            )
-        });
-    Ok(Logout {
-        seconds,
-        reply_received,
-    })
 }

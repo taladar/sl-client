@@ -45,7 +45,7 @@ mod test {
     fn llsd_request_uses_native_types() -> Result<(), Box<dyn std::error::Error>> {
         let body = build_login_request_llsd(&request()?);
         // Booleans and integers ride natively, not as strings.
-        assert!(body.contains("<key>agree_to_tos</key><boolean>true</boolean>"));
+        assert!(body.contains("<key>agree_to_tos</key><boolean>false</boolean>"));
         assert!(body.contains("<key>address_size</key><integer>64</integer>"));
         assert!(body.contains("<key>last_exec_session_id</key><uuid>"));
         Ok(())

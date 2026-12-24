@@ -12,11 +12,9 @@
 //! - **A second factor.** An account behind MFA is answered with a challenge
 //!   first; the viewer answers it with the token and logs in.
 //! - **Terms of service and a critical message.** A grid that holds the login
-//!   for either is passed, because the viewer's request already carries
-//!   `agree_to_tos` and `read_critical`. That is today's behaviour, not the
-//!   reference's — Firestorm sends both `false` and shows the text first — and
-//!   [[viewer-login-tos]] changes it, at which point this test has to show and
-//!   accept the dialogs instead.
+//!   for both shows each in its window, the terms first: their Continue is
+//!   greyed until the consent box is ticked, and each Continue logs in again
+//!   accepting what it was held for, until the viewer is let in.
 //! - **A refusal.** A login the grid declines ends the run with the grid's own
 //!   reason and text — each flavour's measured words for an avatar it believes
 //!   is already logged in.
@@ -36,7 +34,7 @@
 //!   flavours — each with its own retransmission rule on the other end.
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
     use core::time::Duration;
 
     use serde_json::json;
@@ -137,23 +135,72 @@ mod test {
         Ok(())
     }
 
+    /// The terms the gated stages hold the login for.
+    const TERMS: &str = "The terms of service changed.";
+
+    /// The critical message the gated stage holds the login for.
+    const NOTICE: &str = "A critical message.";
+
     /// **Terms of service and a critical message**: a grid that holds the
-    /// login for both lets this viewer in, because it agrees to both up front
-    /// (see the module docs for why that is a stand-in).
+    /// login for both shows the terms, then the message, and lets the viewer
+    /// in once both are accepted.
     #[sl_e2e::stage_test]
     fn a_login_held_for_terms_and_a_critical_message_gets_through() -> Result<(), TestError> {
         StageBuilder::new("login_tos_critical")
             .viewer_binary(VIEWER)
             .viewer("Alpha")
+            .held_login("Alpha")
             .region(RegionConfig::default())
             .configure_grid(|grid| {
                 grid.imitates(ImitatedGrid::SecondLife).gates(LoginGates {
-                    tos_message: Some("The terms of service changed.".to_owned()),
-                    critical_message: Some("A critical message.".to_owned()),
+                    tos_message: Some(TERMS.to_owned()),
+                    critical_message: Some(NOTICE.to_owned()),
                     ..LoginGates::default()
                 })
             })
-            .run(async |stage: &Stage| arrived(&stage.viewer("Alpha")?).await)?;
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                accept_the_terms(alpha, TERMS).await?;
+                read_the_critical_message(alpha, NOTICE).await?;
+                Ok(stage.arrive("Alpha").await?)
+            })?;
+        Ok(())
+    }
+
+    /// Wait for `alpha`'s terms window to show `terms`, and accept them: its
+    /// Continue greyed until the consent box is ticked, then pressed, which
+    /// closes the window.
+    pub(crate) async fn accept_the_terms(alpha: &Viewer, terms: &str) -> Result<(), BodyError> {
+        let window = alpha.ui().window("login-terms");
+        let _shown = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;
+        let _text = alpha
+            .expect(&window.test_id("login-terms-text:field"))
+            .timeout(WAIT)
+            .to_have_text(terms)
+            .await?;
+        let accept = window.test_id("login-terms-continue");
+        let _greyed = alpha.expect(&accept).to_be_disabled().await?;
+        let agree = window.test_id("login-terms-agree:checkbox");
+        let _readable = alpha.expect(&agree).timeout(WAIT).to_be_enabled().await?;
+        agree.check().await?;
+        let _lit = alpha.expect(&accept).timeout(WAIT).to_be_enabled().await?;
+        let _pressed = accept.click().await?;
+        let _closed = alpha.expect(&window).timeout(WAIT).to_be_hidden().await?;
+        Ok(())
+    }
+
+    /// Wait for `alpha`'s critical-message window to show `notice`, and press
+    /// its Continue, which closes the window.
+    async fn read_the_critical_message(alpha: &Viewer, notice: &str) -> Result<(), BodyError> {
+        let window = alpha.ui().window("login-critical");
+        let _shown = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;
+        let _text = alpha
+            .expect(&window.test_id("login-critical-text:field"))
+            .timeout(WAIT)
+            .to_have_text(notice)
+            .await?;
+        let _pressed = window.test_id("login-critical-continue").click().await?;
+        let _closed = alpha.expect(&window).timeout(WAIT).to_be_hidden().await?;
         Ok(())
     }
 

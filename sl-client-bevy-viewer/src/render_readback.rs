@@ -1714,7 +1714,7 @@ mod tests {
                     }
                 }
             }
-            (count > 0.0).then(|| sum / count)
+            (count > 0.0).then_some(sum / count)
         };
         let under = patch_brightness(under_at).ok_or("the submerged particle is off the frame")?;
         let over =
@@ -1865,7 +1865,7 @@ mod tests {
                     }
                 }
             }
-            (count > 0.0).then(|| sum / count)
+            (count > 0.0).then_some(sum / count)
         };
         let half = patch_linear(half_at).ok_or("the half-transparent particle is off the frame")?;
         let opaque = patch_linear(opaque_at).ok_or("the opaque particle is off the frame")?;
@@ -2031,7 +2031,7 @@ mod tests {
                     }
                 }
             }
-            (count > 0.0).then(|| sum / count)
+            (count > 0.0).then_some(sum / count)
         };
         let source_over =
             patch_alpha(alpha_at).ok_or("the source-over particle is off the frame")?;

@@ -49,6 +49,7 @@ pub mod login_flow;
 pub mod login_grids;
 mod login_refusal;
 mod login_screen;
+mod login_terms;
 mod secrets;
 /// Every module that declares settings, in registration order.
 ///

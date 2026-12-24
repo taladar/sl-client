@@ -44,6 +44,11 @@ pub enum Error {
     /// retried (a replayed run cannot ask, or the user declined).
     #[error("login rejected: {0}")]
     AlreadyLoggedIn(String),
+    /// The grid held the login for its terms of service or a critical
+    /// message and it was not accepted (a replayed run cannot ask, or the
+    /// user declined).
+    #[error("login held for acceptance: {0}")]
+    TermsNotAccepted(String),
     /// The interactive line editor could not be initialized.
     #[error("could not initialize the interactive line editor")]
     LineEditor,

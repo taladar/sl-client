@@ -28,7 +28,8 @@ mod test {
 
     use pretty_assertions::assert_eq;
     use sl_client_tokio::{
-        Client, Error, LoginParams, LoginRejectKind, LoginRequest, StartLocation,
+        Client, Error, LoginAnswers, LoginFailure, LoginParams, LoginRejectKind, LoginRequest,
+        MfaChallenge, StartLocation,
     };
     use sl_fake_grid::{AccountConfig, FakeGrid, FakeGridBuilder, RegionConfig};
     use sl_wire::{LoginGates, LoginRedirect, MfaPolicy};
@@ -62,26 +63,18 @@ mod test {
     }
 
     /// The login request the tests start from: the right name and password, and
-    /// **neither** of the two acceptances set.
-    ///
-    /// [`LoginRequest::new`] leaves `agree_to_tos` and `read_critical` `true`,
-    /// which is right for a driver logging into a grid it has already agreed
-    /// with — and means the stock request sails through both gates. A viewer
-    /// that has to *show* the ToS sends the first attempt without them, which is
-    /// the attempt modelled here.
+    /// **neither** of the two acceptances set — the stock [`LoginRequest::new`],
+    /// which sends both `false` as the reference viewer does, so its first
+    /// attempt is held at either gate.
     fn unaccepting_request() -> LoginRequest {
-        LoginRequest {
-            agree_to_tos: false,
-            read_critical: false,
-            ..LoginRequest::new(
-                FIRST_NAME,
-                LAST_NAME,
-                PASSWORD,
-                StartLocation::Last,
-                CHANNEL,
-                "0.0",
-            )
-        }
+        LoginRequest::new(
+            FIRST_NAME,
+            LAST_NAME,
+            PASSWORD,
+            StartLocation::Last,
+            CHANNEL,
+            "0.0",
+        )
     }
 
     /// Performs one login against `grid` with `request`.
@@ -218,6 +211,114 @@ mod test {
             ..unaccepting_request()
         };
         attempt(&grid, acknowledged).await?;
+        Ok(())
+    }
+
+    /// Login answers that record what they were asked to accept, and accept
+    /// it when `accepting`.
+    struct TermsAnswers {
+        /// Whether the user accepts.
+        accepting: bool,
+        /// What was put to the user, in order: the kind and the text.
+        asked: Vec<(LoginRejectKind, String)>,
+    }
+
+    impl LoginAnswers for TermsAnswers {
+        type Error = Error;
+
+        async fn mfa_token(&mut self, _challenge: &MfaChallenge) -> Result<String, Error> {
+            Err(Error::NoLoginRequest)
+        }
+
+        async fn accept_terms(&mut self, kind: LoginRejectKind, failure: &LoginFailure) -> bool {
+            self.asked.push((kind, failure.message.clone()));
+            self.accepting
+        }
+    }
+
+    /// A grid holding the login for its terms and then a critical message.
+    async fn grid_with_terms_and_notice() -> Result<FakeGrid, TestError> {
+        grid_with(
+            LoginGates {
+                tos_message: Some("The terms.".to_owned()),
+                critical_message: Some("The notice.".to_owned()),
+                ..LoginGates::default()
+            },
+            None,
+        )
+        .await
+    }
+
+    /// **`connect_answering` puts both texts to the user**, in the grid's order,
+    /// and once each is accepted the login it sends again gets through.
+    #[tokio::test]
+    async fn accepted_terms_and_notice_let_the_login_through() -> Result<(), TestError> {
+        let grid = grid_with_terms_and_notice().await?;
+        let mut answers = TermsAnswers {
+            accepting: true,
+            asked: Vec::new(),
+        };
+        let params = LoginParams {
+            login_uri: grid.login_uri(),
+            request: unaccepting_request(),
+        };
+        let _client = Client::connect_answering(params, &mut answers).await?;
+        assert_eq!(
+            answers.asked,
+            vec![
+                (LoginRejectKind::Tos, "The terms.".to_owned()),
+                (LoginRejectKind::CriticalMessage, "The notice.".to_owned()),
+            ]
+        );
+        Ok(())
+    }
+
+    /// **Terms the user declines end the login** with the refusal, and the
+    /// default answer accepts nothing: a driver with nobody to show the terms
+    /// to never agrees to them.
+    #[tokio::test]
+    async fn declined_or_unanswered_terms_end_the_login() -> Result<(), TestError> {
+        /// Answers that leave every default alone.
+        struct Defaults;
+        impl LoginAnswers for Defaults {
+            type Error = Error;
+            async fn mfa_token(&mut self, _challenge: &MfaChallenge) -> Result<String, Error> {
+                Err(Error::NoLoginRequest)
+            }
+        }
+
+        let grid = grid_with_terms_and_notice().await?;
+        let mut declining = TermsAnswers {
+            accepting: false,
+            asked: Vec::new(),
+        };
+        let params = LoginParams {
+            login_uri: grid.login_uri(),
+            request: unaccepting_request(),
+        };
+        let declined = Client::connect_answering(params.clone(), &mut declining).await;
+        assert!(
+            matches!(
+                declined,
+                Err(Error::LoginRejected {
+                    kind: LoginRejectKind::Tos,
+                    ..
+                })
+            ),
+            "{declined:?}"
+        );
+        assert_eq!(declining.asked.len(), 1, "asked once, then stopped");
+        let unanswered = Client::connect_answering(params, &mut Defaults).await;
+        assert!(
+            matches!(
+                unanswered,
+                Err(Error::LoginRejected {
+                    kind: LoginRejectKind::Tos,
+                    ..
+                })
+            ),
+            "{unanswered:?}"
+        );
         Ok(())
     }
 

@@ -408,6 +408,28 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: "login-critical",
+        summary: "Critical message: the heading, the message a grid holds the login for until \
+                  it has been read, and Continue, which logs in again.",
+        spec: crate::login_terms::critical_floater_spec,
+        content: crate::login_terms::spawn_critical_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_critical.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
+        id: "login-terms",
+        summary: "Terms of Service: the heading, the terms a grid holds the login for (a page \
+                  or its text), Open in browser, the consent box and Cancel / Continue.",
+        spec: crate::login_terms::terms_floater_spec,
+        content: crate::login_terms::spawn_terms_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_tos.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
         id: "material-editor",
         summary: "Edit Material: the GLTF material asset editor — the base-colour, metallic / \
                   roughness, normal and emissive channels with their texture swatches. One \

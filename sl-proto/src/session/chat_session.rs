@@ -636,7 +636,7 @@ impl ChatSession {
     /// as the grid now names it.
     pub(crate) fn absorb_earlier(&mut self, earlier: Self) {
         let mut history = earlier.history;
-        history.extend(self.history.drain(..));
+        history.append(&mut self.history);
         while history.len() > HISTORY_CAP {
             let _dropped = history.pop_front();
         }

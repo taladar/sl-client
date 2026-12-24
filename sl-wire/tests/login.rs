@@ -505,6 +505,43 @@ mod test {
         Ok(())
     }
 
+    /// Accepting what a login was held for sets that one flag, drops a
+    /// one-time code that has likely expired meanwhile and keeps the hash; a
+    /// refusal of any other kind leaves the request as it was.
+    #[test]
+    fn accepting_sets_the_held_flag_and_drops_the_code() {
+        use sl_wire::LoginRejectKind;
+
+        let request = LoginRequest::new(
+            "Test",
+            "User",
+            "secret",
+            StartLocation::Last,
+            "MyViewer",
+            "1.2.3",
+        )
+        .with_mfa("123456", Some("storedhash".to_owned()));
+
+        let terms = request.clone().accepting(LoginRejectKind::Tos);
+        assert!(terms.agree_to_tos);
+        assert!(!terms.read_critical);
+        assert_eq!(terms.token, "");
+        assert_eq!(terms.mfa_hash, "storedhash");
+
+        let critical = terms.accepting(LoginRejectKind::CriticalMessage);
+        assert!(critical.agree_to_tos);
+        assert!(critical.read_critical);
+
+        for kind in [
+            LoginRejectKind::AlreadyLoggedIn,
+            LoginRejectKind::BadCredentials,
+            LoginRejectKind::UpdateRequired,
+            LoginRejectKind::Other,
+        ] {
+            assert_eq!(request.clone().accepting(kind), request, "{kind:?}");
+        }
+    }
+
     #[test]
     fn parse_login_request_round_trips_the_builder() -> Result<(), Box<dyn std::error::Error>> {
         use sl_wire::{parse_login_request, password_hash};
@@ -532,8 +569,9 @@ mod test {
         assert_eq!(parsed.platform, "lin");
         assert_eq!(parsed.token, "123456");
         assert_eq!(parsed.mfa_hash, "storedhash");
-        assert!(parsed.agree_to_tos);
-        assert!(parsed.read_critical);
+        // Neither acceptance is sent until somebody has read what it accepts.
+        assert!(!parsed.agree_to_tos);
+        assert!(!parsed.read_critical);
         assert!(parsed.extended_errors);
         assert_eq!(parsed.options, vec!["inventory-root", "buddy-list"]);
         Ok(())
@@ -1414,8 +1452,10 @@ mod test {
         request.last_exec_duration = Some(1200);
         request.last_exec_session_id =
             Some("55555555-5555-5555-5555-555555555555".parse::<uuid::Uuid>()?);
-        request.agree_to_tos = false;
-        request.read_critical = false;
+        // Both acceptances, as a login sends them once the terms and the
+        // critical message have been shown (the defaults are `false`).
+        request.agree_to_tos = true;
+        request.read_critical = true;
 
         let parsed = parse_login_request(&build_login_request(&request))?;
         assert_eq!(parsed.platform_string, "Linux 6.1");
@@ -1428,8 +1468,8 @@ mod test {
             parsed.last_exec_session_id,
             Some("55555555-5555-5555-5555-555555555555".parse::<uuid::Uuid>()?)
         );
-        assert!(!parsed.agree_to_tos);
-        assert!(!parsed.read_critical);
+        assert!(parsed.agree_to_tos);
+        assert!(parsed.read_critical);
         // Fields only other clients send parse to their empty defaults.
         assert_eq!(parsed.scope_id, None);
         assert_eq!(parsed.web_login_key, None);

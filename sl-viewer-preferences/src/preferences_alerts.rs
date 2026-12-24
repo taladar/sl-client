@@ -612,6 +612,34 @@ fn bind_alerts_specimen(
     }
 }
 
+/// Owns the alerts tab's list: the model refresh, the row pool population and
+/// the row binding. The tab's *content build* is `build_alerts_tab`, invoked
+/// by the shell through `PREF_TABS`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PreferencesAlertsPlugin;
+
+impl Plugin for PreferencesAlertsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                // Before the filter sweep so a term change dims / jumps tabs
+                // with this frame's hit report; after the mirror so the term
+                // is this frame's.
+                refresh_alerts_view
+                    .after(mirror_preferences_filter)
+                    .before(apply_preferences_filter)
+                    .before(layout_virtual_lists),
+                // After the pool follows the item count, as the People list
+                // orders its populate / bind.
+                (populate_alerts_rows, bind_alerts_rows)
+                    .chain()
+                    .after(layout_virtual_lists),
+            ),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
@@ -640,33 +668,5 @@ mod tests {
         assert_eq!(build_view(&entries, "about"), vec![1, 2]);
         assert_eq!(build_view(&entries, "pay an"), vec![0]);
         assert_eq!(build_view(&entries, "no such term"), Vec::<usize>::new());
-    }
-}
-
-/// Owns the alerts tab's list: the model refresh, the row pool population and
-/// the row binding. The tab's *content build* is `build_alerts_tab`, invoked
-/// by the shell through `PREF_TABS`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct PreferencesAlertsPlugin;
-
-impl Plugin for PreferencesAlertsPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                // Before the filter sweep so a term change dims / jumps tabs
-                // with this frame's hit report; after the mirror so the term
-                // is this frame's.
-                refresh_alerts_view
-                    .after(mirror_preferences_filter)
-                    .before(apply_preferences_filter)
-                    .before(layout_virtual_lists),
-                // After the pool follows the item count, as the People list
-                // orders its populate / bind.
-                (populate_alerts_rows, bind_alerts_rows)
-                    .chain()
-                    .after(layout_virtual_lists),
-            ),
-        );
     }
 }

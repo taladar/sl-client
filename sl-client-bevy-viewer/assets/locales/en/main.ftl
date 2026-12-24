@@ -6480,6 +6480,24 @@ login-notice-grid-added = Added { $message }.
 login-notice-grid-unsaved = The grid is listed, but could not be kept for next time: { $message }
 login-notice-grid-removed = Removed { $message }.
 login-notice-grid-not-removed = { $message }
+# The grid holds the login for its terms of service or a critical message,
+# shown in their own window; and the terms were declined there ($message is
+# the grid's name: the reference's MustAgreeToLogIn).
+login-notice-held = The grid holds the login until you have read what it says.
+login-notice-must-agree = You must agree to the Terms and Conditions, Privacy Policy, and Terms of Service to continue logging into { $message }.
+## The windows a grid can hold a login for (viewer-login-tos): its terms of
+## service (floater_tos.xml) and a critical message (floater_critical.xml).
+login-terms-title = Terms of Service
+login-terms-heading = Please read the following Terms and Conditions, Privacy Policy, and Terms of Service, including the requirements for the use of arbitration and the waiver of any class or group claim to resolve disputes. To continue logging in, you must accept these agreements.
+login-terms-agree = I have read and consent to the Terms and Conditions, Privacy Policy, Terms of Service, and acknowledge receipt of the Privacy Policy.
+login-terms-open = Open in browser
+login-terms-cancel = Cancel
+login-terms-continue = Continue
+login-critical-title = Message
+login-critical-heading = Please read the following message carefully.
+login-critical-continue = Continue
+# What the text field holding the terms or the message is called.
+login-held-text-name = What the grid says
 # The row under the notice holding a refusal's incident id, which the grid's
 # support asks for, and the button copying it.
 login-incident-label = Incident id:

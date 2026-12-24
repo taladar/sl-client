@@ -173,13 +173,17 @@ pub struct LoginRequest {
     /// from a prior [`LoginSuccess::mfa_hash`] or an [`MfaChallenge::mfa_hash`].
     pub mfa_hash: String,
     /// Whether this request accepts the grid's terms of service
-    /// (`agree_to_tos`). Kept `true` by default; a server that gates on a
-    /// fresh ToS acceptance rejects with reason `"tos"` until the viewer
-    /// re-sends with this set (see [`LoginRejectKind::Tos`]).
+    /// (`agree_to_tos`). `false` by default, as the reference viewer sends
+    /// it: a grid holding the login for a fresh acceptance rejects with
+    /// reason `"tos"` and the terms as its message, and the login is sent
+    /// again with this set only once somebody has read and accepted them
+    /// (see [`LoginRejectKind::Tos`]). A driver must not set it on its
+    /// user's behalf without showing them the terms.
     pub agree_to_tos: bool,
     /// Whether this request acknowledges the grid's critical message
-    /// (`read_critical`). Kept `true` by default; the `"critical"` gate
-    /// mirrors the ToS gate (see [`LoginRejectKind::CriticalMessage`]).
+    /// (`read_critical`). `false` by default; the `"critical"` gate mirrors
+    /// the ToS gate, set once the message has been shown (see
+    /// [`LoginRejectKind::CriticalMessage`]).
     pub read_critical: bool,
     /// The requested response option flags (e.g. `inventory-root`).
     pub options: Vec<String>,
@@ -221,8 +225,8 @@ impl LoginRequest {
             last_exec_session_id: None,
             token: String::new(),
             mfa_hash: String::new(),
-            agree_to_tos: true,
-            read_critical: true,
+            agree_to_tos: false,
+            read_critical: false,
             // Request the inventory root and folder skeleton so the login
             // response carries the agent's full folder tree, the matching
             // Library ("OpenSim Library" / "Library") roots and skeleton so it
@@ -275,6 +279,30 @@ impl LoginRequest {
         if let Some(mfa_hash) = mfa_hash {
             self.mfa_hash = mfa_hash;
         }
+        self
+    }
+
+    /// Returns a copy of this request to send again once its user has been
+    /// shown what the grid held the login for and accepted it: with
+    /// `agree_to_tos` set after a [`LoginRejectKind::Tos`] refusal, with
+    /// `read_critical` set after a [`LoginRejectKind::CriticalMessage`] one,
+    /// and unchanged after any other.
+    ///
+    /// A one-time code it carried is dropped (the `mfa_hash` is kept): the
+    /// time spent reading has very likely let it expire, so the grid is left
+    /// to challenge again, as the reference viewer prompts again
+    /// (`LLLoginInstance::handleTOSResponse`, SL-18511).
+    #[must_use]
+    pub fn accepting(mut self, kind: LoginRejectKind) -> Self {
+        match kind {
+            LoginRejectKind::Tos => self.agree_to_tos = true,
+            LoginRejectKind::CriticalMessage => self.read_critical = true,
+            LoginRejectKind::AlreadyLoggedIn
+            | LoginRejectKind::BadCredentials
+            | LoginRejectKind::UpdateRequired
+            | LoginRejectKind::Other => return self,
+        }
+        self.token.clear();
         self
     }
 }

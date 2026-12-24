@@ -814,6 +814,189 @@ pub const fn grid_to_handle(grid_x: u32, grid_y: u32) -> u64 {
     RegionHandle::from_grid(grid_x, grid_y).0
 }
 
+/// Which grid's inventory a simulator imitates where the two differ: the
+/// shape of a folder or item fetch answer, what a UDP removal does to the
+/// parent's version, and whether a UDP `FetchInventory` is answered — each
+/// measured by the `inventory-fetch` census (`book/src/gridspec/inventory.md`
+/// § Fetching) — and how the UDP item mutations are answered: a copy, a link,
+/// a flags change, the masks of a made item (the `inventory-mutations` census,
+/// § Changing inventory) — and what a saved notecard's embedded items become
+/// (the `notecards-gestures` census, § Notecards and gestures).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InventoryDialect {
+    /// Second Life's (the default).
+    #[default]
+    SecondLife,
+    /// OpenSim's.
+    OpenSim,
+}
+
+impl InventoryDialect {
+    /// Rewrites one `FetchInventoryDescendents2` folder entry — and the
+    /// sub-folders and items it lists — into this grid's shape: both grids
+    /// name the asking agent and the folder's owner; Second Life states the
+    /// agent, and every id of a sub-folder or item, as a string.
+    pub fn descendents_folder(self, entry: &mut sl_wire::Llsd, agent: Uuid, owner: Uuid) {
+        let sl_wire::Llsd::Map(map) = entry else {
+            return;
+        };
+        let _agent = map.insert("agent_id".to_owned(), self.id(agent));
+        let _owner = map.insert("owner_id".to_owned(), sl_wire::Llsd::Uuid(owner));
+        if let Some(sl_wire::Llsd::Array(categories)) = map.get_mut("categories") {
+            for category in categories {
+                self.descendents_category(category, agent);
+            }
+        }
+        if let Some(sl_wire::Llsd::Array(items)) = map.get_mut("items") {
+            for item in items {
+                self.fetched_item(item, agent);
+            }
+        }
+    }
+
+    /// Rewrites one sub-folder of a folder-fetch listing: Second Life adds
+    /// the asking agent and states the ids as strings.
+    fn descendents_category(self, category: &mut sl_wire::Llsd, agent: Uuid) {
+        if self == Self::OpenSim {
+            return;
+        }
+        let sl_wire::Llsd::Map(map) = category else {
+            return;
+        };
+        let _agent = map.insert("agent_id".to_owned(), self.id(agent));
+        stringify_ids(map, &["category_id", "parent_id"]);
+    }
+
+    /// Rewrites one item of a folder or item fetch into this grid's shape:
+    /// Second Life adds the asking agent and an empty `metadata`, states
+    /// every id as a string and drops `is_owner_group`; OpenSim drops
+    /// `last_owner_id`.
+    pub fn fetched_item(self, item: &mut sl_wire::Llsd, agent: Uuid) {
+        let sl_wire::Llsd::Map(map) = item else {
+            return;
+        };
+        self.hide_listed_script_asset(map);
+        match self {
+            Self::SecondLife => {
+                let _agent = map.insert("agent_id".to_owned(), self.id(agent));
+                let _metadata = map.insert(
+                    "metadata".to_owned(),
+                    sl_wire::Llsd::Map(std::collections::HashMap::new()),
+                );
+                stringify_ids(map, &["asset_id", "item_id", "parent_id"]);
+                if let Some(sl_wire::Llsd::Map(permissions)) = map.get_mut("permissions") {
+                    let _group = permissions.remove("is_owner_group");
+                    stringify_ids(
+                        permissions,
+                        &["creator_id", "group_id", "last_owner_id", "owner_id"],
+                    );
+                }
+            }
+            Self::OpenSim => {
+                if let Some(sl_wire::Llsd::Map(permissions)) = map.get_mut("permissions") {
+                    let _last_owner = permissions.remove("last_owner_id");
+                }
+            }
+        }
+    }
+
+    /// Whether this grid states the asset id of an item of asset type
+    /// `asset_type` to a viewer: Second Life lists a script's as nil — in a
+    /// task listing, in an inventory fetch and in every item it announces,
+    /// even to its owner with full permissions — and OpenSim lists every one
+    /// (`book/src/gridspec/lsl.md` § `new_asset` and the item, measured by the
+    /// `script-compile` census). A script is read by its item, which the
+    /// simulator resolves to the asset itself.
+    #[must_use]
+    pub const fn lists_asset_of(self, asset_type: AssetType) -> bool {
+        !matches!(
+            (self, asset_type),
+            (Self::SecondLife, AssetType::ScriptText)
+        )
+    }
+
+    /// `item` as this grid lists it to a viewer: its asset id nil where the
+    /// grid withholds it ([`lists_asset_of`](Self::lists_asset_of)).
+    #[must_use]
+    pub fn listed_item(self, item: &InventoryItem) -> InventoryItem {
+        InventoryItem {
+            asset_id: self.listed_asset_id(item),
+            ..item.clone()
+        }
+    }
+
+    /// The asset id this grid states for `item` to a viewer: nil where the
+    /// grid withholds it ([`lists_asset_of`](Self::lists_asset_of)).
+    #[must_use]
+    pub fn listed_asset_id(self, item: &InventoryItem) -> Uuid {
+        if self.lists_asset_of(AssetType::from_code(i32::from(item.item_type))) {
+            item.asset_id
+        } else {
+            Uuid::nil()
+        }
+    }
+
+    /// The task-inventory `item` as this grid lists it to a viewer: its asset
+    /// id withheld where the grid withholds it
+    /// ([`lists_asset_of`](Self::lists_asset_of)).
+    #[must_use]
+    pub fn listed_task_item(self, item: &crate::TaskInventoryItem) -> crate::TaskInventoryItem {
+        let mut listed = item.clone();
+        if !self.lists_asset_of(item.asset_type) {
+            listed.asset_id = None;
+        }
+        listed
+    }
+
+    /// States one LLSD item's `asset_id` as nil where this grid withholds it
+    /// ([`lists_asset_of`](Self::lists_asset_of)), reading its asset type
+    /// from `type`.
+    pub fn hide_listed_script_asset(
+        self,
+        map: &mut std::collections::HashMap<String, sl_wire::Llsd>,
+    ) {
+        let withheld = match map.get("type") {
+            Some(sl_wire::Llsd::Integer(code)) => !self.lists_asset_of(AssetType::from_code(*code)),
+            _ => false,
+        };
+        if withheld {
+            let _asset = map.insert("asset_id".to_owned(), sl_wire::Llsd::Uuid(Uuid::nil()));
+        }
+    }
+
+    /// The base and owner masks this grid gives an item it makes for a
+    /// `CreateInventoryItem`: every bit on Second Life, OpenSim's
+    /// `PermissionMask.All | Export` (`book/src/gridspec/inventory.md`
+    /// § Changing inventory).
+    #[must_use]
+    pub const fn created_item_mask(self) -> u32 {
+        match self {
+            Self::SecondLife => 0x7fff_ffff,
+            Self::OpenSim => 0x0009_e000,
+        }
+    }
+
+    /// An id as this grid states the asking agent: a string on Second Life,
+    /// a UUID on OpenSim.
+    fn id(self, id: Uuid) -> sl_wire::Llsd {
+        match self {
+            Self::SecondLife => sl_wire::Llsd::String(id.to_string()),
+            Self::OpenSim => sl_wire::Llsd::Uuid(id),
+        }
+    }
+}
+
+/// States each of `keys` that `map` holds as a UUID as a string instead.
+fn stringify_ids(map: &mut std::collections::HashMap<String, sl_wire::Llsd>, keys: &[&str]) {
+    for key in keys {
+        if let Some(value) = map.get_mut(*key)
+            && let sl_wire::Llsd::Uuid(id) = value
+        {
+            *value = sl_wire::Llsd::String(id.to_string());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
@@ -1095,188 +1278,5 @@ mod tests {
             }),
             None
         );
-    }
-}
-
-/// Which grid's inventory a simulator imitates where the two differ: the
-/// shape of a folder or item fetch answer, what a UDP removal does to the
-/// parent's version, and whether a UDP `FetchInventory` is answered — each
-/// measured by the `inventory-fetch` census (`book/src/gridspec/inventory.md`
-/// § Fetching) — and how the UDP item mutations are answered: a copy, a link,
-/// a flags change, the masks of a made item (the `inventory-mutations` census,
-/// § Changing inventory) — and what a saved notecard's embedded items become
-/// (the `notecards-gestures` census, § Notecards and gestures).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum InventoryDialect {
-    /// Second Life's (the default).
-    #[default]
-    SecondLife,
-    /// OpenSim's.
-    OpenSim,
-}
-
-impl InventoryDialect {
-    /// Rewrites one `FetchInventoryDescendents2` folder entry — and the
-    /// sub-folders and items it lists — into this grid's shape: both grids
-    /// name the asking agent and the folder's owner; Second Life states the
-    /// agent, and every id of a sub-folder or item, as a string.
-    pub fn descendents_folder(self, entry: &mut sl_wire::Llsd, agent: Uuid, owner: Uuid) {
-        let sl_wire::Llsd::Map(map) = entry else {
-            return;
-        };
-        let _agent = map.insert("agent_id".to_owned(), self.id(agent));
-        let _owner = map.insert("owner_id".to_owned(), sl_wire::Llsd::Uuid(owner));
-        if let Some(sl_wire::Llsd::Array(categories)) = map.get_mut("categories") {
-            for category in categories {
-                self.descendents_category(category, agent);
-            }
-        }
-        if let Some(sl_wire::Llsd::Array(items)) = map.get_mut("items") {
-            for item in items {
-                self.fetched_item(item, agent);
-            }
-        }
-    }
-
-    /// Rewrites one sub-folder of a folder-fetch listing: Second Life adds
-    /// the asking agent and states the ids as strings.
-    fn descendents_category(self, category: &mut sl_wire::Llsd, agent: Uuid) {
-        if self == Self::OpenSim {
-            return;
-        }
-        let sl_wire::Llsd::Map(map) = category else {
-            return;
-        };
-        let _agent = map.insert("agent_id".to_owned(), self.id(agent));
-        stringify_ids(map, &["category_id", "parent_id"]);
-    }
-
-    /// Rewrites one item of a folder or item fetch into this grid's shape:
-    /// Second Life adds the asking agent and an empty `metadata`, states
-    /// every id as a string and drops `is_owner_group`; OpenSim drops
-    /// `last_owner_id`.
-    pub fn fetched_item(self, item: &mut sl_wire::Llsd, agent: Uuid) {
-        let sl_wire::Llsd::Map(map) = item else {
-            return;
-        };
-        self.hide_listed_script_asset(map);
-        match self {
-            Self::SecondLife => {
-                let _agent = map.insert("agent_id".to_owned(), self.id(agent));
-                let _metadata = map.insert(
-                    "metadata".to_owned(),
-                    sl_wire::Llsd::Map(std::collections::HashMap::new()),
-                );
-                stringify_ids(map, &["asset_id", "item_id", "parent_id"]);
-                if let Some(sl_wire::Llsd::Map(permissions)) = map.get_mut("permissions") {
-                    let _group = permissions.remove("is_owner_group");
-                    stringify_ids(
-                        permissions,
-                        &["creator_id", "group_id", "last_owner_id", "owner_id"],
-                    );
-                }
-            }
-            Self::OpenSim => {
-                if let Some(sl_wire::Llsd::Map(permissions)) = map.get_mut("permissions") {
-                    let _last_owner = permissions.remove("last_owner_id");
-                }
-            }
-        }
-    }
-
-    /// Whether this grid states the asset id of an item of asset type
-    /// `asset_type` to a viewer: Second Life lists a script's as nil — in a
-    /// task listing, in an inventory fetch and in every item it announces,
-    /// even to its owner with full permissions — and OpenSim lists every one
-    /// (`book/src/gridspec/lsl.md` § `new_asset` and the item, measured by the
-    /// `script-compile` census). A script is read by its item, which the
-    /// simulator resolves to the asset itself.
-    #[must_use]
-    pub const fn lists_asset_of(self, asset_type: AssetType) -> bool {
-        !matches!(
-            (self, asset_type),
-            (Self::SecondLife, AssetType::ScriptText)
-        )
-    }
-
-    /// `item` as this grid lists it to a viewer: its asset id nil where the
-    /// grid withholds it ([`lists_asset_of`](Self::lists_asset_of)).
-    #[must_use]
-    pub fn listed_item(self, item: &InventoryItem) -> InventoryItem {
-        InventoryItem {
-            asset_id: self.listed_asset_id(item),
-            ..item.clone()
-        }
-    }
-
-    /// The asset id this grid states for `item` to a viewer: nil where the
-    /// grid withholds it ([`lists_asset_of`](Self::lists_asset_of)).
-    #[must_use]
-    pub fn listed_asset_id(self, item: &InventoryItem) -> Uuid {
-        if self.lists_asset_of(AssetType::from_code(i32::from(item.item_type))) {
-            item.asset_id
-        } else {
-            Uuid::nil()
-        }
-    }
-
-    /// The task-inventory `item` as this grid lists it to a viewer: its asset
-    /// id withheld where the grid withholds it
-    /// ([`lists_asset_of`](Self::lists_asset_of)).
-    #[must_use]
-    pub fn listed_task_item(self, item: &crate::TaskInventoryItem) -> crate::TaskInventoryItem {
-        let mut listed = item.clone();
-        if !self.lists_asset_of(item.asset_type) {
-            listed.asset_id = None;
-        }
-        listed
-    }
-
-    /// States one LLSD item's `asset_id` as nil where this grid withholds it
-    /// ([`lists_asset_of`](Self::lists_asset_of)), reading its asset type
-    /// from `type`.
-    pub fn hide_listed_script_asset(
-        self,
-        map: &mut std::collections::HashMap<String, sl_wire::Llsd>,
-    ) {
-        let withheld = match map.get("type") {
-            Some(sl_wire::Llsd::Integer(code)) => !self.lists_asset_of(AssetType::from_code(*code)),
-            _ => false,
-        };
-        if withheld {
-            let _asset = map.insert("asset_id".to_owned(), sl_wire::Llsd::Uuid(Uuid::nil()));
-        }
-    }
-
-    /// The base and owner masks this grid gives an item it makes for a
-    /// `CreateInventoryItem`: every bit on Second Life, OpenSim's
-    /// `PermissionMask.All | Export` (`book/src/gridspec/inventory.md`
-    /// § Changing inventory).
-    #[must_use]
-    pub const fn created_item_mask(self) -> u32 {
-        match self {
-            Self::SecondLife => 0x7fff_ffff,
-            Self::OpenSim => 0x0009_e000,
-        }
-    }
-
-    /// An id as this grid states the asking agent: a string on Second Life,
-    /// a UUID on OpenSim.
-    fn id(self, id: Uuid) -> sl_wire::Llsd {
-        match self {
-            Self::SecondLife => sl_wire::Llsd::String(id.to_string()),
-            Self::OpenSim => sl_wire::Llsd::Uuid(id),
-        }
-    }
-}
-
-/// States each of `keys` that `map` holds as a UUID as a string instead.
-fn stringify_ids(map: &mut std::collections::HashMap<String, sl_wire::Llsd>, keys: &[&str]) {
-    for key in keys {
-        if let Some(value) = map.get_mut(*key)
-            && let sl_wire::Llsd::Uuid(id) = value
-        {
-            *value = sl_wire::Llsd::String(id.to_string());
-        }
     }
 }

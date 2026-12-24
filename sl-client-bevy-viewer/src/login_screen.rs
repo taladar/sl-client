@@ -68,7 +68,8 @@ use sl_account_dirs::{avatar_dir_name, grid_dir_name};
 use sl_client_bevy::grids::{GridInfo, fetch_grid_info};
 use sl_client_bevy::{
     LoginParams, LoginRequest, LoginServer, SessionDisconnectReason, SlEvent, SlLogin,
-    SlLoginRejected, SlMfaChallenge, SlSessionEvent, SlSessionStatus, StartLocation,
+    SlLoginAgreement, SlLoginRejected, SlMfaChallenge, SlSessionEvent, SlSessionStatus,
+    StartLocation,
 };
 use sl_secret_store::{Secret, SecretKey};
 use sl_settings::{Scope, SettingValue};
@@ -1232,15 +1233,22 @@ fn ended_notice(reason: &SessionDisconnectReason) -> Notice {
 }
 
 /// Fold what the login brings into the panel's notice: a refusal, a lost
-/// login, or a second-factor challenge to answer here (a viewer with a
-/// second-factor source of its own answers that itself). A refusal for a bad
-/// password forgets the password kept for that account.
+/// login, a second-factor challenge to answer here (a viewer with a
+/// second-factor source of its own answers that itself), a login held for the
+/// grid's terms or a critical message (`crate::login_terms` shows it), and
+/// terms declined there. A refusal for a bad password forgets the password
+/// kept for that account.
 fn follow_the_login(
     (mut events, mut rejected, mut challenges): (
         MessageReader<SlEvent>,
         MessageReader<SlLoginRejected>,
         MessageReader<SlMfaChallenge>,
     ),
+    (mut held, mut declined): (
+        MessageReader<SlLoginAgreement>,
+        MessageReader<crate::login_terms::LoginTermsDeclined>,
+    ),
+    (grids, pending): (Res<GridList>, Option<Res<PendingLogin>>),
     second_factor: Option<Res<SecondFactorSource>>,
     session: Res<crate::session::ViewerSession>,
     mut state: ResMut<LoginPanelState>,
@@ -1291,6 +1299,22 @@ fn follow_the_login(
             ..GridText::plain(challenge.0.message.clone())
         });
         state.focus = Some(FocusWanted::Token);
+    }
+    if held.read().count() > 0 {
+        state.notice = Notice::Key("login-notice-held");
+    }
+    if declined.read().count() > 0 {
+        // The reference's MustAgreeToLogIn names the grid the login was for.
+        let grid = pending.map_or_else(String::new, |pending| {
+            let uri = &pending.params.login_uri;
+            grids
+                .grids()
+                .iter()
+                .find(|grid| grid.login_uri == *uri)
+                .map_or_else(|| uri.to_string(), |grid| grid.name.clone())
+        });
+        state.notice = Notice::Message("login-notice-must-agree", grid);
+        state.focus.get_or_insert(FocusWanted::FirstBlank);
     }
 }
 

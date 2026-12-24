@@ -4116,10 +4116,12 @@ pub fn as_seen_by(
     if object.pcode == pcode::AVATAR {
         return seen;
     }
-    let (owner, permissions) = object.properties.as_ref().map_or_else(
-        || (object.owner_id, NEW_OBJECT_PERMISSIONS),
-        |properties| (properties.owner.uuid(), properties.permissions),
-    );
+    let (owner, permissions) = object
+        .properties
+        .as_ref()
+        .map_or((object.owner_id, NEW_OBJECT_PERMISSIONS), |properties| {
+            (properties.owner.uuid(), properties.permissions)
+        });
     let owns = agent.is_some_and(|agent| agent.uuid() == owner && !owner.is_nil());
     let shares = crate::object_rights::Shares::of(permissions);
     let granted = if owns { shares.owner } else { shares.everyone };

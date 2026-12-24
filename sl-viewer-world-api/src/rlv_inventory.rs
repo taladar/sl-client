@@ -22,6 +22,11 @@ use sl_rlv::RlvWornAttachment;
 /// The engine's vocabulary for inventory and outfit, re-exported so the
 /// inventory crate can fill the mirror and carry out a change without depending
 /// on the language crate behind it.
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "the engine's own names, re-exported unchanged; they repeat this module's name only \
+              by coincidence of the `Rlv` prefix"
+)]
 pub use sl_rlv::{
     RlvAttachRequest, RlvAttachmentPoint, RlvGivePlan, RlvInventoryItem, RlvInventorySource,
     RlvItemKind, RlvOutfit, RlvOutfitChange, RlvRenameOnWear, RlvSharedInventory, RlvWearableSlot,

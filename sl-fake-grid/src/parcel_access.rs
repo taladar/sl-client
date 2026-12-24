@@ -813,7 +813,7 @@ fn centre(bitmap: &[u8]) -> Option<(f32, f32)> {
             }
         }
     }
-    (count > 0.0).then(|| (sum_x / count + CELL_M / 2.0, sum_y / count + CELL_M / 2.0))
+    (count > 0.0).then_some((sum_x / count + CELL_M / 2.0, sum_y / count + CELL_M / 2.0))
 }
 
 /// The point of the parcel with bitmap `bitmap` an avatar at `at` reaches

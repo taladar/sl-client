@@ -15,6 +15,10 @@
 
 use sl_proto::MeshKey;
 
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`AssetFetcher` is `sl-asset-sched`'s name, re-exported unchanged"
+)]
 pub use sl_asset_sched::{AssetFetcher, FetchChunk, FetchError};
 
 /// Fetches ranges of a mesh's `GetMesh2` / `GetMesh` asset: an [`AssetFetcher`]

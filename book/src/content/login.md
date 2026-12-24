@@ -81,6 +81,20 @@ same login with one flag flipped, and the reference viewer does exactly that:
   ghost the next attempt clears (but the same reason code also covers
   non-retryable cases, so the message text disambiguates).
 
+`LoginRequest::new` sends both flags `false`, as the reference does, so a grid
+holding the login gets to show its text first. `LoginRequest::accepting` is
+the re-send: the flag set, the one-time MFA code dropped (it is spent; the
+grid asks again unless the remembered-device hash answers it). The tokio
+driver's `Client::connect_answering` asks its `LoginAnswers::accept_terms`
+(declining by default) and re-sends once per gate; the Bevy driver ends the
+attempt with `SlLoginAgreement` and leaves the re-send to whoever shows the
+text. The viewer shows the terms in a window of their own — the grid's page in
+the embedded browser when the message is an address (Second Life's own page
+for a Linden grid, which names none), the text otherwise — Continue greyed
+until the consent box is ticked, and Cancel back on the login screen saying
+the terms must be agreed to; a critical message has only Continue. The REPLs
+ask on the terminal.
+
 Second Life can also answer with an **MFA challenge** instead of success or
 outright failure: the client must collect a one-time token from the user and
 re-submit the login with it. This is a distinct third outcome, not a failure.

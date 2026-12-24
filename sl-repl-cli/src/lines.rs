@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use rustyline::error::ReadlineError;
 use rustyline::{DefaultEditor, ExternalPrinter};
+use sl_proto::LoginRejectKind;
 use sl_repl::{Avatar, MetaCommand, ReplAction, ScriptRecorder, parse_line};
 
 use crate::error::Error;
@@ -19,6 +20,28 @@ use crate::log::{PrinterWriter, TerminalSink, init_logging};
 /// The question asked when the grid refuses a login as "already logged in".
 pub const ALREADY_LOGGED_IN_PROMPT: &str = "You appear to be already logged in (a prior session \
                                             may not have closed cleanly). Retry the login? [y/N]";
+
+/// The question asked under the terms of service a grid holds the login for.
+pub const TERMS_PROMPT: &str = "The grid holds the login until you accept its terms of service \
+                                (above). Do you accept them? [y/N]";
+
+/// The question asked under the critical message a grid holds the login for.
+pub const CRITICAL_PROMPT: &str = "The grid holds the login until you have read its message \
+                                   (above). Continue logging in? [y/N]";
+
+/// The question to ask under what a grid held the login for, the refusal
+/// classified as `kind`: [`TERMS_PROMPT`] or [`CRITICAL_PROMPT`], or `None` for
+/// a refusal of any other kind.
+#[must_use]
+pub const fn terms_prompt(kind: LoginRejectKind) -> Option<&'static str> {
+    if matches!(kind, LoginRejectKind::Tos) {
+        Some(TERMS_PROMPT)
+    } else if matches!(kind, LoginRejectKind::CriticalMessage) {
+        Some(CRITICAL_PROMPT)
+    } else {
+        None
+    }
+}
 
 /// Where the interactive REPL gets its input lines.
 #[derive(Debug, Clone, PartialEq, Eq)]

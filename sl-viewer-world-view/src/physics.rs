@@ -1457,7 +1457,7 @@ fn avatar_collision_floor(
     height: f32,
 ) -> Option<f32> {
     let plane_z = plane.and_then(|[nx, ny, nz, w]| {
-        (nz.abs() >= PLANE_NORMAL_EPSILON).then(|| (w - nx * x - ny * y) / nz)
+        (nz.abs() >= PLANE_NORMAL_EPSILON).then_some((w - nx * x - ny * y) / nz)
     });
     let ground = match (land_height, plane_z) {
         (Some(land), Some(plane_z)) => Some(land.max(plane_z)),

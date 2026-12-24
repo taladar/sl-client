@@ -74,10 +74,27 @@ pub trait LoginAnswers {
     ) -> impl Future<Output = Result<String, Self::Error>> + Send;
 
     /// Whether to send the same login again after the grid refused it with
-    /// `failure`, classified as `kind`. Called for every refusal; waiting
-    /// before answering `true` is the implementation's to do. The default
-    /// never retries.
+    /// `failure`, classified as `kind`. Called for every refusal but the two
+    /// [`accept_terms`](Self::accept_terms) answers; waiting before answering
+    /// `true` is the implementation's to do. The default never retries.
     fn retry_refusal(
+        &mut self,
+        _kind: LoginRejectKind,
+        _failure: &LoginFailure,
+    ) -> impl Future<Output = bool> + Send {
+        std::future::ready(false)
+    }
+
+    /// Whether the user, shown what the grid held the login for, accepts it:
+    /// the terms of service ([`LoginRejectKind::Tos`]) or a critical message
+    /// ([`LoginRejectKind::CriticalMessage`]), whose text is
+    /// `failure.message`. `true` sends the login again accepting it
+    /// ([`LoginRequest::accepting`](sl_wire::LoginRequest::accepting)); `false`
+    /// ends the login with the refusal.
+    ///
+    /// The default accepts nothing: a driver must not agree to terms its user
+    /// has not been shown, so one with nobody to show them to leaves this be.
+    fn accept_terms(
         &mut self,
         _kind: LoginRejectKind,
         _failure: &LoginFailure,
@@ -111,6 +128,25 @@ pub(crate) async fn connect_answering<A: LoginAnswers>(
                 mfa_answers = mfa_answers.saturating_add(1);
                 let token = answers.mfa_token(&challenge).await?;
                 request = request.with_mfa(token, challenge.mfa_hash);
+            }
+            Err(Error::LoginRejected { kind, failure })
+                if matches!(
+                    kind,
+                    LoginRejectKind::Tos | LoginRejectKind::CriticalMessage
+                ) =>
+            {
+                // A grid holding a login it was already told was accepted
+                // would otherwise be asked about the same text forever.
+                let already = if kind == LoginRejectKind::Tos {
+                    request.agree_to_tos
+                } else {
+                    request.read_critical
+                };
+                if already || !answers.accept_terms(kind, &failure).await {
+                    return Err(Error::LoginRejected { kind, failure }.into());
+                }
+                tracing::info!("accepted what the login was held for ({})", failure.reason);
+                request = request.accepting(kind);
             }
             Err(Error::LoginRejected { kind, failure }) => {
                 if !answers.retry_refusal(kind, &failure).await {

@@ -21,6 +21,10 @@
 
 use sl_proto::{AssetKey, AssetType};
 
+#[expect(
+    clippy::module_name_repetitions,
+    reason = "`AssetFetcher` is `sl-asset-sched`'s name, re-exported unchanged"
+)]
 pub use sl_asset_sched::{AssetFetcher, FetchChunk, FetchError};
 
 /// A reference to one generic asset: its id and its [`AssetType`] class. The

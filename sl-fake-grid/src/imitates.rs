@@ -5697,6 +5697,94 @@ pub struct LoginFields {
     pub sections: LoginSections,
 }
 
+/// How a grid stores the name a viewer gives an item
+/// ([`ImitatedGrid::item_names`]): `inventory/listing` named a notecard
+/// "élan".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemNames {
+    /// The reference viewer's `correctInventoryName`, which Second Life
+    /// applies itself: every byte past ASCII (and every control byte but a
+    /// line feed) a space, every `|` a space, trimmed and cut to 63 bytes —
+    /// aditi stored "élan" as "lan".
+    Corrected,
+    /// OpenSim's `Util.FieldToString` over the field's bytes, its trailing
+    /// NUL in: a name of printable ASCII as it is, any other as a hex dump,
+    /// sixteen bytes a row, each as two hex digits and a space and then the
+    /// printable ones as themselves and the rest as dots — the local OpenSim
+    /// stored "élan" as `C3 A9 6C 61 6E 00` and padding, then `..lan.`.
+    Dumped,
+}
+
+/// The longest item name Second Life keeps, in bytes
+/// (`DB_INV_ITEM_NAME_STR_LEN`).
+const ITEM_NAME_BYTES: usize = 63;
+
+impl ItemNames {
+    /// The name the grid stores for `name`.
+    #[must_use]
+    pub fn stored(self, name: &str) -> String {
+        match self {
+            Self::Corrected => {
+                let bytes: Vec<u8> = name
+                    .bytes()
+                    .map(|byte| {
+                        if (byte < 0x20 && byte != b'\n') || byte >= 0x80 || byte == b'|' {
+                            b' '
+                        } else {
+                            byte
+                        }
+                    })
+                    .collect();
+                let text = String::from_utf8_lossy(&bytes);
+                let trimmed = text.trim();
+                let mut end = trimmed.len().min(ITEM_NAME_BYTES);
+                while !trimmed.is_char_boundary(end) {
+                    end = end.saturating_sub(1);
+                }
+                trimmed.get(..end).unwrap_or_default().to_owned()
+            }
+            Self::Dumped => {
+                let printable =
+                    |byte: u8| (0x20..=0x7E).contains(&byte) || matches!(byte, 0x09 | 0x0A | 0x0D);
+                if name.bytes().all(printable) {
+                    return name.to_owned();
+                }
+                let mut bytes = name.as_bytes().to_vec();
+                bytes.push(0);
+                let rows: Vec<String> = bytes
+                    .chunks(16)
+                    .map(|row| {
+                        let mut line = String::new();
+                        for slot in 0..16 {
+                            match row.get(slot) {
+                                Some(byte) => {
+                                    for nibble in [byte >> 4, byte & 0x0F] {
+                                        line.extend(
+                                            char::from_digit(u32::from(nibble), 16)
+                                                .map(|digit| digit.to_ascii_uppercase()),
+                                        );
+                                    }
+                                    line.push(' ');
+                                }
+                                None => line.push_str("   "),
+                            }
+                        }
+                        line.extend(row.iter().map(|byte| {
+                            if (0x20..0x7E).contains(byte) {
+                                char::from(*byte)
+                            } else {
+                                '.'
+                            }
+                        }));
+                        line
+                    })
+                    .collect();
+                rows.join("\n")
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod test {
     use pretty_assertions::{assert_eq, assert_ne};
@@ -6234,93 +6322,5 @@ mod test {
         assert_eq!(format!("{} {} {}", kept.x, kept.y, kept.z), "64 0.01 0.5");
         let kept = opensim.kept_scale(&sent);
         assert_eq!(format!("{} {} {}", kept.x, kept.y, kept.z), "256 0.001 0.5");
-    }
-}
-
-/// How a grid stores the name a viewer gives an item
-/// ([`ImitatedGrid::item_names`]): `inventory/listing` named a notecard
-/// "élan".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ItemNames {
-    /// The reference viewer's `correctInventoryName`, which Second Life
-    /// applies itself: every byte past ASCII (and every control byte but a
-    /// line feed) a space, every `|` a space, trimmed and cut to 63 bytes —
-    /// aditi stored "élan" as "lan".
-    Corrected,
-    /// OpenSim's `Util.FieldToString` over the field's bytes, its trailing
-    /// NUL in: a name of printable ASCII as it is, any other as a hex dump,
-    /// sixteen bytes a row, each as two hex digits and a space and then the
-    /// printable ones as themselves and the rest as dots — the local OpenSim
-    /// stored "élan" as `C3 A9 6C 61 6E 00` and padding, then `..lan.`.
-    Dumped,
-}
-
-/// The longest item name Second Life keeps, in bytes
-/// (`DB_INV_ITEM_NAME_STR_LEN`).
-const ITEM_NAME_BYTES: usize = 63;
-
-impl ItemNames {
-    /// The name the grid stores for `name`.
-    #[must_use]
-    pub fn stored(self, name: &str) -> String {
-        match self {
-            Self::Corrected => {
-                let bytes: Vec<u8> = name
-                    .bytes()
-                    .map(|byte| {
-                        if (byte < 0x20 && byte != b'\n') || byte >= 0x80 || byte == b'|' {
-                            b' '
-                        } else {
-                            byte
-                        }
-                    })
-                    .collect();
-                let text = String::from_utf8_lossy(&bytes);
-                let trimmed = text.trim();
-                let mut end = trimmed.len().min(ITEM_NAME_BYTES);
-                while !trimmed.is_char_boundary(end) {
-                    end = end.saturating_sub(1);
-                }
-                trimmed.get(..end).unwrap_or_default().to_owned()
-            }
-            Self::Dumped => {
-                let printable =
-                    |byte: u8| (0x20..=0x7E).contains(&byte) || matches!(byte, 0x09 | 0x0A | 0x0D);
-                if name.bytes().all(printable) {
-                    return name.to_owned();
-                }
-                let mut bytes = name.as_bytes().to_vec();
-                bytes.push(0);
-                let rows: Vec<String> = bytes
-                    .chunks(16)
-                    .map(|row| {
-                        let mut line = String::new();
-                        for slot in 0..16 {
-                            match row.get(slot) {
-                                Some(byte) => {
-                                    for nibble in [byte >> 4, byte & 0x0F] {
-                                        line.extend(
-                                            char::from_digit(u32::from(nibble), 16)
-                                                .map(|digit| digit.to_ascii_uppercase()),
-                                        );
-                                    }
-                                    line.push(' ');
-                                }
-                                None => line.push_str("   "),
-                            }
-                        }
-                        line.extend(row.iter().map(|byte| {
-                            if (0x20..0x7E).contains(byte) {
-                                char::from(*byte)
-                            } else {
-                                '.'
-                            }
-                        }));
-                        line
-                    })
-                    .collect();
-                rows.join("\n")
-            }
-        }
     }
 }

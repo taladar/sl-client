@@ -466,14 +466,18 @@ impl Client {
 
     /// Logs in as [`Client::connect`] does, answering what `answers` can
     /// answer: a multi-factor challenge is met with
-    /// [`LoginAnswers::mfa_token`] and the login sent again with the code, and
-    /// a refusal is sent again whenever [`LoginAnswers::retry_refusal`] says
-    /// so. This is the login every embedder needs; [`Client::connect`] is the
-    /// one request, for a driver that wants each answer as the grid gave it.
+    /// [`LoginAnswers::mfa_token`] and the login sent again with the code, a
+    /// login held for the terms of service or a critical message is sent again
+    /// accepting it when [`LoginAnswers::accept_terms`] says the user does,
+    /// and any other refusal is sent again whenever
+    /// [`LoginAnswers::retry_refusal`] says so. This is the login every
+    /// embedder needs; [`Client::connect`] is the one request, for a driver
+    /// that wants each answer as the grid gave it.
     ///
     /// # Errors
     ///
-    /// The refusal `answers` would not retry, as [`Error::LoginRejected`]; the
+    /// The refusal `answers` would not retry or accept (or one held again for
+    /// what was already accepted), as [`Error::LoginRejected`]; the
     /// challenge that followed the last of the three codes this answers in a
     /// row, as [`Error::MfaChallenge`]; an error of `answers` itself; and
     /// anything else [`Client::connect`] fails with.

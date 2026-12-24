@@ -310,6 +310,10 @@ What a test may say about its stage:
   password) in an in-memory store, never the keychain. In process the store
   outlives each session; a process viewer's (`--secret-store memory`) ends
   with its process;
+- `held_login(label)` — that viewer logs in with its credentials, but the
+  grid holds the login (its terms, a critical message) for the body to answer
+  in the viewer's windows, so the stage does not wait for it: the body
+  answers and waits with `stage.arrive(label)`;
 - `needs(Need::…)` — grid control, content, a dictated grid — so a test
   that cannot run on a grid skips there instead of failing.
 

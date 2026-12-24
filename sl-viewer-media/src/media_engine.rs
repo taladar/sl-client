@@ -110,6 +110,14 @@ impl core::fmt::Debug for MediaEngine {
 }
 
 impl MediaEngine {
+    /// Whether the web engine is live, so a browser view will draw a page: a
+    /// panel with a text stand-in for its page shows that instead while this
+    /// is `false` (disabled, failed, or not initialised yet).
+    #[must_use]
+    pub fn has_web(&self) -> bool {
+        self.backend.is_some()
+    }
+
     /// Injects a cookie into the web engine's **shared** (trusted-UI) request
     /// context (the one non-isolated browser panels use), so those surfaces
     /// open already authenticated. A no-op (returning `Ok`) when the web

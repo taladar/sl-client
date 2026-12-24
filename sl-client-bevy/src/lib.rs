@@ -340,6 +340,7 @@ impl Plugin for SlClientPlugin {
             .add_message::<SlCapabilities>()
             .add_message::<SlMfaChallenge>()
             .add_message::<SlLoginRejected>()
+            .add_message::<SlLoginAgreement>()
             .add_message::<SlLogin>()
             .add_message::<SlCommand>()
             .insert_resource(SlConfig {
@@ -535,6 +536,25 @@ pub struct SlLogin {
 #[derive(Message, Debug, Clone)]
 pub struct SlLoginRejected(pub LoginFailure);
 
+/// Emitted when the grid held the login until its user accepts what it says:
+/// its terms of service ([`LoginRejectKind::Tos`]) or a critical message
+/// ([`LoginRejectKind::CriticalMessage`]), the text in the carried
+/// [`LoginFailure`]'s `message`. Like [`SlMfaChallenge`] the attempt ends
+/// without a session and without a disconnect; to go on, show the text and,
+/// once it is accepted, send an [`SlLogin`] whose request is prepared via
+/// `LoginRequest::accepting`. A driver that does neither has declined.
+#[derive(Message, Debug, Clone)]
+pub struct SlLoginAgreement(pub LoginFailure);
+
+impl SlLoginAgreement {
+    /// What the login was held for: [`LoginRejectKind::Tos`] or
+    /// [`LoginRejectKind::CriticalMessage`].
+    #[must_use]
+    pub fn kind(&self) -> LoginRejectKind {
+        self.0.kind()
+    }
+}
+
 /// A command to a running session, sent as a Bevy event. Wraps the shared
 /// [`Command`] vocabulary (defined in `sl-proto`) so it can be read as a Bevy
 /// event; match on its `.0` to dispatch. `Clone` so a test recorder can keep
@@ -632,6 +652,9 @@ enum NetOutbound {
     Mfa(MfaChallenge),
     /// A retryable "already logged in" rejection ([`SlLoginRejected`]).
     Rejected(LoginFailure),
+    /// A login held for the terms of service or a critical message
+    /// ([`SlLoginAgreement`]).
+    Agreement(LoginFailure),
 }
 
 /// The configuration the network thread carries away from [`SlConfig`] (the
@@ -924,6 +947,8 @@ struct SlSinks<'w> {
     mfa: MessageWriter<'w, SlMfaChallenge>,
     /// A login the grid refused.
     rejected: MessageWriter<'w, SlLoginRejected>,
+    /// A login the grid held for its terms or a critical message.
+    agreement: MessageWriter<'w, SlLoginAgreement>,
 }
 
 /// Update system: the thin pump between the ECS and the session's network
@@ -949,6 +974,7 @@ fn drive(
         mut granted,
         mut mfa,
         mut rejected,
+        mut agreement,
     } = sinks;
     let Some(link) = &mut state.link else {
         return;
@@ -998,6 +1024,10 @@ fn drive(
             Ok(NetOutbound::Rejected(failure)) => {
                 *session_ended = true;
                 rejected.write(SlLoginRejected(failure));
+            }
+            Ok(NetOutbound::Agreement(failure)) => {
+                *session_ended = true;
+                agreement.write(SlLoginAgreement(failure));
             }
             Err(TryRecvError::Empty) => break,
             Err(TryRecvError::Disconnected) => {
@@ -1248,8 +1278,16 @@ fn login_phase(
             // A retryable "already logged in" rejection is surfaced like an
             // MFA challenge — its own event the driver can act on (consult
             // the user, re-add the plugin) — rather than a fatal disconnect.
-            if failure.kind() == LoginRejectKind::AlreadyLoggedIn {
+            // A login held for the terms or a critical message is the
+            // same: an answer the user gives, then the login again.
+            let kind = failure.kind();
+            if kind == LoginRejectKind::AlreadyLoggedIn {
                 report(outbound, NetOutbound::Rejected(failure));
+            } else if matches!(
+                kind,
+                LoginRejectKind::Tos | LoginRejectKind::CriticalMessage
+            ) {
+                report(outbound, NetOutbound::Agreement(failure));
             } else {
                 send_disconnect(outbound, DisconnectReason::refused(failure));
             }

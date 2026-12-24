@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 245 |
+| ready | 244 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1779 |
+| done | 1780 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2259** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (245)
+## ready (244)
 
 ### viewer
 
@@ -587,8 +587,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-local-textures`](ready/viewer-local-textures.md) — Local textures —
   file-backed textures with live reload (blocked by `viewer-ui-texture-picker`
   (done))
-- [`viewer-login-tos`](ready/viewer-login-tos.md) — Login TOS / critical-message
-  acceptance (blocked by `viewer-login-screen` (done))
 - [`viewer-lookat-faithful`](ready/viewer-lookat-faithful.md) — Faithful look-at
   (LLHUDEffectLookAt) (blocked by `viewer-camera-third-person-orbit` (done))
 - [`viewer-lsl-editor-save-compile`](ready/viewer-lsl-editor-save-compile.md) —
@@ -1059,7 +1057,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1779)
+## done (1780)
 
 ### protocol
 
@@ -2277,6 +2275,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   screen — remember the password (blocked by `viewer-secret-store` (done))
 - [`viewer-login-screen`](done/viewer-login-screen.md) — Login screen — grid
   select, saved credentials, MFA (blocked by `viewer-ui-widget-scaffold` (done))
+- [`viewer-login-tos`](done/viewer-login-tos.md) — Login TOS / critical-message
+  acceptance (blocked by `viewer-login-screen` (done))
 - [`viewer-login-voice-config-unread`](done/viewer-login-voice-config-unread.md)
   — The login response's voice-config is decoded and read by nobody
 - [`viewer-lsl-diagnostics`](done/viewer-lsl-diagnostics.md) — LSL diagnostics —
