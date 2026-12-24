@@ -577,10 +577,10 @@ impl AvatarMotion {
 /// point of use instead — a blacklisted sound is never played, a blacklisted
 /// animation never runs, a blacklisted texture is never fetched — which is
 /// exactly where the reference refuses them. Their producers are the explorer
-/// floaters (the sound explorer feeds `Sound`, the animation explorer
-/// `Animation`); until those land, an asset entry comes from the per-account
-/// file itself, which is also how the reference's distributed blacklist data
-/// (`fsdata`) feeds textures.
+/// floaters: the animation explorer feeds `Animation`, and the sound explorer
+/// will feed `Sound`; until it lands, a sound or texture entry comes from the
+/// per-account file itself, which is also how the reference's distributed
+/// blacklist data (`fsdata`) feeds textures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DerenderKind {
     /// An in-world object (the reference's `AT_OBJECT`).

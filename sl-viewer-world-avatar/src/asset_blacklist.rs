@@ -17,8 +17,10 @@
 //!
 //! Every [`DerenderKind`] is listed here, asset
 //! entries included: the model honours a blacklisted sound / animation / texture
-//! at its own point of use, so this is where one is seen and removed even though
-//! no surface produces one yet (the explorer floaters will).
+//! at its own point of use, so this is where one is seen and removed. The
+//! Animation Explorer's Blacklist ([`crate::animation_explorer`]) produces the
+//! animation entries; nothing produces a sound or texture one yet (the sound
+//! explorer and the texture preview will).
 //!
 //! # Deliberate divergences from the reference
 //!

@@ -113,6 +113,18 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: "animation-explorer",
+        summary: "Animation Explorer: the table of animations started on the own avatar (who \
+                  played each, whether it still plays, its priority) beside the Stop / Stop \
+                  and Revoke / Blacklist actions and the No Owned Animations box.",
+        spec: crate::animation_explorer::explorer_floater_spec,
+        content: crate::animation_explorer::spawn_explorer_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_animation_explorer.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
         id: "asset-blacklist",
         summary: "Asset Blacklist: the filter row over the sortable table of blacklisted assets, \
                   with its count line and the remove actions.",

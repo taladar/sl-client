@@ -1606,10 +1606,12 @@ reference's `ScriptQuestionCaution`), and balance replies of type `5009`
 raise the same payment notices as any other transaction
 ([Money § The viewer](economy.md#the-viewer)). The viewer has no pay dialog
 yet, so nothing of it sends `RequestPayPrice` or a payment to an object
-(`viewer-money-economy-ui`). The one thing that sends `RevokePermissions` is
-Avatar ▸ Avatar Health ▸ *Stop Avatar Animations & Revoke Permissions*, which
-names the region's id with the two animation permissions, as the reference
-does ([Avatars § Animations](avatars.md)).
+(`viewer-money-economy-ui`). Two things send `RevokePermissions`, as the
+reference does ([Avatars § Animations](avatars.md)): Avatar ▸ Avatar Health
+▸ *Stop Avatar Animations & Revoke Permissions*, which names the region's id
+with the two animation permissions, and the Animation Explorer's *Stop and
+Revoke*, which names the object that started the selected animation with
+every bit (`0xFFFFFFFF`, the row above).
 
 ## OSSL
 

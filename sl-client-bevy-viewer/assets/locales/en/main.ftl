@@ -268,6 +268,27 @@ contact-set-config-reply-busy = Use a reply of this set's own when Unavailable
 contact-set-config-reply-autorespond = Use a reply of this set's own when autoresponding
 contact-set-config-reply-non-friends = Use a reply of this set's own for non-friends
 
+## The Animation Explorer (viewer-animation-explorer) — the animations started
+## on the own avatar, who started each, and the ways to be rid of one.
+
+animation-explorer-title = Animation Explorer
+# The table's column headers.
+animation-explorer-col-played-by = Played by
+animation-explorer-col-played = Played
+animation-explorer-col-priority = Priority
+# The Played column: an animation that still plays, or how long ago one that
+# has stopped started.
+animation-explorer-still-playing = Still playing
+animation-explorer-seconds-ago = { $seconds } seconds ago
+# The Priority column before the animation has been downloaded.
+animation-explorer-unknown-priority = unknown
+# The action buttons beside the list, acting on the selected animation.
+animation-explorer-action-stop = Stop
+animation-explorer-action-stop-revoke = Stop and Revoke
+animation-explorer-action-blacklist = Blacklist
+# Hides the animations the own avatar played (its gestures, an overrider's).
+animation-explorer-no-owned = No Owned Animations
+
 ## The Asset Blacklist floater (viewer-derender-blacklist) — everything this
 ## avatar has derendered (dropped from its own view), and the way back.
 
@@ -5380,6 +5401,7 @@ menu-bar-land-owners = Land Owners
 menu-bar-about-land = About Land…
 menu-bar-place-profile = Place Profile…
 menu-bar-region-estate = Region / Estate…
+menu-bar-animation-explorer = Animation Explorer…
 menu-bar-asset-blacklist = Asset Blacklist…
 menu-bar-avatar-render-settings = Avatar Render Settings…
 menu-bar-show-friends-only = Show Friends Only

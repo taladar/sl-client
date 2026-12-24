@@ -395,8 +395,19 @@ grids.
 ### What our viewer does with them
 
 It reads each statement as the whole set: an animation missing from it is
-eased out, one under a new sequence number is restarted, and it ignores the
-sources and the physical block — what both grids' shapes need.
+eased out, one under a new sequence number is restarted, and the pose ignores
+the sources and the physical block — what both grids' shapes need. Only the
+Animation Explorer (World ▸ Animation Explorer, `animation_explorer.rs`)
+reads the sources of the own avatar's set: each `(source, animation)` pair a
+statement newly lists is recorded with its time, the newest 100 kept, a pair
+without a source entry or with the nil source (Second Life's default) is no
+pair, and the own agent's pairs are recorded only while the window is open,
+as the reference's `RecentAnimationList` does. Its Stop sends the
+animation's stop, Stop and Revoke also a `RevokePermissions` naming the
+source with every bit, and Blacklist blacklists the asset. `e2e`
+(`animation_explorer::an_objects_animation_is_listed_and_stopped_and_revoked`)
+sits the avatar on the fake grid's pose ball and checks the row and what the
+grid hears.
 `e2e_two_avatars`
 (`the_own_animations_are_stated_back_as_each_grid_states_them`) types in the
 chat bar on each fake flavour and checks that the typing animation it starts

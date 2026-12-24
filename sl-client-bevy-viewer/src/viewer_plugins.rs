@@ -44,6 +44,7 @@ use crate::about_floater::AboutFloaterPlugin;
 use crate::about_land::AboutLandPlugin;
 use crate::about_landmark::AboutLandmarkPlugin;
 use crate::about_region::AboutRegionPlugin;
+use crate::animation_explorer::AnimationExplorerPlugin;
 use crate::assembly::MediaRuntime;
 use crate::asset_blacklist::AssetBlacklistPlugin;
 use crate::attachment_menu::AttachmentMenuPlugin;
@@ -874,6 +875,10 @@ impl Plugin for ViewerUiPlugins {
             // this avatar has derendered, with Re-render / Clear temporary. After
             // DerenderPlugin, whose list it presents.
             .add_plugins(AssetBlacklistPlugin)
+            // The Animation Explorer (viewer-animation-explorer): what was started
+            // on the own avatar and by whom, with Stop, Stop and Revoke and
+            // Blacklist. After DerenderPlugin, whose requests its Blacklist writes.
+            .add_plugins(AnimationExplorerPlugin)
             // The RLVa control surface (viewer-rlva-floaters-toggles): the console,
             // the restrictions / locks / strings windows, and the RLVa menu's toggles.
             // They read the one RlvSession the world-API tier holds, so they can go

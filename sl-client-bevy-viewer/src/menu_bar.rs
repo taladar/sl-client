@@ -128,6 +128,10 @@ const FRIENDS_ONLY_ON: &str = "render-friends-only-on";
 /// drives the check mark on the World ▸ Asset Blacklist entry.
 const BLACKLIST_OPEN: &str = "asset-blacklist-open";
 
+/// The condition key that holds while the Animation Explorer is open — drives
+/// the check mark on the World ▸ Animation Explorer entry.
+const ANIMATION_EXPLORER_OPEN: &str = "animation-explorer-open";
+
 /// The condition key that holds while the Phototools window is open — drives
 /// the check mark on the World ▸ Photo and Video ▸ Phototools entry.
 const PHOTOTOOLS_OPEN: &str = "phototools-open";
@@ -626,6 +630,13 @@ static WORLD_MENU: MenuDef = MenuDef {
         // current region.
         MenuItemDef::Command(MenuCommand::new("menu-bar-region-estate", "about-region")),
         MenuItemDef::Separator,
+        // The Animation Explorer (viewer-animation-explorer): what was started
+        // on the own avatar, by whom. The reference keeps it in the World menu,
+        // just above the Asset Blacklist its Blacklist action fills.
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-animation-explorer", "toggle-animation-explorer")
+                .checked_when(ANIMATION_EXPLORER_OPEN),
+        ),
         // The derender / asset blacklist (viewer-derender-blacklist), where the
         // reference keeps it: World ▸ Asset Blacklist.
         MenuItemDef::Command(
@@ -1164,6 +1175,7 @@ fn update_top_menu_conditions(
     let build_tools_open = open(crate::edit_tool::BUILD_TOOLS_FLOATER_ID);
     let experiences_open = open(crate::experiences_floater::EXPERIENCES_FLOATER_ID);
     let blacklist_open = open(crate::asset_blacklist::BLACKLIST_FLOATER_ID);
+    let animation_explorer_open = open(crate::animation_explorer::ANIMATION_EXPLORER_FLOATER_ID);
     let phototools_open = open(crate::phototools::PHOTOTOOLS_FLOATER_ID);
     let render_settings_open = open(crate::avatar_render_floater::RENDER_SETTINGS_FLOATER_ID);
     let rlv_console_open = open(crate::rlv_console::CONSOLE_FLOATER_ID);
@@ -1210,6 +1222,9 @@ fn update_top_menu_conditions(
     }
     if blacklist_open {
         wanted.push(BLACKLIST_OPEN);
+    }
+    if animation_explorer_open {
+        wanted.push(ANIMATION_EXPLORER_OPEN);
     }
     if phototools_open {
         wanted.push(PHOTOTOOLS_OPEN);
@@ -1619,6 +1634,13 @@ fn handle_top_menu_actions(
                 settings.set_account(name, sl_settings::SettingValue::Bool(!current));
                 settings.save_async();
             }
+            "toggle-animation-explorer" => {
+                toggle_floater(
+                    &floaters,
+                    &mut panels,
+                    crate::animation_explorer::ANIMATION_EXPLORER_FLOATER_ID,
+                );
+            }
             "toggle-asset-blacklist" => {
                 toggle_floater(
                     &floaters,
@@ -1967,6 +1989,7 @@ mod tests {
             ("menu-bar-world".to_owned(), "about-land"),
             ("menu-bar-world".to_owned(), "place-profile"),
             ("menu-bar-world".to_owned(), "about-region"),
+            ("menu-bar-world".to_owned(), "toggle-animation-explorer"),
             ("menu-bar-world".to_owned(), "toggle-asset-blacklist"),
             ("menu-bar-world".to_owned(), "toggle-avatar-render-settings"),
             ("menu-bar-world".to_owned(), "toggle-friends-only"),

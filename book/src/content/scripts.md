@@ -63,7 +63,10 @@ more before it believes it.
   wherever that object is. Naming the current region's id instead revokes
   from every script in the region, attachments included, as the reference's
   *Stop Avatar Animations & Revoke Permissions* does; the session's grant
-  mirror then clears the animation bits from every grant in that region.
+  mirror then clears the animation bits from every grant in that region. The
+  Animation Explorer's *Stop and Revoke* names the one object that started
+  an animation, with every bit set, as the reference's
+  `revokePermissionsOnObject`.
 
 ## Task-script control
 

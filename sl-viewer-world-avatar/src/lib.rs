@@ -28,6 +28,7 @@
               a style rule this codebase does not follow"
 )]
 
+pub mod animation_explorer;
 pub mod animations;
 pub mod animesh;
 pub mod appearance;

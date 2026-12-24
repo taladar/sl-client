@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1776 |
+| done | 1777 |
 | deferred | 31 |
 | wont-do | 24 |
-| **total** | **2258** |
+| **total** | **2259** |
 
 ## ideas (135)
 
@@ -329,9 +329,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### viewer
 
-- [`viewer-animation-explorer`](ready/viewer-animation-explorer.md) — Animation
-  explorer — what is animating whom (blocked by `viewer-ui-widget-scaffold`
-  (done), `viewer-ui-virtualized-list` (done))
 - [`viewer-animation-overrider`](ready/viewer-animation-overrider.md) —
   Animation Overrider (client-side AO) (blocked by `viewer-ui-widget-scaffold`
   (done))
@@ -358,6 +355,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-avatar-moderation-actions`](ready/viewer-avatar-moderation-actions.md)
   — Per-avatar parcel / estate moderation — the shared action layer (blocked by
   `viewer-region-options-estate` (done))
+- [`viewer-avatar-preview-studio`](ready/viewer-avatar-preview-studio.md) — An
+  off-screen avatar preview that plays a chosen animation, in a window
 - [`viewer-avatar-skeleton-recovery`](ready/viewer-avatar-skeleton-recovery.md)
   — Undeform / reset skeleton for the own avatar
 - [`viewer-bake-cof-layer-order`](ready/viewer-bake-cof-layer-order.md) —
@@ -1064,7 +1063,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1776)
+## done (1777)
 
 ### protocol
 
@@ -1474,6 +1473,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   avatars
 - [`viewer-ambient-wind-sound`](done/viewer-ambient-wind-sound.md) — Ambient
   wind sound (blocked by `viewer-audio-backend` (done))
+- [`viewer-animation-explorer`](done/viewer-animation-explorer.md) — Animation
+  explorer — what is animating whom (blocked by `viewer-ui-widget-scaffold`
+  (done), `viewer-ui-virtualized-list` (done))
 - [`viewer-animesh-intermittent-render`](done/viewer-animesh-intermittent-render.md)
   — Animesh intermittently fails to render (timing race, not deterministic)
 - [`viewer-announce-incoming-im`](done/viewer-announce-incoming-im.md) —

@@ -22,6 +22,7 @@
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 mod ambient_wind;
+mod animation_explorer;
 mod arrival;
 mod build_general;
 mod build_physics;

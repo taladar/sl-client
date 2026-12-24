@@ -375,8 +375,7 @@ every avatar surface), `viewer-group-session-moderation`,
 `viewer-parcel-ban-duration`, `viewer-region-entry-maturity-gate` (eight
 notifications are ported and nothing raises them),
 `viewer-search-maturity-filter` (search asks for every rating whatever the
-account may see), `viewer-particle-pick-mute`, `viewer-sound-explorer`,
-`viewer-animation-explorer`.
+account may see), `viewer-particle-pick-mute`, `viewer-sound-explorer`.
 
 **Diagnostics the user is expected to read.** `viewer-statistics-floater`,
 `viewer-performance-floater`, `viewer-graphics-presets` ("crank it down for

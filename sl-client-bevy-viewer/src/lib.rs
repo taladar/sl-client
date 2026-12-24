@@ -116,6 +116,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
 // The leaf toolkit (geometry math, render leaves, small models) is its own
 // crate; each module is aliased under its old name so every
 // `crate::<module>::…` path in the viewer still resolves.
+pub(crate) use sl_viewer_world_avatar::animation_explorer;
 pub(crate) use sl_viewer_world_avatar::asset_blacklist;
 pub mod asset_root;
 pub(crate) use sl_viewer_world_avatar::avatar_asset_stats;
