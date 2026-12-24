@@ -52,6 +52,8 @@ tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
+# The ids in the readouts the tests script.
+uuid = { workspace = true }
 
 [lints]
 workspace = true

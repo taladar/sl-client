@@ -11,10 +11,11 @@
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use sl_automation_proto::{
-    AgentReadout, CameraView, ClockTime, ConversationReadout, EnvironmentReadout, InventoryEntry,
-    InventoryFolderReadout, InventoryRoot, MaterialsReadout, MirrorsReadout, NotificationReadout,
-    OfferedButton, ParcelMediaReadout, ParticlesReadout, QuiescenceReadout, RegionReadout,
-    SelectedObject, SkyReadout, StatusReadout, WaterReadout, WindReadout, WorldMapReadout,
+    AgentReadout, AnimationsReadout, CameraView, ClockTime, ConversationReadout,
+    EnvironmentReadout, InventoryEntry, InventoryFolderReadout, InventoryRoot, MaterialsReadout,
+    MirrorsReadout, NotificationReadout, OfferedButton, ParcelMediaReadout, ParticlesReadout,
+    QuiescenceReadout, RegionReadout, SelectedObject, SkyReadout, StatusReadout, WaterReadout,
+    WindReadout, WorldMapReadout,
 };
 use sl_client_bevy::{
     FolderState, InventoryFolderKey, SlAgentParcel, SlCurrentRegion, SlIdentity, SlRegion,
@@ -349,6 +350,17 @@ pub fn read_materials(world: &mut World) -> MaterialsReadout {
 pub fn read_wind(world: &mut World) -> WindReadout {
     ProbeSources::of(world)
         .wind
+        .map(|reader| reader(world))
+        .unwrap_or_default()
+}
+
+/// What the avatars and animesh in view play, through
+/// [`ProbeSources::animations`]. An app without the avatar layer plays
+/// nothing.
+#[must_use]
+pub fn read_animations(world: &mut World) -> AnimationsReadout {
+    ProbeSources::of(world)
+        .animations
         .map(|reader| reader(world))
         .unwrap_or_default()
 }

@@ -148,6 +148,13 @@ pub struct ControlAvatarState {
     /// map for the whole session (`LLObjectSignaledAnimationMap`) — see
     /// [`bound_signalled`](Self::bound_signalled) for the safety cap.
     playing: HashMap<ObjectKey, HashMap<Uuid, PlayState>>,
+    /// Each part's set as the simulator last stated it, `(animation, sequence
+    /// number)` in UUID order — kept apart from [`playing`](Self::playing),
+    /// whose entry for a motion that has played out is pruned while the
+    /// simulator still lists it, so a resync ([`resync`](Self::resync)) can
+    /// start that motion again as the reference's does. Bounded with
+    /// `playing` by [`bound_signalled`](Self::bound_signalled).
+    signalled: HashMap<ObjectKey, Vec<(Uuid, i32)>>,
     /// The next activation-recency stamp to hand out (see
     /// [`AnimationPlayback`](crate::animations::AnimationPlayback)).
     next_order: u64,
@@ -338,10 +345,82 @@ impl ControlAvatarState {
     /// attachments of hidden avatars are the bulk of those. A no-op below the
     /// cap, so the ordinary early-arrival buffer is never disturbed.
     pub(crate) fn bound_signalled(&mut self, keep: impl Fn(ObjectKey) -> bool) {
-        if self.playing.len() <= MAX_SIGNALLED_PARTS {
+        if self.playing.len().max(self.signalled.len()) <= MAX_SIGNALLED_PARTS {
             return;
         }
         self.playing.retain(|&part, _| keep(part));
+        self.signalled.retain(|&part, _| keep(part));
+    }
+
+    /// Fold one `ObjectAnimation` statement of `part`'s set into its playback
+    /// at `now` ([`reconcile_playing`]) and into its signalled record.
+    fn apply_signalled(&mut self, part: ObjectKey, animations: &[(Uuid, i32)], now: f32) {
+        let entry = self.playing.entry(part).or_default();
+        reconcile_playing(entry, &mut self.next_order, animations, now);
+        let mut stated: Vec<(Uuid, i32)> = animations.to_vec();
+        stated.sort_unstable_by_key(|&(id, _sequence)| id);
+        stated.dedup_by_key(|&mut (id, _sequence)| id);
+        if stated.is_empty() {
+            let _was = self.signalled.remove(&part);
+        } else {
+            let _was = self.signalled.insert(part, stated);
+        }
+    }
+
+    /// Restart, at `now`, every animation each part of an animesh in view
+    /// states — the animesh half of the resync
+    /// ([`AnimationPlayback::resync`](crate::animations::AnimationPlayback::resync)).
+    /// The reference's resync walks every avatar object, and a control avatar
+    /// is one, with the merged set of its linkset as its `mPlayingAnimations`.
+    ///
+    /// The motions of all parts are started in one UUID-ordered pass, so within
+    /// a linkset the highest UUID ends up the most recent, as a walk over the
+    /// merged map gives it. Only the parts `present` accepts — those that
+    /// resolve to an animesh with a control avatar — are restarted; the rest
+    /// are sets buffered ahead of their object. Returns how many animations
+    /// were restarted.
+    pub(crate) fn resync(&mut self, now: f32, present: impl Fn(ObjectKey) -> bool) -> usize {
+        let mut all: Vec<(Uuid, i32, ObjectKey)> = self
+            .signalled
+            .iter()
+            .filter(|&(&part, _stated)| present(part))
+            .flat_map(|(&part, stated)| {
+                stated
+                    .iter()
+                    .map(move |&(id, sequence)| (id, sequence, part))
+            })
+            .collect();
+        all.sort_unstable_by_key(|&(id, _sequence, part)| (id, part));
+        for &(id, sequence, part) in &all {
+            let entry = self.playing.entry(part).or_default();
+            crate::animations::activate_in_order(
+                entry,
+                &mut self.next_order,
+                &[(id, sequence)],
+                now,
+            );
+        }
+        all.len()
+    }
+
+    /// The animesh roots `parts` resolve to, for the resync's `present`: each
+    /// part's root through the linkset, kept only where a control avatar is
+    /// spawned.
+    pub(crate) fn parts_in_view(
+        &self,
+        state: &ObjectState,
+    ) -> std::collections::HashSet<ObjectKey> {
+        let parts: std::collections::HashSet<ObjectKey> = self.signalled.keys().copied().collect();
+        let scoped_by_full = state.scoped_by_full_keys(&parts);
+        parts
+            .into_iter()
+            .filter(|part| {
+                scoped_by_full
+                    .get(part)
+                    .and_then(|&scoped| animesh_root(state, scoped))
+                    .is_some_and(|(root, _entity)| self.avatars.contains_key(&root))
+            })
+            .collect()
     }
 }
 
@@ -401,8 +480,7 @@ pub(crate) fn drive_control_avatars(
                 .iter()
                 .map(|animation| (animation.anim_id.uuid(), animation.sequence_id))
                 .collect();
-            let entry = control.playing.entry(*object_id).or_default();
-            reconcile_playing(entry, &mut control.next_order, &pairs, now);
+            control.apply_signalled(*object_id, &pairs, now);
         }
     }
     // Drop fully-eased-out motions; forget parts whose set emptied.
@@ -502,6 +580,105 @@ pub(crate) fn publish_control_avatars(
             sl_viewer_world_api::PoseSlotKey::Animesh(object),
             root_global.to_matrix(),
             Vec::new(),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ControlAvatarState;
+    use pretty_assertions::assert_eq;
+    use sl_client_bevy::{ObjectKey, Uuid};
+
+    /// A part of an animesh in view.
+    fn part() -> ObjectKey {
+        ObjectKey::from(Uuid::from_u128(0x0B1))
+    }
+
+    /// Another part of the same linkset.
+    fn other_part() -> ObjectKey {
+        ObjectKey::from(Uuid::from_u128(0x0B2))
+    }
+
+    /// A looping dance.
+    fn dance() -> Uuid {
+        Uuid::from_u128(0xDA)
+    }
+
+    /// A gesture, with a higher UUID than [`dance`].
+    fn wave() -> Uuid {
+        Uuid::from_u128(0xF0)
+    }
+
+    /// `part`'s playing set as `(animation, start, recency order)`, in
+    /// animation order.
+    fn starts(control: &ControlAvatarState, part: ObjectKey) -> Vec<(Uuid, f32, u64)> {
+        let mut set: Vec<(Uuid, f32, u64)> = control
+            .playing
+            .get(&part)
+            .into_iter()
+            .flat_map(|set| {
+                set.iter()
+                    .map(|(&id, play)| (id, play.start(), play.order()))
+            })
+            .collect();
+        set.sort_unstable_by_key(|&(id, _start, _order)| id);
+        set
+    }
+
+    /// The resync restarts every part's stated set at one moment, the highest
+    /// UUID across the linkset's parts the most recent, and starts again one
+    /// that has played out and been pruned while still stated.
+    #[test]
+    fn a_resync_restarts_every_stated_animation_of_the_parts_in_view() {
+        let mut control = ControlAvatarState::default();
+        control.apply_signalled(part(), &[(wave(), 2)], 0.0);
+        control.apply_signalled(other_part(), &[(dance(), 5)], 1.5);
+        // The wave played out: the driver prunes it, the statement stands.
+        let _pruned = control.playing.remove(&part());
+        assert_eq!(control.resync(8.0, |_part| true), 2);
+        let wave_order = starts(&control, part())
+            .first()
+            .map(|&(_id, _start, order)| order);
+        let dance_order = starts(&control, other_part())
+            .first()
+            .map(|&(_id, _start, order)| order);
+        assert_eq!(
+            starts(&control, part())
+                .first()
+                .map(|&(id, start, _order)| (id, start)),
+            Some((wave(), 8.0))
+        );
+        assert_eq!(
+            starts(&control, other_part())
+                .first()
+                .map(|&(id, start, _order)| (id, start)),
+            Some((dance(), 8.0))
+        );
+        assert!(
+            wave_order > dance_order,
+            "the higher UUID is the more recent: wave {wave_order:?}, dance {dance_order:?}"
+        );
+    }
+
+    /// A part not in view is left alone, and an emptied statement forgets the
+    /// part's set.
+    #[test]
+    fn only_parts_in_view_with_a_stated_set_are_restarted() {
+        let mut control = ControlAvatarState::default();
+        control.apply_signalled(part(), &[(dance(), 1)], 0.0);
+        control.apply_signalled(other_part(), &[(dance(), 1)], 0.0);
+        assert_eq!(control.resync(4.0, |key| key == part()), 1);
+        assert_eq!(
+            starts(&control, other_part()),
+            vec![(dance(), 0.0, 1)],
+            "the part out of view keeps its clock"
+        );
+        control.apply_signalled(part(), &[], 5.0);
+        assert_eq!(
+            control.resync(6.0, |_part| true),
+            1,
+            "only the other part is stated"
         );
     }
 }

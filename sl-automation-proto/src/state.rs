@@ -11,10 +11,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::probe::{
-    AgentReadout, ConversationReadout, EnvironmentReadout, InventoryFolderReadout, InventoryRoot,
-    LogEntry, LogStream, MaterialsReadout, MirrorsReadout, NotificationReadout, ParcelMediaReadout,
-    ParticlesReadout, QuiescenceReadout, SelectedObject, StatusReadout, WindReadout,
-    WorldMapReadout,
+    AgentReadout, AnimationsReadout, ConversationReadout, EnvironmentReadout,
+    InventoryFolderReadout, InventoryRoot, LogEntry, LogStream, MaterialsReadout, MirrorsReadout,
+    NotificationReadout, ParcelMediaReadout, ParticlesReadout, QuiescenceReadout, SelectedObject,
+    StatusReadout, WindReadout, WorldMapReadout,
 };
 
 /// One of the viewer's state readouts.
@@ -76,6 +76,9 @@ pub enum Probe {
     Materials,
     /// The ambient wind noise and the wind it is made from ([`WindReadout`]).
     Wind,
+    /// What the avatars and animesh in view play, and how far into each
+    /// they are ([`AnimationsReadout`]).
+    Animations,
 }
 
 impl fmt::Display for Probe {
@@ -106,6 +109,7 @@ impl fmt::Display for Probe {
             Self::Particles => f.write_str("particles"),
             Self::Materials => f.write_str("materials"),
             Self::Wind => f.write_str("wind"),
+            Self::Animations => f.write_str("animations"),
         }
     }
 }
@@ -150,6 +154,8 @@ pub enum ProbeReadout {
     Materials(MaterialsReadout),
     /// The ambient wind noise.
     Wind(WindReadout),
+    /// What the avatars and animesh in view play.
+    Animations(AnimationsReadout),
 }
 
 /// A test of the JSON value a [`StateCondition::Probe`]'s pointer selects in a

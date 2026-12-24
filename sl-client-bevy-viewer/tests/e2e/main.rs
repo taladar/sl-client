@@ -45,6 +45,7 @@ mod pilot;
 mod preferences;
 mod prim_media;
 mod relog;
+mod resync_animations;
 mod rlv;
 mod running_scripts;
 mod script_control;

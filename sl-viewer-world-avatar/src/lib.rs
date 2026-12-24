@@ -67,6 +67,7 @@ mod plugin;
 pub mod procedural;
 pub mod reach;
 pub mod replay_bundle;
+pub mod resync_animations;
 pub mod rigged_attachments;
 pub mod scene_capture;
 pub mod stop_animations;

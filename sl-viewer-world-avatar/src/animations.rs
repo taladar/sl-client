@@ -80,6 +80,7 @@ pub struct AvatarAnimationPlugin;
 impl Plugin for AvatarAnimationPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<crate::stop_animations::StopOwnAnimations>();
+        app.add_message::<crate::resync_animations::ResyncAnimations>();
         app.add_systems(
             Update,
             (
@@ -115,6 +116,11 @@ impl Plugin for AvatarAnimationPlugin {
                 // before the skeleton driver poses this frame, and on the wire.
                 crate::stop_animations::stop_own_animations
                     .before(WorldPhase::AvatarSkeletonsDriven),
+                // Resync Animations: restart every animation in view, before
+                // both drivers fold their playing sets into this frame's pose.
+                crate::resync_animations::resync_animations
+                    .before(WorldPhase::AvatarSkeletonsDriven)
+                    .before(crate::animesh::drive_control_avatars),
                 drive_avatar_skeletons
                     .in_set(WorldPhase::AvatarSkeletonsDriven)
                     .after(WorldPhase::AvatarAppearanceApplied),
@@ -801,8 +807,10 @@ pub struct AnimationPlayback {
     /// changes. Kept apart from [`playing`](Self::playing) because a local stop
     /// ([`stop_locally`](Self::stop_locally)) eases a motion out there without
     /// the simulator having dropped it, and the motion's entry is pruned once
-    /// its fade ends, while the simulator may still be signalling it.
-    signalled: HashMap<AgentKey, Vec<Uuid>>,
+    /// its fade ends, while the simulator may still be signalling it. Each id
+    /// keeps the sequence number it was stated with, so a resync
+    /// ([`resync`](Self::resync)) can start one again under it.
+    signalled: HashMap<AgentKey, Vec<(Uuid, i32)>>,
     /// The own avatar's **client-driven** locomotion animation (P31.6), kept apart
     /// from the simulator-driven [`playing`](Self::playing) set so the two do not
     /// fight over one map: this is the built-in walk / run / stand / turn / fly /
@@ -900,9 +908,9 @@ impl AnimationPlayback {
     ) {
         let entry = self.playing.entry(agent).or_default();
         reconcile_playing(entry, &mut self.next_order, animations, now);
-        let mut stated: Vec<Uuid> = animations.iter().map(|&(id, _sequence)| id).collect();
-        stated.sort_unstable();
-        stated.dedup();
+        let mut stated: Vec<(Uuid, i32)> = animations.to_vec();
+        stated.sort_unstable_by_key(|&(id, _sequence)| id);
+        stated.dedup_by_key(|&mut (id, _sequence)| id);
         if stated.is_empty() {
             let _was = self.signalled.remove(&agent);
         } else {
@@ -917,7 +925,41 @@ impl AnimationPlayback {
     /// change it; only the next statement does.
     #[must_use]
     pub fn signalled_animations(&self, agent: AgentKey) -> Vec<Uuid> {
-        self.signalled.get(&agent).cloned().unwrap_or_default()
+        self.signalled
+            .get(&agent)
+            .map(|stated| stated.iter().map(|&(id, _sequence)| id).collect())
+            .unwrap_or_default()
+    }
+
+    /// Restart, at `now`, every animation of every avatar's signalled set —
+    /// the reference's *Resync Animations* (`FSToolsResyncAnimations`), which
+    /// walks each avatar's `mPlayingAnimations` and stops each motion at once
+    /// and starts it again; see [`crate::resync_animations`].
+    ///
+    /// Each restarted motion samples from time zero, eases in again and takes a
+    /// fresh activation stamp in UUID order (`activate_in_order`), keeping
+    /// the sequence number the simulator gave it, so its next statement of the
+    /// set leaves it running rather than restarting it a second time. That
+    /// includes one stopped locally whose fade has ended, or a gesture that has
+    /// played out, while the simulator still lists it — the reference's
+    /// signalled set holds those too. An animation the simulator has dropped
+    /// keeps easing out, and the client-driven locomotion and typing sets,
+    /// which the reference has no counterpart of, are left alone.
+    ///
+    /// Only the avatars `present` accepts are restarted: the reference walks
+    /// the objects in view, while a signalled set here outlives its avatar
+    /// leaving. Returns how many animations were restarted.
+    pub fn resync(&mut self, now: f32, present: impl Fn(AgentKey) -> bool) -> usize {
+        let mut restarted = 0_usize;
+        for (agent, stated) in &self.signalled {
+            if !present(*agent) {
+                continue;
+            }
+            let entry = self.playing.entry(*agent).or_default();
+            activate_in_order(entry, &mut self.next_order, stated, now);
+            restarted = restarted.saturating_add(stated.len());
+        }
+        restarted
     }
 
     /// Begin easing out, at `now`, each of `animations` that `agent`'s
@@ -1235,7 +1277,27 @@ pub(crate) fn reconcile_playing(
     // Activate the newcomers in UUID order, so the highest UUID takes the newest
     // stamp — the reference's sorted-set push-to-front order for a same-update batch.
     newly.sort_unstable_by_key(|&(id, _sequence_id)| id);
-    for (id, sequence_id) in newly {
+    activate_in_order(entry, next_order, &newly, now);
+}
+
+/// Activate each of `animations` — `(anim_id, sequence_id)` pairs **already
+/// in UUID order** — afresh at `now`, replacing whatever play state it had: its
+/// clock starts at zero, it eases in again, its walk-speed skew and run-out
+/// report are cleared, and it takes the next activation-order stamp, so the
+/// last of them ends up the most recent.
+///
+/// This is the reference's `startMotion` on a motion that is not active, which
+/// pushes it to the front of the active list; walked over a sorted set it gives
+/// the highest UUID the newest stamp. Shared by [`reconcile_playing`]'s
+/// newcomers and the resync ([`AnimationPlayback::resync`]), which first stops
+/// every signalled motion at once and then starts them all again.
+pub(crate) fn activate_in_order(
+    entry: &mut HashMap<Uuid, PlayState>,
+    next_order: &mut u64,
+    animations: &[(Uuid, i32)],
+    now: f32,
+) {
+    for &(id, sequence_id) in animations {
         let _prev = entry.insert(
             id,
             PlayState {

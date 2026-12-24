@@ -22,8 +22,9 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use sl_automation_proto::{
-    ConversationReadout, FeetReadout, LocalLayerReadout, MaterialsReadout, MirrorsReadout,
-    ParcelMediaReadout, ParticlesReadout, TeleportReadout, WindReadout, WorldMapReadout,
+    AnimationsReadout, ConversationReadout, FeetReadout, LocalLayerReadout, MaterialsReadout,
+    MirrorsReadout, ParcelMediaReadout, ParticlesReadout, TeleportReadout, WindReadout,
+    WorldMapReadout,
 };
 use sl_client_bevy::Uuid;
 use sl_viewer_notifications::{NotificationId, ToastButton};
@@ -72,6 +73,8 @@ pub struct ProbeSources {
     pub materials: Option<fn(&mut World) -> MaterialsReadout>,
     /// The ambient wind noise and the wind it is made from.
     pub wind: Option<fn(&mut World) -> WindReadout>,
+    /// What the avatars and animesh in view play.
+    pub animations: Option<fn(&mut World) -> AnimationsReadout>,
 }
 
 /// What the scene's environment holds beyond the sky the RLV slot publishes.

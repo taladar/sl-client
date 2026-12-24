@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use serde::Serialize;
 use serde_json::{Value as JsonValue, json};
 use sl_automation_proto::{
-    AgentReadout, ConversationReadout, ConversationRef, EnvironmentReadout, GroundPoint,
-    InventoryFolderReadout, LogEntry, MaterialLoad, MaterialsReadout, MirrorsReadout, NodeState,
-    NodeValue, NodeVisibility, NotificationReadout, ParcelMediaReadout, ParticlesReadout, UiNode,
-    ViewerIdentity, WindReadout, WorldMapReadout, WorldNode,
+    AgentReadout, AnimatedReadout, AnimationsReadout, ConversationReadout, ConversationRef,
+    EnvironmentReadout, GroundPoint, InventoryFolderReadout, LogEntry, MaterialLoad,
+    MaterialsReadout, MirrorsReadout, NodeState, NodeValue, NodeVisibility, NotificationReadout,
+    ParcelMediaReadout, ParticlesReadout, UiNode, ViewerIdentity, WindReadout, WorldMapReadout,
+    WorldNode,
 };
 use sl_viewer_driver::{AnsweredFileDialog, Screenshot};
 
@@ -77,6 +78,8 @@ pub enum Outcome {
     Materials(MaterialsReadout),
     /// The ambient wind noise.
     Wind(WindReadout),
+    /// What the avatars and animesh in view play.
+    Animations(AnimationsReadout),
     /// A setting as it now stands.
     Setting {
         /// The setting's key.
@@ -237,6 +240,7 @@ fn json_of(outcome: &Outcome) -> io::Result<JsonValue> {
         Outcome::Particles(particles) => to_json(particles)?,
         Outcome::Materials(materials) => to_json(materials)?,
         Outcome::Wind(wind) => to_json(wind)?,
+        Outcome::Animations(animations) => to_json(animations)?,
         Outcome::Setting { key, value } => json!({ "setting": key, "value": value }),
         Outcome::FileDialog { answered, picked } => json!({
             "done": if picked.is_some() { "answered" } else { "cancelled" },
@@ -336,6 +340,7 @@ fn text_of(out: &mut impl Write, outcome: &Outcome) -> io::Result<()> {
         Outcome::Particles(particles) => particle_lines(out, particles)?,
         Outcome::Materials(materials) => material_lines(out, materials)?,
         Outcome::Wind(wind) => wind_lines(out, wind)?,
+        Outcome::Animations(animations) => animation_lines(out, animations)?,
         Outcome::Setting { key, value } => writeln!(out, "{key} = {value}")?,
         Outcome::FileDialog { answered, picked } => match picked {
             Some(path) => writeln!(
@@ -680,6 +685,47 @@ fn wind_lines(out: &mut impl Write, wind: &WindReadout) -> io::Result<()> {
         "noise    gain {:.3} frequency {:.1} Hz right {:.2}",
         wind.gain, wind.frequency, wind.pan_right
     )
+}
+
+/// The animations readout: a line for each avatar or animesh, then a line
+/// for each animation it plays, or that nothing in view plays any.
+fn animation_lines(out: &mut impl Write, animations: &AnimationsReadout) -> io::Result<()> {
+    let animated = animations
+        .avatars
+        .iter()
+        .map(|avatar| ("avatar", avatar))
+        .chain(
+            animations
+                .animesh
+                .iter()
+                .map(|animesh| ("animesh", animesh)),
+        );
+    let mut any = false;
+    for (kind, AnimatedReadout { id, animations }) in animated {
+        any = true;
+        writeln!(out, "{kind:<8} {id}")?;
+        for animation in animations {
+            let length = match (animation.duration, animation.looping) {
+                (Some(duration), Some(true)) => format!(" of {duration:.2} s, looping"),
+                (Some(duration), _once) => format!(" of {duration:.2} s"),
+                (None, _unknown) => String::new(),
+            };
+            let stopping = if animation.stopping {
+                ", easing out"
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "  {} #{} at {:.2} s{length}{stopping}",
+                animation.id, animation.sequence, animation.time
+            )?;
+        }
+    }
+    if !any {
+        writeln!(out, "nothing in view plays an animation")?;
+    }
+    Ok(())
 }
 
 /// The materials readout: a face a line, or that there is none.

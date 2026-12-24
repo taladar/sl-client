@@ -455,6 +455,45 @@ pub struct WindReadout {
     pub playing: bool,
 }
 
+/// What the avatars and animesh in view are playing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AnimationsReadout {
+    /// Each avatar in view with a rendered body, by its agent id, in id order.
+    pub avatars: Vec<AnimatedReadout>,
+    /// Each animesh with a control avatar, by its root object's full id, in id
+    /// order.
+    pub animesh: Vec<AnimatedReadout>,
+}
+
+/// One avatar or animesh and what it plays, the most recently activated
+/// animation first.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AnimatedReadout {
+    /// The agent's id, or the animesh root's full id.
+    pub id: Uuid,
+    /// What it plays, the most recently activated first.
+    pub animations: Vec<PlayingAnimationReadout>,
+}
+
+/// One animation an avatar or animesh plays.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlayingAnimationReadout {
+    /// The animation's asset id.
+    pub id: Uuid,
+    /// The simulator's sequence number for it; a change means it restarted.
+    pub sequence: i32,
+    /// Seconds since it started, on the clock it is sampled at.
+    pub time: f32,
+    /// Its length in seconds, once its asset has decoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f32>,
+    /// Whether it loops, once its asset has decoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looping: Option<bool>,
+    /// Whether it is easing out.
+    pub stopping: bool,
+}
+
 /// One face's glTF render material.
 ///
 /// A material that arrived and is drawn reads `decoded` with `loaded` and a
@@ -862,6 +901,7 @@ mod tests {
         RegionReadout, SelectedObject, SkyReadout, SpeakerKind, StatusReadout, TeleportReadout,
         TeleportState, TranscriptLine, WaterReadout, WorldMapReadout,
     };
+    use super::{AnimatedReadout, AnimationsReadout, PlayingAnimationReadout};
     use super::{DrawnMaterial, MaterialFaceReadout, MaterialLoad, MaterialsReadout, PbrFactors};
     use super::{FeetReadout, FootReadout};
     use super::{LocalLayerReadout, LocalTrackReadout, Uuid};
@@ -1216,6 +1256,39 @@ mod tests {
         assert_eq!(
             still,
             r#"{"heard":false,"fade":0.0,"apparent":[0.0,0.0,0.0],"gain":0.0,"frequency":0.0,"pan_right":0.0,"playing":false}"#
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn animations_round_trip() -> Result<(), serde_json::Error> {
+        let json = round_trip(&AnimationsReadout {
+            avatars: vec![AnimatedReadout {
+                id: Uuid::from_u128(0xA1),
+                animations: vec![
+                    PlayingAnimationReadout {
+                        id: Uuid::from_u128(0xDA),
+                        sequence: 3,
+                        time: 1.5,
+                        duration: Some(4.0),
+                        looping: Some(true),
+                        stopping: false,
+                    },
+                    PlayingAnimationReadout {
+                        id: Uuid::from_u128(0xF0),
+                        sequence: 4,
+                        time: 0.25,
+                        duration: None,
+                        looping: None,
+                        stopping: true,
+                    },
+                ],
+            }],
+            animesh: Vec::new(),
+        })?;
+        assert_eq!(
+            json,
+            r#"{"avatars":[{"id":"00000000-0000-0000-0000-0000000000a1","animations":[{"id":"00000000-0000-0000-0000-0000000000da","sequence":3,"time":1.5,"duration":4.0,"looping":true,"stopping":false},{"id":"00000000-0000-0000-0000-0000000000f0","sequence":4,"time":0.25,"stopping":true}]}],"animesh":[]}"#
         );
         Ok(())
     }

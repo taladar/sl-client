@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 247 |
+| ready | 246 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1777 |
+| done | 1778 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2259** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (247)
+## ready (246)
 
 ### viewer
 
@@ -796,8 +796,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Render-type & render-feature toggles (hide object classes, wireframe)
 - [`viewer-report-abuse`](ready/viewer-report-abuse.md) — Report Abuse floater
   (blocked by `viewer-ui-widget-scaffold` (done))
-- [`viewer-resync-animations`](ready/viewer-resync-animations.md) — Resync
-  animations action
 - [`viewer-screen-space-reflections`](ready/viewer-screen-space-reflections.md)
   — Screen-space reflections (SSR)
 - [`viewer-script-limits`](ready/viewer-script-limits.md) — Script limits —
@@ -1063,7 +1061,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1777)
+## done (1778)
 
 ### protocol
 
@@ -3099,6 +3097,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-render-test-harness`](done/viewer-render-test-harness.md) — 3D render
   test harness — render one object without a grid, assert automatically, catch
   regressions
+- [`viewer-resync-animations`](done/viewer-resync-animations.md) — Resync
+  animations action
 - [`viewer-retired-neighbour-stays-drawn`](done/viewer-retired-neighbour-stays-drawn.md)
   — A neighbour the simulator retired stays drawn — its ground, water and map
   tile outlive its circuit

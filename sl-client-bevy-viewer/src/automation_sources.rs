@@ -40,7 +40,67 @@ pub(crate) fn probe_sources() -> ProbeSources {
         particles: Some(particles),
         materials: Some(materials),
         wind: Some(wind),
+        animations: Some(animations),
     }
+}
+
+/// What each avatar in view with a rendered body and each animesh with a
+/// control avatar plays, each in id order and its animations most recently
+/// activated first.
+fn animations(world: &mut World) -> sl_viewer_automation::AnimationsReadout {
+    use sl_viewer_automation::{AnimatedReadout, PlayingAnimationReadout};
+    use sl_viewer_world_avatar::animations::{
+        AnimationManager, AnimationPlayback, PlayingAnimation,
+    };
+    use sl_viewer_world_avatar::animesh::ControlAvatarState;
+
+    let readout = |playing: Vec<PlayingAnimation>| -> Vec<PlayingAnimationReadout> {
+        playing
+            .into_iter()
+            .map(|animation| PlayingAnimationReadout {
+                id: animation.id,
+                sequence: animation.sequence,
+                time: animation.time,
+                duration: animation.duration,
+                looping: animation.loops,
+                stopping: animation.stopping,
+            })
+            .collect()
+    };
+    let now = world.get_resource::<Time>().map_or(0.0, Time::elapsed_secs);
+    let (Some(manager), Some(playback)) = (
+        world.get_resource::<AnimationManager>(),
+        world.get_resource::<AnimationPlayback>(),
+    ) else {
+        return sl_viewer_automation::AnimationsReadout::default();
+    };
+    let mut agents: Vec<sl_client_bevy::AgentKey> = world
+        .get_resource::<sl_viewer_world_api::AvatarState>()
+        .map(|avatars| avatars.objects.keys().copied().collect())
+        .unwrap_or_default();
+    agents.sort_unstable();
+    let avatars = agents
+        .into_iter()
+        .map(|agent| AnimatedReadout {
+            id: agent.uuid(),
+            animations: readout(playback.playing_animations(agent, now, manager)),
+        })
+        .collect();
+    let animesh = world
+        .get_resource::<ControlAvatarState>()
+        .map(|control| {
+            let mut objects: Vec<sl_client_bevy::ObjectKey> = control.animated_objects().collect();
+            objects.sort_unstable();
+            objects
+                .into_iter()
+                .map(|object| AnimatedReadout {
+                    id: object.uuid(),
+                    animations: readout(control.playing_animations(object, now, manager)),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    sl_viewer_automation::AnimationsReadout { avatars, animesh }
 }
 
 /// The ambient wind as the audio layer last worked it out, and whether a mixer

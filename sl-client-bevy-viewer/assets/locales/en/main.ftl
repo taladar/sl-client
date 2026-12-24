@@ -5393,6 +5393,7 @@ menu-bar-photo-and-video = Photo and Video
 menu-bar-phototools = Phototools…
 menu-bar-360-snapshot = 360° Snapshot…
 menu-bar-world = World
+menu-bar-resync-animations = Resync Animations
 menu-bar-mini-map = Mini-Map
 menu-bar-radar = Radar
 menu-bar-world-map = World Map

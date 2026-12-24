@@ -97,13 +97,14 @@ pub use crate::message::{
     Response, ResponseBody, ViewerIdentity, ViewerMessage, WaitCondition,
 };
 pub use crate::probe::{
-    AgentReadout, CameraView, ChatKind, ClockTime, ConversationReadout, ConversationRef,
-    DiagnosticLine, DiagnosticsReadout, DrawnMaterial, EnvironmentReadout, FeetReadout,
-    FootReadout, InventoryEntry, InventoryFolderReadout, InventoryRoot, LocalLayerReadout,
-    LocalTrackReadout, LogEntry, LogLevel, LogPage, LogStream, MapItemLayerReadout, MapItemReadout,
-    MapRegionReadout, MaterialFaceReadout, MaterialLoad, MaterialsReadout, MirrorReadout,
-    MirrorsReadout, NotificationReadout, OfferedButton, ParcelMediaReadout, ParticleCloudReadout,
-    ParticlesReadout, PbrFactors, QuiescenceReadout, RegionReadout, SelectedObject, SkyReadout,
+    AgentReadout, AnimatedReadout, AnimationsReadout, CameraView, ChatKind, ClockTime,
+    ConversationReadout, ConversationRef, DiagnosticLine, DiagnosticsReadout, DrawnMaterial,
+    EnvironmentReadout, FeetReadout, FootReadout, InventoryEntry, InventoryFolderReadout,
+    InventoryRoot, LocalLayerReadout, LocalTrackReadout, LogEntry, LogLevel, LogPage, LogStream,
+    MapItemLayerReadout, MapItemReadout, MapRegionReadout, MaterialFaceReadout, MaterialLoad,
+    MaterialsReadout, MirrorReadout, MirrorsReadout, NotificationReadout, OfferedButton,
+    ParcelMediaReadout, ParticleCloudReadout, ParticlesReadout, PbrFactors,
+    PlayingAnimationReadout, QuiescenceReadout, RegionReadout, SelectedObject, SkyReadout,
     SpeakerKind, StatusReadout, TeleportReadout, TeleportState, TranscriptLine, WaterReadout,
     WindReadout, WorldMapReadout,
 };

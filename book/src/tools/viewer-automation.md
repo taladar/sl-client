@@ -171,11 +171,17 @@ nothing runs while none are queued.
   layered an override on it, whether the Build window's Material mode hides
   it, the asset's own factors and what the face's material draws — so "the
   asset never arrived" and "it arrived and was not drawn" read apart; what
-  `sl-viewer-ctl materials` prints) and `wind` (the ambient wind noise:
+  `sl-viewer-ctl materials` prints), `wind` (the ambient wind noise:
   whether it is heard, how far it has faded in, the region's wind at the
   agent, the apparent wind, the gain, frequency and pan the noise glides
   towards, and whether a mixer plays it — worked out with no audio device
-  too, so a headless run reads it; what `sl-viewer-ctl wind` prints).
+  too, so a headless run reads it; what `sl-viewer-ctl wind` prints) and
+  `animations` (each avatar in view with a body, by agent id, and each
+  animesh, by its root's full id, with what it plays, the most recently
+  started first: the animation's id, the grid's sequence number for it, how
+  many seconds into it the viewer is, its length and whether it loops once
+  its asset has decoded, and whether it is easing out; what
+  `sl-viewer-ctl animations` prints).
 - **Settings** are read and written by the key the settings store keeps
   them under (`ReadSetting` / `WriteSetting`, `Viewer::setting` /
   `set_setting`, `sl-viewer-ctl setting <KEY> [VALUE]`): a value is the bare

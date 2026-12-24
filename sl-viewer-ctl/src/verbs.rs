@@ -183,6 +183,7 @@ pub(crate) async fn run<W: Write>(
         Verb::Particles => Outcome::Particles(viewer.particles().await?),
         Verb::Materials => Outcome::Materials(viewer.materials().await?),
         Verb::Wind => Outcome::Wind(viewer.wind().await?),
+        Verb::Animations => Outcome::Animations(viewer.animations().await?),
         Verb::Setting { key, value } => {
             let value = match value {
                 Some(text) => {

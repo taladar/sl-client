@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use sl_automation_proto::{
-    AgentReadout, AutomationError, ConversationReadout, Deadline, DiagnosticsReadout,
-    EnvironmentReadout, InventoryFolderReadout, InventoryRoot, Locator, LogEntry, LogPage,
-    LogStream, MaterialsReadout, MirrorsReadout, NotificationReadout, PROTOCOL_VERSION,
-    ParcelMediaReadout, ParticlesReadout, Probe, ProbeReadout, QuiescenceReadout, Request,
-    RequestBody, Response, ResponseBody, SelectedObject, StateCondition, StateObservation,
+    AgentReadout, AnimationsReadout, AutomationError, ConversationReadout, Deadline,
+    DiagnosticsReadout, EnvironmentReadout, InventoryFolderReadout, InventoryRoot, Locator,
+    LogEntry, LogPage, LogStream, MaterialsReadout, MirrorsReadout, NotificationReadout,
+    PROTOCOL_VERSION, ParcelMediaReadout, ParticlesReadout, Probe, ProbeReadout, QuiescenceReadout,
+    Request, RequestBody, Response, ResponseBody, SelectedObject, StateCondition, StateObservation,
     StatusReadout, UiNode, ViewerIdentity, ViewerMessage, WindReadout, WorldMapReadout,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -753,6 +753,22 @@ impl Viewer {
         match self.read(Probe::Wind).await? {
             ProbeReadout::Wind(wind) => Ok(wind),
             other => Err(self.unexpected("read wind", &ResponseBody::Readout { readout: other })),
+        }
+    }
+
+    /// What the avatars and animesh in view play: each animation's id, its
+    /// sequence number, how far into it the viewer is, and whether it is
+    /// easing out.
+    ///
+    /// # Errors
+    ///
+    /// As [`read`](Self::read).
+    pub async fn animations(&self) -> Result<AnimationsReadout, DriverError> {
+        match self.read(Probe::Animations).await? {
+            ProbeReadout::Animations(animations) => Ok(animations),
+            other => {
+                Err(self.unexpected("read animations", &ResponseBody::Readout { readout: other }))
+            }
         }
     }
 

@@ -59,6 +59,7 @@ use crate::world_api::rlv::{
     can_change_environment, rlv_flag,
 };
 use crate::world_api::rlv_gate::RlvGate;
+use sl_viewer_world_avatar::resync_animations::ResyncAnimations;
 use sl_viewer_world_avatar::stop_animations::StopOwnAnimations;
 
 /// The z-index the bar renders at — above the floaters (so a window never covers
@@ -595,6 +596,14 @@ static PHOTO_MENU: MenuDef = MenuDef {
 static WORLD_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-world",
     items: &[
+        // Resync Animations (viewer-resync-animations): restart every
+        // animation in view at once, so looped dances drifted apart line up
+        // again ([`sl_viewer_world_avatar::resync_animations`]). The
+        // reference's first World entry, on its own `control|S`.
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-resync-animations", "resync-animations").accel("Ctrl+S"),
+        ),
+        MenuItemDef::Separator,
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-mini-map", "toggle-minimap").checked_when(MINIMAP_OPEN),
         ),
@@ -1080,7 +1089,8 @@ struct TopMenuFacts<'w> {
 
 /// What Avatar ▸ Movement's Sit Down / Stand Up act on, bundled as one
 /// [`SystemParam`](bevy::ecs::system::SystemParam): the tracked ground sit and
-/// the wire.
+/// the wire, and beside them the animation requests of Avatar ▸ Avatar Health
+/// and World ▸ Resync Animations.
 #[derive(bevy::ecs::system::SystemParam)]
 struct TopMenuSit<'w, 's> {
     /// The ground sit the two entries record, as the self pie's do.
@@ -1089,6 +1099,8 @@ struct TopMenuSit<'w, 's> {
     commands: MessageWriter<'w, sl_client_bevy::SlCommand>,
     /// Avatar ▸ Avatar Health's stops.
     stop_animations: MessageWriter<'w, StopOwnAnimations>,
+    /// World ▸ Resync Animations.
+    resync_animations: MessageWriter<'w, ResyncAnimations>,
     /// What RLV leaves of sitting, standing and building.
     rlv: RlvGate<'w, 's>,
 }
@@ -1509,6 +1521,10 @@ fn handle_top_menu_actions(
                 sit.stop_animations.write(StopOwnAnimations {
                     revoke: action.action == "stop-animations-revoke",
                 });
+            }
+            // World ▸ Resync Animations: restart every animation in view.
+            "resync-animations" => {
+                sit.resync_animations.write(ResyncAnimations);
             }
             "quit" => {
                 // Route through a graceful logout, not an abrupt `AppExit`, so
@@ -1981,6 +1997,7 @@ mod tests {
             ("menu-bar-comm".to_owned(), "open-friends-list"),
             ("menu-bar-comm".to_owned(), "open-groups-list"),
             ("menu-bar-comm".to_owned(), "open-block-list"),
+            ("menu-bar-world".to_owned(), "resync-animations"),
             ("menu-bar-world".to_owned(), "toggle-minimap"),
             ("menu-bar-world".to_owned(), "toggle-radar"),
             ("menu-bar-world".to_owned(), "toggle-world-map"),
@@ -2230,6 +2247,8 @@ mod tests {
                 "stop-animations",
                 "quit",
                 "toggle-conversations",
+                // World ▸ Resync Animations, on the reference's `control|S`.
+                "resync-animations",
                 "toggle-world-map",
                 // World ▸ Photo and Video ▸ Phototools, on the reference's own
                 // `alt|P`.

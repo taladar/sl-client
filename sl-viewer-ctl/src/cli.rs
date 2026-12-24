@@ -271,6 +271,10 @@ pub enum Verb {
     /// faded in, the region's wind at the agent, the apparent wind, and the
     /// gain, frequency and pan the noise glides towards.
     Wind,
+    /// Print what the avatars and animesh in view play: each animation's id,
+    /// how far into it the viewer is, its length and whether it loops or is
+    /// easing out.
+    Animations,
     /// Answer the file dialog the viewer waits on — an Import's, a bulk
     /// import's — with a file or a folder, or cancel it; waits for one to be
     /// asked for. Only a `--headless` viewer waits; a windowed one shows the

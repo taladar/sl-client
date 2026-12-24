@@ -29,7 +29,7 @@ path = "src/bin/sl-conformance-trace.rs"
 clap = { workspace = true, features = ["cargo", "derive", "env"] }
 clap_complete = { workspace = true }
 clap_mangen = { workspace = true }
-etherparse = { version = "0.21.1" }
+etherparse = { version = "0.21.2" }
 fs-err = { workspace = true }
 owo-colors = "4.4.2"
 pcap-file = { version = "3.0.0" }

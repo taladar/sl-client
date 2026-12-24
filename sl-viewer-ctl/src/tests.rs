@@ -623,6 +623,84 @@ async fn wind_reads_the_probe_and_prints_what_the_noise_is_made_of() -> Result<(
 }
 
 #[tokio::test]
+async fn animations_reads_the_probe_and_prints_each_animation_under_its_player()
+-> Result<(), TestError> {
+    use sl_automation_proto::{AnimatedReadout, AnimationsReadout, PlayingAnimationReadout};
+    use uuid::Uuid;
+    let script: Arc<Script> = Arc::new(|_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Animations(AnimationsReadout {
+                avatars: vec![AnimatedReadout {
+                    id: Uuid::from_u128(0xA1),
+                    animations: vec![
+                        PlayingAnimationReadout {
+                            id: Uuid::from_u128(0xDA),
+                            sequence: 3,
+                            time: 1.5,
+                            duration: Some(4.0),
+                            looping: Some(true),
+                            stopping: false,
+                        },
+                        PlayingAnimationReadout {
+                            id: Uuid::from_u128(0xF0),
+                            sequence: 4,
+                            time: 0.25,
+                            duration: None,
+                            looping: None,
+                            stopping: true,
+                        },
+                    ],
+                }],
+                animesh: vec![AnimatedReadout {
+                    id: Uuid::from_u128(0x0B),
+                    animations: vec![PlayingAnimationReadout {
+                        id: Uuid::from_u128(0xDA),
+                        sequence: 1,
+                        time: 2.0,
+                        duration: Some(1.0),
+                        looping: Some(false),
+                        stopping: false,
+                    }],
+                }],
+            }),
+        })
+    });
+    let (printed, asked) = run_verb(Arc::clone(&script), &["animations"], false).await?;
+    assert_eq!(
+        printed,
+        "avatar   00000000-0000-0000-0000-0000000000a1\n  \
+         00000000-0000-0000-0000-0000000000da #3 at 1.50 s of 4.00 s, looping\n  \
+         00000000-0000-0000-0000-0000000000f0 #4 at 0.25 s, easing out\n\
+         animesh  00000000-0000-0000-0000-00000000000b\n  \
+         00000000-0000-0000-0000-0000000000da #1 at 2.00 s of 1.00 s\n"
+    );
+    match asked.as_slice() {
+        [
+            RequestBody::Read {
+                probe: Probe::Animations,
+            },
+        ] => {}
+        other => return Err(format!("asked {other:?}").into()),
+    }
+    let (json, _asked) = run_verb(script, &["--json", "animations"], true).await?;
+    let parsed: serde_json::Value = serde_json::from_str(&json)?;
+    assert_eq!(
+        parsed.pointer("/avatars/0/animations/0/time"),
+        Some(&json!(1.5)),
+        "{json}"
+    );
+
+    let still: Arc<Script> = Arc::new(|_body| {
+        Ok(ResponseBody::Readout {
+            readout: ProbeReadout::Animations(AnimationsReadout::default()),
+        })
+    });
+    let (printed, _asked) = run_verb(still, &["animations"], false).await?;
+    assert_eq!(printed, "nothing in view plays an animation\n");
+    Ok(())
+}
+
+#[tokio::test]
 async fn world_map_reads_the_probe_and_prints_what_the_map_knows() -> Result<(), TestError> {
     let script: Arc<Script> = Arc::new(|_body| {
         Ok(ResponseBody::Readout {

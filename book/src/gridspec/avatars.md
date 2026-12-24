@@ -427,6 +427,18 @@ up from an object, while `RevokePermsOnStopAnimation` is on (the default).
 (`stop_animations::both_stops_reach_the_grid_as_the_reference_sends_them`)
 checks what each makes both fake flavours hear.
 
+Its *Resync Animations* is the reference's too, under World
+(`resync_animations.rs`, `Ctrl+S`): every animation of the set each avatar and
+animesh in view was last stated starts again from its first frame at the same
+moment, so looped dances begun at different times line up again in this
+viewer. It sends nothing, so neither grid hears of it, and it restarts what
+the set still lists though it no longer plays — a motion stopped locally from
+the Animation Explorer, a gesture that has played out — as the reference's
+does, while an animation the grid dropped keeps easing out. `e2e`
+(`resync_animations::a_resync_restarts_the_animation_the_avatar_plays`) sits
+the avatar on the fake grid's pose ball and reads, through the automation's
+`animations` probe, the pose start again under the number the grid gave it.
+
 ## What the fake grid does about it
 
 `sl-fake-grid` keeps each region's residents in its world (`world::Resident`):
