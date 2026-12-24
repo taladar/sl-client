@@ -2013,9 +2013,22 @@ mod test {
     /// agent administers — by id (catalogue offset 3).
     const ARENA_ID: u128 = 0x00E4_0003;
 
+    /// How long a clicked experience row has to show as selected before the
+    /// click is taken to have landed on another row.
+    const ROW_SELECT_WAIT: Duration = Duration::from_secs(5);
+
+    /// How many times an experience row is clicked before giving up.
+    const ROW_SELECT_TRIES: u32 = 5;
+
     /// From the open Experiences window, open the profile of the experience
     /// `(id, name)` listed on the tab `tab` (its panel `panel` and table
     /// `table`), and answer the profile window once it names it.
+    ///
+    /// The row is clicked until it is the selected one. A row whose
+    /// experience has not been described yet shows its short id, which sorts
+    /// before every name, so when a description arrives between finding the
+    /// row and pressing on it, the rows swap and the press lands on the
+    /// neighbour. Profile would then open the neighbour's profile.
     async fn experience_profile(
         alpha: &Viewer,
         (tab, panel, table): (&str, u32, &str),
@@ -2027,12 +2040,23 @@ mod test {
             .click()
             .await?;
         let pane = window.test_id(&format!("experiences-tabs:panel:{panel}"));
-        let _row = pane
-            .test_id(&format!("{table}:table"))
-            .get(Locator::role(Role::ListItem).name_containing(name))
-            .timeout(WAIT)
-            .click()
-            .await?;
+        let rows = pane.test_id(&format!("{table}:table"));
+        let row = Locator::role(Role::ListItem).name_containing(name);
+        for attempt in 1..=ROW_SELECT_TRIES {
+            let _row = rows.get(row.clone()).timeout(WAIT).click().await?;
+            let selected = alpha
+                .expect(&rows.get(row.clone().selected(true)))
+                .timeout(ROW_SELECT_WAIT)
+                .to_be_attached()
+                .await;
+            match selected {
+                Ok(_selected) => break,
+                Err(error) if attempt == ROW_SELECT_TRIES => return Err(error.into()),
+                Err(error) => {
+                    tracing::info!(name, attempt, %error, "the row click selected another row");
+                }
+            }
+        }
         let _profile = pane.test_id("experiences-action:profile").click().await?;
         let profile = alpha
             .ui()

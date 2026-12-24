@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 247 |
 | blocked | 34 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1775 |
+| bugs | 7 |
+| done | 1776 |
 | deferred | 31 |
 | wont-do | 24 |
 | **total** | **2258** |
@@ -1041,7 +1041,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -1061,12 +1061,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 - [`test-conformance-object-link-delink-fake-sl-misreads-links`](bugs/test-conformance-object-link-delink-fake-sl-misreads-links.md)
   — The offline link case once misread which cubes were linked on fake-sl
-- [`test-e2e-experience-profile-opens-the-neighbouring-row`](bugs/test-e2e-experience-profile-opens-the-neighbouring-row.md)
-  — The experience-profile stage once opened the neighbouring row's profile
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1775)
+## done (1776)
 
 ### protocol
 
@@ -4061,6 +4059,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — End-to-end test of the parcel environment layer when walking between parcels
   (blocked by `server-fake-grid-parcel-on-movement` (done),
   `server-world-agent-movement` (done))
+- [`test-e2e-experience-profile-opens-the-neighbouring-row`](done/test-e2e-experience-profile-opens-the-neighbouring-row.md)
+  — The experience-profile stage once opened the neighbouring row's profile
 - [`test-e2e-ground-aim-never-settles-on-aditi`](done/test-e2e-ground-aim-never-settles-on-aditi.md)
   — A live ground placement on aditi never settled on any of twelve spots
 - [`test-e2e-ground-double-click-fails-under-suite-load`](done/test-e2e-ground-double-click-fails-under-suite-load.md)
