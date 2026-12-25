@@ -79,21 +79,21 @@ use sl_proto::{
     LandBrushAction, LandBrushRadius, LandBrushSize, LandEdit, LandSearchType, LandStatReportType,
     LegacyMaterial, LightData, LightImage, LindenAmount, ListingId, LoggedChatType, LookAtType,
     MapItemType, MapRequestFlags, MarketplaceAssociateInventoryInfo, MarketplaceInventoryInfo,
-    Material, MaterialOverrideUpdate, Maturity, MediaEntry, MoneyTransactionType, MovementMode,
-    MuteFlags, MuteType, NewInventoryItem, NewInventoryLink, NotecardRez, ObjectBuyItem,
-    ObjectExtraParams, ObjectFlagSettings, ObjectPermMasks, ObjectTransform, ParcelAccessEntry,
-    ParcelAccessFlags, ParcelAccessScope, ParcelCategory, ParcelFlags, ParcelReturnType,
-    ParcelUpdate, PermissionField, Permissions, Permissions5, PickKey, PickUpdate, PointAtType,
-    Postcard, PrimShape, PrimShapeParams, ProfileImage, ProfileUpdate, ProposalVoteId,
-    ReflectionProbe, ReflectionProbeFlags, RegionDebugUpdate, RegionFlags, RegionHandle,
-    RegionInfoUpdate, RegionLocalObjectId, RegionLocalParcelId, RegionName, RegionSchedule,
-    RegionTerrainUpdate, RenderMaterialRef, RestartDays, RestartWhen, RestoreItem, RezAttachment,
-    RezObjectParams, RezScriptParams, Rotation, SaleType, ScopedObjectId, ScopedParcelId,
-    ScriptLanguage, ScriptPermissions, ScriptTarget, ScriptUploadLocation, SculptData,
-    SculptOrMeshKey, SimWideDeleteFlags, StartLocationSlot, TaskInventoryKey, TerraformArea,
-    TextureEntry, TextureFace, Throttle, ThumbnailTarget, TimestampFormat, UpdatableAssetType,
-    UpdateGroupInfoParams, UpdateListing, Uuid, Vector, ViewerEffect, ViewerEffectData,
-    ViewerEffectType, VoiceProvisionRequest, Wearable, WearableType,
+    Material, MaterialOverrideUpdate, Maturity, MediaEntry, MoneyPayee, MoneyTransactionType,
+    MovementMode, MuteFlags, MuteType, NewInventoryItem, NewInventoryLink, NotecardRez,
+    ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectPermMasks, ObjectTransform,
+    ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope, ParcelCategory, ParcelFlags,
+    ParcelReturnType, ParcelUpdate, PermissionField, Permissions, Permissions5, PickKey,
+    PickUpdate, PointAtType, Postcard, PrimShape, PrimShapeParams, ProfileImage, ProfileUpdate,
+    ProposalVoteId, ReflectionProbe, ReflectionProbeFlags, RegionDebugUpdate, RegionFlags,
+    RegionHandle, RegionInfoUpdate, RegionLocalObjectId, RegionLocalParcelId, RegionName,
+    RegionSchedule, RegionTerrainUpdate, RenderMaterialRef, RestartDays, RestartWhen, RestoreItem,
+    RezAttachment, RezObjectParams, RezScriptParams, Rotation, SaleType, ScopedObjectId,
+    ScopedParcelId, ScriptLanguage, ScriptPermissions, ScriptTarget, ScriptUploadLocation,
+    SculptData, SculptOrMeshKey, SimWideDeleteFlags, StartLocationSlot, TaskInventoryKey,
+    TerraformArea, TextureEntry, TextureFace, Throttle, ThumbnailTarget, TimestampFormat,
+    UpdatableAssetType, UpdateGroupInfoParams, UpdateListing, Uuid, Vector, ViewerEffect,
+    ViewerEffectData, ViewerEffectType, VoiceProvisionRequest, Wearable, WearableType,
 };
 
 use crate::args::{self, Args};
@@ -408,6 +408,16 @@ fn parse_money_tx_type(field: &str, value: &str) -> Result<MoneyTransactionType,
                 .ok()
                 .ok_or_else(|| invalid(field, value, "transaction type"))?,
         ),
+    })
+}
+
+/// Parse a [`MoneyPayee`] from its name.
+fn parse_money_payee(field: &str, value: &str) -> Result<MoneyPayee, ReplError> {
+    Ok(match norm(value).as_str() {
+        "agent" | "resident" | "avatar" => MoneyPayee::Agent,
+        "group" => MoneyPayee::Group,
+        "object" | "prim" => MoneyPayee::Object,
+        _ => return Err(invalid(field, value, "payee (agent, group or object)")),
     })
 }
 
@@ -3863,7 +3873,7 @@ fn all_specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             name: "buy_parcel",
-            usage: "<local_id> <price> <area> [group_id] [is_group_owned]",
+            usage: "<local_id> <price> <area> [group_id] [is_group_owned] [remove_contribution]",
             build: |args, ctx| {
                 Ok(Command::BuyParcel {
                     local_id: scoped_parcel(ctx, args.req_parse(ctx, "local_id", 0, "i32")?)?,
@@ -3871,6 +3881,7 @@ fn all_specs() -> Vec<CommandSpec> {
                     area: args.req_parse(ctx, "area", 2, "i32")?,
                     group_id: args.opt_group(ctx, "group_id", 3)?,
                     is_group_owned: args.bool_or(ctx, "is_group_owned", 4, false)?,
+                    remove_contribution: args.bool_or(ctx, "remove_contribution", 5, false)?,
                 })
             },
         },
@@ -4410,14 +4421,21 @@ fn all_specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             name: "send_money_transfer",
-            usage: "<dest> <amount> [kind=gift] [description]",
+            usage: "<dest> <amount> [kind=gift] [description] [payee=agent|group|object]",
             build: |args, ctx| {
                 let kind = match args.opt_str(ctx, "kind", 2)? {
                     Some(value) => parse_money_tx_type("kind", &value)?,
                     None => MoneyTransactionType::Gift,
                 };
+                // A payment to an object pays an object unless told otherwise.
+                let payee = match args.opt_str(ctx, "payee", 4)? {
+                    Some(value) => parse_money_payee("payee", &value)?,
+                    None if kind == MoneyTransactionType::PayObject => MoneyPayee::Object,
+                    None => MoneyPayee::Agent,
+                };
                 Ok(Command::SendMoneyTransfer {
                     dest: args.req_uuid(ctx, "dest", 0)?,
+                    payee,
                     amount: LindenAmount(args.req_parse(ctx, "amount", 1, "u64")?),
                     kind,
                     description: args.str_or(ctx, "description", 3, "")?,
@@ -6750,6 +6768,88 @@ fn all_specs() -> Vec<CommandSpec> {
             },
         },
         CommandSpec {
+            name: "currency_quote",
+            usage: "<amount> [language=en]",
+            build: |args, ctx| {
+                Ok(Command::EconomyHelper(
+                    sl_proto::EconomyCall::CurrencyQuote {
+                        amount: args.req_parse::<i32>(ctx, "amount", 0, "an L$ amount")?,
+                        language: args.str_or(ctx, "language", 1, "en")?,
+                    },
+                ))
+            },
+        },
+        CommandSpec {
+            name: "buy_currency",
+            usage: "<amount> <confirm> [estimated_cost] [password] [language=en]",
+            build: |args, ctx| {
+                Ok(Command::EconomyHelper(sl_proto::EconomyCall::BuyCurrency {
+                    amount: args.req_parse::<i32>(ctx, "amount", 0, "an L$ amount")?,
+                    confirm: args.req_str(ctx, "confirm", 1)?,
+                    estimated_cost: args.opt_parse::<i32>(
+                        ctx,
+                        "estimated_cost",
+                        2,
+                        "a US-cent amount",
+                    )?,
+                    estimated_local_cost: None,
+                    password: args.opt_str(ctx, "password", 3)?,
+                    language: args.str_or(ctx, "language", 4, "en")?,
+                }))
+            },
+        },
+        CommandSpec {
+            name: "preflight_buy_land",
+            usage: "<billable_area> [currency_buy=0] [language=en]",
+            build: |args, ctx| {
+                Ok(Command::EconomyHelper(
+                    sl_proto::EconomyCall::PreflightBuyLand {
+                        billable_area: args.req_parse::<i32>(
+                            ctx,
+                            "billable_area",
+                            0,
+                            "square metres",
+                        )?,
+                        currency_buy: args.parse_or::<i32>(
+                            ctx,
+                            "currency_buy",
+                            1,
+                            "an L$ amount",
+                            0,
+                        )?,
+                        language: args.str_or(ctx, "language", 2, "en")?,
+                    },
+                ))
+            },
+        },
+        CommandSpec {
+            name: "buy_land_prep",
+            usage: "<billable_area> <confirm> [currency_buy=0] [level_id] [password] [language=en]",
+            build: |args, ctx| {
+                Ok(Command::EconomyHelper(sl_proto::EconomyCall::BuyLandPrep {
+                    billable_area: args.req_parse::<i32>(
+                        ctx,
+                        "billable_area",
+                        0,
+                        "square metres",
+                    )?,
+                    confirm: Some(args.req_str(ctx, "confirm", 1)?),
+                    currency_buy: args.parse_or::<i32>(
+                        ctx,
+                        "currency_buy",
+                        2,
+                        "an L$ amount",
+                        0,
+                    )?,
+                    level_id: args.opt_str(ctx, "level_id", 3)?,
+                    estimated_cost: None,
+                    estimated_local_cost: None,
+                    password: args.opt_str(ctx, "password", 4)?,
+                    language: args.str_or(ctx, "language", 5, "en")?,
+                }))
+            },
+        },
+        CommandSpec {
             name: "logout",
             usage: "",
             build: |_args, _ctx| Ok(Command::Logout),
@@ -6935,6 +7035,15 @@ mod tests {
             build(&format!("send_money_transfer {dest} 10 kind=payobject")),
             Ok(Command::SendMoneyTransfer {
                 kind: sl_proto::MoneyTransactionType::PayObject,
+                payee: sl_proto::MoneyPayee::Object,
+                ..
+            })
+        ));
+        assert!(matches!(
+            build(&format!("send_money_transfer {dest} 10 payee=group")),
+            Ok(Command::SendMoneyTransfer {
+                kind: sl_proto::MoneyTransactionType::Gift,
+                payee: sl_proto::MoneyPayee::Group,
                 ..
             })
         ));

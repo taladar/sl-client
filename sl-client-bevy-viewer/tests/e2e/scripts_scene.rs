@@ -6,9 +6,10 @@
 //! who touched it; is menued by the dialog prim and picks a colour on the
 //! card; says `hello` and `/42 spin` to the listener in its chat bar; has the
 //! rezzer rez its spark, the notecard reader read its notecard and the
-//! linkset pinged; clicks the vendor, which this viewer cannot pay yet and
-//! says so; opens the broken script from the Build window's Content tab and
-//! saves it to be shown why it does not compile; is seated on the pose ball by
+//! linkset pinged; clicks the vendor and pays it from the Pay window the
+//! click opens (on Second Life; OpenSim keeps no balances); opens the broken
+//! script from the Build window's Content tab and saves it to be shown why it
+//! does not compile; is seated on the pose ball by
 //! a left click, which poses it; and drops the physical box. Every answer is
 //! a line of local chat the viewer's transcript shows.
 
@@ -39,9 +40,48 @@ mod test {
     /// The notification a script's dialog raises.
     const DIALOG_CARD: &str = "ScriptDialog";
 
-    /// The notice a left click on a pay prim raises while the viewer has no
-    /// pay window ([[viewer-money-economy-ui]]).
-    const PAY_UNAVAILABLE: &str = "ClickActionPayUnavailable";
+    /// Left-clicks the vendor, whose click action pays it, and pays it from
+    /// the Pay window that opens ([[viewer-money-economy-ui]]): the window
+    /// offers the two amounts the script set and hides the other two, and
+    /// keeps the amount field with its Pay button for the default price
+    /// (`llSetPayPrice(50, [50, 100, PAY_HIDE, PAY_HIDE])`). On
+    /// Second Life the L$50 button pays it and the script thanks the payer;
+    /// OpenSim keeps no balances, so the window is cancelled there instead.
+    async fn pay_the_vendor(
+        alpha: &Viewer,
+        flavour: ImitatedGrid,
+        me: &str,
+    ) -> Result<(), BodyError> {
+        let _clicked = alpha
+            .world()
+            .object_named(VENDOR)
+            .timeout(WAIT)
+            .touch()
+            .await?;
+        let window = alpha.ui().window("pay-object");
+        let fifty = window.test_id("pay-quick:0");
+        let _offered = alpha.expect(&fifty).timeout(WAIT).to_be_visible().await?;
+        let _hundred = alpha
+            .expect(&window.test_id("pay-quick:1"))
+            .to_be_visible()
+            .await?;
+        let _hidden = alpha
+            .expect(&window.test_id("pay-quick:2"))
+            .to_be_hidden()
+            .await?;
+        let _amount = alpha
+            .expect(&window.test_id("pay-button:pay"))
+            .to_be_visible()
+            .await?;
+        if flavour == ImitatedGrid::SecondLife {
+            let _paid = fifty.click().await?;
+            heard(alpha, VENDOR, &format!("Thank you {me} for L$50")).await?;
+        } else {
+            let _cancelled = window.test_id("pay-button:cancel").click().await?;
+        }
+        let _closed = alpha.expect(&window).to_be_hidden().await?;
+        Ok(())
+    }
 
     /// Waits until `viewer`'s transcript has a line from `speaker` holding
     /// `text`.
@@ -231,22 +271,7 @@ mod test {
                 heard(alpha, LINKSET, &format!("Link 2 answered for {me}")).await?;
                 heard(alpha, LINKSET, &format!("Link 3 answered for {me}")).await?;
 
-                let _touched = world.object_named(VENDOR).timeout(WAIT).touch().await?;
-                let _unavailable = alpha
-                    .expect_notification()
-                    .timeout(WAIT)
-                    .to_show(PAY_UNAVAILABLE)
-                    .await?;
-                // The tip sits in the corner for ten seconds, over the
-                // close button of the script editor opened next.
-                let dismiss = alpha
-                    .locator(Locator::role(Role::Button).name_key("notification-button-close"));
-                let _dismissed = dismiss.click().await?;
-                let _gone = alpha
-                    .expect(&dismiss)
-                    .timeout(WAIT)
-                    .to_be_detached()
-                    .await?;
+                pay_the_vendor(alpha, flavour, &me).await?;
 
                 the_broken_script_is_shown_its_errors(stage, alpha).await?;
 

@@ -216,6 +216,7 @@ sl-viewer-inventory = { workspace = true }
 sl-viewer-kit = { workspace = true }
 sl-viewer-map = { workspace = true }
 sl-viewer-media = { workspace = true }
+sl-viewer-money = { workspace = true }
 sl-viewer-notices = { workspace = true }
 sl-viewer-notifications = { workspace = true }
 sl-viewer-people = { workspace = true }

@@ -559,6 +559,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "region_name",
             default_key: None,
         }),

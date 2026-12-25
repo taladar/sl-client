@@ -15,7 +15,7 @@
 //! [`Command`] or [`Event`] variant fails to compile here until it is named,
 //! so the formatter can never silently fall back to an anonymous rendering.
 
-use sl_proto::{Command, Diagnostic, Event, ScriptUploadLocation};
+use sl_proto::{Command, Diagnostic, EconomyCall, Event, ScriptUploadLocation};
 
 pub use sl_proto::hexdump;
 
@@ -492,6 +492,7 @@ const fn event_name(event: &Event) -> &'static str {
         Event::MarketplaceListingDeleted(..) => "marketplace_listing_deleted",
         Event::MarketplaceListingGone(..) => "marketplace_listing_gone",
         Event::MarketplaceError { .. } => "marketplace_error",
+        Event::EconomyHelper(..) => "economy_helper",
         Event::LoggedOut => "logged_out",
         Event::Disconnected(..) => "disconnected",
     }
@@ -891,6 +892,10 @@ const fn command_name(command: &Command) -> &'static str {
         Command::MarketplaceUpdateListing(..) => "marketplace_update_listing",
         Command::MarketplaceAssociateListing(..) => "marketplace_associate_listing",
         Command::MarketplaceDeleteListing(..) => "marketplace_delete_listing",
+        Command::EconomyHelper(EconomyCall::CurrencyQuote { .. }) => "currency_quote",
+        Command::EconomyHelper(EconomyCall::BuyCurrency { .. }) => "buy_currency",
+        Command::EconomyHelper(EconomyCall::PreflightBuyLand { .. }) => "preflight_buy_land",
+        Command::EconomyHelper(EconomyCall::BuyLandPrep { .. }) => "buy_land_prep",
         Command::Logout => "logout",
     }
 }

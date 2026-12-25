@@ -13,7 +13,7 @@
 //! # What is wired, and what is a disabled placeholder
 //!
 //! Most of the reference's object actions belong to features this viewer does
-//! not have yet (pay, the script and pathfinding tools).
+//! not have yet (the script and pathfinding tools).
 //! Those sit **in their reference
 //! compass positions but disabled**, gated on the never-supplied
 //! [`UNIMPLEMENTED`] sentinel, so the menu's shape (the muscle memory) is laid
@@ -181,6 +181,11 @@ pub const TARGET_COPYABLE: &str = "target-copyable";
 /// the open pie when that reply lands, and `Buy` takes the west slot from
 /// `Take >` then, as the reference's pie re-evaluates its chain every frame.
 pub const TARGET_FOR_SALE: &str = "target-for-sale";
+
+/// Holds when the picked object may be **paid** — a script in the prim or its
+/// root takes money ([`FLAGS_TAKES_MONEY`](crate::world_api::FLAGS_TAKES_MONEY))
+/// and RLV's `@buy` does not forbid it: the reference's `EnablePayObject`.
+pub const TARGET_TAKES_MONEY: &str = "target-takes-money";
 
 /// Holds when the agent may **wear** the picked object — the reference's
 /// `Object.EnableWear` ([`wearable`]). Enables Wear and every point of the
@@ -984,7 +989,7 @@ pub static OBJECT_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-pay",
                 action: "pay",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_TAKES_MONEY),
             }),
         },
         PieEntry {
@@ -1136,6 +1141,11 @@ fn open_object_menu(
         if flags & FLAGS_HANDLE_TOUCH != 0 && verdicts.touch {
             conditions.push(TARGET_TOUCHABLE);
         }
+        // The flags are the picked prim's and its root's together, as
+        // `enable_pay_object` asks the prim or its parent.
+        if flags & crate::world_api::FLAGS_TAKES_MONEY != 0 && verdicts.buy {
+            conditions.push(TARGET_TAKES_MONEY);
+        }
         if flags & FLAGS_OBJECT_YOU_OWNER != 0 {
             conditions.push(TARGET_OWNED);
             if verdicts.delete {
@@ -1286,6 +1296,8 @@ struct ObjectMenuOut<'w> {
     open_contents: MessageWriter<'w, crate::edit_contents::OpenObjectContents>,
     /// The purchase a Buy starts.
     buy: MessageWriter<'w, sl_viewer_edit::buy_object::OpenBuyObject>,
+    /// The object's Pay window a Pay opens.
+    pays: MessageWriter<'w, crate::intents::OpenPay>,
 }
 
 /// Where a Sit lands, bundled as one
@@ -1336,6 +1348,7 @@ fn handle_object_menu_actions(
         mut derenders,
         mut open_contents,
         mut buy,
+        mut pays,
     } = out;
     for action in actions.read() {
         if action.element != OBJECT_MENU_ELEMENT {
@@ -1369,6 +1382,17 @@ fn handle_object_menu_actions(
             buy.write(sl_viewer_edit::buy_object::OpenBuyObject {
                 scoped: hit.summary.root_scoped,
                 full: hit.summary.root_full,
+            });
+            continue;
+        }
+        // Pay (the reference's `handle_give_money_dialog`, `payViaObject`):
+        // the picked prim is paid, the window names its root.
+        if action.action == "pay" {
+            pays.write(crate::intents::OpenPay {
+                target: crate::intents::PayTarget::Object {
+                    full: hit.summary.picked_full,
+                    root: hit.summary.root_full,
+                },
             });
             continue;
         }
@@ -1561,11 +1585,10 @@ mod tests {
     use super::{
         AttachmentLimit, FLAGS_AFFECTS_NAVMESH, FLAGS_OBJECT_MOVE, FLAGS_OBJECT_YOU_OWNER,
         OBJECT_PIE, SELF_CAN_BUILD, TAKE_PIE, TARGET_COPYABLE, TARGET_EDITABLE, TARGET_FOR_SALE,
-        TARGET_OWNED, TARGET_TOUCHABLE, TARGET_WEARABLE, WearFacts, attach_point_of, pcode,
-        wearable,
+        TARGET_OWNED, TARGET_TAKES_MONEY, TARGET_TOUCHABLE, TARGET_WEARABLE, WearFacts,
+        attach_point_of, pcode, wearable,
     };
     use crate::avatar_menu::{SELF_SITTING, SELF_STANDING};
-    use crate::menu::UNIMPLEMENTED;
     use crate::pie_menu::{
         Compass, PieAddress, PieConditions, PieContent, PieMenuDef, ResolvedSlot, SlotOutcome,
         addresses, resolve_slots,
@@ -1852,9 +1875,16 @@ mod tests {
     #[test]
     fn unimplemented_entries_are_disabled_but_present() -> Result<(), TestError> {
         let plain = resolve_slots(&OBJECT_PIE, &PieConditions::default());
+        // Pay is wired (viewer-money-economy-ui) and asks for a money script
+        // RLV lets the agent pay (`EnablePayObject`).
         assert!(
             !slot_at(&plain, Compass::SouthWest)?.enabled,
-            "Pay is a placeholder and must read disabled until it is wired"
+            "Pay must grey on an object no script of which takes money"
+        );
+        let takes_money = resolve_slots(&OBJECT_PIE, &PieConditions::new([TARGET_TAKES_MONEY]));
+        assert!(
+            slot_at(&takes_money, Compass::SouthWest)?.enabled,
+            "Pay must be live on an object that takes money"
         );
         // Create is wired (viewer-build-tools-default-to-create) and asks only
         // RLV (`canBuild`, which the opener states as SELF_CAN_BUILD): the
@@ -1887,13 +1917,6 @@ mod tests {
         assert!(
             slot_at(&plain, Compass::East)?.enabled,
             "Open is wired and must read enabled with no conditions held"
-        );
-        // The proof that the sentinel is what disables the remaining placeholders:
-        // hold it, and they light up. The live viewer never does this.
-        let held = resolve_slots(&OBJECT_PIE, &PieConditions::new([UNIMPLEMENTED]));
-        assert!(
-            slot_at(&held, Compass::SouthWest)?.enabled,
-            "holding the sentinel proves it is the only thing gating the placeholder"
         );
         Ok(())
     }

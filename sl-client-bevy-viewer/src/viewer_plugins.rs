@@ -534,6 +534,16 @@ impl Plugin for ViewerEditPlugins {
         // the pie's Buy and a Buy click action, and the Buy / Buy Contents
         // floaters.
         app.add_plugins(sl_viewer_edit::buy_object::BuyObjectPlugin);
+        // Paying (viewer-money-economy-ui): the Pay Resident and the object's
+        // Pay windows, and the confirmation and Do Not Disturb flow in front of
+        // them.
+        app.add_plugins(crate::pay::PayPlugin);
+        // Buying L$ (the packs page or the economy helper's legacy window) and
+        // the Money Tracker.
+        app.add_plugins(crate::buy_currency::BuyCurrencyPlugin);
+        app.add_plugins(crate::money_tracker::MoneyTrackerPlugin);
+        // Buying land: the covenant, the helper's preflight and the ParcelBuy.
+        app.add_plugins(crate::buy_land::BuyLandPlugin);
         // The scaffold the asset editors share: the chrome their windows are
         // made of, and the guard that asks before a close throws unsaved work
         // away (viewer-audit-asset-editor-scaffold).

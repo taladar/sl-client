@@ -32,7 +32,6 @@ pub(crate) use sl_viewer_edit::edit_tool;
 pub(crate) use sl_viewer_intents as intents;
 pub(crate) use sl_viewer_inventory::inventory;
 pub(crate) use sl_viewer_kit::coords;
-pub(crate) use sl_viewer_notifications as notifications;
 pub(crate) use sl_viewer_people::contact_sets_panel;
 pub(crate) use sl_viewer_places::about_land;
 pub(crate) use sl_viewer_social as social;

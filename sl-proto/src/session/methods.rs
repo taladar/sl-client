@@ -2,7 +2,7 @@
 
 use super::caps_event::CapsEvent;
 use super::chat_session::VoiceRequestState;
-use super::circuit::{AU_FLAGS_HIDE_TITLE, EMPTY_BINARY_BUCKET};
+use super::circuit::{AU_FLAGS_HIDE_TITLE, EMPTY_BINARY_BUCKET, ParcelBuyTerms};
 use super::conversions::{
     EnvironmentReply, OutgoingIm, ZERO_VECTOR, active_group, agent_drop_group_from_llsd,
     agent_list_updates_from_llsd, agent_state_preferences_from_llsd, agent_state_update_from_llsd,
@@ -86,24 +86,25 @@ use crate::types::{
     InventoryCursor, InventoryFolder, InventoryItem, InventoryItemMove, InventoryOffer, ItemInfo,
     Kick, LandEdit, LandSearchType, LandStatItem, LandStatReportType, LandStatScore,
     LoadUrlRequest, LoginAccount, LoginHttpRequest, LoginParams, MapItemType, MapRequestFlags,
-    Material, Maturity, MeanCollision, MeanCollisionType, MoneyTransactionType, MovementMode,
-    MuteEntry, MuteFlags, MuteType, NeighborInfo, NeighborRetirement, NewInventoryItem,
-    NewInventoryLink, NotecardRez, Object, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings,
-    ObjectPlayingAnimation, ObjectPropertiesFamily, ObjectStreamBatch, ObjectStreamEntry,
-    ObjectTransform, ObjectUpdateForm, ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope,
-    ParcelCategory, ParcelDetails, ParcelInfo, ParcelListingFlags, ParcelMediaCommand,
-    ParcelMediaUpdateInfo, ParcelObjectOwner, ParcelObjectOwnersPart, ParcelOverlayInfo,
-    ParcelRect, ParcelReturnType, ParcelUpdate, PermissionField, PickKey, PickUpdate, PlacesResult,
-    Postcard, PrimShape, PrimShapeParams, ProfileUpdate, ProposalVoteId, RegionDebugUpdate,
-    RegionHandshakeReplyFlags, RegionInfoUpdate, RegionStats, RegionTerrainUpdate, RegionWind,
-    Reliability, RestoreItem, RezAttachment, RezObjectParams, RezScriptParams, SaleType,
-    ScriptControl, ScriptControlAction, ScriptControlsInfo, ScriptGrantInfo, ScriptLanguage,
-    ScriptPermissionState, ScriptPermissionStatus, ScriptPermissions, ScriptTeleportRequest,
-    ServerError, SimStatId, SimWideDeleteFlags, SimulatorTime, SoundFlags, SoundPreload,
-    StartLocationSlot, SurfaceInfo, TaskInventoryKey, TaskInventoryReply, TelehubInfo,
-    TeleportFlags, TerrainLayerBatch, TerrainLayerType, TerrainPatch, TerrainPatchHeader, Texture,
-    TextureEntry, Throttle, TransferStatus, Transmit, UpdateGroupInfoParams, UserInfo,
-    ViewerEffect, ViewerEffectData, ViewerEffectType, Wearable, WearableType, XferListing,
+    Material, Maturity, MeanCollision, MeanCollisionType, MoneyPayee, MoneyTransactionType,
+    MovementMode, MuteEntry, MuteFlags, MuteType, NeighborInfo, NeighborRetirement,
+    NewInventoryItem, NewInventoryLink, NotecardRez, Object, ObjectBuyItem, ObjectExtraParams,
+    ObjectFlagSettings, ObjectPlayingAnimation, ObjectPropertiesFamily, ObjectStreamBatch,
+    ObjectStreamEntry, ObjectTransform, ObjectUpdateForm, ParcelAccessEntry, ParcelAccessFlags,
+    ParcelAccessScope, ParcelCategory, ParcelDetails, ParcelInfo, ParcelListingFlags,
+    ParcelMediaCommand, ParcelMediaUpdateInfo, ParcelObjectOwner, ParcelObjectOwnersPart,
+    ParcelOverlayInfo, ParcelRect, ParcelReturnType, ParcelUpdate, PermissionField, PickKey,
+    PickUpdate, PlacesResult, Postcard, PrimShape, PrimShapeParams, ProfileUpdate, ProposalVoteId,
+    RegionDebugUpdate, RegionHandshakeReplyFlags, RegionInfoUpdate, RegionStats,
+    RegionTerrainUpdate, RegionWind, Reliability, RestoreItem, RezAttachment, RezObjectParams,
+    RezScriptParams, SaleType, ScriptControl, ScriptControlAction, ScriptControlsInfo,
+    ScriptGrantInfo, ScriptLanguage, ScriptPermissionState, ScriptPermissionStatus,
+    ScriptPermissions, ScriptTeleportRequest, ServerError, SimStatId, SimWideDeleteFlags,
+    SimulatorTime, SoundFlags, SoundPreload, StartLocationSlot, SurfaceInfo, TaskInventoryKey,
+    TaskInventoryReply, TelehubInfo, TeleportFlags, TerrainLayerBatch, TerrainLayerType,
+    TerrainPatch, TerrainPatchHeader, Texture, TextureEntry, Throttle, TransferStatus, Transmit,
+    UpdateGroupInfoParams, UserInfo, ViewerEffect, ViewerEffectData, ViewerEffectType, Wearable,
+    WearableType, XferListing,
 };
 use sl_types::chat::ChatChannel;
 use sl_types::key::{
@@ -332,6 +333,7 @@ impl Session {
             login_account: None,
             login_success: None,
             secure_session_id: Uuid::nil(),
+            region_currency_base: None,
             transfers: Transfers::new(),
             world: WorldCache::new(),
             inventory: Inventory::new(),
@@ -657,6 +659,13 @@ impl Session {
     #[must_use]
     pub const fn map_server_url(&self) -> Option<&url::Url> {
         self.map_server_url.as_ref()
+    }
+
+    /// The login service this session logged in through (after any login
+    /// redirect): the grid's `get_grid_info` is read under it.
+    #[must_use]
+    pub const fn login_uri(&self) -> &url::Url {
+        &self.login.login_uri
     }
 
     /// The OpenID endpoint from login (`openid_url`), or `None` off Second Life.
@@ -1370,9 +1379,14 @@ impl Session {
             // The reply to a `SimulatorFeatures` GET: the region's feature flags
             // and limits (with the OpenSim-only grid extras folded in when present).
             CapsEvent::SimulatorFeatures => match parse_simulator_features(body) {
-                Ok(features) => self
-                    .events
-                    .push_back(Event::SimulatorFeatures(Box::new(features))),
+                Ok(features) => {
+                    self.region_currency_base = features
+                        .open_sim_extras
+                        .as_ref()
+                        .and_then(|extras| extras.currency_base_uri.clone());
+                    self.events
+                        .push_back(Event::SimulatorFeatures(Box::new(features)));
+                }
                 Err(error) => self.caps_decode_error(message, &error),
             },
             // The reply to an `LSLSyntax` GET: the grid's LSL language definition
@@ -12290,6 +12304,36 @@ impl Session {
         self.circuit.as_ref().map(|circuit| circuit.agent_id)
     }
 
+    /// Build the economy helper request for `call`: its XML-RPC body with the
+    /// agent and secure session ids and the login's viewer version, and what
+    /// the runtime needs to find the helper (the current region's
+    /// `currency-base-uri`, the login URI).
+    ///
+    /// # Errors
+    ///
+    /// [`EconomyRequestError::NotLoggedIn`](crate::EconomyRequestError::NotLoggedIn)
+    /// before login has established the circuit.
+    pub fn economy_request(
+        &self,
+        call: &crate::EconomyCall,
+    ) -> Result<crate::EconomyHttpRequest, crate::EconomyRequestError> {
+        let agent = self
+            .agent_id()
+            .ok_or(crate::EconomyRequestError::NotLoggedIn)?;
+        if self.secure_session_id.is_nil() {
+            return Err(crate::EconomyRequestError::NotLoggedIn);
+        }
+        let viewer =
+            crate::viewer_version_info(&self.login.request.channel, &self.login.request.version);
+        Ok(crate::EconomyHttpRequest {
+            kind: call.kind(),
+            region_helper: self.region_currency_base.clone(),
+            login_uri: self.login.login_uri.clone(),
+            body: crate::economy_request_body(call, agent.uuid(), self.secure_session_id, &viewer),
+            user_agent: self.login.request.user_agent(),
+        })
+    }
+
     /// The agent's legacy name (`"First Last"`) from the login request — the same
     /// `FromAgentName` carried by outgoing instant messages. Available before the
     /// circuit is up (it comes from the login parameters), so a runtime can derive
@@ -14033,6 +14077,12 @@ impl Session {
     /// a fresh [`Event::MoneyBalance`] once the transfer settles. The amount is
     /// clamped to the `i32` wire range.
     ///
+    /// `payee` says what `dest` is, as the reference's `give_money` does: a
+    /// group's payment carries [`crate::TransactionFlags::DEST_GROUP`], and an
+    /// object's goes to the region the object is streamed from (the agent's
+    /// region when it is not known), where a resident's and a group's go to the
+    /// agent's.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::NoCircuit`] if no circuit is established yet, or
@@ -14040,14 +14090,27 @@ impl Session {
     pub fn send_money_transfer(
         &mut self,
         dest: Uuid,
+        payee: MoneyPayee,
         amount: LindenAmount,
         kind: MoneyTransactionType,
         description: &str,
         now: Instant,
     ) -> Result<(), Error> {
-        let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
+        let circuit = match payee {
+            MoneyPayee::Object => self.circuit_for_object(ObjectKey::from(dest))?,
+            MoneyPayee::Agent | MoneyPayee::Group => {
+                self.circuit.as_mut().ok_or(Error::NoCircuit)?
+            }
+        };
         let amount = i32::try_from(amount.0).unwrap_or(i32::MAX);
-        circuit.send_money_transfer(dest, amount, kind.to_i32(), description, now)?;
+        circuit.send_money_transfer(
+            dest,
+            payee.flags(),
+            amount,
+            kind.to_i32(),
+            description,
+            now,
+        )?;
         Ok(())
     }
 
@@ -14240,11 +14303,17 @@ impl Session {
     /// reference viewer sends the buyer's **active** group as `group_id` on a
     /// personal purchase too (`is_group_owned` false), and OpenSim makes it
     /// the bought land's group (`book/src/gridspec/land.md` § Transactions).
+    /// `remove_contribution` takes the buyer's land contribution to the
+    /// parcel's group back with the purchase.
     ///
     /// # Errors
     ///
     /// Returns [`Error::NoCircuit`] if no circuit is established yet, or
     /// [`Error::Wire`] if the request fails to encode.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one argument per field of the ParcelBuy message's data blocks"
+    )]
     pub fn buy_parcel(
         &mut self,
         local_id: ScopedParcelId,
@@ -14252,11 +14321,22 @@ impl Session {
         area: i32,
         group_id: Option<GroupKey>,
         is_group_owned: bool,
+        remove_contribution: bool,
         now: Instant,
     ) -> Result<(), Error> {
         let circuit = self.circuit_for_scope(local_id.circuit)?;
         let local_id = local_id.id;
-        circuit.send_parcel_buy(local_id, price, area, group_id, is_group_owned, now)?;
+        circuit.send_parcel_buy(
+            local_id,
+            ParcelBuyTerms {
+                price,
+                area,
+                group_id,
+                is_group_owned,
+                remove_contribution,
+            },
+            now,
+        )?;
         Ok(())
     }
 

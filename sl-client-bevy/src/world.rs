@@ -60,6 +60,9 @@ pub struct SlIdentity {
     /// [`Event::SimulatorFeatures`](sl_proto::Event::SimulatorFeatures) — is
     /// fresher and should win where present.
     pub map_server_url: Option<url::Url>,
+    /// The login service the session logged in through (after any login
+    /// redirect), under which the grid's `get_grid_info` is read.
+    pub login_uri: Option<url::Url>,
     /// The OpenID endpoint from login (`openid_url`), or `None` off Second Life.
     /// The viewer POSTs [`openid_token`](Self::openid_token) here and injects the
     /// reply's session cookie into the embedded browser so the in-viewer web

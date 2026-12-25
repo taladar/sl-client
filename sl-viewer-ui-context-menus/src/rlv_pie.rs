@@ -145,7 +145,8 @@ impl PieVerdicts {
             "build" => self.build,
             "wear" => self.wear,
             "delete" | "return" => self.delete,
-            "buy" => self.buy,
+            // Paying an object is buying from it (`RlvActions::canPayObject`).
+            "buy" | "pay" => self.buy,
             "drop" => self.drop,
             "sit-ground" => self.ground_sit,
             _point if attach_point => self.wear,

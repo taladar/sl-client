@@ -171,11 +171,11 @@ do at all. Ranked within the tier.
 
 ### 1.1 Money — you cannot spend the balance the status bar shows
 
-`viewer-money-economy-ui` (ready since 2026-09-27, when
-`viewer-media-prim-browser` closed) is the whole economy surface: pay a resident
-or object, buy an object, buy land, buy L$, transaction history. The wire side
-is done (`api-g6` object purchase / pay, `protocol-43` balance). Shopping is the
-single most common thing residents do, and today none of it is reachable.
+~~`viewer-money-economy-ui`~~ (done 2026-12-25) is the economy surface: pay a
+resident or object, buy L$ (the packs page or the helper-priced legacy window),
+buy land, and the session's Money Tracker; buying an object came with
+`viewer-object-pie-buy-take-chain`. The transaction history stays on the web,
+as in the reference.
 
 Its satellites, each small once the core exists:
 `viewer-object-pie-buy-take-chain` (the pie's two `Buy` slices are greyed

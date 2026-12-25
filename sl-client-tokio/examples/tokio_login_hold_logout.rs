@@ -701,6 +701,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             | Event::MarketplaceInventoryAssociated(_)
             | Event::MarketplaceListingDeleted(_)
             | Event::MarketplaceListingGone(_)
+            | Event::EconomyHelper(_)
             | Event::MarketplaceError { .. }
             | Event::ChatSessions(_)
             | Event::ChatHistoryPage { .. }

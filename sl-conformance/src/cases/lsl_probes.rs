@@ -60,8 +60,8 @@ use sl_client_tokio::{
     AgentKey, AssetType, AttachmentMode, AttachmentPoint, ChatAudible, ChatChannel, ChatMessage,
     ChatSource, ChatType, Command, ControlFlags, DeRezDestination, DisconnectReason, Event,
     FolderType, GroupKey, InstantMessage, InventoryFolder, InventoryFolderKey, InventoryKey,
-    InventoryType, LindenAmount, MoneyBalance, MoneyTransactionType, Object, ObjectKey, OwnerKey,
-    PrimShape, RegionHandle, RegionLocalObjectId, Rotation, ScopedObjectId, ScriptDialog,
+    InventoryType, LindenAmount, MoneyBalance, MoneyPayee, MoneyTransactionType, Object, ObjectKey,
+    OwnerKey, PrimShape, RegionHandle, RegionLocalObjectId, Rotation, ScopedObjectId, ScriptDialog,
     ScriptPermissionRequest, ScriptPermissions, ScriptTarget, ScriptUploadLocation, SimStatId,
     SurfaceInfo, TaskInventoryItem, TaskInventoryKey, TransactionId, Uuid, Vector,
 };
@@ -2018,6 +2018,7 @@ async fn pay(
         .push(format!("# pay{label} amount={amount} prim={paid}"));
     let command = Command::SendMoneyTransfer {
         dest: prim.full_id.uuid(),
+        payee: MoneyPayee::Object,
         amount: LindenAmount(amount),
         kind: MoneyTransactionType::PayObject,
         description: String::new(),

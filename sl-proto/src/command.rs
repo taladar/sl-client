@@ -20,17 +20,18 @@ use crate::{
     InventoryCursor, InventoryFolderKey, InventoryItem, InventoryKey, InventoryOffer,
     InventoryType, LandEdit, LandSearchType, LandStatReportType, LindenAmount, ListingId, LureId,
     MapItemType, MapRequestFlags, Material, MaterialOverrideUpdate, Maturity, MediaEntry, MeshKey,
-    MessageCursor, MoneyTransactionType, MovementMode, MuteFlags, MuteType, NewInventoryItem,
-    NewInventoryLink, NotecardRez, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectKey,
-    ObjectPhysicsData, ObjectTransform, OwnerKey, ParcelAccessEntry, ParcelAccessScope,
-    ParcelCategory, ParcelKey, ParcelReturnType, ParcelUpdate, PermissionField, Permissions,
-    PickKey, PickUpdate, Postcard, PrimShape, PrimShapeParams, ProfileImage, ProfileUpdate,
-    ProposalVoteId, QueryId, RegionCoordinates, RegionDebugUpdate, RegionHandle, RegionInfoUpdate,
-    RegionTerrainUpdate, Reliability, RestoreItem, RezAttachment, RezObjectParams, RezScriptParams,
-    Rotation, SaleType, ScriptLanguage, ScriptPermissions, ScriptTarget, ScriptUploadLocation,
-    SimWideDeleteFlags, StartLocationSlot, SurfaceInfo, TaskInventoryKey, TextureEntry, TextureKey,
-    Throttle, ThumbnailTarget, TransactionId, UpdatableAssetType, UpdateGroupInfoParams,
-    UpdateListing, Uuid, Vector, ViewerEffect, VoiceProvisionRequest, Wearable,
+    MessageCursor, MoneyPayee, MoneyTransactionType, MovementMode, MuteFlags, MuteType,
+    NewInventoryItem, NewInventoryLink, NotecardRez, ObjectBuyItem, ObjectExtraParams,
+    ObjectFlagSettings, ObjectKey, ObjectPhysicsData, ObjectTransform, OwnerKey, ParcelAccessEntry,
+    ParcelAccessScope, ParcelCategory, ParcelKey, ParcelReturnType, ParcelUpdate, PermissionField,
+    Permissions, PickKey, PickUpdate, Postcard, PrimShape, PrimShapeParams, ProfileImage,
+    ProfileUpdate, ProposalVoteId, QueryId, RegionCoordinates, RegionDebugUpdate, RegionHandle,
+    RegionInfoUpdate, RegionTerrainUpdate, Reliability, RestoreItem, RezAttachment,
+    RezObjectParams, RezScriptParams, Rotation, SaleType, ScriptLanguage, ScriptPermissions,
+    ScriptTarget, ScriptUploadLocation, SimWideDeleteFlags, StartLocationSlot, SurfaceInfo,
+    TaskInventoryKey, TextureEntry, TextureKey, Throttle, ThumbnailTarget, TransactionId,
+    UpdatableAssetType, UpdateGroupInfoParams, UpdateListing, Uuid, Vector, ViewerEffect,
+    VoiceProvisionRequest, Wearable,
 };
 
 /// A command sent to a running [`Session`](crate::Session) via an I/O driver.
@@ -1151,6 +1152,10 @@ pub enum Command {
         group_id: Option<GroupKey>,
         /// Whether the purchase is group-owned.
         is_group_owned: bool,
+        /// Whether the buyer's land contribution to the parcel's group is
+        /// taken back with the purchase (Buy Land's "Remove … m² of
+        /// contribution from group").
+        remove_contribution: bool,
     },
     /// Return objects on a parcel (`ParcelReturnObjects`).
     ReturnParcelObjects {
@@ -1449,10 +1454,13 @@ pub enum Command {
     /// Request the grid's economy data (`EconomyDataRequest`); the reply arrives
     /// as [`Event::EconomyData`](crate::Event::EconomyData).
     RequestEconomyData,
-    /// Pay L$ to an avatar or object (`MoneyTransferRequest`).
+    /// Pay L$ to an avatar, a group or an object (`MoneyTransferRequest`).
     SendMoneyTransfer {
-        /// The payee (avatar or object id).
+        /// The payee (avatar, group or object id).
         dest: Uuid,
+        /// What `dest` is: a group's payment is flagged as one, an object's
+        /// goes to the object's region.
+        payee: MoneyPayee,
         /// The L$ amount to pay.
         amount: LindenAmount,
         /// The kind of transaction (e.g. gift, pay-object).
@@ -3271,6 +3279,15 @@ pub enum Command {
     /// [`Event::MarketplaceListingDeleted`](crate::Event::MarketplaceListingDeleted).
     /// SL-only.
     MarketplaceDeleteListing(ListingId),
+    /// Call the grid's **economy helper** (`currency.php` / `landtool.php`
+    /// over XML-RPC): a currency quote or purchase, a land-buy preflight or
+    /// commit. The session adds the agent and session ids
+    /// ([`Session::economy_request`](crate::Session::economy_request)); the
+    /// runtime finds the helper (the region's `currency-base-uri`, else the
+    /// grid's `get_grid_info`, else Second Life's own) and POSTs. The answer
+    /// arrives as [`Event::EconomyHelper`](crate::Event::EconomyHelper), a
+    /// failure included.
+    EconomyHelper(crate::EconomyCall),
     /// Begin a clean logout.
     Logout,
 }
@@ -3667,6 +3684,7 @@ impl Command {
             Self::MarketplaceUpdateListing(..) => "MarketplaceUpdateListing",
             Self::MarketplaceAssociateListing(..) => "MarketplaceAssociateListing",
             Self::MarketplaceDeleteListing(..) => "MarketplaceDeleteListing",
+            Self::EconomyHelper(..) => "EconomyHelper",
             Self::Logout => "Logout",
         }
     }

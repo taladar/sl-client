@@ -188,6 +188,9 @@ pub struct NotificationInput {
     /// notification's [`NotificationArgs`] (the reference defaults are
     /// substitution templates like `[DESC] (new)`).
     pub default_key: Option<&'static str>,
+    /// Whether the field takes a secret (the reference `type="password"`):
+    /// the host shows bullets and answers with what was typed.
+    pub masked: bool,
 }
 
 /// How a template's "don't show me this again" checkbox behaves — the

@@ -8,6 +8,7 @@ mod asset_source;
 mod bookkeeping_ids;
 mod chat_log;
 mod command;
+mod economy_helper;
 mod error;
 mod extra_params;
 pub mod j2c;
@@ -59,6 +60,11 @@ pub use chat_log::{
     group_log_file_name, im_log_file_name, nearby_log_file_name, parse_log_lines,
 };
 pub use command::Command;
+pub use economy_helper::{
+    EconomyCall, EconomyCallKind, EconomyHttpRequest, EconomyReply, EconomyRequestError,
+    NO_ECONOMY_HELPER, economy_failure_event, economy_reply_event, economy_request_body,
+    viewer_version_info,
+};
 pub use error::Error;
 pub use extra_params::{decode_extra_params, encode_extra_params};
 pub use j2c::{DiscardLevel, MAX_DISCARD_LEVEL};
@@ -259,8 +265,8 @@ pub use types::{
     LoginHttpRequest, LoginParams, LookAtType, LureDestination, MIN_2K_TEXTURE_AREA, MapBlockBatch,
     MapBlockKind, MapBlockRecord, MapItem, MapItemType, MapLayer, MapRegionInfo, MapRequestFlags,
     Material, Maturity, MeanCollision, MeanCollisionType, MeshKey, MeshUploadStatus, MoneyBalance,
-    MoneyTransaction, MoneyTransactionType, MovementMode, MuteEntry, MuteFlags, MuteType,
-    NameValue, NavMeshBuildStatus, NavMeshStatus, NegativeBalanceError, NeighborInfo,
+    MoneyPayee, MoneyTransaction, MoneyTransactionType, MovementMode, MuteEntry, MuteFlags,
+    MuteType, NameValue, NavMeshBuildStatus, NavMeshStatus, NegativeBalanceError, NeighborInfo,
     NeighborRetirement, NewInventoryItem, NewInventoryLink, NotUpdatableAssetType, NotecardRez,
     Object, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectMotion,
     ObjectPlayingAnimation, ObjectProperties, ObjectPropertiesFamily, ObjectStreamBatch,
@@ -405,6 +411,10 @@ pub use sl_wire::{
     parse_untrusted_message, parse_update_experience_request, parse_user_info_reply,
     parse_user_info_update, parse_voice_signaling_request, region_name_from_wire,
     region_name_to_wire, second_life_unserved_syntax, sim_access, stamp_remote_parcel_request,
+};
+pub use sl_wire::{
+    CurrencyQuote, HelperFailure, HelperOutcome, LandPrep, LandUseRequirement, MembershipLevel,
+    MembershipRequirement, ViewerVersionInfo,
 };
 // Re-export the chat channel type used by the local-chat / script-dialog APIs.
 pub use sl_types::chat::ChatChannel;

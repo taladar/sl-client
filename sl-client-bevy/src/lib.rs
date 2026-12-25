@@ -119,6 +119,7 @@ pub mod avatars;
 mod caps;
 #[cfg(feature = "bevy_pbr")]
 pub mod clouds;
+mod economy_helper;
 mod experiences;
 mod fetch;
 pub mod grass;
@@ -1220,6 +1221,7 @@ fn login_phase(
                             seed_capability: session.seed_capability().cloned(),
                             agent_appearance_service: session.agent_appearance_service().cloned(),
                             map_server_url: session.map_server_url().cloned(),
+                            login_uri: Some(session.login_uri().clone()),
                             openid_url: session.openid_url().cloned(),
                             openid_token: session.openid_token().map(str::to_owned),
                             region_handle: session.region_handle(),
@@ -3093,11 +3095,12 @@ fn apply_command(
         }
         Command::SendMoneyTransfer {
             dest,
+            payee,
             amount,
             kind,
             description,
         } => {
-            session.send_money_transfer(*dest, amount.clone(), *kind, description, now)?;
+            session.send_money_transfer(*dest, *payee, amount.clone(), *kind, description, now)?;
         }
         Command::RequestParcelProperties {
             west,
@@ -3467,8 +3470,17 @@ fn apply_command(
             area,
             group_id,
             is_group_owned,
+            remove_contribution,
         } => {
-            session.buy_parcel(*local_id, *price, *area, *group_id, *is_group_owned, now)?;
+            session.buy_parcel(
+                *local_id,
+                *price,
+                *area,
+                *group_id,
+                *is_group_owned,
+                *remove_contribution,
+                now,
+            )?;
         }
         Command::ReturnParcelObjects {
             local_id,
@@ -5391,6 +5403,9 @@ fn apply_command(
         }
         Command::ViewerStartAuction { parcel, snapshot } => {
             session.viewer_start_auction(*parcel, *snapshot, now)?;
+        }
+        Command::EconomyHelper(call) => {
+            crate::economy_helper::dispatch_economy_call(session, call, outbound);
         }
         Command::MarketplaceMerchantStatus => {
             dispatch_marketplace_request(

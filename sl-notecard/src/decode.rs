@@ -559,6 +559,22 @@ fn decode_text(bytes: &[u8], version: NotecardVersion) -> Result<String, Notecar
 }
 
 impl Notecard {
+    /// The text of a notecard asset as the reference reads an estate
+    /// covenant: a stream marked as a Linden notecard is decoded, one without
+    /// the mark is the plain text of a version-0 notecard and is taken as it
+    /// is (invalid UTF-8 replaced).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotecardError`] when a marked stream does not decode.
+    pub fn read_text(data: &[u8]) -> Result<String, NotecardError> {
+        if data.starts_with(b"Linden text version") {
+            Self::decode(data).map(|notecard| notecard.text)
+        } else {
+            Ok(String::from_utf8_lossy(data).into_owned())
+        }
+    }
+
     /// Decode a Linden-text notecard byte stream.
     ///
     /// # Errors

@@ -136,9 +136,9 @@ OpenSim (`ObjectPropertiesFamily`).
   right-click), the `Take >` sub-pie otherwise; the More pie's `Buy` and a
   left click on an object whose click action is Buy start the same purchase.
   The purchase asks the object's properties afresh and decides as the
-  reference's `handle_buy` does: a price above the stated balance raises
-  `NotEnoughCurrency` (the reference opens its Buy L$ floater, which this
-  viewer does not have yet), a contents sale opens **Buy Contents**, any other
+  reference's `handle_buy` does: a price above the stated balance opens
+  **Buy L$** for the shortfall ("This item costs"), a contents sale opens
+  **Buy Contents**, any other
   sale **Buy**, and an object not for sale or not transferable raises
   `ObjectNotForSale`. Both windows list the object's contents with what a
   next owner may not do; Buy sends `ObjectBuy` to the object's own region
@@ -150,6 +150,41 @@ OpenSim (`ObjectPropertiesFamily`).
   the Build window: a copy at L$ 0 on the local OpenSim and L$ 1 on aditi, and
   then its contents, filed in a folder at the top of the buyer's inventory on
   both grids (`a_live_object_and_its_contents_are_bought_from_the_pie`).
+- **Paying.** Pay Resident (a resident or a group) and the object's Pay
+  window, opened from the pies, the profile and a Pay click action, name the
+  payee as a link to their profile and offer
+  what the paying script's `llSetPayPrice` layout offers: the
+  `RequestPayPrice` answer's price field and quick-pay buttons, nothing
+  awaited when OpenSim sends no answer for a layout of zeros. A payment above
+  `FSPaymentConfirmationThreshold` confirms first; RLV's `@pay` and Do Not
+  Disturb stand in front as the reference's do. (`sl-viewer-money` `pay`.)
+- **Buy L$.** Avatar ▸ Buy L$, the status bar's *BUY L$* and every purchase
+  short of L$ open it. On Second Life with `BuyCurrencyHTML` set it is the
+  packs page in the embedded browser, unless the probe of that page answered
+  501 or the agent has no payment method on file; otherwise (always on
+  OpenSim) it is the reference's legacy window, priced by the economy helper's
+  `getCurrencyQuote` two seconds after the amount last changed and bought with
+  `buyCurrency` after the helper's `confirm` (`ConfirmPurchase`,
+  `ConfirmPurchasePassword`, or none). A region naming a `currency-base-uri`
+  other than the last raises `CurrencyURIOverrideReceived`, unless it is the
+  grid's own `get_grid_info` `economy` helper, which stock OpenSim names in
+  every region (the reference announces that one too).
+  (`sl-viewer-money` `buy_currency`, the helper calls in
+  `sl-proto` `economy_helper`.)
+- **Buy Land.** The land pie's Buy This Land (the clicked parcel) and World ▸
+  Buy This Land (the agent's parcel) open it: the region and its estate
+  covenant beside the parcel's price, and what buying it takes as the
+  helper's `preflightBuyLandPrep` answers it. The L$ to buy start as the
+  shortfall with the preflight's estimate; a typed amount is quoted by
+  `getCurrencyQuote` as Buy L$'s is. Purchase waits for the covenant
+  to be agreed to and a balance that covers the price with the L$ to buy;
+  with no upgrade, no L$ to buy and no password asked it sends the
+  `ParcelBuy` at once, otherwise after `buyLandPrep`. Group land the buyer
+  contributed to offers to remove the contribution with the purchase
+  (`ParcelBuy`'s `RemoveContribution`). (`sl-viewer-money` `buy_land`.)
+- **The Money Tracker** (Avatar ▸ Money Tracker, Firestorm's) lists the
+  session's payments in and out with their totals, recorded while closed
+  only with `FSAlwaysTrackPayments`. (`sl-viewer-money` `money_tracker`.)
 
 ## Marketplace
 

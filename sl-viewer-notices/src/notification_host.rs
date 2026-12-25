@@ -714,6 +714,9 @@ struct ToastContent {
     /// input field (the reference `<input>`), or `None` for a form without
     /// one.
     input: Option<String>,
+    /// Whether the input field takes a secret (bullets shown, the typed text
+    /// answered).
+    input_masked: bool,
 }
 
 /// One button's resolved spec for `build_toast_card`.
@@ -903,7 +906,14 @@ fn build_toast_card(commands: &mut Commands, content: &ToastContent) -> ToastCar
             fill: true,
             // No caption sits beside the field, so it is named outright.
             name_key: Some("toast-input-name"),
-            ..TextInputSpec::new("toast-input", TextInputKind::Line)
+            ..TextInputSpec::new(
+                "toast-input",
+                if content.input_masked {
+                    TextInputKind::Password
+                } else {
+                    TextInputKind::Line
+                },
+            )
         };
         spawn_text_input(commands, input_row, &spec)
     });
@@ -1246,7 +1256,14 @@ struct ResolveWidgets<'w, 's> {
     /// The "ignore this kind" checkbox.
     checkboxes: Query<'w, 's, Has<Checked>, With<IgnoreCheckbox>>,
     /// The reply field, for a notification that takes text.
-    editors: Query<'w, 's, &'static EditableText>,
+    editors: Query<
+        'w,
+        's,
+        (
+            &'static EditableText,
+            Option<&'static sl_viewer_ui_widgets::ui_text_input::PasswordField>,
+        ),
+    >,
 }
 
 /// Raise the queued [`ShowNotification`]s: look up the catalogue template, honour
@@ -1378,6 +1395,7 @@ fn raise_notifications(
             closable: !tmpl.kind.is_modal(),
             font_size: TOAST_FONT_SIZE,
             input,
+            input_masked: tmpl.input.is_some_and(|input| input.masked),
         };
         let card = build_toast_card(&mut commands, &content);
         let offered = ToastButtons(
@@ -1634,7 +1652,14 @@ fn resolve_notifications(
             .as_ref()
             .and(toast.input_field)
             .and_then(|field| editors.get(field).ok())
-            .map(|editor| editor.value().to_string());
+            .map(|(editor, secret)| {
+                // A masked field's editor holds only bullets; the typed text
+                // is its password field's.
+                secret.map_or_else(
+                    || editor.value().to_string(),
+                    |secret| secret.secret().to_owned(),
+                )
+            });
         responses.write(NotificationResponse {
             id: toast.id,
             template: toast.template,
@@ -2489,6 +2514,7 @@ pub fn spawn_notification_specimen(
         // The input field rides the specimen so the harness's layout matrix
         // sweeps the save-outfit-style prompt (body + field + buttons).
         input: Some(cx.text("My Outfit (new)")),
+        input_masked: false,
     };
     let card = build_toast_card(commands, &content);
     commands.entity(card.root).insert(ChildOf(parent));

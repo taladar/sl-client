@@ -494,7 +494,8 @@ pub use directory::{
 };
 pub use display_name::{DisplayNameUpdate, SetDisplayNameReply};
 pub use economy::{
-    EconomyData, LandImpact, MoneyBalance, MoneyTransaction, MoneyTransactionType, TransactionFlags,
+    EconomyData, LandImpact, MoneyBalance, MoneyPayee, MoneyTransaction, MoneyTransactionType,
+    TransactionFlags,
 };
 pub use editing::{
     AddPrimParams, ClickAction, DeRezDestination, Material, Maturity, NotecardRez, ObjectBuyItem,

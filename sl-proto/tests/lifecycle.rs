@@ -29,9 +29,9 @@ mod test {
         LandBrushAction, LandBrushRadius, LandBrushSize, LandEdit, LandImpact, LandingType,
         LightData, LindenAmount, LindenBalance, LoginAccount, LoginParams, LoginRedirect,
         LookAtType, LureId, MapItemType, MapRequestFlags, Material, Maturity, MeanCollisionType,
-        MeshKey, MoneyTransactionType, MovementMode, MuteFlags, MuteType, NavMeshBuildStatus,
-        NavMeshStatus, NewInventoryItem, NewInventoryLink, NotecardRez, ObjectBuyItem,
-        ObjectExtraParams, ObjectFlagSettings, ObjectKey, ObjectTransform, OwnerKey,
+        MeshKey, MoneyPayee, MoneyTransactionType, MovementMode, MuteFlags, MuteType,
+        NavMeshBuildStatus, NavMeshStatus, NewInventoryItem, NewInventoryLink, NotecardRez,
+        ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectKey, ObjectTransform, OwnerKey,
         ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope, ParcelCategory, ParcelFlags,
         ParcelKey, ParcelMediaCommand, ParcelRect, ParcelRequestResult, ParcelReturnType,
         ParcelStatus, ParcelUpdate, PendingInvite, PermissionField, Permissions, Permissions5,
@@ -14908,8 +14908,11 @@ mod test {
 
         session.request_money_balance(now)?;
         session.request_economy_data(now)?;
+        // An object this session has not streamed is paid through the agent's
+        // region.
         session.send_money_transfer(
             uuid::Uuid::from_u128(0xABCD),
+            MoneyPayee::Object,
             LindenAmount(250),
             MoneyTransactionType::PayObject,
             "tip",
@@ -14944,6 +14947,7 @@ mod test {
         assert_eq!(transfer.money_data.source_id, uuid::Uuid::from_u128(1));
         assert_eq!(transfer.money_data.dest_id, uuid::Uuid::from_u128(0xABCD));
         assert_eq!(transfer.money_data.amount, 250);
+        assert_eq!(transfer.money_data.flags, 0, "an object is no group");
         assert_eq!(transfer.money_data.transaction_type, 5008);
         assert_eq!(trimmed(&transfer.money_data.description), "tip");
         Ok(())
@@ -15336,6 +15340,7 @@ mod test {
             512,
             1024,
             None,
+            false,
             false,
             now,
         )?;

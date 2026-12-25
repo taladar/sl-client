@@ -284,18 +284,10 @@ pub(super) fn finish_covenant_loads(
     }
 }
 
-/// The body of a covenant notecard, or the notice that refuses it: a body
-/// marked as a Linden notecard has to decode; one without the mark is the
-/// plain text of a version-0 notecard and is taken as it is, as the reference
-/// takes it.
+/// The body of a covenant notecard, or the notice that refuses it
+/// ([`sl_notecard::Notecard::read_text`]).
 pub(super) fn read_covenant(data: &[u8]) -> Result<String, &'static str> {
-    if data.starts_with(b"Linden text version") {
-        sl_notecard::Notecard::decode(data)
-            .map(|notecard| notecard.text)
-            .map_err(|_error| PROBLEM_IMPORTING)
-    } else {
-        Ok(String::from_utf8_lossy(data).into_owned())
-    }
+    sl_notecard::Notecard::read_text(data).map_err(|_error| PROBLEM_IMPORTING)
 }
 
 /// The reference's notice for a notecard read the grid refused.

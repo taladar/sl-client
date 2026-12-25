@@ -657,6 +657,9 @@ pub mod group_powers {
     pub const GROUP_CHANGE_IDENTITY: u64 = 1 << 11;
     /// Deed land and buy land for the group.
     pub const LAND_DEED: u64 = 1 << 12;
+    /// Set group land's sale info: for sale, the price, the buyer, whether
+    /// the objects go with it (the reference's `GP_LAND_SET_SALE_INFO`).
+    pub const LAND_SET_SALE_INFO: u64 = 1 << 14;
     /// Terraform group land even where the parcel forbids it (the reference's
     /// `GP_LAND_ALLOW_EDIT_LAND`, "Bypass Edit Land Restriction").
     pub const LAND_ALLOW_EDIT_LAND: u64 = 1 << 23;

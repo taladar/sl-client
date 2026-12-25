@@ -483,6 +483,7 @@ fn on_events(
             | SlSessionEvent::MarketplaceInventoryAssociated(_)
             | SlSessionEvent::MarketplaceListingDeleted(_)
             | SlSessionEvent::MarketplaceListingGone(_)
+            | SlSessionEvent::EconomyHelper(_)
             | SlSessionEvent::MarketplaceError { .. }
             | SlSessionEvent::ChatSessions(_)
             | SlSessionEvent::ChatHistoryPage { .. }

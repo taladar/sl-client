@@ -4706,6 +4706,8 @@ mod hud_click_tests {
         notices: Vec<&'static str>,
         /// Purchases started.
         buys: usize,
+        /// Payments asked for, by what they pay.
+        pays: Vec<sl_viewer_intents::PayTarget>,
     }
 
     impl Clicked {
@@ -4717,20 +4719,13 @@ mod hud_click_tests {
             parcel_media: Vec::new(),
             notices: Vec::new(),
             buys: 0,
+            pays: Vec::new(),
         };
 
         /// Only `commands` on the wire.
         fn sent(commands: &[&'static str]) -> Self {
             Self {
                 commands: commands.to_vec(),
-                ..Self::NOTHING
-            }
-        }
-
-        /// Only the notification `notice`.
-        fn noticed(notice: &'static str) -> Self {
-            Self {
-                notices: vec![notice],
                 ..Self::NOTHING
             }
         }
@@ -4759,6 +4754,7 @@ mod hud_click_tests {
         record::<ShowNotification>(&mut app);
         record::<crate::world_api::ParcelMediaControl>(&mut app);
         record::<OpenBuyObject>(&mut app);
+        record::<sl_viewer_intents::OpenPay>(&mut app);
         app.world_mut()
             .resource_mut::<crate::settings::ViewerSettings>()
             .set(
@@ -4791,6 +4787,7 @@ mod hud_click_tests {
         let _stale = drain::<ShowNotification>(&mut app);
         let _stale = drain::<crate::world_api::ParcelMediaControl>(&mut app);
         let _stale = drain::<OpenBuyObject>(&mut app);
+        let _stale = drain::<sl_viewer_intents::OpenPay>(&mut app);
 
         interact::click(&mut app, at, MouseButton::Left);
         settle(&mut app, 6);
@@ -4804,6 +4801,10 @@ mod hud_click_tests {
                 .map(|notice| notice.template)
                 .collect(),
             buys: drain::<OpenBuyObject>(&mut app).len(),
+            pays: drain::<sl_viewer_intents::OpenPay>(&mut app)
+                .iter()
+                .map(|pay| pay.target)
+                .collect(),
         })
     }
 
@@ -4817,7 +4818,9 @@ mod hud_click_tests {
     fn a_left_click_on_a_prim_does_what_the_prim_says() -> Result<(), TestError> {
         use crate::world_api::{FLAGS_INVENTORY_EMPTY, FLAGS_TAKES_MONEY};
         use sl_client_bevy::ClickAction;
-        use sl_viewer_ui_context_menus::left_click_actions::PAY_UNAVAILABLE;
+
+        // The fixture prim (`left_click_on`'s local id 4), its own root.
+        let prim_key = sl_client_bevy::ObjectKey::from(sl_client_bevy::Uuid::from_u128(4));
 
         for (action, flags, blocked, expected, what) in [
             (
@@ -4886,8 +4889,14 @@ mod hud_click_tests {
                 ClickAction::Pay,
                 FLAGS_TAKES_MONEY,
                 false,
-                Clicked::noticed(PAY_UNAVAILABLE),
-                "a pay prim with a money script",
+                Clicked {
+                    pays: vec![sl_viewer_intents::PayTarget::Object {
+                        full: prim_key,
+                        root: prim_key,
+                    }],
+                    ..Clicked::NOTHING
+                },
+                "a pay prim with a money script opens its Pay window, and is not touched",
             ),
             (
                 ClickAction::Pay,

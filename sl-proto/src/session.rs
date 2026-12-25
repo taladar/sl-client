@@ -2200,6 +2200,10 @@ pub struct Session {
     /// a legacy asset upload's stored id (`combine(transaction_id,
     /// secure_session_id)` — see [`sl_wire::combine_uuids`]). Nil before login.
     secure_session_id: Uuid,
+    /// The current region's economy helper base (`OpenSimExtras`
+    /// `currency-base-uri`), as its last `SimulatorFeatures` said; it wins
+    /// over the grid's in [`Session::economy_request`].
+    region_currency_base: Option<url::Url>,
     /// Every asset stream in flight: the inbound `Xfer` downloads and legacy
     /// UDP texture / Transfer downloads, the outbound `Xfer` uploads, the
     /// upload offers and inventory saves waiting to be picked up, the

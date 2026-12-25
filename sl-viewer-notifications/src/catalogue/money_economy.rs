@@ -250,7 +250,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         form: OK_CANCEL_FORM,
         input: None,
     },
-    // reference type="password", mapped to AlertModal; the reference input is masked - the money flow must add masking before raising this.
+    // reference type="password", mapped to AlertModal with a masked input.
     NotificationTemplate {
         name: "ConfirmPurchasePassword",
         kind: NotificationKind::AlertModal,
@@ -264,6 +264,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: CONFIRM_PURCHASE_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: true,
             name: "message",
             default_key: None,
         }),

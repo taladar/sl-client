@@ -1345,8 +1345,6 @@ profile-copy-slurl = Copy SLURL
 profile-find-on-map = Find on Map
 profile-invite-to-group = Invite to Group
 profile-pay = Pay
-# The label leading the pay amount field (the currency sign).
-profile-pay-amount = L$
 profile-web-url = URL:
 profile-web-none = (no profile URL)
 profile-web-loading = Loading…
@@ -1717,6 +1715,128 @@ object-contents-copy = Copy To Inventory
 object-contents-copy-wear = Copy And Wear
 object-contents-no-folder = Your inventory is not ready yet — try again in a moment.
 object-contents-wear-note = Copied to your inventory; wear them from there.
+
+## Pay Resident and the object's Pay (viewer-money-economy-ui): the pay windows
+## (floater_pay.xml, floater_pay_object.xml).
+pay-title-resident = Pay Resident
+pay-title-group = Pay Group
+pay-name-loading = (loading…)
+pay-via-object = Via object:
+pay-amount-text = Or, choose amount:
+pay-message-label = Payment message (optional):
+# The amount and message fields' names, as a screen reader says them.
+pay-amount-name = Amount to pay
+pay-message-name = Payment message
+pay-button-pay = Pay
+pay-button-cancel = Cancel
+pay-giving = You want to give
+
+## Buy L$ (viewer-money-economy-ui): the legacy currency window
+## (floater_buy_currency.xml) and the packs page (floater_buy_currency_html.xml).
+buy-currency-title = Buy L$
+buy-currency-html-title = Buy Currency
+buy-currency-need-more = You need more { $symbol }
+buy-currency-buying = Buy { $symbol }
+buy-currency-you-need = You need
+buy-currency-balance = You now have
+buy-currency-required = You should buy at least
+buy-currency-choose = Choose amount to buy
+buy-currency-amount-name = Amount to buy
+buy-currency-estimate = Approx. { $amount }
+buy-currency-estimating = Estimating...
+buy-currency-total = Your new balance will be
+buy-currency-exchange-note = Re-enter amount to see the latest exchange rate.
+buy-currency-repurchase = After you receive your L$, you should try your purchase again.
+buy-currency-contacting = Contacting LindeX...
+buy-currency-buy = Buy now
+buy-currency-cancel = Cancel
+buy-currency-cannot-buy = Unable to Buy
+# The confirmation's [ACTION] (llfloaterbuycurrency.cpp's "Buy L$ [LINDENS]
+# for approx. [LOCALAMOUNT]").
+buy-currency-action = Buy { $symbol } { $lindens } for approx. { $amount }
+buy-object-this-item-costs = This item costs
+# The status bar's button beside the balance (panel_status_bar.xml's buyL).
+status-buy-currency = BUY L$
+
+## Buy Land (viewer-money-economy-ui, floater_buy_land.xml).
+
+buy-land-title = Buy Land
+buy-land-region = Region: { $name } ({ $rating })
+buy-land-region-type = Type: { $product }
+buy-land-estate = Estate: { $name }
+buy-land-estate-owner = Estate Owner: { $name }
+buy-land-rating-pg = General
+buy-land-rating-mature = Moderate
+buy-land-rating-adult = Adult
+buy-land-rating-unknown = Unknown
+buy-land-unknown = (unknown)
+buy-land-name-loading = (loading…)
+buy-land-purchased-land = Purchased land in this region:
+buy-land-can-resell = May be resold.
+buy-land-can-not-resell = May not be resold.
+buy-land-can-change = May be joined or subdivided.
+buy-land-can-not-change = May not be joined or subdivided.
+buy-land-covenant-text = You must agree to the Estate Covenant:
+buy-land-covenant-name = Estate covenant
+buy-land-level-name = Membership level
+buy-land-agree = I Agree to the Covenant Defined Above.
+buy-land-loading = (loading…)
+buy-land-no-parcel-selected = (no parcel selected)
+buy-land-no-land-selected = No land selected.
+buy-land-cant-buy-for-group = You do not have permission to buy land for your active group.
+buy-land-parcel-not-for-sale = The selected parcel is not for sale.
+buy-land-group-already-owns = The group already owns the parcel.
+buy-land-you-already-own = You already own the parcel.
+buy-land-set-to-sell-to-other = The selected parcel is set to sell to another party.
+buy-land-no-public-land = The selected area has no public land.
+buy-land-processing =
+    Processing your purchase...
+
+    (This may take a minute or two.)
+# Followed directly by the economy helper's own message.
+buy-land-fetching-error = There has been an error while fetching land buying information.{ " " }
+buy-land-waiting = Asking the grid what this purchase takes…
+buy-land-buying-will = Buying this land will:
+buy-land-buying-for-group = Buying land for group will:
+buy-land-cannot-buy-now = Cannot buy now:
+buy-land-not-for-sale = Not for sale:
+buy-land-must-upgrade = Your account must be upgraded to own land.
+buy-land-cant-own-land = Your account can own land.
+buy-land-land-holdings = You hold { $area } m² of land.
+buy-land-pay-to-for-land = Pay { $amount } to { $seller } for this land
+buy-land-buy-for-us = Buy { $amount } for approx. { $estimate },
+buy-land-currency-action = Buy additional { $symbol }
+buy-land-currency-estimate = for approx. { $estimate }
+buy-land-currency-estimating = (estimating…)
+buy-land-currency-amount-name = Amount to buy
+buy-land-parcel-meters = This parcel is { $area } m²
+buy-land-premium-land = This land is premium, and will charge as { $area } m².
+buy-land-discounted-land = This land is discounted, and will charge as { $area } m².
+buy-land-meters-supports-object = { $area } m² supports { $objects } objects
+buy-land-sold-with-objects = sold with objects
+buy-land-sold-without-objects = objects not included
+buy-land-info-price = { $symbol } { $price } ({ $symbol } { $persqm }/m²) { $objects }
+buy-land-insufficient-land-credits = The group { $group } will need sufficient contributed land use credits to cover this parcel before the purchase will complete.
+buy-land-have-enough = You have { $amount }, which is enough to buy this land.
+buy-land-not-enough = You have only { $amount }, and need { $needed } more.
+buy-land-balance-left = After the purchase, you will have { $amount } left.
+buy-land-balance-needed = You need to buy at least { $amount } to afford this land.
+buy-land-remove-contribution = Remove { $area } m² of contribution from group.
+buy-land-error-web = Go to website
+buy-land-purchase = Purchase
+buy-land-cancel = Cancel
+
+## The Money Tracker (viewer-money-economy-ui, floater_fs_money_tracker.xml).
+money-tracker-title = Money Tracker
+money-tracker-col-time = Time
+money-tracker-col-name = Name
+money-tracker-col-amount = Amount
+money-tracker-name-waiting = (Waiting)
+money-tracker-summary = Paid { $paid }, received { $received }
+money-tracker-always-track = Track when closed
+money-tracker-clear = Clear
+money-tracker-copy = Copy as CSV
+money-tracker-delete = Delete
 build-selection-none = Nothing selected
 build-selection-count = { $count ->
     [one] { $count } object selected
@@ -3220,7 +3340,6 @@ notification-water-exclusion-surfaces-warning = Checking the hide water box will
 notification-water-exclusion-no-material = Unable to apply material to the water exclusion surface.
 notification-image-upload-resized = The texture you are uploading has been resized from [ORIGINAL_WIDTH]x[ORIGINAL_HEIGHT] to [NEW_WIDTH]x[NEW_HEIGHT] in order to to fit the maximum size of [MAX_WIDTH]x[MAX_HEIGHT] pixels.
 notification-image-empty-alpha-layer = The image you are trying to upload contains an empty, or almost empty alpha channel (transparency information). This is almost always not desired and should be stripped off. Adding an alpha channel to an image will lead to textures flipping on top of each other at different camera angles, and it makes rendering slower. So, unless you really need this texture to have an empty / almost empty alpha channel, consider stripping it out.
-notification-click-action-pay-unavailable = Clicking this object pays it, and this viewer has no pay dialog yet. Nothing was paid.
 
 ## IM & chat (viewer-notification-catalogue-im-chat). Bodies follow
 ## the reference notifications.xml with the standard trims (KB URLs,
@@ -5365,6 +5484,8 @@ menu-bar-avatar = Avatar
 menu-bar-preferences = Preferences…
 menu-bar-inventory = Inventory
 menu-bar-experiences = Experiences
+menu-bar-buy-currency = Buy L$
+menu-bar-money-tracker = Money Tracker
 menu-bar-quit = Quit
 menu-bar-online-status = Online Status
 menu-bar-away = Away
@@ -5408,6 +5529,7 @@ menu-bar-land-owners = Land Owners
 menu-bar-about-land = About Land…
 menu-bar-place-profile = Place Profile…
 menu-bar-region-estate = Region / Estate…
+menu-bar-buy-land = Buy This Land
 menu-bar-animation-explorer = Animation Explorer…
 menu-bar-asset-blacklist = Asset Blacklist…
 menu-bar-avatar-render-settings = Avatar Render Settings…
@@ -6057,6 +6179,13 @@ setting-desc-FSAllowDoubleClickOnScriptedObjects = Let a double-click teleport l
 setting-desc-FSAnnounceIncomingIM = Open an IM and announce it as soon as the sender starts typing, before the message arrives
 setting-desc-FSBlockClickSit = Keep a left click on an object set to sit from seating the avatar; the click touches it instead, where a script listens for touches
 setting-desc-FSBrowserHomePage = The page a web browser window opened without an address shows
+setting-desc-FSConfirmPayments = Ask for confirmation before a payment above the confirmation threshold goes out
+setting-desc-FSPaymentConfirmationThreshold = The amount in L$ above which a payment asks for confirmation first
+setting-desc-FSAlwaysTrackPayments = Always track payments, even if the money tracker is closed
+setting-desc-BuyCurrencyHTML = Buy L$ on Second Life's currency packs page rather than in the legacy window
+setting-desc-BuyCurrencyPacksURL = The currency packs page ([LANGUAGE] and [SHORTFALL] are filled in)
+setting-desc-BuyCurrencyAddPaymentURL = The page that says whether the packs page takes residents without payment info
+setting-desc-PaymentMethodURL = The page that adds a payment method, opened when Buy L$ needs one
 setting-desc-FSDisableMouseWheelCameraZoom = Keep the mouse wheel from zooming the camera (drag zoom still works)
 setting-desc-FSFlashOnMessage = Ask the desktop for attention when a message arrives while the viewer is not focused
 setting-desc-FSFlashOnObjectIM = With FSFlashOnMessage, ask for attention for an object's instant message too

@@ -558,6 +558,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: CONTINUE_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "token",
             default_key: None,
         }),
@@ -575,6 +576,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: Some("notification-ignoretext-prompt-mfa-token-with-save"),
         form: CONTINUE_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "token",
             default_key: None,
         }),

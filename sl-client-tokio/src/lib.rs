@@ -75,6 +75,7 @@ pub use crate::textures::ReqwestTextureFetcher;
 mod appearance;
 pub mod assets;
 mod caps;
+mod economy_helper;
 mod experiences;
 mod fetch;
 mod http;
@@ -2055,9 +2056,9 @@ impl Client {
                             Some(Command::RequestEconomyData) => {
                                 self.session.request_economy_data(Instant::now())?;
                             }
-                            Some(Command::SendMoneyTransfer { dest, amount, kind, description }) => {
+                            Some(Command::SendMoneyTransfer { dest, payee, amount, kind, description }) => {
                                 self.session.send_money_transfer(
-                                    dest, amount, kind, &description, Instant::now(),
+                                    dest, payee, amount, kind, &description, Instant::now(),
                                 )?;
                             }
                             Some(Command::RequestParcelProperties { west, south, east, north, sequence_id, snap_selection }) => {
@@ -2286,8 +2287,8 @@ impl Client {
                             Some(Command::RequestParcelDwell { local_id }) => {
                                 self.session.request_parcel_dwell(local_id, Instant::now())?;
                             }
-                            Some(Command::BuyParcel { local_id, price, area, group_id, is_group_owned }) => {
-                                self.session.buy_parcel(local_id, price, area, group_id, is_group_owned, Instant::now())?;
+                            Some(Command::BuyParcel { local_id, price, area, group_id, is_group_owned, remove_contribution }) => {
+                                self.session.buy_parcel(local_id, price, area, group_id, is_group_owned, remove_contribution, Instant::now())?;
                             }
                             Some(Command::ReturnParcelObjects { local_id, return_type, owner_ids, task_ids }) => {
                                 self.session.return_parcel_objects(local_id, return_type, &owner_ids, &task_ids, Instant::now())?;
@@ -3463,6 +3464,9 @@ impl Client {
                             }
                             Some(Command::ViewerStartAuction { parcel, snapshot }) => {
                                 self.session.viewer_start_auction(parcel, snapshot, Instant::now())?;
+                            }
+                            Some(Command::EconomyHelper(call)) => {
+                                crate::economy_helper::dispatch_economy_call(&self.session, &call, &http, &events);
                             }
                             Some(Command::MarketplaceMerchantStatus) => {
                                 dispatch_marketplace_request(caps.get(CAP_DIRECT_DELIVERY).cloned(), MarketplaceOperation::MerchantStatus, Ok(merchant_status_request()), &http, &events);

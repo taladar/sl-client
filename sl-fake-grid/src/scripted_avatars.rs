@@ -50,8 +50,8 @@ use sl_client_tokio::{
     StartLocation,
 };
 use sl_proto::{
-    ChatType, ClickAction, ImDialog, LindenAmount, MoneyTransactionType, RegionLocalObjectId,
-    ScriptDialog, ScriptPermissionRequest,
+    ChatType, ClickAction, ImDialog, LindenAmount, MoneyPayee, MoneyTransactionType,
+    RegionLocalObjectId, ScriptDialog, ScriptPermissionRequest,
 };
 use sl_types::chat::ChatChannel;
 use sl_types::key::{AgentKey, ObjectKey};
@@ -1366,6 +1366,7 @@ impl Runner {
         if !self
             .send(Command::SendMoneyTransfer {
                 dest: object.key.uuid(),
+                payee: MoneyPayee::Object,
                 amount: LindenAmount(linden),
                 kind: MoneyTransactionType::PayObject,
                 description: object.name.clone(),

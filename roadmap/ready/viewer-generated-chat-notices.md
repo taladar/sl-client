@@ -33,9 +33,9 @@ exist yet:
   [[viewer-region-restart-schedule]].
 - **Landmark created** notification (`FSLandmarkCreatedNotification`).
 - **Payment lines** — "You paid X" / "X paid you" in chat
-  (`FSPaymentInfoInChat`) and the confirm-above-threshold guard
-  (`FSConfirmPayments`, `FSPaymentConfirmationThreshold`); pairs with
-  [[viewer-money-economy-ui]].
+  (`FSPaymentInfoInChat`). The confirm-above-threshold guard
+  (`FSConfirmPayments`, `FSPaymentConfirmationThreshold`) is done, in
+  `sl-viewer-money` `pay` ([[viewer-money-economy-ui]]).
 - **Friend online/offline to nearby chat**
   (`OnlineOfflinetoNearbyChat`, `ChatOnlineNotification`) — presence is
   modelled ([[chat-b1]]); this adds the emitter. Once it exists it also owes

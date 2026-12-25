@@ -39,6 +39,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: SET_NAME_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "listname",
             default_key: None,
         }),
@@ -56,6 +57,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: REPLACE_CURRENT_LIST_USE_NEW_NAME_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "listname",
             default_key: None,
         }),
@@ -439,6 +441,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "duration",
             default_key: Some("notification-snooze-duration-default"),
         }),

@@ -48,8 +48,8 @@ use std::time::Duration;
 
 use sl_client_tokio::{
     AssetType, Command, Event, FolderType, InventoryFolderKey, InventoryKey, LindenAmount,
-    MeshUploadStatus, MoneyTransactionType, Throttle, ThumbnailTarget, UploadClass, Uuid,
-    expected_upload_cost,
+    MeshUploadStatus, MoneyPayee, MoneyTransactionType, Throttle, ThumbnailTarget, UploadClass,
+    Uuid, expected_upload_cost,
 };
 use sl_wire::{Llsd, parse_llsd_xml};
 
@@ -4122,6 +4122,7 @@ async fn transfer(
     session
         .send(Command::SendMoneyTransfer {
             dest: to,
+            payee: MoneyPayee::Agent,
             amount,
             kind: MoneyTransactionType::Gift,
             description: format!("sl-conformance {description}"),

@@ -13,7 +13,9 @@
 //! `sl-client-bevy` already owns.
 
 pub mod drag_drop;
+pub mod money;
 pub mod requests;
 
 pub use drag_drop::*;
+pub use money::*;
 pub use requests::*;

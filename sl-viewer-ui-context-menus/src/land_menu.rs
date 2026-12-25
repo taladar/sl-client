@@ -25,7 +25,12 @@
 //! - **Go Here** waits for autopilot.
 //! - **Mute Part. Own.** waits for particle picking
 //!   (`viewer-particle-pick-mute`), like the object pie's twin slice.
-//! - **Buy Pass** and **Buy This Land** wait for the land-buy flows.
+//! - **Buy Pass** waits for the parcel pass flow.
+//!
+//! **Buy This Land** → the Buy Land window (`sl_viewer_money::buy_land`) on
+//! the parcel under the clicked point, the reference's `Land.BuyLand`. It is
+//! not greyed by the reference's `canAgentBuyParcel`: the window says why a
+//! parcel cannot be bought.
 //!
 //! Wired for real: **Create** → the Build Tools floater on the Create tool
 //! ([`crate::edit_tool::open_build_tools_with`]), the reference's `Land.Build`:
@@ -59,6 +64,7 @@
 
 use bevy::prelude::*;
 use sl_client_bevy::{Command, SlAgentParcel, SlCommand};
+use sl_viewer_intents::{BuyLandParcel, OpenBuyLand};
 
 use crate::about_land::{AboutLandSubject, OpenAboutLand};
 use crate::edit_tool::BuildToolsSurfaces;
@@ -150,7 +156,7 @@ pub static LAND_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-land-buy-this-land",
                 action: "buy-land",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
     ],
@@ -195,6 +201,7 @@ impl Plugin for LandMenuPlugin {
     /// pick into an open pie and a picked slice into a command.
     fn build(&self, app: &mut App) {
         app.add_message::<OpenLandMenu>()
+            .add_message::<OpenBuyLand>()
             .init_resource::<LandMenuTarget>()
             .add_systems(Update, (open_land_menu, handle_land_menu_actions).chain());
     }
@@ -248,7 +255,7 @@ fn handle_land_menu_actions(
     mut ground_sit: ResMut<SelfGroundSit>,
     mut build_tools: BuildToolsSurfaces,
     mut commands: MessageWriter<SlCommand>,
-    mut about_land: MessageWriter<OpenAboutLand>,
+    (mut about_land, mut buy_land): (MessageWriter<OpenAboutLand>, MessageWriter<OpenBuyLand>),
 ) {
     for action in actions.read() {
         if action.element != LAND_MENU_ELEMENT {
@@ -310,6 +317,21 @@ fn handle_land_menu_actions(
                         read_only: false,
                     });
                 }
+            }
+            // The reference's `LLLandBuy`: the parcel under the click, the
+            // agent's own without one.
+            "buy-land" => {
+                let parcel = target.point.map_or(BuyLandParcel::AgentParcel, |point| {
+                    let local = crate::coords::bevy_to_sl_vec(point);
+                    BuyLandParcel::AtPoint {
+                        x: local.x,
+                        y: local.y,
+                    }
+                });
+                buy_land.write(OpenBuyLand {
+                    parcel,
+                    for_group: false,
+                });
             }
             // Every other slice is a disabled placeholder: no behaviour yet.
             _other => {}
@@ -417,11 +439,15 @@ mod tests {
         let terrain = slot_at(&plain, Compass::South)?;
         assert_eq!(terrain.outcome, SlotOutcome::Action("edit-terrain"));
         assert!(terrain.enabled, "Edit Terrain must be live unconditionally");
+        // Buy This Land is wired (viewer-money-economy-ui): live
+        // unconditionally — the window says why a parcel cannot be bought.
+        let buy = slot_at(&plain, Compass::SouthEast)?;
+        assert_eq!(buy.outcome, SlotOutcome::Action("buy-land"));
+        assert!(buy.enabled, "Buy This Land must be live unconditionally");
         for (point, name) in [
             (Compass::North, "Go Here"),
             (Compass::West, "Mute Part. Own."),
             (Compass::SouthWest, "Buy Pass"),
-            (Compass::SouthEast, "Buy This Land"),
         ] {
             assert!(
                 !slot_at(&plain, point)?.enabled,

@@ -851,6 +851,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: Some("notification-save-material-as-default"),
         }),
@@ -2835,23 +2836,6 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore: NotificationIgnore::None,
         ignore_key: None,
         form: STRIP_ALPHA_USE_AS_IS_FORM,
-        input: None,
-    },
-    // A left click's click action with nothing behind it yet
-    // (`viewer-left-click-click-actions`): this viewer's own, the reference
-    // opens the pay dialog, the buy floater or the parcel media there.
-    NotificationTemplate {
-        name: "ClickActionPayUnavailable",
-        kind: NotificationKind::Tip,
-        message_key: "notification-click-action-pay-unavailable",
-        title_key: None,
-        priority: NotificationPriority::Normal,
-        persist: false,
-        log_to_chat: false,
-        unique: true,
-        ignore: NotificationIgnore::None,
-        ignore_key: None,
-        form: NO_FORM,
         input: None,
     },
 ];

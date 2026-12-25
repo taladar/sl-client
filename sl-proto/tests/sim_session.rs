@@ -57,8 +57,9 @@ mod test {
         chatterbox_invitation_to_llsd,
     };
     use sl_proto::{
-        Direction, LoadUrlRequest, MoneyTransactionType, MoneyTransferOrder, ObjectGrabMoved,
-        ObjectGrabbed, ObjectReleased, ScriptTeleportRequest, SurfaceInfo, TransactionFlags,
+        Direction, LoadUrlRequest, MoneyPayee, MoneyTransactionType, MoneyTransferOrder,
+        ObjectGrabMoved, ObjectGrabbed, ObjectReleased, ScriptTeleportRequest, SurfaceInfo,
+        TransactionFlags,
     };
     use sl_proto::{
         FlatPatches, LayerEncoding, LayerPacking, TerrainLayerBatch, TerrainStream, WindFeed,
@@ -8801,8 +8802,9 @@ mod test {
 
         client.send_money_transfer(
             dest,
+            MoneyPayee::Group,
             LindenAmount(250),
-            MoneyTransactionType::PayObject,
+            MoneyTransactionType::Gift,
             "tip",
             now,
         )?;
@@ -8816,16 +8818,18 @@ mod test {
                 _ => None,
             })
             .ok_or("expected a MoneyTransferRequested")?;
+        // A group's payment is flagged as one, as the reference's
+        // `pack_transaction_flags(false, true)` flags it.
         assert_eq!(
             order,
             &MoneyTransferOrder {
                 source_id: agent.uuid(),
                 dest_id: dest,
-                flags: TransactionFlags::NONE,
+                flags: TransactionFlags::DEST_GROUP,
                 amount: 250,
                 aggregate_perm_next_owner: 0,
                 aggregate_perm_inventory: 0,
-                kind: MoneyTransactionType::PayObject,
+                kind: MoneyTransactionType::Gift,
                 description: "tip".to_owned(),
             }
         );
@@ -12304,7 +12308,7 @@ mod test {
             ..sl_proto::ParcelUpdate::default()
         };
         client.update_parcel(&update, now)?;
-        client.buy_parcel(parcel, 512, 1024, None, false, now)?;
+        client.buy_parcel(parcel, 512, 1024, None, false, true, now)?;
         client.deed_parcel_to_group(parcel, group, now)?;
         client.release_parcel(parcel, now)?;
         client.reclaim_parcel(parcel, now)?;
@@ -12357,8 +12361,11 @@ mod test {
         assert!(
             events.iter().any(|event| matches!(
                 event,
-                ServerEvent::ParcelBought { local_id, price, area, .. }
-                    if *local_id == parcel_id && *price == LindenAmount(512) && *area == 1024
+                ServerEvent::ParcelBought { local_id, price, area, remove_contribution, .. }
+                    if *local_id == parcel_id
+                        && *price == LindenAmount(512)
+                        && *area == 1024
+                        && *remove_contribution
             )),
             "expected the purchase, got {events:?}"
         );

@@ -45,9 +45,9 @@ use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
     ChatSource, Command, DeRezDestination, Diagnostic, Event, GroupKey, InventoryFolderKey,
-    InventoryKey, LindenAmount, MoneyBalance, MoneyTransactionType, Object, ObjectBuyItem,
-    ObjectKey, PermissionField, Permissions, PrimShape, RegionLocalObjectId, SaleType,
-    ScopedObjectId, ScriptTarget, ScriptUploadLocation, TransactionId, Uuid, Vector,
+    InventoryKey, LindenAmount, MoneyBalance, MoneyPayee, MoneyTransactionType, Object,
+    ObjectBuyItem, ObjectKey, PermissionField, Permissions, PrimShape, RegionLocalObjectId,
+    SaleType, ScopedObjectId, ScriptTarget, ScriptUploadLocation, TransactionId, Uuid, Vector,
 };
 
 use crate::cases::asset_http::without_ids;
@@ -1057,6 +1057,13 @@ impl Census<'_> {
             who,
             vec![Command::SendMoneyTransfer {
                 dest,
+                // A payment to an object goes to the object's region; every
+                // other leg, a gift to a cube included, goes as a gift does.
+                payee: if kind == MoneyTransactionType::PayObject {
+                    MoneyPayee::Object
+                } else {
+                    MoneyPayee::Agent
+                },
                 amount: LindenAmount(amount),
                 kind,
                 description: DESCRIPTION.to_owned(),
@@ -1768,6 +1775,7 @@ async fn square(
             .a
             .send(Command::SendMoneyTransfer {
                 dest: census.scene.b,
+                payee: MoneyPayee::Agent,
                 amount: LindenAmount(u64::try_from(short).unwrap_or(0)),
                 kind: MoneyTransactionType::Gift,
                 description: format!("{DESCRIPTION} (squaring up)"),

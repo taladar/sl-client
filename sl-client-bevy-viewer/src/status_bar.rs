@@ -396,6 +396,7 @@ pub(crate) fn spawn_status_area(commands: &mut Commands, asset_server: &AssetSer
         false,
     );
     spawn_readout(commands, area, StatusReadout::ParcelName, None, false);
+    spawn_buy_currency_label(commands, area);
     spawn_readout(
         commands,
         area,
@@ -560,9 +561,69 @@ fn spawn_readout(
             ))
             .observe(on_parcel_name_press);
     }
-    // Mark the balance so the snapshot floater can blank it for a shot.
+    // Mark the balance so the snapshot floater can blank it for a shot; a
+    // press asks the grid for it again (the reference's onClickRefreshBalance).
     if readout == StatusReadout::Balance {
-        commands.entity(text).insert(BalanceReadout);
+        commands
+            .entity(text)
+            .insert((
+                BalanceReadout,
+                bevy::picking::hover::Hovered::default(),
+                Pickable::default(),
+            ))
+            .observe(on_balance_press);
+    }
+}
+
+/// The **BUY L$** label beside the balance (the reference's `buyL` button):
+/// a press opens Buy L$ for no price (`onClickBuyCurrency`).
+fn spawn_buy_currency_label(commands: &mut Commands, parent: Entity) {
+    commands
+        .spawn((
+            Text::new(String::new()),
+            crate::i18n::Translated::new("status-buy-currency"),
+            UiFont::Sans.at(STATUS_FONT_SIZE),
+            TextColor(SkinPalette::FALLBACK.text_primary),
+            TextLayout::no_wrap(),
+            Node {
+                flex_shrink: 0.0,
+                margin: UiRect::horizontal(Val::Px(4.0)),
+                ..default()
+            },
+            ClassList::new_with_classes(["sk-status-readout", "sk-status-buy-currency"]),
+            bevy::picking::hover::Hovered::default(),
+            Pickable::default(),
+            Name::new("status-buy-currency"),
+            ChildOf(parent),
+        ))
+        .observe(on_buy_currency_press);
+}
+
+/// Open Buy L$ when the status bar's **BUY L$** is pressed.
+fn on_buy_currency_press(
+    press: On<PointerPress>,
+    buy: Option<ResMut<Messages<crate::intents::OpenBuyCurrency>>>,
+) {
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    // Absent only where the money windows are not registered (a UI fixture).
+    if let Some(mut buy) = buy {
+        buy.write(crate::intents::OpenBuyCurrency::default());
+    } else {
+        warn!("status bar: no Buy L$ window to open");
+    }
+}
+
+/// Ask the grid for the balance again when the read-out is pressed.
+fn on_balance_press(press: On<PointerPress>, commands: Option<ResMut<Messages<SlCommand>>>) {
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    if let Some(mut commands) = commands {
+        commands.write(SlCommand(Command::RequestMoneyBalance));
+    } else {
+        warn!("status bar: no session to ask for the balance");
     }
 }
 
@@ -620,6 +681,9 @@ pub(crate) fn track_balance(
                     }
                 }
                 agent_balance.set(next);
+            }
+            if agent_balance.square_meters_committed() != Some(money.square_meters_committed) {
+                agent_balance.set_square_meters_committed(money.square_meters_committed);
             }
         }
     }

@@ -9,7 +9,8 @@
 //!    properties family afresh, so the price and sale type bought at are the
 //!    ones the object advertises now, not those the pie opened on.
 //! 2. When they arrive ([`decide`]): a price above the balance the grid last
-//!    stated refuses at once; a sale of the contents opens Buy Contents; any
+//!    stated opens Buy L$ for it ("This item costs"); a sale of the contents
+//!    opens Buy Contents; any
 //!    other sale opens Buy, unless the object is not for sale or its owner
 //!    may not transfer it, which says so (`ObjectNotForSale`).
 //! 3. Each floater lists the object's contents, which it asks the prim for as
@@ -22,12 +23,9 @@
 //!
 //! # Where we depart from the reference, on purpose
 //!
-//! - **Too little L$ is a notice, not the currency floater.** The reference
-//!   opens its Buy L$ floater for a price above the balance; this viewer has
-//!   no currency purchase yet (`viewer-money-economy-ui`), so it raises
-//!   `NotEnoughCurrency` with the object's name and price instead. And where
-//!   the balance is not known yet the purchase goes ahead and the grid
-//!   decides; the reference reads an unknown balance as L$ 0.
+//! - **An unknown balance does not refuse.** Where the balance is not known
+//!   yet the purchase goes ahead and the grid decides; the reference reads an
+//!   unknown balance as L$ 0 and opens Buy L$.
 //! - **The Buy title names the object.** The reference's strings
 //!   (`title_buy_text`, `title_buy_copy_text`) take a `[NAME]` the code sets
 //!   but the strings never use, so its window reads "Buy a copy of"; ours
@@ -75,9 +73,6 @@ pub const BUY_OBJECT_FLOATER_ID: &str = "buy-object";
 
 /// The Buy Contents floater's stable id.
 pub const BUY_CONTENTS_FLOATER_ID: &str = "buy-contents";
-
-/// The template a purchase the agent cannot afford raises.
-const NOT_ENOUGH_CURRENCY: &str = "NotEnoughCurrency";
 
 /// The template a purchase of something not for sale raises.
 const OBJECT_NOT_FOR_SALE: &str = "ObjectNotForSale";
@@ -349,6 +344,7 @@ impl Plugin for BuyObjectPlugin {
             .add_message::<OpenBuyObject>()
             .add_message::<BuyButton>()
             .add_message::<ShowNotification>()
+            .add_message::<sl_viewer_intents::OpenBuyCurrency>()
             .add_message::<sl_viewer_inventory::wear_bought::WearBoughtContents>()
             .add_systems(
                 Startup,
@@ -410,6 +406,10 @@ struct BuyAnswer<'w, 's> {
     panels: Query<'w, 's, &'static mut UiPanelShown>,
     /// The refusals.
     notices: MessageWriter<'w, ShowNotification>,
+    /// Buy L$, for a price above the balance.
+    buy_currency: MessageWriter<'w, sl_viewer_intents::OpenBuyCurrency>,
+    /// The Buy L$ window's "This item costs".
+    translator: Translator<'w>,
     /// The wire.
     commands: MessageWriter<'w, SlCommand>,
 }
@@ -436,11 +436,12 @@ fn answer_buy_request(
         };
         let kind = match decide(properties, agent, answer.balance.linden_dollars()) {
             BuyDecision::NotEnoughCurrency { price } => {
-                answer.notices.write(
-                    ShowNotification::new(NOT_ENOUGH_CURRENCY)
-                        .arg("NAME", properties.name.clone())
-                        .arg("PRICE", price.0.to_string()),
-                );
+                answer
+                    .buy_currency
+                    .write(sl_viewer_intents::OpenBuyCurrency::for_price(
+                        answer.translator.get("buy-object-this-item-costs"),
+                        i64::try_from(price.0).unwrap_or(i64::MAX),
+                    ));
                 continue;
             }
             BuyDecision::NotForSale => {

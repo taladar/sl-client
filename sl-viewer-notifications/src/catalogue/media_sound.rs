@@ -446,6 +446,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: ADD_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "url",
             default_key: None,
         }),

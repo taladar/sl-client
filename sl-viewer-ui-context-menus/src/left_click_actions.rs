@@ -22,17 +22,15 @@
 //! - **Buy** — the object's (root's) purchase, the pie's *Buy*
 //!   ([`OpenBuyObject`]): the reference selects the object, waits for its
 //!   properties and calls `handle_buy`, which is what the buy flow does.
-//! - **Pay** has nothing behind it yet — no pay dialog
-//!   (`viewer-money-economy-ui`) — so it says so in a notification rather than
-//!   doing nothing or touching, which is what the reference would not do
-//!   either.
+//! - **Pay** — the object's Pay window for the picked prim, the pie's *Pay*
+//!   ([`OpenPay`]), the reference's `handle_click_action_pay`, which pays the
+//!   prim through `handle_give_money_dialog`.
 
 use bevy::prelude::*;
 use sl_client_bevy::{Command, SlAgentParcel, SlCommand};
 
 use crate::edit_contents::OpenObjectContents;
-use crate::intents::OpenWebBrowser;
-use crate::notifications::ShowNotification;
+use crate::intents::{OpenPay, OpenWebBrowser, PayTarget};
 use crate::object_menu::{SeatPoses, sit_here_offset};
 use crate::objects::{FaceTextureDebug, ObjectRayHit, PrimFaceEntity};
 use crate::world_api::{
@@ -41,16 +39,13 @@ use crate::world_api::{
 };
 use sl_viewer_edit::buy_object::OpenBuyObject;
 
-/// The notification a pay click action raises while there is no pay dialog.
-pub const PAY_UNAVAILABLE: &str = "ClickActionPayUnavailable";
-
 /// Register the click-action answer (called from the object menu's plugin).
 pub(crate) fn build(app: &mut App) {
     app.add_message::<ClickActionRequest>()
         .add_message::<FrameObject>()
         .add_message::<OpenWebBrowser>()
         .add_message::<OpenObjectContents>()
-        .add_message::<ShowNotification>()
+        .add_message::<OpenPay>()
         .add_message::<ParcelMediaControl>()
         .add_message::<OpenBuyObject>()
         .add_systems(Update, carry_out_click_actions);
@@ -68,8 +63,8 @@ struct ClickActionOut<'w> {
     frames: MessageWriter<'w, FrameObject>,
     /// The web browser an open-media opens.
     browser: MessageWriter<'w, OpenWebBrowser>,
-    /// The notification an action with nothing behind it raises.
-    notify: MessageWriter<'w, ShowNotification>,
+    /// The object's Pay window a pay click opens.
+    pays: MessageWriter<'w, OpenPay>,
     /// The parcel media player a play click drives.
     parcel_media: MessageWriter<'w, ParcelMediaControl>,
     /// The purchase a buy click starts.
@@ -173,7 +168,12 @@ fn carry_out_click_actions(
                 }
             }
             ClickedAction::Pay => {
-                out.notify.write(ShowNotification::new(PAY_UNAVAILABLE));
+                out.pays.write(OpenPay {
+                    target: PayTarget::Object {
+                        full: summary.picked_full,
+                        root: summary.root_full,
+                    },
+                });
             }
             ClickedAction::Buy => {
                 out.buy.write(OpenBuyObject {

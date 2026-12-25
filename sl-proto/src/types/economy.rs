@@ -95,6 +95,33 @@ impl MoneyTransactionType {
     }
 }
 
+/// What a [`Session::send_money_transfer`](crate::Session::send_money_transfer)
+/// pays: the reference's `give_money` tells a group from a resident by the
+/// transfer's flags, and sends a payment to an object to the region the object
+/// is in rather than the agent's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum MoneyPayee {
+    /// A resident (an agent id), paid through the agent's region.
+    Agent,
+    /// A group: [`TransactionFlags::DEST_GROUP`] is set.
+    Group,
+    /// An object in the world: sent to the region the object is streamed
+    /// from, the agent's when it is not known.
+    Object,
+}
+
+impl MoneyPayee {
+    /// The transfer's `Flags` byte for this payee (`pack_transaction_flags`
+    /// with no group as the source).
+    #[must_use]
+    pub const fn flags(self) -> TransactionFlags {
+        match self {
+            Self::Group => TransactionFlags::DEST_GROUP,
+            Self::Agent | Self::Object => TransactionFlags::NONE,
+        }
+    }
+}
+
 /// The `Flags` byte of a `MoneyTransferRequest` (`lltransactionflags.h`): which
 /// of the transfer's parties are groups rather than agents, and whether it is a
 /// group's simultaneous land contribution. The reference viewer sets

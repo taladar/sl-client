@@ -68,6 +68,7 @@ members = [
   "sl-viewer-launch",
   "sl-viewer-map",
   "sl-viewer-media",
+  "sl-viewer-money",
   "sl-viewer-notices",
   "sl-viewer-notifications",
   "sl-viewer-people",
@@ -182,6 +183,7 @@ sl-viewer-kit = { path = "sl-viewer-kit", version = "0.1.0" }
 sl-viewer-launch = { path = "sl-viewer-launch", version = "0.1.0" }
 sl-viewer-map = { path = "sl-viewer-map", version = "0.1.0" }
 sl-viewer-media = { path = "sl-viewer-media", version = "0.1.0" }
+sl-viewer-money = { path = "sl-viewer-money", version = "0.1.0" }
 sl-viewer-notices = { path = "sl-viewer-notices", version = "0.1.0" }
 sl-viewer-notifications = { path = "sl-viewer-notifications", version = "0.1.0" }
 sl-viewer-people = { path = "sl-viewer-people", version = "0.1.0" }

@@ -26,7 +26,7 @@ use crate::types::{
     ScriptPermissions, StartLocationSlot, SurfaceInfo, TaskInventoryKey, TeleportFlags,
     TextureEntry, Throttle, UpdateGroupInfoParams, ViewerEffect, Wearable,
 };
-use crate::types::{GroupNoticeKey, ProposalVoteId};
+use crate::types::{GroupNoticeKey, ProposalVoteId, TransactionFlags};
 use sl_types::chat::ChatChannel;
 use sl_types::key::{
     AgentKey, ClassifiedKey, FriendKey, GroupKey, InventoryFolderKey, InventoryKey, ObjectKey,
@@ -381,6 +381,23 @@ const REZ_ATTACHMENTS_PER_PACKET: usize = 4;
 /// leave): one zero byte, the reference's `EMPTY_BINARY_BUCKET` of size 1
 /// (`llinstantmessage.cpp:46`), which it packs where a message carries none.
 pub(crate) const EMPTY_BINARY_BUCKET: [u8; 1] = [0];
+
+/// What a `ParcelBuy` agrees to: the price and area, the group named and
+/// whether it is bought for that group, and whether the buyer's contribution
+/// to the parcel's group goes back.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ParcelBuyTerms {
+    /// The agreed price in L$.
+    pub(crate) price: i32,
+    /// The parcel area in m².
+    pub(crate) area: i32,
+    /// The group the buy names.
+    pub(crate) group_id: Option<GroupKey>,
+    /// Whether the purchase is group-owned.
+    pub(crate) is_group_owned: bool,
+    /// Whether the buyer's group contribution is taken back.
+    pub(crate) remove_contribution: bool,
+}
 
 /// The reference viewer's `LL_PATH_CACHE` (`ELLPath` in `lldir.h`), the remote
 /// path it names in every `RequestXfer` for a file the simulator generated.
@@ -3789,10 +3806,12 @@ impl Circuit {
     }
 
     /// Queues a `MoneyTransferRequest` reliably: pay `amount` L$ to `dest` with
-    /// the given transaction type and description. The source is this agent.
+    /// the given transaction type and description. The source is this agent;
+    /// `flags` says which parties are groups.
     pub(crate) fn send_money_transfer(
         &mut self,
         dest: Uuid,
+        flags: TransactionFlags,
         amount: i32,
         transaction_type: i32,
         description: &str,
@@ -3806,9 +3825,9 @@ impl Circuit {
             money_data: MoneyTransferRequestMoneyDataBlock {
                 source_id: self.agent_id.uuid(),
                 dest_id: dest,
-                // Flags and the aggregate-permission hints are unused for a plain
-                // avatar/object payment; the simulator ignores them.
-                flags: 0,
+                // The aggregate-permission hints are the reference's
+                // `AP_EMPTY`: unused for a payment.
+                flags: flags.0,
                 amount,
                 aggregate_perm_next_owner: 0,
                 aggregate_perm_inventory: 0,
@@ -4004,10 +4023,7 @@ impl Circuit {
     pub(crate) fn send_parcel_buy(
         &mut self,
         local_id: RegionLocalParcelId,
-        price: i32,
-        area: i32,
-        group_id: Option<GroupKey>,
-        is_group_owned: bool,
+        terms: ParcelBuyTerms,
         now: Instant,
     ) -> Result<(), WireError> {
         let message = AnyMessage::ParcelBuy(ParcelBuy {
@@ -4016,13 +4032,16 @@ impl Circuit {
                 session_id: self.session_id,
             },
             data: ParcelBuyDataBlock {
-                group_id: group_id.map_or_else(Uuid::nil, |g| g.uuid()),
-                is_group_owned,
-                remove_contribution: false,
+                group_id: terms.group_id.map_or_else(Uuid::nil, |g| g.uuid()),
+                is_group_owned: terms.is_group_owned,
+                remove_contribution: terms.remove_contribution,
                 local_id: local_id.0,
                 r#final: true,
             },
-            parcel_data: ParcelBuyParcelDataBlock { price, area },
+            parcel_data: ParcelBuyParcelDataBlock {
+                price: terms.price,
+                area: terms.area,
+            },
         });
         self.send(&message, Reliability::Reliable, now)
     }

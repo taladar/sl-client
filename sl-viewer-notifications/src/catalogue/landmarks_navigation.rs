@@ -79,6 +79,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: None,
         }),
@@ -124,6 +125,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "new_name",
             default_key: Some("notification-rename-landmark-default"),
         }),
@@ -309,6 +311,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "label",
             default_key: Some("notification-region-tracker-add-default"),
         }),

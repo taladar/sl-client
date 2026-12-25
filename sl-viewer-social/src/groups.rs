@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::short_id;
 use bevy::prelude::*;
-use sl_client_bevy::{Command, GroupKey, GroupMembership, SlCommand, TextureKey, Uuid};
+use sl_client_bevy::{Command, GroupKey, GroupMembership, LandArea, SlCommand, TextureKey, Uuid};
 
 /// The point in a frame at which [`GroupsModel`] is settled for the frame.
 ///
@@ -52,6 +52,11 @@ pub struct GroupsModel {
     ///
     /// [`group_powers`]: sl_client_bevy::group_powers
     powers: BTreeMap<GroupKey, u64>,
+    /// The agent's land-tier contribution to each member group, in square
+    /// metres, from the same `AgentGroupDataUpdate` — what Buy Land asks
+    /// before offering to take a group parcel's contribution back
+    /// (`LLAgent::getGroupContribution`).
+    contributions: BTreeMap<GroupKey, LandArea>,
     /// The currently-active (worn) group, if any.
     active: Option<GroupKey>,
     /// The own agent's active group **title** (e.g. `"Officer"`), from the
@@ -79,7 +84,10 @@ impl GroupsModel {
         self.accept_notices.clear();
         self.insignia.clear();
         self.powers.clear();
+        self.contributions.clear();
         for membership in memberships {
+            self.contributions
+                .insert(membership.group_id, membership.contribution);
             self.groups
                 .insert(membership.group_id, membership.group_name.clone());
             self.accept_notices
@@ -111,6 +119,16 @@ impl GroupsModel {
     #[must_use]
     pub fn powers_in(&self, group: GroupKey) -> u64 {
         self.powers.get(&group).copied().unwrap_or(0)
+    }
+
+    /// The agent's land-tier contribution to `group`, in square metres; none
+    /// to a group it is not in (`LLAgent::getGroupContribution`).
+    #[must_use]
+    pub fn contribution_to(&self, group: GroupKey) -> LandArea {
+        self.contributions
+            .get(&group)
+            .copied()
+            .unwrap_or(LandArea::ZERO)
     }
 
     /// The insignia texture of a member `group`, if known — the group-notice toast

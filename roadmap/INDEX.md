@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 243 |
+| ready | 242 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1781 |
+| done | 1782 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2260** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (243)
+## ready (242)
 
 ### viewer
 
@@ -613,9 +613,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-minimap-menu-land-items`](ready/viewer-minimap-menu-land-items.md) —
   Minimap context menu — About Land / Place Profile / World Map (blocked by
   `viewer-parcel-options-general` (done), `viewer-world-map-floater` (done))
-- [`viewer-money-economy-ui`](ready/viewer-money-economy-ui.md) — Money /
-  economy / L$ UI (blocked by `viewer-ui-widget-scaffold` (done),
-  `viewer-media-prim-browser` (done))
 - [`viewer-movement-controls-floater`](ready/viewer-movement-controls-floater.md)
   — Movement controls floater + stand / stop-flying buttons (blocked by
   `viewer-ui-widget-scaffold` (done))
@@ -1055,7 +1052,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1781)
+## done (1782)
 
 ### protocol
 
@@ -2358,6 +2355,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-minimap-parcel-overlay`](done/viewer-minimap-parcel-overlay.md) —
   Parcel fills & property lines on the minimap (blocked by `viewer-minimap`
   (done), `viewer-parcel-overlay-decode` (done))
+- [`viewer-money-economy-ui`](done/viewer-money-economy-ui.md) — Money / economy
+  / L$ UI (blocked by `viewer-ui-widget-scaffold` (done),
+  `viewer-media-prim-browser` (done))
 - [`viewer-mouselook-own-head-visible-from-inside`](done/viewer-mouselook-own-head-visible-from-inside.md)
   — Mouselook — parts of the own avatar's head render from the inside
 - [`viewer-movement-camera-input-tests`](done/viewer-movement-camera-input-tests.md)

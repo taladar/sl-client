@@ -8,7 +8,7 @@
 
 use bevy::prelude::*;
 
-use sl_client_bevy::LindenBalance;
+use sl_client_bevy::{LandArea, LindenBalance};
 
 /// The agent's last-known L$ balance, folded from the money read-model
 /// (`SlSessionEvent::MoneyBalance`). `None` until the first reply arrives; the
@@ -19,6 +19,10 @@ use sl_client_bevy::LindenBalance;
 pub struct AgentBalance {
     /// The current balance, or `None` before the first reply.
     balance: Option<LindenBalance>,
+    /// The land the agent's tier is committed to, in square metres, from the
+    /// same reply (`SquareMetersCommitted`, the reference's
+    /// `gStatusBar->getSquareMetersCommitted()`).
+    square_meters_committed: Option<LandArea>,
 }
 
 impl AgentBalance {
@@ -38,5 +42,16 @@ impl AgentBalance {
     #[must_use]
     pub fn linden_dollars(&self) -> Option<i64> {
         self.balance.as_ref().and_then(LindenBalance::to_i64)
+    }
+
+    /// The land the agent's tier is committed to, once the grid said it.
+    #[must_use]
+    pub const fn square_meters_committed(&self) -> Option<LandArea> {
+        self.square_meters_committed
+    }
+
+    /// Take the committed land a reply stated.
+    pub const fn set_square_meters_committed(&mut self, area: LandArea) {
+        self.square_meters_committed = Some(area);
     }
 }

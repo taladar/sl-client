@@ -203,6 +203,41 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::buy_currency::BUY_CURRENCY_FLOATER_ID,
+        summary: "Buy L$ (legacy): buying currency through the grid's economy helper — what \
+                  the L$ are for and its price, the balance, the L$ required, the amount, \
+                  the helper's estimate, the new balance and the Buy now / Cancel row.",
+        spec: crate::buy_currency::buy_currency_floater_spec,
+        content: crate::buy_currency::spawn_buy_currency_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_buy_currency.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
+        id: crate::buy_currency::BUY_CURRENCY_HTML_FLOATER_ID,
+        summary: "Buy L$ (packs page): Second Life's currency packs page in an embedded \
+                  browser, with the shortfall the purchase is for.",
+        spec: crate::buy_currency::buy_currency_html_floater_spec,
+        content: crate::buy_currency::spawn_buy_currency_html_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_buy_currency_html.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
+        id: crate::buy_land::BUY_LAND_FLOATER_ID,
+        summary: "Buy Land: the region and its estate covenant with I Agree beside the \
+                  parcel, its price and what buying it takes — the membership, the land \
+                  use, the payment and the L$ to buy — and the Purchase / Cancel row.",
+        spec: crate::buy_land::buy_land_floater_spec,
+        content: crate::buy_land::spawn_buy_land_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_buy_land.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
         id: "buy-object",
         summary: "Buy: an object for sale, original or a copy, with what its next owner may \
                   not do, the contents that come with it, the price and the seller, and the \
@@ -477,6 +512,18 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::money_tracker::MONEY_TRACKER_FLOATER_ID,
+        summary: "Money Tracker: the payments made and received this session — time, name \
+                  and amount, newest first — with the totals, Always track payments and \
+                  Clear.",
+        spec: crate::money_tracker::money_tracker_floater_spec,
+        content: crate::money_tracker::spawn_money_tracker_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_fs_money_tracker.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: "my-environments",
         summary: "My Environments: every settings asset in inventory over the three kind \
                   checkboxes and the name filter, with the creators and the trash under it.",
@@ -531,6 +578,30 @@ pub const FLOATERS: &[FloaterElement] = &[
         reference: ReferenceFloater::Xui {
             file: "floater_360capture.xml",
             can_minimize: true,
+        },
+    },
+    FloaterElement {
+        id: crate::pay::PAY_OBJECT_FLOATER_ID,
+        summary: "Pay (object): paying a prim through its money script — the owner, the object, \
+                  the quick amounts the script offers, the amount field unless the script \
+                  hides it, and the Pay / Cancel row.",
+        spec: crate::pay::pay_object_floater_spec,
+        content: crate::pay::spawn_pay_object_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_pay_object.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
+        id: crate::pay::PAY_RESIDENT_FLOATER_ID,
+        summary: "Pay Resident: paying a resident or a group directly — the payee, the four \
+                  quick amounts, an amount of the payer's own, the optional message and the \
+                  Pay / Cancel row.",
+        spec: crate::pay::pay_resident_floater_spec,
+        content: crate::pay::spawn_pay_resident_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_pay.xml",
+            can_minimize: false,
         },
     },
     FloaterElement {

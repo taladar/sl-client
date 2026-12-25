@@ -9147,6 +9147,7 @@ dependencies = [
  "sl-viewer-launch",
  "sl-viewer-map",
  "sl-viewer-media",
+ "sl-viewer-money",
  "sl-viewer-notices",
  "sl-viewer-notifications",
  "sl-viewer-people",
@@ -10213,6 +10214,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sl-viewer-money"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_flair",
+ "pretty_assertions",
+ "reqwest",
+ "sl-client-bevy",
+ "sl-notecard",
+ "sl-settings",
+ "sl-viewer-intents",
+ "sl-viewer-inventory",
+ "sl-viewer-kit",
+ "sl-viewer-media",
+ "sl-viewer-notices",
+ "sl-viewer-notifications",
+ "sl-viewer-platform",
+ "sl-viewer-settings",
+ "sl-viewer-social",
+ "sl-viewer-ui-core",
+ "sl-viewer-ui-widgets",
+ "sl-viewer-world-api",
+]
+
+[[package]]
 name = "sl-viewer-notices"
 version = "0.1.0"
 dependencies = [
@@ -10514,7 +10540,6 @@ dependencies = [
  "sl-viewer-intents",
  "sl-viewer-inventory",
  "sl-viewer-kit",
- "sl-viewer-notifications",
  "sl-viewer-people",
  "sl-viewer-places",
  "sl-viewer-social",

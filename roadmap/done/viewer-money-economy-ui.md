@@ -2,7 +2,7 @@
 id: viewer-money-economy-ui
 title: Money / economy / L$ UI
 topic: viewer
-status: ready
+status: done
 origin: reference-viewer feature-cluster survey (2026-07)
 blocked_by: [viewer-ui-widget-scaffold, viewer-media-prim-browser]
 ---
@@ -127,3 +127,61 @@ where the reference opens the Buy L$ floater (`LLBuyCurrencyHTML`,
 `this_object_costs`); answer it there once that floater exists. The status
 bar's `AgentBalance` moved to `sl-viewer-kit` `agent_balance` so the purchase
 can read it.
+
+## Done (2026-12-25)
+
+A new crate, `sl-viewer-money`, holds the windows; they are opened through
+`sl-viewer-intents` (`OpenPay`, `OpenBuyCurrency`, `OpenBuyLand`).
+
+- **Pay** (`pay`): Pay Resident (resident or group) and the object's Pay,
+  the payee a name link to their profile,
+  from the avatar, attachment and object pies, the profile (whose old
+  amount row is gone) and a Pay click action (`ClickActionPayUnavailable`
+  dropped). The object's layout comes from its `PayPriceReply`
+  (`PAY_HIDE`, `PAY_DEFAULT`, script amounts), nothing awaited for OpenSim's
+  silence on a layout of zeros. RLV `@pay` / `@buy`, `DoNotDisturbModePay`,
+  `PayConfirmation` above `FSPaymentConfirmationThreshold`, a payment the
+  balance does not cover opening Buy L$, auto-unblock on payment. The wire
+  side gained the typed `MoneyPayee`.
+- **Buy L$** (`buy_currency`): the routing (packs page in the embedded
+  browser on Second Life with `BuyCurrencyHTML`, the 501 and add-payment
+  probes, the payment-info check through the own profile) and the legacy
+  window over the economy helper. The helper calls are a new sans-IO
+  protocol (`sl-proto` `economy_helper`: `EconomyCall` /
+  `EconomyReply` for `getCurrencyQuote`, `buyCurrency`,
+  `preflightBuyLandPrep`, `buyLandPrep`) run by both runtimes, with REPL
+  commands. `ConfirmPurchasePassword` gained a masked input. Opened from
+  Avatar ▸ Buy L$, the status bar's *BUY L$* (the balance itself now asks
+  for a fresh balance on click), Pay, and Buy / Buy Contents'
+  `NotEnoughCurrency` (now Buy L$ for the shortfall). A region naming a new
+  `currency-base-uri` other than the grid's own `economy` helper raises
+  `CurrencyURIOverrideReceived` (the login URI is now on `SlIdentity`).
+- **Buy Land** (`buy_land`): the land pie's Buy This Land (the clicked
+  parcel) and World ▸ Buy This Land (the agent's): the region with its
+  covenant (`Notecard::read_text`, now shared with About Region) and
+  I Agree, the parcel, the reference's refusals, the preflight's
+  membership / land-use / payment steps, the L$ to buy (the shortfall with
+  the preflight's estimate, or a typed amount quoted by `getCurrencyQuote`), the
+  confirmation by the helper's token, the `ParcelBuy` straight away or after
+  `buyLandPrep`, `CannotCloseFloaterBuyLand` while the helper is asked, and
+  the group-contribution removal (`Command::BuyParcel` gained
+  `remove_contribution`; `GroupsModel::contribution_to`,
+  `AgentBalance::square_meters_committed`,
+  `group_powers::LAND_SET_SALE_INFO`).
+- **Money Tracker** (`money_tracker`): Avatar ▸ Money Tracker, Firestorm's
+  window with the totals, Track when closed (`FSAlwaysTrackPayments`), and
+  the rows' copy and delete menu.
+
+Deliberate differences, also in the module documentation: one window of
+each pay kind (a second request replaces it); an unknown balance does not
+refuse a payment or purchase; the grid's own helper named by a region is
+not announced as a third-party portal; no
+`secondlife:///app/buycurrencyhtml/…` links routed; a packs page that fails
+is told by its load error, not its HTTP status; no payment and currency
+links in the legacy window; Buy Land shows no parcel snapshot or step
+badges, does not grey the menu
+entries by `canAgentBuyParcel`, and never sees a multi-parcel selection.
+Not done here: the transaction history (web-only in the reference), the
+add-payment-method floater (registered upstream but never opened),
+marketplace access ([[viewer-inventory-marketplace-operations]]), and the
+payment lines in chat ([[viewer-generated-chat-notices]]).

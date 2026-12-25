@@ -33,6 +33,7 @@ use super::{
 };
 use crate::FolderState;
 use crate::bookkeeping_ids::ImSessionId;
+use crate::economy_helper::EconomyReply;
 use crate::marketplace::{
     Listing, ListingId, MarketplaceApiError, MarketplaceOperation, MerchantStatus,
 };
@@ -2606,6 +2607,12 @@ pub enum Event {
     /// should drop its local record (reference-viewer semantics; not
     /// an error). SL-only.
     MarketplaceListingGone(ListingId),
+    /// The answer to an economy helper call (the runtime
+    /// `EconomyHelper` command): a currency quote or purchase, a land-buy
+    /// preflight or commit — or, when the call got no answer at all (no
+    /// helper named, a transport error, an unreadable body), that call's
+    /// failure.
+    EconomyHelper(EconomyReply),
     /// An SLM request failed: the service answered with an error
     /// status, the reply body did not decode, or the request never
     /// completed (including the missing-`DirectDelivery`-capability

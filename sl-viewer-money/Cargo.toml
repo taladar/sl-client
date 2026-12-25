@@ -1,0 +1,49 @@
+[package]
+name = "sl-viewer-money"
+description = "The Second Life / OpenSim viewer's money windows: paying residents, groups and objects, buying currency and land, and the payment tracker"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+repository.workspace = true
+license.workspace = true
+keywords = ["secondlife", "opensim", "viewer", "economy"]
+categories = ["game-development"]
+exclude.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Not a workspace dependency: members disagree about `default-features`, so the
+# spec stays per-crate (see the root manifest).
+bevy = { version = "0.20.1" }
+# The table rows' selection class. Already in the closure through
+# sl-viewer-ui-core; the package set is unchanged.
+bevy_flair = { version = "0.9.0" }
+# Buy L$'s probes of Second Life's packs page, as sl-viewer-media asks.
+reqwest = { workspace = true, features = ["blocking", "rustls"] }
+sl-client-bevy = { workspace = true, features = [
+  "bevy_pbr",
+] }
+# Buy Land reads the estate covenant's notecard.
+sl-notecard = { path = "../sl-notecard", version = "0.1.0" }
+sl-settings = { workspace = true }
+sl-viewer-intents = { workspace = true }
+sl-viewer-inventory = { workspace = true }
+sl-viewer-kit = { workspace = true }
+sl-viewer-media = { workspace = true }
+# The payee's name link (`ui_name_link`).
+sl-viewer-notices = { workspace = true }
+sl-viewer-notifications = { workspace = true }
+sl-viewer-platform = { workspace = true }
+sl-viewer-settings = { workspace = true }
+sl-viewer-social = { workspace = true }
+sl-viewer-ui-core = { workspace = true }
+sl-viewer-ui-widgets = { workspace = true }
+sl-viewer-world-api = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

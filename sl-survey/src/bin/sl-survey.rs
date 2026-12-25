@@ -865,6 +865,7 @@ impl Survey {
             | Event::MarketplaceInventoryAssociated(_)
             | Event::MarketplaceListingDeleted(_)
             | Event::MarketplaceListingGone(_)
+            | Event::EconomyHelper(_)
             | Event::MarketplaceError { .. }
             | Event::Ping { .. }
             | Event::Environment(_)

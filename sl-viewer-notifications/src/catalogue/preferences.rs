@@ -1289,6 +1289,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: Some("notification-save-setting-as-default"),
         }),

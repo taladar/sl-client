@@ -94,6 +94,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OFFER_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: Some("notification-add-friend-with-message-default"),
         }),
@@ -461,6 +462,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: CREATE_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: Some("notification-add-new-contact-set-default"),
         }),
@@ -548,6 +550,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: CREATE_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: None,
         }),
@@ -565,6 +568,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: CREATE_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: None,
         }),

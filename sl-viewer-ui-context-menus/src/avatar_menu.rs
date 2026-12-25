@@ -143,6 +143,11 @@ pub const TARGET_NOT_FRIEND: &str = "target-not-friend";
 /// `menu_pie_avatar_other.xml`).
 pub const TARGET_NAME_SHOWN: &str = "target-name-shown";
 
+/// Holds when the picked agent may be paid: RLV shows who they are and its
+/// `@pay` does not forbid paying residents — enables Pay, the reference's
+/// `EnablePayAvatar` (`canShowName` and `canPayAvatar`).
+pub const TARGET_PAYABLE: &str = "target-payable";
+
 /// Holds when the picked agent is **not** already pinned to "always draw in
 /// full" — enables More ▸ Render ▸ Fully.
 pub const TARGET_RENDER_NOT_FULLY: &str = "target-render-not-fully";
@@ -480,7 +485,7 @@ pub static AVATAR_OTHER_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-pay",
                 action: "pay",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_PAYABLE),
             }),
         },
         PieEntry {
@@ -840,6 +845,7 @@ impl Plugin for AvatarMenuPlugin {
             // declares them rather than assuming its answerers are present.
             .add_message::<sl_viewer_intents::RequestBlock>()
             .add_message::<sl_viewer_intents::RequestFriendship>()
+            .add_message::<sl_viewer_intents::OpenPay>()
             .add_systems(
                 Update,
                 (
@@ -936,6 +942,8 @@ struct AvatarMenuOut<'w> {
     contact_sets: MessageWriter<'w, crate::intents::OpenAddToContactSet>,
     /// The alias prompt.
     aliases: MessageWriter<'w, crate::contact_sets_panel::OpenSetPseudonym>,
+    /// The Pay Resident window.
+    pays: MessageWriter<'w, crate::intents::OpenPay>,
 }
 
 /// Rewrite the pick inspector each frame with what a pick at the cursor would
@@ -1261,6 +1269,9 @@ fn open_avatar_menu(
             }
             if display.can_show_name(request.agent.uuid()) {
                 conditions.push(TARGET_NAME_SHOWN);
+                if rlv.allows(|rlv| rlv.can_pay_avatar()) {
+                    conditions.push(TARGET_PAYABLE);
+                }
             }
             // The Render sub-pie greys out the decision already in force for
             // this person, so the pie also *reads* their standing exception.
@@ -1308,6 +1319,7 @@ fn handle_avatar_menu_actions(
         mut refetch,
         mut contact_sets,
         mut aliases,
+        mut pays,
     } = out;
     for action in actions.read() {
         if action.element != AVATAR_MENU_ELEMENT && action.element != ATTACHMENT_MENU_ELEMENT {
@@ -1363,6 +1375,12 @@ fn handle_avatar_menu_actions(
             }
             "tex-refresh" => {
                 refetch.write(RefetchAvatarTextures { agent });
+            }
+            // Pay the person (from an attachment's pie, its wearer, as the
+            // reference's `handle_give_money_dialog` pays an attachment's
+            // avatar): the pay flow asks RLV and Do Not Disturb again.
+            "pay" => {
+                pays.write(crate::intents::OpenPay::resident(agent));
             }
             "mute" => {
                 let name = avatars
@@ -1509,7 +1527,7 @@ fn clear_ground_sit_on_move(
 mod tests {
     use super::{
         AVATAR_OTHER_PIE, AVATAR_SELF_PIE, SELF_SITTING, SELF_STANDING, TARGET_NAME_SHOWN,
-        TARGET_NOT_FRIEND, UNIMPLEMENTED,
+        TARGET_NOT_FRIEND, TARGET_PAYABLE, UNIMPLEMENTED,
     };
     use crate::pie_menu::{
         Compass, PieAddress, PieConditions, PieContent, PieMenuDef, ResolvedSlot, SlotOutcome,
@@ -1828,10 +1846,19 @@ mod tests {
             !slot_at(&other, Compass::NorthWest)?.enabled,
             "Report is a placeholder and must read disabled"
         );
+        // Pay is wired (viewer-money-economy-ui), gated on the person being
+        // payable (`EnablePayAvatar`): shown by name and RLV's `@pay` clear.
         assert!(
             !slot_at(&other, Compass::SouthWest)?.enabled,
-            "Pay is a placeholder and must read disabled"
+            "Pay must grey while the person is not payable"
         );
+        let payable = resolve_slots(
+            &AVATAR_OTHER_PIE,
+            &PieConditions::new([TARGET_NAME_SHOWN, TARGET_PAYABLE]),
+        );
+        let pay = slot_at(&payable, Compass::SouthWest)?;
+        assert_eq!(pay.outcome, SlotOutcome::Action("pay"));
+        assert!(pay.enabled, "Pay must be live for a payable person");
         // Profile went live with the profile floater: gated only on RLV's
         // `@shownames`, like IM.
         let profile = slot_at(&other, Compass::East)?;

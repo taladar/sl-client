@@ -102,7 +102,7 @@ use sl_client_bevy::{AgentKey, Command, SlAgentParcel, SlCommand, SurfaceInfo};
 
 use crate::avatar_menu::{
     AvatarMenuTarget, OTHER_MUTE_PIE, SELF_RESET_PIE, SELF_SITTING, SELF_STANDING,
-    TARGET_NAME_SHOWN, TARGET_NOT_FRIEND,
+    TARGET_NAME_SHOWN, TARGET_NOT_FRIEND, TARGET_PAYABLE,
 };
 use crate::derender::RequestDerender;
 use crate::edit_tool::BuildToolsSurfaces;
@@ -669,7 +669,7 @@ pub static ATTACHMENT_OTHER_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-pay",
                 action: "pay",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_PAYABLE),
             }),
         },
         PieEntry {
@@ -844,6 +844,10 @@ fn open_attachment_menu(
             }
             if display.can_show_name(wearer.uuid()) {
                 conditions.push(TARGET_NAME_SHOWN);
+                // Pay pays the wearer (`EnablePayAvatar`).
+                if rlv.allows(|rlv| rlv.can_pay_avatar()) {
+                    conditions.push(TARGET_PAYABLE);
+                }
             }
             &ATTACHMENT_OTHER_PIE
         };
@@ -954,7 +958,9 @@ mod tests {
         ATTACHMENT_OTHER_PIE, ATTACHMENT_SELF_PIE, SELF_MORE_PIE, TARGET_DROPPABLE,
         TARGET_TOUCHABLE,
     };
-    use crate::avatar_menu::{SELF_SITTING, SELF_STANDING, TARGET_NAME_SHOWN, TARGET_NOT_FRIEND};
+    use crate::avatar_menu::{
+        SELF_SITTING, SELF_STANDING, TARGET_NAME_SHOWN, TARGET_NOT_FRIEND, TARGET_PAYABLE,
+    };
     use crate::menu::UNIMPLEMENTED;
     use crate::object_menu::TARGET_EDITABLE;
     use crate::pie_menu::{
@@ -1248,16 +1254,22 @@ mod tests {
             "Add as Friend must be disabled for a friend"
         );
         // The placeholders: present, disabled — until the sentinel is held.
-        for (point, name) in [
-            (Compass::North, "Go To"),
-            (Compass::NorthWest, "Report"),
-            (Compass::SouthWest, "Pay"),
-        ] {
+        for (point, name) in [(Compass::North, "Go To"), (Compass::NorthWest, "Report")] {
             assert!(
                 !slot_at(&stranger, point)?.enabled,
                 "{name} is a placeholder and must read disabled until it is wired"
             );
         }
+        // Pay pays the wearer, when the wearer is payable.
+        assert!(
+            !slot_at(&stranger, Compass::SouthWest)?.enabled,
+            "Pay must grey while the wearer is not payable"
+        );
+        let payable = resolve_slots(&ATTACHMENT_OTHER_PIE, &PieConditions::new([TARGET_PAYABLE]));
+        assert!(
+            slot_at(&payable, Compass::SouthWest)?.enabled,
+            "Pay must be live for a payable wearer"
+        );
         let held = resolve_slots(&ATTACHMENT_OTHER_PIE, &PieConditions::new([UNIMPLEMENTED]));
         assert!(
             slot_at(&held, Compass::North)?.enabled,

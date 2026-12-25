@@ -84,6 +84,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: Some("notification-save-wearable-as-default"),
         }),
@@ -101,6 +102,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "message",
             default_key: Some("notification-save-outfit-as-default"),
         }),
@@ -118,6 +120,7 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore_key: None,
         form: OK_CANCEL_FORM,
         input: Some(NotificationInput {
+            masked: false,
             name: "new_name",
             default_key: Some("notification-rename-outfit-default"),
         }),

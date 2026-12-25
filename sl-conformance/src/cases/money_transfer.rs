@@ -1,7 +1,9 @@
 //! Send a small L$ gift from the primary to the secondary and confirm the
 //! payer's `MoneyBalanceReply` echoes the transfer.
 
-use sl_client_tokio::{Command, Event, LindenAmount, MoneyBalance, MoneyTransactionType};
+use sl_client_tokio::{
+    Command, Event, LindenAmount, MoneyBalance, MoneyPayee, MoneyTransactionType,
+};
 
 use crate::context::{TestContext, TestFailure};
 use crate::grid::Grid;
@@ -81,6 +83,7 @@ impl GridTest for MoneyTransfer {
             ctx.primary()
                 .send(Command::SendMoneyTransfer {
                     dest: secondary_id.uuid(),
+                    payee: MoneyPayee::Agent,
                     amount: GIFT_AMOUNT,
                     kind: MoneyTransactionType::Gift,
                     description: "sl-conformance money-transfer".to_owned(),
@@ -142,6 +145,7 @@ impl GridTest for MoneyTransfer {
                     ctx.secondary_or_fail()?
                         .send(Command::SendMoneyTransfer {
                             dest: primary_id.uuid(),
+                            payee: MoneyPayee::Agent,
                             amount: GIFT_AMOUNT,
                             kind: MoneyTransactionType::Gift,
                             description: "sl-conformance money-transfer (return)".to_owned(),

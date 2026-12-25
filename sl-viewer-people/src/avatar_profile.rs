@@ -57,9 +57,9 @@ use bevy::ui_widgets::ValueChange;
 use sl_client_bevy::{
     AgentKey, AvatarClassified, AvatarGroupMembership, AvatarPick, AvatarProperties,
     ClassifiedCategory, ClassifiedInfo, ClassifiedKey, ClassifiedUpdate, Command, FriendKey,
-    GlobalCoordinates, GroupKey, LindenAmount, MoneyTransactionType, MuteType, PickInfo, PickKey,
-    PickUpdate, ProfileUpdate, RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlIdentity,
-    SlSessionEvent, TextureKey, Uuid, Vector,
+    GlobalCoordinates, GroupKey, LindenAmount, MuteType, PickInfo, PickKey, PickUpdate,
+    ProfileUpdate, RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlIdentity, SlSessionEvent,
+    TextureKey, Uuid, Vector,
 };
 use sl_viewer_ui_core::double_click::DoubleClickWindow;
 use sl_viewer_ui_core::scrollbar::{ScrollTarget, spawn_scrollbar};
@@ -372,8 +372,6 @@ pub(crate) struct ProfileUi {
     fl_about_field: Option<Entity>,
     /// The Notes field.
     notes_field: Option<Entity>,
-    /// The Pay amount field (another avatar only).
-    pay_amount_field: Option<Entity>,
     /// The selected pick's name field (own profile only).
     pick_name_field: Option<Entity>,
     /// The selected pick's description field (own profile only).
@@ -461,7 +459,7 @@ enum ProfileAction {
     /// the OS clipboard, for pasting into chat / a notecard (the reference
     /// profile's "Copy" → agent SLURL).
     CopySlurl,
-    /// Pay the shown avatar the amount in the Pay field.
+    /// Pay the shown avatar, in the Pay Resident window.
     Pay,
     /// Flip the own profile's "Show in search" checkbox (saved on Save).
     ToggleShowInSearch,
@@ -523,6 +521,7 @@ impl Plugin for AvatarProfilePlugin {
         }
         app.init_resource::<ProfileGroupClick>()
             .add_message::<OpenAvatarProfile>()
+            .add_message::<crate::intents::OpenPay>()
             .add_systems(
                 Update,
                 (
@@ -664,7 +663,6 @@ impl ProfileUi {
             web_status: None,
             fl_about_field: None,
             notes_field: None,
-            pay_amount_field: None,
             pick_name_field: None,
             pick_desc_field: None,
             classified_name_field: None,
@@ -1232,7 +1230,6 @@ fn build_second_life_structure(
 ) {
     let font_size = ui.font_size;
     ui.about_field = None;
-    ui.pay_amount_field = None;
     let name_row = spawn_labeled_row(commands, panel, "profile-name", font_size);
     ui.sl_handles.name = Some(spawn_value_node(commands, name_row, LABEL_COLOR, font_size));
     let key_row = spawn_labeled_row(commands, panel, "profile-key", font_size);
@@ -1411,6 +1408,16 @@ fn build_second_life_structure(
             8,
             font_size,
         );
+        // The reference's Pay (`LLAvatarActions::pay`): the Pay Resident
+        // window, which asks the amount.
+        spawn_action_button(
+            commands,
+            buttons,
+            "profile-pay",
+            ProfileAction::Pay,
+            9,
+            font_size,
+        );
         spawn_disabled_button(commands, buttons, "profile-find-on-map", font_size);
         spawn_disabled_button(commands, buttons, "profile-invite-to-group", font_size);
         spawn_section_label(commands, panel, "profile-share", font_size);
@@ -1419,26 +1426,6 @@ fn build_second_life_structure(
             panel,
             "profile-share-hint",
             DIM_LABEL_COLOR,
-            font_size,
-        );
-        let pay_row = spawn_labeled_row(commands, panel, "profile-pay-amount", font_size);
-        ui.pay_amount_field = Some(spawn_text_input(
-            commands,
-            pay_row,
-            &TextInputSpec {
-                initial: "1".to_owned(),
-                font_size,
-                width_glyphs: 8.0,
-                tab_index: 7,
-                ..TextInputSpec::new("profile-pay-amount", TextInputKind::NonNegativeInteger)
-            },
-        ));
-        spawn_action_button(
-            commands,
-            pay_row,
-            "profile-pay",
-            ProfileAction::Pay,
-            8,
             font_size,
         );
     }
@@ -2942,6 +2929,8 @@ struct ProfileActionOut<'w, 's> {
     conversations: MessageWriter<'w, OpenConversation>,
     /// The add-to-set floater.
     contact_sets: MessageWriter<'w, crate::intents::OpenAddToContactSet>,
+    /// The Pay Resident window.
+    pays: MessageWriter<'w, crate::intents::OpenPay>,
 }
 
 /// Dispatch a clicked profile button to the behaviour behind it, **in the
@@ -3034,18 +3023,7 @@ fn on_profile_action(
                 info!("profile: RLV forbids paying residents");
                 return;
             }
-            let Some(amount) = read(ui.pay_amount_field)
-                .and_then(|amount| amount.trim().parse::<u64>().ok())
-                .filter(|amount| *amount > 0)
-            else {
-                return;
-            };
-            out.sl_commands.write(SlCommand(Command::SendMoneyTransfer {
-                dest: target.uuid(),
-                amount: LindenAmount(amount),
-                kind: MoneyTransactionType::Gift,
-                description: String::new(),
-            }));
+            out.pays.write(crate::intents::OpenPay::resident(target));
         }
         // The two checkbox actions arrive as a `ValueChange` on the checkbox
         // itself (`on_profile_check`) rather than as a press on a button, so

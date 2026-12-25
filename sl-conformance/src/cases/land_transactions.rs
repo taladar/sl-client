@@ -1270,6 +1270,7 @@ impl Census<'_> {
             area: self.plot.area,
             group_id: group,
             is_group_owned: false,
+            remove_contribution: false,
         })
     }
 }

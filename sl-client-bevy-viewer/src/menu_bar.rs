@@ -133,6 +133,10 @@ const BLACKLIST_OPEN: &str = "asset-blacklist-open";
 /// the check mark on the World ▸ Animation Explorer entry.
 const ANIMATION_EXPLORER_OPEN: &str = "animation-explorer-open";
 
+/// The condition key that holds while the Money Tracker is open — drives the
+/// check mark on the Avatar ▸ Money Tracker entry.
+const MONEY_TRACKER_OPEN: &str = "money-tracker-open";
+
 /// The condition key that holds while the Phototools window is open — drives
 /// the check mark on the World ▸ Photo and Video ▸ Phototools entry.
 const PHOTOTOOLS_OPEN: &str = "phototools-open";
@@ -327,6 +331,10 @@ static AVATAR_HEALTH_MENU: MenuDef = MenuDef {
 static AVATAR_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-avatar",
     items: &[
+        // Buying L$ (viewer-money-economy-ui), routed to the packs page or the
+        // economy helper's window as the reference's BuyCurrency routes it.
+        MenuItemDef::Command(MenuCommand::new("menu-bar-buy-currency", "buy-currency")),
+        MenuItemDef::Separator,
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-preferences", "toggle-preferences")
                 .accel("Ctrl+P")
@@ -344,6 +352,12 @@ static AVATAR_MENU: MenuDef = MenuDef {
         MenuItemDef::Submenu(&MOVEMENT_MENU),
         MenuItemDef::Separator,
         MenuItemDef::Submenu(&AVATAR_HEALTH_MENU),
+        // The Money Tracker (viewer-money-economy-ui), where the reference
+        // keeps it, after the snapshot entries below Avatar Health.
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-money-tracker", "toggle-money-tracker")
+                .checked_when(MONEY_TRACKER_OPEN),
+        ),
         MenuItemDef::Separator,
         MenuItemDef::Command(MenuCommand::new("menu-bar-quit", "quit").accel("Ctrl+Q")),
     ],
@@ -648,6 +662,9 @@ static WORLD_MENU: MenuDef = MenuDef {
         // The Region / Estate floater (viewer-region-options-*) on the agent's
         // current region.
         MenuItemDef::Command(MenuCommand::new("menu-bar-region-estate", "about-region")),
+        // Buy This Land (viewer-money-economy-ui): the Buy Land window on the
+        // agent's own parcel, the reference's World ▸ Buy This Land.
+        MenuItemDef::Command(MenuCommand::new("menu-bar-buy-land", "buy-land")),
         MenuItemDef::Separator,
         // The Animation Explorer (viewer-animation-explorer): what was started
         // on the own avatar, by whom. The reference keeps it in the World menu,
@@ -1004,6 +1021,10 @@ impl Plugin for TopMenuBarPlugin {
             // And the wire Sit Down / Stand Up write to, and the ground sit
             // they record (the avatar menu's, which a menu-only fold lacks).
             .add_message::<sl_client_bevy::SlCommand>()
+            // And the money windows' openers, which the money plugins
+            // register and a menu-only fold does not mount.
+            .add_message::<crate::intents::OpenBuyCurrency>()
+            .add_message::<crate::intents::OpenBuyLand>()
             .init_resource::<crate::world_api::SelfGroundSit>()
             .add_systems(
                 Startup,
@@ -1150,6 +1171,10 @@ struct TopMenuOut<'w> {
     flycam: MessageWriter<'w, crate::world_api::ToggleFlycam>,
     /// A new web browser window.
     web_browser: MessageWriter<'w, crate::intents::OpenWebBrowser>,
+    /// Avatar ▸ Buy L$.
+    buy_currency: MessageWriter<'w, crate::intents::OpenBuyCurrency>,
+    /// World ▸ Buy This Land.
+    buy_land: MessageWriter<'w, crate::intents::OpenBuyLand>,
 }
 
 /// Recompute the bar's live conditions each frame from the world.
@@ -1198,6 +1223,7 @@ fn update_top_menu_conditions(
     let experiences_open = open(crate::experiences_floater::EXPERIENCES_FLOATER_ID);
     let blacklist_open = open(crate::asset_blacklist::BLACKLIST_FLOATER_ID);
     let animation_explorer_open = open(crate::animation_explorer::ANIMATION_EXPLORER_FLOATER_ID);
+    let money_tracker_open = open(crate::money_tracker::MONEY_TRACKER_FLOATER_ID);
     let phototools_open = open(crate::phototools::PHOTOTOOLS_FLOATER_ID);
     let render_settings_open = open(crate::avatar_render_floater::RENDER_SETTINGS_FLOATER_ID);
     let rlv_console_open = open(crate::rlv_console::CONSOLE_FLOATER_ID);
@@ -1247,6 +1273,9 @@ fn update_top_menu_conditions(
     }
     if animation_explorer_open {
         wanted.push(ANIMATION_EXPLORER_OPEN);
+    }
+    if money_tracker_open {
+        wanted.push(MONEY_TRACKER_OPEN);
     }
     if phototools_open {
         wanted.push(PHOTOTOOLS_OPEN);
@@ -1482,6 +1511,8 @@ fn handle_top_menu_actions(
         mut bulk_import,
         mut flycam,
         mut web_browser,
+        mut buy_currency,
+        mut buy_land,
     } = out;
     // Whether picking the environment already pinned reverts to the shared one
     // (`EnvironmentRepeatedTogglesShared`). Read once, before the loop, because
@@ -1597,6 +1628,22 @@ fn handle_top_menu_actions(
             }
             "open-web-browser" => {
                 web_browser.write(crate::intents::OpenWebBrowser::new_window(None));
+            }
+            "buy-currency" => {
+                buy_currency.write(crate::intents::OpenBuyCurrency::default());
+            }
+            "buy-land" => {
+                buy_land.write(crate::intents::OpenBuyLand {
+                    parcel: crate::intents::BuyLandParcel::AgentParcel,
+                    for_group: false,
+                });
+            }
+            "toggle-money-tracker" => {
+                toggle_floater(
+                    &floaters,
+                    &mut panels,
+                    crate::money_tracker::MONEY_TRACKER_FLOATER_ID,
+                );
             }
             "toggle-minimap" => {
                 toggle_floater(&floaters, &mut panels, crate::minimap::MINIMAP_FLOATER_ID);
@@ -1970,6 +2017,7 @@ mod tests {
     #[test]
     fn the_menu_bar_action_table_is_pinned() {
         let expected: Vec<(String, &'static str)> = vec![
+            ("menu-bar-avatar".to_owned(), "buy-currency"),
             ("menu-bar-avatar".to_owned(), "toggle-preferences"),
             ("menu-bar-avatar".to_owned(), "toggle-inventory"),
             ("menu-bar-avatar".to_owned(), "toggle-experiences"),
@@ -1986,6 +2034,7 @@ mod tests {
                 "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
                 "stop-animations-revoke",
             ),
+            ("menu-bar-avatar".to_owned(), "toggle-money-tracker"),
             ("menu-bar-avatar".to_owned(), "quit"),
             ("menu-bar-comm".to_owned(), "toggle-conversations"),
             (
@@ -2028,6 +2077,7 @@ mod tests {
             ("menu-bar-world".to_owned(), "about-land"),
             ("menu-bar-world".to_owned(), "place-profile"),
             ("menu-bar-world".to_owned(), "about-region"),
+            ("menu-bar-world".to_owned(), "buy-land"),
             ("menu-bar-world".to_owned(), "toggle-animation-explorer"),
             ("menu-bar-world".to_owned(), "toggle-asset-blacklist"),
             ("menu-bar-world".to_owned(), "toggle-avatar-render-settings"),
