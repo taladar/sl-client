@@ -690,6 +690,9 @@ struct StatusFacts<'w, 's> {
     settings: Option<Res<'w, ViewerSettings>>,
     /// The current region, named in the bar.
     regions: Query<'w, 's, &'static SlRegionIdentity, With<SlCurrentRegion>>,
+    /// Set while the disconnect screen shows a session the grid ended, when
+    /// the bar says so rather than that it is connecting.
+    ended: Option<Res<'w, sl_viewer_world_scene::tonemap::WorldGreyedOut>>,
 }
 
 /// Rewrite the region / coordinates / parcel / balance / time / FPS read-outs
@@ -709,7 +712,9 @@ fn update_status_readouts(
         agent_parcel,
         settings,
         regions,
+        ended,
     } = facts;
+    let ended = ended.is_some_and(|ended| ended.0);
     // `@showloc` names the region and the parcel by the hidden texts and drops
     // the coordinates (`LLAgentUI::buildLocationString`).
     let region_name = regions
@@ -731,6 +736,7 @@ fn update_status_readouts(
 
     for (readout, mut text) in &mut readouts {
         let next = match readout {
+            StatusReadout::Region if ended => translator.get("status-bar-disconnected"),
             StatusReadout::Region => region_name.clone().unwrap_or_else(|| {
                 // Nothing to show before the region handshake.
                 translator.get("status-bar-connecting")

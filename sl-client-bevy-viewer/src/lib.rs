@@ -45,6 +45,7 @@ pub(crate) use sl_viewer_places::top_objects;
 pub(crate) use sl_viewer_world_avatar::animations;
 pub(crate) use sl_viewer_world_avatar::avatar_overrides;
 pub mod assembly;
+pub mod disconnect_screen;
 pub mod login_flow;
 pub mod login_grids;
 mod login_refusal;
@@ -499,6 +500,9 @@ pub enum Error {
     /// run asked to be driven that cannot be has already failed.
     #[error("could not open the automation socket")]
     AutomationSocket(#[source] sl_viewer_automation::SocketError),
+    /// The disconnect screen's Log In Again could not start the viewer again.
+    #[error("could not start the viewer again to log in")]
+    LogInAgain(#[source] std::io::Error),
 }
 
 /// Where a run keeps its secrets (`--secret-store`).
@@ -1165,7 +1169,17 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
         web: !options.disable_web_media,
         video: !options.disable_video_media,
     };
+    // This binary starts itself again when the disconnect screen's Log In
+    // Again asks it to, below.
+    app_options.log_in_again = true;
     let outcome = ViewerAppBuilder::from_options(app_options).build()?.run()?;
+    if let Some(again) = outcome.log_in_again {
+        // Started only now, once the App is gone and its settings are on disk,
+        // so the new viewer reads what this one last saved.
+        let child = crate::disconnect_screen::start_again(&again).map_err(Error::LogInAgain)?;
+        info!("session ended; logging in again as process {}", child.id());
+        return Ok(());
+    }
     if let Some(rejection) = outcome.rejected {
         // Nobody is there to decide on a retry, so a retryable rejection is
         // reported and the run ends rather than looping (a rapid re-login may

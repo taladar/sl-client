@@ -178,6 +178,9 @@ wire crate's own text for a scenario that asks for it.
   it has one (so in the user's language) and in the grid's words otherwise,
   with the `Linden_Error_Code` under it to copy, and the next try may follow
   (`e2e_login_screen`, on the Second Life flavour).
-- A viewer kicked by a second login exits cleanly, with the grid's reason in
-  its log; `viewer-disconnect-screen` is what shows it. `e2e_login` holds
-  both to each fake flavour: the refusal's words, and the kick.
+- A viewer kicked by a second login stays open on its disconnect screen
+  (`viewer-disconnect-screen`): the world greys behind the reference's
+  logged-out notice, which gives the grid's reason in its words, and the
+  notice's Quit, or View IM & Chat and then the menu's Quit, leaves cleanly.
+  `e2e_login` holds both to each fake flavour: the refusal's words, and the
+  kick.

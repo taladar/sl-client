@@ -356,6 +356,7 @@ fn build_app(settings: &EnvironmentSettings, overrides: RenderOverrides) -> App 
         .init_resource::<TextureManager>()
         .init_resource::<DecodedTextures>()
         .init_resource::<ExposureRange>()
+        .init_resource::<crate::tonemap::WorldGreyedOut>()
         .insert_resource(overrides)
         .init_resource::<FrameWrites>();
 

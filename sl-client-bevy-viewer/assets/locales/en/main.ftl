@@ -1050,6 +1050,9 @@ inventory-add-button-name = Create new
 
 # Shown in the location read-out before the region is known (still logging in).
 status-bar-connecting = Connecting…
+# Shown in the location read-out once the grid has ended the session
+# (the disconnect screen).
+status-bar-disconnected = Disconnected
 
 # The L$ balance before the first reply from the grid.
 status-bar-balance-unknown = L$ --
@@ -2313,6 +2316,7 @@ notification-button-cancel = Cancel
 notification-button-leave = Leave
 notification-button-quit = Quit
 notification-button-view-im-chat = View IM & Chat
+notification-button-log-in-again = Log In Again
 notification-ignore-checkbox = Don't show me this again
 # The session-only ignore variant (no current template uses it; kept for the
 # reference IGNORE_WITH_DEFAULT_RESPONSE_SESSION_ONLY kind).
@@ -6473,6 +6477,20 @@ login-notice-handshake = The region never let you in. Try again in a moment.
 login-notice-unreachable = The grid could not be reached.
 login-notice-kicked = The region sent you away: { $message }
 login-notice-ended = The login ended: { $message }
+
+## The disconnect screen (viewer-disconnect-screen): why a session the grid
+## ended after arrival ended, said in the logged-out notice's [MESSAGE]. A kick
+## is said in the grid's own words.
+
+# The reference's AgentLostConnection.
+disconnect-lost-connection = This region may be experiencing trouble.  Please check your connection to the Internet.
+# The reference's YouHaveBeenDisconnected.
+disconnect-dropped = You have been disconnected from the region you were in.
+# A reason this viewer has no words for yet.
+disconnect-ended = The session ended: { $message }
+# Said on arrival by a viewer that logged in again after its region went
+# down, when the login put it somewhere else.
+disconnect-landed-elsewhere = { $left } was not taking logins yet, so you are in { $arrived }.
 login-notice-fetching-grid = Asking the grid for its name…
 login-notice-bad-grid-uri = That is not a login URI: { $message }
 login-notice-grid-failed = The grid could not be added: { $message }

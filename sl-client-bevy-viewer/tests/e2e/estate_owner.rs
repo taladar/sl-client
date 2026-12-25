@@ -521,7 +521,8 @@ pub(crate) mod test {
     }
 
     /// **The kick**: Alpha kicks Beta from the Estate tab, through the avatar
-    /// picker, and Beta's viewer is told it was kicked out, and exits.
+    /// picker, and Beta's viewer is told it was kicked out, and shows it on
+    /// the disconnect screen in the grid's words. The teardown quits it.
     async fn the_owner_kicks_a_resident(stage: &Stage) -> Result<(), BodyError> {
         let alpha = &stage.viewer("Alpha")?;
         let beta_viewer = stage.viewer("Beta")?;
@@ -532,9 +533,6 @@ pub(crate) mod test {
         let kick = window.test_id("about-region-button:about-region-kick-estate");
         let _live = alpha.expect(&kick).timeout(WAIT).to_be_enabled().await?;
 
-        // Beta is about to be thrown off the grid, and exits of its own
-        // accord.
-        stage.expect_quit("Beta")?;
         let (fate, _teleport) = beta_after(&beta_viewer, async {
             let _asked = kick.click().await?;
             pick_avatar(alpha, region, "about-region-kick", beta).await
@@ -544,6 +542,11 @@ pub(crate) mod test {
             Fate::Kicked(detail) if detail.contains(KICKED_OUT) => {}
             other => return Err(format!("Beta was to be kicked out, and was {other:?}").into()),
         }
+        let _told = beta_viewer
+            .expect_notification()
+            .timeout(WAIT)
+            .to_contain(KICKED_OUT)
+            .await?;
         close_window(alpha, &window).await
     }
 
@@ -580,8 +583,7 @@ pub(crate) mod test {
             Fate::Teleported(_kind) => {}
             Fate::Kicked(detail) if stage.grid().is_err() && detail.contains(HOME_FAILED) => {
                 // Gone, as the grid does with an avatar with no home; the
-                // teardown takes the exit as its logout.
-                stage.expect_quit("Beta")?;
+                // viewer shows the disconnect until the teardown quits it.
                 if !teleport.iter().any(|kind| kind == "TeleportFailed") {
                     return Err(format!(
                         "Beta was kicked for a failed teleport home it was not told of \
@@ -591,7 +593,6 @@ pub(crate) mod test {
                 }
             }
             other => {
-                stage.expect_quit("Beta")?;
                 return Err(format!("Beta was to be sent home, and was {other:?}").into());
             }
         }

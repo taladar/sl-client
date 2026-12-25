@@ -437,6 +437,11 @@ pub struct ViewerAppOptions {
     /// carry to everything the App does. How several viewers in one process
     /// tell their lines apart — the tracing subscriber is process-wide.
     pub log_label: Option<String>,
+    /// Whether the disconnect screen offers Log In Again: only where whoever
+    /// runs the App starts the viewer again when [`LoginOutcome::log_in_again`]
+    /// asks it to, as the binary does. Off by default, so a host that steps the
+    /// App itself never offers a button that could only end the run.
+    pub log_in_again: bool,
 }
 
 impl ViewerAppOptions {
@@ -474,6 +479,7 @@ impl ViewerAppOptions {
             avatar_overrides: None,
             automation: Automation::Off,
             log_label: None,
+            log_in_again: false,
         }
     }
 }
@@ -490,11 +496,16 @@ pub struct ViewerAppBuilder {
 /// login rejection, which stops the app — nobody is there to decide whether
 /// to try again. (A second-factor challenge is answered inside the app,
 /// [`crate::login_flow`]; a viewer on its login screen reports a rejection
-/// there.)
+/// there.) And, for any viewer, the user's Log In Again on the disconnect
+/// screen.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct LoginOutcome {
     /// The retryable "already logged in" rejection, if any.
     pub rejected: Option<LoginFailure>,
+    /// The disconnect screen's Log In Again, if the user pressed it: the run
+    /// ended so that the viewer is started again, the one way to a fresh world
+    /// (`crate::disconnect_screen`).
+    pub log_in_again: Option<crate::disconnect_screen::LogInAgain>,
 }
 
 /// A built viewer: [`run`](Self::run) it, or step it with
@@ -556,6 +567,7 @@ impl ViewerAppBuilder {
             avatar_overrides,
             automation,
             log_label: _,
+            log_in_again,
         } = options;
         let SessionContent {
             viewer_assets,
@@ -1047,6 +1059,14 @@ impl ViewerAppBuilder {
             app.add_plugins(
                 sl_viewer_world_view::replay_benchmark::ReplayBenchmarkPlugin { benchmark },
             );
+        }
+        // A session the grid ends after arrival greys the world and says why,
+        // rather than closing the window — except in a capture run, which nobody
+        // is there to read and which must fail rather than photograph a dead
+        // world, and in a replay, which has no grid.
+        if capture.dir.is_none() && !offline {
+            app.insert_resource(sl_viewer_world_view::session::DisconnectScreen)
+                .add_plugins(crate::disconnect_screen::DisconnectScreenPlugin { log_in_again });
         }
         // In screenshot mode, capture a numbered PNG sequence after a startup delay,
         // then quit (the R11 offline-inspection harness) — from the window, or from

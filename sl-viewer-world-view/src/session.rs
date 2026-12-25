@@ -16,7 +16,9 @@
 //!   reporting can never wedge the window open);
 //! - exit on any `LoggedOut` / `Disconnected` — except a login that fails
 //!   before the agent arrives in a viewer showing the login screen
-//!   ([`LoginScreen`]), which goes back to the screen to say why;
+//!   ([`LoginScreen`]), which goes back to the screen to say why, and a
+//!   session the grid ends after the agent arrived in a viewer that shows the
+//!   disconnect ([`DisconnectScreen`]), which stays open to say why;
 //! - exit at once on a quit with no session live, which has nothing to log
 //!   out of.
 //!
@@ -112,6 +114,14 @@ impl ViewerSession {
 /// driver leaves the window open instead of exiting.
 #[derive(Debug, Resource, Default, Clone, Copy)]
 pub struct LoginScreen;
+
+/// Present while something shows a session the grid ended after the agent
+/// arrived — a kick, a lost circuit — rather than the viewer exiting at once:
+/// the viewer's disconnect screen, which greys the world, says why and lets the
+/// user quit. Left out where nobody could read it (a capture run), so those
+/// still exit on the disconnect.
+#[derive(Debug, Resource, Default, Clone, Copy)]
+pub struct DisconnectScreen;
 
 /// Where the login-time read of the kept messages stands
 /// ([`request_offline_messages`]).
@@ -672,7 +682,9 @@ pub fn apply_draw_distance(
 }
 
 /// Fold the session event stream into viewer actions: marking the agent in-world
-/// on its first appearance, and a clean exit on logout/disconnect.
+/// on its first appearance, and a clean exit on logout/disconnect (but see the
+/// [module documentation](self) for the two disconnects that leave the window
+/// open).
 ///
 /// The camera is no longer placed here: third-person
 /// (`crate::camera::position_camera`) follows the avatar the moment it arrives,
@@ -684,7 +696,7 @@ pub fn drive_session(
     identity: Res<SlIdentity>,
     mut session: ResMut<ViewerSession>,
     play_on_login: Res<PlayOnLogin>,
-    login_screen: Option<Res<LoginScreen>>,
+    (login_screen, disconnect_screen): (Option<Res<LoginScreen>>, Option<Res<DisconnectScreen>>),
     mut commands: MessageWriter<SlCommand>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -728,6 +740,11 @@ pub fn drive_session(
                 if login_screen.is_some() && !session.agent_in_world =>
             {
                 warn!("the login ended before arrival ({reason:?}); back to the login screen");
+            }
+            SlSessionEvent::Disconnected(reason)
+                if disconnect_screen.is_some() && session.agent_in_world =>
+            {
+                warn!("disconnected ({reason:?}); showing the disconnect");
             }
             SlSessionEvent::Disconnected(reason) => {
                 warn!("disconnected ({reason:?}); exiting");
@@ -910,6 +927,57 @@ mod tests {
             .advance_by(core::time::Duration::from_secs(3));
         app.update();
         assert_eq!(app.should_exit(), Some(AppExit::Success));
+    }
+
+    /// A session the grid ends after the agent arrived leaves the window open
+    /// only where a disconnect screen shows it; one that ends before the agent
+    /// arrived, in a viewer without a login screen, exits either way, as does a
+    /// clean logout.
+    #[test]
+    fn a_disconnect_after_arrival_stays_open_only_for_the_disconnect_screen() {
+        use sl_client_bevy::{SessionDisconnectReason, SlIdentity};
+
+        use super::{DisconnectScreen, PlayOnLogin, ViewerSession, drive_session};
+
+        let ends = |event: SlSessionEvent, screen: bool, arrived: bool| {
+            let mut app = App::new();
+            app.add_message::<SlCommand>()
+                .add_message::<SlEvent>()
+                .init_resource::<SlIdentity>()
+                .init_resource::<PlayOnLogin>()
+                .insert_resource(ViewerSession {
+                    agent_in_world: arrived,
+                    ..ViewerSession::default()
+                })
+                .add_systems(Update, drive_session);
+            if screen {
+                app.init_resource::<DisconnectScreen>();
+            }
+            app.world_mut().write_message(SlEvent(event));
+            app.update();
+            app.should_exit()
+        };
+        let kicked = || {
+            SlSessionEvent::Disconnected(SessionDisconnectReason::Kicked {
+                message: "New login detected".to_owned(),
+            })
+        };
+        assert_eq!(ends(kicked(), true, true), None, "the screen says why");
+        assert_eq!(ends(kicked(), false, true), Some(AppExit::Success));
+        assert_eq!(
+            ends(
+                SlSessionEvent::Disconnected(SessionDisconnectReason::Timeout),
+                true,
+                false
+            ),
+            Some(AppExit::Success),
+            "a login that never arrived has nothing to show"
+        );
+        assert_eq!(
+            ends(SlSessionEvent::LoggedOut, true, true),
+            Some(AppExit::Success),
+            "a logout is the user leaving"
+        );
     }
 
     /// The interest camera is the viewpoint the simulator builds the agent's

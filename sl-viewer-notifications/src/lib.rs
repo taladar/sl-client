@@ -1426,6 +1426,10 @@ mod tests {
         for (form, expected) in [
             (LEAVE_CANCEL_FORM, &["OK", "Cancel"][..]),
             (VIEW_IM_QUIT_FORM, &["OK", "Cancel"][..]),
+            (
+                super::LOG_IN_AGAIN_VIEW_IM_QUIT_FORM,
+                &["LogInAgain", "OK", "Cancel"][..],
+            ),
             (YES_NO_FORM, &["OK", "Cancel"][..]),
             (DISCARD_KEEP_EDITING_FORM, &["OK", "Cancel"][..]),
             (SAVE_CANCEL_FORM, &["OK", "Cancel"][..]),

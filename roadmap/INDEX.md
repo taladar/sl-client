@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 244 |
+| ready | 243 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1780 |
-| deferred | 31 |
+| done | 1781 |
+| deferred | 32 |
 | wont-do | 24 |
-| **total** | **2259** |
+| **total** | **2260** |
 
 ## ideas (135)
 
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (244)
+## ready (243)
 
 ### viewer
 
@@ -458,8 +458,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-default-creation-permissions`](ready/viewer-default-creation-permissions.md)
   — Default creation permissions (blocked by `viewer-ui-settings-store` (done))
 - [`viewer-depth-of-field`](ready/viewer-depth-of-field.md) — Depth of field
-- [`viewer-disconnect-screen`](ready/viewer-disconnect-screen.md) — Disconnect
-  screen (greyscale + error dialog) instead of closing the window
 - [`viewer-display-name-set`](ready/viewer-display-name-set.md) — Set own
   display name (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-draw-distance-stepping`](ready/viewer-draw-distance-stepping.md) —
@@ -1057,7 +1055,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1780)
+## done (1781)
 
 ### protocol
 
@@ -1956,6 +1954,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-ui-notification-host` (done))
 - [`viewer-disabled-field-selection-flash`](done/viewer-disabled-field-selection-flash.md)
   — A disabled text field flashes a selection, and cannot be copied from
+- [`viewer-disconnect-screen`](done/viewer-disconnect-screen.md) — Disconnect
+  screen (greyscale + error dialog) instead of closing the window
 - [`viewer-do-not-disturb-away`](done/viewer-do-not-disturb-away.md) — Away /
   auto-AFK / Do-Not-Disturb modes + autoresponse (blocked by
   `viewer-chat-input-bar` (done))
@@ -5117,7 +5117,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-world-map`](done/gridspec-world-map.md) — World map blocks, items,
   layers and tiles on each grid
 
-## deferred (31)
+## deferred (32)
 
 ### protocol
 
@@ -5177,6 +5177,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Per-frame byte budget for media-surface uploads
 - [`viewer-perf-prim-initial-lod-at-spawn`](deferred/viewer-perf-prim-initial-lod-at-spawn.md)
   — Build a plain prim at its warranted LOD instead of Low-then-refine
+- [`viewer-relog-without-restart`](deferred/viewer-relog-without-restart.md) —
+  Log in again in the same process (session-scoped stores reset)
 - [`viewer-sea-grid-edge-visible-from-height`](deferred/viewer-sea-grid-edge-visible-from-height.md)
   — The sea ends in a 256 m staircase when seen from high above the water
 - [`viewer-socks5-udp-proxy`](deferred/viewer-socks5-udp-proxy.md) — SOCKS5

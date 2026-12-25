@@ -139,6 +139,17 @@ impl GridList {
             .position(|grid| &grid.login_uri == login_uri)
     }
 
+    /// What to call the grid at `login_uri` in a sentence: its name in the
+    /// list, or the URI itself for a grid the list does not hold (one named
+    /// only by a credentials file).
+    #[must_use]
+    pub fn name_of(&self, login_uri: &Url) -> String {
+        self.grids
+            .iter()
+            .find(|grid| &grid.login_uri == login_uri)
+            .map_or_else(|| login_uri.to_string(), |grid| grid.name.clone())
+    }
+
     /// Add a user grid, or rename the user grid already at its login URI, and
     /// keep the list on disk; answers where the grid now is. A built-in grid's
     /// URI is not added twice: its place is answered as it is.

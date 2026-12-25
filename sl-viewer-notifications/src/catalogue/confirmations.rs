@@ -7,8 +7,8 @@
 //! in source order by `catalogue`.
 
 use crate::{
-    LEAVE_CANCEL_FORM, NotificationIgnore, NotificationKind, NotificationPriority,
-    NotificationTemplate, OK_CANCEL_FORM, OK_FORM, VIEW_IM_QUIT_FORM,
+    LEAVE_CANCEL_FORM, LOG_IN_AGAIN_VIEW_IM_QUIT_FORM, NotificationIgnore, NotificationKind,
+    NotificationPriority, NotificationTemplate, OK_CANCEL_FORM, OK_FORM, VIEW_IM_QUIT_FORM,
 };
 
 /// The standard action-confirmation modals family's catalogue entries.
@@ -67,6 +67,23 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         ignore: NotificationIgnore::None,
         ignore_key: None,
         form: VIEW_IM_QUIT_FORM,
+        input: None,
+    },
+    // Viewer-original (no reference counterpart): the same notice for a viewer
+    // that can log in again once its session has ended, with Log In Again
+    // beside the reference's two buttons.
+    NotificationTemplate {
+        name: "YouHaveBeenLoggedOutLogInAgain",
+        kind: NotificationKind::AlertModal,
+        message_key: "notification-you-have-been-logged-out",
+        title_key: None,
+        priority: NotificationPriority::High,
+        persist: false,
+        log_to_chat: false,
+        unique: true,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: LOG_IN_AGAIN_VIEW_IM_QUIT_FORM,
         input: None,
     },
     NotificationTemplate {

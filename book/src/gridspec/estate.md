@@ -399,10 +399,10 @@ are unmeasured: no test account is a god there.
   handshake's raises `RegionMaturityChange`, as the reference's does — on a
   region like Mauve, at every Apply.
 - A kick ends the session with the grid's reason in
-  `DisconnectReason::Kicked`; the viewer logs it and exits, as it does for any
-  disconnect — showing the reason in a window that stays open is
-  `viewer-disconnect-screen`. Freeze, eject and the messages are alerts and
-  show as system messages.
+  `DisconnectReason::Kicked`; the viewer keeps its window open, greys the
+  world and shows the reason in the reference's logged-out notice, as it does
+  for any disconnect after arrival (`viewer-disconnect-screen`). Freeze, eject
+  and the messages are alerts and show as system messages.
 - A grant of god powers is kept as the agent's god level
   (`sl-viewer-notices/src/god_mode.rs`, `AgentGodLevel`) and raises the
   reference's tip, `EnteringGodMode` at the new level or `LeavingGodMode` at

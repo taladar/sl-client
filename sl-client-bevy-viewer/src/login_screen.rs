@@ -1306,12 +1306,7 @@ fn follow_the_login(
     if declined.read().count() > 0 {
         // The reference's MustAgreeToLogIn names the grid the login was for.
         let grid = pending.map_or_else(String::new, |pending| {
-            let uri = &pending.params.login_uri;
-            grids
-                .grids()
-                .iter()
-                .find(|grid| grid.login_uri == *uri)
-                .map_or_else(|| uri.to_string(), |grid| grid.name.clone())
+            grids.name_of(&pending.params.login_uri)
         });
         state.notice = Notice::Message("login-notice-must-agree", grid);
         state.focus.get_or_insert(FocusWanted::FirstBlank);

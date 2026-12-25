@@ -164,6 +164,31 @@ A test stage hands its viewers an in-memory store (`--secret-store memory`)
 instead, so tests never touch the developer's keychain. The reference keeps its
 credentials in a protected store of its own (`llsechandler_basic`).
 
+## When the grid ends the session
+
+A session the grid ends after the agent arrived (a kick, a region that stops
+answering, a dropped circuit) does not close the viewer. As the reference's
+`forceDisconnect` does, the world goes grey and still behind the interface.
+Each display channel is pulled six sevenths of the way to the pixel's average,
+the reference's `render_disconnected_background`, by the tone mapper, and
+virtual time is paused. The reference's `YouHaveBeenLoggedOut` notice names the
+grid and says why: a kick in the grid's words, a timeout in the reference's
+`AgentLostConnection` ones, a dropped circuit in its `YouHaveBeenDisconnected`
+ones. **View IM & Chat** leaves the window open to read the conversations and
+**Quit** ends the run. The menu's Quit then ends the run at once, since there
+is no session left to log out of.
+
+**Log In Again** is the viewer's own addition. Nothing can empty a world a
+session filled, so the run ends and the binary starts itself again with the
+same command line: a credentials run logs straight back in, and a login-screen
+run opens the screen. A login to a restarting region is not refused (the grid
+puts the avatar in a neighbour), so when a restart had been announced, the new
+viewer is told the region's name and says so if it arrives anywhere else. A
+host that runs the viewer in its own process (a test stage) offers only the
+reference's two buttons. A session that ends before arrival is the login
+screen's to report, and a capture run, which nobody is there to read, still
+exits.
+
 ## The server side
 
 The same codec works in the grid direction, so a login *server* (a fake grid,

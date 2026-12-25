@@ -276,6 +276,13 @@ form_answers! {
         AlwaysAllow = "Always Allow",
         Deny = "Deny",
     }
+    /// The buttons of [`LOG_IN_AGAIN_VIEW_IM_QUIT_FORM`]: the logged-out
+    /// modal's two, under their stable `OK` / `Cancel` names, and Log In Again.
+    LogInAgainViewQuit {
+        LogInAgain = "LogInAgain",
+        ViewImChat = "OK",
+        Quit = "Cancel",
+    }
 }
 
 /// The empty form — a notification with no buttons (a tip, or a bare
@@ -321,10 +328,10 @@ pub const LEAVE_CANCEL_FORM: &[NotificationButton] = &[
 ];
 
 /// The logged-out modal's form — the reference `okcancelbuttons` with
-/// `yestext="View IM & Chat"` / `notext="Quit"`: the affirmative opens the IM /
-/// chat window, the negative quits. As with [`LEAVE_CANCEL_FORM`] the button
-/// [`name`](NotificationButton::name)s stay the stable `OK` / `Cancel` so a
-/// consumer routes on them; only the labels differ.
+/// `yestext="View IM & Chat"` / `notext="Quit"`: the affirmative leaves the
+/// viewer open to read the conversations, the negative quits. As with
+/// [`LEAVE_CANCEL_FORM`] the button [`name`](NotificationButton::name)s stay the
+/// stable `OK` / `Cancel` so a consumer routes on them; only the labels differ.
 pub const VIEW_IM_QUIT_FORM: &[NotificationButton] = &[
     NotificationButton {
         name: OkCancel::Ok.name(),
@@ -333,6 +340,27 @@ pub const VIEW_IM_QUIT_FORM: &[NotificationButton] = &[
     },
     NotificationButton {
         name: OkCancel::Cancel.name(),
+        label_key: "notification-button-quit",
+        is_default: false,
+    },
+];
+
+/// [`VIEW_IM_QUIT_FORM`] with a Log In Again button first, for a viewer that
+/// can log in again after its session ended (no reference counterpart: the
+/// reference offers only the two).
+pub const LOG_IN_AGAIN_VIEW_IM_QUIT_FORM: &[NotificationButton] = &[
+    NotificationButton {
+        name: LogInAgainViewQuit::LogInAgain.name(),
+        label_key: "notification-button-log-in-again",
+        is_default: false,
+    },
+    NotificationButton {
+        name: LogInAgainViewQuit::ViewImChat.name(),
+        label_key: "notification-button-view-im-chat",
+        is_default: true,
+    },
+    NotificationButton {
+        name: LogInAgainViewQuit::Quit.name(),
         label_key: "notification-button-quit",
         is_default: false,
     },

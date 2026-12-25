@@ -108,6 +108,21 @@ const EXPOSURE_MIN: f32 = 0.5;
 /// `llclamp`).
 const EXPOSURE_MAX: f32 = 4.0;
 
+/// How far a greyed-out world ([`WorldGreyedOut`]) is pulled toward each pixel's
+/// grey: the reference's `render_disconnected_background`, which rewrites every
+/// channel `c` of the last frame as `(6 * average + c) / 7`, `average` being the
+/// mean of the pixel's three display (sRGB) channels.
+pub const GREY_OUT_MIX: f32 = 6.0 / 7.0;
+
+/// Whether the world is drawn greyed out: set while the viewer shows a session
+/// that has ended under it (the disconnect screen), as the reference draws the
+/// last frame it saved, desaturated, behind its "logged out" dialog. Read by
+/// `refresh_tonemap_settings`, which hands [`GREY_OUT_MIX`] to the tone-map
+/// pass, so every camera the pass runs on (the window and a capture alike) goes
+/// grey and the interface drawn over it does not.
+#[derive(Debug, Resource, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WorldGreyedOut(pub bool);
+
 /// The tone-mapper settings, mirroring the reference's three `Render*` settings.
 /// Sits on the camera — which both carries them to the GPU as a uniform and *selects*
 /// the view the pass runs on, so the reflection probes' capture cameras (which must
@@ -132,6 +147,11 @@ pub struct SlTonemap {
     /// [`refresh_tonemap_settings`]; also the u32 that pads the uniform to a 16-byte
     /// boundary.
     pub(crate) no_post: u32,
+    /// How far the result is pulled toward its grey: [`GREY_OUT_MIX`] while the
+    /// world is [`WorldGreyedOut`], `0` (the colour as it is) otherwise. Applied
+    /// after the tone mapper and its legacy exemption alike, in display space,
+    /// as the reference greys the saved frame's 8-bit pixels.
+    pub(crate) grey: f32,
 }
 
 impl Default for SlTonemap {
@@ -146,6 +166,7 @@ impl Default for SlTonemap {
             // the resolved sky — matching `ExposureRange`'s own legacy default, so the
             // two never disagree about what the unresolved sky is.
             no_post: 1,
+            grey: 0.0,
         }
     }
 }
@@ -245,12 +266,16 @@ pub fn register_settings(settings: &mut ViewerSettings) {
 /// mapper (see the module docs), so its `no_post` is set and its mix forced to `0`
 /// whatever the store or `SL_VIEWER_TONEMAP_MIX` asked for — `SL_VIEWER_TONEMAP_FORCE_POST`
 /// is the one knob that overrides *that*.
+///
+/// A [`WorldGreyedOut`] world sets each camera's `grey` to [`GREY_OUT_MIX`].
 pub(crate) fn refresh_tonemap_settings(
     store: Res<ViewerSettings>,
     overrides: Res<RenderOverrides>,
     range: Res<crate::exposure::ExposureRange>,
+    greyed_out: Res<WorldGreyedOut>,
     mut cameras: Query<&mut SlTonemap>,
 ) {
+    let grey = if greyed_out.0 { GREY_OUT_MIX } else { 0.0 };
     let store = store.store();
     let sky_auto_adjust_legacy = store
         .get_bool(crate::exposure::SETTING_AUTO_ADJUST_LEGACY)
@@ -277,6 +302,7 @@ pub(crate) fn refresh_tonemap_settings(
         });
         tonemap.tonemap_mix = effective_tonemap_mix(stored_mix, classic_sky);
         tonemap.no_post = u32::from(classic_sky);
+        tonemap.grey = grey;
         if let Some(exposure) = overrides.exposure {
             tonemap.exposure = exposure.clamp(EXPOSURE_MIN, EXPOSURE_MAX);
         } else if let Ok(value) = store.get_f32(SETTING_EXPOSURE) {
@@ -307,7 +333,8 @@ pub struct SlTonemapPlugin;
 
 impl Plugin for SlTonemapPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<RenderOverrides>();
+        app.init_resource::<RenderOverrides>()
+            .init_resource::<WorldGreyedOut>();
         load_internal_asset!(app, TONEMAP_SHADER_HANDLE, "tonemap.wesl", |source, _| {
             Shader::from_wesl(source, "embedded://sl_viewer_world_scene/tonemap.wesl")
         });

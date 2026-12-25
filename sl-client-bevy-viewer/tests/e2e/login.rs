@@ -21,8 +21,10 @@
 //! - **A second login from elsewhere.** Both live grids kick the session an
 //!   avatar already had when its account logs in again, and differ in what they
 //!   tell the newcomer: Second Life admits it, OpenSim refuses it. The viewer
-//!   that was kicked exits cleanly either way. That too is today's behaviour:
-//!   [[viewer-disconnect-screen]] keeps the window open and shows the reason.
+//!   that was kicked stays open either way: the world goes grey behind the
+//!   logged-out notice, which gives the grid's reason in its words, and the
+//!   notice's Quit, or its View IM & Chat and then the menu's Quit, ends the
+//!   run cleanly.
 //! - **A quit.** Second Life answers a `LogoutRequest`; OpenSim usually closes
 //!   the session without a word, not even an acknowledgement
 //!   (`book/src/gridspec/session.md` § Logout). The viewer leaves cleanly
@@ -43,7 +45,7 @@ pub(crate) mod test {
     use sl_e2e::{BodyError, Grid, Stage, StageBuilder, StageError};
     use sl_fake_grid::{ImitatedGrid, RegionConfig, SecondLogin};
     use sl_proto::{LoginGates, ServerEvent};
-    use sl_viewer_driver::Viewer;
+    use sl_viewer_driver::{DriverError, Viewer};
 
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
@@ -245,12 +247,13 @@ pub(crate) mod test {
 
     /// Log `Alpha`'s account in a second time, from a client of the test's
     /// own, while the viewer is in world; hold the grid to its flavour's answer
-    /// and the viewer to leaving cleanly.
+    /// and the viewer to staying open on the disconnect screen: the world grey
+    /// behind the logged-out notice, which gives the grid's reason.
     async fn log_in_from_elsewhere(stage: &Stage, flavour: ImitatedGrid) -> Result<(), BodyError> {
-        arrived(&stage.viewer("Alpha")?).await?;
+        let alpha = &stage.viewer("Alpha")?;
+        arrived(alpha).await?;
+        frame_until(stage, alpha, "kick-before", true).await?;
         let mut heard = stage.agent("Alpha").await?.events();
-        // The viewer is about to be thrown out and exit of its own accord.
-        stage.expect_quit("Alpha")?;
         let second = Client::connect(LoginParams {
             login_uri: stage.grid()?.login_uri(),
             request: LoginRequest::new(
@@ -299,7 +302,62 @@ pub(crate) mod test {
         if !ended {
             return Err("the session the viewer had was not kicked".into());
         }
-        Ok(())
+        let _told = alpha
+            .expect_notification()
+            .timeout(WAIT)
+            .to_contain(flavour.login_refusals().second_login_kick_reason)
+            .await?;
+        frame_until(stage, alpha, "kick-after", false).await
+    }
+
+    /// A pixel with a colour to it: its channels further apart than the
+    /// greyed-out world keeps any of its pixels' (a seventh of 255 at most).
+    fn colourful(pixel: [u8; 3]) -> bool {
+        let [red, green, blue] = pixel;
+        red.max(green)
+            .max(blue)
+            .saturating_sub(red.min(green).min(blue))
+            > 48
+    }
+
+    /// The share of the screenshot at `path`, in percent, that is
+    /// [`colourful`].
+    fn colourful_percent(path: &std::path::Path) -> Result<usize, BodyError> {
+        let image = image::open(path)
+            .map_err(|error| format!("reading {}: {error}", path.display()))?
+            .to_rgb8();
+        let total = image.pixels().len().max(1);
+        let matching = image.pixels().filter(|pixel| colourful(pixel.0)).count();
+        Ok(matching
+            .saturating_mul(100)
+            .checked_div(total)
+            .unwrap_or_default())
+    }
+
+    /// Screenshot `alpha` until a fifth of the frame or more is colourful
+    /// (`colour`: the world in colour), or under a hundredth of it is (the
+    /// world greyed out), failing with `what`.
+    async fn frame_until(
+        stage: &Stage,
+        alpha: &Viewer,
+        what: &str,
+        colour: bool,
+    ) -> Result<(), BodyError> {
+        let artifacts = stage.artifacts("Alpha")?.to_path_buf();
+        let started = tokio::time::Instant::now();
+        loop {
+            let shot = alpha
+                .screenshot(&artifacts.join(format!("{what}.png")), None)
+                .await?;
+            let share = colourful_percent(&shot.path)?;
+            if (colour && share >= 20) || (!colour && share < 1) {
+                return Ok(());
+            }
+            if started.elapsed() >= WAIT {
+                return Err(format!("{what}: {share}% of the frame is colourful").into());
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
     }
 
     /// Quit `Alpha` with the menu's chord, once it is in world, and wait until
@@ -381,21 +439,51 @@ pub(crate) mod test {
     }
 
     /// **A second login on Second Life's flavour** is admitted, and the viewer
-    /// already in world is kicked and exits.
+    /// already in world is kicked, shows why, and quits from the notice.
     #[sl_e2e::stage_test]
     fn a_second_life_flavoured_second_login_kicks_the_viewer() -> Result<(), TestError> {
         stage("login_elsewhere_second_life", ImitatedGrid::SecondLife).run(
-            async |stage: &Stage| log_in_from_elsewhere(stage, ImitatedGrid::SecondLife).await,
+            async |stage: &Stage| {
+                log_in_from_elsewhere(stage, ImitatedGrid::SecondLife).await?;
+                stage.expect_quit("Alpha")?;
+                ends_the_run(
+                    stage
+                        .viewer("Alpha")?
+                        .ui()
+                        .test_id("toast-button:Cancel")
+                        .click()
+                        .await,
+                )
+            },
         )?;
         Ok(())
     }
 
     /// **A second login on OpenSim's flavour** is refused, and kicks the
-    /// viewer all the same.
+    /// viewer all the same. View IM & Chat puts the notice away and leaves the
+    /// window open, and the menu's Quit then ends the run at once: there is
+    /// no session left to log out of.
     #[sl_e2e::stage_test]
     fn an_opensim_flavoured_second_login_kicks_the_viewer() -> Result<(), TestError> {
-        stage("login_elsewhere_opensim", ImitatedGrid::OpenSim)
-            .run(async |stage: &Stage| log_in_from_elsewhere(stage, ImitatedGrid::OpenSim).await)?;
+        stage("login_elsewhere_opensim", ImitatedGrid::OpenSim).run(async |stage: &Stage| {
+            log_in_from_elsewhere(stage, ImitatedGrid::OpenSim).await?;
+            let alpha = &stage.viewer("Alpha")?;
+            let view = alpha.ui().test_id("toast-button:OK");
+            let _viewed = view.click().await?;
+            let _gone = alpha.expect(&view).timeout(WAIT).to_be_hidden().await?;
+            stage.expect_quit("Alpha")?;
+            ends_the_run(alpha.press("Ctrl+Q").await)
+        })?;
         Ok(())
+    }
+
+    /// The outcome of a request that ends the run at once: the viewer may
+    /// exit before it answers, which the stage's teardown then holds to
+    /// having been clean.
+    fn ends_the_run<T>(asked: Result<T, DriverError>) -> Result<(), BodyError> {
+        match asked {
+            Ok(_) | Err(DriverError::Closed { .. }) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 }

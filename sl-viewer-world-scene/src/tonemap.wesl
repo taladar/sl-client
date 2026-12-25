@@ -33,6 +33,11 @@ struct SlTonemap {
     // The reference's `no_post`: non-zero for a legacy / classic sky, which the
     // reference exempts from the tone mapper entirely (`gNoPostTonemapProgram`).
     no_post: u32,
+    // How far the result is pulled toward its grey (6/7 while the world is
+    // greyed out behind the disconnect screen, 0 otherwise): the reference's
+    // `render_disconnected_background`, which rewrites each 8-bit channel of the
+    // saved last frame as `(6 * average + c) / 7`.
+    grey: f32,
 }
 
 @group(0) @binding(0) var screen_texture: texture_2d<f32>;
@@ -103,6 +108,31 @@ fn tone_map_khronos_neutral(color: vec3<f32>) -> vec3<f32> {
     return mix(mapped, new_peak * vec3<f32>(1.0), g);
 }
 
+// The sRGB transfer, one channel each way: the grey-out averages the channels
+// the reference averaged, which were display (sRGB-encoded) values.
+fn srgb_encode(linear: vec3<f32>) -> vec3<f32> {
+    let low = linear * 12.92;
+    let high = 1.055 * pow(linear, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(high, low, linear <= vec3<f32>(0.0031308));
+}
+
+fn srgb_decode(encoded: vec3<f32>) -> vec3<f32> {
+    let low = encoded / 12.92;
+    let high = pow((encoded + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(high, low, encoded <= vec3<f32>(0.04045));
+}
+
+// Pull a clamped display colour `tonemap.grey` of the way toward the mean of its
+// three encoded channels; a zero `grey` leaves it exactly as it was.
+fn grey_out(color: vec3<f32>) -> vec3<f32> {
+    if tonemap.grey <= 0.0 {
+        return color;
+    }
+    let encoded = srgb_encode(color);
+    let average = (encoded.r + encoded.g + encoded.b) / 3.0;
+    return srgb_decode(mix(encoded, vec3<f32>(average), tonemap.grey));
+}
+
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let source = textureSample(screen_texture, screen_sampler, in.uv);
@@ -115,7 +145,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // (the reference's `getTonemapMix` returns that zero too, but under `NO_POST`
     // nothing reads it).
     if tonemap.no_post != 0u {
-        return vec4<f32>(clamp(source.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), source.a);
+        return vec4<f32>(grey_out(clamp(source.rgb, vec3<f32>(0.0), vec3<f32>(1.0))), source.a);
     }
     // The reference `toneMap`: `final_exposure = RenderExposure * exposureMap`. The
     // 1×1 exposure map holds the scene-luminance-driven dynamic scale (`1.0` for a
@@ -142,5 +172,5 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     }
 
     let color = clamp(mix(exposed, mapped, tonemap.tonemap_mix), vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(color, source.a);
+    return vec4<f32>(grey_out(color), source.a);
 }

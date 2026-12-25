@@ -133,8 +133,10 @@ each test which sees an object on that flavour is sure to read one;
   acknowledges it again, on both grids' cadences; `circuit-unacked-resend`
   runs against both fake flavours on every `cargo test`.
 - A circuit timed out by OpenSim reaches the viewer as a kick, and one timed
-  out by Second Life as the session's own `Disconnected(Timeout)`; the viewer
-  exits on either (`viewer-disconnect-screen` keeps the window open instead).
+  out by Second Life as the session's own `Disconnected(Timeout)`. After
+  arrival the viewer keeps its window open on either and says why on its
+  disconnect screen: the grid's words for a kick, the reference's
+  `AgentLostConnection` ones for a timeout (`viewer-disconnect-screen`).
 - The e2e tests `a_distant_second_life_flavoured_grid_is_logged_into_and_left`
   and `a_distant_opensim_flavoured_grid_is_logged_into_and_left`
   (`e2e_login.rs`) log in, load the Library and quit with every datagram held
