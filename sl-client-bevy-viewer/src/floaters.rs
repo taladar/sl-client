@@ -798,6 +798,19 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: "sell-land",
+        summary: "Sell Land: the parcel's name and size, then the price with its L$ per \
+                  m², who may buy (anyone or one resident picked with Select) and whether \
+                  the objects go with the land (Show Objects highlights them), and Set Land \
+                  For Sale.",
+        spec: crate::sell_land::sell_land_floater_spec,
+        content: crate::sell_land::spawn_sell_land_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_sell_land.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
         id: "snapshot",
         summary: "Snapshot: the preview frame, the include toggles, Refresh, the format picker and \
                   the destination tabs.",

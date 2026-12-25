@@ -740,3 +740,16 @@ pub enum AboutLandSubject {
         y: f32,
     },
 }
+
+/// A request to buy a pass to the parcel holding a region-local point of the
+/// agent's region — the land pie's **Buy Pass** (`Land.BuyPass`, the
+/// reference's `LLPanelLandGeneral::onClickBuyPass` on the parcel under the
+/// click). Its answer asks for confirmation (`LandBuyPass`) before anything is
+/// spent.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct BuyParcelPassAt {
+    /// The region-local east metre.
+    pub x: f32,
+    /// The region-local north metre.
+    pub y: f32,
+}

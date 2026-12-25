@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 242 |
+| ready | 241 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1782 |
+| done | 1783 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2260** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (242)
+## ready (241)
 
 ### viewer
 
@@ -576,8 +576,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`viewer-land-holdings`](ready/viewer-land-holdings.md) — My land holdings
   floater (blocked by `viewer-ui-widget-scaffold` (done))
-- [`viewer-land-transactions`](ready/viewer-land-transactions.md) — Land sale &
-  transfer actions — sell, deed, abandon, reclaim, buy pass
 - [`viewer-linden-home`](ready/viewer-linden-home.md) — Linden Home management
   menu entry
 - [`viewer-local-light-count-setting`](ready/viewer-local-light-count-setting.md)
@@ -1052,7 +1050,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1782)
+## done (1783)
 
 ### protocol
 
@@ -2258,6 +2256,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   other per-subject singletons onto the keyed-floater scaffold
 - [`viewer-land-context-menu`](done/viewer-land-context-menu.md) — Land /
   terrain context pie menu entries (blocked by `viewer-ui-radial-menu` (done))
+- [`viewer-land-transactions`](done/viewer-land-transactions.md) — Land sale &
+  transfer actions — sell, deed, abandon, reclaim, buy pass
 - [`viewer-left-click-click-actions`](done/viewer-left-click-click-actions.md) —
   Carry out a prim's click action on a left click
 - [`viewer-left-click-touches-a-prim-that-takes-none`](done/viewer-left-click-touches-a-prim-that-takes-none.md)

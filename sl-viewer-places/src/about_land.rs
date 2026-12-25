@@ -123,6 +123,17 @@ use crate::world_api::rlv::{RlvDisplayRules, RlvParcelAccess};
 use crate::world_api::rlv_gate::RlvGate;
 use sl_viewer_social::AgentGodLevel;
 
+mod transactions;
+
+pub use transactions::{KnownParcels, PassBans, pass_offered};
+
+/// A leased parcel of the test agent's, for the tests of the windows About
+/// Land opens.
+#[cfg(test)]
+pub(crate) fn test_parcel() -> ParcelInfo {
+    tests::instances::own_parcel(0)
+}
+
 /// The floater's body font size, in logical pixels.
 const FONT_SIZE: f32 = 13.0;
 
@@ -962,6 +973,8 @@ struct GeneralHandles {
     traffic: Option<Entity>,
     /// The sale-state value node.
     for_sale: Option<Entity>,
+    /// The sale, deed, buy and release controls.
+    transactions: transactions::TransactionHandles,
 }
 
 /// The retained handles of the Covenant tab.
@@ -1305,6 +1318,12 @@ impl Plugin for AboutLandPlugin {
         if !app.is_plugin_added::<LandEnvironmentPlugin>() {
             app.add_plugins(LandEnvironmentPlugin);
         }
+        // The General tab's Sell Land… opens this window, so it comes with
+        // the button.
+        if !app.is_plugin_added::<crate::sell_land::SellLandPlugin>() {
+            app.add_plugins(crate::sell_land::SellLandPlugin);
+        }
+        transactions::build(app);
         app.init_resource::<LandSequence>()
             .init_resource::<OwnerTallyQueue>()
             .init_resource::<AboutLandConfirm>()
@@ -1713,6 +1732,8 @@ fn build_general_tab(commands: &mut Commands, panel: Entity, font_size: f32) -> 
     handles.traffic = Some(spawn_value_node(commands, traffic_row, font_size));
     let sale_row = spawn_labeled_row(commands, panel, "about-land-for-sale", font_size);
     handles.for_sale = Some(spawn_value_node(commands, sale_row, font_size));
+    handles.transactions =
+        transactions::build_transaction_rows(commands, panel, sale_row, font_size);
     spawn_apply_button(commands, panel, 5, font_size);
     handles
 }
@@ -6132,7 +6153,7 @@ mod tests {
 
     /// **One window per parcel** (`viewer-keyed-floater-audit`), and the one
     /// request the keying had to serialise.
-    mod instances {
+    pub(super) mod instances {
         use super::super::{
             AboutLandAction, AboutLandConfirm, AboutLandDirty, AboutLandPlugin, AboutLandState,
             AboutLandSubject, AboutLandUi, AgentStanding, OWNER_TALLY_TIMEOUT_SECONDS, ObjectClass,
@@ -6857,7 +6878,7 @@ mod tests {
 
         /// A parcel the test agent leases, holding `other` objects of other
         /// residents, with a landing point.
-        fn own_parcel(other: i32) -> ParcelInfo {
+        pub(crate) fn own_parcel(other: i32) -> ParcelInfo {
             ParcelInfo {
                 sequence_id: 0,
                 request_result: ParcelRequestResult::Single,
@@ -7284,6 +7305,177 @@ mod tests {
             state.draft.parcel_flags = ParcelFlags::USE_ACCESS_LIST;
             choose_pass_buyers(&mut state, true);
             assert!(!state.pass_to_group);
+        }
+
+        /// The transaction button of `action`.
+        fn transaction(
+            app: &mut App,
+            action: super::super::transactions::TransactionAction,
+        ) -> Result<Entity, TestError> {
+            app.world_mut()
+                .query::<(Entity, &super::super::transactions::TransactionAction)>()
+                .iter(app.world())
+                .find_map(|(entity, found)| (*found == action).then_some(entity))
+                .ok_or_else(|| format!("no {action:?} button").into())
+        }
+
+        /// Whether `entity` is laid out.
+        fn displayed(app: &App, entity: Entity) -> bool {
+            app.world()
+                .get::<Node>(entity)
+                .is_some_and(|node| node.display != Display::None)
+        }
+
+        /// Answer the confirmation `template` with OK.
+        fn answer_ok(app: &mut App, template: &'static str) {
+            let id = crate::notifications::NotificationManager::default().allocate_id();
+            app.world_mut()
+                .write_message(crate::notifications::NotificationResponse {
+                    id,
+                    template,
+                    button: Some("OK".into()),
+                    ignored: false,
+                    input: None,
+                });
+            app.update();
+        }
+
+        /// The owner of a leased parcel is offered Sell Land… and Abandon
+        /// Land… and not Buy Land…; Abandon asks first and only the answer
+        /// releases the parcel.
+        #[test]
+        fn an_owner_abandons_after_the_warning() -> Result<(), TestError> {
+            use super::super::transactions::TransactionAction;
+            let mut app = land_app();
+            let _window = bound_window(&mut app, own_parcel(0))?;
+            let sell = transaction(&mut app, TransactionAction::Sell)?;
+            let cancel = transaction(&mut app, TransactionAction::CancelSale)?;
+            let buy = transaction(&mut app, TransactionAction::Buy)?;
+            let release = transaction(&mut app, TransactionAction::Release)?;
+            let reclaim = transaction(&mut app, TransactionAction::Reclaim)?;
+            assert!(displayed(&app, sell) && !greyed(&app, sell));
+            assert!(
+                !displayed(&app, cancel),
+                "Cancel Land Sale shows on no sale"
+            );
+            assert!(greyed(&app, buy), "the owner may buy its own land");
+            assert!(displayed(&app, release) && !greyed(&app, release));
+            assert!(
+                !displayed(&app, reclaim),
+                "Reclaim shows only to the region owner"
+            );
+            let _stale = sent(&mut app);
+            let _raised = raised(&mut app);
+
+            press(&mut app, release);
+            assert_eq!(
+                raised(&mut app),
+                vec![(
+                    "ReleaseLandWarning",
+                    vec![("AREA".to_owned(), "4096".to_owned())]
+                )]
+            );
+            assert!(sent(&mut app).is_empty(), "the warning was not waited for");
+            answer_ok(&mut app, "ReleaseLandWarning");
+            let scoped = ScopedParcelId::new(circuit(), RegionLocalParcelId(7));
+            assert_eq!(
+                sent_text(&mut app),
+                texts_of(&[Command::ReleaseParcel { local_id: scoped }])
+            );
+            Ok(())
+        }
+
+        /// Cancel Land Sale shows on a parcel for sale and sends its record
+        /// off sale at once.
+        #[test]
+        fn cancelling_a_sale_takes_the_parcel_off_sale() -> Result<(), TestError> {
+            use super::super::transactions::TransactionAction;
+            let mut app = land_app();
+            let mut offered = own_parcel(0);
+            offered.raw_parcel_flags = ParcelFlags::FOR_SALE.bits();
+            offered.sale_price = Some(LindenAmount(800));
+            let _window = bound_window(&mut app, offered)?;
+            let sell = transaction(&mut app, TransactionAction::Sell)?;
+            let cancel = transaction(&mut app, TransactionAction::CancelSale)?;
+            assert!(
+                !displayed(&app, sell),
+                "Sell Land… shows on a parcel for sale"
+            );
+            assert!(displayed(&app, cancel) && !greyed(&app, cancel));
+            let _stale = sent(&mut app);
+
+            press(&mut app, cancel);
+            let posted = sent(&mut app);
+            let [Command::UpdateParcel(update)] = posted.as_slice() else {
+                return Err(format!("expected one parcel update, got {posted:?}").into());
+            };
+            assert!(!update.parcel_flags.contains(ParcelFlags::FOR_SALE));
+            assert_eq!(update.sale_price, Some(LindenAmount(0)));
+            assert_eq!(update.local_id, RegionLocalParcelId(7));
+            Ok(())
+        }
+
+        /// Sell Land… opens the Sell Land window on the parcel.
+        #[test]
+        fn sell_land_opens_its_window() -> Result<(), TestError> {
+            use super::super::transactions::TransactionAction;
+            let mut app = land_app();
+            let _window = bound_window(&mut app, own_parcel(0))?;
+            let sell = transaction(&mut app, TransactionAction::Sell)?;
+            press(&mut app, sell);
+            app.update();
+            let shown = app
+                .world_mut()
+                .query::<(&Floater, &crate::ui::UiPanelShown)>()
+                .iter(app.world())
+                .any(|(floater, shown)| {
+                    floater.id == crate::sell_land::SELL_LAND_FLOATER_ID && shown.0
+                });
+            assert!(shown, "Sell Land… left its window closed");
+            Ok(())
+        }
+
+        /// The land pie's Buy Pass on a parcel not yet known asks the
+        /// simulator, confirms the pass the answer describes, and buys it on
+        /// OK.
+        #[test]
+        fn the_pie_buys_a_pass_after_asking() -> Result<(), TestError> {
+            let mut app = land_app();
+            let _stale = sent(&mut app);
+            app.world_mut()
+                .write_message(crate::intents::BuyParcelPassAt { x: 10.0, y: 12.0 });
+            app.update();
+            let posted = sent(&mut app);
+            let [Command::RequestParcelProperties { sequence_id, .. }] = posted.as_slice() else {
+                return Err(format!("expected one parcel request, got {posted:?}").into());
+            };
+            let mut passes = own_parcel(0);
+            passes.owner = OwnerKey::Agent(AgentKey::from(Uuid::from_u128(0xB7)));
+            passes.sequence_id = *sequence_id;
+            passes.raw_parcel_flags = ParcelFlags::USE_PASS_LIST.bits();
+            passes.pass_price = LindenAmount(25);
+            passes.pass_hours = 1.5;
+            app.world_mut()
+                .write_message(SlEvent(SlSessionEvent::ParcelProperties(Box::new(passes))));
+            app.update();
+            assert_eq!(
+                raised(&mut app),
+                vec![(
+                    "LandBuyPass",
+                    vec![
+                        ("COST".to_owned(), "25".to_owned()),
+                        ("PARCEL_NAME".to_owned(), "Meadow".to_owned()),
+                        ("TIME".to_owned(), "1.50".to_owned()),
+                    ]
+                )]
+            );
+            answer_ok(&mut app, "LandBuyPass");
+            let scoped = ScopedParcelId::new(circuit(), RegionLocalParcelId(7));
+            assert_eq!(
+                sent_text(&mut app),
+                texts_of(&[Command::BuyParcelPass { local_id: scoped }])
+            );
+            Ok(())
         }
     }
 }

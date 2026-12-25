@@ -110,10 +110,6 @@ const CANNOT_CLOSE: &str = "CannotCloseFloaterBuyLand";
 /// The level id a purchase sends when no membership upgrade is chosen.
 const NO_LEVEL_CHANGE: &str = "noChange";
 
-/// The `ParcelFlags` bit that sells the objects on the land with it
-/// (`PF_SELL_PARCEL_OBJECTS`).
-const SELL_PARCEL_OBJECTS: u32 = 1 << 16;
-
 // ---------------------------------------------------------------------------
 // The rules, pure
 // ---------------------------------------------------------------------------
@@ -234,7 +230,7 @@ impl ParcelTerms {
             max_prims: parcel.max_prims,
             prim_bonus: parcel.parcel_prim_bonus,
             for_sale: parcel.flags().contains(ParcelFlags::FOR_SALE),
-            sell_with_objects: parcel.raw_parcel_flags & SELL_PARCEL_OBJECTS != 0,
+            sell_with_objects: parcel.flags().contains(ParcelFlags::SELL_PARCEL_OBJECTS),
             sale_price: parcel.sale_price.as_ref().map(|price| price.0),
             auth_buyer: parcel.auth_buyer_id,
         }

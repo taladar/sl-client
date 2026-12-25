@@ -485,6 +485,22 @@ about-land-group-owned = (Group Owned)
 about-land-not-for-sale = Not for sale
 # The sale-price line: { $price } L$ total, { $persqm } L$ per square metre.
 about-land-sale-price = L$ { $price } (L$ { $persqm }/m²)
+# The land transactions (viewer-land-transactions).
+about-land-for-sale-to = For sale to:
+# The buyer when the sale names nobody.
+about-land-anyone = Anyone
+about-land-sale-with-objects = Objects included in sale
+about-land-sale-without-objects = Objects not included in sale
+about-land-sell-land = Sell Land…
+about-land-cancel-sale = Cancel Land Sale
+about-land-allow-deed = Allow Deed to Group
+about-land-contribute-with-deed = Owner Makes Contribution With Deed
+about-land-deed = Deed…
+about-land-buy-land = Buy Land…
+about-land-buy-for-group = Buy For Group…
+about-land-buy-pass = Buy Pass…
+about-land-abandon-land = Abandon Land…
+about-land-reclaim-land = Reclaim Land…
 
 # Land-type (region product) values.
 about-land-product-full = Estate / Full Region
@@ -1757,6 +1773,38 @@ buy-currency-action = Buy { $symbol } { $lindens } for approx. { $amount }
 buy-object-this-item-costs = This item costs
 # The status bar's button beside the balance (panel_status_bar.xml's buyL).
 status-buy-currency = BUY L$
+
+## Sell Land (viewer-land-transactions, floater_sell_land.xml).
+
+sell-land-title = Sell Land
+sell-land-parcel = Parcel:
+sell-land-size = Size:
+# The parcel's size: { $area } square metres.
+sell-land-area = { $area } m²
+sell-land-to-sell = To sell this parcel:
+sell-land-step-price = 1. Set a price:
+sell-land-step-price-help = Choose an appropriate price.
+sell-land-currency = L$
+# The price field's accessible name.
+sell-land-price-name = Sale price in L$
+# The rate under a typed price: { $rate } L$ per square metre, to two places.
+sell-land-per-meter = (L${ $rate } per m²)
+sell-land-step-buyer = 2. Sell the land to:
+sell-land-step-buyer-help = Choose whether to sell to anyone or a particular buyer.
+sell-land-select-one = - Select one -
+sell-land-anyone = Anyone
+sell-land-specific-person = Specific person:
+sell-land-select = Select
+sell-land-step-objects = 3. Sell the objects with the land?
+sell-land-step-objects-help = Land owner's transferable objects on parcel will change ownership.
+# The hidden "nothing chosen yet" option of the objects choice.
+sell-land-objects-none = None
+sell-land-objects-no = No, keep ownership of objects
+sell-land-objects-yes = Yes, sell objects with land
+sell-land-show-objects = Show Objects
+sell-land-final = REMEMBER: All sales are final.
+sell-land-set-for-sale = Set Land For Sale
+sell-land-cancel = Cancel
 
 ## Buy Land (viewer-money-economy-ui, floater_buy_land.xml).
 

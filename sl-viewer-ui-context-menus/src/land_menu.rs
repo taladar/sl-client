@@ -25,7 +25,14 @@
 //! - **Go Here** waits for autopilot.
 //! - **Mute Part. Own.** waits for particle picking
 //!   (`viewer-particle-pick-mute`), like the object pie's twin slice.
-//! - **Buy Pass** waits for the parcel pass flow.
+//!
+//! **Buy Pass** → the pass to the parcel under the click
+//! (`sl_viewer_places::about_land`'s `BuyParcelPassAt` handler), the
+//! reference's `Land.BuyPass`: confirmed with `LandBuyPass`, then bought. The
+//! slice is lit by the reference's `Land.EnableBuyPass` — the parcel sells
+//! passes and no ban line said the agent is banned from it — when the parcel
+//! under the click is known, and lit for a parcel not yet known, which the
+//! simulator's record then decides.
 //!
 //! **Buy This Land** → the Buy Land window (`sl_viewer_money::buy_land`) on
 //! the parcel under the clicked point, the reference's `Land.BuyLand`. It is
@@ -64,9 +71,9 @@
 
 use bevy::prelude::*;
 use sl_client_bevy::{Command, SlAgentParcel, SlCommand};
-use sl_viewer_intents::{BuyLandParcel, OpenBuyLand};
+use sl_viewer_intents::{BuyLandParcel, BuyParcelPassAt, OpenBuyLand};
 
-use crate::about_land::{AboutLandSubject, OpenAboutLand};
+use crate::about_land::{AboutLandSubject, KnownParcels, OpenAboutLand, PassBans};
 use crate::edit_tool::BuildToolsSurfaces;
 use crate::menu::UNIMPLEMENTED;
 use crate::object_menu::SELF_CAN_BUILD;
@@ -137,7 +144,9 @@ pub static LAND_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-land-buy-pass",
                 action: "buy-pass",
-                when: Some(UNIMPLEMENTED),
+                // The reference's `Land.EnableBuyPass`: a parcel that sells
+                // passes, to an agent not banned from it.
+                when: Some(PARCEL_SELLS_PASS),
             }),
         },
         // The reference's `Land.Edit` -> `LLLandEdit`: show the build floater
@@ -202,7 +211,9 @@ impl Plugin for LandMenuPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenLandMenu>()
             .add_message::<OpenBuyLand>()
+            .add_message::<BuyParcelPassAt>()
             .init_resource::<LandMenuTarget>()
+            .init_resource::<PassBans>()
             .add_systems(Update, (open_land_menu, handle_land_menu_actions).chain());
     }
 }
@@ -210,6 +221,10 @@ impl Plugin for LandMenuPlugin {
 /// Holds unless RLV forbids sitting on the ground (`@sit`, or `@unsit` while
 /// seated) — enables Sit Here.
 pub const SELF_CAN_SIT_GROUND: &str = "self-can-sit-ground";
+
+/// Holds when the parcel under the click sells passes to the agent, or is not
+/// known yet (the simulator's record then decides) — enables Buy Pass.
+pub const PARCEL_SELLS_PASS: &str = "parcel-sells-pass";
 
 /// The land pie's conditions: only what RLV leaves of Create and Sit Here,
 /// every other live slice (About Land, Edit Terrain) being unconditional and
@@ -231,22 +246,28 @@ fn open_land_menu(
     mut pies: MessageWriter<OpenPieMenu>,
     mut target: ResMut<LandMenuTarget>,
     rlv: RlvGate,
+    parcels: KnownParcels,
 ) {
     for request in requests.read() {
         target.point = Some(request.point);
+        let mut conditions = land_conditions(&rlv);
+        let local = crate::coords::bevy_to_sl_vec(request.point);
+        if parcels.pass_offered_at(local.x, local.y) {
+            conditions.push(PARCEL_SELLS_PASS);
+        }
         pies.write(OpenPieMenu {
             menu: &LAND_PIE,
             at: request.at,
             element: LAND_MENU_ELEMENT,
-            conditions: land_conditions(&rlv),
+            conditions,
         });
     }
 }
 
 /// Dispatch a picked land-menu slice to the command behind it.
 ///
-/// Only Create, Sit Here and About Land are wired; every other slice is a
-/// disabled placeholder that never emits, so the fall-through is intentionally
+/// Every slice but Go Here and Mute Part. Own. is wired; those two are
+/// disabled placeholders that never emit, so the fall-through is intentionally
 /// silent.
 fn handle_land_menu_actions(
     mut actions: MessageReader<UiAction>,
@@ -255,7 +276,11 @@ fn handle_land_menu_actions(
     mut ground_sit: ResMut<SelfGroundSit>,
     mut build_tools: BuildToolsSurfaces,
     mut commands: MessageWriter<SlCommand>,
-    (mut about_land, mut buy_land): (MessageWriter<OpenAboutLand>, MessageWriter<OpenBuyLand>),
+    (mut about_land, mut buy_land, mut buy_pass): (
+        MessageWriter<OpenAboutLand>,
+        MessageWriter<OpenBuyLand>,
+        MessageWriter<BuyParcelPassAt>,
+    ),
 ) {
     for action in actions.read() {
         if action.element != LAND_MENU_ELEMENT {
@@ -333,6 +358,17 @@ fn handle_land_menu_actions(
                     for_group: false,
                 });
             }
+            // The reference's `LLLandBuyPass`: the pass to the parcel under
+            // the click, confirmed before it is bought.
+            "buy-pass" => {
+                if let Some(point) = target.point {
+                    let local = crate::coords::bevy_to_sl_vec(point);
+                    buy_pass.write(BuyParcelPassAt {
+                        x: local.x,
+                        y: local.y,
+                    });
+                }
+            }
             // Every other slice is a disabled placeholder: no behaviour yet.
             _other => {}
         }
@@ -341,7 +377,7 @@ fn handle_land_menu_actions(
 
 #[cfg(test)]
 mod tests {
-    use super::{LAND_PIE, SELF_CAN_BUILD, SELF_CAN_SIT_GROUND};
+    use super::{LAND_PIE, PARCEL_SELLS_PASS, SELF_CAN_BUILD, SELF_CAN_SIT_GROUND};
     use crate::menu::UNIMPLEMENTED;
     use crate::pie_menu::{
         Compass, PieAddress, PieConditions, ResolvedSlot, SlotOutcome, addresses, resolve_slots,
@@ -444,10 +480,22 @@ mod tests {
         let buy = slot_at(&plain, Compass::SouthEast)?;
         assert_eq!(buy.outcome, SlotOutcome::Action("buy-land"));
         assert!(buy.enabled, "Buy This Land must be live unconditionally");
+        // Buy Pass is wired (viewer-land-transactions): lit by the parcel's
+        // pass list, greyed without it.
+        let no_pass = slot_at(&plain, Compass::SouthWest)?;
+        assert_eq!(no_pass.outcome, SlotOutcome::Action("buy-pass"));
+        assert!(
+            !no_pass.enabled,
+            "Buy Pass must grey on a parcel selling none"
+        );
+        let passes = resolve_slots(&LAND_PIE, &PieConditions::new([PARCEL_SELLS_PASS]));
+        assert!(
+            slot_at(&passes, Compass::SouthWest)?.enabled,
+            "Buy Pass must be live on a parcel selling passes"
+        );
         for (point, name) in [
             (Compass::North, "Go Here"),
             (Compass::West, "Mute Part. Own."),
-            (Compass::SouthWest, "Buy Pass"),
         ] {
             assert!(
                 !slot_at(&plain, point)?.enabled,

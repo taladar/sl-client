@@ -2,7 +2,7 @@
 id: viewer-land-transactions
 title: Land sale & transfer actions — sell, deed, abandon, reclaim, buy pass
 topic: viewer
-status: ready
+status: done
 origin: Firestorm full-parity audit (2026-08-19)
 refs: [viewer-parcel-options-general, viewer-money-economy-ui,
   viewer-land-holdings, viewer-land-context-menu]
@@ -49,3 +49,42 @@ purchase of land not for sale and a deed without rights with an alert, and
 says nothing to an abandon or a reclaim without rights; OpenSim says nothing
 to any of them, so the floaters should not wait for an answer.
 `book/src/gridspec/land.md` § Transactions.
+
+## Done (2026-12-25)
+
+About Land's General tab carries the reference's transaction rows
+(`sl-viewer-places/src/about_land/transactions.rs`), gated by a pure
+`transaction_gates` over the reference's `isParcelOwnedByAgent`,
+`isParcelModifiableByAgent` and `canAgentBuyParcel`:
+
+- Sell Land… / Cancel Land Sale beside the sale line, one or the other, for
+  whoever may sell. The sale line gains "For sale to" (the buyer's name link,
+  or Anyone) and whether the objects are included.
+- Allow Deed to Group, Owner Makes Contribution With Deed and Deed… (with
+  `DeedLandToGroup` / `…WithContribution`).
+- Buy Land… and Buy For Group… (the Buy Land window on the parcel), Buy
+  Pass… (`LandBuyPass`), and Abandon Land… (`ReleaseLandWarning`) or, for the
+  region's owner, Reclaim Land… (sent at once).
+
+The new Sell Land window (`sl-viewer-places/src/sell_land.rs`) has the
+price with its rate, anyone or a resident picked with Select, the objects
+choice, Show Objects (`ParcelSelectObjects` RT_SELL and
+`TransferObjectsHighlighted`), the `SalePriceRestriction` refusal and the
+two sale confirmations, skipped for a parcel already for sale.
+
+The land pie's Buy Pass is live (`BuyParcelPassAt`): it is lit by the known
+parcel's pass list, and lit for an unknown parcel, which is then asked for.
+`ParcelFlags` gains `ALLOW_DEED_TO_GROUP`, `CONTRIBUTE_WITH_DEED` and
+`SELL_PARCEL_OBJECTS`, and `group_powers` gains `LAND_RELEASE`.
+
+Deliberate differences:
+
+- The deed checkboxes are draft flags committed by Apply.
+- A pass is refused only for a parcel a ban line named, not for the whole
+  session.
+- Buy Land is not greyed by the maturity preference.
+- Sell Land follows the record About Land had, not the land tool's
+  selection.
+
+Not done: Linden Sale (a god's auction tool) and Scripts…
+(`viewer-script-limits`). Not checked live.

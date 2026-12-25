@@ -179,8 +179,9 @@ as in the reference.
 
 Its satellites, each small once the core exists:
 `viewer-object-pie-buy-take-chain` (the pie's two `Buy` slices are greyed
-because buying is unwired), `viewer-land-transactions` (sell / deed /
-abandon / reclaim / buy pass), `viewer-inventory-marketplace-operations`,
+because buying is unwired), ~~`viewer-land-transactions`~~ (done
+2026-12-25: sell / deed / abandon / reclaim / buy pass),
+`viewer-inventory-marketplace-operations`,
 `viewer-marketplace-shop-link`.
 
 ### 1.2 Gestures and the AO — the avatar cannot express anything

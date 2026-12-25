@@ -64,6 +64,7 @@ pub mod about_region;
 mod edit_fields;
 mod name_revisions;
 pub mod region_terrain_actions;
+pub mod sell_land;
 pub mod slurl_dispatch;
 mod specimen;
 pub mod telehub;

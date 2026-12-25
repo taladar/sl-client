@@ -41,10 +41,19 @@ impl ParcelFlags {
     pub const USE_PASS_LIST: Self = Self { bits: 1 << 11 };
     /// The parcel is listed in search.
     pub const SHOW_DIRECTORY: Self = Self { bits: 1 << 12 };
+    /// The owner allows the parcel to be deeded to its group
+    /// (`PF_ALLOW_DEED_TO_GROUP`).
+    pub const ALLOW_DEED_TO_GROUP: Self = Self { bits: 1 << 13 };
+    /// A deed to the group comes with a land contribution from the owner
+    /// (`PF_CONTRIBUTE_WITH_DEED`).
+    pub const CONTRIBUTE_WITH_DEED: Self = Self { bits: 1 << 14 };
     /// In-world sounds (gestures, object/collision sounds) are restricted to the
     /// parcel — they do not play outside it, and outside sounds do not play in
     /// (`PF_SOUND_LOCAL`).
     pub const SOUND_LOCAL: Self = Self { bits: 1 << 15 };
+    /// The objects on the land go with it when it is sold
+    /// (`PF_SELL_PARCEL_OBJECTS`).
+    pub const SELL_PARCEL_OBJECTS: Self = Self { bits: 1 << 16 };
     /// The parcel's search listing is flagged as moderate ("mature") content
     /// (`PF_MATURE_PUBLISH`).
     pub const MATURE_PUBLISH: Self = Self { bits: 1 << 18 };
