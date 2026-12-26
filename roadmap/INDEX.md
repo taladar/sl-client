@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 240 |
-| blocked | 34 |
+| ready | 241 |
+| blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1784 |
+| done | 1785 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2260** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (240)
+## ready (241)
 
 ### viewer
 
@@ -485,9 +485,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   borderless window mode
 - [`viewer-generated-chat-notices`](ready/viewer-generated-chat-notices.md) —
   Viewer-originated nearby-chat notices (settings-gated)
-- [`viewer-gesture-runtime`](ready/viewer-gesture-runtime.md) — Gesture runtime
-  — step sequencing + /-command triggers (blocked by
-  `viewer-chat-channel-and-commands` (done))
+- [`viewer-gesture-management-ui`](ready/viewer-gesture-management-ui.md) —
+  Gesture management & editor UI (blocked by `viewer-ui-widget-scaffold` (done),
+  `viewer-gesture-runtime` (done))
 - [`viewer-give-calling-card`](ready/viewer-give-calling-card.md) — Give Calling
   Card from the avatar menus
 - [`viewer-god-tools`](ready/viewer-god-tools.md) — God tools floater (blocked
@@ -525,6 +525,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-i18n-fluent-scaffold` (done), `viewer-ui-settings-store` (done))
 - [`viewer-image-upload`](ready/viewer-image-upload.md) — Image / texture (and
   sound / animation) upload (blocked by `viewer-ui-widget-scaffold` (done))
+- [`viewer-input-gesture-bindings`](ready/viewer-input-gesture-bindings.md) —
+  Gesture key bindings (input↔gesture bridge) (blocked by
+  `viewer-input-action-map` (done), `viewer-gesture-runtime` (done))
 - [`viewer-input-keyboard-layout-bindings`](ready/viewer-input-keyboard-layout-bindings.md)
   — Keyboard bindings stable across physical keyboard layouts (blocked by
   `viewer-input-action-map` (done))
@@ -899,22 +902,16 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
-## blocked (34)
+## blocked (32)
 
 ### viewer
 
 - [`viewer-fs-bridge-protocol`](blocked/viewer-fs-bridge-protocol.md) —
   Firestorm LSL bridge — the viewer↔script protocol and what it exposes (blocked
   by `viewer-fs-bridge-lifecycle`)
-- [`viewer-gesture-management-ui`](blocked/viewer-gesture-management-ui.md) —
-  Gesture management & editor UI (blocked by `viewer-ui-widget-scaffold` (done),
-  `viewer-gesture-runtime`)
 - [`viewer-input-conflict-detection`](blocked/viewer-input-conflict-detection.md)
   — Key-binding conflict detection (blocked by
   `viewer-input-rebinding-persistence`)
-- [`viewer-input-gesture-bindings`](blocked/viewer-input-gesture-bindings.md) —
-  Gesture key bindings (input↔gesture bridge) (blocked by
-  `viewer-input-action-map` (done), `viewer-gesture-runtime`)
 - [`viewer-input-rebinding-ui`](blocked/viewer-input-rebinding-ui.md) —
   Key-binding configuration UI (blocked by `viewer-input-rebinding-persistence`,
   `viewer-input-conflict-detection`, `viewer-ui-text-input-widget` (done),
@@ -1047,7 +1044,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1784)
+## done (1785)
 
 ### protocol
 
@@ -2089,6 +2086,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   content
 - [`viewer-gallery-scrollbar-and-page-keys`](done/viewer-gallery-scrollbar-and-page-keys.md)
   — The gallery can only be crossed by mouse wheel
+- [`viewer-gesture-runtime`](done/viewer-gesture-runtime.md) — Gesture runtime —
+  step sequencing + /-command triggers (blocked by
+  `viewer-chat-channel-and-commands` (done))
 - [`viewer-glow-bloom`](done/viewer-glow-bloom.md) — Full-screen glow / bloom
 - [`viewer-gpu-avatars-1b-slow-shutdown-high-rss`](done/viewer-gpu-avatars-1b-slow-shutdown-high-rss.md)
   — GPU-avatar (1b) session — 10.6 GB RSS + ~2 min 263%-CPU shutdown spin

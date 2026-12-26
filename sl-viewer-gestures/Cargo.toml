@@ -1,0 +1,33 @@
+[package]
+name = "sl-viewer-gestures"
+description = "The Second Life / OpenSim viewer's gesture runtime: the active gestures, their chat triggers and the playing of their steps"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+repository.workspace = true
+license.workspace = true
+keywords = ["secondlife", "opensim", "viewer", "gesture"]
+categories = ["game-development"]
+exclude.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Not a workspace dependency: members disagree about `default-features`, so the
+# spec stays per-crate (see the root manifest).
+bevy = { version = "0.20.1" }
+sl-client-bevy = { workspace = true }
+sl-settings = { workspace = true }
+sl-viewer-intents = { workspace = true }
+# A gesture that failed to load is named by its inventory item.
+sl-viewer-inventory = { workspace = true }
+sl-viewer-notifications = { workspace = true }
+sl-viewer-settings = { workspace = true }
+sl-viewer-world-api = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

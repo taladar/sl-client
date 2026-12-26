@@ -62,6 +62,7 @@ members = [
   "sl-viewer-edit",
   "sl-viewer-environment",
   "sl-viewer-gallery",
+  "sl-viewer-gestures",
   "sl-viewer-intents",
   "sl-viewer-inventory",
   "sl-viewer-kit",
@@ -177,6 +178,7 @@ sl-viewer-driver = { path = "sl-viewer-driver", version = "0.1.0" }
 sl-viewer-edit = { path = "sl-viewer-edit", version = "0.1.0" }
 sl-viewer-environment = { path = "sl-viewer-environment", version = "0.1.0" }
 sl-viewer-gallery = { path = "sl-viewer-gallery", version = "0.1.0" }
+sl-viewer-gestures = { path = "sl-viewer-gestures", version = "0.1.0" }
 sl-viewer-intents = { path = "sl-viewer-intents", version = "0.1.0" }
 sl-viewer-inventory = { path = "sl-viewer-inventory", version = "0.1.0" }
 sl-viewer-kit = { path = "sl-viewer-kit", version = "0.1.0" }

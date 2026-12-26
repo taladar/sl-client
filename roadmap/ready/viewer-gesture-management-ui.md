@@ -2,7 +2,7 @@
 id: viewer-gesture-management-ui
 title: Gesture management & editor UI
 topic: viewer
-status: blocked
+status: ready
 origin: reference-viewer feature-cluster survey (2026-07); split from viewer-gestures-ui
 blocked_by: [viewer-ui-widget-scaffold, viewer-gesture-runtime]
 ---
@@ -20,7 +20,15 @@ Builds on the runtime's step model; this task is the list and editor UI over it.
 Reference (Firestorm, read-only): `llfloatergesture`, `llpreviewgesture`,
 `llgesturemgr`.
 
-Builds on: [[viewer-gesture-runtime]].
+Builds on: [[viewer-gesture-runtime]]. The runtime (`sl-viewer-gestures`)
+keeps the active set and each gesture's loaded asset in `GestureManager`
+(`play`, `toggle`, `stop`, `is_playing`), and activation goes through
+`Command::ActivateGestures` / `DeactivateGestures`, which it observes. Not in
+the runtime yet: the reference's `deactivateSimilarGestures`, which, when an
+outfit's gestures are activated together (`LLGestureMgr::activateGestures`
+from `llappearancemgr`), turns off the already active gestures sharing a new
+one's trigger or key and names them in `DeactivatedGesturesTrigger`; and the
+preview that plays an unsaved gesture.
 
 ## Capability (triage 2026-10-04)
 

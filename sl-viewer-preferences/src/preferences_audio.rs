@@ -195,6 +195,13 @@ pub(crate) fn build_audio_tab(commands: &mut Commands, panel: Entity, font_size:
         SettingBinding::global(crate::world_sounds::SETTING_COLLISION_SOUNDS),
         font_size,
     );
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-gesture-sounds",
+        SettingBinding::global(crate::world_sounds::SETTING_GESTURE_SOUNDS),
+        font_size,
+    );
 
     spawn_pref_section(commands, panel, "preferences-section-streaming", font_size);
     spawn_pref_checkbox(

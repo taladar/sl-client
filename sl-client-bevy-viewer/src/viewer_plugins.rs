@@ -544,6 +544,9 @@ impl Plugin for ViewerEditPlugins {
         app.add_plugins(crate::money_tracker::MoneyTrackerPlugin);
         // Buying land: the covenant, the helper's preflight and the ParcelBuy.
         app.add_plugins(crate::buy_land::BuyLandPlugin);
+        // The gesture runtime (viewer-gesture-runtime): the active gestures,
+        // their chat triggers and their steps played on the grid.
+        app.add_plugins(sl_viewer_gestures::GesturesPlugin);
         // The scaffold the asset editors share: the chrome their windows are
         // made of, and the guard that asks before a close throws unsaved work
         // away (viewer-audit-asset-editor-scaffold).

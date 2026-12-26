@@ -416,6 +416,8 @@ pub use sl_wire::{
     CurrencyQuote, HelperFailure, HelperOutcome, LandPrep, LandUseRequirement, MembershipLevel,
     MembershipRequirement, ViewerVersionInfo,
 };
+// Re-export the gesture asset codec, which a viewer's gesture runtime plays.
+pub use sl_wire::{AnimationStepFlags, GestureAsset, GestureKey, GestureStep, WaitStepFlags};
 // Re-export the chat channel type used by the local-chat / script-dialog APIs.
 pub use sl_types::chat::ChatChannel;
 // Re-export the region-name and map-geometry types used by the region/map/

@@ -13,9 +13,10 @@
 //!    rides just above the toolbar buttons at their leading edge, beside (not
 //!    stacked with) the trailing-half controls.
 //! 2. **Send** — the widget's session-free [`LocalChatSubmit`] mapped to
-//!    `Command::Chat` through RLV's chat gate
-//!    ([`RlvGate::chat_commands`]), which passes it straight through unless a
-//!    restriction clamps, filters, redirects or blocks it.
+//!    `Command::Chat` through [`NearbyChatSender`]: a public line first fires
+//!    the gesture its trigger names and is said as the gesture revised it, then
+//!    RLV's chat gate ([`RlvGate::chat_commands`]) passes it straight through
+//!    unless a restriction clamps, filters, redirects or blocks it.
 //! 3. **Focus & typing** — `Enter` while the **World** owns the keyboard focuses
 //!    the bar (`Esc` blurs back, via `sl-viewer-world-view`'s
 //!    `input_context`); while the bar is focused and holds a draft,
@@ -36,10 +37,12 @@
 //!
 //! Reference (Firestorm, read-only): `fsnearbychatcontrol`, `llnearbychatbar`.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
-use sl_client_bevy::SlCommand;
+use sl_client_bevy::{ChatChannel, Command, SlCommand};
+use sl_viewer_gestures::ChatGestures;
 use sl_viewer_world_api::rlv_gate::RlvGate;
 
 use crate::chat_input::ChatInputSpec;
@@ -172,7 +175,7 @@ fn send_nearby_chat(
     bar: Option<Res<NearbyChatBar>>,
     mut submits: MessageReader<LocalChatSubmit>,
     mut commands: MessageWriter<SlCommand>,
-    rlv: RlvGate,
+    mut sender: NearbyChatSender,
 ) {
     let Some(bar) = bar else {
         // Drain so a pre-spawn submit is not replayed later.
@@ -183,11 +186,39 @@ fn send_nearby_chat(
         if submit.field != bar.field {
             continue;
         }
-        commands.write_batch(
-            rlv.chat_commands(submit.channel, submit.chat_type, &submit.message)
-                .into_iter()
-                .map(SlCommand),
-        );
+        commands.write_batch(sender.commands_for(submit).into_iter().map(SlCommand));
+    }
+}
+
+/// What a live local-chat input sends a [`LocalChatSubmit`] through — the
+/// bar's send and the Conversations floater's Nearby tab both do. A public line
+/// first fires the gesture its trigger names and is said as the gesture
+/// revised it (the reference's `triggerAndReviseString` in
+/// `FSNearbyChat::sendChat`, which leaves channel chat alone); then RLV's chat
+/// restrictions shape it.
+#[derive(Debug, SystemParam)]
+pub struct NearbyChatSender<'w, 's> {
+    /// RLV's chat restrictions.
+    rlv: RlvGate<'w, 's>,
+    /// The gesture triggers.
+    gestures: ChatGestures<'w, 's>,
+}
+
+impl NearbyChatSender<'_, '_> {
+    /// The commands that say `submit`: none when a gesture's trigger was the
+    /// whole line and the gesture replaces it with nothing.
+    pub fn commands_for(&mut self, submit: &LocalChatSubmit) -> Vec<Command> {
+        if submit.channel != ChatChannel(0) {
+            return self
+                .rlv
+                .chat_commands(submit.channel, submit.chat_type, &submit.message);
+        }
+        let message = self.gestures.revise(&submit.message);
+        if message.is_empty() {
+            return Vec::new();
+        }
+        self.rlv
+            .chat_commands(submit.channel, submit.chat_type, &message)
     }
 }
 

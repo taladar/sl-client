@@ -58,6 +58,12 @@
 //! sound for one impact and a sound at each bounce
 //! (`test-e2e-live-collision-sounds`).
 //!
+//! **Gesture sounds** are triggers too: a gesture's sound step sends a
+//! `SoundTrigger` the grid echoes to everyone near, the agent included, with
+//! the avatar as its object. The agent's own gesture is heard from that echo;
+//! another resident's is dropped while [`SETTING_GESTURE_SOUNDS`] is off, as
+//! in the reference.
+//!
 //! Not yet done here, tracked on the roadmap task: sample-accurate **sync master
 //! / slave** and **queue** semantics (looped attached sounds play, but not
 //! phase-locked across objects), and the phase-2 **occlusion / HRTF** pass. A
@@ -89,6 +95,13 @@ const AUDIO_SECTION: &[&str] = &["audio"];
 /// Scripted `llCollisionSound`s arrive as ordinary `SoundTrigger`s and are
 /// not gated by this, as they are not in the reference.
 pub const SETTING_COLLISION_SOUNDS: &str = "EnableCollisionSounds";
+
+/// The reference `EnableGestureSounds` setting name: whether the sounds other
+/// residents' gestures trigger play. A gesture's sound is a `SoundTrigger`
+/// whose object is the avatar that played it; the reference's
+/// `process_sound_trigger` drops one from anyone else while this is off, and
+/// always plays the agent's own. On by default, like the reference.
+pub const SETTING_GESTURE_SOUNDS: &str = "EnableGestureSounds";
 
 /// The material collision sounds a simulator triggers when physical objects
 /// meet: Second Life's (Firestorm's `sound_ids.cpp`, `SND_<A>_<B>`) and
@@ -339,8 +352,13 @@ pub(crate) fn ingest_world_sound_events(
     stage: SoundStage,
     derender: Res<crate::world_api::DerenderList>,
     settings: Option<Res<ViewerSettings>>,
+    identity: Option<Res<SlIdentity>>,
     mut collisions: MessageWriter<CollisionSoundQueued>,
 ) {
+    let agent = identity
+        .as_ref()
+        .and_then(|identity| identity.agent_id)
+        .map(|agent| agent.uuid());
     let SoundStage {
         time,
         mut cache,
@@ -381,6 +399,14 @@ pub(crate) fn ingest_world_sound_events(
                 // `process_sound_trigger` has it.
                 let collision = is_collision_sound(*sound_id);
                 if collision && !collision_sounds_enabled(settings.as_deref()) {
+                    continue;
+                }
+                // Another resident's gesture sound (its object is the avatar
+                // that played it) is heard only while gesture sounds are on;
+                // the agent's own always is, as in the reference.
+                if is_others_gesture_sound(object_id.uuid(), *owner_id, agent)
+                    && !gesture_sounds_enabled(settings.as_deref())
+                {
                     continue;
                 }
                 // Parcel-local (`SOUND_LOCAL`) clamp: a one-shot the agent cannot
@@ -809,6 +835,30 @@ fn register_settings(settings: &mut ViewerSettings) {
         sl_settings::SettingValue::Bool(true),
         "setting-desc-EnableCollisionSounds",
     );
+    settings.register_in(
+        AUDIO_SECTION,
+        SETTING_GESTURE_SOUNDS,
+        sl_settings::SettingValue::Bool(true),
+        "setting-desc-EnableGestureSounds",
+    );
+}
+
+/// Whether a `SoundTrigger` from `object` owned by `owner` is another
+/// resident's gesture sound: the avatar is its own object, and it is not the
+/// agent (`agent`, unknown before login).
+fn is_others_gesture_sound(object: Uuid, owner: Uuid, agent: Option<Uuid>) -> bool {
+    object == owner && Some(owner) != agent
+}
+
+/// Whether other residents' gesture sounds play (a missing settings resource
+/// or entry reads as the on default).
+fn gesture_sounds_enabled(settings: Option<&ViewerSettings>) -> bool {
+    settings.is_none_or(|settings| {
+        settings
+            .store()
+            .get_bool(SETTING_GESTURE_SOUNDS)
+            .unwrap_or(true)
+    })
 }
 
 /// Whether the grid's material collision sounds play (a missing settings
@@ -846,6 +896,26 @@ mod tests {
             sl_settings::SettingValue::Bool(false),
         );
         assert!(!collision_sounds_enabled(Some(&settings)), "stored off");
+    }
+
+    /// Another resident's gesture sound is one whose object is its owner, and
+    /// the agent's own never is; the gate is on by default.
+    #[test]
+    fn gesture_sound_gate() {
+        let (agent, other, prim) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        assert!(is_others_gesture_sound(other, other, Some(agent)));
+        assert!(!is_others_gesture_sound(agent, agent, Some(agent)));
+        assert!(!is_others_gesture_sound(prim, other, Some(agent)));
+        let mut settings =
+            crate::settings::ViewerSettings::from_store_for_test(sl_settings::SettingsStore::new());
+        register_settings(&mut settings);
+        assert!(gesture_sounds_enabled(Some(&settings)), "default: on");
+        settings.set(
+            sl_settings::Scope::Global,
+            SETTING_GESTURE_SOUNDS,
+            sl_settings::SettingValue::Bool(false),
+        );
+        assert!(!gesture_sounds_enabled(Some(&settings)), "stored off");
     }
 
     /// A sound is muted when its owner or its object is on the mute list —

@@ -20,7 +20,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | Partly overtaken | `viewer-object-rezzing`, `viewer-menu-touch-object` | `viewer-sit-stand-actions` residue: **next** |
 | Tier 0, session boundary | `viewer-login-screen`, `viewer-login-tos`, `viewer-disconnect-screen` | nothing: **next tier** |
 | 1.1 Money | nothing yet | all |
-| 1.2 Gestures, AO | nothing yet | all |
+| 1.2 Gestures, AO | `viewer-gesture-runtime` | the gesture window and key bindings, the AO |
 | 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`) | the outfit editor, favourites, hover height |
 | 1.4 Landmarks | nothing yet | all |
 | 1.5 Reading and hearing | notecards, streaming audio, media on a prim | `viewer-video-playback` (in progress), `viewer-media-playback-policies` |
@@ -187,9 +187,10 @@ checks, moves and Received Items in the main inventory),
 
 ### 1.2 Gestures and the AO — the avatar cannot express anything
 
-`viewer-gesture-runtime` (ready) sequences a gesture's animation / chat /
-wait steps and fires it from its `/`-trigger; it unblocks
-`viewer-gesture-management-ui` and `viewer-input-gesture-bindings`. Beside
+`viewer-gesture-runtime` (done 2026-12-26) sequences a gesture's animation /
+chat / sound / wait steps and fires it from its chat trigger and from
+inventory's Play; `viewer-gesture-management-ui` and
+`viewer-input-gesture-bindings`, which it unblocked, are ready. Beside
 it, `viewer-animation-overrider` — the client-side AO, described in its own
 file as one of Firestorm's most-used features, and cheap here because the
 locomotion state machine that picks the default animations is already ours.
@@ -492,7 +493,7 @@ first without the second.
 | `viewer-login-screen` | 0 | `viewer-login-tos`, and the viewer being installable at all |
 | ~~`viewer-media-prim-browser`~~ (done 2026-09-27) | 1 | `viewer-money-economy-ui`, `viewer-destination-guide`, the L$ purchase and marketplace flows |
 | `viewer-image-upload` | 1 | `viewer-snapshot-to-inventory`, `viewer-profile-image-editing`, `viewer-group-insignia-editing`, `viewer-inventory-thumbnails` |
-| `viewer-gesture-runtime` | 1 | `viewer-gesture-management-ui`, `viewer-input-gesture-bindings` |
+| ~~`viewer-gesture-runtime`~~ (done 2026-12-26) | 1 | `viewer-gesture-management-ui`, `viewer-input-gesture-bindings` |
 | `viewer-os-portals-linux` | 1 | the **save** half of every disk-touching flow: snapshot save-as, script / notecard save-to-file, export, settings backup, access-list import — plus OpenURI and desktop notifications. Opening a file already works, so upload is not behind it |
 | `viewer-lsl-editor-widget` | 2 | the whole scripting tier |
 | `viewer-mesh-gltf-import` | 2 | the whole mesh-upload tier |

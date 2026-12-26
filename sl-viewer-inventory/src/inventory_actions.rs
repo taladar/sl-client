@@ -712,9 +712,7 @@ pub(crate) static INVENTORY_ITEM_MENU: MenuDef = MenuDef {
         ),
         // Gesture.
         MenuItemDef::Command(
-            MenuCommand::new("menu-inv-play", "play-gesture")
-                .visible_when(IS_GESTURE)
-                .enabled_when(UNIMPLEMENTED),
+            MenuCommand::new("menu-inv-play", "play-gesture").visible_when(IS_GESTURE),
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-activate", "activate-gesture")
@@ -2474,6 +2472,8 @@ struct InventoryMenuOut<'w, 's> {
     material_editor: MessageWriter<'w, crate::inventory::OpenMaterialEditor>,
     /// The landmark's About Land floater.
     landmark_opens: MessageWriter<'w, crate::inventory::OpenAboutLandmark>,
+    /// A gesture's Play.
+    gesture_plays: MessageWriter<'w, crate::intents::PlayGesture>,
     /// The viewer settings a menu toggle flips.
     settings: ResMut<'w, crate::settings::ViewerSettings>,
     /// The system clipboard a Copy UUID fills, absent on a headless host.
@@ -2592,6 +2592,7 @@ fn handle_inventory_menu_actions(
         mut wearable_editor,
         mut material_editor,
         mut landmark_opens,
+        mut gesture_plays,
         mut settings,
         mut system_clipboard,
         mut notify,
@@ -3000,6 +3001,25 @@ fn handle_inventory_menu_actions(
                     }
                 }
                 conferences.write(StartConference::with(guests));
+            }
+            "play-gesture" => {
+                // The reference's Play: an inactive gesture is activated
+                // first (and told to the grid, as LLPreviewGesture does), then
+                // played once loaded; a playing one stops.
+                if let MenuTarget::Item(item) = &menu_target {
+                    if gestures.items.insert(item.item_id) {
+                        commands.write(SlCommand(Command::ActivateGestures {
+                            gestures: vec![GestureActivation {
+                                item_id: item.item_id,
+                                asset_id: item.asset_id,
+                            }],
+                        }));
+                    }
+                    gesture_plays.write(crate::intents::PlayGesture {
+                        item_id: item.item_id,
+                        asset_id: item.asset_id.into(),
+                    });
+                }
             }
             "activate-gesture" => {
                 let batch: Vec<GestureActivation> = targets
@@ -4174,6 +4194,7 @@ impl Plugin for InventoryActionsPlugin {
             .init_resource::<SettingsInventorySupport>()
             .init_resource::<RegionIsOpenSim>()
             .add_message::<sl_viewer_notifications::ShowNotification>()
+            .add_message::<crate::intents::PlayGesture>()
             .init_resource::<crate::wear_bought::PendingWearBought>()
             .add_message::<crate::wear_bought::WearBoughtContents>()
             .add_systems(

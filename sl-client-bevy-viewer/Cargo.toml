@@ -211,6 +211,7 @@ sl-viewer-chat = { workspace = true }
 sl-viewer-edit = { workspace = true }
 sl-viewer-environment = { workspace = true }
 sl-viewer-gallery = { workspace = true }
+sl-viewer-gestures = { workspace = true }
 sl-viewer-intents = { workspace = true }
 sl-viewer-inventory = { workspace = true }
 sl-viewer-kit = { workspace = true }

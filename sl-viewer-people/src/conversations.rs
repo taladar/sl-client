@@ -119,6 +119,7 @@ use crate::world_api::rlv_gate::{
 };
 use crate::world_api::{ScriptChatRoute, script_chat_route};
 use bevy_flair::style::components::ClassList;
+use sl_viewer_chat::nearby_chat_bar::NearbyChatSender;
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::scrollbar::{ScrollTarget, spawn_scrollbar};
 
@@ -3489,6 +3490,7 @@ fn route_conversation_input(
     mut local_submits: MessageReader<LocalChatSubmit>,
     mut commands: MessageWriter<SlCommand>,
     rlv: RlvGate,
+    mut nearby: NearbyChatSender,
 ) {
     let Some(ui) = ui.as_deref() else {
         // Drain so a pre-spawn submit is not replayed once the floater exists.
@@ -3502,11 +3504,7 @@ fn route_conversation_input(
         if submit.field != ui.nearby_field {
             continue;
         }
-        commands.write_batch(
-            rlv.chat_commands(submit.channel, submit.chat_type, &submit.message)
-                .into_iter()
-                .map(SlCommand),
-        );
+        commands.write_batch(nearby.commands_for(submit).into_iter().map(SlCommand));
     }
 
     // IM / group / conference: find the tab whose input field this came from.

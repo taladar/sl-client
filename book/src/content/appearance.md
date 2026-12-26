@@ -129,6 +129,23 @@ login asks for `gestures`, which the client does). The session hands it over
 once as `Event::ActiveGestures`
 ([Grid Behaviour](../gridspec/inventory.md#gestures)).
 
+Playing one is the viewer's business; the grid only sees what its steps send.
+The viewer's runtime (`sl-viewer-gestures`, the reference's `LLGestureMgr`)
+loads each active gesture's asset (over `ViewerAsset`, or through its item
+where a region refuses that), and fires one when a public chat line holds its
+trigger: the first word matching a loaded gesture's trigger, ignoring case,
+is replaced by the gesture's replacement text (or dropped), and a line left
+empty is not said. Inventory's Play activates a gesture and plays it, or
+stops it if it is playing. Its steps then run in order: an animation step
+starts or stops an animation with `AgentAnimation`, a sound step sends a
+`SoundTrigger` at the agent's position with full gain, a chat step says its
+line (a leading `/<number>` names the channel), and a wait holds the next
+step for its time or until the animations the gesture started have started
+and ended (at most a minute). After its last step a gesture counts as playing
+until its animations have finished; stopped early, it stops every animation
+it started. Viewer setting
+`FSGesturesEnabled` switches all of it off.
+
 ## Agent state and viewport
 
 Beyond appearance, the viewer keeps the simulator informed about the agent's

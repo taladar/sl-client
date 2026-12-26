@@ -9141,6 +9141,7 @@ dependencies = [
  "sl-viewer-edit",
  "sl-viewer-environment",
  "sl-viewer-gallery",
+ "sl-viewer-gestures",
  "sl-viewer-intents",
  "sl-viewer-inventory",
  "sl-viewer-kit",
@@ -9978,6 +9979,7 @@ dependencies = [
  "sl-client-bevy",
  "sl-emoji",
  "sl-settings",
+ "sl-viewer-gestures",
  "sl-viewer-intents",
  "sl-viewer-settings",
  "sl-viewer-social",
@@ -10099,6 +10101,21 @@ dependencies = [
  "sl-viewer-world-objects",
  "sl-viewer-world-scene",
  "tracing",
+]
+
+[[package]]
+name = "sl-viewer-gestures"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "pretty_assertions",
+ "sl-client-bevy",
+ "sl-settings",
+ "sl-viewer-intents",
+ "sl-viewer-inventory",
+ "sl-viewer-notifications",
+ "sl-viewer-settings",
+ "sl-viewer-world-api",
 ]
 
 [[package]]

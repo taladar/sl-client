@@ -53,3 +53,13 @@ bulk-inventory "packager" suite **zdrop / ztake / ktake / kcopy /
 mtake / lpackage / cpackage / kpackage / kpackagerstart /
 kpackagerstop** (the JCZtake/Ztake bulk inventory drop/take commands);
 and **invrepair** (inventory repair).
+
+## Gesture chat steps (2026-12-26)
+
+A gesture's chat step runs its text through `cmd_line_chat` before saying it
+(`LLGestureMgr::runStep`), so a step can run one of these commands. The
+runtime ([[viewer-gesture-runtime]], `sl-viewer-gestures`'
+`run_gestures`) says the text straight away, on the channel a leading
+`/<number>` names; once the commands exist, a chat step goes through them
+too. The reference's `//` (repeat the last channel) is not honoured there
+either.

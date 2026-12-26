@@ -26,6 +26,8 @@ sl-client-bevy = { workspace = true, features = [
 ] }
 sl-emoji = { path = "../sl-emoji", version = "0.1.0" }
 sl-settings = { path = "../sl-settings", version = "0.1.0" }
+# A local line fires the gesture its trigger names.
+sl-viewer-gestures = { workspace = true }
 sl-viewer-intents = { workspace = true }
 sl-viewer-settings = { workspace = true }
 sl-viewer-social = { workspace = true }

@@ -35,6 +35,7 @@
 //! tree stays `pub(crate)` exactly as it was.
 
 mod about_floater;
+pub(crate) use sl_viewer_gestures as gestures;
 pub(crate) use sl_viewer_money::buy_currency;
 pub(crate) use sl_viewer_money::buy_land;
 pub(crate) use sl_viewer_money::money_tracker;
@@ -122,6 +123,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::buy_currency::register_settings,
     crate::money_tracker::register_settings,
     crate::marketplace::register_settings,
+    crate::gestures::register_settings,
 ];
 
 // The leaf toolkit (geometry math, render leaves, small models) is its own

@@ -284,10 +284,12 @@ asks for nothing. A loop that arrives as an `AttachedSound` *and* in the
 prim's update, as Second Life sends it, starts once; `llStopSound` ends it
 in either grid's form; and a prim's update that names no sound leaves a
 one-shot playing, which Second Life's update after an `llPlaySound` relies
-on. All of that is unit-tested in `world_sounds.rs`. The viewer plays no
-gestures yet (`viewer-gesture-runtime`), so it triggers no sound itself;
-when it does, the sound has to come from the grid's echo, which both grids
-send, and it will be silent on a parcel that bars avatar sounds.
+on. All of that is unit-tested in `world_sounds.rs`. A gesture's sound step
+(`sl-viewer-gestures`) only sends the `SoundTrigger`, so the viewer hears
+its own gesture from the grid's echo, which both grids send, and not at all
+on a parcel that bars avatar sounds. Another resident's gesture sound is the
+trigger whose object is its owner, and the viewer drops it while
+`EnableGestureSounds` is off, as the reference does.
 
 ## Animations
 

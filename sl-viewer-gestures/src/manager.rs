@@ -1,0 +1,468 @@
+//! The active gestures and the ones playing: the reference's `LLGestureMgr`
+//! (`mActive`, `mPlaying`), without its session.
+//!
+//! A gesture is **active** from the login answer's `gestures` array or an
+//! `ActivateGestures` until a `DeactivateGestures`, as the reference's map
+//! holds it, and it plays only once its asset has loaded. Loading is asked
+//! for here and carried out by the caller, which reports the bytes or the
+//! failure back. A body that does not decode, like OpenSim's one zero byte for
+//! a gesture nobody has saved yet, leaves the gesture active but silent — the
+//! reference drops it from its map, while here the inventory keeps showing it
+//! active, which it is on the grid — and a failed fetch names the gesture to
+//! the caller, which says so as the reference's `LLDelayedGestureError` does.
+
+use std::collections::{BTreeMap, HashSet};
+
+use bevy::prelude::*;
+use sl_client_bevy::{AssetKey, GestureActivation, GestureAsset, InventoryKey, Uuid};
+
+use crate::playback::{GestureAction, Playback};
+
+/// Where an active gesture's asset stands.
+#[derive(Debug, Clone)]
+enum Load {
+    /// Not asked for yet: the region's asset capability is not known.
+    Waiting,
+    /// Asked for.
+    Requested,
+    /// Decoded and ready to play.
+    Loaded(GestureAsset),
+    /// Fetched but unreadable, or never fetchable: it cannot play.
+    Unplayable,
+}
+
+/// One active gesture.
+#[derive(Debug, Clone)]
+struct Active {
+    /// The gesture asset the item names.
+    asset_id: AssetKey,
+    /// Where its asset stands.
+    load: Load,
+    /// Play it as soon as it loads (the inventory's Play on a gesture that
+    /// was not active yet, the reference's `setGestureLoadedCallback`).
+    play_when_loaded: bool,
+}
+
+/// A gesture fetch to send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoadRequest {
+    /// The item, for a fetch through the item.
+    pub item_id: InventoryKey,
+    /// The asset.
+    pub asset_id: AssetKey,
+}
+
+/// The gesture runtime's state.
+#[derive(Resource, Debug, Default)]
+pub struct GestureManager {
+    /// The active gestures, by item (ordered, as the reference's map is).
+    active: BTreeMap<InventoryKey, Active>,
+    /// The gestures playing, by item.
+    playing: BTreeMap<InventoryKey, Playback>,
+    /// The agent's animations as the simulator last stated them.
+    signalled: HashSet<Uuid>,
+    /// What playing, stopping and deactivating asked of the grid, not yet
+    /// carried out.
+    outbox: Vec<GestureAction>,
+}
+
+impl GestureManager {
+    /// A new login's active set, which replaces the last session's; nothing
+    /// plays.
+    pub fn start_session(&mut self, active: &[GestureActivation]) {
+        self.active.clear();
+        self.playing.clear();
+        self.signalled.clear();
+        self.outbox.clear();
+        for gesture in active {
+            self.activate(gesture.item_id, gesture.asset_id.into());
+        }
+    }
+
+    /// Mark `item_id` active with its gesture `asset_id`. An active gesture
+    /// stays as it is, as in the reference.
+    pub fn activate(&mut self, item_id: InventoryKey, asset_id: AssetKey) {
+        self.active.entry(item_id).or_insert_with(|| Active {
+            asset_id,
+            load: if asset_id.uuid().is_nil() {
+                // An item naming no asset has nothing to load or play.
+                Load::Unplayable
+            } else {
+                Load::Waiting
+            },
+            play_when_loaded: false,
+        });
+    }
+
+    /// Mark `item_id` inactive, stopping it if it plays.
+    pub fn deactivate(&mut self, item_id: InventoryKey) {
+        self.stop(item_id);
+        self.active.remove(&item_id);
+    }
+
+    /// The fetches to send now, each asset once, and mark them asked for.
+    pub fn take_load_requests(&mut self) -> Vec<LoadRequest> {
+        let mut requests: Vec<LoadRequest> = Vec::new();
+        for (&item_id, active) in &mut self.active {
+            if matches!(active.load, Load::Waiting) {
+                active.load = Load::Requested;
+                if !requests.iter().any(|req| req.asset_id == active.asset_id) {
+                    requests.push(LoadRequest {
+                        item_id,
+                        asset_id: active.asset_id,
+                    });
+                }
+            }
+        }
+        requests
+    }
+
+    /// Whether any fetch waits to be sent.
+    #[must_use]
+    pub fn wants_loads(&self) -> bool {
+        self.active
+            .values()
+            .any(|active| matches!(active.load, Load::Waiting))
+    }
+
+    /// The asset `asset_id` arrived as `body`: every gesture asked for under it
+    /// decodes, and the ones waiting for it start to play at `now`. Returns
+    /// whether any gesture was waiting for it.
+    pub fn loaded(&mut self, asset_id: AssetKey, body: &[u8], now: f64) -> bool {
+        let decoded = GestureAsset::from_bytes(body);
+        let mut any = false;
+        let mut to_play = Vec::new();
+        for (&item_id, active) in &mut self.active {
+            if active.asset_id != asset_id || !matches!(active.load, Load::Requested) {
+                continue;
+            }
+            any = true;
+            match &decoded {
+                Ok(gesture) => {
+                    active.load = Load::Loaded(gesture.clone());
+                    if active.play_when_loaded {
+                        active.play_when_loaded = false;
+                        to_play.push(item_id);
+                    }
+                }
+                Err(error) => {
+                    warn!(
+                        "gesture {item_id:?}: unable to load gesture asset {asset_id:?}: {error}"
+                    );
+                    active.load = Load::Unplayable;
+                }
+            }
+        }
+        for item_id in to_play {
+            self.play(item_id, now);
+        }
+        any
+    }
+
+    /// The asset `asset_id` could not be fetched: returns the gestures it was
+    /// asked for, which cannot play.
+    pub fn load_failed(&mut self, asset_id: AssetKey) -> Vec<InventoryKey> {
+        let mut failed = Vec::new();
+        for (&item_id, active) in &mut self.active {
+            if active.asset_id == asset_id && matches!(active.load, Load::Requested) {
+                active.load = Load::Unplayable;
+                active.play_when_loaded = false;
+                failed.push(item_id);
+            }
+        }
+        failed
+    }
+
+    /// The gesture `item_id`'s fetch through its item failed: returns its
+    /// asset, when it was asked for, so the other items naming it fail too.
+    #[must_use]
+    pub fn asset_of_requested(&self, item_id: InventoryKey) -> Option<AssetKey> {
+        self.active
+            .get(&item_id)
+            .filter(|active| matches!(active.load, Load::Requested))
+            .map(|active| active.asset_id)
+    }
+
+    /// The simulator's statement of the agent's animations.
+    pub fn set_signalled(&mut self, animations: impl IntoIterator<Item = Uuid>) {
+        self.signalled = animations.into_iter().collect();
+    }
+
+    /// Play the active gesture `item_id` from its first step at `now`
+    /// (`playGesture`), starting again if it plays. One that has not loaded
+    /// yet plays once it does; one that cannot play, or is not active, does
+    /// nothing.
+    pub fn play(&mut self, item_id: InventoryKey, now: f64) {
+        let Some(active) = self.active.get_mut(&item_id) else {
+            return;
+        };
+        match &active.load {
+            Load::Loaded(gesture) => {
+                // Restarted as the reference's `reset` does: what the earlier
+                // run asked for is forgotten, not stopped.
+                let mut playback = Playback::new(gesture.steps.clone());
+                if playback.step(now, &self.signalled, &mut self.outbox) {
+                    self.playing.insert(item_id, playback);
+                } else {
+                    self.playing.remove(&item_id);
+                }
+            }
+            Load::Waiting | Load::Requested => active.play_when_loaded = true,
+            Load::Unplayable => {}
+        }
+    }
+
+    /// The inventory's Play (`LLGestureBridge::playGesture`): stop `item_id`
+    /// if it plays, otherwise play it, activating it first when it is not
+    /// active.
+    pub fn toggle(&mut self, item_id: InventoryKey, asset_id: AssetKey, now: f64) {
+        if self.is_playing(item_id) {
+            self.stop(item_id);
+        } else {
+            self.activate(item_id, asset_id);
+            self.play(item_id, now);
+        }
+    }
+
+    /// Whether `item_id` plays (`isGesturePlaying`).
+    #[must_use]
+    pub fn is_playing(&self, item_id: InventoryKey) -> bool {
+        self.playing.contains_key(&item_id)
+    }
+
+    /// Stop `item_id` if it plays (`stopGesture`).
+    pub fn stop(&mut self, item_id: InventoryKey) {
+        if let Some(playback) = self.playing.remove(&item_id) {
+            playback.stop(&mut self.outbox);
+        }
+    }
+
+    /// Stop every gesture that plays (the reference's update while gestures
+    /// are switched off).
+    pub fn stop_all(&mut self) {
+        let items: Vec<InventoryKey> = self.playing.keys().copied().collect();
+        for item_id in items {
+            self.stop(item_id);
+        }
+    }
+
+    /// Run every playing gesture at `now` (`LLGestureMgr::update`), dropping
+    /// the ones that ended.
+    pub fn step_all(&mut self, now: f64) {
+        let signalled = &self.signalled;
+        let outbox = &mut self.outbox;
+        self.playing
+            .retain(|_item, playback| playback.step(now, signalled, outbox));
+    }
+
+    /// What the gestures asked of the grid since the last call.
+    pub fn take_actions(&mut self) -> Vec<GestureAction> {
+        core::mem::take(&mut self.outbox)
+    }
+
+    /// The loaded gestures, for their triggers.
+    pub fn loaded_gestures(&self) -> impl Iterator<Item = (InventoryKey, &GestureAsset)> + Clone {
+        self.active
+            .iter()
+            .filter_map(|(&item_id, active)| match &active.load {
+                Load::Loaded(gesture) => Some((item_id, gesture)),
+                Load::Waiting | Load::Requested | Load::Unplayable => None,
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GestureManager, LoadRequest};
+    use crate::playback::GestureAction;
+    use pretty_assertions::assert_eq;
+    use sl_client_bevy::{
+        AnimationStepFlags, AssetKey, GestureActivation, GestureAsset, GestureKey, GestureStep,
+        InventoryKey, Uuid, WaitStepFlags,
+    };
+
+    /// The item `n`.
+    fn item(n: u128) -> InventoryKey {
+        InventoryKey::from(Uuid::from_u128(n))
+    }
+
+    /// The asset `n`.
+    fn asset(n: u128) -> AssetKey {
+        AssetKey::from(Uuid::from_u128(n))
+    }
+
+    /// A wave gesture: start an animation, wait for it, say a line.
+    fn wave_body(anim: Uuid) -> Vec<u8> {
+        GestureAsset {
+            key: GestureKey::NONE,
+            mask: 0,
+            trigger: "/wave".to_owned(),
+            replacement: String::new(),
+            steps: vec![
+                GestureStep::Animation {
+                    name: "wave".to_owned(),
+                    asset_id: anim,
+                    flags: AnimationStepFlags::START,
+                },
+                GestureStep::Wait {
+                    seconds: 0.0,
+                    flags: WaitStepFlags::ALL_ANIMATIONS,
+                },
+                GestureStep::Chat {
+                    text: "bye".to_owned(),
+                    flags: 0,
+                },
+            ],
+        }
+        .to_bytes()
+        .unwrap_or_default()
+    }
+
+    /// A manager with gesture 1 (asset 10) active from the login.
+    fn logged_in() -> GestureManager {
+        let mut manager = GestureManager::default();
+        manager.start_session(&[GestureActivation {
+            item_id: item(1),
+            asset_id: asset(10).uuid(),
+        }]);
+        manager
+    }
+
+    /// The login's gestures are fetched once each, and only once.
+    #[test]
+    fn gestures_are_fetched_once_per_asset() {
+        let mut manager = logged_in();
+        manager.activate(item(2), asset(10));
+        manager.activate(item(3), asset(30));
+        assert!(manager.wants_loads());
+        assert_eq!(
+            manager.take_load_requests(),
+            vec![
+                LoadRequest {
+                    item_id: item(1),
+                    asset_id: asset(10)
+                },
+                LoadRequest {
+                    item_id: item(3),
+                    asset_id: asset(30)
+                }
+            ]
+        );
+        assert!(!manager.wants_loads());
+        assert_eq!(manager.take_load_requests(), vec![]);
+    }
+
+    /// A loaded gesture's trigger is offered and it plays.
+    #[test]
+    fn a_loaded_gesture_plays() {
+        let anim = Uuid::from_u128(0xA);
+        let mut manager = logged_in();
+        let _requests = manager.take_load_requests();
+        assert!(manager.loaded(asset(10), &wave_body(anim), 0.0));
+        assert_eq!(
+            manager
+                .loaded_gestures()
+                .map(|(key, gesture)| (key, gesture.trigger.clone()))
+                .collect::<Vec<_>>(),
+            vec![(item(1), "/wave".to_owned())]
+        );
+        manager.play(item(1), 0.0);
+        assert_eq!(
+            manager.take_actions(),
+            vec![GestureAction::StartAnimation(anim)]
+        );
+        manager.set_signalled([anim]);
+        manager.step_all(1.0);
+        manager.set_signalled([]);
+        manager.step_all(2.0);
+        assert_eq!(
+            manager.take_actions(),
+            vec![GestureAction::Chat("bye".to_owned())]
+        );
+    }
+
+    /// The inventory's Play on an inactive gesture activates it and plays it
+    /// once it loads; a second Play while it plays stops it.
+    #[test]
+    fn play_activates_then_toggles() {
+        let anim = Uuid::from_u128(0xA);
+        let mut manager = GestureManager::default();
+        manager.toggle(item(5), asset(50), 0.0);
+        assert_eq!(manager.take_actions(), vec![]);
+        assert_eq!(
+            manager.take_load_requests(),
+            vec![LoadRequest {
+                item_id: item(5),
+                asset_id: asset(50)
+            }]
+        );
+        assert!(manager.loaded(asset(50), &wave_body(anim), 1.0));
+        assert_eq!(
+            manager.take_actions(),
+            vec![GestureAction::StartAnimation(anim)]
+        );
+        manager.toggle(item(5), asset(50), 2.0);
+        assert_eq!(
+            manager.take_actions(),
+            vec![GestureAction::StopAnimation(anim)]
+        );
+    }
+
+    /// Deactivating a playing gesture stops its animations.
+    #[test]
+    fn deactivating_stops_a_playing_gesture() {
+        let anim = Uuid::from_u128(0xA);
+        let mut manager = logged_in();
+        let _requests = manager.take_load_requests();
+        assert!(manager.loaded(asset(10), &wave_body(anim), 0.0));
+        manager.play(item(1), 0.0);
+        let _started = manager.take_actions();
+        manager.deactivate(item(1));
+        assert_eq!(
+            manager.take_actions(),
+            vec![GestureAction::StopAnimation(anim)]
+        );
+        assert_eq!(manager.loaded_gestures().count(), 0);
+    }
+
+    /// An unreadable body (OpenSim's one zero byte) leaves the gesture silent.
+    #[test]
+    fn an_unreadable_body_cannot_play() {
+        let mut manager = logged_in();
+        let _requests = manager.take_load_requests();
+        assert!(manager.loaded(asset(10), &[0], 0.0));
+        manager.play(item(1), 0.0);
+        assert_eq!(manager.take_actions(), vec![]);
+        assert_eq!(manager.loaded_gestures().count(), 0);
+    }
+
+    /// A failed fetch names every gesture asked for under the asset.
+    #[test]
+    fn a_failed_fetch_names_its_gestures() {
+        let mut manager = logged_in();
+        manager.activate(item(2), asset(10));
+        let _requests = manager.take_load_requests();
+        assert_eq!(manager.asset_of_requested(item(2)), Some(asset(10)));
+        assert_eq!(manager.load_failed(asset(10)), vec![item(1), item(2)]);
+        assert_eq!(manager.asset_of_requested(item(2)), None);
+    }
+
+    /// An item naming no asset is active but asks for nothing.
+    #[test]
+    fn a_nil_asset_asks_for_nothing() {
+        let mut manager = GestureManager::default();
+        manager.activate(item(1), AssetKey::from(Uuid::nil()));
+        assert!(!manager.wants_loads());
+    }
+
+    /// A new login forgets the last session's gestures.
+    #[test]
+    fn a_new_login_replaces_the_set() {
+        let mut manager = logged_in();
+        let _requests = manager.take_load_requests();
+        assert!(manager.loaded(asset(10), &wave_body(Uuid::from_u128(0xA)), 0.0));
+        manager.start_session(&[]);
+        assert_eq!(manager.loaded_gestures().count(), 0);
+        assert!(!manager.wants_loads());
+    }
+}
