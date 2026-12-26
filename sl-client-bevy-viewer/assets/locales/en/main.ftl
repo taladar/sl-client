@@ -3131,6 +3131,58 @@ notification-alert-merchant-stock-folder-split = We have separated stock items o
 notification-alert-merchant-stock-folder-empty = We have unlisted your listing because the stock is empty. You need to add more units to the stock folder to list the listing again.
 notification-alert-merchant-version-folder-empty = We have unlisted your listing because the version folder is empty. You need to add items to the version folder to list the listing again.
 notification-slm-update-folder = [MESSAGE]
+notification-title-marketplace-associate-listing = Associate Listing
+notification-marketplace-associate-listing = Enter the Marketplace listing ID to associate this folder with.
+notification-title-marketplace-validation-report = Marketplace Validation
+notification-marketplace-validation-report = No errors or warnings to report
+
+## The Marketplace Listings folder (viewer-inventory-marketplace-operations):
+## why a row may not go into a listing (the reference's TooltipOutbox* strings),
+## the lines of a listing check (its "Marketplace Validation …" strings) and
+## the menu entries.
+
+marketplace-refusal-linked = You can't put linked items or folders on the marketplace
+marketplace-refusal-no-transfer = One or more of these objects cannot be sold or transferred
+marketplace-refusal-worn = You can't put items you are wearing in the Marketplace Listings folder
+marketplace-refusal-not-in-inventory = You can only put items from your inventory on the marketplace
+marketplace-refusal-calling-card = You can't put calling cards on the marketplace
+marketplace-refusal-mixed-stock = All items in a stock folder must have the same type and permission
+marketplace-refusal-too-many-objects = Item count exceeds { $amount }. In order to sell more than { $amount } items in one listing, you must box some of them.
+marketplace-refusal-too-many-stock-items = Stock items count exceeds { $amount }.
+marketplace-refusal-too-many-folders = Subfolder count exceeds { $amount }. Decrease the number of folders in your listing; box items if necessary.
+marketplace-refusal-folder-levels = Depth of nested folders exceeds { $amount }. Decrease the depth of folders-within-folders; box items if necessary.
+marketplace-refusal-not-accepted = Cannot move item in that folder.
+marketplace-refusal-not-merchant = Before sending items to the Marketplace you will need to set yourself up as a merchant (free of charge).
+marketplace-error-prefixed = Error: { $error }
+marketplace-validation-no-errors = No errors or warnings to report
+marketplace-validation-fine = {""}
+marketplace-validation-stock-misplaced-fixed = : Warning: stock folder must be contained by a version folder
+marketplace-validation-stock-misplaced = : Error: stock folder must be contained by a version folder
+marketplace-validation-refused = : Error: { $reason }
+marketplace-validation-mixed-stock = : Error: all items in a stock folder must be no-copy and of the same type
+marketplace-validation-subfolder-in-stock = : Error: stock folder cannot contain subfolders
+marketplace-validation-empty-folder = : Warning: folder doesn't contain any items
+marketplace-validation-created-stock = : Warning: creating stock folder
+marketplace-validation-created-version = : Warning: creating version folder
+marketplace-validation-moved = : Warning : moving items
+marketplace-validation-removed = : Warning: folder content transferred to stock folder, removing empty folder
+marketplace-validation-stock-item = : Error: no-copy items must be contained by a stock folder
+marketplace-validation-unwrapped-item = : Warning: items must be contained by a version folder
+marketplace-validation-empty-version = : Warning: version folder must contain at least 1 item
+marketplace-validation-empty-stock = : Warning: stock folder must contain at least 1 item
+menu-inv-marketplace-create-listing = Create listing
+menu-inv-marketplace-associate-listing = Associate listing
+menu-inv-marketplace-get-listing = Get (Refresh) listing
+menu-inv-marketplace-check-listing = Check for errors
+menu-inv-marketplace-edit-listing = Edit listing
+menu-inv-marketplace-list = List
+menu-inv-marketplace-unlist = Unlist
+menu-inv-marketplace-activate = Activate
+menu-inv-marketplace-deactivate = Deactivate
+menu-inv-marketplace-copy = Copy to Marketplace Listings
+menu-inv-marketplace-move = Move to Marketplace Listings
+inventory-received-items = Received Items
+inventory-received-items-count = Received Items ({ $count })
 
 ## Snapshot & social (viewer-notification-catalogue-snapshot-social). Bodies follow
 ## the reference notifications.xml with the standard trims (KB URLs,
@@ -6230,6 +6282,11 @@ setting-desc-FSBrowserHomePage = The page a web browser window opened without an
 setting-desc-FSConfirmPayments = Ask for confirmation before a payment above the confirmation threshold goes out
 setting-desc-FSPaymentConfirmationThreshold = The amount in L$ above which a payment asks for confirmation first
 setting-desc-FSAlwaysTrackPayments = Always track payments, even if the money tracker is closed
+setting-desc-MarketplaceListingsLogging = Log the Marketplace listings service and offer Get (Refresh) listing on a listing folder
+setting-desc-FSShowInboxFolder = Show the Received Items folder in the inventory tree like any other folder
+setting-desc-FSAlwaysShowInboxButton = Show the Received Items button even while the folder is in the tree
+setting-desc-LastInventoryInboxActivity = When the Received Items folder was last opened (unix seconds); later arrivals count as new
+setting-desc-InventoryInboxToggleState = Whether the Received Items button has the folder open
 setting-desc-BuyCurrencyHTML = Buy L$ on Second Life's currency packs page rather than in the legacy window
 setting-desc-BuyCurrencyPacksURL = The currency packs page ([LANGUAGE] and [SHORTFALL] are filled in)
 setting-desc-BuyCurrencyAddPaymentURL = The page that says whether the packs page takes residents without payment info

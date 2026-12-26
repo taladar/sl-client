@@ -2081,6 +2081,10 @@ fn log_notification_responses(
     }
 }
 
+/// The server alert key of a Marketplace listing changed by the service,
+/// which the inventory's marketplace answers.
+const SLM_UPDATE_FOLDER_ALERT: &str = "SLM_UPDATE_FOLDER";
+
 /// **The live source** (viewer-only): surface the simulator's `AlertMessage` and
 /// `AgentAlertMessage` — a stream nothing consumed before — as notifications. A
 /// modal `AgentAlertMessage` becomes the modal [`GenericAlert`] confirm; a plain
@@ -2112,6 +2116,17 @@ pub fn ingest_alert_messages(
                 // A restart notice is the countdown card's to show
                 // (`crate::region_restart`).
                 if crate::region_restart::is_restart_notice(message, alert_info) {
+                    continue;
+                }
+                // The marketplace's listing update is the inventory's to
+                // answer (`sl_viewer_inventory::marketplace`), which asks the
+                // service for the listing again and raises the template only
+                // for one it cannot ask about (the reference's
+                // `LLMarketplaceData` alert callback).
+                if alert_info
+                    .iter()
+                    .any(|info| info.message == SLM_UPDATE_FOLDER_ALERT)
+                {
                     continue;
                 }
                 // A keyed alert whose key is in the catalogue raises that template

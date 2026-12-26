@@ -5,7 +5,8 @@
 
 use crate::{
     MOVE_ITEMS_DONT_MOVE_ITEMS_CANCEL_FORM, MOVE_ITEMS_DONT_MOVE_ITEMS_FORM, NotificationIgnore,
-    NotificationKind, NotificationPriority, NotificationTemplate, OK_CANCEL_FORM, OK_FORM,
+    NotificationInput, NotificationKind, NotificationPriority, NotificationTemplate,
+    OK_CANCEL_FORM, OK_FORM,
 };
 
 /// The marketplace family's catalogue entries.
@@ -379,6 +380,42 @@ pub(crate) const ENTRIES: &[NotificationTemplate] = &[
         kind: NotificationKind::AlertModal,
         message_key: "notification-slm-update-folder",
         title_key: None,
+        priority: NotificationPriority::Normal,
+        persist: false,
+        log_to_chat: false,
+        unique: false,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: OK_FORM,
+        input: None,
+    },
+    // Viewer-original (the reference's Associate Listing floater): the listing
+    // id a listing folder is associated with, typed into the prompt.
+    NotificationTemplate {
+        name: "MarketplaceAssociateListing",
+        kind: NotificationKind::AlertModal,
+        message_key: "notification-marketplace-associate-listing",
+        title_key: Some("notification-title-marketplace-associate-listing"),
+        priority: NotificationPriority::Normal,
+        persist: false,
+        log_to_chat: false,
+        unique: true,
+        ignore: NotificationIgnore::None,
+        ignore_key: None,
+        form: OK_CANCEL_FORM,
+        input: Some(NotificationInput {
+            masked: false,
+            name: "listing_id",
+            default_key: None,
+        }),
+    },
+    // Viewer-original (the reference's Marketplace Validation floater): a
+    // listing's Check for Errors report, as the body.
+    NotificationTemplate {
+        name: "MarketplaceValidationReport",
+        kind: NotificationKind::AlertModal,
+        message_key: "notification-marketplace-validation-report",
+        title_key: Some("notification-title-marketplace-validation-report"),
         priority: NotificationPriority::Normal,
         persist: false,
         log_to_chat: false,

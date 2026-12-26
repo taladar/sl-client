@@ -581,6 +581,8 @@ pub(crate) struct DragOutputs<'w, 's> {
     notices: MessageWriter<'w, LocalChatNotice>,
     /// The deep copies waiting for their folders to exist.
     folder_copies: ResMut<'w, crate::inventory_actions::PendingFolderCopies>,
+    /// A drop into or out of the Marketplace Listings, handed over.
+    market_drops: MessageWriter<'w, crate::marketplace::MarketplaceDrop>,
 }
 
 /// The UI-occlusion guard, bundled as one
@@ -922,6 +924,7 @@ pub(crate) fn on_row_drag_end(
         mut item_drops,
         mut notices,
         mut folder_copies,
+        mut market_drops,
     } = outputs;
     let Some(ui) = ui else {
         return;
@@ -962,7 +965,23 @@ pub(crate) fn on_row_drag_end(
                     .ok()
                     .and_then(|list| drop_folder_at(cursor, rect, list, &view, &model))
             });
-        if let Some(dest) = dest {
+        let sources: Vec<MenuTarget> = active
+            .sources
+            .iter()
+            .map(|(source, _from_library)| source.clone())
+            .collect();
+        if let Some(dest) = dest
+            && crate::marketplace::drop_involves_listings(&model, &sources, dest)
+        {
+            // Into or out of the Marketplace Listings: the marketplace's to
+            // check, confirm and carry out.
+            market_drops.write(crate::marketplace::MarketplaceDrop {
+                sources,
+                dest,
+                copy: false,
+                from_paste: false,
+            });
+        } else if let Some(dest) = dest {
             drop_into_folder(
                 &active,
                 dest,
@@ -1483,7 +1502,8 @@ impl Plugin for InventoryDragPlugin {
             .add_systems(
                 Update,
                 drive_drag_object_hover.after(WorldPhase::DragPickResolved),
-            );
+            )
+            .add_message::<crate::marketplace::MarketplaceDrop>();
     }
 }
 

@@ -221,9 +221,10 @@ pub(crate) const FOLDER_HAS_WORN: &str = "folder-has-worn";
 pub(crate) const FOLDER_HAS_CALLING_CARDS: &str = "folder-has-calling-cards";
 
 // ---------------------------------------------------------------------------
-// The menus. Reference order (menu_inventory.xml); the marketplace block and
-// Firestorm's upload-defaults block are gated to folders we never surface and
-// are omitted entirely, like the reference hides them outside those folders.
+// The menus. Reference order (menu_inventory.xml); Firestorm's upload-defaults
+// block is gated to folders we never surface and is omitted entirely, like the
+// reference hides it outside those folders. The marketplace block heads the
+// menus inside the Marketplace Listings folder ([`crate::marketplace`]).
 // ---------------------------------------------------------------------------
 
 /// The "New Clothes >" submenu — every layer is a placeholder until wearable
@@ -473,12 +474,75 @@ static ATTACH_TO_HUD_MENU: MenuDef = MenuDef {
     ],
 };
 
-/// The context menu for a **folder** row. Reference order: the trash /
-/// lost-and-found emptiers, the New … creators, the outfit block, then the
-/// shared rename / clipboard / delete tail.
+/// The context menu for a **folder** row. Reference order: the marketplace
+/// block (shown inside the Marketplace Listings folder only, the reference's
+/// `addMarketplaceContextMenuOptions`), the trash / lost-and-found emptiers,
+/// the New … creators, the outfit block, the shared rename / clipboard /
+/// delete tail, then Copy / Move to Marketplace Listings for a merchant.
 pub(crate) static INVENTORY_FOLDER_MENU: MenuDef = MenuDef {
     label_key: "menu-inv-folder",
     items: &[
+        MenuItemDef::Command(
+            MenuCommand::new(
+                "menu-inv-marketplace-create-listing",
+                "marketplace-create-listing",
+            )
+            .visible_when(crate::marketplace::MARKET_LISTING)
+            .enabled_when(crate::marketplace::MARKET_CAN_CREATE),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new(
+                "menu-inv-marketplace-associate-listing",
+                "marketplace-associate-listing",
+            )
+            .visible_when(crate::marketplace::MARKET_LISTING)
+            .enabled_when(crate::marketplace::MARKET_CAN_ASSOCIATE),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new(
+                "menu-inv-marketplace-get-listing",
+                "marketplace-get-listing",
+            )
+            .visible_when(crate::marketplace::MARKET_SHOW_GET)
+            .enabled_when(crate::marketplace::MARKET_CAN_GET),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new(
+                "menu-inv-marketplace-check-listing",
+                "marketplace-check-listing",
+            )
+            .visible_when(crate::marketplace::MARKET_LISTING)
+            .enabled_when(crate::marketplace::MARKET_CAN_CHECK),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new(
+                "menu-inv-marketplace-edit-listing",
+                "marketplace-edit-listing",
+            )
+            .visible_when(crate::marketplace::MARKET_INSIDE)
+            .enabled_when(crate::marketplace::MARKET_CAN_EDIT),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-list", "marketplace-list")
+                .visible_when(crate::marketplace::MARKET_LISTING)
+                .enabled_when(crate::marketplace::MARKET_CAN_LIST),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-unlist", "marketplace-unlist")
+                .visible_when(crate::marketplace::MARKET_LISTING)
+                .enabled_when(crate::marketplace::MARKET_CAN_UNLIST),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-activate", "marketplace-activate")
+                .visible_when(crate::marketplace::MARKET_VERSION)
+                .enabled_when(crate::marketplace::MARKET_CAN_ACTIVATE),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-deactivate", "marketplace-deactivate")
+                .visible_when(crate::marketplace::MARKET_VERSION)
+                .enabled_when(crate::marketplace::MARKET_CAN_DEACTIVATE),
+        ),
+        MenuItemDef::Separator,
         MenuItemDef::Command(MenuCommand::new("menu-inv-share", "share").enabled_when(CAN_SHARE)),
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-empty-trash", "empty-trash").visible_when(IS_TRASH_FOLDER),
@@ -542,6 +606,17 @@ pub(crate) static INVENTORY_FOLDER_MENU: MenuDef = MenuDef {
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-restore-item", "restore").visible_when(IN_TRASH),
+        ),
+        MenuItemDef::Separator,
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-copy", "marketplace-copy")
+                .visible_when(crate::marketplace::MARKET_CAN_SEND)
+                .enabled_when(crate::marketplace::MARKET_CAN_SEND_NOW),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-move", "marketplace-move")
+                .visible_when(crate::marketplace::MARKET_CAN_SEND)
+                .enabled_when(crate::marketplace::MARKET_CAN_SEND_NOW),
         ),
     ],
 };
@@ -722,6 +797,27 @@ pub(crate) static INVENTORY_ITEM_MENU: MenuDef = MenuDef {
             MenuCommand::new("menu-inv-apply-to-parcel", "settings-apply-parcel")
                 .visible_when(IS_SETTINGS)
                 .enabled_when(UNIMPLEMENTED),
+        ),
+        // The marketplace (the reference's "Marketplace Edit Listing" inside
+        // the listings, "Marketplace Copy" / "Marketplace Move" outside).
+        MenuItemDef::Separator,
+        MenuItemDef::Command(
+            MenuCommand::new(
+                "menu-inv-marketplace-edit-listing",
+                "marketplace-edit-listing",
+            )
+            .visible_when(crate::marketplace::MARKET_INSIDE)
+            .enabled_when(crate::marketplace::MARKET_CAN_EDIT),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-copy", "marketplace-copy")
+                .visible_when(crate::marketplace::MARKET_CAN_SEND)
+                .enabled_when(crate::marketplace::MARKET_CAN_SEND_NOW),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-marketplace-move", "marketplace-move")
+                .visible_when(crate::marketplace::MARKET_CAN_SEND)
+                .enabled_when(crate::marketplace::MARKET_CAN_SEND_NOW),
         ),
     ],
 };
@@ -2061,6 +2157,8 @@ pub(crate) struct InventoryMenuFacts<'w, 's> {
     pub(crate) identity: Res<'w, SlIdentity>,
     /// What RLV leaves of Touch and Restore to World.
     pub(crate) rlv: RlvGate<'w, 's>,
+    /// The listings, for the marketplace entries.
+    pub(crate) market: crate::marketplace::MarketMenuFacts<'w>,
 }
 
 /// What a right-click leaves behind, bundled as one
@@ -2108,6 +2206,28 @@ pub(crate) fn open_inventory_context_menu(
                 conditions.retain(|condition| {
                     rlv_leaves_item_entry(condition, item, &attachments, &facts.rlv)
                 });
+            }
+            if let Some(data) = facts.market.data.as_deref() {
+                let market = crate::marketplace::menu_conditions(
+                    key,
+                    &facts.model,
+                    &facts.worn,
+                    data,
+                    facts.market.logging(),
+                );
+                if market.block_new_folder {
+                    conditions.retain(|&condition| condition != CAN_CREATE);
+                }
+                // The listing entries act on one row (the reference greys
+                // them for a multiple selection); Copy / Move take many.
+                conditions.extend(market.add.into_iter().filter(|&condition| {
+                    keys.len() == 1
+                        || matches!(
+                            condition,
+                            crate::marketplace::MARKET_CAN_SEND
+                                | crate::marketplace::MARKET_CAN_SEND_NOW
+                        )
+                }));
             }
             snapshots.push(snapshot);
             condition_sets.push(conditions);
@@ -2384,6 +2504,8 @@ struct MenuActionContext<'w, 's> {
     objects: Res<'w, crate::world_api::ObjectState>,
     /// The avatars, which say whose avatar an attachment hangs off.
     avatars: Res<'w, crate::world_api::AvatarState>,
+    /// The listings, whose deletes the marketplace confirms first.
+    market: Option<Res<'w, crate::marketplace::MarketplaceData>>,
 }
 
 /// What Purge sends for `targets`, rows in the Trash: one batch removal for
@@ -2446,6 +2568,7 @@ fn handle_inventory_menu_actions(
         objects,
         avatars,
         rlv,
+        market,
     } = context;
     let InventoryStashes {
         mut clipboard,
@@ -2483,6 +2606,30 @@ fn handle_inventory_menu_actions(
             continue;
         };
         let dest = destination_folder(&menu_target);
+        // Nothing in the Marketplace Listings is worn from there, listed or
+        // not (the reference's AlertMerchantListingCannotWear).
+        let wears = matches!(
+            action.action,
+            "wear-wearable"
+                | "add-wearable"
+                | "attach"
+                | "attach-add"
+                | "replace-outfit"
+                | "add-to-outfit"
+        );
+        if wears
+            && targets.iter().any(|target_row| match target_row {
+                MenuTarget::Item(item) => crate::marketplace::item_in_listings(&model, item),
+                MenuTarget::Folder(folder) => {
+                    crate::marketplace::dest_in_listings(&model, folder.folder_id)
+                }
+            })
+        {
+            notify.write(sl_viewer_notifications::ShowNotification::new(
+                "AlertMerchantListingCannotWear",
+            ));
+            continue;
+        }
         match action.action {
             "share" => {
                 // Share is a **menu** action, so there is no button entity to
@@ -2604,7 +2751,11 @@ fn handle_inventory_menu_actions(
                 }
             }
             "paste" => {
-                if let Some((mode, entries)) = clipboard.entry.clone() {
+                if let Some((mode, entries)) = clipboard.entry.clone().filter(|(_mode, entries)| {
+                    // A paste into or out of the Marketplace Listings is
+                    // the marketplace's ([`crate::marketplace`]).
+                    !crate::marketplace::drop_involves_listings(&model, entries, dest)
+                }) {
                     for entry in &entries {
                         if let (ClipboardMode::Copy, MenuTarget::Folder(folder)) = (mode, entry) {
                             // A copied folder pastes as a recursive deep copy.
@@ -2634,7 +2785,13 @@ fn handle_inventory_menu_actions(
                 }
             }
             "paste-link" => {
-                if let Some((_mode, entries)) = clipboard.entry.clone() {
+                // No link goes into the Marketplace Listings; the marketplace
+                // says why.
+                if let Some((_mode, entries)) = clipboard
+                    .entry
+                    .clone()
+                    .filter(|_entry| !crate::marketplace::dest_in_listings(&model, dest))
+                {
                     for entry in &entries {
                         let link = match entry {
                             MenuTarget::Item(item) => NewInventoryLink {
@@ -2661,7 +2818,15 @@ fn handle_inventory_menu_actions(
                 }
             }
             "delete" => {
-                if let Some(trash) = model.folder_by_type(FolderType::Trash) {
+                // Deleting a listing, or something of a listed one, waits for
+                // the marketplace's confirmation.
+                let confirmed_by_market = market.as_deref().is_some_and(|data| {
+                    crate::marketplace::delete_involves_listings(&model, &worn, data, &targets)
+                });
+                if let Some(trash) = model
+                    .folder_by_type(FolderType::Trash)
+                    .filter(|_trash| !confirmed_by_market)
+                {
                     for target_row in &targets {
                         match target_row {
                             MenuTarget::Item(item) => {
@@ -3144,6 +3309,10 @@ pub(crate) struct CopyLevel {
     depth: usize,
     /// Our own agent, the owner a copy names for an item owned otherwise.
     own_agent: Option<AgentKey>,
+    /// Move the no-copy items into the copy instead of leaving them behind
+    /// (the reference's `move_no_copy_items`, which only a copy into the
+    /// Marketplace Listings folder sets).
+    move_no_copy: bool,
 }
 
 /// The levels of the **recursive folder copies** in flight, by the id their
@@ -3178,11 +3347,26 @@ pub(crate) fn begin_deep_copy(
     own_agent: Option<AgentKey>,
     pending: &mut PendingFolderCopies,
 ) -> Command {
+    begin_marketplace_copy(source, source_name, dest, own_agent, false, pending)
+}
+
+/// [`begin_deep_copy`], moving the no-copy items along with the copy when
+/// `move_no_copy` is set (a copy into the Marketplace Listings folder whose
+/// owner chose to move them, `ConfirmCopyToMarketplace`).
+pub(crate) fn begin_marketplace_copy(
+    source: InventoryFolderKey,
+    source_name: &str,
+    dest: InventoryFolderKey,
+    own_agent: Option<AgentKey>,
+    move_no_copy: bool,
+    pending: &mut PendingFolderCopies,
+) -> Command {
     copy_level_create(
         CopyLevel {
             source,
             depth: 0,
             own_agent,
+            move_no_copy,
         },
         source_name,
         dest,
@@ -3251,9 +3435,16 @@ pub(crate) fn continue_deep_copy(
             }));
             continue;
         }
-        // The reference skips a no-copy item (move_no_copy_items is only used
-        // by the marketplace path).
+        // The reference skips a no-copy item, or moves it along on the
+        // marketplace path (`move_no_copy_items`).
         if !from_library && !item.permissions.owner.contains(Permissions::COPY) {
+            if level.move_no_copy {
+                out.push(Command::MoveInventoryItem {
+                    item_id: item.item_id,
+                    folder_id: created,
+                    new_name: String::new(),
+                });
+            }
             continue;
         }
         let owner = match item.owner {
@@ -3281,6 +3472,7 @@ pub(crate) fn continue_deep_copy(
                     source: child,
                     depth,
                     own_agent: level.own_agent,
+                    move_no_copy: level.move_no_copy,
                 },
                 &child_name,
                 created,
@@ -4012,7 +4204,8 @@ impl Plugin for InventoryActionsPlugin {
                     handle_settings_creations,
                 )
                     .chain(),
-            );
+            )
+            .add_plugins(crate::marketplace::MarketplacePlugin);
     }
 }
 
@@ -4034,6 +4227,19 @@ struct HotkeyGate<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
 }
 
+/// What the Delete hotkey asks of the marketplace, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam); absent pieces (an app
+/// without the marketplace) leave the hotkey to delete as before.
+#[derive(bevy::ecs::system::SystemParam)]
+struct HotkeyMarket<'w> {
+    /// The listings.
+    data: Option<Res<'w, crate::marketplace::MarketplaceData>>,
+    /// The worn set, for what of a listing is worn.
+    worn: Res<'w, WornAttachments>,
+    /// Where a delete that needs confirming goes.
+    deletes: Option<ResMut<'w, Messages<crate::marketplace::MarketplaceDelete>>>,
+}
+
 /// **F2** renames the single selected inventory row and **Delete / Backspace**
 /// moves the selection to the Trash — but only while the inventory list is the
 /// focused widget (the reference's `LLPanelMainInventory` accelerators), so the
@@ -4049,6 +4255,7 @@ fn inventory_hotkeys(
     model: Res<InventoryModel>,
     mut rename: ResMut<InlineRename>,
     mut commands: MessageWriter<SlCommand>,
+    market: HotkeyMarket,
 ) {
     let HotkeyGate {
         keyboard,
@@ -4081,6 +4288,26 @@ fn inventory_hotkeys(
         let Some(trash) = model.folder_by_type(FolderType::Trash) else {
             return;
         };
+        // A listing, or something of a listed one, is the marketplace's to
+        // confirm, as the menu's Delete is.
+        let targets: Vec<MenuTarget> = selection
+            .keys_in_view_order(view.rows())
+            .into_iter()
+            .filter(|&key| can_delete_row(&model, key))
+            .filter_map(|key| match key {
+                RowKey::Item(item) => model.find_item(item).cloned().map(MenuTarget::Item),
+                RowKey::Folder(folder) => {
+                    model.folder_info(folder).cloned().map(MenuTarget::Folder)
+                }
+            })
+            .collect();
+        if let (Some(data), Some(deletes)) = (market.data.as_deref(), market.deletes)
+            && crate::marketplace::delete_involves_listings(&model, &market.worn, data, &targets)
+        {
+            let mut deletes = deletes;
+            deletes.write(crate::marketplace::MarketplaceDelete { targets });
+            return;
+        }
         let mut trashed = false;
         for key in selection.keys_in_view_order(view.rows()) {
             // The shortcut sends only what the context menu would have offered
@@ -4726,6 +4953,12 @@ mod tests {
             ("menu-inv-edit", "edit-settings"),
             ("menu-inv-apply-only-to-myself", "settings-apply-local"),
             ("menu-inv-apply-to-parcel", "settings-apply-parcel"),
+            (
+                "menu-inv-marketplace-edit-listing",
+                "marketplace-edit-listing",
+            ),
+            ("menu-inv-marketplace-copy", "marketplace-copy"),
+            ("menu-inv-marketplace-move", "marketplace-move"),
         ];
         assert_eq!(
             entries(&INVENTORY_ITEM_MENU),
@@ -4738,6 +4971,30 @@ mod tests {
     #[test]
     fn folder_menu_keeps_every_entry() {
         let expected: Vec<(&str, &str)> = vec![
+            (
+                "menu-inv-marketplace-create-listing",
+                "marketplace-create-listing",
+            ),
+            (
+                "menu-inv-marketplace-associate-listing",
+                "marketplace-associate-listing",
+            ),
+            (
+                "menu-inv-marketplace-get-listing",
+                "marketplace-get-listing",
+            ),
+            (
+                "menu-inv-marketplace-check-listing",
+                "marketplace-check-listing",
+            ),
+            (
+                "menu-inv-marketplace-edit-listing",
+                "marketplace-edit-listing",
+            ),
+            ("menu-inv-marketplace-list", "marketplace-list"),
+            ("menu-inv-marketplace-unlist", "marketplace-unlist"),
+            ("menu-inv-marketplace-activate", "marketplace-activate"),
+            ("menu-inv-marketplace-deactivate", "marketplace-deactivate"),
             ("menu-inv-share", "share"),
             ("menu-inv-empty-trash", "empty-trash"),
             ("menu-inv-empty-lost-and-found", "empty-lost-and-found"),
@@ -4774,6 +5031,8 @@ mod tests {
             ("menu-inv-delete", "delete"),
             ("menu-inv-purge-item", "purge"),
             ("menu-inv-restore-item", "restore"),
+            ("menu-inv-marketplace-copy", "marketplace-copy"),
+            ("menu-inv-marketplace-move", "marketplace-move"),
         ];
         assert_eq!(
             entries(&INVENTORY_FOLDER_MENU),

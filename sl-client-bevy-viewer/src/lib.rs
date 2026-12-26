@@ -121,6 +121,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::pay::register_settings,
     crate::buy_currency::register_settings,
     crate::money_tracker::register_settings,
+    crate::marketplace::register_settings,
 ];
 
 // The leaf toolkit (geometry math, render leaves, small models) is its own
@@ -257,6 +258,7 @@ pub(crate) use sl_viewer_inventory::inventory_drag;
 pub(crate) use sl_viewer_inventory::inventory_filters;
 pub(crate) use sl_viewer_inventory::inventory_gallery;
 pub(crate) use sl_viewer_inventory::inventory_properties;
+pub(crate) use sl_viewer_inventory::marketplace;
 pub(crate) use sl_viewer_inventory::settings_index;
 pub(crate) use sl_viewer_media::media_diagnostics;
 pub(crate) use sl_viewer_media::media_engine;

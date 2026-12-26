@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 241 |
+| ready | 240 |
 | blocked | 34 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1783 |
+| done | 1784 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2260** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (241)
+## ready (240)
 
 ### viewer
 
@@ -558,9 +558,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Inventory link-replace tool (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-inventory-link-tools`](ready/viewer-inventory-link-tools.md) —
   Inventory link tools — find original, find all links, visibility
-- [`viewer-inventory-marketplace-operations`](ready/viewer-inventory-marketplace-operations.md)
-  — Inventory marketplace operations (blocked by `protocol-slm-directdelivery`
-  (done))
 - [`viewer-inventory-protected-folders`](ready/viewer-inventory-protected-folders.md)
   — Protected inventory folders (blocked by `viewer-inventory-folder-tree`
   (done))
@@ -1050,7 +1047,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1783)
+## done (1784)
 
 ### protocol
 
@@ -2195,6 +2192,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Dragging an inventory link onto the ground rezzes nothing
 - [`viewer-inventory-long-names-wrap-overlap`](done/viewer-inventory-long-names-wrap-overlap.md)
   — Inventory rows with long names wrap to multiple lines and overlap
+- [`viewer-inventory-marketplace-operations`](done/viewer-inventory-marketplace-operations.md)
+  — Inventory marketplace operations (blocked by `protocol-slm-directdelivery`
+  (done))
 - [`viewer-inventory-materials-not-shown`](done/viewer-inventory-materials-not-shown.md)
   — Material inventory items are not shown in the inventory window
 - [`viewer-inventory-multi-select-actions`](done/viewer-inventory-multi-select-actions.md)

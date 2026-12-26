@@ -321,6 +321,12 @@ pub struct InventoryModel {
     wearables: Vec<Wearable>,
     /// Whether the folder skeleton snapshot has arrived at least once.
     folders_loaded: bool,
+    /// What the folders of the Marketplace Listings folder draw after their
+    /// names ([`crate::marketplace`]).
+    market_labels: HashMap<InventoryFolderKey, crate::marketplace::MarketLabel>,
+    /// A folder left out of the tree: the Received Items folder while it is
+    /// not shown there ([`crate::marketplace::inbox`]).
+    hidden_folder: Option<InventoryFolderKey>,
 }
 
 /// A Recent-tab entry: enough to draw the row, resolved from the pushed item.
@@ -841,6 +847,56 @@ impl InventoryModel {
         self.recent.truncate(RECENT_LIMIT);
     }
 
+    /// The Marketplace Listings folders' labels.
+    pub(crate) const fn market_labels(
+        &self,
+    ) -> &HashMap<InventoryFolderKey, crate::marketplace::MarketLabel> {
+        &self.market_labels
+    }
+
+    /// Replace the Marketplace Listings folders' labels.
+    pub(crate) fn set_market_labels(
+        &mut self,
+        labels: HashMap<InventoryFolderKey, crate::marketplace::MarketLabel>,
+    ) {
+        self.market_labels = labels;
+    }
+
+    /// Whether `folder` sits two levels into the Marketplace Listings folder,
+    /// where a plain folder is a listing's version folder.
+    fn is_version_level(&self, folder: InventoryFolderKey) -> bool {
+        let parent_of = |key: InventoryFolderKey| self.folders.get(&key).and_then(|f| f.parent_id);
+        parent_of(folder)
+            .and_then(parent_of)
+            .and_then(|grandparent| self.folders.get(&grandparent))
+            .is_some_and(|info| info.folder_type == FolderType::MarketplaceListings)
+    }
+
+    /// The folder left out of the tree, if any.
+    pub(crate) const fn hidden_folder(&self) -> Option<InventoryFolderKey> {
+        self.hidden_folder
+    }
+
+    /// Leave a folder out of the tree, or none.
+    pub(crate) const fn set_hidden_folder(&mut self, folder: Option<InventoryFolderKey>) {
+        self.hidden_folder = folder;
+    }
+
+    /// Open or close a folder in the tree.
+    pub(crate) fn set_expanded(&mut self, folder: InventoryFolderKey, expanded: bool) {
+        if expanded {
+            self.expanded.insert(folder);
+        } else {
+            self.expanded.remove(&folder);
+        }
+    }
+
+    /// Whether a folder's contents are held: a page of them has arrived (it
+    /// may hold nothing).
+    pub(crate) fn contents_known(&self, folder: InventoryFolderKey) -> bool {
+        self.items.contains_key(&folder)
+    }
+
     /// Whether a folder's contents still need requesting (never asked, and not
     /// already held).
     pub(crate) fn needs_fetch(&self, folder: InventoryFolderKey) -> bool {
@@ -939,6 +995,9 @@ impl InventoryModel {
         sort: SortSpec,
     ) -> Vec<InventoryFolderKey> {
         let mut children: Vec<InventoryFolderKey> = self.children_of(folder).to_vec();
+        if let Some(hidden) = self.hidden_folder {
+            children.retain(|&child| child != hidden);
+        }
         if sort.system_folders_to_top {
             children.sort_by_key(|key| {
                 self.folders
@@ -1000,15 +1059,22 @@ impl InventoryModel {
     fn folder_row(&self, folder: InventoryFolderKey, depth: usize, arrow: RowArrow) -> DisplayRow {
         let info = self.folders.get(&folder);
         let name = info.map_or_else(|| "(folder)".to_owned(), |info| info.name.clone());
-        let folder_type = info.map_or(FolderType::None, |info| info.folder_type);
+        let mut folder_type = info.map_or(FolderType::None, |info| info.folder_type);
+        if folder_type == FolderType::None && self.is_version_level(folder) {
+            folder_type = FolderType::MarketplaceVersion;
+        }
+        let market = self.market_labels.get(&folder).copied();
         DisplayRow {
             key: RowKey::Folder(folder),
             depth,
             name,
             icon: folder_icon(folder_type, !matches!(arrow, RowArrow::Collapsed)),
             arrow,
-            decorations: RowDecorations::default(),
-            bold: false,
+            decorations: RowDecorations {
+                market,
+                ..RowDecorations::default()
+            },
+            bold: market.is_some_and(crate::marketplace::MarketLabel::bold),
             italic: false,
         }
     }
@@ -1539,6 +1605,9 @@ struct RowDecorations {
     withheld: Permissions,
     /// A currently worn item, drawn `(worn)`.
     worn: bool,
+    /// A folder of the Marketplace Listings folder: its listing state and
+    /// stock ([`crate::marketplace::MarketLabel`]).
+    market: Option<crate::marketplace::MarketLabel>,
 }
 
 /// How wide a row's decoration is spelled.
@@ -1587,6 +1656,10 @@ impl RowDecorations {
         if self.worn {
             parts.push("(worn)");
         }
+        let market = self.market.map(crate::marketplace::MarketLabel::text);
+        if let Some(market) = market.as_deref().filter(|text| !text.is_empty()) {
+            parts.push(market);
+        }
         parts.join(" ")
     }
 }
@@ -1600,6 +1673,7 @@ fn item_decorations(item: &ItemInfo, worn: bool) -> RowDecorations {
         withheld: (Permissions::COPY | Permissions::MODIFY | Permissions::TRANSFER)
             .difference(owner),
         worn,
+        market: None,
     }
 }
 
@@ -1729,6 +1803,11 @@ impl InventorySelection {
     /// Whether `key` is selected.
     pub(crate) fn contains(&self, key: RowKey) -> bool {
         self.selected.contains(&key)
+    }
+
+    /// The selected row keys, in no particular order.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = RowKey> + '_ {
+        self.selected.iter().copied()
     }
 
     /// Select exactly `key` (a plain click), anchoring at `index`.
@@ -2371,6 +2450,10 @@ pub(crate) const fn folder_icon(folder_type: FolderType, expanded: bool) -> &'st
         FolderType::LostAndFound => "\u{1f4ca}",
         FolderType::Inbox | FolderType::Outbox => "\u{1f4ec}",
         FolderType::MarketplaceListings | FolderType::MarketplaceStock => "\u{1f6d2}",
+        // A listing's version folder (the reference's FT_MARKETPLACE_VERSION
+        // icon, which it draws for any plain folder two levels into the
+        // Marketplace Listings folder).
+        FolderType::MarketplaceVersion => "\u{1f4e6}",
         _other => {
             if expanded {
                 "\u{1f4c2}"
@@ -4250,6 +4333,9 @@ fn spawn_inventory_content(
         .id();
     // The list's own scrollbar: the rows stop clear of it while it shows.
     spawn_virtual_scrollbar(commands, viewport);
+    // Received Items under the list, shown when the inbox is not in the tree
+    // or the setting asks for the button anyway.
+    crate::marketplace::inbox::spawn_inbox_bar(commands, content, font_size);
 
     InventoryUi {
         panel,
@@ -6234,6 +6320,7 @@ mod row_layout_tests {
             link: false,
             withheld: Permissions::COPY | Permissions::MODIFY | Permissions::TRANSFER,
             worn: false,
+            market: None,
         }
     }
 
