@@ -22,10 +22,14 @@
 //! - past the last step the gesture still plays until its animations have
 //!   started and ended, with no deadline.
 //!
-//! [`WaitStepFlags::KEY_RELEASE`] waits only in a gesture its key fired, and no
-//! key fires one yet (`viewer-input-gesture-bindings`), so it is not waited
-//! for; a step holding it with another flag waits for that one, as in the
-//! reference.
+//! A wait step with [`WaitStepFlags::KEY_RELEASE`] waits, in a gesture its key
+//! fired, until that key is let go (given up after [`MAX_WAIT_KEY_SECS`]), and
+//! then goes on to the next step without waiting for the step's other flags.
+//! In a gesture fired any other way, the step waits for its other flags as if
+//! the key flag were not there, as in the reference. The wait for the key
+//! starts by forgetting a release that came before it, as the reference's does,
+//! so a key let go before the gesture reached the step holds it until the next
+//! release.
 
 use std::collections::HashSet;
 
@@ -34,6 +38,10 @@ use sl_client_bevy::{AnimationStepFlags, GestureStep, Uuid, WaitStepFlags};
 /// The longest a wait for the gesture's animations lasts, in seconds
 /// (`MAX_WAIT_ANIM_SECS`).
 pub const MAX_WAIT_ANIMATIONS_SECS: f64 = 60.0;
+
+/// The longest a wait for the gesture's key to be let go lasts, in seconds
+/// (`MAX_WAIT_KEY_SECS`, ten minutes).
+pub const MAX_WAIT_KEY_SECS: f64 = 600.0;
 
 /// What a step asks of the grid.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +68,11 @@ enum Wait {
         /// When the wait gives up.
         deadline: f64,
     },
+    /// The key that fired the gesture to be let go, or the time `deadline`.
+    KeyRelease {
+        /// When the wait gives up.
+        deadline: f64,
+    },
 }
 
 /// One gesture's play state (`LLMultiGesture`'s `mCurrentStep`, its waits and
@@ -78,19 +91,39 @@ pub struct Playback {
     /// The animations it started that the simulator lists
     /// (`mPlayingAnimIDs`).
     playing: HashSet<Uuid>,
+    /// Whether its key fired it (`mTriggeredByKey`).
+    by_key: bool,
+    /// Whether its key has been let go since its wait for that began
+    /// (`mKeyReleased`).
+    key_released: bool,
 }
 
 impl Playback {
-    /// A gesture about to play `steps` from the first.
+    /// A gesture about to play `steps` from the first, fired by its key when
+    /// `by_key`.
     #[must_use]
-    pub fn new(steps: Vec<GestureStep>) -> Self {
+    pub fn new(steps: Vec<GestureStep>, by_key: bool) -> Self {
         Self {
             steps,
             current: 0,
             wait: Wait::Nothing,
             requested: HashSet::new(),
             playing: HashSet::new(),
+            by_key,
+            key_released: false,
         }
+    }
+
+    /// The gesture's key was let go (`triggerGestureRelease`).
+    pub const fn release_key(&mut self) {
+        self.key_released = true;
+    }
+
+    /// Whether the gesture waits for its key to be let go
+    /// (`mWaitingKeyRelease`), when the key does not fire it again.
+    #[must_use]
+    pub const fn waits_for_key_release(&self) -> bool {
+        matches!(self.wait, Wait::KeyRelease { .. })
     }
 
     /// Run the gesture at time `now`, with `signalled` the agent's animations
@@ -135,6 +168,14 @@ impl Playback {
                         return true;
                     }
                 }
+                Wait::KeyRelease { deadline } => {
+                    if self.key_released || now > deadline {
+                        self.wait = Wait::Nothing;
+                        self.advance();
+                    } else {
+                        return true;
+                    }
+                }
             }
             let Some(step) = self.steps.get(self.current) else {
                 // Off the end: done once its animations are.
@@ -170,7 +211,12 @@ impl Playback {
                     self.advance();
                 }
                 GestureStep::Wait { seconds, flags } => {
-                    if flags.contains(WaitStepFlags::TIME) {
+                    if self.by_key && flags.contains(WaitStepFlags::KEY_RELEASE) {
+                        self.key_released = false;
+                        self.wait = Wait::KeyRelease {
+                            deadline: now + MAX_WAIT_KEY_SECS,
+                        };
+                    } else if flags.contains(WaitStepFlags::TIME) {
                         self.wait = Wait::Until(now + f64::from(*seconds));
                     } else if flags.contains(WaitStepFlags::ALL_ANIMATIONS) {
                         self.wait = Wait::Animations {
@@ -205,7 +251,7 @@ impl Playback {
 
 #[cfg(test)]
 mod tests {
-    use super::{GestureAction, MAX_WAIT_ANIMATIONS_SECS, Playback};
+    use super::{GestureAction, MAX_WAIT_ANIMATIONS_SECS, MAX_WAIT_KEY_SECS, Playback};
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{AnimationStepFlags, GestureStep, Uuid, WaitStepFlags};
     use std::collections::HashSet;
@@ -237,6 +283,16 @@ mod tests {
         }
     }
 
+    /// `steps` played from the inventory or a chat trigger, not a key.
+    fn played(steps: Vec<GestureStep>) -> Playback {
+        Playback::new(steps, false)
+    }
+
+    /// `steps` fired by the gesture's key.
+    fn keyed(steps: Vec<GestureStep>) -> Playback {
+        Playback::new(steps, true)
+    }
+
     /// Step `playback` once, returning whether it plays and what it did.
     fn run(playback: &mut Playback, now: f64, signalled: &[Uuid]) -> (bool, Vec<GestureAction>) {
         let mut out = Vec::new();
@@ -250,7 +306,7 @@ mod tests {
     #[test]
     fn steps_without_a_wait_run_at_once() {
         let sound = anim(0x50);
-        let mut playback = Playback::new(vec![
+        let mut playback = played(vec![
             chat("hello"),
             GestureStep::Sound {
                 name: String::new(),
@@ -273,7 +329,7 @@ mod tests {
     /// A timed wait holds the next step until its seconds have passed.
     #[test]
     fn a_timed_wait_holds_the_next_step() {
-        let mut playback = Playback::new(vec![
+        let mut playback = played(vec![
             chat("one"),
             wait(2.0, WaitStepFlags::TIME),
             chat("two"),
@@ -294,7 +350,7 @@ mod tests {
     #[test]
     fn an_animation_wait_lasts_until_they_start_and_end() {
         let wave = anim(1);
-        let mut playback = Playback::new(vec![
+        let mut playback = played(vec![
             start(wave),
             wait(0.0, WaitStepFlags::ALL_ANIMATIONS),
             chat("done"),
@@ -317,7 +373,7 @@ mod tests {
     #[test]
     fn an_animation_wait_gives_up_after_a_minute() {
         let wave = anim(1);
-        let mut playback = Playback::new(vec![
+        let mut playback = played(vec![
             start(wave),
             wait(0.0, WaitStepFlags::ALL_ANIMATIONS),
             chat("late"),
@@ -338,7 +394,7 @@ mod tests {
     #[test]
     fn the_end_waits_for_the_animations() {
         let dance = anim(2);
-        let mut playback = Playback::new(vec![start(dance)]);
+        let mut playback = played(vec![start(dance)]);
         let (playing, _out) = run(&mut playback, 0.0, &[]);
         assert!(playing);
         assert!(run(&mut playback, 1.0, &[dance]).0);
@@ -349,7 +405,7 @@ mod tests {
     #[test]
     fn a_stop_step_stops_and_forgets_the_request() {
         let wave = anim(1);
-        let mut playback = Playback::new(vec![
+        let mut playback = played(vec![
             start(wave),
             GestureStep::Animation {
                 name: String::new(),
@@ -372,7 +428,7 @@ mod tests {
     /// Nil animations and sounds send nothing, and the step after them runs.
     #[test]
     fn nil_assets_send_nothing() {
-        let mut playback = Playback::new(vec![
+        let mut playback = played(vec![
             start(Uuid::nil()),
             GestureStep::Sound {
                 name: String::new(),
@@ -391,7 +447,7 @@ mod tests {
     /// it also names another wait.
     #[test]
     fn a_key_release_wait_does_not_wait_without_a_key() {
-        let mut playback = Playback::new(vec![
+        let mut playback = played(vec![
             wait(5.0, WaitStepFlags::KEY_RELEASE),
             chat("on"),
             wait(
@@ -412,11 +468,79 @@ mod tests {
         );
     }
 
+    /// Fired by its key, a gesture holds at a key-release wait until the key
+    /// is let go, and then goes on without the step's own time.
+    #[test]
+    fn a_key_release_wait_holds_a_keyed_gesture_until_the_key_is_let_go() {
+        let wave = anim(1);
+        let mut playback = keyed(vec![
+            start(wave),
+            wait(
+                5.0,
+                WaitStepFlags::from_bits(
+                    WaitStepFlags::KEY_RELEASE.bits() | WaitStepFlags::TIME.bits(),
+                ),
+            ),
+            GestureStep::Animation {
+                name: String::new(),
+                asset_id: wave,
+                flags: AnimationStepFlags::STOP,
+            },
+        ]);
+        assert_eq!(
+            run(&mut playback, 0.0, &[]),
+            (true, vec![GestureAction::StartAnimation(wave)])
+        );
+        assert!(playback.waits_for_key_release());
+        assert_eq!(run(&mut playback, 30.0, &[wave]), (true, vec![]));
+        playback.release_key();
+        assert_eq!(
+            run(&mut playback, 30.1, &[wave]),
+            (true, vec![GestureAction::StopAnimation(wave)])
+        );
+        assert!(!playback.waits_for_key_release());
+    }
+
+    /// The wait for the key gives up after ten minutes.
+    #[test]
+    fn a_key_release_wait_gives_up_after_ten_minutes() {
+        let mut playback = keyed(vec![wait(0.0, WaitStepFlags::KEY_RELEASE), chat("late")]);
+        assert_eq!(run(&mut playback, 0.0, &[]), (true, vec![]));
+        assert_eq!(
+            run(&mut playback, MAX_WAIT_KEY_SECS - 1.0, &[]),
+            (true, vec![])
+        );
+        assert_eq!(
+            run(&mut playback, MAX_WAIT_KEY_SECS + 1.0, &[]),
+            (false, vec![GestureAction::Chat("late".to_owned())])
+        );
+    }
+
+    /// A release before the gesture reached its wait is forgotten when the
+    /// wait begins, as in the reference: the next release ends it.
+    #[test]
+    fn a_release_before_the_wait_is_forgotten() {
+        let mut playback = keyed(vec![
+            wait(1.0, WaitStepFlags::TIME),
+            wait(0.0, WaitStepFlags::KEY_RELEASE),
+            chat("let go"),
+        ]);
+        assert_eq!(run(&mut playback, 0.0, &[]), (true, vec![]));
+        playback.release_key();
+        assert_eq!(run(&mut playback, 2.0, &[]), (true, vec![]));
+        assert!(playback.waits_for_key_release());
+        playback.release_key();
+        assert_eq!(
+            run(&mut playback, 2.1, &[]),
+            (false, vec![GestureAction::Chat("let go".to_owned())])
+        );
+    }
+
     /// Stopping stops every animation asked for or playing.
     #[test]
     fn stopping_stops_its_animations() {
         let (wave, dance) = (anim(1), anim(2));
-        let mut playback = Playback::new(vec![start(wave), start(dance)]);
+        let mut playback = played(vec![start(wave), start(dance)]);
         let (_playing, _out) = run(&mut playback, 0.0, &[]);
         let (_playing, _out) = run(&mut playback, 1.0, &[dance]);
         let mut out = Vec::new();

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 241 |
+| ready | 240 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1785 |
+| done | 1786 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2260** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (241)
+## ready (240)
 
 ### viewer
 
@@ -525,9 +525,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-i18n-fluent-scaffold` (done), `viewer-ui-settings-store` (done))
 - [`viewer-image-upload`](ready/viewer-image-upload.md) — Image / texture (and
   sound / animation) upload (blocked by `viewer-ui-widget-scaffold` (done))
-- [`viewer-input-gesture-bindings`](ready/viewer-input-gesture-bindings.md) —
-  Gesture key bindings (input↔gesture bridge) (blocked by
-  `viewer-input-action-map` (done), `viewer-gesture-runtime` (done))
 - [`viewer-input-keyboard-layout-bindings`](ready/viewer-input-keyboard-layout-bindings.md)
   — Keyboard bindings stable across physical keyboard layouts (blocked by
   `viewer-input-action-map` (done))
@@ -1044,7 +1041,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1785)
+## done (1786)
 
 ### protocol
 
@@ -2152,6 +2149,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-input-focus-contexts`](done/viewer-input-focus-contexts.md) — Input
   focus / modal context state machine (blocked by `viewer-ui-widget-scaffold`
   (done))
+- [`viewer-input-gesture-bindings`](done/viewer-input-gesture-bindings.md) —
+  Gesture key bindings (input↔gesture bridge) (blocked by
+  `viewer-input-action-map` (done), `viewer-gesture-runtime` (done))
 - [`viewer-input-spacenav-avatar-motion`](done/viewer-input-spacenav-avatar-motion.md)
   — SpaceNavigator drives avatar walking / turning outside flycam
 - [`viewer-input-spacenav-camera-mapping`](done/viewer-input-spacenav-camera-mapping.md)

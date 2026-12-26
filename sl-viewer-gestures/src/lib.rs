@@ -9,19 +9,26 @@
 //!   then every `ActivateGestures` / `DeactivateGestures` anyone sends) and
 //!   the gestures playing;
 //! - [`playback`] is one gesture playing, step by step;
-//! - [`triggers`] finds the gesture a chat line fires and revises the line.
+//! - [`triggers`] finds the gesture a chat line fires and revises the line;
+//! - [`keys`] is the key a gesture's asset names and the physical keys that
+//!   press it.
 //!
 //! The chat bars ask [`ChatGestures`] for the line to say, which fires the
 //! gesture on the way; the inventory's Play asks with
-//! `sl_viewer_intents::PlayGesture`. What a gesture does reaches the grid as
+//! `sl_viewer_intents::PlayGesture`; a gesture's own key fires it through the
+//! input layer, which this runtime tells the chords of the loaded gestures as
+//! [`GestureKeyBindings`] and which writes each press and release of one as a
+//! [`GestureKeyInput`]. A gesture its key fired waits at a key-release wait
+//! step until the key is let go. What a gesture does reaches the grid as
 //! commands: an animation step as `AgentAnimation`, a sound step as a
 //! `SoundTrigger` where the agent stands (heard back from the grid's echo, as
 //! in the reference), a chat step as local chat, on the channel a leading
 //! `/<number>` names.
 //!
 //! `FSGesturesEnabled` (per account, on by default) switches gestures off: no
-//! trigger fires, nothing plays, and what plays stops. RLV's `@sendgesture`
-//! refuses a gesture's start, not its stop.
+//! trigger fires, no key is a gesture's, nothing plays, and what plays stops.
+//! RLV's `@sendgesture` refuses a gesture's start, not its stop; a key bound
+//! to a gesture stays the gesture's under it, as in the reference.
 
 #![expect(
     clippy::module_name_repetitions,
@@ -30,6 +37,7 @@
               crate as well"
 )]
 
+pub mod keys;
 pub mod manager;
 pub mod playback;
 pub mod triggers;
@@ -46,8 +54,10 @@ use sl_viewer_intents::PlayGesture;
 use sl_viewer_inventory::inventory::InventoryModel;
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
-use sl_viewer_world_api::AgentRegionPosition;
 use sl_viewer_world_api::rlv_gate::RlvGate;
+use sl_viewer_world_api::{
+    AgentRegionPosition, GestureKeyBindings, GestureKeyDispatch, GestureKeyInput,
+};
 
 use crate::manager::GestureManager;
 use crate::playback::GestureAction;
@@ -77,14 +87,42 @@ pub struct GesturesPlugin;
 impl Plugin for GesturesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GestureManager>()
+            .init_resource::<GestureKeyBindings>()
             .add_message::<TriggeredGesture>()
             .add_message::<PlayGesture>()
+            .add_message::<GestureKeyInput>()
             .add_message::<ShowNotification>()
             .add_systems(
                 Update,
-                (ingest_gesture_events, request_gesture_loads, run_gestures).chain(),
+                (
+                    ingest_gesture_events,
+                    request_gesture_loads,
+                    publish_gesture_keys,
+                    run_gestures.after(GestureKeyDispatch),
+                )
+                    .chain(),
             );
     }
+}
+
+/// Tell the input layer the chords of the loaded active gestures, none while
+/// gestures are switched off (the reference's `triggerGesture` then lets every
+/// key through to its bindings).
+fn publish_gesture_keys(
+    manager: Res<GestureManager>,
+    settings: Option<Res<ViewerSettings>>,
+    mut bindings: ResMut<GestureKeyBindings>,
+) {
+    let chords = if gestures_enabled(settings.as_deref()) {
+        GestureKeyBindings::new(
+            manager
+                .key_bindings()
+                .flat_map(|(key, mask)| keys::chords(key, mask)),
+        )
+    } else {
+        GestureKeyBindings::default()
+    };
+    bindings.set_if_neq(chords);
 }
 
 /// Declare the gesture settings (the viewer binary's `REGISTRARS` calls it).
@@ -310,11 +348,15 @@ struct StepWorld<'w, 's> {
 /// Play what was asked for, run every playing gesture, and send what they
 /// do.
 fn run_gestures(
-    mut plays: MessageReader<PlayGesture>,
-    mut fired: MessageReader<TriggeredGesture>,
+    (mut plays, mut fired, mut keyed): (
+        MessageReader<PlayGesture>,
+        MessageReader<TriggeredGesture>,
+        MessageReader<GestureKeyInput>,
+    ),
     settings: Option<Res<ViewerSettings>>,
     time: Res<Time>,
     world: StepWorld,
+    mut rng: Local<PickRng>,
     mut manager: ResMut<GestureManager>,
     mut commands: MessageWriter<SlCommand>,
 ) {
@@ -333,10 +375,21 @@ fn run_gestures(
                 manager.play(trigger.item_id, now);
             }
         }
+        for input in keyed.read() {
+            let Some(key) = keys::gesture_key(input.chord.key) else {
+                continue;
+            };
+            if !input.pressed {
+                manager.release_key(key, input.chord.mask);
+            } else if may_start {
+                let _played = manager.trigger_key(key, input.chord.mask, now, |n| rng.below(n));
+            }
+        }
         manager.step_all(now);
     } else {
         plays.clear();
         fired.clear();
+        keyed.clear();
         manager.stop_all();
     }
     for action in manager.take_actions() {

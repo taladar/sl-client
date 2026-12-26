@@ -29,11 +29,14 @@
 //!   keys can drive one action (both `W` and `↑` → [`Action::MoveForward`]); a
 //!   key resolves to exactly one action in a given mode.
 //! - **Dynamic binding targets.** A binding's target is `BindingTarget`, an
-//!   **open** model — an [`Action`] today, but deliberately not a closed enum,
-//!   because a binding may also point at a dynamic entry such as a bound
-//!   inventory **gesture** (`viewer-input-gesture-bindings`). Only the
-//!   `BindingTarget::Action` arm is resolved here; the gesture arm is carried
-//!   through so the map shape does not have to change when gestures land.
+//!   **open** model: an [`Action`] from the mode's profile, or a **gesture**
+//!   (`viewer-input-gesture-bindings`), a dynamic entry the profile does not
+//!   hold. An active gesture's asset names its own key and modifiers, and the
+//!   gesture runtime publishes those chords as [`GestureKeyBindings`]; a chord
+//!   one of them binds resolves to `BindingTarget::Gesture` in every mode,
+//!   ahead of the profile, as the reference's `triggerGesture` takes a key
+//!   before `keys.xml` sees it (`LLViewerInput::scanKey` skips a key the UI or
+//!   a gesture handled).
 //!
 //! # Resolution
 //!
@@ -44,15 +47,26 @@
 //! the keyboard (a focused UI), every action reads released — the gate lives here
 //! once rather than as a run-condition on every movement / camera system.
 //!
+//! `dispatch_gesture_keys` writes each press and release of a chord resolving
+//! to a gesture as a [`GestureKeyInput`] for the runtime, after the menu
+//! accelerators have had the keystroke (a chord a menu entry took is not a
+//! gesture's, as in the reference's `LLViewerWindow::handleKey`). Unlike an
+//! action, a gesture key also reaches past a focused UI where the reference's
+//! does: a function key fires its gesture over a text field or a widget, and a
+//! `Ctrl` / `Alt` chord over a widget, since neither is typed text.
+//!
 //! Reference (Firestorm, read-only): `indra/newview/llviewerinput.cpp/h` (the
-//! keybinding table and its `keys.xml`), `indra/llwindow/llkeyboard`.
+//! keybinding table and its `keys.xml`), `indra/llwindow/llkeyboard`,
+//! `indra/newview/llviewerwindow.cpp` (`handleKey`, `handleKeyUp`).
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use sl_client_bevy::Uuid;
 
-use sl_viewer_world_api::InputContext;
+use sl_viewer_ui_widgets::menu_accel::{FiredAccelerators, MenuAcceleratorDispatch};
+use sl_viewer_world_api::{
+    GestureKeyBindings, GestureKeyDispatch, GestureKeyInput, InputContext, KeyChord, KeyMask,
+};
 
 /// A named viewer action a binding can drive — the stable target the camera and
 /// avatar-movement systems consume instead of a raw key.
@@ -129,35 +143,18 @@ impl Action {
     ];
 }
 
-/// What a binding points at.
+/// What a key resolves to.
 ///
-/// Deliberately **not** a bare [`Action`]: the reference's binding table can also
-/// target a dynamic entry — a bound inventory gesture — so the target is modelled
-/// open from the start (`viewer-input-gesture-bindings` fills the
-/// [`Gesture`](Self::Gesture) arm in). Only [`Action`](Self::Action) is resolved
-/// today.
+/// Deliberately **not** a bare [`Action`]: a key can also be taken by a
+/// dynamic entry, an active inventory gesture bound to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    variant_size_differences,
-    reason = "the dynamic gesture target carries a 16-byte asset id vs the small action arm; \
-              boxing it to even the sizes would complicate the open binding-target model for a \
-              negligible saving"
-)]
 pub(crate) enum BindingTarget {
     /// A named viewer action.
     Action(Action),
-    /// A bound inventory gesture, by asset id — carried through the map but not yet
-    /// triggered. Part of the open target model the action-map task requires; the
-    /// gesture-binding task constructs and fires it.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the open binding-target model reserves the dynamic gesture arm; \
-                      viewer-input-gesture-bindings constructs it"
-        )
-    )]
-    Gesture(Uuid),
+    /// An active gesture is bound to the chord. Which one plays is the gesture
+    /// runtime's pick (a random one of those sharing the chord, as the
+    /// reference's `triggerGesture` picks), so the target names none.
+    Gesture,
 }
 
 /// The keys.xml **mode** the active binding profile is chosen by: what a key does
@@ -206,19 +203,12 @@ impl BindingProfile {
 
     /// The target bound to `key` in this profile, if any.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the single-key lookup is the accessor the rebinding UI \
-                      (viewer-input-rebinding-ui) will read; resolution itself iterates"
-        )
-    )]
     pub(crate) fn target(&self, key: KeyCode) -> Option<BindingTarget> {
         self.bindings.get(&key).copied()
     }
 
     /// Every `(key, target)` binding in this profile.
+    #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = (KeyCode, BindingTarget)> + '_ {
         self.bindings.iter().map(|(key, target)| (*key, *target))
     }
@@ -237,6 +227,23 @@ impl InputBindings {
     #[must_use]
     fn profile(&self, mode: InputMode) -> Option<&BindingProfile> {
         self.profiles.get(&mode)
+    }
+
+    /// What `key` pressed with `mask` resolves to in `mode`: a gesture when one
+    /// is bound to the chord, in any mode, else the mode profile's binding of
+    /// the key.
+    #[must_use]
+    fn resolve(
+        &self,
+        mode: InputMode,
+        key: KeyCode,
+        mask: KeyMask,
+        gestures: Option<&GestureKeyBindings>,
+    ) -> Option<BindingTarget> {
+        if gestures.is_some_and(|gestures| gestures.binds(KeyChord { key, mask })) {
+            return Some(BindingTarget::Gesture);
+        }
+        self.profile(mode)?.target(key)
     }
 }
 
@@ -320,10 +327,120 @@ impl Plugin for InputActionPlugin {
         app.init_resource::<InputBindings>()
             .init_resource::<InputMode>()
             .init_resource::<ButtonInput<Action>>()
+            .init_resource::<GestureKeyBindings>()
+            .add_message::<GestureKeyInput>()
             .add_systems(
                 PreUpdate,
                 update_action_input.after(crate::input_context::compute_input_context),
+            )
+            .add_systems(
+                Update,
+                dispatch_gesture_keys
+                    .in_set(GestureKeyDispatch)
+                    .after(MenuAcceleratorDispatch),
             );
+    }
+}
+
+/// Whether a gesture key pressed with `mask` reaches its gesture while
+/// `context` has the keyboard: the reference's `handleKey`, where a focused
+/// control keeps the keys it types — every unmodified key below `KEY_SPECIAL`
+/// for a widget, and, for a text field, the editing and navigation keys as
+/// well — and the rest go on to the menus and the gestures. A function key is
+/// never a control's, nor a `Ctrl` / `Alt` chord a widget's. A focused media
+/// face has every key.
+const fn gesture_key_reaches(context: InputContext, key: KeyCode, mask: KeyMask) -> bool {
+    match context {
+        InputContext::World => true,
+        InputContext::UiWidget => {
+            is_function_key(key) || mask.contains(KeyMask::CONTROL) || mask.contains(KeyMask::ALT)
+        }
+        InputContext::TextEntry => is_function_key(key),
+        InputContext::Media => false,
+    }
+}
+
+/// Whether `key` is one of the function keys `F1` to `F12`, the reference's
+/// `KEY_F1` to `KEY_F12`.
+const fn is_function_key(key: KeyCode) -> bool {
+    matches!(
+        key,
+        KeyCode::F1
+            | KeyCode::F2
+            | KeyCode::F3
+            | KeyCode::F4
+            | KeyCode::F5
+            | KeyCode::F6
+            | KeyCode::F7
+            | KeyCode::F8
+            | KeyCode::F9
+            | KeyCode::F10
+            | KeyCode::F11
+            | KeyCode::F12
+    )
+}
+
+/// What [`dispatch_gesture_keys`] reads of the input layer.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct GestureKeyWorld<'w> {
+    /// The binding profiles.
+    bindings: Res<'w, InputBindings>,
+    /// The active mode.
+    mode: Res<'w, InputMode>,
+    /// Who has the keyboard.
+    context: Res<'w, InputContext>,
+    /// The chords the active gestures are bound to.
+    gestures: Res<'w, GestureKeyBindings>,
+    /// The keys a menu accelerator took this frame; absent without menus.
+    menus: Option<Res<'w, FiredAccelerators>>,
+}
+
+/// Write each press of a chord that resolves to a gesture, and the release of
+/// its key, as a [`GestureKeyInput`] (the reference's `triggerGesture` from
+/// `handleKey` and `triggerGestureRelease` from `handleKeyUp`).
+///
+/// A press counts once: a held key does not fire again on the system's key
+/// repeat, where the reference restarts a gesture bound to a key other than a
+/// function key on every repeat. A release is written for every pressed
+/// gesture key, with the chord of its press, wherever the keyboard has gone
+/// since, so a gesture waiting for its key is never left waiting on a
+/// modifier let go first.
+pub(crate) fn dispatch_gesture_keys(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    world: GestureKeyWorld,
+    mut held: Local<HashMap<KeyCode, KeyChord>>,
+    mut input: MessageWriter<GestureKeyInput>,
+) {
+    for key in keyboard.get_just_released() {
+        if let Some(chord) = held.remove(key) {
+            input.write(GestureKeyInput {
+                chord,
+                pressed: false,
+            });
+        }
+    }
+    if world.gestures.is_empty() {
+        return;
+    }
+    let mask = KeyMask::held(&keyboard);
+    for &key in keyboard.get_just_pressed() {
+        if world.menus.as_deref().is_some_and(|menus| menus.took(key))
+            || !gesture_key_reaches(*world.context, key, mask)
+        {
+            continue;
+        }
+        if world
+            .bindings
+            .resolve(*world.mode, key, mask, Some(&world.gestures))
+            == Some(BindingTarget::Gesture)
+        {
+            let chord = KeyChord { key, mask };
+            held.insert(key, chord);
+            input.write(GestureKeyInput {
+                chord,
+                pressed: true,
+            });
+        }
     }
 }
 
@@ -336,11 +453,16 @@ impl Plugin for InputActionPlugin {
 /// action reads released — the single gate that would otherwise be a
 /// `world_has_keyboard`(crate::input_context::world_has_keyboard) run-condition
 /// on every movement / camera system.
+///
+/// A key a gesture is bound to under the modifiers held drives no action while
+/// it is (it resolves to [`BindingTarget::Gesture`]): a gesture on `W` stops
+/// `W` walking, as in the reference.
 pub(crate) fn update_action_input(
     keyboard: Res<ButtonInput<KeyCode>>,
     bindings: Res<InputBindings>,
     mode: Res<InputMode>,
     context: Res<InputContext>,
+    gestures: Option<Res<GestureKeyBindings>>,
     mut actions: ResMut<ButtonInput<Action>>,
 ) {
     // Reset just_pressed / just_released for the new frame; pressed is preserved
@@ -366,13 +488,11 @@ pub(crate) fn update_action_input(
         || keyboard.pressed(KeyCode::AltLeft)
         || keyboard.pressed(KeyCode::AltRight);
     let mut down = std::collections::HashSet::new();
-    if context.is_world()
-        && !chording
-        && let Some(profile) = bindings.profile(*mode)
-    {
-        for (key, target) in profile.iter() {
-            if let BindingTarget::Action(action) = target
-                && keyboard.pressed(key)
+    if context.is_world() && !chording {
+        let mask = KeyMask::held(&keyboard);
+        for &key in keyboard.get_pressed() {
+            if let Some(BindingTarget::Action(action)) =
+                bindings.resolve(*mode, key, mask, gestures.as_deref())
             {
                 down.insert(action);
             }
@@ -394,11 +514,14 @@ pub(crate) fn update_action_input(
 #[cfg(test)]
 mod tests {
     use super::{
-        Action, BindingProfile, BindingTarget, InputBindings, InputMode, update_action_input,
+        Action, BindingProfile, BindingTarget, InputBindings, InputMode, dispatch_gesture_keys,
+        update_action_input,
     };
     use bevy::prelude::*;
     use pretty_assertions::assert_eq;
-    use sl_viewer_world_api::InputContext;
+    use sl_viewer_world_api::{
+        GestureKeyBindings, GestureKeyInput, InputContext, KeyChord, KeyMask,
+    };
 
     /// An app wired with the action-map resources but none of the windowing.
     fn action_app(context: InputContext) -> App {
@@ -598,24 +721,224 @@ mod tests {
         );
     }
 
-    /// The dynamic-target arm is carried through the map even though it is not yet
-    /// resolved to a `ButtonInput<Action>` — the shape is open for gestures.
+    /// **A gesture's chord takes its key from the action**: with a gesture
+    /// bound to plain `W`, `W` no longer walks, in any mode; with one bound to
+    /// `Shift+W` only, plain `W` still does.
     #[test]
-    fn gesture_targets_are_representable_and_ignored() {
-        let profile = BindingProfile::default();
-        let profile = super::BindingProfile {
-            bindings: [(
-                KeyCode::KeyG,
-                BindingTarget::Gesture(sl_client_bevy::Uuid::nil()),
-            )]
-            .into_iter()
-            .chain(profile.iter())
-            .collect(),
-        };
-        assert_eq!(
-            profile.target(KeyCode::KeyG),
-            Some(BindingTarget::Gesture(sl_client_bevy::Uuid::nil()))
+    fn a_gesture_chord_takes_the_key_from_its_action() {
+        let plain_w = GestureKeyBindings::new([KeyChord {
+            key: KeyCode::KeyW,
+            mask: KeyMask::NONE,
+        }]);
+        for mode in [InputMode::ThirdPerson, InputMode::Flycam] {
+            let mut app = action_app(InputContext::World);
+            app.insert_resource(plain_w.clone());
+            *app.world_mut().resource_mut::<InputMode>() = mode;
+            press(&mut app, KeyCode::KeyW);
+            let actions = app.world().resource::<ButtonInput<Action>>();
+            assert!(
+                Action::ALL.iter().all(|&action| !actions.pressed(action)),
+                "a gesture on W takes it in {mode:?}"
+            );
+        }
+
+        let mut app = action_app(InputContext::World);
+        app.insert_resource(GestureKeyBindings::new([KeyChord {
+            key: KeyCode::KeyW,
+            mask: KeyMask::SHIFT,
+        }]));
+        press(&mut app, KeyCode::KeyW);
+        assert!(
+            app.world()
+                .resource::<ButtonInput<Action>>()
+                .pressed(Action::MoveForward),
+            "plain W is not the gesture's Shift+W"
         );
+        press(&mut app, KeyCode::ShiftLeft);
+        let actions = app.world().resource::<ButtonInput<Action>>();
+        assert!(
+            actions.pressed(Action::Run) && !actions.pressed(Action::MoveForward),
+            "with Shift held W is the gesture's, and Shift still runs"
+        );
+    }
+
+    /// The resolver puts a gesture's chord ahead of the profile.
+    #[test]
+    fn a_gesture_chord_resolves_ahead_of_the_profile() {
+        let bindings = InputBindings::default();
+        let gestures = GestureKeyBindings::new([KeyChord {
+            key: KeyCode::KeyF,
+            mask: KeyMask::NONE,
+        }]);
+        let resolve =
+            |key, mask| bindings.resolve(InputMode::ThirdPerson, key, mask, Some(&gestures));
+        assert_eq!(
+            resolve(KeyCode::KeyF, KeyMask::NONE),
+            Some(BindingTarget::Gesture)
+        );
+        assert_eq!(
+            resolve(KeyCode::KeyF, KeyMask::SHIFT),
+            Some(BindingTarget::Action(Action::ToggleFly))
+        );
+        assert_eq!(
+            bindings.resolve(InputMode::ThirdPerson, KeyCode::KeyF, KeyMask::NONE, None),
+            Some(BindingTarget::Action(Action::ToggleFly))
+        );
+        assert_eq!(resolve(KeyCode::F2, KeyMask::NONE), None);
+    }
+
+    /// An app with the gesture key dispatch, `F2` and `Shift+G` bound to
+    /// gestures, and `context` holding the keyboard.
+    fn gesture_app(context: InputContext) -> App {
+        let mut app = action_app(context);
+        app.insert_resource(GestureKeyBindings::new([
+            KeyChord {
+                key: KeyCode::F2,
+                mask: KeyMask::NONE,
+            },
+            KeyChord {
+                key: KeyCode::KeyG,
+                mask: KeyMask::SHIFT,
+            },
+        ]))
+        .add_message::<GestureKeyInput>()
+        .add_systems(Update, dispatch_gesture_keys.after(update_action_input))
+        // The edges last one frame, as `bevy_input`'s own system keeps them.
+        .add_systems(Last, |mut keyboard: ResMut<ButtonInput<KeyCode>>| {
+            keyboard.clear();
+        });
+        app
+    }
+
+    /// Release a physical key and step the world one frame.
+    fn release(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(key);
+        app.update();
+    }
+
+    /// The gesture key input written since `cursor` last read.
+    fn gesture_input(
+        app: &App,
+        cursor: &mut bevy::ecs::message::MessageCursor<GestureKeyInput>,
+    ) -> Vec<GestureKeyInput> {
+        cursor
+            .read(app.world().resource::<Messages<GestureKeyInput>>())
+            .copied()
+            .collect()
+    }
+
+    /// A bound chord's press and its key's release reach the runtime, once
+    /// each; an unbound key and the wrong modifiers do not.
+    #[test]
+    fn a_gesture_chord_is_pressed_and_released() {
+        let mut app = gesture_app(InputContext::World);
+        let mut cursor = bevy::ecs::message::MessageCursor::default();
+        let f2 = KeyChord {
+            key: KeyCode::F2,
+            mask: KeyMask::NONE,
+        };
+        press(&mut app, KeyCode::F2);
+        let mut got = gesture_input(&app, &mut cursor);
+        app.update();
+        got.extend(gesture_input(&app, &mut cursor));
+        release(&mut app, KeyCode::F2);
+        got.extend(gesture_input(&app, &mut cursor));
+        assert_eq!(
+            got,
+            vec![
+                GestureKeyInput {
+                    chord: f2,
+                    pressed: true
+                },
+                GestureKeyInput {
+                    chord: f2,
+                    pressed: false
+                },
+            ]
+        );
+        press(&mut app, KeyCode::F3);
+        press(&mut app, KeyCode::KeyG);
+        assert_eq!(gesture_input(&app, &mut cursor), vec![]);
+    }
+
+    /// A release carries the chord its press did, even with the modifier let
+    /// go first.
+    #[test]
+    fn a_release_carries_the_chord_of_its_press() {
+        let mut app = gesture_app(InputContext::World);
+        let mut cursor = bevy::ecs::message::MessageCursor::default();
+        let shift_g = KeyChord {
+            key: KeyCode::KeyG,
+            mask: KeyMask::SHIFT,
+        };
+        press(&mut app, KeyCode::ShiftLeft);
+        press(&mut app, KeyCode::KeyG);
+        let mut got = gesture_input(&app, &mut cursor);
+        release(&mut app, KeyCode::ShiftLeft);
+        got.extend(gesture_input(&app, &mut cursor));
+        release(&mut app, KeyCode::KeyG);
+        got.extend(gesture_input(&app, &mut cursor));
+        assert_eq!(
+            got,
+            vec![
+                GestureKeyInput {
+                    chord: shift_g,
+                    pressed: true
+                },
+                GestureKeyInput {
+                    chord: shift_g,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    /// Over a focused text field a function key still fires its gesture, but
+    /// a character key is the field's; a focused media face has every key.
+    #[test]
+    fn a_focused_ui_keeps_what_it_types() {
+        let mut app = gesture_app(InputContext::TextEntry);
+        let mut cursor = bevy::ecs::message::MessageCursor::default();
+        press(&mut app, KeyCode::ShiftLeft);
+        press(&mut app, KeyCode::KeyG);
+        release(&mut app, KeyCode::ShiftLeft);
+        press(&mut app, KeyCode::F2);
+        assert_eq!(
+            gesture_input(&app, &mut cursor),
+            vec![GestureKeyInput {
+                chord: KeyChord {
+                    key: KeyCode::F2,
+                    mask: KeyMask::NONE,
+                },
+                pressed: true
+            }]
+        );
+
+        let mut app = gesture_app(InputContext::Media);
+        let mut cursor = bevy::ecs::message::MessageCursor::default();
+        press(&mut app, KeyCode::F2);
+        assert_eq!(gesture_input(&app, &mut cursor), vec![]);
+    }
+
+    /// A chord a menu accelerator took this frame is not a gesture's.
+    #[test]
+    fn a_menu_accelerator_takes_the_chord_first() {
+        use sl_viewer_ui_widgets::menu_accel::FiredAccelerators;
+        let mut app = gesture_app(InputContext::World);
+        let mut cursor = bevy::ecs::message::MessageCursor::default();
+        app.insert_resource(FiredAccelerators::default());
+        // Stand in for the menu dispatcher: it took F2 this frame.
+        app.add_systems(
+            Update,
+            (|mut taken: ResMut<FiredAccelerators>| {
+                *taken = FiredAccelerators::taking([KeyCode::F2]);
+            })
+            .before(dispatch_gesture_keys),
+        );
+        press(&mut app, KeyCode::F2);
+        assert_eq!(gesture_input(&app, &mut cursor), vec![]);
     }
 
     /// **Sit/Stand is bindable but unbound**, as the reference's `toggle_sit`

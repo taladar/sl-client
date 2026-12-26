@@ -340,6 +340,40 @@ impl AcceleratorGate {
     }
 }
 
+/// The set the menu accelerator dispatcher runs in, for a later reader of
+/// [`FiredAccelerators`] to order itself after.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MenuAcceleratorDispatch;
+
+/// The keys whose press ran a menu entry this frame.
+///
+/// The reference offers a keystroke to the menus before the gestures bound to
+/// keys (`LLViewerWindow::handleKey`), and a menu that takes it ends it there;
+/// a gesture bound to the same chord as an accelerator therefore never fires
+/// from the keyboard. A reader ordered after [`MenuAcceleratorDispatch`] asks
+/// this to yield the same way.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct FiredAccelerators {
+    /// The keys, each once.
+    keys: Vec<KeyCode>,
+}
+
+impl FiredAccelerators {
+    /// The record of `keys` having run menu entries, for a reader's test.
+    #[must_use]
+    pub fn taking(keys: impl IntoIterator<Item = KeyCode>) -> Self {
+        Self {
+            keys: keys.into_iter().collect(),
+        }
+    }
+
+    /// Whether `key`'s press this frame ran a menu entry.
+    #[must_use]
+    pub fn took(&self, key: KeyCode) -> bool {
+        self.keys.contains(&key)
+    }
+}
+
 /// Route a pressed chord to the menu command its accelerator is drawn on.
 ///
 /// Walks every mounted [`MenuHost`] — the top bar's menus, a gear button's
@@ -355,8 +389,11 @@ pub(crate) fn dispatch_menu_accelerators(
     (child_of, drawn): (Query<&ChildOf>, Query<(&Node, Option<&Visibility>)>),
     focus: Res<InputFocus>,
     ui_nodes: Query<Has<EditableText>, With<Node>>,
-    mut actions: MessageWriter<UiAction>,
+    (mut actions, mut taken): (MessageWriter<UiAction>, ResMut<FiredAccelerators>),
 ) {
+    if !taken.keys.is_empty() {
+        taken.keys.clear();
+    }
     if keys.get_just_pressed().next().is_none() {
         return;
     }
@@ -388,6 +425,9 @@ pub(crate) fn dispatch_menu_accelerators(
             }
             if !chord.just_pressed(&keys) {
                 continue;
+            }
+            if !taken.keys.contains(&chord.key) {
+                taken.keys.push(chord.key);
             }
             let pick = (host.element, command.action);
             if fired.contains(&pick) {
@@ -646,6 +686,33 @@ mod tests {
                 action: "deep",
             }],
             "including an entry inside a submenu, which is never on screen"
+        );
+        Ok(())
+    }
+
+    /// The key that ran an entry is recorded for the frame, for a gesture on
+    /// the same chord to yield to, and forgotten on the next; a key that ran
+    /// nothing is not recorded.
+    #[test]
+    fn the_key_that_ran_an_entry_is_recorded_for_its_frame() -> Result<(), TestError> {
+        use super::FiredAccelerators;
+        let mut app = bar_app(&[])?;
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::ControlLeft);
+        keys.press(KeyCode::KeyI);
+        app.update();
+        let taken = app.world().resource::<FiredAccelerators>();
+        assert!(taken.took(KeyCode::KeyI), "Ctrl+I ran Open");
+        assert!(!taken.took(KeyCode::ControlLeft));
+
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        keys.press(KeyCode::F9);
+        app.update();
+        let taken = app.world().resource::<FiredAccelerators>();
+        assert!(
+            !taken.took(KeyCode::KeyI) && !taken.took(KeyCode::F9),
+            "the next frame forgets Ctrl+I, and F9 ran nothing"
         );
         Ok(())
     }

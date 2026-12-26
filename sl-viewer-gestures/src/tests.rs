@@ -11,13 +11,15 @@ use sl_client_bevy::{
     AnimationKey, AnimationStepFlags, Asset, AssetKey, AssetType, CAP_VIEWER_ASSET, ChatChannel,
     ChatType, Command, GestureActivation, GestureAsset, GestureKey, GestureStep, InventoryKey,
     RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlGrantedCapabilities, SlSessionEvent,
-    TransferStatus, Uuid, Vector,
+    TransferStatus, Uuid, Vector, WaitStepFlags,
 };
 use sl_settings::{Scope, SettingValue, SettingsStore};
 use sl_viewer_intents::PlayGesture;
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
-use sl_viewer_world_api::AgentRegionPosition;
+use sl_viewer_world_api::{
+    AgentRegionPosition, GestureKeyBindings, GestureKeyInput, KeyChord, KeyMask,
+};
 
 use super::{
     ChatGestures, GesturesPlugin, SETTING_GESTURES_ENABLED, register_settings, run_gestures,
@@ -409,6 +411,117 @@ fn a_missing_gesture_is_said() {
             vec![("NAME".to_owned(), Uuid::from_u128(ITEM).to_string())]
         )]
     );
+}
+
+/// The "hold" gesture, bound to `Ctrl+F5`: wave until the key is let go.
+fn hold_body() -> Vec<u8> {
+    GestureAsset {
+        key: GestureKey(0xA5),
+        mask: KeyMask::CONTROL.bits(),
+        trigger: String::new(),
+        replacement: String::new(),
+        steps: vec![
+            GestureStep::Animation {
+                name: "wave".to_owned(),
+                asset_id: Uuid::from_u128(WAVE),
+                flags: AnimationStepFlags::START,
+            },
+            GestureStep::Wait {
+                seconds: 0.0,
+                flags: WaitStepFlags::KEY_RELEASE,
+            },
+            GestureStep::Animation {
+                name: "wave".to_owned(),
+                asset_id: Uuid::from_u128(WAVE),
+                flags: AnimationStepFlags::STOP,
+            },
+        ],
+    }
+    .to_bytes()
+    .unwrap_or_default()
+}
+
+/// Log in with the "hold" gesture active and loaded.
+fn logged_in_with_hold(app: &mut App, cursor: &mut MessageCursor<SlCommand>) {
+    event(
+        app,
+        SlSessionEvent::ActiveGestures(vec![GestureActivation {
+            item_id: item(),
+            asset_id: asset().uuid(),
+        }]),
+    );
+    app.insert_resource(SlGrantedCapabilities::from_names([CAP_VIEWER_ASSET]));
+    tick(app);
+    event(
+        app,
+        SlSessionEvent::AssetReceived(Box::new(Asset {
+            id: asset().uuid(),
+            asset_type: AssetType::Gesture,
+            data: hold_body(),
+        })),
+    );
+    tick(app);
+    let _fetch = sent(app, cursor);
+}
+
+/// `Ctrl+F5`.
+const CTRL_F5: KeyChord = KeyChord {
+    key: KeyCode::F5,
+    mask: KeyMask::CONTROL,
+};
+
+/// The loaded gesture's chord is published, its press plays the gesture, and
+/// the release of its key lets it go on past its wait.
+#[test]
+fn a_gesture_key_plays_until_let_go() {
+    let mut app = app(settings());
+    let mut cursor = MessageCursor::default();
+    logged_in_with_hold(&mut app, &mut cursor);
+    assert_eq!(
+        *app.world().resource::<GestureKeyBindings>(),
+        GestureKeyBindings::new([CTRL_F5])
+    );
+    app.world_mut().write_message(GestureKeyInput {
+        chord: CTRL_F5,
+        pressed: true,
+    });
+    tick(&mut app);
+    tick(&mut app);
+    let wave = AnimationKey::from(Uuid::from_u128(WAVE));
+    assert_eq!(
+        shown(&sent(&app, &mut cursor)),
+        shown(&[Command::PlayAnimation(wave)])
+    );
+    app.world_mut().write_message(GestureKeyInput {
+        chord: CTRL_F5,
+        pressed: false,
+    });
+    tick(&mut app);
+    assert_eq!(
+        shown(&sent(&app, &mut cursor)),
+        shown(&[Command::StopAnimation(wave)])
+    );
+}
+
+/// With gestures switched off no key is a gesture's.
+#[test]
+fn switched_off_gestures_bind_no_key() {
+    let mut app = app(settings());
+    let mut cursor = MessageCursor::default();
+    logged_in_with_hold(&mut app, &mut cursor);
+    app.world_mut().resource_mut::<ViewerSettings>().set(
+        Scope::Global,
+        SETTING_GESTURES_ENABLED,
+        SettingValue::Bool(false),
+    );
+    tick(&mut app);
+    assert!(app.world().resource::<GestureKeyBindings>().is_empty());
+    app.world_mut().write_message(GestureKeyInput {
+        chord: CTRL_F5,
+        pressed: true,
+    });
+    tick(&mut app);
+    assert_eq!(shown(&sent(&app, &mut cursor)), Vec::<String>::new());
 }
 
 /// A chat step's leading `/<number>` names its channel.

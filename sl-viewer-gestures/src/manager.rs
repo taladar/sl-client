@@ -14,7 +14,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use bevy::prelude::*;
-use sl_client_bevy::{AssetKey, GestureActivation, GestureAsset, InventoryKey, Uuid};
+use sl_client_bevy::{AssetKey, GestureActivation, GestureAsset, GestureKey, InventoryKey, Uuid};
+use sl_viewer_world_api::KeyMask;
 
 use crate::playback::{GestureAction, Playback};
 
@@ -193,6 +194,65 @@ impl GestureManager {
     /// yet plays once it does; one that cannot play, or is not active, does
     /// nothing.
     pub fn play(&mut self, item_id: InventoryKey, now: f64) {
+        self.start(item_id, now, false);
+    }
+
+    /// Fire the gesture bound to `key` with exactly `mask` at `now`
+    /// (`triggerGesture`): one of the loaded active gestures bound to the
+    /// chord, picked by `pick` (given how many, returning an index), plays as
+    /// fired by its key. A gesture waiting for its key to be let go is not
+    /// fired again. Returns whether one played.
+    pub fn trigger_key(
+        &mut self,
+        key: GestureKey,
+        mask: KeyMask,
+        now: f64,
+        pick: impl FnOnce(usize) -> usize,
+    ) -> bool {
+        let matching: Vec<InventoryKey> = self
+            .loaded_gestures()
+            .filter(|(item_id, gesture)| {
+                bound_to(gesture, key, mask)
+                    && !self
+                        .playing
+                        .get(item_id)
+                        .is_some_and(Playback::waits_for_key_release)
+            })
+            .map(|(item_id, _gesture)| item_id)
+            .collect();
+        let picked = pick(matching.len());
+        let Some(&item_id) = matching.get(picked).or_else(|| matching.first()) else {
+            return false;
+        };
+        self.start(item_id, now, true);
+        true
+    }
+
+    /// The key `key` held with `mask` was let go (`triggerGestureRelease`):
+    /// every gesture bound to the chord that plays may go on past its wait
+    /// for the key.
+    pub fn release_key(&mut self, key: GestureKey, mask: KeyMask) {
+        for (item_id, playback) in &mut self.playing {
+            let bound = self.active.get(item_id).is_some_and(|active| {
+                matches!(&active.load, Load::Loaded(gesture) if bound_to(gesture, key, mask))
+            });
+            if bound {
+                playback.release_key();
+            }
+        }
+    }
+
+    /// The key and modifier mask of every loaded active gesture bound to a
+    /// key.
+    pub fn key_bindings(&self) -> impl Iterator<Item = (GestureKey, u32)> + '_ {
+        self.loaded_gestures()
+            .filter(|(_item_id, gesture)| gesture.key != GestureKey::NONE)
+            .map(|(_item_id, gesture)| (gesture.key, gesture.mask))
+    }
+
+    /// Play `item_id` from its first step at `now`, fired by its key when
+    /// `by_key`.
+    fn start(&mut self, item_id: InventoryKey, now: f64, by_key: bool) {
         let Some(active) = self.active.get_mut(&item_id) else {
             return;
         };
@@ -200,7 +260,7 @@ impl GestureManager {
             Load::Loaded(gesture) => {
                 // Restarted as the reference's `reset` does: what the earlier
                 // run asked for is forgotten, not stopped.
-                let mut playback = Playback::new(gesture.steps.clone());
+                let mut playback = Playback::new(gesture.steps.clone(), by_key);
                 if playback.step(now, &self.signalled, &mut self.outbox) {
                     self.playing.insert(item_id, playback);
                 } else {
@@ -271,6 +331,11 @@ impl GestureManager {
     }
 }
 
+/// Whether `gesture` is bound to `key` with exactly `mask`.
+fn bound_to(gesture: &GestureAsset, key: GestureKey, mask: KeyMask) -> bool {
+    key != GestureKey::NONE && gesture.key == key && KeyMask::from_bits(gesture.mask) == mask
+}
+
 #[cfg(test)]
 mod tests {
     use super::{GestureManager, LoadRequest};
@@ -280,6 +345,7 @@ mod tests {
         AnimationStepFlags, AssetKey, GestureActivation, GestureAsset, GestureKey, GestureStep,
         InventoryKey, Uuid, WaitStepFlags,
     };
+    use sl_viewer_world_api::KeyMask;
 
     /// The item `n`.
     fn item(n: u128) -> InventoryKey {
@@ -453,6 +519,86 @@ mod tests {
         let mut manager = GestureManager::default();
         manager.activate(item(1), AssetKey::from(Uuid::nil()));
         assert!(!manager.wants_loads());
+    }
+
+    /// A gesture bound to `Shift+F2` that starts `anim`, waits for the key to
+    /// be let go, and stops it.
+    fn hold_body(anim: Uuid) -> Vec<u8> {
+        GestureAsset {
+            key: GestureKey(0xA2),
+            mask: KeyMask::SHIFT.bits(),
+            trigger: String::new(),
+            replacement: String::new(),
+            steps: vec![
+                GestureStep::Animation {
+                    name: "hold".to_owned(),
+                    asset_id: anim,
+                    flags: AnimationStepFlags::START,
+                },
+                GestureStep::Wait {
+                    seconds: 0.0,
+                    flags: WaitStepFlags::KEY_RELEASE,
+                },
+                GestureStep::Animation {
+                    name: "hold".to_owned(),
+                    asset_id: anim,
+                    flags: AnimationStepFlags::STOP,
+                },
+            ],
+        }
+        .to_bytes()
+        .unwrap_or_default()
+    }
+
+    /// A key fires the gesture bound to its exact chord, which holds until
+    /// the key is let go and is not fired again meanwhile.
+    #[test]
+    fn a_key_fires_its_gesture_until_let_go() {
+        let anim = Uuid::from_u128(0xB);
+        let mut manager = logged_in();
+        let _requests = manager.take_load_requests();
+        assert!(manager.loaded(asset(10), &hold_body(anim), 0.0));
+        assert_eq!(
+            manager.key_bindings().collect::<Vec<_>>(),
+            vec![(GestureKey(0xA2), KeyMask::SHIFT.bits())]
+        );
+        assert!(!manager.trigger_key(GestureKey(0xA2), KeyMask::NONE, 0.0, |_| 0));
+        assert!(manager.trigger_key(GestureKey(0xA2), KeyMask::SHIFT, 0.0, |_| 0));
+        assert_eq!(
+            manager.take_actions(),
+            vec![GestureAction::StartAnimation(anim)]
+        );
+        // Waiting for its key, the gesture is not fired again.
+        assert!(!manager.trigger_key(GestureKey(0xA2), KeyMask::SHIFT, 0.5, |_| 0));
+        manager.step_all(1.0);
+        assert_eq!(manager.take_actions(), vec![]);
+        manager.release_key(GestureKey(0xA2), KeyMask::SHIFT);
+        manager.step_all(1.1);
+        assert_eq!(
+            manager.take_actions(),
+            vec![GestureAction::StopAnimation(anim)]
+        );
+        assert!(!manager.is_playing(item(1)));
+    }
+
+    /// Among gestures sharing a chord, the pick chooses which plays.
+    #[test]
+    fn the_pick_chooses_among_a_chord() {
+        let (first, second) = (Uuid::from_u128(0xB), Uuid::from_u128(0xC));
+        let mut manager = logged_in();
+        manager.activate(item(2), asset(20));
+        let _requests = manager.take_load_requests();
+        assert!(manager.loaded(asset(10), &hold_body(first), 0.0));
+        assert!(manager.loaded(asset(20), &hold_body(second), 0.0));
+        let mut offered = 0;
+        assert!(
+            manager.trigger_key(GestureKey(0xA2), KeyMask::SHIFT, 0.0, |n| {
+                offered = n;
+                1
+            })
+        );
+        assert_eq!(offered, 2);
+        assert!(manager.is_playing(item(2)) && !manager.is_playing(item(1)));
     }
 
     /// A new login forgets the last session's gestures.

@@ -29,6 +29,7 @@
 pub mod chat_tints;
 pub mod content_rating;
 pub mod edit_selection;
+pub mod gesture_keys;
 pub mod name_tag_tints;
 pub mod object_components;
 pub mod object_flags;
@@ -55,6 +56,7 @@ pub mod world_vocabulary;
 pub use chat_tints::*;
 pub use content_rating::*;
 pub use edit_selection::*;
+pub use gesture_keys::*;
 pub use name_tag_tints::*;
 pub use object_components::*;
 pub use object_flags::*;

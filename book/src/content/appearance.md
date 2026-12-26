@@ -146,6 +146,17 @@ until its animations have finished; stopped early, it stops every animation
 it started. Viewer setting
 `FSGesturesEnabled` switches all of it off.
 
+A gesture bound to a key fires when exactly that key and those modifiers are
+pressed. The key is stored as the reference's keyboard layer names it: a
+letter as its upper-case character, a digit or punctuation key as its
+character, and the function, editing and navigation keys as the `KEY_*` codes
+from `0x80` up (`KEY_F1` is `0xA1`); the modifier mask is `1` for Ctrl, `2`
+for Alt and `4` for Shift. A key a gesture holds is the gesture's rather than
+its usual binding (a gesture on `W` stops `W` walking), but a menu shortcut on
+the same chord wins. Fired by its key, a gesture holds at a wait step that
+asks for the key's release until the key is let go (at most ten minutes); fired
+any other way, that step waits only for its time or animations.
+
 ## Agent state and viewport
 
 Beyond appearance, the viewer keeps the simulator informed about the agent's

@@ -20,5 +20,14 @@ action in that context ([[viewer-input-conflict-detection]]), warn before
 applying — name the existing binding and require confirmation — so the user
 can't silently steal a binding whose row is scrolled off-screen and invisible.
 
+**Gesture keys** ([[viewer-input-gesture-bindings]], done): an active gesture
+bound to a chord takes the key from its action in every mode
+(`BindingTarget::Gesture`, from `GestureKeyBindings`). The table should show
+those chords as rows of their own, read-only and naming the gesture, and a
+captured key a gesture holds is a conflict to warn about like any other. The
+key itself is the gesture asset's and is changed in the gesture editor
+([[viewer-gesture-management-ui]]), as in the reference, whose table lists no
+gestures at all.
+
 Reference (Firestorm, read-only): the controls/keybindings tab in
 `llfloaterpreference`, `llkeyconflict` presentation.

@@ -3070,6 +3070,7 @@ impl Plugin for MenuWidgetPlugin {
             .init_resource::<MenuKeyboard>()
             .init_resource::<MenuAim>()
             .init_resource::<MenuDynamicSlots>()
+            .init_resource::<crate::menu_accel::FiredAccelerators>()
             .init_resource::<InputFocus>()
             .init_resource::<AccumulatedMouseMotion>()
             .add_systems(
@@ -3093,6 +3094,7 @@ impl Plugin for MenuWidgetPlugin {
                     // is drawn on rather than being read as a jump key by an
                     // open drop-down.
                     crate::menu_accel::dispatch_menu_accelerators
+                        .in_set(crate::menu_accel::MenuAcceleratorDispatch)
                         .before(menu_keyboard_mouse_switch),
                     // Keyboard navigation runs first, then the hover systems
                     // stand down / paint against the state it left.
