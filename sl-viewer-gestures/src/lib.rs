@@ -11,7 +11,16 @@
 //! - [`playback`] is one gesture playing, step by step;
 //! - [`triggers`] finds the gesture a chat line fires and revises the line;
 //! - [`keys`] is the key a gesture's asset names and the physical keys that
-//!   press it.
+//!   press it;
+//! - [`floater`] is the Gestures window (Comm ▸ Gestures), the list of them
+//!   to activate, play, edit, rename, copy and delete.
+//!
+//! An outfit's gestures arrive through
+//! `sl_viewer_intents::ActivateGesturesOfOutfit`; as each loads, the active
+//! gestures sharing its trigger or its key are turned off and named in one
+//! `DeactivatedGesturesTrigger` notice. The gesture editor previews its
+//! unsaved gesture with [`PreviewGesture`] and hands its saved one back with
+//! [`GestureSaved`], which is played from then on.
 //!
 //! The chat bars ask [`ChatGestures`] for the line to say, which fires the
 //! gesture on the way; the inventory's Play asks with
@@ -37,6 +46,7 @@
               crate as well"
 )]
 
+pub mod floater;
 pub mod keys;
 pub mod manager;
 pub mod playback;
@@ -45,12 +55,12 @@ pub mod triggers;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AnimationKey, AssetType, CAP_VIEWER_ASSET, ChatChannel, ChatType, Command, InventoryKey,
-    RegionCoordinates, SlCommand, SlEvent, SlGrantedCapabilities, SlIdentity, SlSessionEvent,
-    TransferStatus,
+    AnimationKey, AssetKey, AssetType, CAP_VIEWER_ASSET, ChatChannel, ChatType, Command,
+    GestureActivation, GestureAsset, InventoryKey, RegionCoordinates, SlCommand, SlEvent,
+    SlGrantedCapabilities, SlIdentity, SlSessionEvent, TransferStatus,
 };
 use sl_settings::SettingValue;
-use sl_viewer_intents::PlayGesture;
+use sl_viewer_intents::{ActivateGesturesOfOutfit, PlayGesture};
 use sl_viewer_inventory::inventory::InventoryModel;
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
@@ -80,6 +90,28 @@ pub struct TriggeredGesture {
     pub item_id: InventoryKey,
 }
 
+/// Preview an editor's unsaved gesture, or stop the preview — the editor's
+/// Preview / Stop (`LLPreviewGesture::onClickPreview`).
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct PreviewGesture {
+    /// The item the editor edits, which keys its preview.
+    pub item_id: InventoryKey,
+    /// The gesture as the editor holds it, or `None` to stop the preview.
+    pub gesture: Option<GestureAsset>,
+}
+
+/// An editor saved a gesture: an active one plays the saved body from now on
+/// (`LLGestureMgr::replaceGesture`).
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct GestureSaved {
+    /// The gesture's item.
+    pub item_id: InventoryKey,
+    /// The asset the save made.
+    pub asset_id: AssetKey,
+    /// The body saved.
+    pub gesture: GestureAsset,
+}
+
 /// The gesture runtime.
 #[derive(Debug, Default)]
 pub struct GesturesPlugin;
@@ -90,19 +122,85 @@ impl Plugin for GesturesPlugin {
             .init_resource::<GestureKeyBindings>()
             .add_message::<TriggeredGesture>()
             .add_message::<PlayGesture>()
+            .add_message::<PreviewGesture>()
+            .add_message::<GestureSaved>()
+            .add_message::<ActivateGesturesOfOutfit>()
             .add_message::<GestureKeyInput>()
             .add_message::<ShowNotification>()
+            .add_message::<SlCommand>()
             .add_systems(
                 Update,
                 (
+                    activate_outfit_gestures,
                     ingest_gesture_events,
                     request_gesture_loads,
                     publish_gesture_keys,
                     run_gestures.after(GestureKeyDispatch),
+                    report_similar_gestures,
                 )
                     .chain(),
             );
     }
+}
+
+/// An outfit's gestures: activate the ones not active yet, deactivating the
+/// similar ones as they load, and tell the grid of them in one
+/// `ActivateGestures` (the reference's `activateGestures`).
+fn activate_outfit_gestures(
+    mut outfits: MessageReader<ActivateGesturesOfOutfit>,
+    mut manager: ResMut<GestureManager>,
+    mut commands: MessageWriter<SlCommand>,
+) {
+    for outfit in outfits.read() {
+        let activated = manager.activate_outfit(&outfit.gestures);
+        if activated.is_empty() {
+            continue;
+        }
+        commands.write(SlCommand(Command::ActivateGestures {
+            gestures: activated
+                .into_iter()
+                .map(|(item_id, asset_id)| GestureActivation {
+                    item_id,
+                    asset_id: asset_id.uuid(),
+                })
+                .collect(),
+        }));
+    }
+}
+
+/// Tell the grid of the gestures an outfit's turned off, and once the outfit's
+/// last gesture has loaded name them (`DeactivatedGesturesTrigger`).
+fn report_similar_gestures(
+    inventory: Option<Res<InventoryModel>>,
+    mut manager: ResMut<GestureManager>,
+    mut commands: MessageWriter<SlCommand>,
+    mut notices: MessageWriter<ShowNotification>,
+) {
+    let deactivated = manager.take_deactivations();
+    if !deactivated.is_empty() {
+        commands.write(SlCommand(Command::DeactivateGestures {
+            item_ids: deactivated,
+        }));
+    }
+    if let Some(similar) = manager.take_similar_report() {
+        // One name per line, as the reference appends each with its "\n".
+        let names: String = similar
+            .iter()
+            .map(|item| {
+                let mut name = item_name(inventory.as_deref(), *item);
+                name.push('\n');
+                name
+            })
+            .collect();
+        notices.write(ShowNotification::new("DeactivatedGesturesTrigger").arg("NAMES", names));
+    }
+}
+
+/// The inventory name of `item`, or its id when the item is not loaded.
+fn item_name(inventory: Option<&InventoryModel>, item: InventoryKey) -> String {
+    inventory
+        .and_then(|model| model.find_item(item))
+        .map_or_else(|| item.uuid().to_string(), |info| info.name.clone())
 }
 
 /// Tell the input layer the chords of the loaded active gestures, none while
@@ -133,11 +231,13 @@ pub fn register_settings(settings: &mut ViewerSettings) {
         SettingValue::Bool(true),
         "setting-desc-FSGesturesEnabled",
     );
+    floater::register_floater_settings(settings);
 }
 
 /// Whether gestures are switched on (a missing store or entry reads as the
 /// on default).
-fn gestures_enabled(settings: Option<&ViewerSettings>) -> bool {
+#[must_use]
+pub fn gestures_enabled(settings: Option<&ViewerSettings>) -> bool {
     settings.is_none_or(|settings| {
         settings
             .store()
@@ -285,10 +385,7 @@ fn ingest_gesture_events(
         }
     }
     for (item, status) in failed {
-        let name = inventory
-            .as_deref()
-            .and_then(|model| model.find_item(item))
-            .map_or_else(|| item.uuid().to_string(), |info| info.name.clone());
+        let name = item_name(inventory.as_deref(), item);
         // `LLDelayedGestureError`: an asset the grid does not have is
         // missing, any other failure is a failure to load.
         let template = if status == TransferStatus::UnknownSource {
@@ -345,14 +442,26 @@ struct StepWorld<'w, 's> {
     rlv: RlvGate<'w, 's>,
 }
 
+/// What asks a gesture to play, stop or change, as one
+/// [`SystemParam`].
+#[derive(Debug, SystemParam)]
+struct GestureRequests<'w, 's> {
+    /// The inventory's Play.
+    plays: MessageReader<'w, 's, PlayGesture>,
+    /// A chat line's trigger.
+    fired: MessageReader<'w, 's, TriggeredGesture>,
+    /// A gesture's key.
+    keyed: MessageReader<'w, 's, GestureKeyInput>,
+    /// An editor's preview.
+    previews: MessageReader<'w, 's, PreviewGesture>,
+    /// An editor's save.
+    saved: MessageReader<'w, 's, GestureSaved>,
+}
+
 /// Play what was asked for, run every playing gesture, and send what they
 /// do.
 fn run_gestures(
-    (mut plays, mut fired, mut keyed): (
-        MessageReader<PlayGesture>,
-        MessageReader<TriggeredGesture>,
-        MessageReader<GestureKeyInput>,
-    ),
+    requests: GestureRequests,
     settings: Option<Res<ViewerSettings>>,
     time: Res<Time>,
     world: StepWorld,
@@ -360,8 +469,28 @@ fn run_gestures(
     mut manager: ResMut<GestureManager>,
     mut commands: MessageWriter<SlCommand>,
 ) {
+    let GestureRequests {
+        mut plays,
+        mut fired,
+        mut keyed,
+        mut previews,
+        mut saved,
+    } = requests;
     let now = time.elapsed_secs_f64();
+    for save in saved.read() {
+        manager.replace(save.item_id, save.asset_id, save.gesture.clone());
+    }
     if gestures_enabled(settings.as_deref()) {
+        for preview in previews.read() {
+            match &preview.gesture {
+                // A preview is a play, and `@sendgesture` refuses it as one.
+                Some(gesture) if world.rlv.allows(|rlv| rlv.can_play_gestures()) => {
+                    manager.preview(preview.item_id, gesture, now);
+                }
+                Some(_refused) => {}
+                None => manager.stop_preview(preview.item_id),
+            }
+        }
         let may_start = world.rlv.allows(|rlv| rlv.can_play_gestures());
         for play in plays.read() {
             // The inventory's Play stops a playing gesture even under
@@ -390,6 +519,7 @@ fn run_gestures(
         plays.clear();
         fired.clear();
         keyed.clear();
+        previews.clear();
         manager.stop_all();
     }
     for action in manager.take_actions() {

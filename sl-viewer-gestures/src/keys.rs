@@ -135,9 +135,95 @@ pub fn chords(key: GestureKey, mask: u32) -> impl Iterator<Item = KeyChord> {
         .map(move |&(code, _gesture)| KeyChord { key: code, mask })
 }
 
+/// The reference's names for the keys that are not a printable character
+/// (`LLKeyboard`'s `addKeyName` table).
+const KEY_NAMES: &[(u8, &str)] = &[
+    (b' ', "Space"),
+    (0x81, "Enter"),
+    (0x82, "Left"),
+    (0x83, "Right"),
+    (0x84, "Up"),
+    (0x85, "Down"),
+    (0x86, "Esc"),
+    (0x87, "Backsp"),
+    (0x88, "Del"),
+    (0x8C, "Home"),
+    (0x8D, "End"),
+    (0x8E, "PgUp"),
+    (0x8F, "PgDn"),
+    (0x94, "Tab"),
+    (0x95, "Add"),
+    (0x96, "Subtract"),
+    (0x97, "Multiply"),
+    (0x98, "Divide"),
+    (0xA1, "F1"),
+    (0xA2, "F2"),
+    (0xA3, "F3"),
+    (0xA4, "F4"),
+    (0xA5, "F5"),
+    (0xA6, "F6"),
+    (0xA7, "F7"),
+    (0xA8, "F8"),
+    (0xA9, "F9"),
+    (0xAA, "F10"),
+    (0xAB, "F11"),
+    (0xAC, "F12"),
+];
+
+/// The key's name as the reference spells it (`LLKeyboard::stringFromKey`):
+/// a named key's name, otherwise its character; empty for
+/// [`GestureKey::NONE`].
+#[must_use]
+pub fn key_label(key: GestureKey) -> String {
+    if key == GestureKey::NONE {
+        return String::new();
+    }
+    KEY_NAMES
+        .iter()
+        .find(|(code, _name)| *code == key.0)
+        .map_or_else(
+            || char::from(key.0).to_string(),
+            |(_code, name)| (*name).to_owned(),
+        )
+}
+
+/// The key with its modifiers as the reference writes an accelerator
+/// (`LLKeyboard::stringFromAccelerator`): `Ctrl+`, `Alt+` and `Shift+` in
+/// that order, then the key; empty for [`GestureKey::NONE`].
+#[must_use]
+pub fn chord_label(key: GestureKey, mask: u32) -> String {
+    if key == GestureKey::NONE {
+        return String::new();
+    }
+    let mask = KeyMask::from_bits(mask);
+    let mut label = String::new();
+    for (modifier, name) in [
+        (KeyMask::CONTROL, "Ctrl+"),
+        (KeyMask::ALT, "Alt+"),
+        (KeyMask::SHIFT, "Shift+"),
+    ] {
+        if mask.contains(modifier) {
+            label.push_str(name);
+        }
+    }
+    label.push_str(&key_label(key));
+    label
+}
+
+/// The keys a gesture can be bound to in the editor, each once, in code
+/// order: the codes a physical key here presses (the reference's list also
+/// offers the lower-case letters, which no key ever sends).
+#[must_use]
+pub fn bindable_keys() -> Vec<GestureKey> {
+    let mut codes: Vec<u8> = KEYS.iter().map(|&(_key, code)| code).collect();
+    codes.sort_unstable();
+    codes.dedup();
+    codes.into_iter().map(GestureKey).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{KEYS, chords, gesture_key};
+    use super::{KEYS, bindable_keys, chord_label, chords, gesture_key, key_label};
     use bevy::prelude::KeyCode;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::GestureKey;
@@ -168,6 +254,38 @@ mod tests {
                 "{gesture:#x} leads back to {code:?}"
             );
         }
+    }
+
+    /// Keys are named as the reference names them, with the modifiers in its
+    /// order.
+    #[test]
+    fn keys_are_labelled_as_the_reference_labels_them() {
+        assert_eq!(key_label(GestureKey(0xA2)), "F2");
+        assert_eq!(key_label(GestureKey(b'Q')), "Q");
+        assert_eq!(key_label(GestureKey(b' ')), "Space");
+        assert_eq!(key_label(GestureKey::NONE), "");
+        assert_eq!(
+            chord_label(
+                GestureKey(0xA2),
+                KeyMask::SHIFT.bits() | KeyMask::CONTROL.bits()
+            ),
+            "Ctrl+Shift+F2"
+        );
+        assert_eq!(chord_label(GestureKey(b'1'), 0), "1");
+        assert_eq!(chord_label(GestureKey::NONE, KeyMask::SHIFT.bits()), "");
+    }
+
+    /// The editor offers every code once, in code order.
+    #[test]
+    fn bindable_keys_are_unique() {
+        let keys = bindable_keys();
+        assert!(
+            keys.iter()
+                .zip(keys.iter().skip(1))
+                .all(|(first, second)| first.0 < second.0)
+        );
+        assert!(keys.contains(&GestureKey(0xA2)));
+        assert!(!keys.contains(&GestureKey::NONE));
     }
 
     /// A code two keys translate to is pressed by either, with the gesture's

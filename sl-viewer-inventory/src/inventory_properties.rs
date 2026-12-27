@@ -1221,6 +1221,22 @@ fn animation_preview_key(animation: AssetKey) -> FloaterKey {
     FloaterKey::subject(&animation)
 }
 
+/// The open messages of the editors that own an item type, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam).
+#[derive(bevy::ecs::system::SystemParam)]
+struct EditorOpens<'w> {
+    /// The notecard editor's.
+    notecard: MessageWriter<'w, crate::intents::OpenNotecard>,
+    /// The script editor's.
+    script: MessageWriter<'w, crate::intents::OpenScript>,
+    /// The About Landmark window's.
+    landmark: MessageWriter<'w, crate::inventory::OpenAboutLandmark>,
+    /// The settings editors'.
+    settings: MessageWriter<'w, crate::intents::OpenSettingsEditor>,
+    /// The gesture editor's.
+    gesture: MessageWriter<'w, crate::intents::OpenGesture>,
+}
+
 /// Route an Open to its type's preview floater — a window per asset for the two
 /// this module draws, and the owning floater's own open message for the types
 /// that have one.
@@ -1228,14 +1244,29 @@ fn open_previews(
     mut opens: MessageReader<OpenItemPreview>,
     mut floaters: KeyedFloaters,
     mut commands: Commands,
-    mut notecard_opens: MessageWriter<crate::intents::OpenNotecard>,
-    mut script_opens: MessageWriter<crate::intents::OpenScript>,
-    mut landmark_opens: MessageWriter<crate::inventory::OpenAboutLandmark>,
-    mut settings_opens: MessageWriter<crate::intents::OpenSettingsEditor>,
+    editors: EditorOpens,
 ) {
+    let EditorOpens {
+        notecard: mut notecard_opens,
+        script: mut script_opens,
+        landmark: mut landmark_opens,
+        settings: mut settings_opens,
+        gesture: mut gesture_opens,
+    } = editors;
     for open in opens.read() {
         let item = &open.item;
         match item.inv_type {
+            InventoryType::Gesture => {
+                // The gesture editor owns this type (`LLPreviewGesture`).
+                gesture_opens.write(crate::intents::OpenGesture {
+                    name: item.name.clone(),
+                    asset_id: item.asset_id,
+                    editable: item.permissions.owner.contains(Permissions::MODIFY),
+                    source: crate::intents::NotecardSource::Agent {
+                        item_id: item.item_id,
+                    },
+                });
+            }
             InventoryType::Notecard => {
                 // The notecard editor floater owns this type (read / edit / save).
                 notecard_opens.write(crate::intents::OpenNotecard {
@@ -1563,6 +1594,7 @@ mod tests {
             .add_message::<crate::intents::OpenScript>()
             .add_message::<crate::inventory::OpenAboutLandmark>()
             .add_message::<crate::intents::OpenSettingsEditor>()
+            .add_message::<crate::intents::OpenGesture>()
             .init_resource::<crate::world_api::DecodedTextures>()
             .init_resource::<Assets<Image>>()
             .add_plugins((

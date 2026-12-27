@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 240 |
+| ready | 239 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1786 |
+| done | 1787 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2260** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (240)
+## ready (239)
 
 ### viewer
 
@@ -485,9 +485,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   borderless window mode
 - [`viewer-generated-chat-notices`](ready/viewer-generated-chat-notices.md) —
   Viewer-originated nearby-chat notices (settings-gated)
-- [`viewer-gesture-management-ui`](ready/viewer-gesture-management-ui.md) —
-  Gesture management & editor UI (blocked by `viewer-ui-widget-scaffold` (done),
-  `viewer-gesture-runtime` (done))
 - [`viewer-give-calling-card`](ready/viewer-give-calling-card.md) — Give Calling
   Card from the avatar menus
 - [`viewer-god-tools`](ready/viewer-god-tools.md) — God tools floater (blocked
@@ -1041,7 +1038,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1786)
+## done (1787)
 
 ### protocol
 
@@ -2083,6 +2080,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   content
 - [`viewer-gallery-scrollbar-and-page-keys`](done/viewer-gallery-scrollbar-and-page-keys.md)
   — The gallery can only be crossed by mouse wheel
+- [`viewer-gesture-management-ui`](done/viewer-gesture-management-ui.md) —
+  Gesture management & editor UI (blocked by `viewer-ui-widget-scaffold` (done),
+  `viewer-gesture-runtime` (done))
 - [`viewer-gesture-runtime`](done/viewer-gesture-runtime.md) — Gesture runtime —
   step sequencing + /-command triggers (blocked by
   `viewer-chat-channel-and-commands` (done))

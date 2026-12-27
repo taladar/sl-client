@@ -14,7 +14,7 @@ use sl_client_bevy::{
     TransferStatus, Uuid, Vector, WaitStepFlags,
 };
 use sl_settings::{Scope, SettingValue, SettingsStore};
-use sl_viewer_intents::PlayGesture;
+use sl_viewer_intents::{ActivateGesturesOfOutfit, PlayGesture};
 use sl_viewer_notifications::ShowNotification;
 use sl_viewer_settings::ViewerSettings;
 use sl_viewer_world_api::{
@@ -22,9 +22,10 @@ use sl_viewer_world_api::{
 };
 
 use super::{
-    ChatGestures, GesturesPlugin, SETTING_GESTURES_ENABLED, register_settings, run_gestures,
-    split_channel,
+    ChatGestures, GestureSaved, GesturesPlugin, PreviewGesture, SETTING_GESTURES_ENABLED,
+    register_settings, run_gestures, split_channel,
 };
+use crate::manager::GestureManager;
 
 /// The gesture's item.
 const ITEM: u128 = 0x1;
@@ -522,6 +523,144 @@ fn switched_off_gestures_bind_no_key() {
     });
     tick(&mut app);
     assert_eq!(shown(&sent(&app, &mut cursor)), Vec::<String>::new());
+}
+
+/// An outfit's gesture with the logged-in gesture's trigger is activated in
+/// one message and, once loaded, turns the other off and names it.
+#[test]
+fn an_outfit_gesture_turns_off_a_similar_one() {
+    let mut app = app(settings());
+    let mut cursor = MessageCursor::default();
+    let mut notices = MessageCursor::<ShowNotification>::default();
+    logged_in_with_hey(&mut app, &mut cursor);
+    let _played = sent(&app, &mut cursor);
+    let (outfit_item, outfit_asset) = (
+        InventoryKey::from(Uuid::from_u128(0x2)),
+        AssetKey::from(Uuid::from_u128(0x20)),
+    );
+    app.world_mut().write_message(ActivateGesturesOfOutfit {
+        gestures: vec![(item(), asset()), (outfit_item, outfit_asset)],
+    });
+    tick(&mut app);
+    assert_eq!(
+        shown(&sent(&app, &mut cursor)),
+        shown(&[
+            Command::ActivateGestures {
+                gestures: vec![GestureActivation {
+                    item_id: outfit_item,
+                    asset_id: outfit_asset.uuid(),
+                }],
+            },
+            Command::FetchAsset {
+                asset_id: outfit_asset,
+                asset_type: AssetType::Gesture,
+                byte_range: None,
+            },
+        ])
+    );
+    event(
+        &mut app,
+        SlSessionEvent::AssetReceived(Box::new(Asset {
+            id: outfit_asset.uuid(),
+            asset_type: AssetType::Gesture,
+            data: hey_body(),
+        })),
+    );
+    tick(&mut app);
+    assert_eq!(
+        shown(&sent(&app, &mut cursor)),
+        shown(&[Command::DeactivateGestures {
+            item_ids: vec![item()],
+        }])
+    );
+    let messages = app.world().resource::<Messages<ShowNotification>>();
+    let raised: Vec<(&str, Vec<(String, String)>)> = notices
+        .read(messages)
+        .map(|notice| (notice.template, notice.args.pairs().to_vec()))
+        .collect();
+    assert_eq!(
+        raised,
+        vec![(
+            "DeactivatedGesturesTrigger",
+            vec![("NAMES".to_owned(), format!("{}\n", Uuid::from_u128(ITEM)))]
+        )]
+    );
+    assert!(!app.world().resource::<GestureManager>().is_active(item()));
+}
+
+/// An editor's preview plays the unsaved gesture and stops on request; a
+/// saved gesture's new body is played from then on.
+#[test]
+fn a_preview_plays_and_a_save_replaces() {
+    let mut app = app(settings());
+    let mut cursor = MessageCursor::default();
+    logged_in_with_hey(&mut app, &mut cursor);
+    let _sent = sent(&app, &mut cursor);
+    // A preview is not fired by a key, so it waits on time: a key-release
+    // wait would be passed over and the gesture end at once.
+    let gesture = GestureAsset {
+        key: GestureKey(0xA5),
+        mask: 0,
+        trigger: String::new(),
+        replacement: String::new(),
+        steps: vec![
+            GestureStep::Animation {
+                name: "wave".to_owned(),
+                asset_id: Uuid::from_u128(WAVE),
+                flags: AnimationStepFlags::START,
+            },
+            GestureStep::Wait {
+                seconds: 30.0,
+                flags: WaitStepFlags::TIME,
+            },
+        ],
+    };
+    let editor = InventoryKey::from(Uuid::from_u128(0x7));
+    app.world_mut().write_message(PreviewGesture {
+        item_id: editor,
+        gesture: Some(gesture.clone()),
+    });
+    tick(&mut app);
+    assert!(
+        app.world()
+            .resource::<GestureManager>()
+            .is_previewing(editor)
+    );
+    assert_eq!(
+        shown(&sent(&app, &mut cursor)),
+        shown(&[Command::PlayAnimation(AnimationKey::from(Uuid::from_u128(
+            WAVE
+        )))])
+    );
+    app.world_mut().write_message(PreviewGesture {
+        item_id: editor,
+        gesture: None,
+    });
+    tick(&mut app);
+    assert!(
+        !app.world()
+            .resource::<GestureManager>()
+            .is_previewing(editor)
+    );
+    assert_eq!(
+        shown(&sent(&app, &mut cursor)),
+        shown(&[Command::StopAnimation(AnimationKey::from(Uuid::from_u128(
+            WAVE
+        )))])
+    );
+    app.world_mut().write_message(GestureSaved {
+        item_id: item(),
+        asset_id: AssetKey::from(Uuid::from_u128(0x11)),
+        gesture,
+    });
+    tick(&mut app);
+    assert_eq!(
+        app.world()
+            .resource::<GestureManager>()
+            .gesture(item())
+            .map(|saved| saved.key),
+        Some(GestureKey(0xA5))
+    );
 }
 
 /// A chat step's leading `/<number>` names its channel.

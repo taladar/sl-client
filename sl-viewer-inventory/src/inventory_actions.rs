@@ -45,12 +45,12 @@
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AgentKey, AssetKey, AssetType, AssetUpdateLocation, AttachmentMode, AttachmentPoint,
-    CAP_UPDATE_SETTINGS_AGENT_INVENTORY, CAP_UPDATE_SETTINGS_TASK_INVENTORY, Command, DetachOrder,
-    FolderInfo, FolderState, FolderType, GestureActivation, InventoryFolderKey,
-    InventoryItemOrFolderKey, InventoryKey, InventoryType, ItemInfo, NewInventoryItem,
-    NewInventoryLink, Permissions, RezAttachment, ScopedObjectId, ScriptLanguage, SettingsKind,
-    SlCapabilities, SlCommand, SlEvent, SlIdentity, SlSessionEvent, TransactionId,
+    ASSET_CODE_LINK, AgentKey, AssetKey, AssetType, AssetUpdateLocation, AttachmentMode,
+    AttachmentPoint, CAP_UPDATE_SETTINGS_AGENT_INVENTORY, CAP_UPDATE_SETTINGS_TASK_INVENTORY,
+    Command, DetachOrder, FolderInfo, FolderState, FolderType, GestureActivation,
+    InventoryFolderKey, InventoryItemOrFolderKey, InventoryKey, InventoryType, ItemInfo,
+    NewInventoryItem, NewInventoryLink, Permissions, RezAttachment, ScopedObjectId, ScriptLanguage,
+    SettingsKind, SlCapabilities, SlCommand, SlEvent, SlIdentity, SlSessionEvent, TransactionId,
     UpdatableAssetType, Uuid, VisualParams, Wearable, WearableType,
 };
 use std::collections::{HashMap, HashSet};
@@ -1215,15 +1215,36 @@ pub(crate) struct ActiveGestures {
     pub(crate) items: HashSet<InventoryKey>,
 }
 
-/// Seeds [`ActiveGestures`] from the login answer's array. A new login states
-/// the whole set, so it replaces what the last session held.
+/// Seeds [`ActiveGestures`] from the login answer's array, and follows every
+/// `ActivateGestures` / `DeactivateGestures` anyone sends — this window's
+/// entries, the gestures window, the editor's Active, an outfit, or the
+/// gesture runtime turning off the ones an outfit's gestures replace. A new
+/// login states the whole set, so it replaces what the last session held.
 fn ingest_active_gestures(
     mut events: MessageReader<SlEvent>,
+    mut sent: MessageReader<SlCommand>,
     mut gestures: ResMut<ActiveGestures>,
 ) {
     for event in events.read() {
         if let SlSessionEvent::ActiveGestures(active) = &event.0 {
             gestures.items = active.iter().map(|gesture| gesture.item_id).collect();
+        }
+    }
+    for command in sent.read() {
+        match &command.0 {
+            Command::ActivateGestures {
+                gestures: activated,
+            } => {
+                gestures
+                    .items
+                    .extend(activated.iter().map(|gesture| gesture.item_id));
+            }
+            Command::DeactivateGestures { item_ids } => {
+                for item_id in item_ids {
+                    let _was_active = gestures.items.remove(item_id);
+                }
+            }
+            _other => {}
         }
     }
 }
@@ -2417,6 +2438,86 @@ pub(crate) fn write_cof_commands(
     }
 }
 
+/// `item` itself, or the item a link names when the mirror has it loaded
+/// (`getLinkedItem`); `None` for a link whose target is not loaded.
+fn linked_item<'model>(
+    model: &'model InventoryModel,
+    item: &'model ItemInfo,
+) -> Option<&'model ItemInfo> {
+    if item.asset_type == AssetType::Other(ASSET_CODE_LINK) {
+        model.find_item(InventoryKey::from(item.asset_id))
+    } else {
+        Some(item)
+    }
+}
+
+/// The gestures among an outfit folder's `items`, links resolved to the
+/// gestures they name, each once (`getDescendentsOfAssetType(…, AT_GESTURE)`
+/// with `getLinkedUUID`).
+fn outfit_gestures(model: &InventoryModel, items: &[ItemInfo]) -> Vec<ItemInfo> {
+    let mut out: Vec<ItemInfo> = Vec::new();
+    for item in items {
+        if let Some(target) = linked_item(model, item)
+            && target.inv_type == InventoryType::Gesture
+            && !out.iter().any(|known| known.item_id == target.item_id)
+        {
+            out.push(target.clone());
+        }
+    }
+    out
+}
+
+/// The gestures the Current Outfit Folder links.
+fn cof_gestures(model: &InventoryModel) -> Vec<InventoryKey> {
+    outfit_gestures(model, model.cof_items())
+        .into_iter()
+        .map(|gesture| gesture.item_id)
+        .collect()
+}
+
+/// Ask the gesture runtime to activate an outfit's `gestures` together.
+fn activate_outfit_gestures(
+    gestures: &[ItemInfo],
+    outfits: &mut MessageWriter<crate::intents::ActivateGesturesOfOutfit>,
+) {
+    if gestures.is_empty() {
+        return;
+    }
+    outfits.write(crate::intents::ActivateGesturesOfOutfit {
+        gestures: gestures
+            .iter()
+            .map(|gesture| (gesture.item_id, AssetKey::from(gesture.asset_id)))
+            .collect(),
+    });
+}
+
+/// Turn the gestures `item_ids` off (`LLGestureMgr::deactivateGesture`): tell
+/// the grid, and drop their links from the Current Outfit Folder, as the
+/// reference does for a gesture an outfit brought.
+pub fn deactivate_gestures(
+    model: &InventoryModel,
+    item_ids: Vec<InventoryKey>,
+    commands: &mut MessageWriter<SlCommand>,
+) {
+    if item_ids.is_empty() {
+        return;
+    }
+    let unlink = cof_remove_link_commands(&cof_links_with_slots(model), &item_ids);
+    commands.write(SlCommand(Command::DeactivateGestures { item_ids }));
+    write_cof_commands(model, unlink, commands);
+}
+
+/// Link `item` into the Current Outfit Folder unless it is linked already
+/// (the gestures window's Save to Current Outfit, `LLAppearanceMgr::addCOFItemLink`).
+pub fn link_into_current_outfit(
+    model: &InventoryModel,
+    item: &ItemInfo,
+    commands: &mut MessageWriter<SlCommand>,
+) {
+    let batch = cof_wear_link_commands(model.cof_key(), &cof_links_with_slots(model), item, &[]);
+    write_cof_commands(model, batch, commands);
+}
+
 /// The eight stashes a menu action mutates, bundled as one
 /// [`SystemParam`](bevy::ecs::system::SystemParam): the cut / copy clipboard,
 /// the worn set and active gestures a Wear / Activate updates, the inline
@@ -2474,6 +2575,8 @@ struct InventoryMenuOut<'w, 's> {
     landmark_opens: MessageWriter<'w, crate::inventory::OpenAboutLandmark>,
     /// A gesture's Play.
     gesture_plays: MessageWriter<'w, crate::intents::PlayGesture>,
+    /// An outfit's gestures, activated together.
+    gesture_outfits: MessageWriter<'w, crate::intents::ActivateGesturesOfOutfit>,
     /// The viewer settings a menu toggle flips.
     settings: ResMut<'w, crate::settings::ViewerSettings>,
     /// The system clipboard a Copy UUID fills, absent on a headless host.
@@ -2593,6 +2696,7 @@ fn handle_inventory_menu_actions(
         mut material_editor,
         mut landmark_opens,
         mut gesture_plays,
+        mut gesture_outfits,
         mut settings,
         mut system_clipboard,
         mut notify,
@@ -3051,7 +3155,7 @@ fn handle_inventory_menu_actions(
                     for item_id in &item_ids {
                         gestures.items.remove(item_id);
                     }
-                    commands.write(SlCommand(Command::DeactivateGestures { item_ids }));
+                    deactivate_gestures(&model, item_ids, &mut commands);
                 }
             }
             "wear-wearable" | "attach" => {
@@ -3182,14 +3286,34 @@ fn handle_inventory_menu_actions(
                     for command in batch {
                         commands.write(SlCommand(command));
                     }
+                    // The outfit's gestures replace the ones the COF links:
+                    // those not in the new outfit are turned off, and their
+                    // links go with the rest (`LLAppearanceMgr::updateCOF`).
+                    let new_gestures = outfit_gestures(&model, &items);
+                    let old_gestures: Vec<InventoryKey> = cof_gestures(&model)
+                        .into_iter()
+                        .filter(|old| !new_gestures.iter().any(|new| new.item_id == *old))
+                        .collect();
+                    let mut removed_links = no_longer_worn;
+                    removed_links.extend(old_gestures.iter().copied());
+                    let active_old: Vec<InventoryKey> = old_gestures
+                        .into_iter()
+                        .filter(|old| gestures.items.contains(old))
+                        .collect();
+                    if !active_old.is_empty() {
+                        commands.write(SlCommand(Command::DeactivateGestures {
+                            item_ids: active_old,
+                        }));
+                    }
                     // Rewrite the COF: removed links out, the folder's
-                    // outfit wearables linked in (its attachments link as
-                    // their objects arrive).
+                    // outfit wearables and gestures linked in (its
+                    // attachments link as their objects arrive).
                     let mut cof_batch =
-                        cof_remove_link_commands(&cof_links_with_slots(&model), &no_longer_worn);
+                        cof_remove_link_commands(&cof_links_with_slots(&model), &removed_links);
                     for item in items
                         .iter()
                         .filter(|item| is_outfit_item(item) && !is_attachment_item(item))
+                        .chain(new_gestures.iter())
                     {
                         cof_batch.extend(cof_wear_link_commands(
                             model.cof_key(),
@@ -3199,6 +3323,7 @@ fn handle_inventory_menu_actions(
                         ));
                     }
                     write_cof_commands(&model, cof_batch, &mut commands);
+                    activate_outfit_gestures(&new_gestures, &mut gesture_outfits);
                 }
             }
             "add-to-outfit" => {
@@ -3229,7 +3354,19 @@ fn handle_inventory_menu_actions(
                             &replaced,
                         ));
                     }
+                    // The folder's gestures link in and are activated
+                    // together, turning off the similar ones.
+                    let new_gestures = outfit_gestures(&model, &items);
+                    for gesture in &new_gestures {
+                        cof_batch.extend(cof_wear_link_commands(
+                            model.cof_key(),
+                            &cof_links_with_slots(&model),
+                            gesture,
+                            &[],
+                        ));
+                    }
                     write_cof_commands(&model, cof_batch, &mut commands);
+                    activate_outfit_gestures(&new_gestures, &mut gesture_outfits);
                 }
             }
             "remove-from-outfit" => {
@@ -3258,6 +3395,20 @@ fn handle_inventory_menu_actions(
                         {
                             removed.push(item.item_id);
                         }
+                    }
+                    // The folder's gestures are turned off and unlinked too
+                    // (`LLAppearanceMgr::removeCOFItemLinks`' caller).
+                    let folder_gestures: Vec<InventoryKey> = outfit_gestures(&model, &items)
+                        .into_iter()
+                        .map(|gesture| gesture.item_id)
+                        .collect();
+                    removed.extend(folder_gestures.iter().copied());
+                    let active: Vec<InventoryKey> = folder_gestures
+                        .into_iter()
+                        .filter(|gesture| gestures.items.contains(gesture))
+                        .collect();
+                    if !active.is_empty() {
+                        commands.write(SlCommand(Command::DeactivateGestures { item_ids: active }));
                     }
                     write_cof_commands(
                         &model,
@@ -4195,6 +4346,7 @@ impl Plugin for InventoryActionsPlugin {
             .init_resource::<RegionIsOpenSim>()
             .add_message::<sl_viewer_notifications::ShowNotification>()
             .add_message::<crate::intents::PlayGesture>()
+            .add_message::<crate::intents::ActivateGesturesOfOutfit>()
             .init_resource::<crate::wear_bought::PendingWearBought>()
             .add_message::<crate::wear_bought::WearBoughtContents>()
             .add_systems(
@@ -4373,7 +4525,9 @@ mod active_gesture_tests {
     use super::{ActiveGestures, ingest_active_gestures};
     use bevy::prelude::*;
     use pretty_assertions::assert_eq;
-    use sl_client_bevy::{GestureActivation, InventoryKey, SlEvent, SlSessionEvent, Uuid};
+    use sl_client_bevy::{
+        Command, GestureActivation, InventoryKey, SlCommand, SlEvent, SlSessionEvent, Uuid,
+    };
 
     /// A gesture with item id `item`.
     fn gesture(item: u128) -> GestureActivation {
@@ -4390,6 +4544,7 @@ mod active_gesture_tests {
     fn the_login_array_states_the_active_set() {
         let mut app = App::new();
         app.add_message::<SlEvent>()
+            .add_message::<SlCommand>()
             .init_resource::<ActiveGestures>()
             .add_systems(Update, ingest_active_gestures);
         app.world_mut()
@@ -4417,6 +4572,35 @@ mod active_gesture_tests {
                 InventoryKey::from(Uuid::from_u128(0x20)),
             ]
         );
+    }
+
+    /// Any activation or deactivation sent, whoever sent it, moves the set.
+    #[test]
+    fn every_activation_sent_moves_the_set() {
+        let mut app = App::new();
+        app.add_message::<SlEvent>()
+            .add_message::<SlCommand>()
+            .init_resource::<ActiveGestures>()
+            .add_systems(Update, ingest_active_gestures);
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::ActiveGestures(vec![gesture(0x10)])));
+        app.world_mut()
+            .write_message(SlCommand(Command::ActivateGestures {
+                gestures: vec![gesture(0x20)],
+            }));
+        app.world_mut()
+            .write_message(SlCommand(Command::DeactivateGestures {
+                item_ids: vec![InventoryKey::from(Uuid::from_u128(0x10))],
+            }));
+        app.update();
+        let active: Vec<InventoryKey> = app
+            .world()
+            .resource::<ActiveGestures>()
+            .items
+            .iter()
+            .copied()
+            .collect();
+        assert_eq!(active, vec![InventoryKey::from(Uuid::from_u128(0x20))]);
     }
 }
 

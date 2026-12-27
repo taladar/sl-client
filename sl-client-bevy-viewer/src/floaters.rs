@@ -368,6 +368,31 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::edit_gesture::GESTURE_EDITOR_FLOATER_ID,
+        summary: "Gesture: the gesture editor — description, trigger, replacement and \
+                  shortcut key, the step library and the step list with the selected \
+                  step's options, Active, Preview and Save. One window per gesture.",
+        spec: crate::edit_gesture::gesture_editor_floater_spec,
+        content: crate::edit_gesture::spawn_gesture_editor_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_preview_gesture.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
+        id: crate::gestures::floater::GESTURES_FLOATER_ID,
+        summary: "Gestures: the active gestures and the rest of the Gestures folder — the \
+                  active mark, name, chat trigger and key — under the filter, with Show \
+                  active only, My gestures are enabled, and New, Activate, Play, Edit and \
+                  Delete.",
+        spec: crate::gestures::floater::gestures_floater_spec,
+        content: crate::gestures::floater::spawn_gestures_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_gesture.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: "go-to-line",
         summary: "Go to Line: the code editor's line-number prompt and its OK button.",
         spec: crate::ui_code_editor::go_to_line_floater_spec,

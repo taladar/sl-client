@@ -171,6 +171,7 @@ pub(crate) fn world_app() -> App {
     app.add_message::<crate::intents::ContentsMutated>();
     app.add_message::<crate::intents::OpenNotecard>();
     app.add_message::<crate::intents::OpenScript>();
+    app.add_message::<crate::intents::OpenGesture>();
     app.add_message::<crate::intents::StartConference>();
     // UI-sound requests (typing / menu feedback); the audio bridge that
     // consumes them lives in the shell group.

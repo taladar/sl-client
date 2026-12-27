@@ -547,6 +547,9 @@ impl Plugin for ViewerEditPlugins {
         // The gesture runtime (viewer-gesture-runtime): the active gestures,
         // their chat triggers and their steps played on the grid.
         app.add_plugins(sl_viewer_gestures::GesturesPlugin);
+        // The Gestures window (viewer-gesture-management-ui): the gesture
+        // list, Comm ▸ Gestures.
+        app.add_plugins(sl_viewer_gestures::floater::GesturesFloaterPlugin);
         // The scaffold the asset editors share: the chrome their windows are
         // made of, and the guard that asks before a close throws unsaved work
         // away (viewer-audit-asset-editor-scaffold).
@@ -565,6 +568,9 @@ impl Plugin for ViewerEditPlugins {
         // modifiable, and save it back to agent inventory. Its embedded items
         // are drawn inline in the body, whether it is being read or written.
         app.add_plugins(crate::edit_notecard::EditNotecardPlugin);
+        // The gesture editor (viewer-gesture-management-ui): open, preview and
+        // save a gesture.
+        app.add_plugins(crate::edit_gesture::EditGesturePlugin);
         app.add_plugins(crate::notecard_render::NotecardRenderPlugin);
         app.add_plugins(crate::edit_wearable::EditWearablePlugin);
         app.add_plugins(crate::edit_material_asset::EditMaterialAssetPlugin);

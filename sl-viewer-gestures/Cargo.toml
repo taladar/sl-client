@@ -17,6 +17,9 @@ publish.workspace = true
 # Not a workspace dependency: members disagree about `default-features`, so the
 # spec stays per-crate (see the root manifest).
 bevy = { version = "0.20.1" }
+# The Gestures window's selection class. Already in the closure through
+# sl-viewer-ui-core; the package set is unchanged.
+bevy_flair = { version = "0.9.0" }
 sl-client-bevy = { workspace = true }
 sl-settings = { workspace = true }
 sl-viewer-intents = { workspace = true }
@@ -24,6 +27,9 @@ sl-viewer-intents = { workspace = true }
 sl-viewer-inventory = { workspace = true }
 sl-viewer-notifications = { workspace = true }
 sl-viewer-settings = { workspace = true }
+# The Gestures window.
+sl-viewer-ui-core = { workspace = true }
+sl-viewer-ui-widgets = { workspace = true }
 sl-viewer-world-api = { workspace = true }
 
 [dev-dependencies]

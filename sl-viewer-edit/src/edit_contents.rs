@@ -825,6 +825,9 @@ impl Plugin for EditContentsPlugin {
             .add_message::<OpenObjectContents>()
             .add_message::<ContentsMutated>()
             .add_message::<ContentsActionRequest>()
+            // The gesture editor registers it as well (idempotent); a host
+            // without that editor still runs the contents actions.
+            .add_message::<crate::intents::OpenGesture>()
             // Fills the Build floater's Content page once its lazily-built
             // content publishes the pages (`BuildTabPages` appears on first
             // open); ordered after the general parameter tabs, as before.
@@ -1734,6 +1737,8 @@ struct ContentsOutbox<'w> {
     notecard_opens: MessageWriter<'w, crate::intents::OpenNotecard>,
     /// Opens for a script picked out of contents.
     script_opens: MessageWriter<'w, crate::intents::OpenScript>,
+    /// Opens for a gesture picked out of contents.
+    gesture_opens: MessageWriter<'w, crate::intents::OpenGesture>,
 }
 
 /// The in-place rename row's widgets, bundled as one
@@ -2458,11 +2463,12 @@ fn run_contents_actions(
                 else {
                     continue;
                 };
-                // Notecards and scripts have an editor today; other types no-op
-                // (the reference opens each type in its own preview/editor).
+                // Notecards, scripts and gestures have an editor today; other
+                // types no-op (the reference opens each type in its own
+                // preview/editor).
                 if !matches!(
                     item.inv_type,
-                    InventoryType::Notecard | InventoryType::Script
+                    InventoryType::Notecard | InventoryType::Script | InventoryType::Gesture
                 ) {
                     continue;
                 }
@@ -2497,6 +2503,16 @@ fn run_contents_actions(
                         target: crate::intents::target_for(
                             sl_client_bevy::ScriptLanguage::from_item_flags(item.flags),
                         ),
+                    });
+                } else if item.inv_type == InventoryType::Gesture {
+                    outbox.gesture_opens.write(crate::intents::OpenGesture {
+                        name: item.name.clone(),
+                        asset_id,
+                        editable,
+                        source: crate::intents::NotecardSource::Task {
+                            task_id: full,
+                            item_id,
+                        },
                     });
                 } else {
                     outbox.notecard_opens.write(crate::intents::OpenNotecard {
@@ -3318,6 +3334,7 @@ mod tests {
                 .add_message::<SlEvent>()
                 .add_message::<OpenNotecard>()
                 .add_message::<OpenScript>()
+                .add_message::<crate::intents::OpenGesture>()
                 .init_resource::<UiScale>()
                 .init_resource::<ButtonInput<KeyCode>>()
                 .init_resource::<Time>()

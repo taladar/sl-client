@@ -397,7 +397,8 @@ impl InventoryModel {
     }
 
     /// Whether a folder belongs to the read-only shared Library tree.
-    pub(crate) fn is_library(&self, folder: InventoryFolderKey) -> bool {
+    #[must_use]
+    pub fn is_library(&self, folder: InventoryFolderKey) -> bool {
         self.library_folders.contains(&folder)
     }
 
@@ -417,13 +418,10 @@ impl InventoryModel {
     /// stops a folder being moved into its own subtree, and that classifies a
     /// row as "inside the Trash". Walks the parent chain upward, bounded
     /// ([`MAX_FOLDER_DEPTH`]) against a (server-side impossible) parent cycle —
-    /// which is also what lets [`link`](Self::link) call it to decide whether a
-    /// parent edge would close one.
-    pub(crate) fn is_within(
-        &self,
-        folder: InventoryFolderKey,
-        ancestor: InventoryFolderKey,
-    ) -> bool {
+    /// which is also what lets the model's own linking call it to decide
+    /// whether a parent edge would close one.
+    #[must_use]
+    pub fn is_within(&self, folder: InventoryFolderKey, ancestor: InventoryFolderKey) -> bool {
         let mut current = Some(folder);
         for _step in 0..MAX_FOLDER_DEPTH {
             let Some(key) = current else {

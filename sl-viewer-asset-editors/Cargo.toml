@@ -21,6 +21,9 @@ bevy = { version = "0.20.1" }
 # observer pair, so this crate names the CSS engine directly. Already in the closure through
 # sl-viewer-ui-core; the package set is unchanged.
 bevy_flair = { version = "0.9.0" }
+# The gesture editor offers the built-in animations a gesture may name. Already
+# in the closure through sl-client-bevy; the package set is unchanged.
+sl-anim = { workspace = true }
 sl-client-bevy = { workspace = true, features = [
   "bevy_pbr",
 ] }
@@ -31,6 +34,7 @@ sl-highlight = { workspace = true }
 sl-lsl = { workspace = true }
 sl-notecard = { path = "../sl-notecard", version = "0.1.0" }
 sl-types = { workspace = true }
+sl-viewer-gestures = { workspace = true }
 sl-viewer-intents = { workspace = true }
 sl-viewer-inventory = { workspace = true }
 sl-viewer-kit = { workspace = true }
@@ -38,6 +42,7 @@ sl-viewer-notices = { workspace = true }
 sl-viewer-notifications = { workspace = true }
 sl-viewer-pickers = { workspace = true }
 sl-viewer-platform = { workspace = true }
+sl-viewer-settings = { workspace = true }
 sl-viewer-ui-core = { workspace = true }
 # An embedded sound plays locally on the UI bus (`PlayAssetSound`). Already in
 # the closure through sl-viewer-world-avatar; the package set is unchanged.

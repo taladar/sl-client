@@ -137,6 +137,10 @@ const ANIMATION_EXPLORER_OPEN: &str = "animation-explorer-open";
 /// check mark on the Avatar ▸ Money Tracker entry.
 const MONEY_TRACKER_OPEN: &str = "money-tracker-open";
 
+/// The condition key that holds while the Gestures window is open — drives the
+/// check mark on the Comm ▸ Gestures entry.
+const GESTURES_OPEN: &str = "gestures-open";
+
 /// The condition key that holds while the Phototools window is open — drives
 /// the check mark on the World ▸ Photo and Video ▸ Phototools entry.
 const PHOTOTOOLS_OPEN: &str = "phototools-open";
@@ -430,6 +434,13 @@ static COMM_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(MenuCommand::new("menu-bar-friends", "open-friends-list")),
         MenuItemDef::Command(MenuCommand::new("menu-bar-groups", "open-groups-list")),
         MenuItemDef::Command(MenuCommand::new("menu-bar-block-list", "open-block-list")),
+        MenuItemDef::Separator,
+        // The reference's `Comm > Gestures` (viewer-gesture-management-ui).
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-gestures", "toggle-gestures")
+                .accel("Ctrl+G")
+                .checked_when(GESTURES_OPEN),
+        ),
     ],
 };
 
@@ -1224,6 +1235,7 @@ fn update_top_menu_conditions(
     let blacklist_open = open(crate::asset_blacklist::BLACKLIST_FLOATER_ID);
     let animation_explorer_open = open(crate::animation_explorer::ANIMATION_EXPLORER_FLOATER_ID);
     let money_tracker_open = open(crate::money_tracker::MONEY_TRACKER_FLOATER_ID);
+    let gestures_open = open(crate::gestures::floater::GESTURES_FLOATER_ID);
     let phototools_open = open(crate::phototools::PHOTOTOOLS_FLOATER_ID);
     let render_settings_open = open(crate::avatar_render_floater::RENDER_SETTINGS_FLOATER_ID);
     let rlv_console_open = open(crate::rlv_console::CONSOLE_FLOATER_ID);
@@ -1276,6 +1288,9 @@ fn update_top_menu_conditions(
     }
     if money_tracker_open {
         wanted.push(MONEY_TRACKER_OPEN);
+    }
+    if gestures_open {
+        wanted.push(GESTURES_OPEN);
     }
     if phototools_open {
         wanted.push(PHOTOTOOLS_OPEN);
@@ -1643,6 +1658,13 @@ fn handle_top_menu_actions(
                     &floaters,
                     &mut panels,
                     crate::money_tracker::MONEY_TRACKER_FLOATER_ID,
+                );
+            }
+            "toggle-gestures" => {
+                toggle_floater(
+                    &floaters,
+                    &mut panels,
+                    crate::gestures::floater::GESTURES_FLOATER_ID,
                 );
             }
             "toggle-minimap" => {
@@ -2068,6 +2090,7 @@ mod tests {
             ("menu-bar-comm".to_owned(), "open-friends-list"),
             ("menu-bar-comm".to_owned(), "open-groups-list"),
             ("menu-bar-comm".to_owned(), "open-block-list"),
+            ("menu-bar-comm".to_owned(), "toggle-gestures"),
             ("menu-bar-world".to_owned(), "resync-animations"),
             ("menu-bar-world".to_owned(), "toggle-minimap"),
             ("menu-bar-world".to_owned(), "toggle-radar"),
@@ -2323,6 +2346,8 @@ mod tests {
                 "stop-animations",
                 "quit",
                 "toggle-conversations",
+                // Comm ▸ Gestures, on the reference's `control|G`.
+                "toggle-gestures",
                 // World ▸ Resync Animations, on the reference's `control|S`.
                 "resync-animations",
                 "toggle-world-map",

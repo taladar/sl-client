@@ -3,9 +3,10 @@
 //! A notecard ([`edit_notecard`]) with its embedded items drawn in the flow of
 //! its text ([`notecard_render`]); a script
 //! ([`edit_script`]), whether it lives in inventory or in an object's
-//! contents, with its compile and run state; and a wearable
+//! contents, with its compile and run state; a wearable
 //! ([`edit_wearable`]), whose edits preview on the avatar before they are
-//! saved.
+//! saved; and a gesture ([`edit_gesture`]), its trigger, key and steps,
+//! previewed in-world before it is saved.
 //!
 //! Each opens from a request the inventory writes, so none of them is named
 //! by the surface that asks for it.
@@ -46,6 +47,7 @@ pub(crate) use sl_viewer_world_avatar::bake_inputs;
 pub(crate) use sl_viewer_world_objects::textures;
 
 pub mod asset_editor;
+pub mod edit_gesture;
 pub mod edit_notecard;
 pub mod edit_script;
 pub mod edit_wearable;

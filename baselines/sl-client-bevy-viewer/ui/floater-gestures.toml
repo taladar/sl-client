@@ -1,0 +1,16 @@
+schema = 1
+blessed_describe = "4e79e4c9-dirty"
+blessed_at_unix = 1798306152
+
+[facts]
+"window.sizing" = "declared"
+
+[facts."window.origin"]
+x = 300.0
+y = 120.0
+tolerance = 1.0
+
+[facts."window.size"]
+x = 332.0
+y = 516.0
+tolerance = 1.0

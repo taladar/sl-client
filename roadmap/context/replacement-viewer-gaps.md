@@ -20,7 +20,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | Partly overtaken | `viewer-object-rezzing`, `viewer-menu-touch-object` | `viewer-sit-stand-actions` residue: **next** |
 | Tier 0, session boundary | `viewer-login-screen`, `viewer-login-tos`, `viewer-disconnect-screen` | nothing: **next tier** |
 | 1.1 Money | nothing yet | all |
-| 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings` | the gesture window, the AO |
+| 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings`, `viewer-gesture-management-ui` | the AO |
 | 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`) | the outfit editor, favourites, hover height |
 | 1.4 Landmarks | nothing yet | all |
 | 1.5 Reading and hearing | notecards, streaming audio, media on a prim | `viewer-video-playback` (in progress), `viewer-media-playback-policies` |
@@ -191,7 +191,9 @@ checks, moves and Received Items in the main inventory),
 chat / sound / wait steps and fires it from its chat trigger and from
 inventory's Play; `viewer-input-gesture-bindings` (done 2026-12-26) fires it
 from its own key and holds its key-release waits;
-`viewer-gesture-management-ui`, which the runtime unblocked, is ready. Beside
+`viewer-gesture-management-ui` (done 2026-12-26) adds the Gestures window,
+the gesture editor with its preview and save, and an outfit's gestures
+turning off the similar ones. Beside
 it, `viewer-animation-overrider` — the client-side AO, described in its own
 file as one of Firestorm's most-used features, and cheap here because the
 locomotion state machine that picks the default animations is already ours.

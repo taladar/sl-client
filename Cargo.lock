@@ -9895,11 +9895,13 @@ dependencies = [
  "bevy_flair",
  "fs-err",
  "pretty_assertions",
+ "sl-anim",
  "sl-client-bevy",
  "sl-highlight",
  "sl-lsl",
  "sl-notecard",
  "sl-types",
+ "sl-viewer-gestures",
  "sl-viewer-intents",
  "sl-viewer-inventory",
  "sl-viewer-kit",
@@ -9907,6 +9909,7 @@ dependencies = [
  "sl-viewer-notifications",
  "sl-viewer-pickers",
  "sl-viewer-platform",
+ "sl-viewer-settings",
  "sl-viewer-testkit",
  "sl-viewer-ui-core",
  "sl-viewer-ui-sounds",
@@ -10108,6 +10111,7 @@ name = "sl-viewer-gestures"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "bevy_flair",
  "pretty_assertions",
  "sl-client-bevy",
  "sl-settings",
@@ -10115,6 +10119,8 @@ dependencies = [
  "sl-viewer-inventory",
  "sl-viewer-notifications",
  "sl-viewer-settings",
+ "sl-viewer-ui-core",
+ "sl-viewer-ui-widgets",
  "sl-viewer-world-api",
 ]
 
