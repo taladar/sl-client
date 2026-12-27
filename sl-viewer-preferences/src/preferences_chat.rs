@@ -665,7 +665,7 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity, font_size: 
 /// The command-word fields: each setting of
 /// [`sl_viewer_chat_commands::settings::WORD_SETTINGS`] (in its order, which
 /// a test holds) and its row label.
-const COMMAND_WORD_ROWS: [(&str, &str); 20] = [
+const COMMAND_WORD_ROWS: [(&str, &str); 21] = [
     ("FSCmdLineCalc", "preferences-row-cmd-word-calc"),
     (
         "FSCmdLineDrawDistance",
@@ -674,6 +674,7 @@ const COMMAND_WORD_ROWS: [(&str, &str); 20] = [
     ("FSCmdLineBandWidth", "preferences-row-cmd-word-bandwidth"),
     ("FSCmdLineCopyCam", "preferences-row-cmd-word-copy-cam"),
     ("FSCmdLinePasteCam", "preferences-row-cmd-word-paste-cam"),
+    ("FSCmdLineAO", "preferences-row-cmd-word-ao"),
     ("FSCmdLineClearChat", "preferences-row-cmd-word-clear-chat"),
     ("FSCmdLineMedia", "preferences-row-cmd-word-media"),
     ("FSCmdLineMusic", "preferences-row-cmd-word-music"),

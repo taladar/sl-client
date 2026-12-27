@@ -38,7 +38,7 @@ use sl_viewer_intents::{
     PlayMusicUrl, PlayParcelMediaUrl,
 };
 use sl_viewer_settings::ViewerSettings;
-use sl_viewer_world_api::CameraRequest;
+use sl_viewer_world_api::{CameraRequest, SetAoSitOverride};
 
 pub use channel::{LastChatChannel, strip_channel};
 pub use parse::{ChatCommand, CommandWords, parse};
@@ -79,6 +79,7 @@ impl Plugin for ChatCommandsPlugin {
             .add_message::<ClearNearbyChat>()
             .add_message::<PlayParcelMediaUrl>()
             .add_message::<PlayMusicUrl>()
+            .add_message::<SetAoSitOverride>()
             .add_message::<CameraRequest>()
             .add_systems(
                 Update,

@@ -80,8 +80,9 @@ Additions from the audit of `fslslbridge.cpp` and its call sites:
 - The `<clientAO state=...>` mapping: on/off toggle AO pause
   (PauseAO), standon/standoff toggle the stands setting (UseAOStands),
   each with a nearby-chat notice (FSAOScriptedNotification); the AO
-  being controlled is [[viewer-animation-overrider]] (whose body is
-  silent on scripted control — the handoff lands here).
+  being controlled is [[viewer-animation-overrider]] (done): `sl-viewer-ao`
+  registers `PauseAO` and `UseAOStands` and follows both, so the handler
+  only writes them per account and says the notice.
 - The 27-field extended `getScriptInfo` report (vs the 6-field basic
   one), selected by the `FSScriptInfoExtended` preference; several
   fields are base64-encoded, and it includes pathfinding time.

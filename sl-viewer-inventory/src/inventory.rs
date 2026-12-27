@@ -234,6 +234,7 @@ impl Plugin for InventoryPlugin {
             .init_resource::<PendingReveal>()
             .init_resource::<SuffixStyle>()
             .add_message::<InventoryUiAction>()
+            .add_message::<RevealInventoryItem>()
             .add_systems(
                 Startup,
                 spawn_inventory_panel.after(UiScaffoldSystems::SpawnRoot),
@@ -259,6 +260,7 @@ impl Plugin for InventoryPlugin {
                     read_search_field,
                     fetch_everything_while_searching,
                     rebuild_view.run_if(crate::floater::floater_shown(INVENTORY_FLOATER_ID)),
+                    open_revealed_items,
                     apply_pending_reveal,
                 )
                     .chain()
@@ -327,6 +329,10 @@ pub struct InventoryModel {
     /// A folder left out of the tree: the Received Items folder while it is
     /// not shown there ([`crate::marketplace::inbox`]).
     hidden_folder: Option<InventoryFolderKey>,
+    /// The animation overrider's `#AO` folder, told by `sl-viewer-ao`, and
+    /// whether its subtree is locked against the inventory's own changes
+    /// (`LockAOFolders`, the reference's `isLockedFolder`).
+    ao_folder: Option<(InventoryFolderKey, bool)>,
 }
 
 /// A Recent-tab entry: enough to draw the row, resolved from the pushed item.
@@ -344,6 +350,25 @@ struct RecentItem {
 }
 
 impl InventoryModel {
+    /// The animation overrider's `#AO` folder and whether it is locked.
+    #[must_use]
+    pub const fn ao_folder(&self) -> Option<(InventoryFolderKey, bool)> {
+        self.ao_folder
+    }
+
+    /// Name the overrider's `#AO` folder, and lock its subtree against the
+    /// inventory's own moves, renames, cuts, pastes and deletes or not.
+    pub const fn set_ao_folder(&mut self, folder: Option<(InventoryFolderKey, bool)>) {
+        self.ao_folder = folder;
+    }
+
+    /// Whether `folder` is the locked `#AO` folder or sits below it.
+    #[must_use]
+    pub fn is_locked(&self, folder: InventoryFolderKey) -> bool {
+        self.ao_folder
+            .is_some_and(|(ao, locked)| locked && self.is_within(folder, ao))
+    }
+
     /// The child folders of `parent`, or an empty slice when it has none.
     fn children_of(&self, parent: InventoryFolderKey) -> &[InventoryFolderKey] {
         self.child_folders.get(&parent).map_or(&[], Vec::as_slice)
@@ -1757,6 +1782,26 @@ impl PendingReveal {
     pub(crate) const fn request(&mut self, item: InventoryKey) {
         self.item = Some(item);
         self.frames = 0;
+    }
+}
+
+/// Open the inventory window on an item, revealed in the folder tree as
+/// "Show in Main view" reveals it: another window's Find Original (the
+/// animation overrider's, say).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RevealInventoryItem(pub InventoryKey);
+
+/// Show the inventory window for each [`RevealInventoryItem`] and queue the
+/// reveal.
+fn open_revealed_items(
+    mut reveals: MessageReader<RevealInventoryItem>,
+    mut pending: ResMut<PendingReveal>,
+    floaters: Query<(Entity, &crate::floater::Floater)>,
+    mut panels: Query<&mut UiPanelShown>,
+) {
+    for reveal in reveals.read() {
+        crate::floater::show_floater(&floaters, &mut panels, INVENTORY_FLOATER_ID);
+        pending.request(reveal.0);
     }
 }
 

@@ -33,7 +33,7 @@ pub const SETTING_HOVER_STEP: &str = "AvatarHoverOffsetStepSize";
 /// The command-word settings, with their reference defaults and their
 /// description keys (written out, so the viewer's key check finds them), in
 /// the reference preferences panel's order.
-pub const WORD_SETTINGS: [(&str, &str, &str); 20] = [
+pub const WORD_SETTINGS: [(&str, &str, &str); 21] = [
     ("FSCmdLineCalc", "calc", "setting-desc-FSCmdLineCalc"),
     (
         "FSCmdLineDrawDistance",
@@ -55,6 +55,7 @@ pub const WORD_SETTINGS: [(&str, &str, &str); 20] = [
         "pstcampos",
         "setting-desc-FSCmdLinePasteCam",
     ),
+    ("FSCmdLineAO", "cao", "setting-desc-FSCmdLineAO"),
     (
         "FSCmdLineClearChat",
         "clrchat",
@@ -178,6 +179,7 @@ pub fn command_words(settings: Option<&ViewerSettings>) -> CommandWords {
             "FSCmdLineBandWidth" => &mut words.bandwidth,
             "FSCmdLineCopyCam" => &mut words.copy_cam,
             "FSCmdLinePasteCam" => &mut words.paste_cam,
+            "FSCmdLineAO" => &mut words.ao,
             "FSCmdLineClearChat" => &mut words.clear_chat,
             "FSCmdLineMedia" => &mut words.media,
             "FSCmdLineMusic" => &mut words.music,

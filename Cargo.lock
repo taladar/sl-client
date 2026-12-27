@@ -9133,6 +9133,7 @@ dependencies = [
  "sl-settings",
  "sl-test-assets",
  "sl-texture",
+ "sl-viewer-ao",
  "sl-viewer-asset-editors",
  "sl-viewer-audio",
  "sl-viewer-automation",
@@ -9885,6 +9886,26 @@ dependencies = [
  "serde",
  "strum",
  "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "sl-viewer-ao"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_flair",
+ "pretty_assertions",
+ "sl-client-bevy",
+ "sl-notecard",
+ "sl-settings",
+ "sl-viewer-intents",
+ "sl-viewer-inventory",
+ "sl-viewer-notifications",
+ "sl-viewer-settings",
+ "sl-viewer-ui-core",
+ "sl-viewer-ui-widgets",
+ "sl-viewer-world-api",
  "uuid",
 ]
 

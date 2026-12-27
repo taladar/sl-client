@@ -1661,8 +1661,8 @@ mod tests {
         }
         // The outfit / AO / kick-freeze-announcement prompts plus the
         // consolidated port's name / message / purchase dialogs, and the
-        // marketplace's Associate Listing id.
-        assert_eq!(input_count, 35, "unexpected number of input templates");
+        // marketplace's Associate Listing id, and the AO group rename.
+        assert_eq!(input_count, 36, "unexpected number of input templates");
     }
 
     /// A tip never carries buttons and always auto-fades; a modal never fades.

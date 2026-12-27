@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 240 |
+| ready | 239 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1788 |
+| done | 1789 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2262** |
@@ -325,13 +325,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (240)
+## ready (239)
 
 ### viewer
 
-- [`viewer-animation-overrider`](ready/viewer-animation-overrider.md) —
-  Animation Overrider (client-side AO) (blocked by `viewer-ui-widget-scaffold`
-  (done))
 - [`viewer-anti-spam-filter`](ready/viewer-anti-spam-filter.md) — Incoming-event
   anti-spam / flood protection
 - [`viewer-antialiasing-post`](ready/viewer-antialiasing-post.md) — Post-process
@@ -977,8 +974,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   route following — advancing waypoint beacons (blocked by
   `viewer-usb-route-map-display`, `viewer-beacons-beam-render` (done))
 - [`viewer-vintage-bottom-bar`](blocked/viewer-vintage-bottom-bar.md) — Classic
-  (Vintage) bottom-bar arrangement (blocked by `viewer-animation-overrider`,
-  `viewer-toolbar-customization`)
+  (Vintage) bottom-bar arrangement (blocked by `viewer-toolbar-customization`)
 - [`viewer-voice-call-dialogs`](blocked/viewer-voice-call-dialogs.md) — Voice
   call dialogs — incoming / outgoing, channel switching (blocked by
   `viewer-voice-audio`)
@@ -1043,7 +1039,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1788)
+## done (1789)
 
 ### protocol
 
@@ -1456,6 +1452,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-animation-explorer`](done/viewer-animation-explorer.md) — Animation
   explorer — what is animating whom (blocked by `viewer-ui-widget-scaffold`
   (done), `viewer-ui-virtualized-list` (done))
+- [`viewer-animation-overrider`](done/viewer-animation-overrider.md) — Animation
+  Overrider (client-side AO) (blocked by `viewer-ui-widget-scaffold` (done))
 - [`viewer-animesh-intermittent-render`](done/viewer-animesh-intermittent-render.md)
   — Animesh intermittently fails to render (timing race, not deterministic)
 - [`viewer-announce-incoming-im`](done/viewer-announce-incoming-im.md) —

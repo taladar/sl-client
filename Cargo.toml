@@ -53,6 +53,7 @@ members = [
   "sl-test-meshes",
   "sl-texture",
   "sl-tree",
+  "sl-viewer-ao",
   "sl-viewer-asset-editors",
   "sl-viewer-audio",
   "sl-viewer-automation",
@@ -171,6 +172,7 @@ sl-settings = { path = "sl-settings", version = "0.1.0" }
 sl-test-assets = { path = "sl-test-assets", version = "0.1.0" }
 sl-test-meshes = { path = "sl-test-meshes", version = "0.1.0" }
 sl-types = { version = "0.13.2" }
+sl-viewer-ao = { path = "sl-viewer-ao", version = "0.1.0" }
 sl-viewer-asset-editors = { path = "sl-viewer-asset-editors", version = "0.1.0" }
 sl-viewer-audio = { path = "sl-viewer-audio", version = "0.1.0" }
 sl-viewer-automation = { path = "sl-viewer-automation", version = "0.1.0" }

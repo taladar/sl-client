@@ -131,6 +131,20 @@ pub(crate) const IS_TRASH_FOLDER: &str = "is-trash-folder";
 /// The target folder **is** Lost And Found — offers Empty Lost And Found.
 pub(crate) const IS_LOST_FOUND_FOLDER: &str = "is-lost-found-folder";
 
+/// The target folder **is** the animation overrider's `#AO` — offers Cleanup
+/// broken Links.
+pub(crate) const IS_AO_FOLDER: &str = "is-ao-folder";
+
+/// Remove the links under `folder` whose animation is gone: the folder
+/// menu's Cleanup broken Links on the `#AO` folder, which the animation
+/// overrider (`sl-viewer-ao`) answers, knowing which targets it asked the
+/// grid for in vain.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CleanupBrokenLinks {
+    /// The folder.
+    pub folder: InventoryFolderKey,
+}
+
 /// The target can be renamed (own inventory, and for a folder a plain user
 /// folder rather than a system one).
 pub(crate) const CAN_RENAME: &str = "can-rename";
@@ -550,6 +564,10 @@ pub(crate) static INVENTORY_FOLDER_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-empty-lost-and-found", "empty-lost-and-found")
                 .visible_when(IS_LOST_FOUND_FOLDER),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-cleanup-broken-links", "cleanup-broken-links")
+                .visible_when(IS_AO_FOLDER),
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-new-folder", "new-folder").enabled_when(CAN_CREATE),
@@ -1329,7 +1347,7 @@ pub(crate) const fn worn_item_id(item: &ItemInfo) -> Uuid {
 /// the computation is testable without a Bevy world.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "seven independent yes/no facts about one row; they are consumed together by one \
+    reason = "eight independent yes/no facts about one row; they are consumed together by one \
               pure function and a state machine would invent couplings that do not exist"
 )]
 #[derive(Debug, Clone, Copy, Default)]
@@ -1350,6 +1368,9 @@ pub(crate) struct ItemMenuFacts {
     /// The row is shown on a flat membership tab (Worn / Recent) — offers the
     /// "Show in Main view" jump back to its place in the folder tree.
     pub(crate) in_membership_tab: bool,
+    /// The item sits in the locked folder (`LockAOFolders`), which nothing
+    /// may rename, cut, paste into or delete.
+    pub(crate) locked: bool,
 }
 
 /// Whether an **item** row may be deleted — moved to the Trash.
@@ -1360,8 +1381,9 @@ pub(crate) struct ItemMenuFacts {
 /// Trash is not deletable — the menu deliberately offers **Purge** there, and a
 /// second move into the Trash would be a no-op the grid still has to answer.
 pub(crate) const fn item_can_delete(facts: ItemMenuFacts) -> bool {
-    // A Library row is read-only; a trashed row is purged, not re-trashed.
-    !facts.in_library && !facts.in_trash
+    // A Library row is read-only; a trashed row is purged, not re-trashed; a
+    // locked row stays.
+    !facts.in_library && !facts.in_trash && !facts.locked
 }
 
 /// Whether a **folder** row may be deleted — moved to the Trash. The folder
@@ -1371,6 +1393,7 @@ pub(crate) const fn item_can_delete(facts: ItemMenuFacts) -> bool {
 pub(crate) fn folder_can_delete(folder: &FolderInfo, facts: FolderMenuFacts) -> bool {
     !facts.in_library
         && !facts.in_trash
+        && !facts.locked
         && folder.folder_type == FolderType::None
         && folder.parent_id.is_some()
 }
@@ -1392,6 +1415,7 @@ pub(crate) fn item_delete_facts(model: &InventoryModel, item: &ItemInfo) -> Item
     ItemMenuFacts {
         in_library: model.is_library(item.folder_id),
         in_trash: within_trash(model, item.folder_id),
+        locked: model.is_locked(item.folder_id),
         ..ItemMenuFacts::default()
     }
 }
@@ -1405,6 +1429,10 @@ pub(crate) fn folder_delete_facts(model: &InventoryModel, folder: &FolderInfo) -
         in_trash: folder
             .parent_id
             .is_some_and(|parent| within_trash(model, parent)),
+        locked: model.is_locked(folder.folder_id),
+        is_ao_folder: model
+            .ao_folder()
+            .is_some_and(|(ao, _locked)| ao == folder.folder_id),
         ..FolderMenuFacts::default()
     }
 }
@@ -1451,8 +1479,9 @@ pub(crate) fn item_conditions(item: &ItemInfo, facts: ItemMenuFacts) -> Vec<&'st
     } else {
         NOT_IN_TRASH
     });
-    // Capabilities. Everything mutating is withheld for a Library row.
-    let mutable = !facts.in_library;
+    // Capabilities. Everything mutating is withheld for a Library row and a
+    // locked one.
+    let mutable = !facts.in_library && !facts.locked;
     if mutable {
         held.push(CAN_RENAME);
         held.push(CAN_CUT);
@@ -1523,7 +1552,7 @@ pub(crate) fn item_conditions(item: &ItemInfo, facts: ItemMenuFacts) -> Vec<&'st
 /// [`ItemMenuFacts`].
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "five independent yes/no facts about one folder; they are consumed together by \
+    reason = "eight independent yes/no facts about one folder; they are consumed together by \
               one pure function and a state machine would invent couplings that do not exist"
 )]
 #[derive(Debug, Clone, Copy, Default)]
@@ -1540,6 +1569,10 @@ pub(crate) struct FolderMenuFacts {
     pub(crate) has_worn: bool,
     /// The folder's loaded subtree holds at least one calling card.
     pub(crate) has_calling_cards: bool,
+    /// The folder is the locked folder or sits in it (`LockAOFolders`).
+    pub(crate) locked: bool,
+    /// The folder is the animation overrider's `#AO`.
+    pub(crate) is_ao_folder: bool,
 }
 
 /// The conditions that hold for a **folder** row's context menu.
@@ -1549,6 +1582,9 @@ pub(crate) fn folder_conditions(folder: &FolderInfo, facts: FolderMenuFacts) -> 
         FolderType::Trash => held.push(IS_TRASH_FOLDER),
         FolderType::LostAndFound => held.push(IS_LOST_FOUND_FOLDER),
         _other => {}
+    }
+    if facts.is_ao_folder {
+        held.push(IS_AO_FOLDER);
     }
     // A plain user folder (or an outfit) deep-copies — Library ones included,
     // which is what lets a Library folder be copied out.
@@ -1560,7 +1596,7 @@ pub(crate) fn folder_conditions(folder: &FolderInfo, facts: FolderMenuFacts) -> 
     } else {
         NOT_IN_TRASH
     });
-    let mutable = !facts.in_library;
+    let mutable = !facts.in_library && !facts.locked;
     if mutable {
         held.push(CAN_CREATE);
         held.push(CAN_SHARE);
@@ -2577,6 +2613,8 @@ struct InventoryMenuOut<'w, 's> {
     gesture_plays: MessageWriter<'w, crate::intents::PlayGesture>,
     /// An outfit's gestures, activated together.
     gesture_outfits: MessageWriter<'w, crate::intents::ActivateGesturesOfOutfit>,
+    /// The `#AO` folder's Cleanup broken Links.
+    ao_cleanups: MessageWriter<'w, CleanupBrokenLinks>,
     /// The viewer settings a menu toggle flips.
     settings: ResMut<'w, crate::settings::ViewerSettings>,
     /// The system clipboard a Copy UUID fills, absent on a headless host.
@@ -2697,6 +2735,7 @@ fn handle_inventory_menu_actions(
         mut landmark_opens,
         mut gesture_plays,
         mut gesture_outfits,
+        mut ao_cleanups,
         mut settings,
         mut system_clipboard,
         mut notify,
@@ -3014,6 +3053,13 @@ fn handle_inventory_menu_actions(
                     commands.write(SlCommand(Command::PurgeInventoryDescendents(trash)));
                     commands.write(SlCommand(Command::QueryInventoryFolders));
                     query_folder_page(trash, &mut commands);
+                }
+            }
+            "cleanup-broken-links" => {
+                if let MenuTarget::Folder(folder) = &menu_target {
+                    ao_cleanups.write(CleanupBrokenLinks {
+                        folder: folder.folder_id,
+                    });
                 }
             }
             "empty-lost-and-found" => {
@@ -4347,6 +4393,7 @@ impl Plugin for InventoryActionsPlugin {
             .add_message::<sl_viewer_notifications::ShowNotification>()
             .add_message::<crate::intents::PlayGesture>()
             .add_message::<crate::intents::ActivateGesturesOfOutfit>()
+            .add_message::<CleanupBrokenLinks>()
             .init_resource::<crate::wear_bought::PendingWearBought>()
             .add_message::<crate::wear_bought::WearBoughtContents>()
             .add_systems(
@@ -5203,6 +5250,7 @@ mod tests {
             ("menu-inv-share", "share"),
             ("menu-inv-empty-trash", "empty-trash"),
             ("menu-inv-empty-lost-and-found", "empty-lost-and-found"),
+            ("menu-inv-cleanup-broken-links", "cleanup-broken-links"),
             ("menu-inv-new-folder", "new-folder"),
             ("menu-inv-new-script", "new-script"),
             ("menu-inv-new-notecard", "new-notecard"),

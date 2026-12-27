@@ -20,7 +20,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | Partly overtaken | `viewer-object-rezzing`, `viewer-menu-touch-object` | `viewer-sit-stand-actions` residue: **next** |
 | Tier 0, session boundary | `viewer-login-screen`, `viewer-login-tos`, `viewer-disconnect-screen` | nothing: **next tier** |
 | 1.1 Money | nothing yet | all |
-| 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings`, `viewer-gesture-management-ui` | the AO |
+| 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings`, `viewer-gesture-management-ui`, `viewer-animation-overrider` | — |
 | 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`) | the outfit editor, favourites, hover height |
 | 1.4 Landmarks | nothing yet | all |
 | 1.5 Reading and hearing | notecards, streaming audio, media on a prim | `viewer-video-playback` (in progress), `viewer-media-playback-policies` |
@@ -122,7 +122,7 @@ anyone from using the viewer, it only makes Vintage more exact:
 | `viewer-vintage-ui-chrome-crosscheck` | ready | Record a chrome-capture pair per skin. The harness side is done (both viewers wear the chosen skin, same size or a stated failure) and the pair was waiting only on Vintage existing, which it now does. Floaters stay out of a capture by design. |
 | `viewer-vintage-radar-range-colours` | bug | The radar's range column uses the name-tag colours, unreadable on a light list. |
 | `viewer-parcel-audio-bar-backing-unskinned` | bug | A hard-coded dark strip behind the parcel audio cluster. |
-| `viewer-vintage-bottom-bar` | blocked | Vintage's one *layout* difference. Blocked on `viewer-animation-overrider` (1.2) and `viewer-toolbar-customization` (tier 3), so it rides on those rather than being scheduled on its own. |
+| `viewer-vintage-bottom-bar` | blocked | Vintage's one *layout* difference. Blocked on `viewer-toolbar-customization` (tier 3; the AO, 1.2, is done), so it rides on that rather than being scheduled on its own. |
 
 One skin item does sit on the feature axis, under 1.6: reading the desktop's
 light / dark preference needs the Settings portal of
@@ -194,11 +194,12 @@ from its own key and holds its key-release waits;
 `viewer-gesture-management-ui` (done 2026-12-26) adds the Gestures window,
 the gesture editor with its preview and save, and an outfit's gestures
 turning off the similar ones. Beside
-it, `viewer-animation-overrider` — the client-side AO, described in its own
-file as one of Firestorm's most-used features, and cheap here because the
-locomotion state machine that picks the default animations is already ours.
-The AO is also one of the two blockers of `viewer-vintage-bottom-bar`, whose
-utility cluster carries its button.
+it, `viewer-animation-overrider` (done 2026-12-27) — the client-side AO, one
+of Firestorm's most-used features: the sets under `#Firestorm/#AO`, the
+engine overriding the own avatar's motions, its window, the toolbar button
+with the `UseAO` checkbox, and the chat bar's `cao`. It was one of the two
+blockers of `viewer-vintage-bottom-bar`, whose utility cluster carries its
+button.
 
 The recovery verbs sit in the same place: `viewer-stop-all-animations`
 ("I'm stuck in a pose") and `viewer-resync-animations` are done, which

@@ -201,6 +201,7 @@ sl-settings = { path = "../sl-settings", version = "0.1.0" }
 sl-texture = { path = "../sl-texture", version = "0.1.0", features = [
   "encode",
 ] }
+sl-viewer-ao = { workspace = true }
 sl-viewer-asset-editors = { workspace = true }
 sl-viewer-audio = { workspace = true }
 # The automation layer: the state probes' sources the assembly registers

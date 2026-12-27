@@ -74,6 +74,10 @@ pub(crate) enum Report {
     CameraOutsideDrawDistance,
     /// A dice roll's line.
     Dice(DiceLine),
+    /// `cao on`, when it was off.
+    AoEnabled,
+    /// `cao off`, when it was on.
+    AoDisabled,
 }
 
 impl Report {
@@ -130,6 +134,8 @@ impl Report {
                 translator.get("cmd-line-camera-outside-draw-distance")
             }
             Self::Dice(line) => dice_text(line, translator, roll_command),
+            Self::AoEnabled => translator.get("cmd-line-ao-enabled"),
+            Self::AoDisabled => translator.get("cmd-line-ao-disabled"),
         }
     }
 }

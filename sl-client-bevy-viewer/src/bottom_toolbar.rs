@@ -194,6 +194,10 @@ enum ToolbarTarget {
     /// The snapshot floater ([`crate::snapshot_floater`]) — the photo tool, opened
     /// from the Snapshot button (the reference's toolbar `snapshot` command).
     Snapshot,
+    /// The Animation Overrider window (`sl_viewer_ao`), the reference's
+    /// `animationoverride` command, whose button also carries the `UseAO`
+    /// checkbox ([`AoToolbarCheck`]).
+    AnimationOverrider,
     /// A floater that has not landed yet — the button is a disabled placeholder
     /// until its own task wires a real target here.
     Unlanded,
@@ -225,6 +229,7 @@ impl ToolbarTarget {
             Self::Search => Some(SEARCH_FLOATER_ID),
             Self::BuildTools => Some(BUILD_TOOLS_FLOATER_ID),
             Self::Snapshot => Some(SNAPSHOT_FLOATER_ID),
+            Self::AnimationOverrider => Some(crate::ao::floater::AO_FLOATER_ID),
             Self::NearbyChat | Self::Unlanded => None,
         }
     }
@@ -316,7 +321,76 @@ static TOOLBAR_BUTTONS: &[ToolbarButtonDef] = &[
         label_key: "bottom-toolbar-camera",
         target: ToolbarTarget::Unlanded,
     },
+    // The Animation Overrider (viewer-animation-overrider): the window, and
+    // the `UseAO` checkbox on the button itself.
+    ToolbarButtonDef {
+        action: "toggle-animation-overrider",
+        label_key: "bottom-toolbar-ao",
+        target: ToolbarTarget::AnimationOverrider,
+    },
 ];
+
+/// The `UseAO` checkbox on the Animation Overrider's button — the reference's
+/// `checkbox_control="UseAO"`. A click on it switches the overrider and does
+/// not reach the button, so the window stays as it was.
+#[derive(Component, Debug, Clone, Copy)]
+struct AoToolbarCheck;
+
+/// The mark [`AoToolbarCheck`] shows for `UseAO`.
+const fn ao_check_mark(on: bool) -> &'static str {
+    if on { "\u{2611}" } else { "\u{2610}" }
+}
+
+/// Spawn the [`AoToolbarCheck`] at the head of `button`.
+fn spawn_ao_check(commands: &mut Commands, button: Entity) {
+    let check = commands
+        .spawn((
+            Text::new(ao_check_mark(false)),
+            UiFont::Sans.at(TOOLBAR_FONT_SIZE),
+            ClassList::new_with_classes([BUTTON_LABEL_CLASS]),
+            Node {
+                margin: UiRect::right(Val::Px(4.0)),
+                ..default()
+            },
+            Pickable::default(),
+            AoToolbarCheck,
+            Name::new("bottom-toolbar-ao-check"),
+            ChildOf(button),
+        ))
+        .id();
+    commands
+        .entity(check)
+        .observe(|mut press: On<PointerPress>| {
+            // Kept from the button, so it is not left pressed.
+            press.propagate(false);
+        })
+        .observe(
+            |mut click: On<PointerClick>,
+             settings: Option<ResMut<sl_viewer_settings::ViewerSettings>>| {
+                click.propagate(false);
+                if click.button != PointerButton::Primary {
+                    return;
+                }
+                if let Some(mut settings) = settings {
+                    let on = crate::ao::use_ao(Some(&settings));
+                    crate::ao::set_use_ao(&mut settings, !on);
+                }
+            },
+        );
+}
+
+/// Keep the [`AoToolbarCheck`] showing `UseAO`.
+fn update_ao_check(
+    settings: Option<Res<sl_viewer_settings::ViewerSettings>>,
+    mut checks: Query<&mut Text, With<AoToolbarCheck>>,
+) {
+    let mark = ao_check_mark(crate::ao::use_ao(settings.as_deref()));
+    for mut text in &mut checks {
+        if text.0 != mark {
+            mark.clone_into(&mut text.0);
+        }
+    }
+}
 
 /// A live toolbar button, carried on its box so the state system paints it and
 /// the routing system knows what it toggles without a marker query per button.
@@ -340,7 +414,11 @@ impl Plugin for BottomToolbarPlugin {
         )
         .add_systems(
             Update,
-            (handle_toolbar_actions, update_toolbar_button_states),
+            (
+                handle_toolbar_actions,
+                update_toolbar_button_states,
+                update_ao_check,
+            ),
         );
     }
 }
@@ -578,6 +656,11 @@ fn spawn_live_button(commands: &mut Commands, bar: Entity, index: usize, def: &T
         ToolbarButtonVisual::Disabled
     };
     let (button, label) = build_button_box(commands, bar, def.action, visual);
+    if def.target == ToolbarTarget::AnimationOverrider {
+        spawn_ao_check(commands, button);
+        // The checkbox leads the label.
+        commands.entity(button).add_child(label);
+    }
 
     // The label resolves from its Fluent key each frame ([`Translated`]), so it
     // fills in once the bundle loads and re-resolves on a locale switch.
@@ -914,7 +997,8 @@ mod tests {
                 "toggle-radar",
                 "toggle-search",
                 "toggle-build-tools",
-                "toggle-snapshot"
+                "toggle-snapshot",
+                "toggle-animation-overrider"
             ]
         );
         assert!(

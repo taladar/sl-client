@@ -23,12 +23,12 @@ use sl_viewer_world_api::rlv_gate::RlvGate;
 use sl_viewer_world_api::terrain::TerrainState;
 use sl_viewer_world_api::{
     AgentRegionPosition, AvatarMotion, AvatarState, CameraLook, CameraLookTarget, CameraRequest,
-    CameraRig, ObjectState, ViewerCamera,
+    CameraRig, ObjectState, SETTING_USE_AO, SetAoSitOverride, ViewerCamera,
 };
 
 use crate::calc::{evaluate, format_float, substitute_rand};
 use crate::channel::{LastChatChannel, strip_channel};
-use crate::parse::{CameraSpec, ChatCommand, MapToPosition, parse};
+use crate::parse::{AoCommand, CameraSpec, ChatCommand, MapToPosition, parse};
 use crate::report::Report;
 use crate::settings::{
     SETTING_ANNOUNCE_CHANNEL, SETTING_ANNOUNCE_TO_CHANNEL, SETTING_HOVER_STEP,
@@ -165,6 +165,8 @@ pub(crate) struct Effects<'w> {
     music: MessageWriter<'w, PlayMusicUrl>,
     /// `pstcampos`.
     camera: MessageWriter<'w, CameraRequest>,
+    /// `cao sit`.
+    ao_sits: MessageWriter<'w, SetAoSitOverride>,
     /// `trkpos`.
     tracking: Option<ResMut<'w, MapTracking>>,
     /// `cpcampos`.
@@ -685,6 +687,25 @@ pub(crate) fn run_chat_commands(
                         .map(Report::Dice),
                 );
             }
+            ChatCommand::AnimationOverrider(Some(AoCommand::Sits(value))) => {
+                effects.ao_sits.write(SetAoSitOverride(*value));
+            }
+            ChatCommand::AnimationOverrider(Some(switch)) => {
+                let on = *switch == AoCommand::On;
+                if let Some(settings) = effects.settings.as_deref_mut() {
+                    let was = settings.store().get_bool(SETTING_USE_AO).unwrap_or(false);
+                    settings.set_account(SETTING_USE_AO, sl_settings::SettingValue::Bool(on));
+                    // Said only when it changes (FIRE-24160).
+                    if was != on {
+                        said.push(if on {
+                            Report::AoEnabled
+                        } else {
+                            Report::AoDisabled
+                        });
+                    }
+                }
+            }
+            ChatCommand::AnimationOverrider(None) => {}
         }
         for report in &said {
             reports.say(report, effects.settings.as_deref(), &mut effects.wire);

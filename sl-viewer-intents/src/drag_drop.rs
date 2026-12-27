@@ -435,6 +435,51 @@ impl ItemDropTarget {
     }
 }
 
+/// Marks a UI node as taking **several** dropped inventory items of the
+/// [`accepts`](Self::accepts) types and, with [`folders`](Self::folders),
+/// folders, while [`enabled`](Self::enabled) — the reference's
+/// `ACCEPT_YES_MULTI` panels, such as the animation overrider's list. Found as
+/// [`ItemDropTarget`] is (the nearer of the two wins); a drag holding anything
+/// it does not take is swallowed whole.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemsDropTarget {
+    /// The inventory types the target takes.
+    pub accepts: &'static [InventoryType],
+    /// Whether it takes folders.
+    pub folders: bool,
+    /// Whether it takes anything now.
+    pub enabled: bool,
+}
+
+impl ItemsDropTarget {
+    /// Whether this target takes a drag of `items` and `folders`: something,
+    /// and nothing it does not take, while enabled.
+    #[must_use]
+    pub fn accepts_drag(&self, items: &[&ItemInfo], folders: usize) -> bool {
+        self.enabled
+            && (!items.is_empty() || folders > 0)
+            && (self.folders || folders == 0)
+            && items
+                .iter()
+                .all(|item| self.accepts.contains(&item.inv_type))
+    }
+}
+
+/// Inventory items and folders dropped onto an [`ItemsDropTarget`] that took
+/// them.
+#[derive(Message, Debug, Clone)]
+pub struct ItemsDropped {
+    /// The node carrying the [`ItemsDropTarget`].
+    pub target: Entity,
+    /// The node under the pointer the target was found from (a row of the
+    /// target's list, say).
+    pub hovered: Entity,
+    /// The dropped items (links already resolved to what they point at).
+    pub items: Vec<ItemInfo>,
+    /// The dropped folders.
+    pub folders: Vec<InventoryFolderKey>,
+}
+
 /// An inventory item dropped onto an [`ItemDropTarget`] that took it.
 #[derive(Message, Debug, Clone)]
 pub struct ItemDropped {

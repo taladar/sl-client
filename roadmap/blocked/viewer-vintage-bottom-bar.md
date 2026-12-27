@@ -4,7 +4,7 @@ title: Classic (Vintage) bottom-bar arrangement
 topic: viewer
 status: blocked
 origin: Vintage-parity coverage audit (2026-07-22)
-blocked_by: [viewer-animation-overrider, viewer-toolbar-customization]
+blocked_by: [viewer-toolbar-customization]
 refs: [viewer-toolbar-customization, viewer-animation-overrider, viewer-quick-preferences, viewer-movement-controls-floater]
 ---
 
@@ -34,6 +34,13 @@ Reference (Firestorm, read-only):
 
 Deps: [[viewer-volume-panel]] (the audio cluster; AO / quick-prefs slots
 degrade to hidden until their features land).
+
+## The AO button (2026-12-27)
+
+[[viewer-animation-overrider]] put the AO button, with its
+`UseAO` checkbox, at the end of the default bottom toolbar
+(`bottom_toolbar.rs`, `ToolbarTarget::AnimationOverrider`); the classic
+arrangement moves it into the utility cluster.
 
 ## Parity-audit addendum (2026-08-19)
 

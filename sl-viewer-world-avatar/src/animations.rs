@@ -121,9 +121,12 @@ impl Plugin for AvatarAnimationPlugin {
                 crate::resync_animations::resync_animations
                     .before(WorldPhase::AvatarSkeletonsDriven)
                     .before(crate::animesh::drive_control_avatars),
+                // After the animation overrider has said which of the own
+                // avatar's default motions it replaces (`sl-viewer-ao`).
                 drive_avatar_skeletons
                     .in_set(WorldPhase::AvatarSkeletonsDriven)
-                    .after(WorldPhase::AvatarAppearanceApplied),
+                    .after(WorldPhase::AvatarAppearanceApplied)
+                    .after(sl_viewer_world_api::OwnMotionOverrideSet),
                 // Hand-pose morph (P31.13): cross-fade each avatar's hands into
                 // the pose its highest-priority playing animation asks for.
                 // After the skeleton driver (whose playing set it reads) and
@@ -1503,6 +1506,20 @@ fn mini_pose_subset(
     subset
 }
 
+/// What [`drive_avatar_skeletons`] leaves out of a signalled set: derendered
+/// animations, and the own avatar's default motions the animation overrider
+/// replaces (the identity and the overrides absent in an app without a
+/// session or the overrider).
+#[derive(SystemParam)]
+pub(crate) struct SignalledFilters<'w> {
+    /// The derender list's blacklisted animations.
+    derender: Res<'w, sl_viewer_world_api::DerenderList>,
+    /// Who the own avatar is.
+    identity: Option<Res<'w, SlIdentity>>,
+    /// What the overrider replaces.
+    overrides: Option<Res<'w, sl_viewer_world_api::OwnMotionOverrides>>,
+}
+
 /// Resolve each rigged avatar's per-joint animation pose from the motions it is
 /// playing, blending concurrent motions by priority with ease-in/out (P18.4), for
 /// [`pose_avatar_skeletons`] to apply.
@@ -1523,13 +1540,17 @@ pub(crate) fn drive_avatar_skeletons(
     mut events: MessageReader<SlEvent>,
     mut anim: AnimationState,
     adjust: Res<LocomotionAdjust>,
-    derender: Res<sl_viewer_world_api::DerenderList>,
+    filters: SignalledFilters,
     avatars: AvatarRig,
     gpu: GpuAvatarHooks<'_, '_>,
 ) {
     let now = time.elapsed_secs();
     let dt = time.delta_secs();
     let playback = anim.playback.as_mut();
+    let own_agent = filters
+        .identity
+        .as_ref()
+        .and_then(|identity| identity.agent_id);
     // Reconcile the playback clock with each authoritative animation set.
     for event in events.read() {
         if let SlSessionEvent::AvatarAnimation {
@@ -1542,10 +1563,22 @@ pub(crate) fn drive_avatar_skeletons(
             // it never starts — the reference refuses it at the same point
             // (`isBlacklisted(animation_id, AT_ANIMATION)` while processing an
             // `AvatarAnimation`).
+            // A default motion of the own avatar the animation overrider
+            // replaced is not played either, as the reference's `startMotion`
+            // returns before starting it when `AOEngine::override` answers.
+            let own = Some(*avatar_id) == own_agent;
             let pairs: Vec<(Uuid, i32)> = animations
                 .iter()
                 .filter(|animation| {
-                    !derender.blacklists(animation.anim_id, DerenderKind::Animation)
+                    !filters
+                        .derender
+                        .blacklists(animation.anim_id, DerenderKind::Animation)
+                })
+                .filter(|animation| {
+                    !own || !filters
+                        .overrides
+                        .as_ref()
+                        .is_some_and(|overrides| overrides.overrides(animation.anim_id))
                 })
                 .map(|animation| (animation.anim_id, animation.sequence_id))
                 .collect();

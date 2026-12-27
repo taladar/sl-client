@@ -553,6 +553,9 @@ impl Plugin for ViewerEditPlugins {
         // The chat bar as a command line (viewer-chat-bar-commands): `gtp`,
         // `dd`, `calc`, `rolld` and the rest, and a gesture's chat steps.
         app.add_plugins(crate::chat_commands::ChatCommandsPlugin);
+        // The Animation Overrider (viewer-animation-overrider): the sets
+        // under #Firestorm/#AO, the own motions they replace, and its window.
+        app.add_plugins(crate::ao::AoPlugin);
         // The scaffold the asset editors share: the chrome their windows are
         // made of, and the guard that asks before a close throws unsaved work
         // away (viewer-audit-asset-editor-scaffold).

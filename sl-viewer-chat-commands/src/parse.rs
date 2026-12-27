@@ -7,9 +7,8 @@
 //! compare exactly, case included, as the reference's `==` on `std::string`
 //! does.
 //!
-//! Not commands here, so said as chat: the animation overrider's `cao`
-//! (there is no overrider yet, [[viewer-animation-overrider]]), the
-//! packager's `zdrop` … `kpackagerstop` ([[viewer-chat-bar-packager]]) and
+//! Not commands here, so said as chat: the packager's `zdrop` …
+//! `kpackagerstop` ([[viewer-chat-bar-packager]]) and
 //! `invrepair`, which the reference both runs (to no visible effect) and
 //! says.
 //!
@@ -62,6 +61,8 @@ pub struct CommandWords {
     pub paste_cam: String,
     /// `FSCmdLineRollDice`: roll dice.
     pub roll_dice: String,
+    /// `FSCmdLineAO`: switch the Animation Overrider.
+    pub ao: String,
 }
 
 impl Default for CommandWords {
@@ -88,6 +89,7 @@ impl Default for CommandWords {
             copy_cam: "cpcampos".to_owned(),
             paste_cam: "pstcampos".to_owned(),
             roll_dice: "rolld".to_owned(),
+            ao: "cao".to_owned(),
         }
     }
 }
@@ -254,6 +256,31 @@ fn key(token: Option<&&str>) -> Option<Uuid> {
     token.and_then(|token| Uuid::parse_str(token).ok())
 }
 
+/// What `cao` asks of the Animation Overrider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AoCommand {
+    /// `cao on`: switch it on.
+    On,
+    /// `cao off`: switch it off.
+    Off,
+    /// `cao sit [on|off]`: the playing set's Override Sits on, off, or
+    /// (`None`) the other way.
+    Sits(Option<bool>),
+}
+
+/// `cao`'s arguments; `None` for anything it does not know, which does
+/// nothing.
+fn parse_ao(args: &[&str]) -> Option<AoCommand> {
+    match args {
+        ["on", ..] => Some(AoCommand::On),
+        ["off", ..] => Some(AoCommand::Off),
+        ["sit"] => Some(AoCommand::Sits(None)),
+        ["sit", "on", ..] => Some(AoCommand::Sits(Some(true))),
+        ["sit", "off", ..] => Some(AoCommand::Sits(Some(false))),
+        _ => None,
+    }
+}
+
 /// One parsed chat-bar command.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ChatCommand {
@@ -328,6 +355,8 @@ pub enum ChatCommand {
     PasteCamera(Option<CameraSpec>),
     /// `rolld …`, the words after the command.
     RollDice(Vec<String>),
+    /// `cao …`; `None` for arguments it does not know (nothing happens).
+    AnimationOverrider(Option<AoCommand>),
 }
 
 /// The command `line` is, when it is one; `from_gesture` for a gesture's chat
@@ -416,6 +445,8 @@ pub fn parse(line: &str, words: &CommandWords, from_gesture: bool) -> Option<Cha
         ChatCommand::PasteCamera(CameraSpec::parse(tail))
     } else if command == words.roll_dice {
         ChatCommand::RollDice(args.iter().map(|&word| word.to_owned()).collect())
+    } else if command == words.ao {
+        ChatCommand::AnimationOverrider(parse_ao(args))
     } else {
         return None;
     };
@@ -443,7 +474,8 @@ fn parse_map_to(tail: &str) -> Option<(String, MapToPosition)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Amount, CameraSpec, ChatCommand, CommandWords, MapToPosition, leading_float, parse,
+        Amount, AoCommand, CameraSpec, ChatCommand, CommandWords, MapToPosition, leading_float,
+        parse,
     };
     use pretty_assertions::assert_eq;
     use sl_client_bevy::Uuid;
@@ -555,10 +587,27 @@ mod tests {
         );
     }
 
+    /// `cao` switches the overrider or its sit override; anything else it
+    /// takes and does nothing with, as the reference does.
+    #[test]
+    fn cao_switches_the_overrider() {
+        let ao = |line: &str| match command(line) {
+            Some(ChatCommand::AnimationOverrider(ao)) => Ok(ao),
+            other => Err(other),
+        };
+        assert_eq!(ao("cao on"), Ok(Some(AoCommand::On)));
+        assert_eq!(ao("cao off"), Ok(Some(AoCommand::Off)));
+        assert_eq!(ao("cao sit"), Ok(Some(AoCommand::Sits(None))));
+        assert_eq!(ao("cao sit on"), Ok(Some(AoCommand::Sits(Some(true)))));
+        assert_eq!(ao("cao sit off"), Ok(Some(AoCommand::Sits(Some(false)))));
+        assert_eq!(ao("cao"), Ok(None));
+        assert_eq!(ao("cao On"), Ok(None));
+        assert_eq!(ao("cao sit maybe"), Ok(None));
+    }
+
     /// The commands left out are chat.
     #[test]
     fn left_out_commands_are_chat() {
-        assert_eq!(command("cao on"), None);
         assert_eq!(command("zdrop on x y"), None);
         assert_eq!(command("ktake Box a"), None);
         assert_eq!(command("invrepair"), None);

@@ -125,6 +125,18 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::ao::floater::AO_FLOATER_ID,
+        summary: "Animation Overrider: the small form (set, sits, previous / next, more) and \
+                  the full one — the set with its options, the state, its animation list \
+                  and tracks, cycle, randomize and cycle time, and Reload.",
+        spec: crate::ao::floater::ao_floater_spec,
+        content: crate::ao::floater::spawn_ao_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_ao.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: "asset-blacklist",
         summary: "Asset Blacklist: the filter row over the sortable table of blacklisted assets, \
                   with its count line and the remove actions.",

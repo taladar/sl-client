@@ -8,9 +8,9 @@ use sl_settings::{Scope, SettingValue, SettingsStore};
 use sl_viewer_gestures::GestureChatStep;
 use sl_viewer_intents::{ClearNearbyChat, NearbyChatNotice};
 use sl_viewer_settings::ViewerSettings;
-use sl_viewer_world_api::AvatarState;
+use sl_viewer_world_api::{AvatarState, SETTING_USE_AO, SetAoSitOverride};
 
-use crate::parse::Amount;
+use crate::parse::{Amount, AoCommand};
 use crate::settings::{SETTING_ANNOUNCE_CHANNEL, SETTING_ANNOUNCE_TO_CHANNEL, SETTING_CMD_LINE};
 use crate::{
     ChatCommand, ChatCommandsPlugin, CommandRng, RunChatCommand, SETTING_DRAW_DISTANCE,
@@ -39,6 +39,12 @@ fn test_app() -> App {
         SETTING_MAX_BANDWIDTH,
         SettingValue::F32(500.0),
         "setting-desc-ThrottleBandwidthKbps",
+    );
+    settings.register_in(
+        &["test"],
+        SETTING_USE_AO,
+        SettingValue::Bool(false),
+        "setting-desc-UseAO",
     );
     settings.mark_account_loaded_for_test();
     app.insert_resource(settings)
@@ -115,6 +121,55 @@ fn gesture_chat_steps_are_said_or_run() {
         drain_reports(&mut app),
         vec!["cmd-line-calc-result".to_owned()]
     );
+}
+
+/// `cao on` / `off` switch `UseAO`, said only when it changes; `cao sit`
+/// asks the overrider to switch its sit override.
+#[test]
+fn cao_switches_use_ao_and_the_sit_override() {
+    let mut app = test_app();
+    let use_ao = |app: &App| {
+        app.world()
+            .resource::<ViewerSettings>()
+            .store()
+            .get_bool(SETTING_USE_AO)
+            .ok()
+    };
+    run(
+        &mut app,
+        ChatCommand::AnimationOverrider(Some(AoCommand::On)),
+    );
+    assert_eq!(use_ao(&app), Some(true));
+    assert_eq!(
+        drain_reports(&mut app),
+        vec!["cmd-line-ao-enabled".to_owned()]
+    );
+    run(
+        &mut app,
+        ChatCommand::AnimationOverrider(Some(AoCommand::On)),
+    );
+    assert_eq!(drain_reports(&mut app), Vec::<String>::new());
+    run(
+        &mut app,
+        ChatCommand::AnimationOverrider(Some(AoCommand::Off)),
+    );
+    assert_eq!(use_ao(&app), Some(false));
+    assert_eq!(
+        drain_reports(&mut app),
+        vec!["cmd-line-ao-disabled".to_owned()]
+    );
+    run(
+        &mut app,
+        ChatCommand::AnimationOverrider(Some(AoCommand::Sits(Some(true)))),
+    );
+    run(&mut app, ChatCommand::AnimationOverrider(None));
+    let sits: Vec<SetAoSitOverride> = app
+        .world_mut()
+        .resource_mut::<Messages<SetAoSitOverride>>()
+        .drain()
+        .collect();
+    assert_eq!(sits, vec![SetAoSitOverride(Some(true))]);
+    assert_eq!(drain_reports(&mut app), Vec::<String>::new());
 }
 
 /// With `FSCmdLine` off a command word is only words.

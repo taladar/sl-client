@@ -537,6 +537,8 @@ pub(crate) struct DropTargets<'w, 's> {
     notecard_targets: Query<'w, 's, &'static crate::intents::NotecardDropTarget>,
     /// A panel that takes one item of a type (the estate covenant's notecard).
     item_targets: Query<'w, 's, &'static crate::intents::ItemDropTarget>,
+    /// A panel that takes several items and folders (the AO window's list).
+    items_targets: Query<'w, 's, &'static crate::intents::ItemsDropTarget>,
 }
 
 /// What a drop into the **world** is resolved through, bundled as one
@@ -577,6 +579,8 @@ pub(crate) struct DragOutputs<'w, 's> {
     add_embedded: MessageWriter<'w, crate::inventory::AddEmbeddedItem>,
     /// An item handed to a panel that takes one.
     item_drops: MessageWriter<'w, crate::intents::ItemDropped>,
+    /// Items and folders handed to a panel that takes several.
+    items_drops: MessageWriter<'w, crate::intents::ItemsDropped>,
     /// The local-chat line a refused drop explains itself with.
     notices: MessageWriter<'w, LocalChatNotice>,
     /// The deep copies waiting for their folders to exist.
@@ -905,6 +909,7 @@ pub(crate) fn on_row_drag_end(
         contents_targets,
         notecard_targets,
         item_targets,
+        items_targets,
     } = drop_targets;
     let WorldDrop {
         camera,
@@ -922,6 +927,7 @@ pub(crate) fn on_row_drag_end(
         mut commands_bevy,
         mut add_embedded,
         mut item_drops,
+        mut items_drops,
         mut notices,
         mut folder_copies,
         mut market_drops,
@@ -1085,11 +1091,40 @@ pub(crate) fn on_row_drag_end(
     // 2d. Over a panel that takes one item of a type (the estate covenant's
     //     notecard): hand it the item when the drag is exactly one of those,
     //     and swallow anything else, as the reference's `ACCEPT_NO` does.
-    let item_target = hover_map
+    let panel_target = hover_map
         .values()
         .flat_map(|hits| hits.keys())
-        .find_map(|hovered| item_target_at(*hovered, &item_targets, &child_of));
-    if let Some((target, accepts)) = item_target {
+        .find_map(|hovered| panel_target_at(*hovered, &item_targets, &items_targets, &child_of));
+    if let Some((hovered, target, PanelTarget::Many(accepts))) = panel_target {
+        let dragged: Vec<&ItemInfo> = sources
+            .iter()
+            .filter_map(|(source, _from_library)| match source {
+                MenuTarget::Item(item) => Some(item),
+                MenuTarget::Folder(_) => None,
+            })
+            .collect();
+        let folders: Vec<InventoryFolderKey> = sources
+            .iter()
+            .filter_map(|(source, _from_library)| match source {
+                MenuTarget::Folder(folder) => Some(folder.folder_id),
+                MenuTarget::Item(_) => None,
+            })
+            .collect();
+        if accepts.accepts_drag(&dragged, folders.len()) {
+            debug!("inventory drop: onto a panel that takes several");
+            report_broken_links(broken, &mut notices);
+            items_drops.write(crate::intents::ItemsDropped {
+                target,
+                hovered,
+                items: dragged.into_iter().cloned().collect(),
+                folders,
+            });
+        } else {
+            debug!("inventory drop: refused by the panel under the pointer");
+        }
+        return;
+    }
+    if let Some((_hovered, target, PanelTarget::One(accepts))) = panel_target {
         let dragged: Vec<&ItemInfo> = sources
             .iter()
             .filter_map(|(source, _from_library)| match source {
@@ -1245,13 +1280,24 @@ fn drop_into_folder(
             ),
             MenuTarget::Item(item) => (false, item.folder_id == dest, false),
         };
-        let decision = classify_folder_drop(
-            source_is_folder,
-            *from_library,
-            model.is_library(dest),
-            same_folder,
-            dest_in_subtree,
-        );
+        // Nothing moves into or out of a locked folder (`LockAOFolders`:
+        // the reference's `changeItemParent` / `changeCategoryParent` and
+        // its folder bridge's drop refuse both).
+        let source_folder = match source {
+            MenuTarget::Folder(folder) => folder.folder_id,
+            MenuTarget::Item(item) => item.folder_id,
+        };
+        let decision = if model.is_locked(dest) || model.is_locked(source_folder) {
+            FolderDrop::Reject
+        } else {
+            classify_folder_drop(
+                source_is_folder,
+                *from_library,
+                model.is_library(dest),
+                same_folder,
+                dest_in_subtree,
+            )
+        };
         match (decision, source) {
             (FolderDrop::Move, MenuTarget::Item(item)) => {
                 commands.write(SlCommand(Command::MoveInventoryItem {
@@ -1391,17 +1437,31 @@ fn notecard_target_at(
     }
 }
 
-/// The node under `hovered` (itself or its nearest ancestor) that takes one
-/// dropped item ([`crate::intents::ItemDropTarget`]), with what it takes.
-fn item_target_at(
+/// What a panel drop target takes.
+#[derive(Debug, Clone, Copy)]
+enum PanelTarget {
+    /// One item of a type.
+    One(crate::intents::ItemDropTarget),
+    /// Several items and folders.
+    Many(crate::intents::ItemsDropTarget),
+}
+
+/// The node under `hovered` (itself or its nearest ancestor) that takes
+/// dropped items ([`crate::intents::ItemDropTarget`] or
+/// [`crate::intents::ItemsDropTarget`]), with `hovered` and what it takes.
+fn panel_target_at(
     hovered: Entity,
     item_targets: &Query<&crate::intents::ItemDropTarget>,
+    items_targets: &Query<&crate::intents::ItemsDropTarget>,
     child_of: &Query<&ChildOf>,
-) -> Option<(Entity, crate::intents::ItemDropTarget)> {
+) -> Option<(Entity, Entity, PanelTarget)> {
     let mut node = hovered;
     loop {
         if let Ok(target) = item_targets.get(node) {
-            return Some((node, *target));
+            return Some((hovered, node, PanelTarget::One(*target)));
+        }
+        if let Ok(target) = items_targets.get(node) {
+            return Some((hovered, node, PanelTarget::Many(*target)));
         }
         match child_of.get(node) {
             Ok(parent) => node = parent.parent(),
@@ -1489,6 +1549,7 @@ impl Plugin for InventoryDragPlugin {
             // The one-item drop a panel takes; idempotent with the taking
             // panel's own registration, which reads it.
             .add_message::<crate::intents::ItemDropped>()
+            .add_message::<crate::intents::ItemsDropped>()
             // Idempotent with the world tier's own init: whichever half of the
             // conversation is present alone still finds its side of it.
             .init_resource::<DragPickActive>()
@@ -1701,6 +1762,58 @@ mod tests {
             ..target
         };
         assert_eq!(disabled.accepts_drag(&[&notecard]), None);
+    }
+
+    /// A many-item target takes several items of its types and, when it says
+    /// so, folders; one item it does not take refuses the whole drag.
+    #[test]
+    fn an_items_target_takes_several_of_its_types() {
+        let mut animation = item(0);
+        animation.inv_type = InventoryType::Animation;
+        let object = item(0);
+        let target = crate::intents::ItemsDropTarget {
+            accepts: &[InventoryType::Animation, InventoryType::Notecard],
+            folders: true,
+            enabled: true,
+        };
+        assert!(target.accepts_drag(&[&animation, &animation], 0));
+        assert!(target.accepts_drag(&[], 1));
+        assert!(!target.accepts_drag(&[&animation, &object], 0));
+        assert!(!target.accepts_drag(&[], 0));
+        let no_folders = crate::intents::ItemsDropTarget {
+            folders: false,
+            ..target
+        };
+        assert!(!no_folders.accepts_drag(&[&animation], 1));
+        let disabled = crate::intents::ItemsDropTarget {
+            enabled: false,
+            ..target
+        };
+        assert!(!disabled.accepts_drag(&[&animation], 0));
+    }
+
+    /// Nothing moves into or out of the locked `#AO` folder.
+    #[test]
+    fn the_locked_folder_and_its_subtree_are_locked() {
+        let mut model = InventoryModel::default();
+        model.merge_folders(
+            &[
+                folder(1, None, "My Inventory"),
+                folder(2, Some(1), "#AO"),
+                folder(3, Some(2), "Default"),
+            ],
+            false,
+        );
+        let root = InventoryFolderKey::from(Uuid::from_u128(1));
+        let ao = InventoryFolderKey::from(Uuid::from_u128(2));
+        let set = InventoryFolderKey::from(Uuid::from_u128(3));
+        assert!(!model.is_locked(set));
+        model.set_ao_folder(Some((ao, true)));
+        assert!(model.is_locked(set));
+        assert!(model.is_locked(ao));
+        assert!(!model.is_locked(root));
+        model.set_ao_folder(Some((ao, false)));
+        assert!(!model.is_locked(set));
     }
 
     /// Own rows move; Library items copy; illegal destinations reject.

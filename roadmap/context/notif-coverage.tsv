@@ -927,6 +927,9 @@ CanNotRemoveConnectedGrid	login-session	ported	viewer-notification-catalogue-log
 NewAOSet	avatar-movement	ported	viewer-notification-catalogue-avatar-movement
 NewAOCantContainNonASCII	avatar-movement	ported	viewer-notification-catalogue-avatar-movement
 RenameAOMustBeASCII	avatar-movement	ported	viewer-notification-catalogue-avatar-movement
+RenameAOGroup	avatar-movement	ported	viewer-animation-overrider
+RenameAOEntryMustBeASCII	avatar-movement	ported	viewer-animation-overrider
+AOFolderDropNoAnimations	avatar-movement	ported	viewer-animation-overrider
 NewAONameCantExist	avatar-movement	ported	viewer-notification-catalogue-avatar-movement
 RemoveAOSet	avatar-movement	ported	viewer-notification-catalogue-avatar-movement
 AOForeignItemsFound	avatar-movement	ported	viewer-notification-catalogue-avatar-movement

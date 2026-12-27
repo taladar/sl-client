@@ -1102,6 +1102,8 @@ bottom-toolbar-camera = Camera
 # The snapshot (photo) floater toggle — the reference's toolbar "Snapshot"
 # command (singular).
 bottom-toolbar-snapshot = Snapshot
+# The Animation Overrider window; the box beside it switches the overrider.
+bottom-toolbar-ao = AO
 
 ## The volume panel (viewer-volume-panel): the master control in the bottom bar
 ## and the per-category pulldown behind its ▲ button. Labels name the mixer buses.
@@ -1885,6 +1887,55 @@ money-tracker-always-track = Track when closed
 money-tracker-clear = Clear
 money-tracker-copy = Copy as CSV
 money-tracker-delete = Delete
+
+## The Animation Overrider window (viewer-animation-overrider, floater_ao.xml
+## and panel_ao.xml).
+ao-title = Animation Overrider
+ao-no-sets-loaded = No Sets Loaded
+ao-no-animations-loaded = No Animations Loaded
+ao-track-main = Main
+ao-more = more
+ao-less = less
+ao-previous = <
+ao-next = >
+ao-sits-small = Sits
+ao-activate = { "✓" }
+ao-default = Default
+ao-add = +
+ao-remove = -
+ao-sit-override = Override Sits
+ao-smart = Be smart
+ao-disable-stands-in-mouselook = Disable Stands in Mouselook
+ao-move-up = { "▲" }
+ao-move-down = { "▼" }
+ao-rename = Rename
+ao-trash = Delete
+ao-track-add = +
+ao-cycle = Cycle
+ao-randomize = Randomize order
+ao-cycle-time-label = Cycle time (secs):
+ao-reload = Reload
+ao-reloading = Reloading Config
+ao-please-wait = Please Wait
+ao-cm-expand = Expand
+ao-cm-collapse = Collapse
+ao-cm-rename-group = Rename group...
+ao-cm-move-out = Move out of group
+ao-cm-find-original = Find Original
+ao-cm-delete = Delete
+ao-add-blank = New empty set...
+ao-add-clone = Clone current set...
+# Spoken names of the glyph buttons and the list, from the reference's
+# tooltips.
+ao-list-name = Animations
+ao-activate-name = Activate this animation set now.
+ao-add-name = Create a new animation set.
+ao-remove-name = Remove this animation set.
+ao-move-up-name = Move the selected animation or animation group up in the list.
+ao-move-down-name = Move the selected animation or animation group down in the list.
+ao-track-add-name = Add a new independent animation track to this state.
+ao-previous-name = Switch to previous animation of the current state.
+ao-next-name = Switch to next animation of the current state.
 
 ## The Gestures window (viewer-gesture-management-ui, floater_gesture.xml).
 gestures-title = Gestures
@@ -2815,6 +2866,10 @@ notification-new-ao-set = Specify a name for the new AO set: (The name may conta
 notification-new-ao-set-default = New AO Set
 notification-new-ao-cant-contain-non-ascii = Could not create new AO set "[AO_SET_NAME]". The name may only contain ASCII characters, excluding ":" and "|".
 notification-rename-ao-must-be-ascii = Could not rename AO set "[AO_SET_NAME]". The name may only contain ASCII characters, excluding ":" and "|".
+notification-rename-ao-group = Specify a new name for this animation group: (The name may contain any ASCII character, except for ":" or "|")
+notification-rename-ao-group-default = [AO_GROUP_NAME]
+notification-rename-ao-entry-must-be-ascii = Could not rename to "[AO_SET_NAME]". The name may only contain ASCII characters, excluding ":" and "|".
+notification-ao-folder-drop-no-animations = The folder "[NAME]" does not contain any animations to add.
 notification-new-ao-name-cant-exist = An animation set with this name already exists.
 notification-remove-ao-set = Remove AO set "[AO_SET_NAME]" from the list?
 notification-ao-foreign-items-found = The animation overrider found at least one item that did not belong in the configuration. Please check your "Lost and Found" folder for items that were moved out of the animation overrider configuration.
@@ -5052,6 +5107,7 @@ preferences-row-cmd-word-draw-distance = Change the draw distance
 preferences-row-cmd-word-bandwidth = Change the maximum bandwidth
 preferences-row-cmd-word-copy-cam = Copy the camera position
 preferences-row-cmd-word-paste-cam = Restore a camera position
+preferences-row-cmd-word-ao = Turn AO on/off (usage: cmd on/off)
 preferences-row-cmd-word-clear-chat = Clear nearby chat
 preferences-row-cmd-word-media = Play a URL as parcel media
 preferences-row-cmd-word-music = Play a URL as parcel music
@@ -5977,6 +6033,7 @@ menu-inv-folder = Folder
 menu-inv-share = Share
 menu-inv-empty-trash = Empty Trash
 menu-inv-empty-lost-and-found = Empty Lost And Found
+menu-inv-cleanup-broken-links = Cleanup broken Links
 menu-inv-replace-current-outfit = Replace Current Outfit
 menu-inv-add-to-current-outfit = Add To Current Outfit
 menu-inv-remove-from-current-outfit = Remove From Current Outfit
@@ -6457,6 +6514,12 @@ setting-desc-FSConfirmPayments = Ask for confirmation before a payment above the
 setting-desc-FSPaymentConfirmationThreshold = The amount in L$ above which a payment asks for confirmation first
 setting-desc-FSAlwaysTrackPayments = Always track payments, even if the money tracker is closed
 setting-desc-FSGesturesEnabled = Fire gestures from their chat triggers and play them; switched off, a trigger is said as typed and nothing plays
+setting-desc-UseAO = Replace the own avatar's standard animations with the playing Animation Overrider set
+setting-desc-UseAOStands = Let the Animation Overrider play its stands; switching the overrider on turns this on again
+setting-desc-PauseAO = Hold the Animation Overrider off while it stays switched on, as a scripted attachment asks through the LSL bridge
+setting-desc-UseFullAOInterface = Show the Animation Overrider window with its full editing interface rather than the small one
+setting-desc-LockAOFolders = Protect the #AO folder in the inventory from being changed by hand
+setting-desc-FSCurrentAOState = The Animation Overrider set last playing and each state's current animation, restored at login
 setting-desc-FSShowOnlyActiveGestures = List only the active gestures in the Gestures window
 setting-desc-EnableGestureSounds = Play the sounds other residents' gestures trigger
 setting-desc-MarketplaceListingsLogging = Log the Marketplace listings service and offer Get (Refresh) listing on a listing folder
@@ -6482,6 +6545,7 @@ setting-desc-FSCmdLineDrawDistance = The command word that sets the draw distanc
 setting-desc-FSCmdLineBandWidth = The command word that sets the maximum bandwidth in kbps (bw 1500)
 setting-desc-FSCmdLineCopyCam = The command word that copies the camera position to the clipboard
 setting-desc-FSCmdLinePasteCam = The command word that moves the camera to a copied position
+setting-desc-FSCmdLineAO = The command word that switches the Animation Overrider on or off (and its sit override)
 setting-desc-FSCmdLineClearChat = The command word that clears the nearby chat transcript
 setting-desc-FSCmdLineMedia = The command word that plays a URL as the parcel media (/media url type)
 setting-desc-FSCmdLineMusic = The command word that plays a URL as the parcel music (/music url)
@@ -7096,6 +7160,9 @@ cmd-line-camera-copied = Camera position { $position } copied to clipboard.
 cmd-line-camera-pasted = Camera restored to { $position }.
 cmd-line-camera-parse-error = Invalid camera position. Expected: <x, y, z> or <x, y, z>|<fx, fy, fz>|roll (agent-local).
 cmd-line-camera-outside-draw-distance = Can't restore camera view because the camera position is beyond draw distance.
+# The reference's FSAOEnabled / FSAODisabled name the viewer via [APP_NAME].
+cmd-line-ao-enabled = Animation Overrider enabled.
+cmd-line-ao-disabled = Animation Overrider disabled.
 cmd-line-dice-die = #{ $index } 1d{ $faces }: { $value }.
 cmd-line-dice-die-penetrated = #{ $index } 1d{ $faces }-1: { $value }.
 cmd-line-dice-success = Success
