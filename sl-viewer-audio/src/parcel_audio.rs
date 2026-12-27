@@ -70,6 +70,7 @@ use bevy_flair::style::components::ClassList;
 use sl_audio::{Bus, Mixer};
 use sl_client_bevy::SlAgentParcel;
 use sl_gst::{AudioStreamPlayer, AudioStreamState, ValidatedMediaUrl};
+use sl_viewer_intents::PlayMusicUrl;
 use sl_viewer_media::parcel_stream::{
     NEARBY_MEDIA_FLOATER_ID, ParcelStreamRequest, ParcelStreamStatus,
     register_parcel_stream_vocabulary,
@@ -262,6 +263,27 @@ impl AutoplayState {
             StreamAction::Stop
         } else {
             StreamAction::Nothing
+        }
+    }
+
+    /// A typed `/music` URL: played in the parcel's stream's place, as an
+    /// explicit start (it lifts a stop). The parcel's own URL stays the
+    /// change detector, so the next parcel with a different stream replaces
+    /// it. A URL the media scheme allowlist refuses changes nothing.
+    fn play_typed(&mut self, url: &str) -> StreamAction {
+        let validated = url::Url::parse(url)
+            .map_err(|error| error.to_string())
+            .and_then(|url| ValidatedMediaUrl::from_url(&url).map_err(|error| error.to_string()));
+        match validated {
+            Ok(validated) => {
+                self.parcel_url = Some(validated.clone());
+                self.stopped_url = None;
+                StreamAction::Play(validated)
+            }
+            Err(error) => {
+                warn!("typed music URL {url} not played: {error}");
+                StreamAction::Nothing
+            }
         }
     }
 
@@ -684,9 +706,14 @@ fn set_music_muted(settings: &mut ViewerSettings, muted: bool) {
 /// are.
 fn handle_parcel_stream_requests(
     mut requests: MessageReader<ParcelStreamRequest>,
+    mut typed: MessageReader<PlayMusicUrl>,
     mut audio: ResMut<ParcelAudio>,
     mut settings: Option<ResMut<ViewerSettings>>,
 ) {
+    for typed in typed.read() {
+        let decision = audio.state.play_typed(&typed.url);
+        audio.apply(decision);
+    }
     for request in requests.read() {
         match *request {
             ParcelStreamRequest::Play => {
@@ -1000,6 +1027,33 @@ mod tests {
             state.observe_parcel(&on("http://radio.example/stream")?, true),
             StreamAction::Stop,
             "back on the stopped stream: still stopped, not restarted"
+        );
+        Ok(())
+    }
+
+    /// A typed `/music` URL plays at once, even after a stop, until a parcel
+    /// with a different stream replaces it; a refused one changes nothing.
+    #[test]
+    fn a_typed_url_plays_until_the_parcel_changes() -> Result<(), TestError> {
+        let mut state = listening("http://radio.example/stream")?;
+        assert_eq!(state.toggle_play(true), StreamAction::Stop);
+        assert_eq!(
+            state.play_typed("http://typed.example/live"),
+            playing("http://typed.example/live")?
+        );
+        assert_eq!(
+            state.observe_parcel(&on("http://radio.example/stream")?, true),
+            StreamAction::Nothing,
+            "the same parcel stream again keeps the typed one"
+        );
+        assert_eq!(
+            state.play_typed("file:///etc/passwd"),
+            StreamAction::Nothing
+        );
+        assert_eq!(state.play_typed("not a url"), StreamAction::Nothing);
+        assert_eq!(
+            state.observe_parcel(&on("http://other.example/stream")?, true),
+            playing("http://other.example/stream")?
         );
         Ok(())
     }

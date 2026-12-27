@@ -30,3 +30,12 @@ settings and their consumer in the FS render/teleport glue.
 
 Builds on: the draw-distance wire plumbing (done) and the teleport flow
 ([[viewer-teleport-flow-progress]] for the surrounding UX).
+
+## The chat bar's `dd` from a gesture (2026-12-27)
+
+A gesture's chat step `dd …` ([[viewer-chat-bar-commands]]) only reports the
+reference's `DrawDistanceSteppingGestureObsolete` ("… Progressive Draw
+Distance stepping has been enabled."), as the reference does — but the
+reference also switches `FSRenderFarClipStepping` on there, the setting this
+task adds. Once it exists, `sl-viewer-chat-commands`' `DrawDistanceGesture`
+arm should set it.

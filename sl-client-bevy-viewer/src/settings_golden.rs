@@ -163,8 +163,9 @@ mod test {
                 });
                 // A single-module crate puts its module in `lib.rs`, so the
                 // file stem is not the name the viewer refers to it by. The
-                // alias is a choice, so accept either the crate name or its
-                // last segment: `sl-viewer-spacenav` is aliased `spacenav`.
+                // alias is a choice, so accept the crate name, its name after
+                // `sl-viewer-`, or its last segment: `sl-viewer-spacenav` is
+                // aliased `spacenav`, `sl-viewer-chat-commands` `chat_commands`.
                 let names: Vec<String> = if stem == "lib" {
                     match path
                         .parent()
@@ -174,6 +175,9 @@ mod test {
                     {
                         Some(dir) => vec![
                             dir.replace('-', "_"),
+                            dir.strip_prefix("sl-viewer-")
+                                .unwrap_or(dir)
+                                .replace('-', "_"),
                             dir.rsplit('-').next().unwrap_or(dir).to_owned(),
                         ],
                         None => continue,

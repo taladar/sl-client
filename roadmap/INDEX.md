@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 239 |
+| ready | 240 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1787 |
+| done | 1788 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2260** |
+| **total** | **2262** |
 
 ## ideas (135)
 
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (239)
+## ready (240)
 
 ### viewer
 
@@ -414,8 +414,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`viewer-chat-autoreplace`](ready/viewer-chat-autoreplace.md) — Chat
   auto-replace rules (blocked by `viewer-ui-widget-scaffold` (done))
-- [`viewer-chat-bar-commands`](ready/viewer-chat-bar-commands.md) — Chat-bar
-  action commands (`cmd …`)
+- [`viewer-chat-bar-packager`](ready/viewer-chat-bar-packager.md) — Chat-bar
+  packager commands (`zdrop`, `ztake`, `mtake`, …)
 - [`viewer-chat-input-behavior-options`](ready/viewer-chat-input-behavior-options.md)
   — Chat-input behaviour options — send modifiers, OOC, bar toggles
 - [`viewer-chat-input-world-autostart`](ready/viewer-chat-input-world-autostart.md)
@@ -883,6 +883,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-world-text-in-the-overlay-pass`](ready/viewer-world-text-in-the-overlay-pass.md)
   — Name tags and hover text belong in the overlay pass, not the world pass
 
+### idiomatic
+
+- [`deps-zbus-6-advisory`](ready/deps-zbus-6-advisory.md) — Drop the zbus
+  advisory ignore once the dependents reach zbus 6
+
 ### test
 
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
@@ -1038,7 +1043,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1787)
+## done (1788)
 
 ### protocol
 
@@ -1850,6 +1855,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-audio-backend` (done))
 - [`viewer-cef-profile-shared-between-viewers`](done/viewer-cef-profile-shared-between-viewers.md)
   — Two viewers could not both run web media (one shared CEF profile)
+- [`viewer-chat-bar-commands`](done/viewer-chat-bar-commands.md) — Chat-bar
+  action commands (`cmd …`)
 - [`viewer-chat-bubbles`](done/viewer-chat-bubbles.md) — Chat bubbles
 - [`viewer-chat-channel-and-commands`](done/viewer-chat-channel-and-commands.md)
   — Chat channels, whisper/shout & /me (blocked by `viewer-ui-text-input-emoji`

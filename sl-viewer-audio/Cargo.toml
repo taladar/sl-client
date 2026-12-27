@@ -27,6 +27,8 @@ sl-client-bevy = { workspace = true, features = [
 ] }
 sl-gst = { path = "../sl-gst", version = "0.1.0" }
 sl-settings = { path = "../sl-settings", version = "0.1.0" }
+# The chat bar's `/music`.
+sl-viewer-intents = { workspace = true }
 sl-viewer-kit = { workspace = true }
 sl-viewer-media = { workspace = true }
 sl-viewer-platform = { workspace = true }

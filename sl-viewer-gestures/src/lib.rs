@@ -31,8 +31,9 @@
 //! step until the key is let go. What a gesture does reaches the grid as
 //! commands: an animation step as `AgentAnimation`, a sound step as a
 //! `SoundTrigger` where the agent stands (heard back from the grid's echo, as
-//! in the reference), a chat step as local chat, on the channel a leading
-//! `/<number>` names.
+//! in the reference); a chat step's line is handed on as a [`GestureChatStep`],
+//! which the chat bar's command line (`sl-viewer-chat-commands`) runs as a
+//! command or says on the channel its prefix names.
 //!
 //! `FSGesturesEnabled` (per account, on by default) switches gestures off: no
 //! trigger fires, no key is a gesture's, nothing plays, and what plays stops.
@@ -55,9 +56,9 @@ pub mod triggers;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AnimationKey, AssetKey, AssetType, CAP_VIEWER_ASSET, ChatChannel, ChatType, Command,
-    GestureActivation, GestureAsset, InventoryKey, RegionCoordinates, SlCommand, SlEvent,
-    SlGrantedCapabilities, SlIdentity, SlSessionEvent, TransferStatus,
+    AnimationKey, AssetKey, AssetType, CAP_VIEWER_ASSET, Command, GestureActivation, GestureAsset,
+    InventoryKey, RegionCoordinates, SlCommand, SlEvent, SlGrantedCapabilities, SlIdentity,
+    SlSessionEvent, TransferStatus,
 };
 use sl_settings::SettingValue;
 use sl_viewer_intents::{ActivateGesturesOfOutfit, PlayGesture};
@@ -112,6 +113,16 @@ pub struct GestureSaved {
     pub gesture: GestureAsset,
 }
 
+/// A gesture's chat step reached its line: the reference's `runStep`, which
+/// hands the text to `cmd_line_chat` and, unless it is a command, to
+/// `sendChatFromViewer` (channel prefix and RLV included). The chat bar's
+/// command line (`sl-viewer-chat-commands`) answers it.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct GestureChatStep {
+    /// The step's text, as authored.
+    pub text: String,
+}
+
 /// The gesture runtime.
 #[derive(Debug, Default)]
 pub struct GesturesPlugin;
@@ -124,6 +135,7 @@ impl Plugin for GesturesPlugin {
             .add_message::<PlayGesture>()
             .add_message::<PreviewGesture>()
             .add_message::<GestureSaved>()
+            .add_message::<GestureChatStep>()
             .add_message::<ActivateGesturesOfOutfit>()
             .add_message::<GestureKeyInput>()
             .add_message::<ShowNotification>()
@@ -433,13 +445,16 @@ fn request_gesture_loads(
     }
 }
 
-/// What a running gesture reads of the world to carry its steps out.
-#[derive(Debug, SystemParam)]
+/// What a running gesture reads of the world to carry its steps out, and
+/// where its chat steps go.
+#[derive(SystemParam)]
 struct StepWorld<'w, 's> {
     /// Where the agent stands, for a sound step.
     position: Option<Res<'w, AgentRegionPosition>>,
-    /// RLV: `@sendgesture`, and a chat step's chat restrictions.
+    /// RLV: `@sendgesture`.
     rlv: RlvGate<'w, 's>,
+    /// The chat steps' lines, said (or run) by the chat bar's command line.
+    chat_steps: MessageWriter<'w, GestureChatStep>,
 }
 
 /// What asks a gesture to play, stop or change, as one
@@ -464,7 +479,7 @@ fn run_gestures(
     requests: GestureRequests,
     settings: Option<Res<ViewerSettings>>,
     time: Res<Time>,
-    world: StepWorld,
+    mut world: StepWorld,
     mut rng: Local<PickRng>,
     mut manager: ResMut<GestureManager>,
     mut commands: MessageWriter<SlCommand>,
@@ -546,52 +561,13 @@ fn run_gestures(
                 }
             }
             GestureAction::Chat(text) => {
-                let (channel, message) = split_channel(&text);
-                let message = message.trim();
-                if !message.is_empty() {
-                    commands.write_batch(
-                        world
-                            .rlv
-                            .chat_commands(channel, ChatType::Normal, message)
-                            .into_iter()
-                            .map(SlCommand),
-                    );
-                }
+                // The chat bar's command line decides whether this is a
+                // command or chat, and on which channel
+                // (`sl-viewer-chat-commands`).
+                world.chat_steps.write(GestureChatStep { text });
             }
         }
     }
-}
-
-/// A chat step's channel: `/<number> text` (or `/<number>text`, or a negative
-/// number) says `text` on that channel, anything else is local chat — the
-/// reference's `stripChannelNumber`, without its `//` repeat of the last
-/// channel, which a gesture has no history for.
-fn split_channel(text: &str) -> (ChatChannel, &str) {
-    let Some(rest) = text.strip_prefix('/') else {
-        return (ChatChannel(0), text);
-    };
-    let (negative, digits_from) = match rest.strip_prefix('-') {
-        Some(after) => (true, after),
-        None => (false, rest),
-    };
-    let digits_len = digits_from
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(digits_from.len());
-    let Some(digits) = digits_from.get(..digits_len).filter(|d| !d.is_empty()) else {
-        return (ChatChannel(0), text);
-    };
-    let Ok(number) = digits.parse::<i32>() else {
-        return (ChatChannel(0), text);
-    };
-    let message = digits_from.get(digits_len..).unwrap_or("").trim_start();
-    (
-        ChatChannel(if negative {
-            number.saturating_neg()
-        } else {
-            number
-        }),
-        message,
-    )
 }
 
 #[cfg(test)]

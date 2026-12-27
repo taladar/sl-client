@@ -550,6 +550,9 @@ impl Plugin for ViewerEditPlugins {
         // The Gestures window (viewer-gesture-management-ui): the gesture
         // list, Comm ▸ Gestures.
         app.add_plugins(sl_viewer_gestures::floater::GesturesFloaterPlugin);
+        // The chat bar as a command line (viewer-chat-bar-commands): `gtp`,
+        // `dd`, `calc`, `rolld` and the rest, and a gesture's chat steps.
+        app.add_plugins(crate::chat_commands::ChatCommandsPlugin);
         // The scaffold the asset editors share: the chrome their windows are
         // made of, and the guard that asks before a close throws unsaved work
         // away (viewer-audit-asset-editor-scaffold).

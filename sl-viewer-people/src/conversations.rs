@@ -610,6 +610,18 @@ impl ConversationModel {
         }
     }
 
+    /// Empty the Nearby transcript, the recalled history above it included —
+    /// the chat bar's `clrchat` (`FSFloaterNearbyChat::clearChatHistory`).
+    fn clear_nearby(&mut self) {
+        let index = self.ensure(ConversationKey::Nearby);
+        if let Some(entry) = self.entries.get_mut(index) {
+            entry.lines.clear();
+            entry.recall.clear();
+            entry.unread = 0;
+            entry.revision = entry.revision.wrapping_add(1);
+        }
+    }
+
     /// Appends a line to `key`'s transcript (creating the conversation if new),
     /// bumping its revision and raising the attention cues `cue` asks for — an
     /// own line raises none.
@@ -1283,10 +1295,13 @@ impl Plugin for ConversationsPlugin {
             .init_resource::<StripFocus>()
             .init_resource::<NearbyRecallState>()
             .init_resource::<KeyedRecallState>()
+            // The Nearby tab's line may be a chat-bar command.
+            .add_message::<sl_viewer_chat_commands::RunChatCommand>()
             .add_message::<CloseConversation>()
             .add_message::<OpenConversation>()
             .add_message::<StartConference>()
             .add_message::<NearbyChatNotice>()
+            .add_message::<crate::intents::ClearNearbyChat>()
             .add_message::<ConversationNotice>()
             .add_systems(
                 Startup,
@@ -2006,9 +2021,14 @@ fn sync_attention_policy(
 /// transcript as system lines (with a clickable speaker when an agent is
 /// attached).
 fn ingest_nearby_notices(
+    mut clears: MessageReader<crate::intents::ClearNearbyChat>,
     mut notices: MessageReader<NearbyChatNotice>,
     mut model: ResMut<ConversationModel>,
 ) {
+    // A clear first, so a command's own report written after it stays.
+    if clears.read().count() > 0 {
+        model.clear_nearby();
+    }
     for notice in notices.read() {
         model.push_line(
             ConversationKey::Nearby,
@@ -3846,6 +3866,31 @@ mod tests {
         assert_eq!(model.index_of(ConversationKey::Direct(peer)), Some(1));
         assert_eq!(model.entries.get(1).map(|entry| entry.lines.len()), Some(1));
         assert_eq!(model.entries.get(1).map(|entry| entry.unread), Some(1));
+    }
+
+    /// `clrchat` empties the Nearby transcript and leaves the other tabs.
+    #[test]
+    fn clearing_nearby_chat_empties_only_nearby() {
+        let mut model = ConversationModel::default();
+        let peer = AgentKey::from(Uuid::from_u128(4));
+        model.push_nearby(
+            "Avatar Three",
+            &ChatSource::Agent(peer),
+            ChatType::Normal,
+            "hello",
+            None,
+        );
+        model.push_remote(ConversationKey::Direct(peer), peer, "Avatar Three", "psst");
+        model.clear_nearby();
+        assert_eq!(
+            model
+                .entries
+                .iter()
+                .map(|entry| entry.lines.len())
+                .collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+        assert_eq!(model.entries.first().map(|entry| entry.unread), Some(0));
     }
 
     /// Selecting a tab makes it active and clears its unread count.

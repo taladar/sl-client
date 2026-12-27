@@ -413,6 +413,8 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity, font_size: 
         font_size,
     );
 
+    build_command_line_section(commands, panel, font_size);
+
     spawn_pref_section(
         commands,
         panel,
@@ -658,6 +660,118 @@ pub(crate) fn build_chat_tab(commands: &mut Commands, panel: Entity, font_size: 
         SettingBinding::account(SETTING_IM_VIA_EMAIL),
         font_size,
     );
+}
+
+/// The command-word fields: each setting of
+/// [`sl_viewer_chat_commands::settings::WORD_SETTINGS`] (in its order, which
+/// a test holds) and its row label.
+const COMMAND_WORD_ROWS: [(&str, &str); 20] = [
+    ("FSCmdLineCalc", "preferences-row-cmd-word-calc"),
+    (
+        "FSCmdLineDrawDistance",
+        "preferences-row-cmd-word-draw-distance",
+    ),
+    ("FSCmdLineBandWidth", "preferences-row-cmd-word-bandwidth"),
+    ("FSCmdLineCopyCam", "preferences-row-cmd-word-copy-cam"),
+    ("FSCmdLinePasteCam", "preferences-row-cmd-word-paste-cam"),
+    ("FSCmdLineClearChat", "preferences-row-cmd-word-clear-chat"),
+    ("FSCmdLineMedia", "preferences-row-cmd-word-media"),
+    ("FSCmdLineMusic", "preferences-row-cmd-word-music"),
+    (
+        "FSCmdLineRezPlatform",
+        "preferences-row-cmd-word-rez-platform",
+    ),
+    ("FSCmdLineKeyToName", "preferences-row-cmd-word-key-to-name"),
+    ("FSCmdLineRollDice", "preferences-row-cmd-word-roll-dice"),
+    ("FSCmdLineTrackPos", "preferences-row-cmd-word-track-pos"),
+    ("FSCmdLinePos", "preferences-row-cmd-word-pos"),
+    ("FSCmdLineGround", "preferences-row-cmd-word-ground"),
+    ("FSCmdLineHeight", "preferences-row-cmd-word-height"),
+    (
+        "FSCmdTeleportToCam",
+        "preferences-row-cmd-word-teleport-to-cam",
+    ),
+    ("FSCmdLineOfferTp", "preferences-row-cmd-word-offer-tp"),
+    ("FSCmdLineTP2", "preferences-row-cmd-word-tp2"),
+    (
+        "FSCmdLineTeleportHome",
+        "preferences-row-cmd-word-teleport-home",
+    ),
+    ("FSCmdLineMapTo", "preferences-row-cmd-word-map-to"),
+];
+
+/// The chat bar's command line (`sl-viewer-chat-commands`), the reference's
+/// Chat ▸ Command Line tab (`panel_preferences_chat.xml`): the master switch,
+/// the result echo on a script channel, `mapto`'s position, the platform and
+/// hover steps, and one field per command word, in the reference's order.
+fn build_command_line_section(commands: &mut Commands, panel: Entity, font_size: f32) {
+    use sl_viewer_chat_commands::settings as cmd;
+
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-command-line",
+        font_size,
+    );
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-cmd-line",
+        SettingBinding::global(cmd::SETTING_CMD_LINE),
+        font_size,
+    );
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-cmd-line-announce",
+        SettingBinding::global(cmd::SETTING_ANNOUNCE_TO_CHANNEL),
+        font_size,
+    );
+    spawn_pref_spinner(
+        commands,
+        panel,
+        "preferences-row-cmd-line-announce-channel",
+        SettingBinding::global(cmd::SETTING_ANNOUNCE_CHANNEL),
+        TextInputKind::Integer,
+        SpinStep::new(1.0, -2_147_483_648.0, 2_147_483_647.0, 0),
+        font_size,
+    );
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-cmd-line-map-to-keep-pos",
+        SettingBinding::global(cmd::SETTING_MAP_TO_KEEP_POS),
+        font_size,
+    );
+    spawn_pref_spinner(
+        commands,
+        panel,
+        "preferences-row-cmd-line-platform-size",
+        SettingBinding::global(cmd::SETTING_PLATFORM_SIZE),
+        TextInputKind::Float,
+        SpinStep::new(1.0, 0.01, 64.0, 2),
+        font_size,
+    );
+    spawn_pref_spinner(
+        commands,
+        panel,
+        "preferences-row-cmd-line-hover-step",
+        SettingBinding::account(cmd::SETTING_HOVER_STEP),
+        TextInputKind::Float,
+        SpinStep::new(0.01, 0.01, 1.0, 2),
+        font_size,
+    );
+    for (name, label_key) in COMMAND_WORD_ROWS {
+        spawn_pref_text(
+            commands,
+            panel,
+            label_key,
+            SettingBinding::global(name),
+            TextInputKind::Line,
+            1.0,
+            font_size,
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -953,6 +1067,21 @@ mod tests {
     };
     use crate::preferences::PreferencesApplied;
     use crate::settings::ViewerSettings;
+
+    /// The command-word fields are the command line's word settings, one
+    /// each, in its order.
+    #[test]
+    fn command_word_rows_follow_the_command_line_settings() {
+        let rows: Vec<&str> = super::COMMAND_WORD_ROWS
+            .iter()
+            .map(|(name, _label)| *name)
+            .collect();
+        let words: Vec<&str> = sl_viewer_chat_commands::settings::WORD_SETTINGS
+            .iter()
+            .map(|(name, _word, _description)| *name)
+            .collect();
+        assert_eq!(rows, words);
+    }
 
     /// A [`ViewerSettings`] with the chat tab's settings registered and the
     /// account scope marked loaded.

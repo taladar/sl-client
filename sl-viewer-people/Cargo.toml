@@ -30,6 +30,8 @@ sl-client-bevy = { workspace = true, features = [
 sl-l10n = { path = "../sl-l10n", version = "0.1.0" }
 sl-settings = { path = "../sl-settings", version = "0.1.0" }
 sl-viewer-chat = { workspace = true }
+# The Nearby tab's line may be a chat-bar command.
+sl-viewer-chat-commands = { workspace = true }
 sl-viewer-intents = { workspace = true }
 sl-viewer-inventory = { workspace = true }
 sl-viewer-kit = { workspace = true }

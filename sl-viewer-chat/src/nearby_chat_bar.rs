@@ -42,7 +42,9 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::EditableText;
 use sl_client_bevy::{ChatChannel, Command, SlCommand};
+use sl_viewer_chat_commands::{RunChatCommand, cmd_line_enabled, command_words, parse};
 use sl_viewer_gestures::ChatGestures;
+use sl_viewer_settings::ViewerSettings;
 use sl_viewer_world_api::rlv_gate::RlvGate;
 
 use crate::chat_input::ChatInputSpec;
@@ -98,7 +100,9 @@ impl Plugin for NearbyChatBarPlugin {
     /// from the first `Update`); the rest run every frame and are no-ops until the
     /// bar exists.
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        // What a line that is a chat-bar command is handed on as
+        // (`sl-viewer-chat-commands` runs it).
+        app.add_message::<RunChatCommand>().add_systems(
             Update,
             (
                 spawn_nearby_chat_bar,
@@ -194,19 +198,34 @@ fn send_nearby_chat(
 /// bar's send and the Conversations floater's Nearby tab both do. A public line
 /// first fires the gesture its trigger names and is said as the gesture
 /// revised it (the reference's `triggerAndReviseString` in
-/// `FSNearbyChat::sendChat`, which leaves channel chat alone); then RLV's chat
-/// restrictions shape it.
-#[derive(Debug, SystemParam)]
+/// `FSNearbyChat::sendChat`, which leaves channel chat alone); a revised line
+/// that is a chat-bar command (`cmd_line_chat`, [`sl_viewer_chat_commands`])
+/// is run instead of said; then RLV's chat restrictions shape it.
+#[derive(SystemParam)]
 pub struct NearbyChatSender<'w, 's> {
     /// RLV's chat restrictions.
     rlv: RlvGate<'w, 's>,
     /// The gesture triggers.
     gestures: ChatGestures<'w, 's>,
+    /// Whether the command line is on, and its command words.
+    settings: Option<Res<'w, ViewerSettings>>,
+    /// The commands a line turned out to be.
+    run: MessageWriter<'w, RunChatCommand>,
+}
+
+impl core::fmt::Debug for NearbyChatSender<'_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("NearbyChatSender")
+            .field("rlv", &self.rlv)
+            .field("gestures", &self.gestures)
+            .finish_non_exhaustive()
+    }
 }
 
 impl NearbyChatSender<'_, '_> {
     /// The commands that say `submit`: none when a gesture's trigger was the
-    /// whole line and the gesture replaces it with nothing.
+    /// whole line and the gesture replaces it with nothing, or when the line
+    /// is a chat-bar command (which runs instead).
     pub fn commands_for(&mut self, submit: &LocalChatSubmit) -> Vec<Command> {
         if submit.channel != ChatChannel(0) {
             return self
@@ -215,6 +234,13 @@ impl NearbyChatSender<'_, '_> {
         }
         let message = self.gestures.revise(&submit.message);
         if message.is_empty() {
+            return Vec::new();
+        }
+        let settings = self.settings.as_deref();
+        if cmd_line_enabled(settings)
+            && let Some(command) = parse(message.trim(), &command_words(settings), false)
+        {
+            self.run.write(RunChatCommand { command });
             return Vec::new();
         }
         self.rlv

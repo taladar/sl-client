@@ -185,6 +185,36 @@ impl NearbyChatNotice {
     }
 }
 
+/// Empty the Nearby chat transcript — the chat bar's `clrchat`
+/// (`FSFloaterNearbyChat::clearChatHistory`). Read by the conversations
+/// floater; the lines floating over the world fade as they always do.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClearNearbyChat;
+
+/// Play `url` as the agent parcel's media, the chat bar's `/media` command:
+/// the reference sets the URL and type on its copy of the agent parcel and
+/// plays it, so the parcel's texture, size and looping stay, and the next
+/// parcel change (or a changed parcel record) puts the parcel's own media
+/// back. Read by the world view's parcel media player.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct PlayParcelMediaUrl {
+    /// The media URL, as typed.
+    pub url: String,
+    /// Its MIME type, as typed.
+    pub mime: String,
+}
+
+/// Play `url` as the music stream instead of the parcel's own, the chat
+/// bar's `/music` command (the reference's
+/// `startInternetStreamWithAutoFade`): played at once, as an explicit start
+/// is, until the agent's parcel names a different stream. Read by the parcel
+/// audio player.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct PlayMusicUrl {
+    /// The stream URL, as typed.
+    pub url: String,
+}
+
 /// Ask the picker to open for a control. `requester` is the control that asked
 /// — the [`AvatarPicked`] reply carries it back, so only the widget that asked
 /// consumes it, and the window that widget lives in is the picker's own.

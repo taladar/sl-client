@@ -8,10 +8,10 @@ use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use pretty_assertions::assert_eq;
 use sl_client_bevy::{
-    AnimationKey, AnimationStepFlags, Asset, AssetKey, AssetType, CAP_VIEWER_ASSET, ChatChannel,
-    ChatType, Command, GestureActivation, GestureAsset, GestureKey, GestureStep, InventoryKey,
-    RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlGrantedCapabilities, SlSessionEvent,
-    TransferStatus, Uuid, Vector, WaitStepFlags,
+    AnimationKey, AnimationStepFlags, Asset, AssetKey, AssetType, CAP_VIEWER_ASSET, Command,
+    GestureActivation, GestureAsset, GestureKey, GestureStep, InventoryKey, RegionCoordinates,
+    RegionHandle, SlCommand, SlEvent, SlGrantedCapabilities, SlSessionEvent, TransferStatus, Uuid,
+    Vector, WaitStepFlags,
 };
 use sl_settings::{Scope, SettingValue, SettingsStore};
 use sl_viewer_intents::{ActivateGesturesOfOutfit, PlayGesture};
@@ -22,8 +22,8 @@ use sl_viewer_world_api::{
 };
 
 use super::{
-    ChatGestures, GestureSaved, GesturesPlugin, PreviewGesture, SETTING_GESTURES_ENABLED,
-    register_settings, run_gestures, split_channel,
+    ChatGestures, GestureChatStep, GestureSaved, GesturesPlugin, PreviewGesture,
+    SETTING_GESTURES_ENABLED, register_settings, run_gestures,
 };
 use crate::manager::GestureManager;
 
@@ -250,11 +250,6 @@ fn a_chat_trigger_plays_the_gesture_and_revises_the_line() {
         shown(&sent(&app, &mut cursor)),
         shown(&[
             Command::PlayAnimation(AnimationKey::from(Uuid::from_u128(WAVE))),
-            Command::Chat {
-                message: "ping".to_owned(),
-                chat_type: ChatType::Normal,
-                channel: ChatChannel(5),
-            },
             Command::TriggerSound {
                 sound: AssetKey::from(Uuid::from_u128(SOUND)),
                 gain: 1.0,
@@ -262,6 +257,18 @@ fn a_chat_trigger_plays_the_gesture_and_revises_the_line() {
                 position: RegionCoordinates::new(10.0, 20.0, 30.0),
             },
         ])
+    );
+    // The chat step's line goes to the command line as authored.
+    let steps: Vec<GestureChatStep> = app
+        .world_mut()
+        .resource_mut::<Messages<GestureChatStep>>()
+        .drain()
+        .collect();
+    assert_eq!(
+        steps,
+        vec![GestureChatStep {
+            text: "/5 ping".to_owned(),
+        }]
     );
 }
 
@@ -661,15 +668,4 @@ fn a_preview_plays_and_a_save_replaces() {
             .map(|saved| saved.key),
         Some(GestureKey(0xA5))
     );
-}
-
-/// A chat step's leading `/<number>` names its channel.
-#[test]
-fn a_chat_step_names_its_channel() {
-    assert_eq!(split_channel("/5 ping"), (ChatChannel(5), "ping"));
-    assert_eq!(split_channel("/33foo"), (ChatChannel(33), "foo"));
-    assert_eq!(split_channel("/-7 neg"), (ChatChannel(-7), "neg"));
-    assert_eq!(split_channel("/me waves"), (ChatChannel(0), "/me waves"));
-    assert_eq!(split_channel("hello"), (ChatChannel(0), "hello"));
-    assert_eq!(split_channel("/"), (ChatChannel(0), "/"));
 }

@@ -553,6 +553,20 @@ mod tests {
     use crate::notifications::{NotificationManager, NotificationResponse, ShowNotification};
     use crate::settings::ViewerSettings;
 
+    /// The chat bar's `bw` and `dd` write the settings this tab and the world
+    /// view register, under their names.
+    #[test]
+    fn the_command_line_writes_these_settings() {
+        assert_eq!(
+            sl_viewer_chat_commands::SETTING_MAX_BANDWIDTH,
+            SETTING_MAX_BANDWIDTH
+        );
+        assert_eq!(
+            sl_viewer_chat_commands::SETTING_DRAW_DISTANCE,
+            sl_viewer_world_view::session::SETTING_DRAW_DISTANCE
+        );
+    }
+
     /// A minimal app with the registered settings and the throttle applier.
     fn test_app() -> App {
         let mut app = App::new();

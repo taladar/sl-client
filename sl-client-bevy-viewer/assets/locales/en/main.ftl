@@ -5040,6 +5040,33 @@ preferences-script-errors-nowhere = Nowhere
 preferences-row-script-errors-from-others = Show other residents' objects' script errors too
 preferences-row-script-errors-owner-say = Show my objects' owner-say messages in the Script Errors window
 preferences-row-script-errors-clear-on-close = Clear the Script Errors window when it is closed
+preferences-section-command-line = Command line
+preferences-row-cmd-line = Use the chat bar as a command line
+preferences-row-cmd-line-announce = Also say command results on a channel
+preferences-row-cmd-line-announce-channel = Channel for command results
+preferences-row-cmd-line-map-to-keep-pos = Keep my position when teleporting with mapto
+preferences-row-cmd-line-platform-size = Platform size (m)
+preferences-row-cmd-line-hover-step = Hover height step (m)
+preferences-row-cmd-word-calc = Calculate an expression
+preferences-row-cmd-word-draw-distance = Change the draw distance
+preferences-row-cmd-word-bandwidth = Change the maximum bandwidth
+preferences-row-cmd-word-copy-cam = Copy the camera position
+preferences-row-cmd-word-paste-cam = Restore a camera position
+preferences-row-cmd-word-clear-chat = Clear nearby chat
+preferences-row-cmd-word-media = Play a URL as parcel media
+preferences-row-cmd-word-music = Play a URL as parcel music
+preferences-row-cmd-word-rez-platform = Rez a platform
+preferences-row-cmd-word-key-to-name = Name an avatar by key
+preferences-row-cmd-word-roll-dice = Roll dice
+preferences-row-cmd-word-track-pos = Track a position or avatar on the map
+preferences-row-cmd-word-pos = Teleport within the region
+preferences-row-cmd-word-ground = Teleport to the ground
+preferences-row-cmd-word-height = Teleport to a height
+preferences-row-cmd-word-teleport-to-cam = Teleport to the camera
+preferences-row-cmd-word-offer-tp = Offer a teleport
+preferences-row-cmd-word-tp2 = Teleport to an avatar
+preferences-row-cmd-word-teleport-home = Teleport home
+preferences-row-cmd-word-map-to = Teleport to a region
 preferences-section-chat-logging = Chat & IM logging
 preferences-row-log-nearby-chat = Save nearby chat on my computer
 preferences-row-log-instant-messages = Save IMs and group chat on my computer
@@ -6444,6 +6471,32 @@ setting-desc-PaymentMethodURL = The page that adds a payment method, opened when
 setting-desc-FSDisableMouseWheelCameraZoom = Keep the mouse wheel from zooming the camera (drag zoom still works)
 setting-desc-FSFlashOnMessage = Ask the desktop for attention when a message arrives while the viewer is not focused
 setting-desc-FSFlashOnObjectIM = With FSFlashOnMessage, ask for attention for an object's instant message too
+setting-desc-FSCmdLine = Read a local chat line whose first word is a command word (gtp, dd, calc, …) as that command instead of saying it
+setting-desc-FSCmdLineAnnounceToChannel = Also whisper each command's result on FSCmdLineAnnounceChannel, for a script to hear
+setting-desc-FSCmdLineAnnounceChannel = The channel FSCmdLineAnnounceToChannel whispers command results on
+setting-desc-FSCmdLineMapToKeepPos = Keep the current position within the region when mapto teleports to another region, rather than its centre
+setting-desc-FSCmdLinePlatformSize = The side, in metres, of the platform the rezplat command rezzes when it is given none
+setting-desc-AvatarHoverOffsetStepSize = How far, in metres, /zoffset_up and /zoffset_down move the avatar's hover height
+setting-desc-FSCmdLineCalc = The command word that calculates an expression (calc 2*PI)
+setting-desc-FSCmdLineDrawDistance = The command word that sets the draw distance (dd 256, dd +64)
+setting-desc-FSCmdLineBandWidth = The command word that sets the maximum bandwidth in kbps (bw 1500)
+setting-desc-FSCmdLineCopyCam = The command word that copies the camera position to the clipboard
+setting-desc-FSCmdLinePasteCam = The command word that moves the camera to a copied position
+setting-desc-FSCmdLineClearChat = The command word that clears the nearby chat transcript
+setting-desc-FSCmdLineMedia = The command word that plays a URL as the parcel media (/media url type)
+setting-desc-FSCmdLineMusic = The command word that plays a URL as the parcel music (/music url)
+setting-desc-FSCmdLineRezPlatform = The command word that rezzes a platform under the avatar (rezplat 20)
+setting-desc-FSCmdLineKeyToName = The command word that names the avatar with a key (key2name uuid)
+setting-desc-FSCmdLineRollDice = The command word that rolls dice (rolld 2 6)
+setting-desc-FSCmdLineTrackPos = The command word that tracks a position or a nearby avatar on the world map
+setting-desc-FSCmdLinePos = The command word that teleports to a position in the region (gtp x y z)
+setting-desc-FSCmdLineGround = The command word that teleports down to the ground (flr)
+setting-desc-FSCmdLineHeight = The command word that teleports to a height (gth 500, gth +20)
+setting-desc-FSCmdTeleportToCam = The command word that teleports to the camera's position
+setting-desc-FSCmdLineOfferTp = The command word that offers a teleport to the avatar with a key (offertp uuid)
+setting-desc-FSCmdLineTP2 = The command word that teleports to a nearby avatar by part of their name (tp2 name)
+setting-desc-FSCmdLineTeleportHome = The command word that teleports home
+setting-desc-FSCmdLineMapTo = The command word that teleports to a region by name (mapto region)
 setting-desc-FSIMChatFlashOnFriendStatusChange = Light up a friend's IM tab when they come online or go offline
 setting-desc-FSLimitFramerate = Cap the frame rate at FramePerSecondLimit (thermals / battery)
 setting-desc-FSNotifyIMFlash = Flash the Conversations toolbar button when an IM, group or conference line arrives while the window is closed
@@ -7014,3 +7067,45 @@ login-refusal-logout-begun =
 # A suspension's end the grid sent as text rather than as an instant, which
 # the reference marks as Pacific Time. $time is the grid's text.
 login-refusal-pacific-time = { $time } Pacific Time
+
+## The chat bar's command results (sl-viewer-chat-commands), said in nearby
+## chat; the reference's FSCmdLine* strings and cmd_line_chat's own lines.
+
+# $distance is the draw distance, whole metres.
+cmd-line-draw-distance-set = Draw Distance set to { $distance }m.
+cmd-line-draw-distance-gesture-obsolete = Due to the changes in code, it is no longer necessary to use this gesture. Progressive Draw Distance stepping has been enabled.
+cmd-line-bandwidth-set = Maximum bandwidth set to { $value } KBPS.
+cmd-line-object-not-found = Object with key { $key } not found!
+cmd-line-touched = Touched object with key { $key }
+cmd-line-sat-on = Sat on object with key { $key }
+cmd-line-standing-up = Standing up
+cmd-line-zoffset-usage = Set avatar hover height (usage: /zoffset value or +delta).
+# $name is the avatar's SLURL, shown as their name.
+cmd-line-teleport-offered = Offered teleport to { $name }.
+cmd-line-key-to-name = { $key }: ({ $name })
+cmd-line-calc-result = { $expression } = { $result }
+cmd-line-calc-failed = Calculation Failed
+cmd-line-calc-rand-error = '{ $rand }' is not a valid expression for RAND(min,max). MAX must be higher than MIN, both in range from -10000 to 10000.
+cmd-line-no-valid-region = Could not get a valid region pointer.
+cmd-line-track-usage = Track a position or avatar on the world map (usage: cmd <x, y, z> or cmd name).
+cmd-line-track-parse-error = Invalid position. Use cpcampos format: <x, y, z> or <x, y, z>|<fx, fy, fz>|roll.
+cmd-line-track-location = Tracking { $region } ({ $position }).
+cmd-line-track-avatar = Tracking { $name }.
+cmd-line-track-not-found = Could not find avatar matching '{ $name }' on radar.
+cmd-line-camera-copied = Camera position { $position } copied to clipboard.
+cmd-line-camera-pasted = Camera restored to { $position }.
+cmd-line-camera-parse-error = Invalid camera position. Expected: <x, y, z> or <x, y, z>|<fx, fy, fz>|roll (agent-local).
+cmd-line-camera-outside-draw-distance = Can't restore camera view because the camera position is beyond draw distance.
+cmd-line-dice-die = #{ $index } 1d{ $faces }: { $value }.
+cmd-line-dice-die-penetrated = #{ $index } 1d{ $faces }-1: { $value }.
+cmd-line-dice-success = Success
+cmd-line-dice-exploded = Exploded
+cmd-line-dice-penetrated = Penetrated
+cmd-line-dice-reroll = Reroll
+cmd-line-dice-successes = Success: { $count }
+# $modifier is the modifier as typed after the faces (`+5`, `>15`), or empty.
+cmd-line-dice-total = Total result for { $dice }d{ $faces }{ $modifier }: { $result }.
+cmd-line-dice-limits = You must provide positive values for dice (max 100) and faces (max 1000).
+# $command is the dice command's configured word.
+cmd-line-dice-modifier-invalid = If you want to use a modifier, then you must provide valid modifier number and the type of modifier. Modifier must be in range from -1000 to 1000. Valid modifier types are "+" (bonuses), "-" (penalties), ">", "<" (successes), "r>", "r<", "r" (rerolls), "!p>", "!p<", "!p" (penetrations), "!>", "!<" and "!" (explosions). You can use only one modifier type per roll. Examples: "{ $command } 1 20 + 5", "{ $command } 5 40 > 15", "{ $command } 10 25 ! 25", "{ $command } 15 25 !< 10".
+cmd-line-dice-freeze-guard = This operation cannot be completed because the viewer would freeze in an infinite rolling loop. Please change the criteria.

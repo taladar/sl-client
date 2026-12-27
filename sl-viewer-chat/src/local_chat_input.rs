@@ -21,8 +21,11 @@
 //!
 //! # The parse (`classify_line`)
 //!
-//! - `/<number> rest` → channel `number`, **Normal** type (whisper/shout apply
-//!   only to channel 0), message `rest`.
+//! - `/<number> rest` (or `/<number>rest`) → channel `number`, **Normal** type
+//!   (whisper/shout apply only to channel 0), message `rest`; the channel is
+//!   remembered, and `//rest` says `rest` on it again (the reference's
+//!   `stripChannelNumber`, whose remembered channel a gesture's chat step
+//!   shares — [`sl_viewer_chat_commands::LastChatChannel`]).
 //! - `/<name> rest`, `<name>` non-numeric and **registered** → a command.
 //! - `/<name> …`, `<name>` **not** registered (or a bare `/`) → said **verbatim**
 //!   on channel 0 (the reference says an unrecognised slash line as-is, which is
@@ -42,6 +45,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::popover::{Popover, PopoverAlign, PopoverPlacement, PopoverSide};
 use bevy_flair::style::components::ClassList;
 use sl_client_bevy::{ChatChannel, ChatType};
+use sl_viewer_chat_commands::{LastChatChannel, strip_channel};
 
 use crate::chat_input::{ChatInputHandle, ChatInputSpec, ChatInputSubmit, spawn_chat_input};
 use crate::skin::{COMBO_OPTION_CLASS, LIST_ROW_CLASS, SELECTED_CLASS, set_state_class};
@@ -271,20 +275,27 @@ const fn resolve_volume(base: ChatSayVolume, shift: bool, ctrl: bool) -> ChatSay
 fn classify_line(
     text: &str,
     volume: ChatSayVolume,
+    last: &mut LastChatChannel,
     is_command: impl Fn(&str) -> bool,
 ) -> ChatAction {
     if let Some(rest) = text.strip_prefix('/') {
+        let (channel, message) = strip_channel(text, last);
+        if message.len() != text.len() {
+            // A channel prefix: channel chat is always Normal type — whisper
+            // and shout are channel 0's.
+            return ChatAction::Chat {
+                channel,
+                chat_type: if channel == PUBLIC_CHANNEL {
+                    volume.chat_type()
+                } else {
+                    ChatType::Normal
+                },
+                message: message.to_owned(),
+            };
+        }
         let mut parts = rest.splitn(2, char::is_whitespace);
         let token = parts.next().unwrap_or("");
         let args = parts.next().unwrap_or("").trim_start();
-        if let Ok(channel) = token.parse::<i32>() {
-            // Channel chat is always Normal type — whisper / shout are channel-0.
-            return ChatAction::Chat {
-                channel: ChatChannel(channel),
-                chat_type: ChatType::Normal,
-                message: args.to_owned(),
-            };
-        }
         let name = token.to_ascii_lowercase();
         if !name.is_empty() && is_command(&name) {
             return ChatAction::Command {
@@ -490,6 +501,7 @@ impl Plugin for LocalChatInputPlugin {
     /// Register the registry, the output messages, and the systems.
     fn build(&self, app: &mut App) {
         app.init_resource::<SlashCommands>()
+            .init_resource::<LastChatChannel>()
             .add_message::<LocalChatSubmit>()
             .add_message::<SlashCommandInvoked>()
             .add_systems(Update, (dispatch_local_chat, reflect_volume_select));
@@ -504,6 +516,7 @@ fn dispatch_local_chat(
     mut submits: MessageReader<ChatInputSubmit>,
     inputs: Query<&LocalChatInput>,
     registry: Res<SlashCommands>,
+    mut last: ResMut<LastChatChannel>,
     mut chat_out: MessageWriter<LocalChatSubmit>,
     mut command_out: MessageWriter<SlashCommandInvoked>,
 ) {
@@ -512,7 +525,9 @@ fn dispatch_local_chat(
             continue;
         };
         let volume = resolve_volume(input.volume, submit.shift, submit.ctrl);
-        match classify_line(&submit.text, volume, |name| registry.contains(name)) {
+        match classify_line(&submit.text, volume, &mut last, |name| {
+            registry.contains(name)
+        }) {
             ChatAction::Chat {
                 channel,
                 chat_type,
@@ -591,18 +606,69 @@ pub fn spawn_local_chat_input_specimen(
 
 #[cfg(test)]
 mod tests {
-    use super::{ChatAction, ChatSayVolume, classify_line, resolve_volume, spawn_local_chat_input};
+    use super::{ChatAction, ChatSayVolume, resolve_volume, spawn_local_chat_input};
     use crate::chat_input::ChatInputSpec;
     use crate::ui::{UiRoot, UiScaffoldSystems};
     use bevy::prelude::*;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{ChatChannel, ChatType};
+    use sl_viewer_chat_commands::LastChatChannel;
     use sl_viewer_testkit::interact::{self, InteractionTest};
     use sl_viewer_testkit::{LayoutTest, TestError, box_of, settle};
 
     /// No command is registered in these classification tests.
     fn no_commands(_name: &str) -> bool {
         false
+    }
+
+    /// [`super::classify_line`] with a fresh channel memory.
+    fn classify_line(
+        text: &str,
+        volume: ChatSayVolume,
+        is_command: impl Fn(&str) -> bool,
+    ) -> ChatAction {
+        super::classify_line(text, volume, &mut LastChatChannel::default(), is_command)
+    }
+
+    /// A channel prefix is remembered, `//` says on it again, and a number
+    /// run straight into the text still names the channel.
+    #[test]
+    fn last_channel_is_repeated() {
+        let mut last = LastChatChannel::default();
+        let mut line =
+            |text: &str| super::classify_line(text, ChatSayVolume::Shout, &mut last, no_commands);
+        assert_eq!(
+            line("/7 open"),
+            ChatAction::Chat {
+                channel: ChatChannel(7),
+                chat_type: ChatType::Normal,
+                message: "open".to_owned(),
+            }
+        );
+        assert_eq!(
+            line("//close"),
+            ChatAction::Chat {
+                channel: ChatChannel(7),
+                chat_type: ChatType::Normal,
+                message: "close".to_owned(),
+            }
+        );
+        assert_eq!(
+            line("/0 hello"),
+            ChatAction::Chat {
+                channel: ChatChannel(0),
+                chat_type: ChatType::Shout,
+                message: "hello".to_owned(),
+            }
+        );
+        assert_eq!(
+            line("/33foo"),
+            ChatAction::Chat {
+                channel: ChatChannel(33),
+                chat_type: ChatType::Normal,
+                message: "foo".to_owned(),
+            }
+        );
     }
 
     /// A plain line is said on channel 0 at the resolved volume.

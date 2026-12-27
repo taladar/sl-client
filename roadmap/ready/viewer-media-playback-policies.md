@@ -52,3 +52,13 @@ Reference (Firestorm, read-only):
 `filterAudioUrl`, MediaEnableFilter checks, list load/save),
 `indra/newview/fsfloatermedialists.cpp`,
 `indra/newview/skins/default/xui/en/floater_media_lists.xml`.
+
+## Chat-bar URLs (2026-12-27)
+
+The chat bar's `/media <url> <type>` and `/music <url>`
+([[viewer-chat-bar-commands]], `sl-viewer-chat-commands`) arrive as
+`sl-viewer-intents`' `PlayParcelMediaUrl` (read by the world view's parcel
+media player) and `PlayMusicUrl` (read by `sl-viewer-audio`'s parcel audio).
+The reference runs both through the filter when `MediaEnableFilter` is on
+(`filterMediaUrl` / `filterAudioUrl` in `chatbar_as_cmdline.cpp`); here they
+only pass the scheme allowlist, so the filter must gate them too.

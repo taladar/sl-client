@@ -9137,6 +9137,7 @@ dependencies = [
  "sl-viewer-audio",
  "sl-viewer-automation",
  "sl-viewer-chat",
+ "sl-viewer-chat-commands",
  "sl-viewer-driver",
  "sl-viewer-edit",
  "sl-viewer-environment",
@@ -9930,6 +9931,7 @@ dependencies = [
  "sl-client-bevy",
  "sl-gst",
  "sl-settings",
+ "sl-viewer-intents",
  "sl-viewer-kit",
  "sl-viewer-media",
  "sl-viewer-platform",
@@ -9982,6 +9984,7 @@ dependencies = [
  "sl-client-bevy",
  "sl-emoji",
  "sl-settings",
+ "sl-viewer-chat-commands",
  "sl-viewer-gestures",
  "sl-viewer-intents",
  "sl-viewer-settings",
@@ -9989,6 +9992,23 @@ dependencies = [
  "sl-viewer-testkit",
  "sl-viewer-ui-core",
  "sl-viewer-ui-widgets",
+ "sl-viewer-world-api",
+]
+
+[[package]]
+name = "sl-viewer-chat-commands"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "pretty_assertions",
+ "sl-client-bevy",
+ "sl-settings",
+ "sl-viewer-gestures",
+ "sl-viewer-intents",
+ "sl-viewer-kit",
+ "sl-viewer-settings",
+ "sl-viewer-social",
+ "sl-viewer-ui-core",
  "sl-viewer-world-api",
 ]
 
@@ -10317,6 +10337,7 @@ dependencies = [
  "sl-l10n",
  "sl-settings",
  "sl-viewer-chat",
+ "sl-viewer-chat-commands",
  "sl-viewer-intents",
  "sl-viewer-inventory",
  "sl-viewer-kit",
@@ -10421,6 +10442,7 @@ dependencies = [
  "sl-rlv",
  "sl-settings",
  "sl-viewer-audio",
+ "sl-viewer-chat-commands",
  "sl-viewer-environment",
  "sl-viewer-inventory",
  "sl-viewer-kit",

@@ -38,3 +38,13 @@ to an attachment, and its posture replaces `stand` through
 `llSetAnimationOverride` (the nil-sourced entry); the nil-id reset clears it.
 Neither grid stops a one-shot by itself — a client-side overrider has to send
 the stops (`book/src/gridspec/avatars.md` § Animations).
+
+## The chat bar's `cao` (2026-12-27)
+
+The chat bar's command line ([[viewer-chat-bar-commands]],
+`sl-viewer-chat-commands`) left out the reference's `cao on` / `cao off`
+(`FSCmdLineAO`, which sets `UseAO`), since there is no overrider to switch;
+`cao` lines are said as chat. With the overrider, add the `FSCmdLineAO` word
+setting, the `ChatCommand` variant and its parse (`on` / `off`, anything else
+said as chat) beside the other words in `parse.rs` / `settings.rs`, and the
+row in the Preferences chat tab's Command line section.

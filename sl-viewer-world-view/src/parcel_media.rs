@@ -66,6 +66,7 @@ use sl_client_bevy::{
     ScreenMetrics, SlAgentParcel, SlCurrentRegion, SlEvent, SlIdentity, SlRegion, SlSessionEvent,
     TextureKey, texture_face_uv_transform,
 };
+use sl_viewer_intents::PlayParcelMediaUrl;
 use sl_viewer_kit::face_material::FaceMaterial;
 use sl_viewer_media::media_engine::{
     MediaEngine, MediaEngineKind, MediaEngineSystems, MediaSurfaceId, MediaSurfaces,
@@ -431,6 +432,7 @@ impl Plugin for ParcelMediaPlugin {
             .init_resource::<ParcelMediaPlayer>()
             .init_resource::<ParcelMediaShown>()
             .add_message::<ParcelMediaControl>()
+            .add_message::<PlayParcelMediaUrl>()
             .add_systems(
                 Update,
                 (follow_parcel_media, paint_parcel_media)
@@ -657,6 +659,8 @@ struct ParcelMediaInputs<'w, 's> {
     events: MessageReader<'w, 's, SlEvent>,
     /// What clicks and the Nearby Media window ask.
     controls: MessageReader<'w, 's, ParcelMediaControl>,
+    /// A typed `/media` URL.
+    typed: MessageReader<'w, 's, PlayParcelMediaUrl>,
     /// The agent's parcel.
     parcel: Option<Res<'w, SlAgentParcel>>,
     /// The agent's region.
@@ -768,6 +772,35 @@ fn follow_parcel_media(mut inputs: ParcelMediaInputs, mut stores: PlayerStores) 
             ParcelMediaControl::Pause => stores.pause(),
             ParcelMediaControl::Stop => stores.stop(),
         }
+    }
+
+    for typed in inputs.typed.read() {
+        // The reference needs an agent parcel to write the URL into.
+        let Some(parcel) = stores.player.params.clone().or_else(|| {
+            location.map(|_located| ParcelMediaParams {
+                url: None,
+                mime: String::new(),
+                texture: None,
+                size: None,
+                looping: false,
+            })
+        }) else {
+            warn!("parcel media: no agent parcel to play {} on", typed.url);
+            continue;
+        };
+        let url = match url::Url::parse(&typed.url) {
+            Ok(url) => url,
+            Err(error) => {
+                warn!("parcel media: cannot play {}: {error}", typed.url);
+                continue;
+            }
+        };
+        stores.player.params = Some(ParcelMediaParams {
+            url: Some(url),
+            mime: typed.mime.clone(),
+            ..parcel
+        });
+        stores.play();
     }
 }
 
@@ -1299,6 +1332,29 @@ mod tests {
             "the screen has its own again"
         );
         assert_eq!(app.world().resource::<ParcelMediaShown>().texture, None);
+
+        // A typed `/media` URL plays over the same texture.
+        app.world_mut()
+            .write_message(sl_viewer_intents::PlayParcelMediaUrl {
+                url: "http://127.0.0.1:9/typed.mp4".to_owned(),
+                mime: "video/mp4".to_owned(),
+            });
+        for _frame in 0..3 {
+            app.update();
+        }
+        let live = app
+            .world()
+            .resource::<super::ParcelMediaPlayer>()
+            .live()
+            .map(|live| live.params.clone())
+            .ok_or_else(|| "the typed URL started no surface".to_owned())?;
+        assert_eq!(
+            (live.url.map(String::from), live.texture),
+            (
+                Some("http://127.0.0.1:9/typed.mp4".to_owned()),
+                Some(screen)
+            )
+        );
         Ok(())
     }
 }

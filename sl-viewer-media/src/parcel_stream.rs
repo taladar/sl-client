@@ -59,5 +59,6 @@ pub enum ParcelStreamRequest {
 /// neither has to be added first.
 pub fn register_parcel_stream_vocabulary(app: &mut App) {
     app.init_resource::<ParcelStreamStatus>()
-        .add_message::<ParcelStreamRequest>();
+        .add_message::<ParcelStreamRequest>()
+        .add_message::<sl_viewer_intents::PlayMusicUrl>();
 }
