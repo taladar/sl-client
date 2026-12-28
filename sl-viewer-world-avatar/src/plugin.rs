@@ -128,6 +128,9 @@ fn register_state(app: &mut App) {
     app.init_resource::<sl_viewer_world_api::rlv::RlvExtFacts>();
     app.add_message::<WearableAssetFetched>();
     app.add_message::<RefetchAvatarTextures>();
+    app.add_message::<crate::rebake::RebakeOwnAvatar>();
+    app.add_message::<crate::force_default_params::ForceOwnParamsToDefault>();
+    app.add_plugins(crate::animation_info::AnimationInfoPlugin);
 }
 
 /// The avatar layer's frame.
@@ -145,6 +148,15 @@ fn schedule_frame(app: &mut App) {
             // Trigger our own avatar's server-side bake so the bake fetch has
             // bakes to fetch.
             drive_server_bake,
+            // Avatar Health ▸ Force Appearance Update (Rebake): before the
+            // bake handshake reads the refresh it may start, and before the
+            // fetches it asks for are handled.
+            crate::rebake::rebake_own_avatar
+                .before(drive_server_bake)
+                .before(crate::avatars::handle_refetch_avatar_textures),
+            // Develop ▸ Avatar ▸ Force Params to Default, before the fold
+            // applies the appearance it rewrites.
+            crate::force_default_params::force_own_params_to_default.before(update_avatar_objects),
             bake_input_pipeline(),
             avatar_fold_pipeline(),
             name_tag_pipeline(),

@@ -149,6 +149,9 @@ pub struct OwnBakePublish {
     uploaded: HashMap<usize, TextureKey>,
     /// How many bakes this session has uploaded.
     upload_count: usize,
+    /// Whether the next publish skips the region's bake cache and uploads
+    /// every slot — set by a forced rebake.
+    skip_cache: bool,
 }
 
 impl OwnBakePublish {
@@ -168,6 +171,22 @@ impl OwnBakePublish {
     #[must_use]
     pub const fn uploads(&self) -> usize {
         self.upload_count
+    }
+
+    /// Throw the publish away and run it again from the start, uploading every
+    /// slot rather than asking the region's cache — Avatar Health ▸ *Force
+    /// Appearance Update (Rebake)* on a grid that does not bake centrally
+    /// (`forceBakeAllTextures(true)`: every composite invalidated and its
+    /// upload cancelled, then requested again). A reply to an upload in flight
+    /// is ignored once it comes. Whether the grid takes uploads at all.
+    pub(crate) fn restart(&mut self) -> bool {
+        self.stage = PublishStage::Idle;
+        self.outfit = None;
+        self.in_flight = None;
+        self.deadline = None;
+        self.pending.clear();
+        self.skip_cache = true;
+        self.upload_cap
     }
 
     /// Starts the publish of `outfit`: hashes each baked slot it feeds and
@@ -195,7 +214,8 @@ impl OwnBakePublish {
             .iter()
             .filter_map(|(&slot, &hash)| Some((hash, u8::try_from(slot).ok()?)))
             .collect();
-        if slots.is_empty() {
+        let skip_cache = core::mem::take(&mut self.skip_cache);
+        if slots.is_empty() || skip_cache {
             self.deadline = None;
             self.stage = PublishStage::Uploading;
             return;

@@ -251,6 +251,27 @@ const CLOUDS_PAUSED: &str = "clouds-paused";
 /// check mark on its Advanced menu entry.
 const SCRIPT_ERRORS_OPEN: &str = "script-errors-open";
 
+/// The condition keys that hold while each of the own avatar's bakes may be
+/// grabbed — Advanced ▸ Avatar ▸ Grab Baked Texture's enable gates.
+const CAN_GRAB_IRIS: &str = "can-grab-iris";
+/// See [`CAN_GRAB_IRIS`].
+const CAN_GRAB_HEAD: &str = "can-grab-head";
+/// See [`CAN_GRAB_IRIS`].
+const CAN_GRAB_UPPER: &str = "can-grab-upper";
+/// See [`CAN_GRAB_IRIS`].
+const CAN_GRAB_LOWER: &str = "can-grab-lower";
+/// See [`CAN_GRAB_IRIS`].
+const CAN_GRAB_SKIRT: &str = "can-grab-skirt";
+/// The condition key that holds while we are a god (`isGodlike`).
+const GOD: &str = "god";
+/// The condition key that holds while our god level is at least the
+/// reference's `GOD_CUSTOMER_SERVICE` (`IsGodCustomerService`).
+const GOD_CUSTOMER_SERVICE: &str = "god-customer-service";
+/// The condition key that holds while the own avatar plays in slow motion.
+const SLOW_MOTION_ON: &str = "slow-motion-on";
+/// The condition key that holds while name tags list avatars' animations.
+const ANIMATION_INFO_ON: &str = "animation-info-on";
+
 /// The condition keys that hold while each RLVa floater is open — they drive
 /// the check marks on the RLVa menu's four window entries.
 const RLV_CONSOLE_OPEN: &str = "rlv-console-open";
@@ -328,6 +349,17 @@ static AVATAR_HEALTH_MENU: MenuDef = MenuDef {
             "menu-bar-stop-animations-revoke",
             "stop-animations-revoke",
         )),
+        // Force Appearance Update (Rebake): bake the own avatar again from
+        // scratch (`Advanced.RebakeTextures`).
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-rebake", "rebake-own-avatar").accel("Ctrl+Alt+R"),
+        ),
+        // Refresh Attachments: wear every worn attachment again
+        // (`Advanced.RefreshAttachments`).
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-refresh-attachments", "refresh-attachments")
+                .accel("Alt+Shift+R"),
+        ),
     ],
 };
 
@@ -807,6 +839,106 @@ static SHORTCUTS_MENU: MenuDef = MenuDef {
     )],
 };
 
+/// Advanced ▸ Avatar ▸ **Grab Baked Texture** — one of the own avatar's bakes
+/// saved as a PNG, each entry enabled while its bake may be grabbed
+/// (`Advanced.EnableGrabBakedTexture`).
+static GRAB_BAKED_MENU: MenuDef = MenuDef {
+    label_key: "menu-bar-grab-baked",
+    items: &[
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-grab-iris", "grab-baked-iris").enabled_when(CAN_GRAB_IRIS),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-grab-head", "grab-baked-head").enabled_when(CAN_GRAB_HEAD),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-grab-upper", "grab-baked-upper")
+                .enabled_when(CAN_GRAB_UPPER),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-grab-lower", "grab-baked-lower")
+                .enabled_when(CAN_GRAB_LOWER),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-grab-skirt", "grab-baked-skirt")
+                .enabled_when(CAN_GRAB_SKIRT),
+        ),
+    ],
+};
+
+/// Advanced ▸ Avatar ▸ **Character Tests**: the own avatar's shape as an
+/// archetype file, and the god's switch of every avatar in the region between
+/// the male and female bodies (`avatar toggle`, for customer-service gods).
+static CHARACTER_TESTS_MENU: MenuDef = MenuDef {
+    label_key: "menu-bar-character-tests",
+    items: &[
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-appearance-to-xml",
+            "appearance-to-xml",
+        )),
+        MenuItemDef::Command(
+            MenuCommand::new(
+                "menu-bar-toggle-character-geometry",
+                "toggle-character-geometry",
+            )
+            .enabled_when(GOD_CUSTOMER_SERVICE),
+        ),
+    ],
+};
+
+/// Advanced ▸ Avatar ▸ **Animation Speed**: every avatar's animations 10 %
+/// faster or slower, back to normal, and the own avatar's slow motion.
+static ANIMATION_SPEED_MENU: MenuDef = MenuDef {
+    label_key: "menu-bar-animation-speed",
+    items: &[
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-animations-faster",
+            "animations-faster",
+        )),
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-animations-slower",
+            "animations-slower",
+        )),
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-animations-reset-speed",
+            "animations-reset-speed",
+        )),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-slow-motion", "toggle-slow-motion")
+                .checked_when(SLOW_MOTION_ON),
+        ),
+    ],
+};
+
+/// Advanced ▸ **Avatar** — the reference's Develop ▸ Avatar debugging tools.
+static AVATAR_DEBUG_MENU: MenuDef = MenuDef {
+    label_key: "menu-bar-avatar-debug",
+    items: &[
+        MenuItemDef::Submenu(&GRAB_BAKED_MENU),
+        MenuItemDef::Submenu(&CHARACTER_TESTS_MENU),
+        MenuItemDef::Submenu(&ANIMATION_SPEED_MENU),
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-force-params-default",
+            "force-params-default",
+        )),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-animation-info", "toggle-animation-info")
+                .checked_when(ANIMATION_INFO_ON),
+        ),
+        MenuItemDef::Separator,
+        // The window is a god's tool here; the avatar pies' Textures opens it
+        // for anyone, as in the reference.
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-debug-avatar-textures", "debug-avatar-textures")
+                .enabled_when(GOD),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-dump-local-textures", "dump-local-textures")
+                .accel("Alt+Shift+M"),
+        ),
+    ],
+};
+
 /// The Advanced menu — the reference viewer's power-user menu, after Help as
 /// in the reference's bar order. The debug-settings editor today; future
 /// developer / diagnostic commands join here.
@@ -818,6 +950,7 @@ static SHORTCUTS_MENU: MenuDef = MenuDef {
 static ADVANCED_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-advanced",
     items: &[
+        MenuItemDef::Submenu(&AVATAR_DEBUG_MENU),
         MenuItemDef::Submenu(&SHORTCUTS_MENU),
         MenuItemDef::Separator,
         // The Script Errors window (`script_errors`): what scripts said on
@@ -1037,13 +1170,28 @@ impl Plugin for TopMenuBarPlugin {
             .add_message::<crate::intents::OpenBuyCurrency>()
             .add_message::<crate::intents::OpenBuyLand>()
             .init_resource::<crate::world_api::SelfGroundSit>()
+            // And the avatar debugging requests, whose readers a menu-only
+            // fold does not mount either.
+            .add_message::<sl_viewer_world_avatar::rebake::RebakeOwnAvatar>()
+            .add_message::<sl_viewer_inventory::refresh_attachments::RefreshAttachments>()
+            .add_message::<crate::avatar_debug::grab_baked::GrabBakedTexture>()
+            .add_message::<crate::intents::DumpAppearanceXml>()
+            .add_message::<sl_viewer_world_avatar::animation_speed::AnimationSpeedRequest>()
+            .add_message::<sl_viewer_world_avatar::force_default_params::ForceOwnParamsToDefault>()
+            .add_message::<sl_viewer_world_avatar::animation_info::ToggleAnimationInfo>()
+            .add_message::<crate::intents::OpenAvatarTextures>()
+            .add_message::<crate::avatar_debug::textures::DumpLocalTextures>()
             .add_systems(
                 Startup,
                 spawn_top_menu_bar.after(UiScaffoldSystems::SpawnRoot),
             )
             .add_systems(
                 Update,
-                (update_top_menu_conditions, handle_top_menu_actions),
+                (
+                    update_top_menu_conditions,
+                    handle_top_menu_actions,
+                    handle_avatar_debug_menu_actions,
+                ),
             );
     }
 }
@@ -1127,6 +1275,177 @@ struct TopMenuFacts<'w> {
     parcel: Option<Res<'w, sl_client_bevy::SlAgentParcel>>,
     /// Whether it sits on the ground, likewise.
     ground_sit: Res<'w, crate::world_api::SelfGroundSit>,
+    /// What Advanced ▸ Avatar's entries are gated and ticked on.
+    avatar_debug: AvatarDebugMenuFacts<'w>,
+}
+
+/// Where Avatar Health's rebake and refresh and Advanced ▸ Avatar's entries
+/// send their requests, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam).
+#[derive(bevy::ecs::system::SystemParam)]
+struct AvatarDebugMenuOut<'w> {
+    /// Force Appearance Update (Rebake).
+    rebake: MessageWriter<'w, sl_viewer_world_avatar::rebake::RebakeOwnAvatar>,
+    /// Refresh Attachments.
+    refresh: MessageWriter<'w, sl_viewer_inventory::refresh_attachments::RefreshAttachments>,
+    /// Grab Baked Texture.
+    grab: MessageWriter<'w, crate::avatar_debug::grab_baked::GrabBakedTexture>,
+    /// Appearance To XML.
+    dump_xml: MessageWriter<'w, crate::intents::DumpAppearanceXml>,
+    /// Toggle Character Geometry's god message.
+    commands: MessageWriter<'w, sl_client_bevy::SlCommand>,
+    /// The animation speed entries.
+    speed: MessageWriter<'w, sl_viewer_world_avatar::animation_speed::AnimationSpeedRequest>,
+    /// Force Params to Default.
+    force_default:
+        MessageWriter<'w, sl_viewer_world_avatar::force_default_params::ForceOwnParamsToDefault>,
+    /// Animation Info.
+    animation_info: MessageWriter<'w, sl_viewer_world_avatar::animation_info::ToggleAnimationInfo>,
+    /// Debug Avatar Textures.
+    textures: MessageWriter<'w, crate::intents::OpenAvatarTextures>,
+    /// Dump Local Textures.
+    dump_local: MessageWriter<'w, crate::avatar_debug::textures::DumpLocalTextures>,
+}
+
+/// Route Avatar Health's rebake and refresh and Advanced ▸ Avatar's picks to
+/// the avatar debugging tools.
+fn handle_avatar_debug_menu_actions(
+    mut actions: MessageReader<UiAction>,
+    identity: Option<Res<sl_client_bevy::SlIdentity>>,
+    speed: Option<Res<sl_viewer_world_avatar::animation_speed::AnimationSpeed>>,
+    mut out: AvatarDebugMenuOut,
+) {
+    use crate::avatar_debug::grab_baked::GrabbedBake;
+    use sl_viewer_world_avatar::animation_speed::AnimationSpeedRequest;
+    let own = identity.and_then(|identity| identity.agent_id);
+    for action in actions.read() {
+        if action.element != TOP_MENU_ELEMENT {
+            continue;
+        }
+        let grab = match action.action {
+            "grab-baked-iris" => Some(GrabbedBake::Iris),
+            "grab-baked-head" => Some(GrabbedBake::Head),
+            "grab-baked-upper" => Some(GrabbedBake::UpperBody),
+            "grab-baked-lower" => Some(GrabbedBake::LowerBody),
+            "grab-baked-skirt" => Some(GrabbedBake::Skirt),
+            _other => None,
+        };
+        if let Some(bake) = grab {
+            out.grab
+                .write(crate::avatar_debug::grab_baked::GrabBakedTexture(bake));
+            continue;
+        }
+        match action.action {
+            "rebake-own-avatar" => {
+                out.rebake
+                    .write(sl_viewer_world_avatar::rebake::RebakeOwnAvatar);
+            }
+            "refresh-attachments" => {
+                out.refresh
+                    .write(sl_viewer_inventory::refresh_attachments::RefreshAttachments);
+            }
+            "appearance-to-xml" => {
+                if let Some(agent) = own {
+                    out.dump_xml
+                        .write(crate::intents::DumpAppearanceXml { agent });
+                }
+            }
+            // `handle_god_request_avatar_geometry`: the region switches every
+            // avatar between the two bodies.
+            "toggle-character-geometry" => {
+                out.commands.write(sl_client_bevy::SlCommand(
+                    sl_client_bevy::Command::SendGodlikeMessage {
+                        method: "avatar toggle".to_owned(),
+                        params: Vec::new(),
+                    },
+                ));
+            }
+            "animations-faster" => {
+                out.speed.write(AnimationSpeedRequest::Faster);
+            }
+            "animations-slower" => {
+                out.speed.write(AnimationSpeedRequest::Slower);
+            }
+            "animations-reset-speed" => {
+                out.speed.write(AnimationSpeedRequest::Reset);
+            }
+            "toggle-slow-motion" => {
+                let on = speed.as_ref().is_some_and(|speed| speed.slow_motion());
+                out.speed.write(AnimationSpeedRequest::SetSlowMotion(!on));
+            }
+            "force-params-default" => {
+                out.force_default
+                    .write(sl_viewer_world_avatar::force_default_params::ForceOwnParamsToDefault);
+            }
+            "toggle-animation-info" => {
+                out.animation_info
+                    .write(sl_viewer_world_avatar::animation_info::ToggleAnimationInfo);
+            }
+            "debug-avatar-textures" => {
+                if let Some(agent) = own {
+                    out.textures
+                        .write(crate::intents::OpenAvatarTextures { agent });
+                }
+            }
+            "dump-local-textures" => {
+                out.dump_local
+                    .write(crate::avatar_debug::textures::DumpLocalTextures);
+            }
+            _other => {}
+        }
+    }
+}
+
+/// The reference's `GOD_CUSTOMER_SERVICE`, the god level Toggle Character
+/// Geometry needs.
+const GOD_LEVEL_CUSTOMER_SERVICE: u8 = 100;
+
+/// What Advanced ▸ Avatar's conditions are read from. Every part is optional:
+/// a menu-only fold mounts the bar without the plugins that own them, and an
+/// absent resource reads as "off" / "not allowed".
+#[derive(Debug, bevy::ecs::system::SystemParam)]
+struct AvatarDebugMenuFacts<'w> {
+    /// The bakes that may be grabbed.
+    grabbable: Option<Res<'w, crate::avatar_debug::grab_baked::GrabbableBakes>>,
+    /// Our god level.
+    god_level: Option<Res<'w, crate::social::AgentGodLevel>>,
+    /// The animation speed, for Slow Motion's tick.
+    speed: Option<Res<'w, sl_viewer_world_avatar::animation_speed::AnimationSpeed>>,
+    /// Whether the name tags list animations.
+    animation_info: Option<Res<'w, sl_viewer_world_avatar::animation_info::AnimationInfo>>,
+}
+
+impl AvatarDebugMenuFacts<'_> {
+    /// The conditions that hold now.
+    fn conditions(&self, wanted: &mut Vec<&'static str>) {
+        use crate::avatar_debug::grab_baked::GrabbedBake;
+        if let Some(grabbable) = &self.grabbable {
+            for (bake, condition) in [
+                (GrabbedBake::Iris, CAN_GRAB_IRIS),
+                (GrabbedBake::Head, CAN_GRAB_HEAD),
+                (GrabbedBake::UpperBody, CAN_GRAB_UPPER),
+                (GrabbedBake::LowerBody, CAN_GRAB_LOWER),
+                (GrabbedBake::Skirt, CAN_GRAB_SKIRT),
+            ] {
+                if grabbable.can_grab(bake) {
+                    wanted.push(condition);
+                }
+            }
+        }
+        let level = self.god_level.as_deref().copied().unwrap_or_default();
+        if level.is_god() {
+            wanted.push(GOD);
+        }
+        if level.0 >= GOD_LEVEL_CUSTOMER_SERVICE {
+            wanted.push(GOD_CUSTOMER_SERVICE);
+        }
+        if self.speed.as_ref().is_some_and(|speed| speed.slow_motion()) {
+            wanted.push(SLOW_MOTION_ON);
+        }
+        if self.animation_info.as_ref().is_some_and(|info| info.shown) {
+            wanted.push(ANIMATION_INFO_ON);
+        }
+    }
 }
 
 /// What Avatar ▸ Movement's Sit Down / Stand Up act on, bundled as one
@@ -1213,6 +1532,7 @@ fn update_top_menu_conditions(
         camera_mode,
         parcel,
         ground_sit,
+        avatar_debug,
     } = facts;
     // A floater's open state, resolved by stable id — not through its module's
     // `XUi` resource, which a lazily-built floater only gains on first open.
@@ -1415,6 +1735,7 @@ fn update_top_menu_conditions(
     if script_errors_open {
         wanted.push(SCRIPT_ERRORS_OPEN);
     }
+    avatar_debug.conditions(&mut wanted);
     // The four RLVa window check marks.
     for (is_open, condition) in [
         (rlv_console_open, RLV_CONSOLE_OPEN),
@@ -1501,6 +1822,8 @@ const fn environment_condition(
 /// placeholder's `noop`, and any future entry whose handler is not written yet)
 /// fall through harmlessly, which is exactly what lets a future task add an
 /// entry to a `static` menu above and wire it here in one place.
+///
+/// The avatar debugging entries are [`handle_avatar_debug_menu_actions`]'s.
 fn handle_top_menu_actions(
     mut actions: MessageReader<UiAction>,
     floaters: Query<(Entity, &crate::floater::Floater)>,
@@ -2056,6 +2379,14 @@ mod tests {
                 "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
                 "stop-animations-revoke",
             ),
+            (
+                "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
+                "rebake-own-avatar",
+            ),
+            (
+                "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
+                "refresh-attachments",
+            ),
             ("menu-bar-avatar".to_owned(), "toggle-money-tracker"),
             ("menu-bar-avatar".to_owned(), "quit"),
             ("menu-bar-comm".to_owned(), "toggle-conversations"),
@@ -2253,6 +2584,66 @@ mod tests {
             ("menu-bar-rlva".to_owned(), "toggle-rlv-strings"),
             ("menu-bar-help".to_owned(), "toggle-about"),
             (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-grab-baked".to_owned(),
+                "grab-baked-iris",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-grab-baked".to_owned(),
+                "grab-baked-head",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-grab-baked".to_owned(),
+                "grab-baked-upper",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-grab-baked".to_owned(),
+                "grab-baked-lower",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-grab-baked".to_owned(),
+                "grab-baked-skirt",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-character-tests".to_owned(),
+                "appearance-to-xml",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-character-tests".to_owned(),
+                "toggle-character-geometry",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-animation-speed".to_owned(),
+                "animations-faster",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-animation-speed".to_owned(),
+                "animations-slower",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-animation-speed".to_owned(),
+                "animations-reset-speed",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-animation-speed".to_owned(),
+                "toggle-slow-motion",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug".to_owned(),
+                "force-params-default",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug".to_owned(),
+                "toggle-animation-info",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug".to_owned(),
+                "debug-avatar-textures",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug".to_owned(),
+                "dump-local-textures",
+            ),
+            (
                 "menu-bar-advanced > menu-bar-shortcuts".to_owned(),
                 "toggle-flycam",
             ),
@@ -2344,6 +2735,10 @@ mod tests {
                 // Avatar ▸ Avatar Health ▸ Stop Avatar Animations, on the
                 // reference's `alt|shift|A`.
                 "stop-animations",
+                // Force Appearance Update (Rebake) and Refresh Attachments, on
+                // the reference's `control|alt|R` and `alt|shift|R`.
+                "rebake-own-avatar",
+                "refresh-attachments",
                 "quit",
                 "toggle-conversations",
                 // Comm ▸ Gestures, on the reference's `control|G`.
@@ -2360,6 +2755,9 @@ mod tests {
                 crate::edit_link::LINK_ACTION,
                 crate::edit_link::UNLINK_ACTION,
                 "toggle-search",
+                // Advanced ▸ Avatar ▸ Dump Local Textures, on the reference's
+                // `alt|shift|M`.
+                "dump-local-textures",
                 // Advanced ▸ Shortcuts ▸ Joystick Flycam, on the reference's own
                 // `alt|shift|F` — the keyboard way into and out of the flycam
                 // (viewer-wasd-moves-flycam-in-world).

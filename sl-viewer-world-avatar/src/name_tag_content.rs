@@ -1010,6 +1010,14 @@ pub struct NameTagFacts<'w> {
     bubbles: Res<'w, crate::chat_bubbles::ChatBubbles>,
     /// What the contact sets say about residents' chat colours.
     chat_tints: Option<Res<'w, sl_viewer_world_api::ChatTints>>,
+    /// Develop ▸ Avatar ▸ Animation Info: whether each tag lists what its
+    /// avatar plays, and the clip library the lines read priorities from.
+    animation_info: Option<Res<'w, crate::animation_info::AnimationInfo>>,
+    /// The decoded clips, for Animation Info's priorities.
+    animation_manager: Option<Res<'w, crate::animations::AnimationManager>>,
+    /// Whether the agent is a god, which lets Animation Info name anyone's
+    /// animations by id.
+    god_level: Option<Res<'w, sl_viewer_social::AgentGodLevel>>,
 }
 
 /// What RLV leaves of `agent`'s tag, `distance` metres from the user's own
@@ -1207,7 +1215,27 @@ pub fn compose_name_tags(
             speaker_chat_color: (!is_self).then(|| speaker_chat_color(&facts, &colors, agent)),
             names: Some(&*facts.avatars),
         };
-        let composed = compose_tag(&inputs, &toggles, &colors);
+        let mut composed = compose_tag(&inputs, &toggles, &colors);
+        // A tag RLV hides stays hidden, lines and all.
+        if facts.animation_info.as_ref().is_some_and(|info| info.shown)
+            && !composed.lines.is_empty()
+            && let Some(manager) = facts.animation_manager.as_deref()
+        {
+            let reveal_ids =
+                is_self || facts.god_level.as_ref().is_some_and(|level| level.is_god());
+            let lines = crate::animation_info::animation_info_lines(
+                &facts.playback.playing_animations(agent, now, manager),
+                &facts.playback.signalled_animations(agent),
+                reveal_ids,
+            );
+            composed.lines.extend(lines.into_iter().map(|text| TagLine {
+                text,
+                size: TagLineSize::Small,
+                color: Color::WHITE,
+                overflow: TagLineOverflow::Wrap,
+                style: TagLineStyle::Normal,
+            }));
+        }
         if *content != composed {
             *content = composed;
         }

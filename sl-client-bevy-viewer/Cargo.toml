@@ -208,6 +208,8 @@ sl-viewer-audio = { workspace = true }
 # (`src/automation_sources.rs`), the diagnostics tally `init_tracing` feeds,
 # and the semantic UI model the automation sweep reads.
 sl-viewer-automation = { workspace = true }
+# The avatar debugging tools (Advanced ▸ Avatar).
+sl-viewer-avatar-debug = { workspace = true }
 sl-viewer-chat = { workspace = true }
 sl-viewer-chat-commands = { workspace = true }
 sl-viewer-edit = { workspace = true }

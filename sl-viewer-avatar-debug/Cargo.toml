@@ -1,0 +1,53 @@
+[package]
+name = "sl-viewer-avatar-debug"
+description = "The Second Life / OpenSim viewer's avatar debugging tools: Appearance To XML, Grab Baked Texture, Dump Local Textures and the Avatar Textures window"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+readme.workspace = true
+repository.workspace = true
+license.workspace = true
+keywords = ["secondlife", "opensim", "viewer", "avatar"]
+categories = ["game-development"]
+exclude.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Not a workspace dependency: members disagree about `default-features`, so the
+# spec stays per-crate (see the root manifest).
+bevy = { version = "0.20.1" }
+# The dump and the bake are written with the file's name in the error.
+fs-err = { workspace = true }
+# A grabbed bake is written as a PNG. Already in the closure through
+# sl-viewer-world-view's panorama export.
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+# The visual-param table and the shape's deformations an appearance dump lists.
+sl-avatar = { workspace = true }
+sl-client-bevy = { workspace = true }
+# The pies' Textures and Dump XML requests.
+sl-viewer-intents = { workspace = true }
+# The full-permission textures a grab needs.
+sl-viewer-inventory = { workspace = true }
+# The avatar assets (parameters, skeleton, attachment points).
+sl-viewer-kit = { workspace = true }
+sl-viewer-notifications = { workspace = true }
+# The Avatar Textures window's swatches.
+sl-viewer-pickers = { workspace = true }
+# The save chooser.
+sl-viewer-platform = { workspace = true }
+# The god level that reveals texture ids.
+sl-viewer-social = { workspace = true }
+sl-viewer-ui-core = { workspace = true }
+sl-viewer-ui-widgets = { workspace = true }
+sl-viewer-world-api = { workspace = true }
+# Our own avatar's bakes and worn wearables.
+sl-viewer-world-avatar = { workspace = true }
+
+[dev-dependencies]
+# A test bake's pixels.
+bytes = { workspace = true }
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

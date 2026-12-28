@@ -251,10 +251,11 @@ static OTHER_ADD_PIE: PieMenuDef = PieMenuDef {
 /// The nested "More >" of the other-avatar `More >` sub-pie (reference slot 5 /
 /// south-west of the first `More >`), which is where the reference buries the
 /// per-avatar debug actions. Populated from the reference's own level up to
-/// **Tex Refresh** — the one entry wired here (its manual bake re-fetch is a real
-/// feature now); Textures / Script Info / Call / Zoom In keep their reference
-/// addresses as disabled placeholders, and the reference's later Reset / Dump XML
-/// / Display tails are deferred (see the module doc's "stop there" rule).
+/// **Tex Refresh**; Tex Refresh (the manual bake re-fetch) and Textures (the
+/// Avatar Textures window) are wired, Script Info / Call / Zoom In keep their
+/// reference addresses as disabled placeholders, and the reference's later
+/// Reset / Dump XML / Display tails are deferred (see the module doc's "stop
+/// there" rule).
 static OTHER_MORE_MORE_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-avatar-more",
     entries: &[
@@ -263,7 +264,7 @@ static OTHER_MORE_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-textures",
                 action: "textures",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
         PieEntry {
@@ -687,7 +688,7 @@ static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-dump-xml",
                 action: "dump-xml",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
         PieEntry {
@@ -703,7 +704,7 @@ static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-textures",
                 action: "textures",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
     ],
@@ -846,6 +847,8 @@ impl Plugin for AvatarMenuPlugin {
             .add_message::<sl_viewer_intents::RequestBlock>()
             .add_message::<sl_viewer_intents::RequestFriendship>()
             .add_message::<sl_viewer_intents::OpenPay>()
+            .add_message::<sl_viewer_intents::OpenAvatarTextures>()
+            .add_message::<sl_viewer_intents::DumpAppearanceXml>()
             .add_systems(
                 Update,
                 (
@@ -944,6 +947,10 @@ struct AvatarMenuOut<'w> {
     aliases: MessageWriter<'w, crate::contact_sets_panel::OpenSetPseudonym>,
     /// The Pay Resident window.
     pays: MessageWriter<'w, crate::intents::OpenPay>,
+    /// The Avatar Textures window.
+    textures: MessageWriter<'w, crate::intents::OpenAvatarTextures>,
+    /// An appearance dump.
+    dumps: MessageWriter<'w, crate::intents::DumpAppearanceXml>,
 }
 
 /// Rewrite the pick inspector each frame with what a pick at the cursor would
@@ -1320,6 +1327,8 @@ fn handle_avatar_menu_actions(
         mut contact_sets,
         mut aliases,
         mut pays,
+        mut textures,
+        mut dumps,
     } = out;
     for action in actions.read() {
         if action.element != AVATAR_MENU_ELEMENT && action.element != ATTACHMENT_MENU_ELEMENT {
@@ -1375,6 +1384,15 @@ fn handle_avatar_menu_actions(
             }
             "tex-refresh" => {
                 refetch.write(RefetchAvatarTextures { agent });
+            }
+            // The avatar's texture slots (`Avatar.Debug`) and its shape as an
+            // archetype (`Advanced.AppearanceToXML`), both answered by
+            // `sl-viewer-avatar-debug`. Only the avatar pies carry them.
+            "textures" if action.element == AVATAR_MENU_ELEMENT => {
+                textures.write(crate::intents::OpenAvatarTextures { agent });
+            }
+            "dump-xml" if action.element == AVATAR_MENU_ELEMENT => {
+                dumps.write(crate::intents::DumpAppearanceXml { agent });
             }
             // Pay the person (from an attachment's pie, its wearer, as the
             // reference's `handle_give_money_dialog` pays an attachment's

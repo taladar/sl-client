@@ -4425,7 +4425,10 @@ impl Plugin for InventoryActionsPlugin {
                 )
                     .chain(),
             )
-            .add_plugins(crate::marketplace::MarketplacePlugin);
+            .add_plugins((
+                crate::marketplace::MarketplacePlugin,
+                crate::refresh_attachments::RefreshAttachmentsPlugin,
+            ));
     }
 }
 

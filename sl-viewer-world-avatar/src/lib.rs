@@ -29,6 +29,8 @@
 )]
 
 pub mod animation_explorer;
+pub mod animation_info;
+pub mod animation_speed;
 pub mod animations;
 pub mod animesh;
 pub mod appearance;
@@ -48,6 +50,7 @@ pub mod body_physics;
 pub mod chat_bubbles;
 pub mod derender;
 pub mod first_person;
+pub mod force_default_params;
 pub mod gpu_avatar_spike;
 pub mod gpu_avatars;
 pub mod ground;
@@ -66,6 +69,7 @@ pub mod name_tag_rez;
 mod plugin;
 pub mod procedural;
 pub mod reach;
+pub mod rebake;
 pub mod replay_bundle;
 pub mod resync_animations;
 pub mod rigged_attachments;

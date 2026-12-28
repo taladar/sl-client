@@ -1227,6 +1227,17 @@ impl AvatarState {
         self.pose_inputs_generation = self.pose_inputs_generation.wrapping_add(1);
     }
 
+    /// The joint overrides of each rigged mesh `agent` wears, by mesh id —
+    /// what an appearance dump reports joint by joint (which mesh wins, and how
+    /// many meshes move it). `None` when the avatar wears no such rig.
+    #[must_use]
+    pub fn joint_overrides_by_mesh(
+        &self,
+        agent: AgentKey,
+    ) -> Option<&HashMap<Uuid, JointOverrides>> {
+        self.joint_overrides.get(&agent)
+    }
+
     /// The effective joint position overrides for `agent` (R1): the per-joint winner
     /// across every worn rigged mesh, resolved to the **highest mesh id** on a
     /// conflict (the reference viewer's `findActiveOverride`) with the scale lock

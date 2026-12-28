@@ -81,9 +81,16 @@ impl Plugin for AvatarAnimationPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<crate::stop_animations::StopOwnAnimations>();
         app.add_message::<crate::resync_animations::ResyncAnimations>();
+        app.add_message::<crate::animation_speed::AnimationSpeedRequest>();
+        app.init_resource::<crate::animation_speed::AnimationSpeed>();
         app.add_systems(
             Update,
             (
+                // Develop ▸ Avatar ▸ Animation Speed, before either driver
+                // scales its clocks by it.
+                crate::animation_speed::apply_animation_speed_requests
+                    .before(WorldPhase::AvatarSkeletonsDriven)
+                    .before(crate::animesh::drive_control_avatars),
                 update_animation_caps,
                 ingest_avatar_animations,
                 poll_animations,
@@ -631,6 +638,12 @@ impl PlayState {
     pub(crate) const fn order(&self) -> u64 {
         self.order
     }
+
+    /// Move the start stamp by `seconds` — how a time factor scales this
+    /// animation's clock ([`crate::animation_speed`]).
+    pub(crate) fn shift_start(&mut self, seconds: f32) {
+        self.start += seconds;
+    }
 }
 
 /// What the run-out check ([`take_run_out`]) knows about one playing
@@ -1170,6 +1183,22 @@ impl AnimationPlayback {
         .collect()
     }
 
+    /// Visit every play state of every avatar — the simulator-driven set and
+    /// both client-driven sets — with the avatar it belongs to.
+    pub(crate) fn for_each_play_state(&mut self, mut visit: impl FnMut(AgentKey, &mut PlayState)) {
+        for set in [
+            &mut self.playing,
+            &mut self.client_locomotion,
+            &mut self.client_typing,
+        ] {
+            for (&agent, anims) in set.iter_mut() {
+                for play in anims.values_mut() {
+                    visit(agent, play);
+                }
+            }
+        }
+    }
+
     /// Advance the speed-scaled playback clocks (P31.14): every
     /// [`Walk`](KeyframeMotionClass::Walk) motion an avatar is playing has its sampling
     /// clock advanced by `dt * walk_speed(agent)` rather than by `dt`, so the walk
@@ -1509,7 +1538,7 @@ fn mini_pose_subset(
 /// What [`drive_avatar_skeletons`] leaves out of a signalled set: derendered
 /// animations, and the own avatar's default motions the animation overrider
 /// replaces (the identity and the overrides absent in an app without a
-/// session or the overrider).
+/// session or the overrider) — and the speed its clocks run at.
 #[derive(SystemParam)]
 pub(crate) struct SignalledFilters<'w> {
     /// The derender list's blacklisted animations.
@@ -1518,6 +1547,9 @@ pub(crate) struct SignalledFilters<'w> {
     identity: Option<Res<'w, SlIdentity>>,
     /// What the overrider replaces.
     overrides: Option<Res<'w, sl_viewer_world_api::OwnMotionOverrides>>,
+    /// The animation speed (Develop ▸ Avatar ▸ Animation Speed), absent in an
+    /// app without the avatar plugin.
+    speed: Option<Res<'w, crate::animation_speed::AnimationSpeed>>,
 }
 
 /// Resolve each rigged avatar's per-joint animation pose from the motions it is
@@ -1551,6 +1583,15 @@ pub(crate) fn drive_avatar_skeletons(
         .identity
         .as_ref()
         .and_then(|identity| identity.agent_id);
+    // Develop ▸ Avatar ▸ Animation Speed: scale every clock that was already
+    // running over this frame, before anything starts or ends on it.
+    if let Some(speed) = filters.speed.as_deref()
+        && !speed.is_normal()
+    {
+        crate::animation_speed::scale_clocks(playback, dt, |agent| {
+            speed.factor_for(agent, own_agent)
+        });
+    }
     // Reconcile the playback clock with each authoritative animation set.
     for event in events.read() {
         if let SlSessionEvent::AvatarAnimation {

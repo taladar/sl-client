@@ -202,9 +202,9 @@ blockers of `viewer-vintage-bottom-bar`, whose utility cluster carries its
 button.
 
 The recovery verbs sit in the same place: `viewer-stop-all-animations`
-("I'm stuck in a pose") and `viewer-resync-animations` are done, which
-leaves the Rebake half of `viewer-avatar-debug-tools` — the universal "I am a
-cloud" fix, which every resident uses and we have no path to.
+("I'm stuck in a pose"), `viewer-resync-animations` and the Rebake (Avatar
+Health ▸ Force Appearance Update, the universal "I am a cloud" fix) and
+Refresh Attachments of `viewer-avatar-debug-tools` are all done.
 
 ### 1.3 Outfits — you can dress, but you cannot keep what you put on
 

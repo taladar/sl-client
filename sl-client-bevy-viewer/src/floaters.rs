@@ -181,6 +181,17 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: "avatar-textures",
+        summary: "Avatar Textures: every texture slot of one avatar by body region, each a \
+                  masked thumbnail captioned with its slot and short texture id.",
+        spec: crate::avatar_debug::textures_floater::avatar_textures_floater_spec,
+        content: crate::avatar_debug::textures_floater::spawn_avatar_textures_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_avatar_textures.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: "block-by-name",
         summary: "Block Object by Name: the name field and the Block / Cancel row — the by-name \
                   half of the mute list, which has no picker to open.",

@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 239 |
+| ready | 240 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1789 |
+| done | 1790 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2262** |
+| **total** | **2264** |
 
 ## ideas (135)
 
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (239)
+## ready (240)
 
 ### viewer
 
@@ -345,8 +345,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Autopilot core + click-to-walk (blocked by `viewer-input-action-map` (done))
 - [`viewer-avatar-alignment-tools`](ready/viewer-avatar-alignment-tools.md) —
   Face-nearest and avatar fine-alignment tools
-- [`viewer-avatar-debug-tools`](ready/viewer-avatar-debug-tools.md) — Avatar
-  debug & maintenance tools (incl. Rebake)
 - [`viewer-avatar-keyframe-constraints`](ready/viewer-avatar-keyframe-constraints.md)
   — Apply an animation's own joint constraints (ground and body-volume targets)
 - [`viewer-avatar-moderation-actions`](ready/viewer-avatar-moderation-actions.md)
@@ -356,6 +354,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   off-screen avatar preview that plays a chosen animation, in a window
 - [`viewer-avatar-skeleton-recovery`](ready/viewer-avatar-skeleton-recovery.md)
   — Undeform / reset skeleton for the own avatar
+- [`viewer-avatar-test-male-female`](ready/viewer-avatar-test-male-female.md) —
+  Advanced ▸ Avatar ▸ Character Tests ▸ Test Male / Test Female
 - [`viewer-bake-cof-layer-order`](ready/viewer-bake-cof-layer-order.md) —
   Client-side bake honours COF layer-ordering tokens
 - [`viewer-bake-publish-morph-mask`](ready/viewer-bake-publish-morph-mask.md) —
@@ -365,6 +365,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-ui-widget-scaffold` (done))
 - [`viewer-build-align-tool`](ready/viewer-build-align-tool.md) — Object align
   tool (QToolAlign) — bbox align / pack
+- [`viewer-build-allow-select-avatar`](ready/viewer-build-allow-select-avatar.md)
+  — Advanced ▸ Avatar ▸ Character Tests ▸ Allow Select Avatar
 - [`viewer-build-copy-paste-params`](ready/viewer-build-copy-paste-params.md) —
   Build floater — per-tab parameter copy / paste
 - [`viewer-build-create-tool-options`](ready/viewer-build-create-tool-options.md)
@@ -1039,7 +1041,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1789)
+## done (1790)
 
 ### protocol
 
@@ -1741,6 +1743,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-avatar-dead-reckoning-translation-rubberband`](done/viewer-avatar-dead-reckoning-translation-rubberband.md)
   — Ease the avatar's rendered translation toward truth (dead-reckoning
   rubberband)
+- [`viewer-avatar-debug-tools`](done/viewer-avatar-debug-tools.md) — Avatar
+  debug & maintenance tools (incl. Rebake)
 - [`viewer-avatar-face-bone-shape-brow-spike`](done/viewer-avatar-face-bone-shape-brow-spike.md)
   — Mesh-head brow spikes forward from face-bone shape deformation
 - [`viewer-avatar-falls-through-ground`](done/viewer-avatar-falls-through-ground.md)

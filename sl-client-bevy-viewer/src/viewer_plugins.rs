@@ -556,6 +556,10 @@ impl Plugin for ViewerEditPlugins {
         // The Animation Overrider (viewer-animation-overrider): the sets
         // under #Firestorm/#AO, the own motions they replace, and its window.
         app.add_plugins(crate::ao::AoPlugin);
+        // The avatar debugging tools (viewer-avatar-debug-tools): Appearance
+        // To XML, Grab Baked Texture, Dump Local Textures and the Avatar
+        // Textures window.
+        app.add_plugins(crate::avatar_debug::AvatarDebugPlugin);
         // The scaffold the asset editors share: the chrome their windows are
         // made of, and the guard that asks before a close throws unsaved work
         // away (viewer-audit-asset-editor-scaffold).

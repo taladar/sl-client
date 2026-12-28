@@ -318,6 +318,66 @@ derender-type-sound = Sound
 derender-type-animation = Animation
 derender-type-texture = Texture
 
+## The avatar debugging tools (viewer-avatar-debug-tools).
+
+# The save choosers of Appearance To XML and Grab Baked Texture.
+avatar-debug-appearance-xml-title = Save the appearance as XML
+avatar-debug-xml-filter = XML files
+avatar-debug-grab-baked-title = Save the baked texture
+avatar-debug-png-filter = PNG images
+# Said once a grabbed bake is written.
+avatar-debug-grab-baked-saved = Saved the baked texture to { $path }
+
+# The Avatar Textures window: its title (followed by the avatar's name), the
+# name standing for an avatar no longer here, and the god-only dump button.
+avatar-textures-title = Avatar Textures
+avatar-textures-invalid = Invalid Avatar
+avatar-textures-dump = Dump IDs to Console
+# The slot labels, the reference's floater_avatar_textures.xml.
+avatar-textures-hair = Hair
+avatar-textures-hair-alpha = Hair Alpha
+avatar-textures-hair-tattoo = Hair Tattoo
+avatar-textures-head = Head
+avatar-textures-makeup = Makeup
+avatar-textures-head-alpha = Head Alpha
+avatar-textures-head-tattoo = Head Tattoo
+avatar-textures-head-universal-tattoo = Head Unv Tattoo
+avatar-textures-eyes = Eyes
+avatar-textures-eye = Eye
+avatar-textures-eyes-alpha = Eyes Alpha
+avatar-textures-eyes-tattoo = Eyes Tattoo
+avatar-textures-upper-body = Upper Body
+avatar-textures-upper-bodypaint = Upper BodyPaint
+avatar-textures-undershirt = Undershirt
+avatar-textures-gloves = Gloves
+avatar-textures-shirt = Shirt
+avatar-textures-upper-jacket = Upper Jacket
+avatar-textures-upper-alpha = Upper Alpha
+avatar-textures-upper-tattoo = Upper Tattoo
+avatar-textures-upper-universal-tattoo = Upper Unv Tattoo
+avatar-textures-lower-body = Lower Body
+avatar-textures-lower-bodypaint = Lower BodyPaint
+avatar-textures-underpants = Underpants
+avatar-textures-socks = Socks
+avatar-textures-shoes = Shoes
+avatar-textures-pants = Pants
+avatar-textures-jacket = Jacket
+avatar-textures-lower-alpha = Lower Alpha
+avatar-textures-lower-tattoo = Lower Tattoo
+avatar-textures-lower-universal-tattoo = Lower Unv Tattoo
+avatar-textures-skirt = Skirt
+avatar-textures-skirt-tattoo = Skirt Tattoo
+avatar-textures-left-arm = Left Arm
+avatar-textures-left-arm-tattoo = Left Arm Tattoo
+avatar-textures-left-leg = Left Leg
+avatar-textures-left-leg-tattoo = Left Leg Tattoo
+avatar-textures-aux1 = AUX 1
+avatar-textures-aux1-tattoo = AUX 1 Tattoo
+avatar-textures-aux2 = AUX 2
+avatar-textures-aux2-tattoo = AUX 2 Tattoo
+avatar-textures-aux3 = AUX 3
+avatar-textures-aux3-tattoo = AUX 3 Tattoo
+
 ## The Avatar Render Settings floater (viewer-avatar-render-settings-manager) —
 ## the standing per-avatar exceptions to the automatic complexity limit.
 
@@ -5883,7 +5943,29 @@ menu-bar-stand-up = Stand Up
 menu-bar-avatar-health = Avatar Health
 menu-bar-stop-animations = Stop Avatar Animations
 menu-bar-stop-animations-revoke = Stop Avatar Animations & Revoke Permissions
+menu-bar-rebake = Force Appearance Update (Rebake)
+menu-bar-refresh-attachments = Refresh Attachments
 menu-bar-advanced = Advanced
+# Advanced ▸ Avatar, the reference's Develop ▸ Avatar debugging tools.
+menu-bar-avatar-debug = Avatar
+menu-bar-grab-baked = Grab Baked Texture
+menu-bar-grab-iris = Iris
+menu-bar-grab-head = Head
+menu-bar-grab-upper = Upper Body
+menu-bar-grab-lower = Lower Body
+menu-bar-grab-skirt = Skirt
+menu-bar-character-tests = Character Tests
+menu-bar-appearance-to-xml = Appearance To XML
+menu-bar-toggle-character-geometry = Toggle Character Geometry
+menu-bar-animation-speed = Animation Speed
+menu-bar-animations-faster = All Animations 10% Faster
+menu-bar-animations-slower = All Animations 10% Slower
+menu-bar-animations-reset-speed = Reset All Animation Speed
+menu-bar-slow-motion = Slow Motion Animations
+menu-bar-force-params-default = Force Params to Default
+menu-bar-animation-info = Animation Info
+menu-bar-debug-avatar-textures = Debug Avatar Textures
+menu-bar-dump-local-textures = Dump Local Textures
 menu-bar-script-errors = Script Errors…
 menu-bar-debug-settings = Debug settings…
 menu-bar-collect-protocol-diagnostics = Collect Protocol Diagnostics

@@ -4,7 +4,7 @@ title: Screen-size mesh LOD for rigged avatar meshes (on-screen crowd draw)
 topic: viewer
 status: ready
 origin: GPU-avatar Phase 5 crowd measurement (2026-08-14)
-refs: [viewer-perf-render-app-bound-frame, viewer-perf-gpu-avatar-phase5-lod-polish, viewer-avatar-impostors-billboard]
+refs: [viewer-perf-render-app-bound-frame, viewer-perf-gpu-avatar-phase5-lod-polish, viewer-avatar-impostors-billboard, viewer-avatar-debug-tools]
 ---
 
 Context: [context/viewer.md](../context/viewer.md).
@@ -57,3 +57,15 @@ on a worn rigged mesh it takes the **whole** diagonal of the wearer's
 `getLastAnimExtents()` (*"preserve old BinRadius behavior - 2x off"*). Use that
 radius here, not the `LodScaleBias` the unrigged volumes take
 ([[prim-shape-exact-curve-byte-checks]]).
+
+## Addendum: Develop ▸ Avatar ▸ Disable LOD (2026-12-28)
+
+Moved here from [[viewer-avatar-debug-tools]]: the reference's avatar
+**Disable LOD** toggle (`Advanced.ToggleDisableLOD`, flipping
+`LLViewerJoint::sDisableLOD`, which makes `LLAvatarJoint`'s per-joint mesh
+pick always take the finest base-body LOD whatever the pixel area). Only the
+base body's `lod = 0` parts are loaded today (`sl-viewer-kit`'s
+`avatar_assets`), so there is nothing to disable yet; once avatars have
+base-body LOD levels (the coarser `.llm` parts picked by pixel area), add the
+check to Advanced ▸ Avatar (`AVATAR_DEBUG_MENU` in
+`sl-client-bevy-viewer/src/menu_bar.rs`) pinning them at full detail.

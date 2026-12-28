@@ -783,3 +783,22 @@ pub struct BuyParcelPassAt {
     /// The region-local north metre.
     pub y: f32,
 }
+
+/// A request to show an avatar's texture slots in the Avatar Textures window
+/// — the avatar pies' *Textures* (`Avatar.Debug`) and Advanced ▸ Avatar ▸
+/// *Debug Avatar Textures*. Read by `sl-viewer-avatar-debug`.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenAvatarTextures {
+    /// Whose textures.
+    pub agent: AgentKey,
+}
+
+/// A request to write an avatar's appearance out as an archetype XML file —
+/// the avatar pies' *Dump XML* and Advanced ▸ Avatar ▸ Character Tests ▸
+/// *Appearance To XML* (`Advanced.AppearanceToXML`). Read by
+/// `sl-viewer-avatar-debug`, which asks where to save it.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DumpAppearanceXml {
+    /// Whose appearance.
+    pub agent: AgentKey,
+}

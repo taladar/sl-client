@@ -178,6 +178,19 @@ pub struct ControlAvatarState {
 const MAX_SIGNALLED_PARTS: usize = 4096;
 
 impl ControlAvatarState {
+    /// Scale every playing animesh animation's clock by `factor` over a frame
+    /// of `dt` seconds ([`crate::animation_speed`]): the reference's
+    /// `set_all_animation_time_factors` reaches every character, control
+    /// avatars included.
+    pub fn scale_clocks(&mut self, dt: f32, factor: f32) {
+        if (factor - 1.0).abs() < f32::EPSILON {
+            return;
+        }
+        for play in self.playing.values_mut().flat_map(HashMap::values_mut) {
+            play.shift_start(dt * (1.0 - factor));
+        }
+    }
+
     /// The animesh root objects that currently have a control avatar, in no
     /// particular order.
     ///
@@ -464,9 +477,14 @@ pub(crate) fn drive_control_avatars(
     state: Res<sl_viewer_world_api::ObjectState>,
     mut control: ResMut<ControlAvatarState>,
     body: Option<Res<AvatarBody>>,
+    speed: Option<Res<crate::animation_speed::AnimationSpeed>>,
 ) {
     let now = time.elapsed_secs();
     let control = control.as_mut();
+    // Develop ▸ Avatar ▸ Animation Speed reaches control avatars too.
+    if let Some(speed) = speed.as_deref() {
+        control.scale_clocks(time.delta_secs(), speed.factor());
+    }
     // Reconcile the playback clock with each authoritative animation set. The
     // key is the *sender part*, kept even while the part is untracked — the
     // message routinely precedes the part's first `ObjectUpdate`.

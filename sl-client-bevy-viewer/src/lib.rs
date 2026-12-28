@@ -36,6 +36,7 @@
 
 mod about_floater;
 pub(crate) use sl_viewer_ao as ao;
+pub(crate) use sl_viewer_avatar_debug as avatar_debug;
 pub(crate) use sl_viewer_chat_commands as chat_commands;
 pub(crate) use sl_viewer_gestures as gestures;
 pub(crate) use sl_viewer_money::buy_currency;

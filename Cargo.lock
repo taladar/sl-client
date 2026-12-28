@@ -9137,6 +9137,7 @@ dependencies = [
  "sl-viewer-asset-editors",
  "sl-viewer-audio",
  "sl-viewer-automation",
+ "sl-viewer-avatar-debug",
  "sl-viewer-chat",
  "sl-viewer-chat-commands",
  "sl-viewer-driver",
@@ -9993,6 +9994,30 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "sl-viewer-avatar-debug"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bytes",
+ "fs-err",
+ "image",
+ "pretty_assertions",
+ "sl-avatar",
+ "sl-client-bevy",
+ "sl-viewer-intents",
+ "sl-viewer-inventory",
+ "sl-viewer-kit",
+ "sl-viewer-notifications",
+ "sl-viewer-pickers",
+ "sl-viewer-platform",
+ "sl-viewer-social",
+ "sl-viewer-ui-core",
+ "sl-viewer-ui-widgets",
+ "sl-viewer-world-api",
+ "sl-viewer-world-avatar",
 ]
 
 [[package]]

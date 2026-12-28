@@ -143,6 +143,38 @@ impl OwnBakeInputs {
         self.stage == BakeInputStage::Ready
     }
 
+    /// Whether the grid bakes our avatar centrally (Second Life), so no
+    /// client-side composite is assembled and the bakes are the grid's.
+    #[must_use]
+    pub const fn is_server_bake_grid(&self) -> bool {
+        self.server_bake_grid
+    }
+
+    /// The client-side composite of `region` — the image this viewer drapes
+    /// over our own body and, where the grid takes uploads, publishes — once
+    /// the inputs are assembled; `None` before that, on a grid that bakes
+    /// centrally, and for a region nothing worn feeds. Composited on each call.
+    #[must_use]
+    pub fn composite(&self, region: BakeRegion) -> Option<sl_client_bevy::DecodedTexture> {
+        if !self.is_ready() || self.server_bake_grid {
+            return None;
+        }
+        crate::avatars::composite_own_region(self, region)
+    }
+
+    /// Whether [`composite`](Self::composite) has an image for `region`, without
+    /// compositing it.
+    #[must_use]
+    pub fn has_composite(&self, region: BakeRegion) -> bool {
+        self.is_ready() && !self.server_bake_grid && !self.region_layers(region).is_empty()
+    }
+
+    /// Every worn wearable's parsed asset, with the item that wears it, in
+    /// worn order.
+    pub fn worn_wearable_assets(&self) -> impl Iterator<Item = (InventoryKey, &WearableAsset)> {
+        self.assets.iter().map(|worn| (worn.item, &worn.asset))
+    }
+
     /// The worn wearables' `(type, asset id)` in worn order — what the
     /// reference hashes each bake's cache id from
     /// (`LLWearableData::computeBakedTextureHash`, here

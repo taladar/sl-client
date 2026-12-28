@@ -184,6 +184,35 @@ impl ServerBakeState {
         self.stage = BakeStage::FoldersRequested;
         self.attempts = 0;
     }
+
+    /// Ask the grid to bake our appearance again, as Avatar Health ▸ *Force
+    /// Appearance Update (Rebake)* does (`handle_rebake_textures`): with the
+    /// `IncrementCOFVersion` capability the Current Outfit Folder version is
+    /// bumped first and the bake requested at the new one
+    /// (`syncCofVersionAndRefresh`), otherwise a bake is requested at the
+    /// version the folders hold (`requestServerAppearanceUpdate`). A round
+    /// under way bakes once more after it; a refresh under way already ends in
+    /// a bake. Whether there was anything to ask: `false` on a grid that does
+    /// not bake centrally.
+    pub(crate) fn force_rebake(&mut self, writer: &mut MessageWriter<SlCommand>) -> bool {
+        if !self.cap_available {
+            return false;
+        }
+        if self.in_handshake() {
+            self.outfit_during_round = OutfitDuringRound::Changed;
+        } else if self.refresh.is_some() {
+            // The refresh in flight ends in a bake request.
+        } else if self.increment_available {
+            writer.write(SlCommand(Command::IncrementCofVersion));
+            self.refresh = Some(CofRefresh {
+                retries: 0,
+                retry_at: None,
+            });
+        } else {
+            self.start_round(writer);
+        }
+        true
+    }
 }
 
 /// The version of the agent's Current Outfit Folder in the inventory-folder
@@ -606,6 +635,37 @@ mod tests {
         assert!(matches!(
             commands.as_slice(),
             [Command::RequestServerAppearanceUpdate { cof_version: 9 }]
+        ));
+        Ok(())
+    }
+
+    /// A forced rebake bumps the Current Outfit Folder version and bakes at the
+    /// version the grid returns, as `syncCofVersionAndRefresh` does.
+    #[test]
+    fn a_forced_rebake_increments_the_cof_version_and_bakes() -> Result<(), String> {
+        use bevy::prelude::{MessageWriter, ResMut};
+        let mut world = bake_world();
+        offer_caps(&mut world)?;
+        let asked = world
+            .run_system_once(
+                |mut state: ResMut<ServerBakeState>, mut writer: MessageWriter<SlCommand>| {
+                    state.force_rebake(&mut writer)
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        assert!(asked);
+        let (commands, _) = step(&mut world, Vec::new())?;
+        assert!(matches!(
+            commands.as_slice(),
+            [Command::IncrementCofVersion]
+        ));
+        let (commands, _) = step(
+            &mut world,
+            vec![SlSessionEvent::CofVersionIncremented { version: Some(5) }],
+        )?;
+        assert!(matches!(
+            commands.as_slice(),
+            [Command::RequestServerAppearanceUpdate { cof_version: 5 }]
         ));
         Ok(())
     }

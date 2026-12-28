@@ -459,6 +459,23 @@ impl AvatarAssetLibrary {
             .collect()
     }
 
+    /// Every body attachment point's name (`Chest`, `Left Hand`), the index
+    /// of the skeleton joint it hangs from and its local offset from that joint
+    /// (Second Life Z-up metres) — what an appearance dump lists. HUD points,
+    /// which hang from no skeleton joint, are left out.
+    #[must_use]
+    pub fn named_attachment_points(&self) -> Vec<(&str, usize, [f32; 3])> {
+        self.attachment_points
+            .all()
+            .iter()
+            .filter_map(|def| {
+                self.skeleton
+                    .find(&def.joint)
+                    .map(|joint| (def.name.as_str(), joint, def.position))
+            })
+            .collect()
+    }
+
     /// The HUD attachment-point table from `avatar_lad.xml` (P35.1): for each
     /// `hud="true"` `<attachment_point>`, its raw numeric id paired with its fixed
     /// local offset from the `mScreen` pseudo-joint.
