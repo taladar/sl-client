@@ -949,9 +949,19 @@ pub fn apply_rigged_attachments(
         }
         match (animesh, bind_agent) {
             (Some((object, _entity)), _) => {
-                mirrors
-                    .control
-                    .record_overrides(object, key.uuid(), overrides);
+                // The part holding the mesh is remembered with it, so the
+                // overrides leave with the part when it is deleted or unlinked
+                // (`prune_control_avatars`).
+                if let Some(part) = mirrors
+                    .state
+                    .objects()
+                    .get(&scoped)
+                    .map(|tracked| tracked.full_key)
+                {
+                    mirrors
+                        .control
+                        .bind_part(object, part, key.uuid(), overrides);
+                }
             }
             (None, Some(agent)) => {
                 // The overrides, the worn mesh (for the avatar-state dump,
@@ -1041,7 +1051,8 @@ pub(crate) fn spawn_animesh_control_avatars(
 /// tracked — removed, or its region left. The skeleton entities parent under the
 /// object entity, so Bevy's recursive despawn already took them with the object;
 /// this only clears the stale [`ControlAvatarState`] bookkeeping, so a re-rez
-/// rebuilds a fresh control avatar.
+/// rebuilds a fresh control avatar. A surviving animesh's rigged part that was
+/// deleted or unlinked releases its mesh's joint overrides here too.
 ///
 /// The **signalled-animation sets are deliberately not pruned here** (P29.2):
 /// an `ObjectAnimation` routinely arrives before its part's first
@@ -1062,6 +1073,21 @@ pub(crate) fn prune_control_avatars(
         .collect();
     control.retain(|object| live.contains(&object));
     control.bound_signalled(|part| live.contains(&part));
+    // A rigged part deleted from a surviving animesh, or unlinked from it,
+    // takes its mesh's joint overrides along: the part must still be tracked
+    // and still resolve to the root it bound to.
+    let bound = control.bound_parts();
+    if bound.is_empty() {
+        return;
+    }
+    let parts: HashSet<ObjectKey> = bound.iter().map(|&(_root, part)| part).collect();
+    let scoped_by_full = state.scoped_by_full_keys(&parts);
+    let _dropped = control.release_departed_parts(|root, part| {
+        scoped_by_full
+            .get(&part)
+            .and_then(|&scoped| animesh_root(&state, scoped))
+            .is_some_and(|(resolved, _entity)| resolved == root)
+    });
 }
 
 /// One skinned attachment's identity and rig: what it is, whose skeleton it
@@ -1365,12 +1391,13 @@ fn log_rigged_face(mesh_key: MeshKey, index: usize, face: &TextureFace, bom: Opt
 mod tests {
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::prelude::{ChildOf, Entity, Vec3, World};
-    use pretty_assertions::assert_eq;
+    use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_bevy::{
         AgentKey, CircuitId, ObjectKey, PrimLod, RegionLocalObjectId, ScopedObjectId, SlIdentity,
         Uuid, pcode,
     };
 
+    use crate::animesh::ControlAvatarState;
     use crate::avatars::AvatarBody;
     use sl_viewer_world_api::{
         AvatarState, HudState, INITIAL_TREE_TIER, ObjectState, ShapeFingerprint, TrackedObject,
@@ -1379,7 +1406,7 @@ mod tests {
 
     use super::{
         AttachmentAdoptSkipLog, RigPlacement, adopt_pending_attachments, own_wearer_first,
-        rig_placement,
+        prune_control_avatars, rig_placement,
     };
 
     /// A boxed test error, so a test can use `?`.
@@ -1611,5 +1638,116 @@ mod tests {
             RigPlacement::Unresolved,
             "an untracked object"
         );
+    }
+
+    /// A rig moving joint `joint` up by `metres`.
+    fn rig(joint: usize, metres: f32) -> sl_client_bevy::JointOverrides {
+        let mut overrides = sl_client_bevy::JointOverrides::default();
+        overrides.set_position(joint, Vec3::new(0.0, 0.0, metres));
+        overrides
+    }
+
+    /// The grid-wide key of the linkset object with local id `id`.
+    fn linkset_key(id: u32) -> ObjectKey {
+        ObjectKey::from(Uuid::from_u128(0x0a_0000 | u128::from(id)))
+    }
+
+    /// Which of the joints the tests' rigs move (0 to 9) the control avatar of
+    /// `root` moves, in order.
+    fn animesh_moved_joints(world: &World, root: ObjectKey) -> Vec<usize> {
+        let effective = world
+            .resource::<ControlAvatarState>()
+            .effective_overrides(root);
+        (0..10)
+            .filter(|joint| effective.position(*joint).is_some())
+            .collect()
+    }
+
+    /// A rigged part unlinked from an animated object, or deleted from it,
+    /// takes its rig's joint overrides off the control avatar's skeleton
+    /// (`LLControlAvatar::updateAttachmentOverrides` from
+    /// `unlinkControlAvatar` and `markDead`), and the parts still linked keep
+    /// theirs.
+    #[test]
+    fn a_rigged_part_leaving_an_animesh_takes_its_joint_overrides_along() -> Result<(), TestError> {
+        let circuit = CircuitId::new(1);
+        let scoped = move |id: u32| ScopedObjectId::new(circuit, RegionLocalObjectId(id));
+        let mut world = World::new();
+        let mut state = ObjectState::default();
+        // The animated root 1 with rigged children 2, 3 and 4.
+        for (id, parent) in [(1, 1), (2, 1), (3, 1), (4, 1)] {
+            let entity = world.spawn_empty().id();
+            let _replaced = state.insert_tracked(
+                scoped(id),
+                TrackedObject {
+                    full_key: linkset_key(id),
+                    parent: scoped(parent),
+                    is_root: parent == id,
+                    attachment_point: None,
+                    animated: id == 1,
+                    ..worn_object(entity, entity, 0)
+                },
+            );
+        }
+        let root = linkset_key(1);
+        let mut control = ControlAvatarState::default();
+        control.insert_for_test(root, Entity::PLACEHOLDER);
+        control.bind_part(root, linkset_key(2), Uuid::from_u128(0xb2), rig(2, 0.1));
+        control.bind_part(root, linkset_key(3), Uuid::from_u128(0xb3), rig(3, 0.1));
+        control.bind_part(root, linkset_key(4), Uuid::from_u128(0xb4), rig(4, 0.1));
+        world.insert_resource(state);
+        world.insert_resource(control);
+
+        world
+            .run_system_once(prune_control_avatars)
+            .map_err(|error| format!("the prune must run: {error}"))?;
+        assert_eq!(
+            animesh_moved_joints(&world, root),
+            vec![2, 3, 4],
+            "every part is still linked"
+        );
+
+        // Part 3 is unlinked: it becomes a root of its own.
+        {
+            let mut objects = world.resource_mut::<ObjectState>();
+            let mut tracked = objects.tracked_mut(&scoped(3)).ok_or("part 3 is tracked")?;
+            tracked.parent = scoped(3);
+            tracked.is_root = true;
+        }
+        let generation = world
+            .resource::<ControlAvatarState>()
+            .overrides_generation(root);
+        world
+            .run_system_once(prune_control_avatars)
+            .map_err(|error| format!("the prune must run: {error}"))?;
+        assert_eq!(animesh_moved_joints(&world, root), vec![2, 4]);
+        assert_ne!(
+            world
+                .resource::<ControlAvatarState>()
+                .overrides_generation(root),
+            generation,
+            "the skeleton's rest rows are recomposed"
+        );
+
+        // Part 4 is deleted.
+        world
+            .run_system_once(
+                move |mut objects: bevy::prelude::ResMut<ObjectState>,
+                      mut commands: bevy::prelude::Commands| {
+                    let _dropped = objects.remove_object(scoped(4), &mut commands);
+                },
+            )
+            .map_err(|error| format!("the removal must run: {error}"))?;
+        world
+            .run_system_once(prune_control_avatars)
+            .map_err(|error| format!("the prune must run: {error}"))?;
+        assert_eq!(animesh_moved_joints(&world, root), vec![2]);
+        assert!(
+            world
+                .resource::<ControlAvatarState>()
+                .has_control_avatar(root),
+            "the animesh itself stays"
+        );
+        Ok(())
     }
 }

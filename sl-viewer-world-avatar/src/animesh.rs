@@ -115,10 +115,33 @@ struct ControlAvatar {
     /// per-avatar `joint_overrides`. Merged (highest mesh id wins per joint) into
     /// the effective set the GPU rest solve folds into the skeleton.
     overrides: HashMap<Uuid, JointOverrides>,
+    /// Which linkset part bound which rigged mesh to this skeleton, keyed by the
+    /// part's grid-wide key, so a part leaving the linkset — deleted or
+    /// unlinked — takes its mesh's overrides along
+    /// ([`release_departed_parts`](ControlAvatarState::release_departed_parts),
+    /// the reference's `updateAttachmentOverrides` from `markDead` and
+    /// `unlinkControlAvatar`).
+    parts: HashMap<ObjectKey, Uuid>,
     /// Bumped whenever [`overrides`](Self::overrides) changes, so the GPU
     /// staging re-composes this slot's rest rows only on a real change (the
     /// animesh counterpart of an avatar's `pose_inputs_generation`).
     overrides_generation: u64,
+}
+
+impl ControlAvatar {
+    /// Drop `mesh`'s joint overrides unless a part still binds it — two prims
+    /// of one linkset can share a mesh asset — bumping the override generation
+    /// when they went. Returns whether they did.
+    fn release_mesh(&mut self, mesh: Uuid) -> bool {
+        if self.parts.values().any(|&bound| bound == mesh) {
+            return false;
+        }
+        if self.overrides.remove(&mesh).is_none() {
+            return false;
+        }
+        self.overrides_generation = self.overrides_generation.wrapping_add(1);
+        true
+    }
 }
 
 /// Viewer-side animesh bookkeeping (P29): the control avatar per animated object,
@@ -235,6 +258,7 @@ impl ControlAvatarState {
             ControlAvatar {
                 root,
                 overrides: HashMap::new(),
+                parts: HashMap::new(),
                 overrides_generation: 0,
             },
         );
@@ -296,19 +320,29 @@ impl ControlAvatarState {
         self.playing.keys().copied().collect()
     }
 
-    /// Record the joint position overrides that rigged `mesh` imposes on `object`'s
-    /// control-avatar skeleton (R1), replacing any previous contribution from that
-    /// mesh. A no-op for an object with no spawned control avatar. Mirrors
-    /// [`AvatarState::record_joint_overrides`](sl_viewer_world_api::AvatarState).
-    pub(crate) fn record_overrides(
+    /// Note that the linkset `part` binds the rigged `mesh` to `object`'s
+    /// control-avatar skeleton with `overrides` (R1): records the mesh's joint
+    /// position overrides, replacing any previous contribution from that mesh,
+    /// and remembers the part as the mesh's holder so the overrides leave with
+    /// it ([`release_departed_parts`](Self::release_departed_parts)). A part
+    /// that bound another mesh first releases that one. A no-op for an object
+    /// with no spawned control avatar. Mirrors
+    /// [`AvatarState::bind_worn_rigged_mesh`](sl_viewer_world_api::AvatarState::bind_worn_rigged_mesh).
+    pub(crate) fn bind_part(
         &mut self,
         object: ObjectKey,
+        part: ObjectKey,
         mesh: Uuid,
         overrides: JointOverrides,
     ) {
         let Some(control) = self.avatars.get_mut(&object) else {
             return;
         };
+        if let Some(previous) = control.parts.insert(part, mesh)
+            && previous != mesh
+        {
+            control.release_mesh(previous);
+        }
         if control.overrides.get(&mesh) == Some(&overrides) {
             return;
         }
@@ -320,6 +354,48 @@ impl ControlAvatarState {
         // A real change: bump the generation so the GPU staging re-composes this
         // slot's rest rows (its skeleton was repositioned by the rig).
         control.overrides_generation = control.overrides_generation.wrapping_add(1);
+    }
+
+    /// Every linkset part that bound a rigged mesh to some control avatar, with
+    /// the animesh root it bound to.
+    pub(crate) fn bound_parts(&self) -> Vec<(ObjectKey, ObjectKey)> {
+        self.avatars
+            .iter()
+            .flat_map(|(&root, control)| control.parts.keys().map(move |&part| (root, part)))
+            .collect()
+    }
+
+    /// Forget each part that bound a rigged mesh to a control avatar but no
+    /// longer belongs to it — `belongs(root, part)` is `false` once the part is
+    /// deleted, gone from view or unlinked — and drop its mesh's joint
+    /// overrides unless another part still binds the same mesh, bumping the
+    /// control avatar's override generation (the reference's
+    /// `LLControlAvatar::updateAttachmentOverrides`, called from `markDead` and
+    /// `unlinkControlAvatar`). Returns how many meshes' overrides were dropped.
+    pub(crate) fn release_departed_parts(
+        &mut self,
+        belongs: impl Fn(ObjectKey, ObjectKey) -> bool,
+    ) -> usize {
+        let mut dropped: usize = 0;
+        for (&root, control) in &mut self.avatars {
+            let departed: Vec<(ObjectKey, Uuid)> = control
+                .parts
+                .iter()
+                .filter(|&(&part, _mesh)| !belongs(root, part))
+                .map(|(&part, &mesh)| (part, mesh))
+                .collect();
+            for (part, mesh) in departed {
+                let _link = control.parts.remove(&part);
+                if control.release_mesh(mesh) {
+                    debug!(
+                        "animesh {root}: part {part} left the linkset, its rigged mesh {mesh}'s \
+                         joint overrides are dropped"
+                    );
+                    dropped = dropped.saturating_add(1);
+                }
+            }
+        }
+        dropped
     }
 
     /// Drop the joint position overrides of every rigged mesh `object`'s
@@ -342,6 +418,21 @@ impl ControlAvatarState {
             control.overrides_generation = control.overrides_generation.wrapping_add(1);
         }
         dropped
+    }
+
+    /// File a control avatar for `object` with `root` as its skeleton root,
+    /// without the spawn [`ensure_spawned`](Self::ensure_spawned) commands.
+    #[cfg(test)]
+    pub(crate) fn insert_for_test(&mut self, object: ObjectKey, root: Entity) {
+        let _prev = self.avatars.insert(
+            object,
+            ControlAvatar {
+                root,
+                overrides: HashMap::new(),
+                parts: HashMap::new(),
+                overrides_generation: 0,
+            },
+        );
     }
 
     /// Whether `object` has a control avatar.
@@ -633,7 +724,7 @@ pub(crate) fn publish_control_avatars(
 #[cfg(test)]
 mod tests {
     use super::ControlAvatarState;
-    use pretty_assertions::assert_eq;
+    use pretty_assertions::{assert_eq, assert_ne};
     use sl_client_bevy::{ObjectKey, Uuid};
 
     /// A part of an animesh in view.
@@ -705,6 +796,82 @@ mod tests {
             wave_order > dance_order,
             "the higher UUID is the more recent: wave {wave_order:?}, dance {dance_order:?}"
         );
+    }
+
+    /// The animesh root of the joint-override tests.
+    fn root() -> ObjectKey {
+        ObjectKey::from(Uuid::from_u128(0x0A0))
+    }
+
+    /// A rig moving joint `joint` up by `metres`.
+    fn rig(joint: usize, metres: f32) -> sl_client_bevy::JointOverrides {
+        let mut overrides = sl_client_bevy::JointOverrides::default();
+        overrides.set_position(joint, bevy::math::Vec3::new(0.0, 0.0, metres));
+        overrides
+    }
+
+    /// Which of the joints the tests' rigs move (0 to 9) the root's effective
+    /// overrides move, in order.
+    fn moved_joints(control: &ControlAvatarState) -> Vec<usize> {
+        let effective = control.effective_overrides(root());
+        (0..10)
+            .filter(|joint| effective.position(*joint).is_some())
+            .collect()
+    }
+
+    /// A part leaving the linkset takes its mesh's overrides along and bumps
+    /// the generation; a mesh another part still binds keeps them until that
+    /// part goes too.
+    #[test]
+    fn a_departed_part_takes_its_meshes_overrides_unless_another_part_binds_it() {
+        let mut control = ControlAvatarState::default();
+        control.insert_for_test(root(), bevy::prelude::Entity::PLACEHOLDER);
+        let body = Uuid::from_u128(0xB0D);
+        let tail = Uuid::from_u128(0x7A1);
+        control.bind_part(root(), part(), body, rig(3, 0.1));
+        control.bind_part(root(), other_part(), body, rig(3, 0.1));
+        let third = ObjectKey::from(Uuid::from_u128(0x0B3));
+        control.bind_part(root(), third, tail, rig(7, 0.2));
+        assert_eq!(moved_joints(&control), vec![3, 7]);
+        let generation = control.overrides_generation(root());
+
+        assert_eq!(
+            control.release_departed_parts(|_root, key| key != third),
+            1,
+            "the tail's part is gone"
+        );
+        assert_eq!(moved_joints(&control), vec![3]);
+        assert_ne!(control.overrides_generation(root()), generation);
+
+        let generation = control.overrides_generation(root());
+        assert_eq!(
+            control.release_departed_parts(|_root, key| key != part()),
+            0,
+            "the other part still binds the body"
+        );
+        assert_eq!(moved_joints(&control), vec![3]);
+        assert_eq!(control.overrides_generation(root()), generation);
+
+        assert_eq!(control.release_departed_parts(|_root, _key| false), 1);
+        assert_eq!(moved_joints(&control), Vec::<usize>::new());
+        assert_eq!(control.bound_parts(), Vec::new());
+    }
+
+    /// A part whose mesh changes releases the mesh it bound before; binding
+    /// the same mesh again changes nothing.
+    #[test]
+    fn a_part_rebinding_another_mesh_releases_the_old_one() {
+        let mut control = ControlAvatarState::default();
+        control.insert_for_test(root(), bevy::prelude::Entity::PLACEHOLDER);
+        let before = Uuid::from_u128(0xB0D);
+        let after = Uuid::from_u128(0xB0E);
+        control.bind_part(root(), part(), before, rig(3, 0.1));
+        control.bind_part(root(), part(), after, rig(5, 0.1));
+        assert_eq!(moved_joints(&control), vec![5]);
+        let generation = control.overrides_generation(root());
+        control.bind_part(root(), part(), after, rig(5, 0.1));
+        assert_eq!(moved_joints(&control), vec![5]);
+        assert_eq!(control.overrides_generation(root()), generation);
     }
 
     /// A part not in view is left alone, and an emptied statement forgets the
