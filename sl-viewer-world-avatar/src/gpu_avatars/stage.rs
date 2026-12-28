@@ -293,6 +293,24 @@ impl GpuAvatarRegistry {
         let _prev = self.slots.insert(key, slot);
     }
 
+    /// Clear the GPU-side held rows of `key`'s slot, if it holds one: a fresh
+    /// [occupancy](Self::occupancy) stamp makes the render side zero the rows
+    /// before pass B next reads them, as for a new occupant. The skeleton
+    /// reset's GPU half ([`crate::skeleton_reset`]). Returns whether the slot
+    /// was allocated.
+    pub(crate) fn release_held(&mut self, key: PoseSlotKey) -> bool {
+        if !self.slots.contains_key(&key) {
+            return false;
+        }
+        let Some(stamp) = self.next_occupancy.checked_add(1) else {
+            return false;
+        };
+        self.next_occupancy = stamp;
+        let _prev = self.occupancy.insert(key, stamp);
+        let _held = self.mirror_held.remove(&key);
+        true
+    }
+
     /// The dense slot `key` holds, allocating one (reusing a freed one when
     /// available) and stamping a fresh [occupancy](Self::occupancy) when it
     /// holds none. `None` only on `u32` overflow, which a real scene never

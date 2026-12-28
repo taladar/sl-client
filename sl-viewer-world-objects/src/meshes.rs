@@ -413,6 +413,27 @@ impl MeshManager {
         let _previous = self.lod_inflight.insert(id, task);
     }
 
+    /// Pull a pixel-area-managed mesh up to [`MeshLod::FINEST`] now — the
+    /// reference's `forceLOD(LOD_HIGH)`, which *Reset Mesh LOD* applies to
+    /// every mesh an avatar wears. As there, the level is not pinned: the
+    /// render-priority driver ranks the mesh again on its next pass. A no-op
+    /// for a mesh that is not managed (a worn mesh fetched at its finest level
+    /// from the start), already at its finest, or mid-change. Returns whether a
+    /// change was started.
+    pub fn force_finest_lod(&mut self, id: MeshKey) -> bool {
+        let pending = self.lod_inflight.contains_key(&id);
+        let changeable = self
+            .managed
+            .get(&id)
+            .is_some_and(|state| state.current != MeshLod::FINEST)
+            && self.requests.contains_key(&id);
+        if pending || !changeable {
+            return false;
+        }
+        self.set_lod_for_area(id, MeshLod::FINEST);
+        self.lod_inflight.contains_key(&id)
+    }
+
     /// Stop pixel-area LOD managing `id` and upgrade its geometry to
     /// [`MeshLod::FINEST`] — used when a mesh is discovered to be **rigged** (a
     /// worn avatar attachment, or an animesh) *after* it was already requested as

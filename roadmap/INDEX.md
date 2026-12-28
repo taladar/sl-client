@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 238 |
+| ready | 237 |
 | blocked | 32 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1792 |
+| bugs | 8 |
+| done | 1793 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2264** |
+| **total** | **2265** |
 
 ## ideas (135)
 
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (238)
+## ready (237)
 
 ### viewer
 
@@ -352,8 +352,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-region-options-estate` (done))
 - [`viewer-avatar-preview-studio`](ready/viewer-avatar-preview-studio.md) — An
   off-screen avatar preview that plays a chosen animation, in a window
-- [`viewer-avatar-skeleton-recovery`](ready/viewer-avatar-skeleton-recovery.md)
-  — Undeform / reset skeleton for the own avatar
 - [`viewer-bake-cof-layer-order`](ready/viewer-bake-cof-layer-order.md) —
   Client-side bake honours COF layer-ordering tokens
 - [`viewer-bake-publish-morph-mask`](ready/viewer-bake-publish-morph-mask.md) —
@@ -1014,10 +1012,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
+- [`viewer-detached-rig-joint-overrides-linger`](bugs/viewer-detached-rig-joint-overrides-linger.md)
+  — A detached rigged mesh's joint overrides stay on the avatar
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1037,7 +1037,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1792)
+## done (1793)
 
 ### protocol
 
@@ -1764,6 +1764,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-avatar-render-settings-manager`](done/viewer-avatar-render-settings-manager.md)
   — Per-avatar render-settings manager (blocked by
   `viewer-avatar-complexity-limit` (done))
+- [`viewer-avatar-skeleton-recovery`](done/viewer-avatar-skeleton-recovery.md) —
+  Undeform / reset skeleton for the own avatar
 - [`viewer-avatar-state-dump-replay`](done/viewer-avatar-state-dump-replay.md) —
   Capture/replay a live avatar's full render state for offline reproduction
 - [`viewer-avatar-test-male-female`](done/viewer-avatar-test-male-female.md) —

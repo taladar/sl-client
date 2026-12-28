@@ -74,6 +74,7 @@ pub mod replay_bundle;
 pub mod resync_animations;
 pub mod rigged_attachments;
 pub mod scene_capture;
+pub mod skeleton_reset;
 pub mod stop_animations;
 pub mod typing;
 

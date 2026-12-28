@@ -81,6 +81,9 @@ impl Plugin for AvatarAnimationPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<crate::stop_animations::StopOwnAnimations>();
         app.add_message::<crate::resync_animations::ResyncAnimations>();
+        // Reset Skeleton / Undeform Avatar / Reset Mesh LOD, ordered against
+        // the own avatar's stop above.
+        crate::skeleton_reset::build(app);
         app.add_message::<crate::animation_speed::AnimationSpeedRequest>();
         app.init_resource::<crate::animation_speed::AnimationSpeed>();
         app.add_systems(
@@ -976,6 +979,14 @@ impl AnimationPlayback {
             restarted = restarted.saturating_add(stated.len());
         }
         restarted
+    }
+
+    /// Let go of `agent`'s held pose ([`AnimationPose::hold`]), so every joint
+    /// no playing animation keys returns to its rest transform — what the
+    /// reference's `resetSkeleton` does by rebuilding the joints. Returns
+    /// whether a held pose was dropped.
+    pub(crate) fn release_held(&mut self, agent: AgentKey) -> bool {
+        self.held.remove(&agent).is_some()
     }
 
     /// Begin easing out, at `now`, each of `animations` that `agent`'s

@@ -251,11 +251,12 @@ static OTHER_ADD_PIE: PieMenuDef = PieMenuDef {
 /// The nested "More >" of the other-avatar `More >` sub-pie (reference slot 5 /
 /// south-west of the first `More >`), which is where the reference buries the
 /// per-avatar debug actions. Populated from the reference's own level up to
-/// **Tex Refresh**; Tex Refresh (the manual bake re-fetch) and Textures (the
-/// Avatar Textures window) are wired, Script Info / Call / Zoom In keep their
+/// **Reset >**; Tex Refresh (the manual bake re-fetch), Textures (the Avatar
+/// Textures window) and the Reset sub-pie (shared with the self pie,
+/// [`SELF_RESET_PIE`]) are wired, Script Info / Call / Zoom In keep their
 /// reference addresses as disabled placeholders, and the reference's later
-/// Reset / Dump XML / Display tails are deferred (see the module doc's "stop
-/// there" rule).
+/// Dump XML / Display tails are deferred (see the module doc's "stop there"
+/// rule).
 static OTHER_MORE_MORE_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-avatar-more",
     entries: &[
@@ -298,6 +299,10 @@ static OTHER_MORE_MORE_PIE: PieMenuDef = PieMenuDef {
                 action: "tex-refresh",
                 when: None,
             }),
+        },
+        PieEntry {
+            at: Compass::SouthWest,
+            content: PieContent::SubPie(&SELF_RESET_PIE),
         },
     ],
 };
@@ -619,7 +624,11 @@ static SELF_TAKEOFF_PIE: PieMenuDef = PieMenuDef {
 };
 
 /// The "Reset >" sub-pie of the self "Appearance >" pie, shared verbatim by
-/// both attachment pies' reset tails ([`crate::attachment_menu`]).
+/// the other-avatar pie's nested `More >` and both attachment pies' reset
+/// tails ([`crate::attachment_menu`]): Skeleton & Animations, Skeleton and
+/// Mesh LOD, on the avatar or the attachment's wearer
+/// ([`sl_viewer_world_avatar::skeleton_reset`]). None has an enable gate, as
+/// in the reference.
 pub static SELF_RESET_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-avatar-reset",
     entries: &[
@@ -628,7 +637,7 @@ pub static SELF_RESET_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-skeleton-and-animations",
                 action: "reset-skel-anim",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
         PieEntry {
@@ -636,7 +645,7 @@ pub static SELF_RESET_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-skeleton",
                 action: "reset-skeleton",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
         PieEntry {
@@ -644,7 +653,7 @@ pub static SELF_RESET_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-mesh-lod",
                 action: "reset-mesh-lod",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
     ],
@@ -951,6 +960,10 @@ struct AvatarMenuOut<'w> {
     textures: MessageWriter<'w, crate::intents::OpenAvatarTextures>,
     /// An appearance dump.
     dumps: MessageWriter<'w, crate::intents::DumpAppearanceXml>,
+    /// A skeleton reset (the Reset sub-pie's first two slices).
+    resets: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::ResetSkeleton>,
+    /// A mesh level-of-detail reset (the Reset sub-pie's third slice).
+    lod_resets: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::ResetMeshLod>,
 }
 
 /// Rewrite the pick inspector each frame with what a pick at the cursor would
@@ -1329,6 +1342,8 @@ fn handle_avatar_menu_actions(
         mut pays,
         mut textures,
         mut dumps,
+        mut resets,
+        mut lod_resets,
     } = out;
     for action in actions.read() {
         if action.element != AVATAR_MENU_ELEMENT && action.element != ATTACHMENT_MENU_ELEMENT {
@@ -1384,6 +1399,19 @@ fn handle_avatar_menu_actions(
             }
             "tex-refresh" => {
                 refetch.write(RefetchAvatarTextures { agent });
+            }
+            // The Reset sub-pie (`Avatar.ResetSkeleton`,
+            // `Avatar.ResetSkeletonAndAnimations`, `Avatar.ResetMeshLOD`): on
+            // the avatar, or on the wearer of the attachment the pie is for, as
+            // the reference finds the selection's avatar.
+            "reset-skeleton" | "reset-skel-anim" => {
+                resets.write(sl_viewer_world_avatar::skeleton_reset::ResetSkeleton {
+                    of: sl_viewer_world_avatar::skeleton_reset::SkeletonOf::Avatar(agent),
+                    animations: action.action == "reset-skel-anim",
+                });
+            }
+            "reset-mesh-lod" => {
+                lod_resets.write(sl_viewer_world_avatar::skeleton_reset::ResetMeshLod { agent });
             }
             // The avatar's texture slots (`Avatar.Debug`) and its shape as an
             // archetype (`Advanced.AppearanceToXML`), both answered by
@@ -1624,6 +1652,33 @@ mod tests {
             (
                 "tex-refresh",
                 vec![Compass::South, Compass::SouthWest, Compass::West],
+            ),
+            (
+                "reset-skel-anim",
+                vec![
+                    Compass::South,
+                    Compass::SouthWest,
+                    Compass::SouthWest,
+                    Compass::East,
+                ],
+            ),
+            (
+                "reset-skeleton",
+                vec![
+                    Compass::South,
+                    Compass::SouthWest,
+                    Compass::SouthWest,
+                    Compass::NorthEast,
+                ],
+            ),
+            (
+                "reset-mesh-lod",
+                vec![
+                    Compass::South,
+                    Compass::SouthWest,
+                    Compass::SouthWest,
+                    Compass::North,
+                ],
             ),
             (
                 "render-fully",

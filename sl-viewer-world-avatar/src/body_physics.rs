@@ -59,6 +59,13 @@ impl BodyPhysicsMotion {
     pub(crate) fn retain(&mut self, live: &impl Fn(AgentKey) -> bool) {
         self.states.retain(|&agent, _state| live(agent));
     }
+
+    /// Start `agent`'s simulation afresh: its springs at rest, as when the
+    /// reference re-registers the physics motion on a skeleton reset with
+    /// animations. Returns whether a simulation was running.
+    pub(crate) fn restart(&mut self, agent: AgentKey) -> bool {
+        self.states.remove(&agent).is_some()
+    }
 }
 
 /// What one avatar's body-physics step reads: its ingested wearable, the pose its

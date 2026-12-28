@@ -18,8 +18,9 @@
 //!   `avatar_tex_refresh`, through [`RefetchAvatarTextures`]).
 //!
 //! The reference also resets the avatar's mesh levels of detail
-//! (`reset_mesh_lod`); this viewer draws the base body at one level only, so
-//! there is nothing to reset.
+//! (`reset_mesh_lod`). This viewer draws the base body at one level only, and
+//! the worn meshes' reset is the pies' separate Reset ▸ Mesh LOD
+//! ([`crate::skeleton_reset::ResetMeshLod`]), which a rebake does not send.
 
 use bevy::prelude::*;
 use sl_client_bevy::{SlCommand, SlIdentity};

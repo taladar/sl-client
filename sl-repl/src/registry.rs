@@ -1138,11 +1138,12 @@ fn color_or_white(
 }
 
 /// The default [`ViewerEffectData`] kind for an effect type: structured for the
-/// look-at / point-at / spiral-family types, `raw` otherwise.
+/// look-at / point-at / spiral-family / skeleton-reset types, `raw` otherwise.
 const fn default_effect_data_kind(effect_type: ViewerEffectType) -> &'static str {
     match effect_type {
         ViewerEffectType::LookAt => "lookat",
         ViewerEffectType::PointAt => "pointat",
+        ViewerEffectType::ResetSkeleton => "resetskeleton",
         ViewerEffectType::Beam
         | ViewerEffectType::Glow
         | ViewerEffectType::Point
@@ -1156,7 +1157,8 @@ const fn default_effect_data_kind(effect_type: ViewerEffectType) -> &'static str
 /// Build the [`ViewerEffectData`] for a `viewer_effect` command: an explicit
 /// `data=` selector picks the layout, otherwise it is inferred from the effect
 /// type. The structured layouts read `source`/`target`/`position` (and a
-/// `look_at`/`point_at` kind); `raw` reads a `raw=<hex>` blob.
+/// `look_at`/`point_at` kind), the skeleton reset `target` and
+/// `reset_animations`; `raw` reads a `raw=<hex>` blob.
 fn parse_effect_data(
     args: &Args,
     ctx: &dyn ReplContext,
@@ -1184,8 +1186,17 @@ fn parse_effect_data(
             target: args.opt_object(ctx, "target", 202)?,
             position: global_or_zero(args, ctx, "position", 203)?,
         }),
+        "resetskeleton" => Ok(ViewerEffectData::ResetSkeleton {
+            target: args.opt_object(ctx, "target", 202)?,
+            reset_animations: args.bool_or(ctx, "reset_animations", 207, false)?,
+            reserved_flags: 0,
+        }),
         "raw" => Ok(ViewerEffectData::Raw(args.bytes_or_empty(ctx, "raw", 206)?)),
-        _ => Err(invalid("data", &selector, "lookat|pointat|spiral|raw")),
+        _ => Err(invalid(
+            "data",
+            &selector,
+            "lookat|pointat|spiral|resetskeleton|raw",
+        )),
     }
 }
 
@@ -5619,8 +5630,8 @@ fn all_specs() -> Vec<CommandSpec> {
         CommandSpec {
             name: "viewer_effect",
             usage: "<effect_type> [id=] [agent=] [duration=] [color=<hex8>] \
-                    [data=lookat|pointat|spiral|raw] [source=] [target=] [position=<x,y,z>] \
-                    [look_at=] [point_at=] [raw=<hex>]",
+                    [data=lookat|pointat|spiral|resetskeleton|raw] [source=] [target=] \
+                    [position=<x,y,z>] [look_at=] [point_at=] [reset_animations=] [raw=<hex>]",
             build: |args, ctx| {
                 let effect_type = enum_arg(args, ctx, "effect_type", 0, parse_viewer_effect_type)?;
                 Ok(Command::ViewerEffect(vec![ViewerEffect {

@@ -58,6 +58,16 @@ impl ShapeFingerprint {
         self.pcode
     }
 
+    /// The mesh asset this shape is drawn from, when the object is a mesh
+    /// (rather than a prim or a sculpt).
+    #[must_use]
+    pub const fn mesh_key(&self) -> Option<MeshKey> {
+        match self.sculpt {
+            Some((SculptOrMeshKey::Mesh(key), _sculpt_type)) => Some(key),
+            Some((SculptOrMeshKey::Sculpt(_), _)) | None => None,
+        }
+    }
+
     /// The shape fingerprint of `object`.
     #[must_use]
     pub fn of(object: &Object) -> Self {

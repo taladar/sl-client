@@ -322,6 +322,34 @@ impl ControlAvatarState {
         control.overrides_generation = control.overrides_generation.wrapping_add(1);
     }
 
+    /// Drop the joint position overrides of every rigged mesh `object`'s
+    /// linkset no longer carries — `linked` says which mesh assets it still
+    /// does — the animesh half of a skeleton reset (see
+    /// [`AvatarState::retain_joint_overrides`](sl_viewer_world_api::AvatarState::retain_joint_overrides)).
+    /// Returns how many meshes' overrides were dropped.
+    pub(crate) fn retain_overrides(
+        &mut self,
+        object: ObjectKey,
+        linked: impl Fn(Uuid) -> bool,
+    ) -> usize {
+        let Some(control) = self.avatars.get_mut(&object) else {
+            return 0;
+        };
+        let before = control.overrides.len();
+        control.overrides.retain(|mesh, _overrides| linked(*mesh));
+        let dropped = before.saturating_sub(control.overrides.len());
+        if dropped > 0 {
+            control.overrides_generation = control.overrides_generation.wrapping_add(1);
+        }
+        dropped
+    }
+
+    /// Whether `object` has a control avatar.
+    #[must_use]
+    pub fn has_control_avatar(&self, object: ObjectKey) -> bool {
+        self.avatars.contains_key(&object)
+    }
+
     /// The effective joint position overrides for `object`'s control avatar (R1):
     /// the per-joint winner across every one of the linkset's rigged meshes,
     /// resolved to the highest mesh id on a conflict (the reference viewer's

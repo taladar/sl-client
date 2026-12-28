@@ -303,6 +303,19 @@ pub enum ViewerEffectData {
         /// The global position, in metres (zero when unused).
         position: GlobalCoordinates,
     },
+    /// A skeleton reset (the 17-byte `LLHUDEffectResetSkeleton` layout): the
+    /// avatar to reset and whether its animations are reset with it. Viewers
+    /// act on it only when the target is the sending avatar itself.
+    ResetSkeleton {
+        /// The avatar (or, in the layout's design, an animated object) to
+        /// reset; `None` (the nil id) means the sending avatar.
+        target: Option<ObjectKey>,
+        /// Whether the animations are reset too (bit 0 of the flags byte).
+        reset_animations: bool,
+        /// The flags byte's other bits, which no viewer defines yet; kept so
+        /// the payload round-trips.
+        reserved_flags: u8,
+    },
     /// Any other or unrecognised `TypeData`, kept verbatim.
     Raw(Vec<u8>),
 }
@@ -323,8 +336,24 @@ impl ViewerEffectData {
             other if other.is_spiral_family() && bytes.len() == SPIRAL_SIZE => {
                 Self::decode_spiral(bytes).unwrap_or_else(|| Self::Raw(bytes.to_vec()))
             }
+            ViewerEffectType::ResetSkeleton if bytes.len() == RESET_SKELETON_SIZE => {
+                Self::decode_reset_skeleton(bytes).unwrap_or_else(|| Self::Raw(bytes.to_vec()))
+            }
             _ => Self::Raw(bytes.to_vec()),
         }
+    }
+
+    /// Decodes a 17-byte skeleton-reset `TypeData` blob (`None` on a short
+    /// read).
+    fn decode_reset_skeleton(bytes: &[u8]) -> Option<Self> {
+        let mut reader = Reader::new(bytes);
+        let target = optional_object(reader.uuid().ok()?);
+        let flags = reader.u8().ok()?;
+        Some(Self::ResetSkeleton {
+            target,
+            reset_animations: flags & RESET_ANIMATIONS_FLAG != 0,
+            reserved_flags: flags & !RESET_ANIMATIONS_FLAG,
+        })
     }
 
     /// Decodes a 57-byte look-at `TypeData` blob (`None` on a short read).
@@ -418,6 +447,19 @@ impl ViewerEffectData {
                 writer.put_uuid(target.map_or_else(Uuid::nil, |key| key.uuid()));
                 writer.put_vector3d([position.x(), position.y(), position.z()]);
             }
+            Self::ResetSkeleton {
+                target,
+                reset_animations,
+                reserved_flags,
+            } => {
+                writer.put_uuid(target.map_or_else(Uuid::nil, |key| key.uuid()));
+                let animations = if *reset_animations {
+                    RESET_ANIMATIONS_FLAG
+                } else {
+                    0
+                };
+                writer.put_u8((reserved_flags & !RESET_ANIMATIONS_FLAG) | animations);
+            }
             Self::Raw(bytes) => return bytes.clone(),
         }
         writer.into_bytes()
@@ -428,6 +470,11 @@ impl ViewerEffectData {
 const LOOKAT_SIZE: usize = 57;
 /// The 56-byte `TypeData` size of the spiral-family effects.
 const SPIRAL_SIZE: usize = 56;
+/// The 17-byte `TypeData` size of a skeleton reset: the target id and a flags
+/// byte.
+const RESET_SKELETON_SIZE: usize = 17;
+/// The skeleton reset's flag that resets the animations as well.
+const RESET_ANIMATIONS_FLAG: u8 = 1;
 
 /// Wraps a wire UUID as an optional agent key: a nil id is the "absent"
 /// sentinel and decodes to `None`.
@@ -543,6 +590,41 @@ mod tests {
         assert_eq!(
             ViewerEffectData::from_wire(ViewerEffectType::LookAt, &bytes),
             data
+        );
+    }
+
+    /// A skeleton reset is the target's 16 bytes and a flags byte whose bit 0
+    /// resets the animations, as `LLHUDEffectResetSkeleton::packData` writes
+    /// it; the other bits survive a round trip.
+    #[test]
+    fn reset_skeleton_round_trips() {
+        let target = Uuid::from_u128(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
+        let data = ViewerEffectData::ResetSkeleton {
+            target: Some(ObjectKey::from(target)),
+            reset_animations: true,
+            reserved_flags: 0,
+        };
+        let bytes = data.to_wire();
+        let mut expected = target.as_bytes().to_vec();
+        expected.push(1);
+        assert_eq!(bytes, expected);
+        assert_eq!(
+            ViewerEffectData::from_wire(ViewerEffectType::ResetSkeleton, &bytes),
+            data
+        );
+        let mut future = vec![0_u8; 16];
+        future.push(0b110);
+        assert_eq!(
+            ViewerEffectData::from_wire(ViewerEffectType::ResetSkeleton, &future),
+            ViewerEffectData::ResetSkeleton {
+                target: None,
+                reset_animations: false,
+                reserved_flags: 0b110,
+            }
+        );
+        assert_eq!(
+            ViewerEffectData::from_wire(ViewerEffectType::ResetSkeleton, &future).to_wire(),
+            future
         );
     }
 

@@ -206,6 +206,12 @@ pub const SELF_CAN_BUILD: &str = "self-can-build";
 /// Delete and Return.
 pub const TARGET_DELETABLE: &str = "target-deletable";
 
+/// Holds when the picked object is part of an **animated object** (animesh),
+/// whose control avatar is a skeleton to reset — enables Reset ▸ Skeleton,
+/// the reference's `Avatar.EnableResetSkeleton` (the selection's object has
+/// an avatar).
+pub const TARGET_ANIMATED: &str = "target-animated";
+
 /// What [`wearable`] decides from: the picked object's root and the avatar
 /// that would wear it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -634,7 +640,7 @@ static RESET_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-object-skeleton",
                 action: "reset-skeleton",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_ANIMATED),
             }),
         },
     ],
@@ -1164,6 +1170,14 @@ fn open_object_menu(
         if verdicts.build {
             conditions.push(SELF_CAN_BUILD);
         }
+        if sl_viewer_world_avatar::animesh::animesh_root(
+            &objects,
+            request.hit.summary.picked_scoped,
+        )
+        .is_some()
+        {
+            conditions.push(TARGET_ANIMATED);
+        }
         // At most one of sitting / standing holds, resolving the Sit Here /
         // Stand Up chain. Sitting is an object-sit (`seated_on`) or the
         // viewer-tracked ground sit, as in `crate::avatar_menu`; RLV may
@@ -1298,6 +1312,8 @@ struct ObjectMenuOut<'w> {
     buy: MessageWriter<'w, sl_viewer_edit::buy_object::OpenBuyObject>,
     /// The object's Pay window a Pay opens.
     pays: MessageWriter<'w, crate::intents::OpenPay>,
+    /// The skeleton reset of an animated object's Reset ▸ Skeleton.
+    resets: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::ResetSkeleton>,
 }
 
 /// Where a Sit lands, bundled as one
@@ -1349,6 +1365,7 @@ fn handle_object_menu_actions(
         mut open_contents,
         mut buy,
         mut pays,
+        mut resets,
     } = out;
     for action in actions.read() {
         if action.element != OBJECT_MENU_ELEMENT {
@@ -1383,6 +1400,20 @@ fn handle_object_menu_actions(
                 scoped: hit.summary.root_scoped,
                 full: hit.summary.root_full,
             });
+            continue;
+        }
+        // Reset ▸ Skeleton (`Avatar.ResetSkeleton` on an animated object): its
+        // control avatar's skeleton, without the animations, as the reference
+        // resets the selection's avatar.
+        if action.action == "reset-skeleton" {
+            if let Some((root, _entity)) =
+                sl_viewer_world_avatar::animesh::animesh_root(&state, hit.summary.picked_scoped)
+            {
+                resets.write(sl_viewer_world_avatar::skeleton_reset::ResetSkeleton {
+                    of: sl_viewer_world_avatar::skeleton_reset::SkeletonOf::Animesh(root),
+                    animations: false,
+                });
+            }
             continue;
         }
         // Pay (the reference's `handle_give_money_dialog`, `payViaObject`):

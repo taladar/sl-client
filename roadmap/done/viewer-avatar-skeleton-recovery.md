@@ -2,7 +2,7 @@
 id: viewer-avatar-skeleton-recovery
 title: Undeform / reset skeleton for the own avatar
 topic: viewer
-status: ready
+status: done
 origin: main-menu survey (2026-07-23)
 refs: [viewer-avatar-debug-tools, viewer-p18-3]
 ---
@@ -58,3 +58,29 @@ rebuilds every joint's rest transform. A reset here must therefore also clear
 the avatar's held pose: `AnimationPlayback::held` on the CPU and the slot's
 held rows on the GPU (freeing and re-taking the slot, or a fresh occupancy
 stamp, zeroes them).
+
+## Done (2026-12-28)
+
+`sl-viewer-world-avatar::skeleton_reset`. Avatar ▸ Avatar Health gains
+Undeform Avatar, Reset skeleton and Reset skeleton and animations (in the
+reference's order, after the two Stop entries); the self, other-avatar and
+attachment pies' Reset ▸ Skeleton & Animations / Skeleton / Mesh LOD and the
+object pie's Reset ▸ Skeleton (animated objects) are wired.
+
+- A reset prunes the avatar's joint overrides to the rigged meshes it still
+  wears, re-applies the appearance, releases the held pose on the CPU and the
+  GPU (fresh occupancy stamp) and, with animations, stops the own avatar's
+  animations (no revoke) and restarts its body physics. An avatar no
+  appearance has arrived for is left alone, as `resetSkeleton` refuses it.
+- The own avatar's reset is announced as the `ViewerEffect` type 19
+  (`LLHUDEffectResetSkeleton`, new `ViewerEffectData::ResetSkeleton` in
+  `sl-proto`, `data=resetskeleton` in sl-repl's `viewer_effect`), and another
+  avatar's effect resets that avatar here when it names itself.
+- Undeform resets the own skeleton and animations locally and plays
+  `FSUndeformUUID` (default Firestorm's undeform pose).
+- Reset Mesh LOD forces the worn meshes' managed LOD to the finest.
+
+Deliberate differences: the top menu's Reset skeleton with nothing selected
+resets the own avatar (the reference does nothing); the keyframe cache is not
+flushed; an own effect echoed back is ignored rather than resetting again.
+Found while doing it: [[viewer-detached-rig-joint-overrides-linger]].

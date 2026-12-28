@@ -1275,6 +1275,33 @@ impl AvatarState {
             .map(|metrics| metrics.pelvis_to_foot)
     }
 
+    /// Drop the joint position overrides of every rigged mesh `agent` no longer
+    /// wears — `worn` says which mesh assets it still does — and flag the
+    /// avatar for a skeleton re-deform when any went. This is the half of the
+    /// reference's `resetSkeleton` that clears every attachment override and
+    /// adds back those of the attachments still worn. Returns how many meshes'
+    /// overrides were dropped.
+    pub fn retain_joint_overrides(
+        &mut self,
+        agent: AgentKey,
+        worn: impl Fn(Uuid) -> bool,
+    ) -> usize {
+        let Some(per_mesh) = self.joint_overrides.get_mut(&agent) else {
+            return 0;
+        };
+        let before = per_mesh.len();
+        per_mesh.retain(|mesh, _overrides| worn(*mesh));
+        let dropped = before.saturating_sub(per_mesh.len());
+        if let Some(meshes) = self.worn_rigged_meshes.get_mut(&agent) {
+            meshes.retain(|mesh| worn(*mesh));
+        }
+        if dropped > 0 {
+            self.appearance_dirty.insert(agent);
+            self.bump_pose_inputs();
+        }
+        dropped
+    }
+
     /// Forget every joint position override recorded for `agent` (R1) — e.g. when
     /// the avatar despawns, so a re-spawn rebuilds them from scratch.
     pub(crate) fn clear_joint_overrides(&mut self, agent: AgentKey) {

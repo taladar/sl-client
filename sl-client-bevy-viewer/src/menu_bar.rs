@@ -339,9 +339,10 @@ static MOVEMENT_MENU: MenuDef = MenuDef {
 /// its two ways out of an animation nobody will stop
 /// ([`sl_viewer_world_avatar::stop_animations`]): *Stop Avatar Animations*
 /// (`Tools.StopAllAnimations` with `stop`, on the reference's `Alt+Shift+A`)
-/// and *Stop Avatar Animations & Revoke Permissions* (with `stoprevoke`). Its
-/// other entries (Undeform Avatar, the skeleton and texture resets, the
-/// render-cost tools) wait for their own tasks.
+/// and *Stop Avatar Animations & Revoke Permissions* (with `stoprevoke`);
+/// then the skeleton recovery entries
+/// ([`sl_viewer_world_avatar::skeleton_reset`]) and the appearance refreshes.
+/// Its render-cost tools wait for their own tasks.
 static AVATAR_HEALTH_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-avatar-health",
     items: &[
@@ -351,6 +352,22 @@ static AVATAR_HEALTH_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(MenuCommand::new(
             "menu-bar-stop-animations-revoke",
             "stop-animations-revoke",
+        )),
+        // Undeform Avatar, Reset skeleton, Reset skeleton and animations
+        // (`Tools.Undeform`, `Avatar.ResetSkeleton`,
+        // `Avatar.ResetSelfSkeletonAndAnimations`): the ways out of a broken
+        // rig, `sl_viewer_world_avatar::skeleton_reset`.
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-undeform-avatar",
+            "undeform-avatar",
+        )),
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-reset-skeleton",
+            "reset-skeleton",
+        )),
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-reset-skeleton-animations",
+            "reset-skeleton-animations",
         )),
         // Force Appearance Update (Rebake): bake the own avatar again from
         // scratch (`Advanced.RebakeTextures`).
@@ -1322,6 +1339,10 @@ struct AvatarDebugMenuOut<'w> {
     dump_local: MessageWriter<'w, crate::avatar_debug::textures::DumpLocalTextures>,
     /// Test Male / Test Female.
     wear_outfit: MessageWriter<'w, sl_viewer_inventory::wear_outfit_by_name::WearOutfitByName>,
+    /// Reset skeleton (and animations).
+    reset_skeleton: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::ResetSkeleton>,
+    /// Undeform Avatar.
+    undeform: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::UndeformOwnAvatar>,
 }
 
 /// Route Avatar Health's rebake and refresh and Advanced ▸ Avatar's picks to
@@ -1360,6 +1381,18 @@ fn handle_avatar_debug_menu_actions(
             "refresh-attachments" => {
                 out.refresh
                     .write(sl_viewer_inventory::refresh_attachments::RefreshAttachments);
+            }
+            // The selection's avatar, or the own one with nothing selected.
+            "reset-skeleton" | "reset-skeleton-animations" => {
+                out.reset_skeleton
+                    .write(sl_viewer_world_avatar::skeleton_reset::ResetSkeleton {
+                        of: sl_viewer_world_avatar::skeleton_reset::SkeletonOf::SelectedOrOwn,
+                        animations: action.action == "reset-skeleton-animations",
+                    });
+            }
+            "undeform-avatar" => {
+                out.undeform
+                    .write(sl_viewer_world_avatar::skeleton_reset::UndeformOwnAvatar);
             }
             "appearance-to-xml" => {
                 if let Some(agent) = own {
@@ -2423,6 +2456,18 @@ mod tests {
             (
                 "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
                 "stop-animations-revoke",
+            ),
+            (
+                "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
+                "undeform-avatar",
+            ),
+            (
+                "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
+                "reset-skeleton",
+            ),
+            (
+                "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
+                "reset-skeleton-animations",
             ),
             (
                 "menu-bar-avatar > menu-bar-avatar-health".to_owned(),

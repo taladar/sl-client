@@ -2,6 +2,7 @@
 /ImViaEmail = Bool Bool(false) [transient]
 /NameTagDebugAVRezState = Bool Bool(false) [transient]
 /OnlineStatusHidden = Bool Bool(false) [transient]
+animation/FSUndeformUUID = String String("44e98907-3764-119f-1c13-cba9945d2ff4")
 animation/RevokePermsOnStopAnimation = Bool Bool(true)
 animation_overrider/FSCurrentAOState = String String("")
 animation_overrider/LockAOFolders = Bool Bool(true)
