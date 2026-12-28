@@ -575,6 +575,17 @@ impl RlvLocks {
         self.slots.iter().any(|lock| lock.kind == kind)
     }
 
+    /// Whether any attachment point or any wearable layer is locked either way
+    /// (`hasLockedAttachmentPoint(RLV_LOCK_ANY) ||
+    /// hasLockedWearableType(RLV_LOCK_ANY)`), which refuses the Character
+    /// Tests' whole-outfit wears (`handle_test_male` / `handle_test_female`).
+    #[must_use]
+    pub fn has_any_outfit_lock(&self) -> bool {
+        RlvLockKind::ALL
+            .iter()
+            .any(|&kind| self.has_point_lock(kind) || self.has_wearable_type_lock(kind))
+    }
+
     /// Whether any folder is locked this way.
     #[must_use]
     pub fn has_folder_lock(&self, kind: RlvLockKind) -> bool {
@@ -1214,6 +1225,27 @@ mod tests {
         // ... and the `except` form ignores one object's word.
         assert!(!locks.is_point_locked_except(spine, RlvLockKind::Add, Some(CUFFS)));
         assert!(locks.is_point_locked_except(chest, RlvLockKind::Remove, Some(CUFFS)));
+        Ok(())
+    }
+
+    /// Any point or layer lock, of either kind, counts as an outfit lock; a
+    /// folder lock alone does not.
+    #[test]
+    fn any_point_or_layer_lock_is_an_outfit_lock() -> Result<(), TestError> {
+        assert!(!RlvState::new().locks().has_any_outfit_lock());
+        for line in [
+            "@addattach:chest=n",
+            "@remattach=n",
+            "@addoutfit:shirt=n",
+            "@remoutfit:pants=n",
+        ] {
+            let mut state = RlvState::new();
+            apply(&mut state, COLLAR, line)?;
+            assert!(state.locks().has_any_outfit_lock(), "{line}");
+        }
+        let mut state = RlvState::new();
+        apply(&mut state, COLLAR, "@detachallthis:Clothes=n")?;
+        assert!(!state.locks().has_any_outfit_lock());
         Ok(())
     }
 

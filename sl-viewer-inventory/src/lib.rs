@@ -56,3 +56,4 @@ pub mod rlv_outfit;
 pub mod rlv_share;
 pub mod settings_index;
 pub mod wear_bought;
+pub mod wear_outfit_by_name;

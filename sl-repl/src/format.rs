@@ -562,6 +562,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::Ais3UpdateItem { .. } => "ais3_update_item",
         Command::Ais3RemoveItem(..) => "ais3_remove_item",
         Command::Ais3FetchItem(..) => "ais3_fetch_item",
+        Command::Ais3CopyLibraryFolder { .. } => "ais3_copy_library_folder",
         Command::GrantUserRights { .. } => "grant_user_rights",
         Command::OfferFriendship { .. } => "offer_friendship",
         Command::TerminateFriendship(..) => "terminate_friendship",

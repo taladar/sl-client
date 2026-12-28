@@ -502,6 +502,19 @@ impl InventoryModel {
         root: InventoryFolderKey,
         name: &str,
     ) -> Option<InventoryFolderKey> {
+        self.folder_by_name_outside(root, name, None)
+    }
+
+    /// [`folder_by_name_under`](Self::folder_by_name_under), never looking
+    /// inside `excluded`'s subtree — `collectDescendentsIf` with
+    /// `EXCLUDE_TRASH`, given the Trash.
+    #[must_use]
+    pub fn folder_by_name_outside(
+        &self,
+        root: InventoryFolderKey,
+        name: &str,
+        excluded: Option<InventoryFolderKey>,
+    ) -> Option<InventoryFolderKey> {
         let mut queue = vec![root];
         let mut cursor = 0;
         while let Some(&current) = queue.get(cursor) {
@@ -515,7 +528,12 @@ impl InventoryModel {
             {
                 return Some(current);
             }
-            queue.extend_from_slice(self.children_of(current));
+            queue.extend(
+                self.children_of(current)
+                    .iter()
+                    .copied()
+                    .filter(|child| Some(*child) != excluded),
+            );
             cursor = cursor.saturating_add(1);
         }
         None

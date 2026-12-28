@@ -495,6 +495,20 @@ pub enum Command {
     /// Fetch a single item over AIS3 (`GET /item/<id>`). Second-Life only; the
     /// item arrives as an [`Event::InventoryBulkUpdate`](crate::Event::InventoryBulkUpdate).
     Ais3FetchItem(InventoryKey),
+    /// Copy the Library folder `source` and its own items (not its
+    /// sub-folders) into the agent's folder `destination` over AIS3
+    /// (`LibraryAPIv3`'s `COPY /category/<source>?tid=…,depth=0` with a
+    /// `Destination` header), the reference's `AISAPI::CopyLibraryCategory`
+    /// with `copy_subfolders` off. Second-Life only. The copy, a folder of the
+    /// source's name under `destination` with its items, arrives as an
+    /// [`Event::InventoryBulkUpdate`](crate::Event::InventoryBulkUpdate) of
+    /// the agent's own inventory.
+    Ais3CopyLibraryFolder {
+        /// The Library folder to copy.
+        source: InventoryFolderKey,
+        /// The agent's folder the copy is made in.
+        destination: InventoryFolderKey,
+    },
     /// Set the friendship rights granted to a friend (`GrantUserRights`). The
     /// `rights` bitfield combines the [`FriendRights`] `CAN_*` flags. The change
     /// is echoed back as an [`Event::FriendRightsChanged`](crate::Event::FriendRightsChanged).
@@ -3366,6 +3380,7 @@ impl Command {
             Self::Ais3UpdateItem { .. } => "Ais3UpdateItem",
             Self::Ais3RemoveItem(..) => "Ais3RemoveItem",
             Self::Ais3FetchItem(..) => "Ais3FetchItem",
+            Self::Ais3CopyLibraryFolder { .. } => "Ais3CopyLibraryFolder",
             Self::GrantUserRights { .. } => "GrantUserRights",
             Self::OfferFriendship { .. } => "OfferFriendship",
             Self::TerminateFriendship(..) => "TerminateFriendship",

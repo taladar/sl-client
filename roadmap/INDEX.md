@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 240 |
+| ready | 239 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1790 |
+| done | 1791 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2264** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (240)
+## ready (239)
 
 ### viewer
 
@@ -354,8 +354,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   off-screen avatar preview that plays a chosen animation, in a window
 - [`viewer-avatar-skeleton-recovery`](ready/viewer-avatar-skeleton-recovery.md)
   — Undeform / reset skeleton for the own avatar
-- [`viewer-avatar-test-male-female`](ready/viewer-avatar-test-male-female.md) —
-  Advanced ▸ Avatar ▸ Character Tests ▸ Test Male / Test Female
 - [`viewer-bake-cof-layer-order`](ready/viewer-bake-cof-layer-order.md) —
   Client-side bake honours COF layer-ordering tokens
 - [`viewer-bake-publish-morph-mask`](ready/viewer-bake-publish-morph-mask.md) —
@@ -1041,7 +1039,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1790)
+## done (1791)
 
 ### protocol
 
@@ -1770,6 +1768,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-avatar-complexity-limit` (done))
 - [`viewer-avatar-state-dump-replay`](done/viewer-avatar-state-dump-replay.md) —
   Capture/replay a live avatar's full render state for offline reproduction
+- [`viewer-avatar-test-male-female`](done/viewer-avatar-test-male-female.md) —
+  Advanced ▸ Avatar ▸ Character Tests ▸ Test Male / Test Female
 - [`viewer-avatar-tongue-protrudes`](done/viewer-avatar-tongue-protrudes.md) —
   Avatar tongue protrudes (rigged mesh + base-system head)
 - [`viewer-bake-cache-query`](done/viewer-bake-cache-query.md) — Ask a

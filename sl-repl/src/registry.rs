@@ -2849,6 +2849,16 @@ fn all_specs() -> Vec<CommandSpec> {
             },
         },
         CommandSpec {
+            name: "ais3_copy_library_folder",
+            usage: "<source> <destination>",
+            build: |args, ctx| {
+                Ok(Command::Ais3CopyLibraryFolder {
+                    source: InventoryFolderKey::from(args.req_uuid(ctx, "source", 0)?),
+                    destination: InventoryFolderKey::from(args.req_uuid(ctx, "destination", 1)?),
+                })
+            },
+        },
+        CommandSpec {
             name: "grant_user_rights",
             usage: "<target> <rights-i32>",
             build: |args, ctx| {

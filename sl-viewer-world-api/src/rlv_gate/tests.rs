@@ -96,6 +96,31 @@ fn nothing_held_allows_everything() -> Result<(), TestError> {
     Ok(())
 }
 
+/// A whole-outfit wear is refused while any point or layer is locked either
+/// way, and allowed with nothing held or with only an unrelated restriction.
+#[test]
+fn an_outfit_replace_is_refused_by_any_point_or_layer_lock() -> Result<(), TestError> {
+    let mut bare = World::new();
+    assert!(
+        bare.run_system_once(|gate: RlvGate| gate.allows_outfit_replace())
+            .ran()?
+    );
+    for (line, allowed) in [
+        ("@fly=n", true),
+        ("@addattach:chest=n", false),
+        ("@remattach=n", false),
+        ("@addoutfit:shirt=n", false),
+        ("@remoutfit=n", false),
+    ] {
+        let mut world = world_holding(line)?;
+        let answer = world
+            .run_system_once(|gate: RlvGate| gate.allows_outfit_replace())
+            .ran()?;
+        assert_eq!(answer, allowed, "{line}");
+    }
+    Ok(())
+}
+
 /// A held restriction answers its own family and leaves the others alone.
 #[test]
 fn a_restriction_answers_its_family() -> Result<(), TestError> {

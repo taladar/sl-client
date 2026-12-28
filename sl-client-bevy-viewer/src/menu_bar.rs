@@ -867,8 +867,11 @@ static GRAB_BAKED_MENU: MenuDef = MenuDef {
 };
 
 /// Advanced ▸ Avatar ▸ **Character Tests**: the own avatar's shape as an
-/// archetype file, and the god's switch of every avatar in the region between
-/// the male and female bodies (`avatar toggle`, for customer-service gods).
+/// archetype file, the god's switch of every avatar in the region between
+/// the male and female bodies (`avatar toggle`, for customer-service gods),
+/// and Test Male / Test Female, which wear the `Male Shape & Outfit` /
+/// `Female Shape & Outfit` folder in place of the current outfit
+/// ([`sl_viewer_inventory::wear_outfit_by_name`]).
 static CHARACTER_TESTS_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-character-tests",
     items: &[
@@ -883,6 +886,8 @@ static CHARACTER_TESTS_MENU: MenuDef = MenuDef {
             )
             .enabled_when(GOD_CUSTOMER_SERVICE),
         ),
+        MenuItemDef::Command(MenuCommand::new("menu-bar-test-male", "test-male")),
+        MenuItemDef::Command(MenuCommand::new("menu-bar-test-female", "test-female")),
     ],
 };
 
@@ -1181,6 +1186,7 @@ impl Plugin for TopMenuBarPlugin {
             .add_message::<sl_viewer_world_avatar::animation_info::ToggleAnimationInfo>()
             .add_message::<crate::intents::OpenAvatarTextures>()
             .add_message::<crate::avatar_debug::textures::DumpLocalTextures>()
+            .add_message::<sl_viewer_inventory::wear_outfit_by_name::WearOutfitByName>()
             .add_systems(
                 Startup,
                 spawn_top_menu_bar.after(UiScaffoldSystems::SpawnRoot),
@@ -1305,6 +1311,8 @@ struct AvatarDebugMenuOut<'w> {
     textures: MessageWriter<'w, crate::intents::OpenAvatarTextures>,
     /// Dump Local Textures.
     dump_local: MessageWriter<'w, crate::avatar_debug::textures::DumpLocalTextures>,
+    /// Test Male / Test Female.
+    wear_outfit: MessageWriter<'w, sl_viewer_inventory::wear_outfit_by_name::WearOutfitByName>,
 }
 
 /// Route Avatar Health's rebake and refresh and Advanced ▸ Avatar's picks to
@@ -1390,6 +1398,20 @@ fn handle_avatar_debug_menu_actions(
             "dump-local-textures" => {
                 out.dump_local
                     .write(crate::avatar_debug::textures::DumpLocalTextures);
+            }
+            // `handle_test_male` / `handle_test_female`.
+            "test-male" | "test-female" => {
+                use sl_viewer_inventory::wear_outfit_by_name::{
+                    FEMALE_TEST_OUTFIT, MALE_TEST_OUTFIT, WearOutfitByName,
+                };
+                let name = if action.action == "test-male" {
+                    MALE_TEST_OUTFIT
+                } else {
+                    FEMALE_TEST_OUTFIT
+                };
+                out.wear_outfit.write(WearOutfitByName {
+                    name: name.to_owned(),
+                });
             }
             _other => {}
         }
@@ -2610,6 +2632,14 @@ mod tests {
             (
                 "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-character-tests".to_owned(),
                 "toggle-character-geometry",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-character-tests".to_owned(),
+                "test-male",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-character-tests".to_owned(),
+                "test-female",
             ),
             (
                 "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-animation-speed".to_owned(),

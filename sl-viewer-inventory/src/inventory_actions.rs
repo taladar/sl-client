@@ -2543,6 +2543,81 @@ pub fn deactivate_gestures(
     write_cof_commands(model, unlink, commands);
 }
 
+/// What a whole-outfit wear needs to know about the wearer beside the
+/// inventory: the attachments and gestures it has on now, and who it is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OutfitWearer<'a> {
+    /// The inventory item ids of the attachments worn now.
+    pub(crate) worn_attachments: &'a HashSet<InventoryKey>,
+    /// The inventory item ids of the gestures active now.
+    pub(crate) active_gestures: &'a HashSet<InventoryKey>,
+    /// Our own agent, the owner the attachment requests name.
+    pub(crate) own_agent: Option<AgentKey>,
+}
+
+/// **Replace the current outfit** with the folder `folder`'s loaded subtree
+/// (the reference's `wearInventoryCategoryOnAvatar(…, append = false)`): the
+/// wear-set and attachment commands of [`outfit_replace_commands`], the old
+/// outfit's gestures turned off, and the Current Outfit Folder rewritten to
+/// the new outfit, whose gestures are then activated together. Shared by the
+/// inventory's Replace Current Outfit and the Character Tests' outfit wears
+/// ([`crate::wear_outfit_by_name`]).
+pub(crate) fn replace_outfit(
+    model: &InventoryModel,
+    folder: InventoryFolderKey,
+    wearer: OutfitWearer<'_>,
+    commands: &mut MessageWriter<SlCommand>,
+    gesture_outfits: &mut MessageWriter<crate::intents::ActivateGesturesOfOutfit>,
+) {
+    let items: Vec<ItemInfo> = model.subtree_items(folder).into_iter().cloned().collect();
+    let (batch, _now_worn, no_longer_worn) = outfit_replace_commands(
+        &items,
+        model.worn_wearables(),
+        model.cof_items(),
+        wearer.worn_attachments,
+        wearer.own_agent,
+    );
+    for command in batch {
+        commands.write(SlCommand(command));
+    }
+    // The outfit's gestures replace the ones the COF links: those not in the
+    // new outfit are turned off, and their links go with the rest
+    // (`LLAppearanceMgr::updateCOF`).
+    let new_gestures = outfit_gestures(model, &items);
+    let old_gestures: Vec<InventoryKey> = cof_gestures(model)
+        .into_iter()
+        .filter(|old| !new_gestures.iter().any(|new| new.item_id == *old))
+        .collect();
+    let mut removed_links = no_longer_worn;
+    removed_links.extend(old_gestures.iter().copied());
+    let active_old: Vec<InventoryKey> = old_gestures
+        .into_iter()
+        .filter(|old| wearer.active_gestures.contains(old))
+        .collect();
+    if !active_old.is_empty() {
+        commands.write(SlCommand(Command::DeactivateGestures {
+            item_ids: active_old,
+        }));
+    }
+    // Rewrite the COF: removed links out, the folder's outfit wearables and
+    // gestures linked in (its attachments link as their objects arrive).
+    let mut cof_batch = cof_remove_link_commands(&cof_links_with_slots(model), &removed_links);
+    for item in items
+        .iter()
+        .filter(|item| is_outfit_item(item) && !is_attachment_item(item))
+        .chain(new_gestures.iter())
+    {
+        cof_batch.extend(cof_wear_link_commands(
+            model.cof_key(),
+            &cof_links_with_slots(model),
+            item,
+            &[],
+        ));
+    }
+    write_cof_commands(model, cof_batch, commands);
+    activate_outfit_gestures(&new_gestures, gesture_outfits);
+}
+
 /// Link `item` into the Current Outfit Folder unless it is linked already
 /// (the gestures window's Save to Current Outfit, `LLAppearanceMgr::addCOFItemLink`).
 pub fn link_into_current_outfit(
@@ -3317,59 +3392,17 @@ fn handle_inventory_menu_actions(
             }
             "replace-outfit" => {
                 if let MenuTarget::Folder(folder) = &menu_target {
-                    let items: Vec<ItemInfo> = model
-                        .subtree_items(folder.folder_id)
-                        .into_iter()
-                        .cloned()
-                        .collect();
-                    let (batch, _now_worn, no_longer_worn) = outfit_replace_commands(
-                        &items,
-                        model.worn_wearables(),
-                        model.cof_items(),
-                        &worn.items,
-                        identity.agent_id,
+                    replace_outfit(
+                        &model,
+                        folder.folder_id,
+                        OutfitWearer {
+                            worn_attachments: &worn.items,
+                            active_gestures: &gestures.items,
+                            own_agent: identity.agent_id,
+                        },
+                        &mut commands,
+                        &mut gesture_outfits,
                     );
-                    for command in batch {
-                        commands.write(SlCommand(command));
-                    }
-                    // The outfit's gestures replace the ones the COF links:
-                    // those not in the new outfit are turned off, and their
-                    // links go with the rest (`LLAppearanceMgr::updateCOF`).
-                    let new_gestures = outfit_gestures(&model, &items);
-                    let old_gestures: Vec<InventoryKey> = cof_gestures(&model)
-                        .into_iter()
-                        .filter(|old| !new_gestures.iter().any(|new| new.item_id == *old))
-                        .collect();
-                    let mut removed_links = no_longer_worn;
-                    removed_links.extend(old_gestures.iter().copied());
-                    let active_old: Vec<InventoryKey> = old_gestures
-                        .into_iter()
-                        .filter(|old| gestures.items.contains(old))
-                        .collect();
-                    if !active_old.is_empty() {
-                        commands.write(SlCommand(Command::DeactivateGestures {
-                            item_ids: active_old,
-                        }));
-                    }
-                    // Rewrite the COF: removed links out, the folder's
-                    // outfit wearables and gestures linked in (its
-                    // attachments link as their objects arrive).
-                    let mut cof_batch =
-                        cof_remove_link_commands(&cof_links_with_slots(&model), &removed_links);
-                    for item in items
-                        .iter()
-                        .filter(|item| is_outfit_item(item) && !is_attachment_item(item))
-                        .chain(new_gestures.iter())
-                    {
-                        cof_batch.extend(cof_wear_link_commands(
-                            model.cof_key(),
-                            &cof_links_with_slots(&model),
-                            item,
-                            &[],
-                        ));
-                    }
-                    write_cof_commands(&model, cof_batch, &mut commands);
-                    activate_outfit_gestures(&new_gestures, &mut gesture_outfits);
                 }
             }
             "add-to-outfit" => {
@@ -4428,6 +4461,7 @@ impl Plugin for InventoryActionsPlugin {
             .add_plugins((
                 crate::marketplace::MarketplacePlugin,
                 crate::refresh_attachments::RefreshAttachmentsPlugin,
+                crate::wear_outfit_by_name::WearOutfitByNamePlugin,
             ));
     }
 }

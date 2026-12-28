@@ -44,6 +44,21 @@ pub fn ais_create_category_url(parent_id: InventoryFolderKey, tid: Uuid) -> Stri
     format!("/category/{parent_id}?tid={tid}")
 }
 
+/// The URL suffix for copying the Library folder `source_id` into the agent's
+/// own inventory over `LibraryAPIv3` (`COPY /category/<source>?tid=<tid>`,
+/// the destination named by a `Destination` header), as the reference's
+/// `AISAPI::CopyLibraryCategory` builds it: without `copy_subfolders` it asks
+/// for the folder's own items only (`,depth=0`).
+#[must_use]
+pub fn ais_copy_library_category_url(
+    source_id: InventoryFolderKey,
+    tid: Uuid,
+    copy_subfolders: bool,
+) -> String {
+    let depth = if copy_subfolders { "" } else { ",depth=0" };
+    format!("/category/{source_id}?tid={tid}{depth}")
+}
+
 /// The URL suffix for a folder by id (`/category/<id>`), used by `PATCH`
 /// (update / move) and `DELETE` (remove).
 #[must_use]
@@ -853,6 +868,25 @@ mod test {
             parse_ais_create_category_url(&ais_category_url(parent)),
             None
         );
+    }
+
+    /// A Library copy names its source as a plain category URL (the server
+    /// reads the folder out of it), with the reference's `,depth=0` unless
+    /// the sub-folders are copied too.
+    #[test]
+    fn copy_library_category_url_names_the_source_and_depth() {
+        let source = InventoryFolderKey::from(uuid!("44444444-4444-4444-4444-444444444444"));
+        let tid = uuid!("55555555-5555-5555-5555-555555555555");
+        let shallow = ais_copy_library_category_url(source, tid, false);
+        assert_eq!(
+            shallow,
+            "/category/44444444-4444-4444-4444-444444444444\
+             ?tid=55555555-5555-5555-5555-555555555555,depth=0"
+        );
+        assert_eq!(parse_ais_category_url(&shallow), Some(source));
+        let deep = ais_copy_library_category_url(source, tid, true);
+        assert!(!deep.contains("depth"), "{deep}");
+        assert_eq!(parse_ais_category_url(&deep), Some(source));
     }
 
     #[test]

@@ -708,6 +708,19 @@ impl RlvGate<'_, '_> {
         self.view.pick_offset_in_object(scoped, local)
     }
 
+    /// Whether a whole outfit may be put on in place of the worn one: no
+    /// attachment point and no wearable layer is locked either way
+    /// ([`RlvLocks::has_any_outfit_lock`](sl_rlv::RlvLocks::has_any_outfit_lock)),
+    /// the check of the Character Tests' Test Male / Test Female.
+    #[must_use]
+    pub fn allows_outfit_replace(&self) -> bool {
+        self.is_unrestricted()
+            || self
+                .session
+                .as_ref()
+                .is_none_or(|session| !session.state().locks().has_any_outfit_lock())
+    }
+
     /// Whether nothing is held, so every question is `yes` — RLV off, or on
     /// with nothing restricting.
     #[must_use]

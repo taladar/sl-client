@@ -23,11 +23,11 @@ use sl_proto::{
     CAP_GET_DISPLAY_NAMES, CAP_GET_METADATA, CAP_GROUP_API_V1, CAP_GROUP_EXPERIENCES,
     CAP_GROUP_MEMBER_DATA, CAP_HOME_LOCATION, CAP_INTEREST_LIST, CAP_INVENTORY_API_V3,
     CAP_INVENTORY_THUMBNAIL_UPLOAD, CAP_IS_EXPERIENCE_ADMIN, CAP_IS_EXPERIENCE_CONTRIBUTOR,
-    CAP_LAND_RESOURCES, CAP_LIBRARY_API_V3, CAP_LSL_SYNTAX, CAP_MESH_UPLOAD_FLAG,
-    CAP_NEW_FILE_AGENT_INVENTORY, CAP_OBJECT_MEDIA_NAVIGATE, CAP_PARCEL_PROPERTIES_UPDATE,
-    CAP_PARCEL_VOICE_INFO, CAP_PRODUCT_INFO_REQUEST, CAP_PROVISION_VOICE_ACCOUNT,
-    CAP_READ_OFFLINE_MSGS, CAP_REGION_SCHEDULE, CAP_REMOTE_PARCEL_REQUEST,
-    CAP_REQUEST_TASK_INVENTORY, CAP_SEARCH_STAT_REQUEST, CAP_SEND_POSTCARD, CAP_SEND_USER_REPORT,
+    CAP_LAND_RESOURCES, CAP_LSL_SYNTAX, CAP_MESH_UPLOAD_FLAG, CAP_NEW_FILE_AGENT_INVENTORY,
+    CAP_OBJECT_MEDIA_NAVIGATE, CAP_PARCEL_PROPERTIES_UPDATE, CAP_PARCEL_VOICE_INFO,
+    CAP_PRODUCT_INFO_REQUEST, CAP_PROVISION_VOICE_ACCOUNT, CAP_READ_OFFLINE_MSGS,
+    CAP_REGION_SCHEDULE, CAP_REMOTE_PARCEL_REQUEST, CAP_REQUEST_TASK_INVENTORY,
+    CAP_SEARCH_STAT_REQUEST, CAP_SEND_POSTCARD, CAP_SEND_USER_REPORT,
     CAP_SEND_USER_REPORT_WITH_SCREENSHOT, CAP_SET_DISPLAY_NAME, CAP_SIMULATOR_FEATURES,
     CAP_UNTRUSTED_SIMULATOR_MESSAGE, CAP_UPDATE_EXPERIENCE, CAP_UPDATE_SCRIPT_AGENT,
     CAP_UPDATE_SCRIPT_TASK, CAP_UPLOAD_AGENT_PROFILE_IMAGE, CAP_USER_INFO, CAP_VOICE_SIGNALING,
@@ -37,9 +37,10 @@ use sl_proto::{
     NewFileAgentInventoryRequest, OFFLINE_DRAIN_CAPABILITIES, RECV_BUFFER_SIZE, Session,
     UserInfoUpdate, agent_profile_notes_body, agent_profile_put_body, agent_profile_url,
     ais_category_children_fetch_url, ais_category_children_url, ais_category_url,
-    ais_create_category_url, ais_item_url, associate_inventory_request, avatar_picker_search_query,
-    build_agent_preferences_request, build_ais_create_category_body, build_ais_create_link_body,
-    build_ais_rename_category_body, build_ais_update_item_body, build_avatar_render_report_request,
+    ais_copy_library_category_url, ais_create_category_url, ais_item_url,
+    associate_inventory_request, avatar_picker_search_query, build_agent_preferences_request,
+    build_ais_create_category_body, build_ais_create_link_body, build_ais_rename_category_body,
+    build_ais_update_item_body, build_avatar_render_report_request,
     build_create_inventory_category_request, build_dispatch_region_info_request,
     build_environment_update_request, build_god_kick_user_untrusted, build_home_location_request,
     build_interest_list_request, build_modify_material_params_request, build_modify_region_request,
@@ -101,7 +102,7 @@ use crate::experiences::{
 };
 use crate::fetch::{fetch_asset_http, fetch_mesh_http, fetch_texture_http};
 use crate::http::{
-    ChatSessionPost, answer_friendship, answer_group_invitation, delete_caps_llsd,
+    ChatSessionPost, answer_friendship, answer_group_invitation, copy_caps_llsd, delete_caps_llsd,
     fetch_land_resources, fetch_lsl_syntax, get_avatar_picker_search, get_caps_llsd,
     get_experience_query, get_server_release_notes, get_task_inventory, group_bans,
     patch_caps_llsd, post_caps_oneway, post_chat_session_request, post_home_location,
@@ -1770,6 +1771,14 @@ impl Client {
                                     tokio::spawn(get_caps_llsd(url, CAP_INVENTORY_API_V3, http.clone(), caps_tx.clone()));
                                 } else {
                                     report_capability_not_granted(&self.session, &diagnostics, CAP_INVENTORY_API_V3).await;
+                                }
+                            }
+                            Some(Command::Ais3CopyLibraryFolder { source, destination }) => {
+                                if let Some(base) = caps.get(CAP_LIBRARY_API_V3).cloned() {
+                                    let url = format!("{base}{}", ais_copy_library_category_url(source, Uuid::new_v4(), false));
+                                    tokio::spawn(copy_caps_llsd(url, destination.to_string(), CAP_LIBRARY_API_V3, CAP_INVENTORY_API_V3, http.clone(), caps_tx.clone()));
+                                } else {
+                                    report_capability_not_granted(&self.session, &diagnostics, CAP_LIBRARY_API_V3).await;
                                 }
                             }
                             Some(Command::FetchGroupMembers(group_id)) => {

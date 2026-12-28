@@ -273,6 +273,14 @@ forms:
   `MoveInventoryItem`, `CopyInventoryItem`, `RemoveInventoryItems`,
   `ChangeInventoryItemFlags`, `PurgeInventoryDescendents`, plus the `Ais3*Item`
   forms).
+- **Library copies** — `Ais3CopyLibraryFolder` copies a Library folder and its
+  own items, not its sub-folders, into one of the agent's folders in one
+  request: `LibraryAPIv3`'s `COPY /category/<source>?tid=…,depth=0` with a
+  `Destination` header, the reference's `AISAPI::CopyLibraryCategory`. The
+  copy comes back as an `Event::InventoryBulkUpdate` of the agent's own
+  inventory. Second Life only; on OpenSim a Library folder is copied by
+  creating a folder and copying each item into it with `CopyInventoryItem`,
+  which is what the viewer's Test Male / Test Female do there.
 - **Giving** — hand an item or folder to another avatar
   (`GiveInventory` / `GiveInventoryFolder`); incoming offers arrive as
   [instant messages](chat.md#instant-messages) and are accepted/declined with

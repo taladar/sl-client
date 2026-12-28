@@ -786,6 +786,60 @@ pub(crate) fn run_delete_caps_llsd(
     }
 }
 
+/// Sends the AIS3 `COPY` of a Library folder (`LibraryAPIv3`) to `cap_url`,
+/// naming the agent's folder `destination` in the `Destination` header, and
+/// forwards the LLSD reply to `caps_tx` tagged `reply_tag`: the copy is the
+/// agent's own, so its reply is filed as an `InventoryAPIv3` answer rather
+/// than as a Library one. A failure is reported against `cap`.
+pub(crate) fn run_copy_caps_llsd(
+    cap_url: &str,
+    destination: &str,
+    cap: &'static str,
+    reply_tag: &'static str,
+    caps_tx: &Sender<(String, Llsd)>,
+) {
+    let Ok(http) = crate::http_proxy::blocking_client_builder()
+        .timeout(EVENT_QUEUE_TIMEOUT)
+        .build()
+    else {
+        report_caps_failure(caps_tx, cap);
+        return;
+    };
+    let Ok(method) = reqwest::Method::from_bytes(b"COPY") else {
+        report_caps_failure(caps_tx, cap);
+        return;
+    };
+    let response = match http
+        .request(method, cap_url)
+        .header("Accept", "application/llsd+xml")
+        .header("Destination", destination)
+        .send()
+    {
+        Ok(response) => response,
+        Err(error) => {
+            tracing::warn!(capability = cap, %error, "an AIS3 COPY could not be sent");
+            report_caps_failure(caps_tx, cap);
+            return;
+        }
+    };
+    let status = response.status();
+    let Ok(text) = response.text() else {
+        report_caps_failure(caps_tx, cap);
+        return;
+    };
+    if !status.is_success() {
+        tracing::warn!(capability = cap, %status, body = %text, "an AIS3 COPY was refused");
+        report_caps_failure(caps_tx, cap);
+        return;
+    }
+    match parse_llsd_xml(&text) {
+        Ok(llsd) => {
+            deliver(caps_tx, (reply_tag.to_owned(), llsd));
+        }
+        Err(_error) => report_caps_failure(caps_tx, cap),
+    }
+}
+
 /// Performs a blocking HTTP `GET`, returning the body bytes on a 2xx response,
 /// or `None` on any network/HTTP failure. When `max_bytes` is `Some`, requests
 /// only the first `max_bytes` via a `Range: bytes=0-(max_bytes-1)` header.

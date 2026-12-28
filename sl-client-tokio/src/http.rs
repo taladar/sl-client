@@ -840,6 +840,56 @@ pub(crate) async fn delete_caps_llsd(
     }
 }
 
+/// Sends the AIS3 `COPY` of a Library folder (`LibraryAPIv3`) to `cap_url`,
+/// naming the agent's folder `destination` in the `Destination` header, and
+/// forwards the LLSD reply to `caps_tx` tagged `reply_tag`: the copy is the
+/// agent's own, so its reply is filed as an `InventoryAPIv3` answer rather
+/// than as a Library one. A failure is reported against `cap`. Mirrors the
+/// bevy `run_copy_caps_llsd`.
+pub(crate) async fn copy_caps_llsd(
+    cap_url: String,
+    destination: String,
+    cap: &'static str,
+    reply_tag: &'static str,
+    http: ReqwestClient,
+    caps_tx: mpsc::Sender<(String, Llsd)>,
+) {
+    let Ok(method) = reqwest::Method::from_bytes(b"COPY") else {
+        report_caps_failure(&caps_tx, cap).await;
+        return;
+    };
+    let response = match http
+        .request(method, &cap_url)
+        .header("Accept", "application/llsd+xml")
+        .header("Destination", destination)
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(error) => {
+            tracing::warn!(capability = cap, %error, "an AIS3 COPY could not be sent");
+            report_caps_failure(&caps_tx, cap).await;
+            return;
+        }
+    };
+    let status = response.status();
+    let Ok(text) = response.text().await else {
+        report_caps_failure(&caps_tx, cap).await;
+        return;
+    };
+    if !status.is_success() {
+        tracing::warn!(capability = cap, %status, body = %text, "an AIS3 COPY was refused");
+        report_caps_failure(&caps_tx, cap).await;
+        return;
+    }
+    match parse_llsd_xml(&text) {
+        Ok(llsd) => {
+            deliver(&caps_tx, (reply_tag.to_owned(), llsd)).await;
+        }
+        Err(_error) => report_caps_failure(&caps_tx, cap).await,
+    }
+}
+
 /// GETs a prim's contents over the `RequestTaskInventory` capability and
 /// forwards the listing to `caps_tx` tagged [`CAP_REQUEST_TASK_INVENTORY`],
 /// stamped with the prim asked about (the answer does not name it). A `304`,

@@ -67,6 +67,12 @@ rather than per-entry, because it is a statement about the whole bar.
 
 ## Also
 
+The same marker would let Avatar ▸ Avatar Health carry the reference's
+**Reset Default Male Avatar (Character Test)** and **Reset Default Female
+Avatar (Character Test)** (`Advanced.TestMale` / `Advanced.TestFemale`), which
+duplicate Advanced ▸ Avatar ▸ Character Tests' Test Male / Test Female
+(`test-male` / `test-female`, [[viewer-avatar-test-male-female]]).
+
 `Esc` and `Shift+Esc` as *drawn* accelerators need care: `Escape` in the world
 is already the camera reset, and `Escape` with a focused UI releases focus
 ([[viewer-input-focus-contexts]]). The accelerator dispatcher yields a chord to
