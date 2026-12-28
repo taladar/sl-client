@@ -5959,6 +5959,7 @@ menu-bar-appearance-to-xml = Appearance To XML
 menu-bar-toggle-character-geometry = Toggle Character Geometry
 menu-bar-test-male = Test Male
 menu-bar-test-female = Test Female
+menu-bar-allow-select-avatar = Allow Select Avatar
 menu-bar-animation-speed = Animation Speed
 menu-bar-animations-faster = All Animations 10% Faster
 menu-bar-animations-slower = All Animations 10% Slower
@@ -6533,6 +6534,7 @@ pie-fixture-open = Open
 # ---------------------------------------------------------------------------
 
 setting-desc-AfkTimeoutSeconds = Seconds of inactivity before going away automatically (0 = never)
+setting-desc-AllowSelectAvatar = Let the build tools select avatars and move or turn them, in this viewer only (the grid is not told and keeps the avatar where it is); not saved
 setting-desc-AllowTapTapHoldRun = Double-tap and hold a walk key to run
 setting-desc-ApplyColorImmediately = Hand a colour to whatever is being tinted while it is being picked
 setting-desc-AssetCacheSizeMb = Size ceiling in MB for each asset disk cache (takes effect on restart)

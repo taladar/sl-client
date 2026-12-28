@@ -29,3 +29,10 @@ select-owned/movable flags) in `llselectmgr.cpp`.
 
 Builds on: the selection-set core (done) — these are predicates
 inside its pick/marquee path.
+
+While `AllowSelectAvatar` is on ([[viewer-build-allow-select-avatar]], the
+`sl-viewer-edit` `edit_avatar` module), the reference's click select
+(`LLToolSelect::handleObjectSelection`) turns the owned / movable /
+copyable / locked filters off for that click and forces the selection
+(`setForceSelection`); keep that when adding the filters, or an avatar
+(never owned, rarely movable) could not be clicked at all.

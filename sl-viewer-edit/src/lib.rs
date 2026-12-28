@@ -13,8 +13,9 @@
 //! ([`edit_contents`]); buying an object or its contents ([`buy_object`]);
 //! rez ([`edit_create`]); link and unlink
 //! ([`edit_link`]); the land tool -- the ground drag-select, the terraform
-//! brushes and the parcel subdivide / join ([`edit_land`]); and the undo stack
-//! the whole floater writes through ([`edit_undo`]).
+//! brushes and the parcel subdivide / join ([`edit_land`]); the debug switch
+//! that lets the selection take, move and turn avatars ([`edit_avatar`]); and
+//! the undo stack the whole floater writes through ([`edit_undo`]).
 //!
 //! Everything here reads the world and asks the inventory and the pickers for
 //! what it needs; nothing below it reads back.
@@ -65,6 +66,7 @@ pub(crate) use sl_viewer_world_scene::viewer_camera;
 pub(crate) use sl_viewer_world_view::camera;
 
 pub mod buy_object;
+pub mod edit_avatar;
 pub mod edit_commerce;
 pub mod edit_contents;
 pub mod edit_create;

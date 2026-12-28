@@ -1,3 +1,4 @@
+/AllowSelectAvatar = Bool Bool(false) [transient]
 /ImViaEmail = Bool Bool(false) [transient]
 /NameTagDebugAVRezState = Bool Bool(false) [transient]
 /OnlineStatusHidden = Bool Bool(false) [transient]

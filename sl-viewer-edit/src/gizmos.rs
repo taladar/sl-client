@@ -1009,7 +1009,14 @@ struct DragObject {
     start_world_pos: Vec3,
     /// Start world rotation, Second Life space.
     start_world_rot: Quat,
+    /// Whether it is an avatar (selected while `AllowSelectAvatar` is on): it
+    /// moves and turns in this viewer only, and is never stretched or sent.
+    avatar: bool,
 }
+
+/// An avatar's pose after a drag frame moved it: its object, region-local
+/// position and rotation (Second Life frame). See [`GizmoDrag::avatar_poses`].
+pub(crate) type DraggedAvatarPose = (ScopedObjectId, Vector, Rotation);
 
 /// A live drag.
 #[derive(Debug, Clone)]
@@ -1079,6 +1086,10 @@ struct GizmoDrag {
     /// once, when the drag first moves past the slop, matching the reference's
     /// `mCopyMadeThisDrag` one-shot.
     duplicate_sent: bool,
+    /// The dragged avatars' poses as the last drag frame left them, read
+    /// straight after it wrote them (the server's update of the same frame may
+    /// land on the scene after that), for `crate::edit_avatar` to hold.
+    avatar_poses: Vec<DraggedAvatarPose>,
 }
 
 impl GizmoDrag {
@@ -1195,6 +1206,17 @@ impl GizmoInteraction {
     pub(crate) const fn claims_pointer(&self) -> bool {
         self.hovered.is_some() || self.drag.is_some()
     }
+
+    /// The avatars the live move / rotate drag has moved, as its last frame
+    /// left them, and whether the drag turns them; empty without one.
+    pub(crate) fn dragged_avatars(&self) -> (&[DraggedAvatarPose], bool) {
+        self.drag.as_ref().map_or((&[], false), |drag| {
+            (
+                drag.avatar_poses.as_slice(),
+                matches!(drag.part, GizmoPart::RotateRing(..)),
+            )
+        })
+    }
 }
 
 /// Which tool the currently spawned rig was built for (so a tool change
@@ -1214,6 +1236,10 @@ impl Plugin for EditGizmoPlugin {
     fn build(&self, app: &mut App) {
         // A drag refused for want of a permission says so in local chat, so
         // the channel is registered by the crate that writes it.
+        // A dragged avatar is held by `edit_avatar`, which reads the drags.
+        if !app.is_plugin_added::<crate::edit_avatar::EditAvatarPlugin>() {
+            app.add_plugins(crate::edit_avatar::EditAvatarPlugin);
+        }
         app.add_message::<LocalChatNotice>()
             .init_resource::<GizmoAssets>()
             .init_resource::<GizmoInteraction>()
@@ -2123,12 +2149,18 @@ fn begin_drag(start: &DragStart, tool: &EditToolState, targets: &DragTargets) ->
     let ray_dir = sl_vec3(bevy_to_sl_vec(*ray.direction));
     let camera_forward = sl_vec3(bevy_to_sl_vec(*camera_transform.forward()));
 
-    // Per-object snapshots.
+    // Per-object snapshots. A selected avatar is moved and turned, never
+    // stretched: the reference's `LLManipScale` leaves every avatar out.
+    let stretch = matches!(part, GizmoPart::ScaleFace(..) | GizmoPart::ScaleCorner(..));
     let mut objects = Vec::new();
     for node in selection.iter() {
-        let Ok((motion, _scene)) = motions.get(node.entity) else {
+        let Ok((motion, scene)) = motions.get(node.entity) else {
             continue;
         };
+        let avatar = scene.category == ObjectCategory::Avatar;
+        if avatar && stretch {
+            continue;
+        }
         let Ok(global) = globals.get(node.entity) else {
             continue;
         };
@@ -2142,6 +2174,7 @@ fn begin_drag(start: &DragStart, tool: &EditToolState, targets: &DragTargets) ->
             start_scale: motion.scale.clone(),
             start_world_pos: sl_vec3(bevy_to_sl_vec(global.translation())),
             start_world_rot: sl_world_rotation(global.rotation()),
+            avatar,
         });
     }
     if objects.is_empty() {
@@ -2181,6 +2214,7 @@ fn begin_drag(start: &DragStart, tool: &EditToolState, targets: &DragTargets) ->
         live_box: None,
         duplicate: arms_duplicate(part, shift, tool.edit_linked),
         duplicate_sent: false,
+        avatar_poses: Vec::new(),
     };
     match part {
         GizmoPart::TranslateAxis(axis) => {
@@ -2258,6 +2292,36 @@ const fn vec3_sl(vector: Vec3) -> Vector {
 /// transform, apply it locally (entity + `ObjectSlMotion` echo), and mark the
 /// drag moved.
 fn update_drag(
+    drag: &mut GizmoDrag,
+    ray: Ray3d,
+    tool: &EditToolState,
+    globals: &Query<&GlobalTransform>,
+    motions: &mut Query<(&mut ObjectSlMotion, &SceneObject)>,
+    transforms: &mut EditTransformQuery,
+) {
+    apply_drag_frame(drag, ray, tool, globals, motions, transforms);
+    // Read the avatars' poses back while they are what this frame wrote.
+    if drag.moved {
+        drag.avatar_poses = drag
+            .objects
+            .iter()
+            .filter(|object| object.avatar)
+            .filter_map(|object| {
+                let (motion, _scene) = motions.get(object.entity).ok()?;
+                Some((
+                    object.scoped,
+                    motion.position.clone(),
+                    motion.rotation.clone(),
+                ))
+            })
+            .collect();
+    }
+}
+
+/// One drag frame: intersect `ray` with the drag geometry and apply the
+/// resulting move / turn / stretch to every dragged object (see
+/// [`update_drag`], which wraps it).
+fn apply_drag_frame(
     drag: &mut GizmoDrag,
     ray: Ray3d,
     tool: &EditToolState,
@@ -2981,6 +3045,11 @@ fn send_drag_updates(
     commands: &mut MessageWriter<SlCommand>,
 ) {
     for object in &drag.objects {
+        // An avatar's move is this viewer's alone: no grid moves an avatar
+        // for an object update (the reference sends one, which is ignored).
+        if object.avatar {
+            continue;
+        }
         let Ok((motion, _scene)) = motions.get(object.entity) else {
             continue;
         };
@@ -3091,6 +3160,7 @@ mod tests {
             start_scale: Vector { x, y, z },
             start_world_pos: Vec3::ZERO,
             start_world_rot: rotation,
+            avatar: false,
         }
     }
 

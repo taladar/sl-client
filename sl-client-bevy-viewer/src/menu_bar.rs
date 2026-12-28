@@ -271,6 +271,9 @@ const GOD_CUSTOMER_SERVICE: &str = "god-customer-service";
 const SLOW_MOTION_ON: &str = "slow-motion-on";
 /// The condition key that holds while name tags list avatars' animations.
 const ANIMATION_INFO_ON: &str = "animation-info-on";
+/// The condition key that holds while `AllowSelectAvatar` lets the build tools
+/// select avatars.
+const ALLOW_SELECT_AVATAR_ON: &str = "allow-select-avatar-on";
 
 /// The condition keys that hold while each RLVa floater is open — they drive
 /// the check marks on the RLVa menu's four window entries.
@@ -869,9 +872,11 @@ static GRAB_BAKED_MENU: MenuDef = MenuDef {
 /// Advanced ▸ Avatar ▸ **Character Tests**: the own avatar's shape as an
 /// archetype file, the god's switch of every avatar in the region between
 /// the male and female bodies (`avatar toggle`, for customer-service gods),
-/// and Test Male / Test Female, which wear the `Male Shape & Outfit` /
+/// Test Male / Test Female, which wear the `Male Shape & Outfit` /
 /// `Female Shape & Outfit` folder in place of the current outfit
-/// ([`sl_viewer_inventory::wear_outfit_by_name`]).
+/// ([`sl_viewer_inventory::wear_outfit_by_name`]), and Allow Select Avatar,
+/// the session-only switch that lets the build tools take, move and turn
+/// avatars ([`sl_viewer_edit::edit_avatar`]).
 static CHARACTER_TESTS_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-character-tests",
     items: &[
@@ -888,6 +893,10 @@ static CHARACTER_TESTS_MENU: MenuDef = MenuDef {
         ),
         MenuItemDef::Command(MenuCommand::new("menu-bar-test-male", "test-male")),
         MenuItemDef::Command(MenuCommand::new("menu-bar-test-female", "test-female")),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-allow-select-avatar", "toggle-allow-select-avatar")
+                .checked_when(ALLOW_SELECT_AVATAR_ON),
+        ),
     ],
 };
 
@@ -1709,6 +1718,10 @@ fn update_top_menu_conditions(
             wanted.push(condition);
         }
     }
+    // Advanced ▸ Avatar ▸ Character Tests ▸ Allow Select Avatar's check mark.
+    if crate::edit_avatar::avatars_selectable(Some(&*settings)) {
+        wanted.push(ALLOW_SELECT_AVATAR_ON);
+    }
     // The World ▸ Property Lines check mark, from the in-world property-lines
     // setting (default on).
     if settings
@@ -2028,6 +2041,16 @@ fn handle_top_menu_actions(
             "toggle-property-lines" => {
                 let name = crate::parcel_borders::SETTING_SHOW_PROPERTY_LINES;
                 let current = settings.store().get_bool(name).unwrap_or(true);
+                settings.set(
+                    sl_settings::Scope::Global,
+                    name,
+                    sl_settings::SettingValue::Bool(!current),
+                );
+            }
+            // `ToggleControl AllowSelectAvatar`: a session-only switch.
+            "toggle-allow-select-avatar" => {
+                let name = crate::world_api::avatar_pose_override::SETTING_ALLOW_SELECT_AVATAR;
+                let current = crate::edit_avatar::avatars_selectable(Some(&*settings));
                 settings.set(
                     sl_settings::Scope::Global,
                     name,
@@ -2640,6 +2663,10 @@ mod tests {
             (
                 "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-character-tests".to_owned(),
                 "test-female",
+            ),
+            (
+                "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-character-tests".to_owned(),
+                "toggle-allow-select-avatar",
             ),
             (
                 "menu-bar-advanced > menu-bar-avatar-debug > menu-bar-animation-speed".to_owned(),

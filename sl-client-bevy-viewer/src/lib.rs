@@ -82,6 +82,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::double_click_teleport::register_settings,
     crate::parcel_borders::register_settings,
     crate::edit_land::register_settings,
+    crate::edit_avatar::register_settings,
     crate::world_map::register_settings,
     crate::search::register_settings,
     crate::tonemap::register_settings,
@@ -205,6 +206,7 @@ pub(crate) use sl_viewer_asset_editors::edit_gesture;
 pub(crate) use sl_viewer_asset_editors::edit_notecard;
 pub(crate) use sl_viewer_asset_editors::edit_script;
 pub(crate) use sl_viewer_asset_editors::edit_wearable;
+pub(crate) use sl_viewer_edit::edit_avatar;
 pub(crate) use sl_viewer_edit::edit_contents;
 pub(crate) use sl_viewer_edit::edit_create;
 pub(crate) use sl_viewer_edit::edit_land;

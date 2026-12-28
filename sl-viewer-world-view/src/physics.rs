@@ -92,6 +92,7 @@ use sl_viewer_world_objects::objects::{
 
 use sl_viewer_world_api::AvatarState;
 use sl_viewer_world_api::TerrainState;
+use sl_viewer_world_api::avatar_pose_override::AvatarPoseOverrides;
 use sl_viewer_world_api::region_scoped::{RegionScoped, RegionScopedAppExt as _};
 use sl_viewer_world_api::world_scoped::{WorldPurge, WorldScoped, WorldScopedAppExt as _};
 use sl_viewer_world_api::{
@@ -178,6 +179,11 @@ impl Plugin for PhysicsPlugin {
                     drive_avatar_motion
                         .after(update_avatar_objects)
                         .after(sl_viewer_world_api::WorldPhase::AvatarAppearanceApplied),
+                    // The avatars the build tools moved stand where they were put,
+                    // whatever the dead-reckoner made of the grid's updates.
+                    hold_avatar_pose_overrides
+                        .after(drive_avatar_motion)
+                        .before(crate::camera::position_camera),
                     // Seated avatars ride their seat, not the region: place them from
                     // the seat's current-frame world transform (composed from local
                     // transforms — the seat's `GlobalTransform` is a frame stale), so
@@ -1690,6 +1696,66 @@ pub(crate) fn drive_avatar_motion(
             && transform.rotation != rotation
         {
             transform.rotation = rotation;
+        }
+    }
+}
+
+/// The standing avatar anchors [`hold_avatar_pose_overrides`] may place: their
+/// interpolation and transform (a type alias per `clippy::type_complexity`).
+type HeldAvatarAnchors<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut AvatarInterp, &'static mut Transform),
+    (With<AvatarMotion>, Without<sl_viewer_world_api::Seated>),
+>;
+
+/// Draw every avatar the build tools moved where they put it
+/// ([`AvatarPoseOverrides`], the reference's `overrideAvatarUpdates`), over
+/// what [`drive_avatar_motion`] made of the grid's updates this frame.
+///
+/// A held position goes through the same offset between the anchor and the
+/// reported position the dead-reckoner keeps (the root drop and the region
+/// offset), so a moved body stands as it would standing there. The eased pose
+/// is moved with it, so an avatar let go glides back to where the grid has it.
+/// A seated avatar rides its seat and is not held, as the reference holds only
+/// an avatar without a parent.
+pub(crate) fn hold_avatar_pose_overrides(
+    overrides: Option<Res<AvatarPoseOverrides>>,
+    avatar_state: Res<AvatarState>,
+    mut avatars: HeldAvatarAnchors,
+) {
+    let Some(overrides) = overrides else {
+        return;
+    };
+    for (agent, held) in overrides.iter() {
+        let Some(anchor) = avatar_state.body_root_of(agent) else {
+            continue;
+        };
+        let Ok((mut interp, mut transform)) = avatars.get_mut(anchor) else {
+            continue;
+        };
+        if let Some(position) = &held.position {
+            let [x, y, z] = interp.motion.position;
+            let reckoned = sl_to_bevy_vec(&Vector { x, y, z });
+            let edited = sl_to_bevy_vec(position);
+            let translation = Vec3::new(
+                edited.x + (interp.target_translation.x - reckoned.x),
+                edited.y + (interp.target_translation.y - reckoned.y),
+                edited.z + (interp.target_translation.z - reckoned.z),
+            );
+            interp.rendered_translation = translation;
+            if transform.translation != translation {
+                transform.translation = translation;
+            }
+        }
+        if let Some(rotation) = &held.rotation
+            && interp.apply_rotation
+        {
+            let rotation = sl_viewer_kit::coords::sl_to_bevy_object_rotation(rotation);
+            interp.rendered_rotation = rotation;
+            if transform.rotation != rotation {
+                transform.rotation = rotation;
+            }
         }
     }
 }
@@ -4531,5 +4597,109 @@ mod tests {
             "the collider sits at this frame's pose ({current:?}), not the frame-old \
              GlobalTransform's ({stale:?}) — got {hit:?}",
         );
+    }
+
+    /// An avatar the build tools moved and turned is drawn there, keeping the
+    /// anchor's offset from its reported position (the root drop), and the
+    /// eased pose moves with it so a release glides back from there; a seated
+    /// avatar is left to its seat.
+    #[test]
+    fn a_held_avatar_is_drawn_where_it_was_put() {
+        use bevy::prelude::{App, Update};
+        use sl_client_bevy::{AgentKey, CircuitId, RegionLocalObjectId, ScopedObjectId, Uuid};
+        use sl_viewer_kit::coords::{sl_to_bevy_object_rotation, sl_to_bevy_vec};
+        use sl_viewer_world_api::avatar_pose_override::AvatarPoseOverrides;
+        use sl_viewer_world_api::{
+            AvatarEntities, AvatarInterp, AvatarMotion, AvatarState, Seated,
+        };
+
+        let mut app = App::new();
+        let object =
+            sl_viewer_world_objects::objects::fixture_object(sl_client_bevy::pcode::AVATAR);
+        let motion = AvatarMotion::from_object(&object, true);
+        // The anchor stands 0.9 m below its reported position (the root drop).
+        let reported = sl_to_bevy_vec(&object.motion.position);
+        let anchor_at = Vec3::new(reported.x, reported.y - 0.9, reported.z);
+        let mut avatars = AvatarState::default();
+        let mut overrides = AvatarPoseOverrides::default();
+        let mut anchors = Vec::new();
+        for (key, seated) in [(1_u128, false), (2_u128, true)] {
+            let agent = AgentKey::from(Uuid::from_u128(key));
+            let interp = AvatarInterp::seeded(&motion, 0.0, anchor_at);
+            let mut anchor = app.world_mut().spawn((
+                motion.clone(),
+                interp,
+                Transform::from_translation(anchor_at),
+            ));
+            if seated {
+                anchor.insert(Seated);
+            }
+            let anchor = anchor.id();
+            let label = app.world_mut().spawn_empty().id();
+            avatars
+                .objects
+                .insert(agent, AvatarEntities { anchor, label });
+            let scoped = ScopedObjectId::new(
+                CircuitId::new(1),
+                RegionLocalObjectId::new(u32::try_from(key).unwrap_or(0)),
+            );
+            overrides.set_position(
+                agent,
+                scoped,
+                Vector {
+                    x: 100.0,
+                    y: 50.0,
+                    z: 30.0,
+                },
+            );
+            overrides.set_rotation(
+                agent,
+                scoped,
+                Rotation {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 1.0,
+                    s: 0.0,
+                },
+            );
+            anchors.push(anchor);
+        }
+        app.insert_resource(avatars)
+            .insert_resource(overrides)
+            .add_systems(Update, super::hold_avatar_pose_overrides);
+        app.update();
+
+        let put = sl_to_bevy_vec(&Vector {
+            x: 100.0,
+            y: 50.0,
+            z: 30.0,
+        });
+        let expected = Vec3::new(put.x, put.y - 0.9, put.z);
+        let turned = sl_to_bevy_object_rotation(&Rotation {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+            s: 0.0,
+        });
+        let [standing, seated] = [anchors.first(), anchors.get(1)].map(|anchor| {
+            anchor.and_then(|anchor| {
+                let transform = app.world().get::<Transform>(*anchor)?;
+                let interp = app.world().get::<AvatarInterp>(*anchor)?;
+                Some((
+                    transform.translation,
+                    transform.rotation,
+                    interp.rendered_translation,
+                ))
+            })
+        });
+        assert!(
+            standing.is_some_and(|(translation, rotation, rendered)| {
+                translation.abs_diff_eq(expected, 1.0e-4)
+                    && rendered.abs_diff_eq(expected, 1.0e-4)
+                    && rotation.abs_diff_eq(turned, 1.0e-5)
+            }),
+            "{standing:?} is not at {expected} turned {turned}"
+        );
+        assert_eq!(seated.map(|(translation, ..)| translation), Some(anchor_at));
     }
 }

@@ -27,6 +27,7 @@
 //! tier back underneath the world.
 
 pub mod animation_override;
+pub mod avatar_pose_override;
 pub mod chat_tints;
 pub mod content_rating;
 pub mod edit_selection;
@@ -55,6 +56,7 @@ pub mod world_state;
 pub mod world_vocabulary;
 
 pub use animation_override::*;
+pub use avatar_pose_override::*;
 pub use chat_tints::*;
 pub use content_rating::*;
 pub use edit_selection::*;

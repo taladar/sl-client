@@ -45,7 +45,7 @@ use crate::floater::{
 use crate::gizmos::{EditPerm, perm_notice};
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::LocalChatNotice;
-use crate::objects::{ObjectSlMotion, SceneObject};
+use crate::objects::{ObjectCategory, ObjectSlMotion, SceneObject};
 use crate::ui::{UiPanelShown, UiRoot, UiScaffoldSystems, column, row};
 use crate::ui_checkbox::{CheckboxSpec, spawn_checkbox};
 use crate::ui_font::UiFont;
@@ -284,6 +284,9 @@ impl Plugin for EditToolPlugin {
         // The transform rows and the grid unit are spinners, and the commit
         // below reads their steps.
         ensure_spinner_widget(app);
+        // A numeric edit of a selected avatar is reported to `edit_avatar`
+        // rather than sent.
+        app.add_message::<crate::edit_avatar::AvatarPoseEdited>();
         app.init_resource::<EditToolState>()
             .add_systems(
                 Startup,
@@ -1629,6 +1632,9 @@ struct TransformCommit<'w, 's> {
     commands: MessageWriter<'w, SlCommand>,
     /// Where the permission notice goes.
     notices: MessageWriter<'w, crate::intents::LocalChatNotice>,
+    /// Where an avatar's edit goes in place of the wire
+    /// ([`crate::edit_avatar`]).
+    avatar_edits: MessageWriter<'w, crate::edit_avatar::AvatarPoseEdited>,
 }
 
 /// Commit numeric edits: on `Enter` in a focused transform field, when focus
@@ -1761,6 +1767,17 @@ fn commit_transform_row(
             ..Default::default()
         },
     };
+    // A selected avatar (`AllowSelectAvatar`) is moved and turned in this
+    // viewer only, and has no size to edit: the reference's scale manipulator
+    // and size fields leave avatars alone, and no grid moves an avatar for an
+    // object update.
+    let avatar = commit_to
+        .motions
+        .get(primary.entity)
+        .is_ok_and(|(_motion, scene)| scene.category == ObjectCategory::Avatar);
+    if avatar && marker.group == FieldGroup::Size {
+        return;
+    }
     // Local echo, so the scene (and the gizmo) follows immediately; the
     // simulator's own update confirms it.
     if let Ok((mut motion, scene)) = commit_to.motions.get_mut(primary.entity) {
@@ -1784,6 +1801,24 @@ fn commit_transform_row(
             commit_to.objects.geometry_of(&primary.scoped),
             &mut commit_to.transforms,
         );
+        if avatar {
+            commit_to
+                .avatar_edits
+                .write(crate::edit_avatar::AvatarPoseEdited {
+                    scoped: primary.scoped,
+                    position: (marker.group == FieldGroup::Position)
+                        .then(|| motion.position.clone()),
+                    rotation: (marker.group == FieldGroup::Rotation)
+                        .then(|| motion.rotation.clone()),
+                });
+        }
+    }
+    if avatar {
+        debug!(
+            "build-tools: numeric {:?} edit of the avatar {:?}, held locally",
+            marker.group, primary.scoped
+        );
+        return;
     }
     debug!(
         "build-tools: numeric {:?} commit on {:?}",

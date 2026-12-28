@@ -58,8 +58,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::PrimaryWindow;
 use sl_client_bevy::{
-    Command, DeRezDestination, FolderType, ObjectKey, PrimFaceId, ScopedObjectId, SlCommand,
-    SlEvent, SlSessionEvent, TransactionId, Uuid, texture_face_uv_transform,
+    AgentKey, Command, DeRezDestination, FolderType, ObjectKey, PrimFaceId, ScopedObjectId,
+    SlCommand, SlEvent, SlSessionEvent, TransactionId, Uuid, texture_face_uv_transform,
 };
 
 use crate::edit_math::rect_selects;
@@ -72,6 +72,7 @@ use crate::objects::{
     FaceTextureDebug, ObjectCategory, ObjectSlMotion, PrimFaceEntity, SceneObject, WornPickTarget,
 };
 use crate::ui::UiRoot;
+use crate::world_api::AvatarPickTarget;
 use crate::world_api::InputContext;
 use crate::world_api::ObjectState;
 use crate::world_api::SkinPoseTwin;
@@ -460,6 +461,51 @@ struct SelectTargets<'w, 's> {
             &'static GlobalTransform,
         ),
     >,
+    /// The avatars a click may select while `AllowSelectAvatar` is on.
+    avatars: AvatarSelectTargets<'w, 's>,
+}
+
+/// What a click needs to select an avatar ([`crate::edit_avatar`]): the
+/// switch, and the avatar pieces a ray can strike.
+#[derive(bevy::ecs::system::SystemParam)]
+struct AvatarSelectTargets<'w, 's> {
+    /// `AllowSelectAvatar`, read from the settings.
+    settings: Option<Res<'w, sl_viewer_settings::ViewerSettings>>,
+    /// Every pickable piece of an avatar — the body, its parts, a worn
+    /// rigged mesh — and the avatar it belongs to.
+    pieces: Query<'w, 's, &'static AvatarPickTarget>,
+    /// Visibility, so a hidden piece is not struck.
+    visible: Query<'w, 's, &'static InheritedVisibility>,
+}
+
+impl AvatarSelectTargets<'_, '_> {
+    /// The avatar `ray` strikes first, when the switch is on and nothing
+    /// stands in front of it: `Some(agent)` for an avatar, `None` for
+    /// anything else (which the object pick then resolves). A worn rigged
+    /// mesh selects its wearer, since on a mesh body it is all of the avatar
+    /// there is to click.
+    fn struck_avatar(
+        &self,
+        ray: Ray3d,
+        ray_cast: &mut MeshRayCast,
+        exclude: &HashSet<Entity>,
+    ) -> Option<AgentKey> {
+        if !crate::edit_avatar::avatars_selectable(self.settings.as_deref()) {
+            return None;
+        }
+        let filter = |entity: Entity| {
+            !exclude.contains(&entity)
+                && self
+                    .visible
+                    .get(entity)
+                    .is_ok_and(|inherited| inherited.get())
+        };
+        let settings = MeshRayCastSettings::default()
+            .with_visibility(bevy::picking::mesh_picking::ray_cast::RayCastVisibility::Any)
+            .with_filter(&filter);
+        let (entity, _hit) = ray_cast.cast_ray(ray, &settings).first()?;
+        self.pieces.get(*entity).ok().map(AvatarPickTarget::agent)
+    }
 }
 
 /// The rubber-band rectangle's own `bevy_ui` node, bundled as one
@@ -507,6 +553,25 @@ fn pressed_object(
     targets: &mut SelectTargets,
     exclude: &HashSet<Entity>,
 ) -> Option<(ScopedObjectId, ObjectKey, Entity)> {
+    // An avatar, while `AllowSelectAvatar` lets one be selected: the
+    // reference's `LLToolSelect` forcing the selection past "can't select
+    // avatars". Its object is the avatar's own, found by its key.
+    if let Some(agent) = targets
+        .avatars
+        .struck_avatar(ray, &mut targets.ray_cast, exclude)
+    {
+        return targets
+            .state
+            .scoped_by_full_id(agent.uuid())
+            .into_iter()
+            .find_map(|scoped| {
+                Some((
+                    scoped,
+                    targets.state.full_key(&scoped)?,
+                    targets.state.entity_by_scoped(&scoped)?,
+                ))
+            });
+    }
     let hit = targets.picker.pick(ray, &mut targets.ray_cast, exclude)?;
     if hit.summary.attachment {
         return None;
@@ -877,7 +942,7 @@ fn hide_rubber_band(band: &RubberBandNode, band_nodes: &mut Query<(&mut Node, &m
 
 /// `Escape` (in the world, with the build tool active) deselects everything —
 /// the reference's escape-out of an edit selection.
-fn clear_selection_on_escape(
+pub(crate) fn clear_selection_on_escape(
     tool: Res<EditToolState>,
     context: Res<crate::world_api::InputContext>,
     focus: Res<InputFocus>,
@@ -2124,6 +2189,82 @@ mod tests {
     /// A full key for tests.
     fn full(id: u128) -> ObjectKey {
         ObjectKey::from(Uuid::from_u128(id))
+    }
+
+    /// A click on an avatar's body selects the avatar's object while
+    /// `AllowSelectAvatar` is on, and nothing while it is off (the reference's
+    /// "can't select avatars").
+    #[test]
+    fn a_click_on_an_avatar_selects_it_only_while_allowed() {
+        use bevy::camera::primitives::Aabb;
+        use bevy::ecs::system::RunSystemOnce as _;
+        use bevy::prelude::*;
+        use sl_client_bevy::{AgentKey, pcode};
+        use std::collections::HashSet;
+
+        use crate::edit_avatar::tests::{scoped as avatar_scoped, tracked};
+        use crate::objects::SceneObject;
+        use crate::world_api::avatar_pose_override::SETTING_ALLOW_SELECT_AVATAR;
+        use crate::world_api::{AvatarPickTarget, EditToolState, ObjectState};
+
+        /// The avatar's key.
+        const AVATAR: u128 = 0xA1;
+
+        let pick = |allowed: bool| {
+            let mut app = App::new();
+            app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()));
+            app.init_asset::<Mesh>();
+            let mut settings = sl_viewer_settings::ViewerSettings::declared_for_test(&[
+                crate::edit_avatar::register_settings,
+            ]);
+            settings.set(
+                sl_settings::Scope::Global,
+                SETTING_ALLOW_SELECT_AVATAR,
+                sl_settings::SettingValue::Bool(allowed),
+            );
+            app.insert_resource(settings)
+                .init_resource::<EditToolState>();
+            let node = app
+                .world_mut()
+                .spawn((
+                    SceneObject {
+                        scoped_id: avatar_scoped(AVATAR),
+                        category: ObjectCategory::Avatar,
+                    },
+                    Transform::IDENTITY,
+                ))
+                .id();
+            let mut objects = ObjectState::default();
+            let _previous =
+                objects.insert_tracked(avatar_scoped(AVATAR), tracked(AVATAR, node, pcode::AVATAR));
+            app.insert_resource(objects);
+            // A piece of the avatar's body, in the plane z = 0.
+            let mesh = app
+                .world_mut()
+                .resource_mut::<Assets<Mesh>>()
+                .add(triangle_mesh(false));
+            app.world_mut().spawn((
+                Mesh3d(mesh),
+                AvatarPickTarget::new(AgentKey::from(Uuid::from_u128(AVATAR))),
+                Transform::IDENTITY,
+                GlobalTransform::IDENTITY,
+                InheritedVisibility::VISIBLE,
+                ViewVisibility::default(),
+                Aabb::from_min_max(Vec3::ZERO, Vec3::new(1.0, 1.0, 0.01)),
+            ));
+            let ray = Ray3d::new(Vec3::new(0.25, 0.25, 5.0), Dir3::NEG_Z);
+            let picked = app.world_mut().run_system_once(
+                move |tool: Res<EditToolState>, mut targets: super::SelectTargets| {
+                    super::pressed_object(ray, &tool, &mut targets, &HashSet::new())
+                        .map(|(scoped, _full, entity)| (scoped, entity))
+                },
+            );
+            (picked.ok().flatten(), node)
+        };
+        let (picked, node) = pick(true);
+        assert_eq!(picked, Some((avatar_scoped(AVATAR), node)));
+        let (picked, _node) = pick(false);
+        assert_eq!(picked, None);
     }
 
     /// Insert / remove / primary semantics: the most recent selection is

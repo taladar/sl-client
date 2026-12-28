@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 239 |
+| ready | 238 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1791 |
+| done | 1792 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2264** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (239)
+## ready (238)
 
 ### viewer
 
@@ -363,8 +363,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-ui-widget-scaffold` (done))
 - [`viewer-build-align-tool`](ready/viewer-build-align-tool.md) — Object align
   tool (QToolAlign) — bbox align / pack
-- [`viewer-build-allow-select-avatar`](ready/viewer-build-allow-select-avatar.md)
-  — Advanced ▸ Avatar ▸ Character Tests ▸ Allow Select Avatar
 - [`viewer-build-copy-paste-params`](ready/viewer-build-copy-paste-params.md) —
   Build floater — per-tab parameter copy / paste
 - [`viewer-build-create-tool-options`](ready/viewer-build-create-tool-options.md)
@@ -1039,7 +1037,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1791)
+## done (1792)
 
 ### protocol
 
@@ -1788,6 +1786,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   faces)
 - [`viewer-browser-view-popups-dropped`](done/viewer-browser-view-popups-dropped.md)
   — A target= link in any embedded browser but the browser window does nothing
+- [`viewer-build-allow-select-avatar`](done/viewer-build-allow-select-avatar.md)
+  — Advanced ▸ Avatar ▸ Character Tests ▸ Allow Select Avatar
 - [`viewer-build-floater-interaction-tests`](done/viewer-build-floater-interaction-tests.md)
   — The build floater — reflect, edit, commit (blocked by
   `viewer-ui-keyboard-text-harness` (done), `viewer-world-test-harness` (done))
