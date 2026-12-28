@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 237 |
 | blocked | 32 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1795 |
+| bugs | 7 |
+| done | 1796 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2267** |
@@ -1012,12 +1012,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
-- [`viewer-animesh-unlinked-rigged-part-stays-skinned`](bugs/viewer-animesh-unlinked-rigged-part-stays-skinned.md)
-  — A rigged prim unlinked from an animesh stays skinned to its skeleton
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1037,7 +1035,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1795)
+## done (1796)
 
 ### protocol
 
@@ -1456,6 +1454,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Animesh intermittently fails to render (timing race, not deterministic)
 - [`viewer-animesh-removed-rig-joint-overrides-linger`](done/viewer-animesh-removed-rig-joint-overrides-linger.md)
   — A rigged prim leaving an animesh keeps its joint overrides on it
+- [`viewer-animesh-unlinked-rigged-part-stays-skinned`](done/viewer-animesh-unlinked-rigged-part-stays-skinned.md)
+  — A rigged prim unlinked from an animesh stays skinned to its skeleton
 - [`viewer-announce-incoming-im`](done/viewer-announce-incoming-im.md) —
   Announce/auto-open on incoming IM typing
 - [`viewer-appearance-editor-bodyparts`](done/viewer-appearance-editor-bodyparts.md)

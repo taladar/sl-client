@@ -472,14 +472,19 @@ pub(crate) fn rig_placement(
 /// is never swapped to another level afterwards). And every rigged mesh built
 /// that way whose linkset is now bound — ticked animated in the build floater,
 /// or worn — is parked on the skinned bind again, its static faces despawned.
-/// An `Unresolved` chain changes nothing either
-/// way.
+///
+/// A rigged mesh already built **skinned** to an animated object is re-checked
+/// (`reroute_skinned_rigged_meshes`): unlinked from its animated object into
+/// the world (or its object no longer animated), it is built static; linked
+/// into another animated object, it is bound again to that one. An
+/// `Unresolved` chain changes nothing either way.
 pub fn route_in_world_rigged_meshes(
     mut state: ResMut<ObjectState>,
     mut builds: PendingBuilds,
     scene: Query<&SceneObject>,
     mesh_manager: Res<MeshManager>,
     mut decoded: ResMut<PendingDecodedMeshes>,
+    avatars: Res<AvatarState>,
     mut commands: Commands,
 ) {
     let is_avatar = |entity: Entity| {
@@ -511,11 +516,121 @@ pub fn route_in_world_rigged_meshes(
             continue;
         }
         debug!("rigged mesh on {scoped} is now worn or animated: skinning it");
-        if let Some(mut tracked) = state.tracked_mut(&scoped) {
-            for face in tracked.face_entities.drain(..) {
-                commands.entity(face).try_despawn();
+        despawn_faces(&mut state, scoped, &mut commands);
+    }
+    reroute_skinned_rigged_meshes(
+        &mut state,
+        &mut builds,
+        &avatars,
+        &mut decoded,
+        is_avatar,
+        &mut commands,
+    );
+}
+
+/// Despawn the faces `scoped` has drawn, ahead of a build that spawns its own.
+fn despawn_faces(state: &mut ObjectState, scoped: ScopedObjectId, commands: &mut Commands) {
+    if let Some(mut tracked) = state.tracked_mut(&scoped) {
+        for face in tracked.face_entities.drain(..) {
+            commands.entity(face).try_despawn();
+        }
+    }
+}
+
+/// The skeleton a bound rigged mesh `scoped` binds to now: its animated
+/// object's control avatar, or else its wearer's. `None` when neither resolves
+/// yet.
+fn bind_slot(
+    state: &ObjectState,
+    avatars: &AvatarState,
+    scoped: ScopedObjectId,
+) -> Option<sl_viewer_world_api::PoseSlotKey> {
+    if let Some((object, _entity)) = animesh_root(state, scoped) {
+        return Some(sl_viewer_world_api::PoseSlotKey::Animesh(object));
+    }
+    avatars
+        .wearer_of(scoped)
+        .map(sl_viewer_world_api::PoseSlotKey::Avatar)
+}
+
+/// What a rigged mesh built skinned needs now that its linkset may have
+/// changed ([`skinned_reroute`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SkinnedReroute {
+    /// Its linkset stands in the world: build it as the static mesh it is.
+    Static,
+    /// Its linkset binds it to another skeleton: bind it again, to that one.
+    Rebind,
+}
+
+/// Whether the rigged mesh `scoped`, built skinned to the skeleton of `slot`,
+/// must be built again — the reference's drawable rebuild on a link change
+/// (`LLVOVolume::setParent`, `unlinkControlAvatar`). `None` while it still
+/// binds there, or while its chain cannot be read.
+///
+/// Unlinked from its animated object into the world, or left in an object no
+/// longer animated, it is drawn static, as `rebuildGeom` draws a rigged mesh
+/// neither worn nor animated. Linked into another animated object, it is bound
+/// to that one's control avatar.
+///
+/// Only a mesh bound to a **control avatar** is re-checked. A worn one cannot
+/// change linkset in place — attachments cannot be linked or unlinked, and a
+/// detach or drop arrives as a removal and a fresh object — and re-walking
+/// every worn part of a crowd's mesh bodies each frame would cost thousands of
+/// lookups for nothing.
+fn skinned_reroute(
+    state: &ObjectState,
+    avatars: &AvatarState,
+    scoped: ScopedObjectId,
+    slot: sl_viewer_world_api::PoseSlotKey,
+    is_avatar: impl Fn(Entity) -> Option<bool>,
+) -> Option<SkinnedReroute> {
+    if !matches!(slot, sl_viewer_world_api::PoseSlotKey::Animesh(_)) {
+        return None;
+    }
+    match rig_placement(state, scoped, is_avatar) {
+        RigPlacement::Unresolved => None,
+        RigPlacement::InWorld => Some(SkinnedReroute::Static),
+        RigPlacement::Bound => bind_slot(state, avatars, scoped)
+            .filter(|&now| now != slot)
+            .map(|_now| SkinnedReroute::Rebind),
+    }
+}
+
+/// Build every skinned rigged mesh again that [`skinned_reroute`] says must
+/// be: to the static mesh path, or parked on the skinned bind again, which
+/// binds it to its new skeleton this same frame. Either way its skinned faces
+/// go; its joint overrides leave the old control avatar with the part in
+/// [`prune_control_avatars`].
+fn reroute_skinned_rigged_meshes(
+    state: &mut ObjectState,
+    builds: &mut PendingBuilds,
+    avatars: &AvatarState,
+    decoded: &mut PendingDecodedMeshes,
+    is_avatar: impl Fn(Entity) -> Option<bool> + Copy,
+    commands: &mut Commands,
+) {
+    for (scoped, entity, slot) in builds.scoped_skinned() {
+        match skinned_reroute(state, avatars, scoped, slot, is_avatar) {
+            None => continue,
+            Some(SkinnedReroute::Static) => {
+                let Some(key) = builds.build_skinned_in_world(entity) else {
+                    continue;
+                };
+                debug!(
+                    "skinned rigged mesh {key} on {scoped} now stands in the world: \
+                     building it static"
+                );
+                decoded.requeue(key);
+            }
+            Some(SkinnedReroute::Rebind) => {
+                if !builds.rebind_skinned(entity) {
+                    continue;
+                }
+                debug!("skinned rigged mesh on {scoped} left {slot:?}: binding it again");
             }
         }
+        despawn_faces(state, scoped, commands);
     }
 }
 
@@ -858,11 +973,10 @@ pub fn apply_rigged_attachments(
             // that): stop tracing this attachment so a later re-attach starts fresh.
             skip_log.bound(scoped);
         }
-        // The rigged build is done with (a re-tessellation would establish a fresh
-        // one); dropping it also drops the object's whole queue entry, since a
-        // rigged mesh carries no LOD-rebuild inputs.
-        let _built = builds.take_pending(entity);
-        builds.drop_if_resolved(entity, &mut stores.commands);
+        // The rigged build is done, but its inputs are kept with the skeleton it
+        // bound to, so `route_in_world_rigged_meshes` can build it again should
+        // its linkset change under it (a re-tessellation establishes a fresh one).
+        let _finished = builds.finish_skinned_build(entity, slot);
         if let Some(mut tracked) = mirrors.state.tracked_mut(&scoped) {
             tracked.face_entities = face_entities;
             // The skinned mesh follows the skeleton joints directly, so the object
@@ -1748,6 +1862,88 @@ mod tests {
                 .has_control_avatar(root),
             "the animesh itself stays"
         );
+        Ok(())
+    }
+
+    /// A rigged part built skinned to an animated object is built again when
+    /// its linkset changes under it, as the reference rebuilds the drawable:
+    /// static once unlinked into the world or once its object is no longer
+    /// animated, bound again once linked into another animated object, and
+    /// left alone while it still belongs, while its chain cannot be read, and
+    /// when it is worn.
+    #[test]
+    fn a_skinned_part_is_built_again_when_its_linkset_changes() -> Result<(), TestError> {
+        use super::{SkinnedReroute, skinned_reroute};
+        use sl_viewer_world_api::PoseSlotKey;
+
+        let circuit = CircuitId::new(1);
+        let scoped = move |id: u32| ScopedObjectId::new(circuit, RegionLocalObjectId(id));
+        let mut world = World::new();
+        let mut state = ObjectState::default();
+        // Animated object 1 with rigged parts 2, 3 and 4; animated object 5;
+        // the still object 7; and part 9, whose root 8 has not arrived.
+        for (id, parent, animated) in [
+            (1, 1, true),
+            (2, 1, false),
+            (3, 1, false),
+            (4, 1, false),
+            (5, 5, true),
+            (7, 7, false),
+            (9, 8, false),
+        ] {
+            let entity = world.spawn_empty().id();
+            let _replaced = state.insert_tracked(
+                scoped(id),
+                TrackedObject {
+                    full_key: linkset_key(id),
+                    parent: scoped(parent),
+                    is_root: parent == id,
+                    attachment_point: None,
+                    animated,
+                    ..worn_object(entity, entity, 0)
+                },
+            );
+        }
+        let avatars = AvatarState::default();
+        let is_avatar = |_entity: Entity| Some(false);
+        let first = PoseSlotKey::Animesh(linkset_key(1));
+        let reroute = |state: &ObjectState, id: u32, slot: PoseSlotKey| {
+            skinned_reroute(state, &avatars, scoped(id), slot, is_avatar)
+        };
+
+        assert_eq!(reroute(&state, 2, first), None, "still linked");
+        assert_eq!(reroute(&state, 9, first), None, "its root has not arrived");
+        assert_eq!(
+            reroute(&state, 7, PoseSlotKey::Avatar(wearer_agent())),
+            None,
+            "a worn mesh is not re-checked"
+        );
+
+        // Part 2 is unlinked into the world, part 3 linked into object 5.
+        {
+            let mut tracked = state.tracked_mut(&scoped(2)).ok_or("part 2 is tracked")?;
+            tracked.parent = scoped(2);
+            tracked.is_root = true;
+        }
+        {
+            let mut tracked = state.tracked_mut(&scoped(3)).ok_or("part 3 is tracked")?;
+            tracked.parent = scoped(5);
+        }
+        assert_eq!(reroute(&state, 2, first), Some(SkinnedReroute::Static));
+        assert_eq!(reroute(&state, 3, first), Some(SkinnedReroute::Rebind));
+        assert_eq!(
+            reroute(&state, 3, PoseSlotKey::Animesh(linkset_key(5))),
+            None,
+            "bound again to object 5, it stays"
+        );
+        assert_eq!(reroute(&state, 4, first), None, "part 4 stays linked");
+
+        // Object 1 is no longer animated: its part is drawn static.
+        {
+            let mut tracked = state.tracked_mut(&scoped(1)).ok_or("root 1 is tracked")?;
+            tracked.animated = false;
+        }
+        assert_eq!(reroute(&state, 4, first), Some(SkinnedReroute::Static));
         Ok(())
     }
 }

@@ -73,8 +73,9 @@ use sl_viewer_world_api::world_scoped::{WorldPurge, WorldScoped};
 use sl_viewer_world_api::{
     AVATAR_BOOST_PRIORITY, FLAGS_USE_PHYSICS, INITIAL_TREE_TIER, MAX_PARENT_WALK, ObjectLight,
     ObjectParticleSystem, ObjectPickSummary, ObjectReflectionProbe, ObjectState, PhysicalObject,
-    ShapeFingerprint, SurfaceFrame, TrackedObject, TreeTier, ViewerCamera, is_hud_point,
-    light_from_object, particles_from_object, reflection_probe_from_object, surface_info_from_hit,
+    PoseSlotKey, ShapeFingerprint, SurfaceFrame, TrackedObject, TreeTier, ViewerCamera,
+    is_hud_point, light_from_object, particles_from_object, reflection_probe_from_object,
+    surface_info_from_hit,
 };
 
 use crate::legacy_materials::LegacyMaterialManager;
@@ -417,6 +418,23 @@ impl PendingRiggedMesh {
     }
 }
 
+/// A rigged mesh's **built** skinned bind: the inputs it was built from, kept
+/// so the avatar layer can build it again when what it binds to changes, and
+/// the pose slot it was bound under, which is how that change is seen.
+///
+/// The reference rebuilds a drawable whose linkset changes, so a rigged prim
+/// unlinked from an animated object renders as the static mesh it is, and one
+/// linked into another follows that one's skeleton. Without these inputs the
+/// skinned faces stayed under the old control avatar, posed by its animations
+/// wherever the prim now stood.
+#[derive(Debug)]
+struct SkinnedBuild {
+    /// The mesh build inputs, with [`PendingMesh::in_world_rig`] unset.
+    mesh: PendingMesh,
+    /// The skeleton the faces were bound to: a wearer's or a control avatar's.
+    slot: PoseSlotKey,
+}
+
 /// A sculpted prim's geometry build inputs: the sculpt map texture key, the
 /// sculpt topology byte, and the object's texture-entry bytes, retained so its
 /// face entity can be spawned (and textured) once [`TextureManager`] decodes the
@@ -548,17 +566,22 @@ pub struct ObjectBuilds {
     /// one still carries a [`PendingGeometry::Sculpt`], and gets its rebuild
     /// inputs when [`apply_object_sculpts`] builds it.
     sculpt_rebuild: Option<PendingSculpt>,
+    /// For a **built skinned** rigged mesh, its build inputs and the skeleton it
+    /// was bound to, so it can be built again when its linkset changes under it
+    /// ([`PendingBuilds::finish_skinned_build`]). `None` for anything else.
+    skinned: Option<SkinnedBuild>,
 }
 
 impl ObjectBuilds {
     /// Whether this object has no outstanding build work left at all — the state
-    /// an entry is dropped in rather than kept as five `None`s.
+    /// an entry is dropped in rather than kept as six `None`s.
     const fn is_empty(&self) -> bool {
         self.pending.is_none()
             && self.mesh_rebuild.is_none()
             && self.prim_rebuild.is_none()
             && self.tree_rebuild.is_none()
             && self.sculpt_rebuild.is_none()
+            && self.skinned.is_none()
     }
 
     /// The pending asset build, read-only — for a diagnostic that must not take
@@ -589,6 +612,9 @@ impl ObjectBuilds {
         let retained = [
             pending,
             self.mesh_rebuild.as_mut().map(|mesh| &mut mesh.intern),
+            self.skinned
+                .as_mut()
+                .map(|skinned| &mut skinned.mesh.intern),
             self.prim_rebuild.as_mut().map(|prim| &mut prim.intern),
             self.sculpt_rebuild
                 .as_mut()
@@ -676,24 +702,74 @@ impl PendingBuilds<'_, '_> {
     /// be about to park a *different* build on it in the same pass (a rigged mesh
     /// re-parks its build for `apply_rigged_attachments`), and a removal queued
     /// through `Commands` would land after that write and silently take it.
-    pub fn take_pending(&mut self, entity: Entity) -> Option<PendingGeometry> {
+    fn take_pending(&mut self, entity: Entity) -> Option<PendingGeometry> {
         let (_entity, _scene, mut builds) = self.builds.get_mut(entity).ok()?;
         builds.pending.take()
     }
 
-    /// Drop `entity`'s record if the take above left nothing outstanding — for a
-    /// caller that knows it is *not* about to park another build or set rebuild
-    /// inputs on it (a rigged mesh carries none, so its record is done the moment
-    /// its build is). An object that needs no deferred work carries no record,
-    /// exactly as it did while this was a map.
-    ///
-    /// The removal is queued through `Commands`, so a caller that *does* go on to
-    /// write rebuild inputs must not call this — the queued removal would land
-    /// after the write and silently take it.
-    pub fn drop_if_resolved(&self, entity: Entity, commands: &mut Commands) {
-        if self.get(entity).is_some_and(ObjectBuilds::is_empty) {
-            commands.entity(entity).remove::<ObjectBuilds>();
+    /// Note that `entity`'s pending rigged build has been bound to the skeleton
+    /// of `slot`: its inputs move from the pending build to the skinned record,
+    /// where [`scoped_skinned`](Self::scoped_skinned) finds them when the
+    /// linkset changes. Returns whether a rigged build was pending.
+    pub fn finish_skinned_build(&mut self, entity: Entity, slot: PoseSlotKey) -> bool {
+        let Ok((_entity, _scene, mut builds)) = self.builds.get_mut(entity) else {
+            return false;
+        };
+        if !matches!(builds.pending, Some(PendingGeometry::RiggedMesh(_))) {
+            return false;
         }
+        let Some(PendingGeometry::RiggedMesh(PendingRiggedMesh { mesh })) = builds.pending.take()
+        else {
+            return false;
+        };
+        builds.skinned = Some(SkinnedBuild { mesh, slot });
+        true
+    }
+
+    /// Every object whose rigged mesh is built skinned, with the entity carrying
+    /// it and the skeleton it was bound to: the set the avatar layer re-checks
+    /// for one whose linkset no longer binds it there.
+    #[must_use]
+    pub fn scoped_skinned(&self) -> Vec<(ScopedObjectId, Entity, PoseSlotKey)> {
+        self.builds
+            .iter()
+            .filter_map(|(entity, scene, builds)| {
+                builds
+                    .skinned
+                    .as_ref()
+                    .map(|skinned| (scene.scoped_id, entity, skinned.slot))
+            })
+            .collect()
+    }
+
+    /// Hand `entity`'s built skinned mesh to the static mesh path, because its
+    /// linkset now stands in the world (unlinked from its animated object).
+    /// Returns the mesh key, which the caller re-queues on
+    /// [`PendingDecodedMeshes`] so [`apply_object_meshes`] builds it; `None`
+    /// (and nothing changed) when the object has no skinned build. The skinned
+    /// faces are the caller's to despawn.
+    pub fn build_skinned_in_world(&mut self, entity: Entity) -> Option<MeshKey> {
+        let (_entity, _scene, mut builds) = self.builds.get_mut(entity).ok()?;
+        let SkinnedBuild { mut mesh, .. } = builds.skinned.take()?;
+        mesh.in_world_rig = true;
+        let key = mesh.key;
+        builds.pending = Some(PendingGeometry::Mesh(mesh));
+        Some(key)
+    }
+
+    /// Park `entity`'s built skinned mesh on the skinned bind again, because its
+    /// linkset now binds it to another skeleton (linked into another animated
+    /// object). Returns whether it did. The skinned faces are the caller's to
+    /// despawn — the bind spawns its own.
+    pub fn rebind_skinned(&mut self, entity: Entity) -> bool {
+        let Ok((_entity, _scene, mut builds)) = self.builds.get_mut(entity) else {
+            return false;
+        };
+        let Some(SkinnedBuild { mesh, .. }) = builds.skinned.take() else {
+            return false;
+        };
+        builds.pending = Some(PendingGeometry::RiggedMesh(PendingRiggedMesh { mesh }));
+        true
     }
 
     /// Set `entity`'s pending asset build. A no-op for an object with no record —
@@ -6169,6 +6245,108 @@ mod tests {
         // An ordinary static mesh is not an in-world rigged one.
         assert!(!builds.rebind_in_world_rigged(plain));
         assert_eq!(builds.build_rigged_in_world(plain), None);
+        Ok(())
+    }
+
+    /// A rigged mesh bound skinned keeps its build inputs and the skeleton it
+    /// was bound to, so it can be built again when its linkset changes:
+    /// `finish_skinned_build` files them, `scoped_skinned` lists them,
+    /// `build_skinned_in_world` hands them to the static mesh path and
+    /// `rebind_skinned` parks them on the skinned bind again. A static mesh
+    /// is none of this.
+    #[test]
+    fn a_skinned_rigged_mesh_keeps_what_it_needs_to_build_again()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use super::{
+            ObjectBuilds, PendingBuilds, PendingGeometry, PendingMesh, PendingRiggedMesh,
+            SceneObject,
+        };
+        use crate::material_cache::MaterialInternContext;
+        use bevy::ecs::system::SystemState;
+        use bevy::prelude::World;
+        use sl_client_bevy::{CircuitId, ObjectKey, Priority, ScopedObjectId};
+        use sl_viewer_world_api::PoseSlotKey;
+
+        let key = MeshKey::from(Uuid::from_u128(0x5c15));
+        let object = bare_object(pcode::PRIMITIVE);
+        let mesh = || PendingMesh {
+            key,
+            texture_entry: vec![9_u8; 4],
+            scale: [1.0, 2.0, 3.0],
+            priority: Priority::IDLE,
+            intern: MaterialInternContext::for_object(&object, false, false),
+            in_world_rig: false,
+        };
+        let slot = PoseSlotKey::Animesh(ObjectKey::from(Uuid::from_u128(0xa1)));
+        let scoped = ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId(10));
+        let plain_scoped = ScopedObjectId::new(CircuitId::new(1), RegionLocalObjectId(11));
+        let mut world = World::new();
+        let entity = world
+            .spawn((
+                SceneObject {
+                    scoped_id: scoped,
+                    category: ObjectCategory::Mesh,
+                },
+                ObjectBuilds {
+                    pending: Some(PendingGeometry::RiggedMesh(PendingRiggedMesh {
+                        mesh: mesh(),
+                    })),
+                    ..ObjectBuilds::default()
+                },
+            ))
+            .id();
+        let plain = world
+            .spawn((
+                SceneObject {
+                    scoped_id: plain_scoped,
+                    category: ObjectCategory::Mesh,
+                },
+                ObjectBuilds {
+                    pending: Some(PendingGeometry::Mesh(mesh())),
+                    ..ObjectBuilds::default()
+                },
+            ))
+            .id();
+
+        let mut params: SystemState<PendingBuilds> = SystemState::new(&mut world);
+        let mut builds = params.get_mut(&mut world)?;
+        assert!(builds.scoped_skinned().is_empty());
+        assert!(
+            !builds.finish_skinned_build(plain, slot),
+            "a static build is not a skinned one"
+        );
+        assert!(builds.finish_skinned_build(entity, slot));
+        assert!(builds.pending(entity).is_none(), "the build is done");
+        assert!(
+            builds.get(entity).is_some_and(|record| !record.is_empty()),
+            "the record stays for the inputs it keeps"
+        );
+        assert_eq!(builds.scoped_skinned(), vec![(scoped, entity, slot)]);
+
+        // Linked into another animated object: back on the bind.
+        assert!(builds.rebind_skinned(entity));
+        match builds.pending(entity) {
+            Some(PendingGeometry::RiggedMesh(pending)) => {
+                assert_eq!(pending.key(), key);
+                assert_eq!(pending.texture_entry(), [9_u8; 4].as_slice());
+            }
+            other => return Err(format!("expected a skinned bind, got {other:?}").into()),
+        }
+        assert!(builds.scoped_skinned().is_empty());
+        assert!(!builds.rebind_skinned(entity), "nothing is bound to rebind");
+
+        // Bound again, then unlinked into the world: a static build, flagged
+        // so the mesh path does not defer it straight back.
+        assert!(builds.finish_skinned_build(entity, slot));
+        assert_eq!(builds.build_skinned_in_world(entity), Some(key));
+        match builds.pending(entity) {
+            Some(PendingGeometry::Mesh(pending)) => assert!(pending.in_world_rig),
+            other => return Err(format!("expected a static mesh build, got {other:?}").into()),
+        }
+        assert!(builds.scoped_skinned().is_empty());
+        assert_eq!(builds.scoped_in_world_rigged(), vec![(scoped, entity)]);
+        assert_eq!(builds.build_skinned_in_world(entity), None);
+        assert_eq!(builds.build_skinned_in_world(plain), None);
         Ok(())
     }
 }
