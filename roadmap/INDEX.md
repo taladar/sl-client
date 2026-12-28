@@ -16,10 +16,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 8 |
-| done | 1793 |
+| done | 1794 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2265** |
+| **total** | **2266** |
 
 ## ideas (135)
 
@@ -1016,8 +1016,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### viewer
 
-- [`viewer-detached-rig-joint-overrides-linger`](bugs/viewer-detached-rig-joint-overrides-linger.md)
-  — A detached rigged mesh's joint overrides stay on the avatar
+- [`viewer-animesh-removed-rig-joint-overrides-linger`](bugs/viewer-animesh-removed-rig-joint-overrides-linger.md)
+  — A rigged prim leaving an animesh keeps its joint overrides on it
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1037,7 +1037,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1793)
+## done (1794)
 
 ### protocol
 
@@ -1938,6 +1938,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A rider whose seat vanishes is drawn where it stood before it sat
 - [`viewer-derender-blacklist`](done/viewer-derender-blacklist.md) — Derender +
   asset blacklist (blocked by `viewer-object-context-menu` (done))
+- [`viewer-detached-rig-joint-overrides-linger`](done/viewer-detached-rig-joint-overrides-linger.md)
+  — A detached rigged mesh's joint overrides stay on the avatar
 - [`viewer-dialog-lldialog`](done/viewer-dialog-lldialog.md) — llDialog script
   dialogs + textbox prompts (blocked by `viewer-ui-notification-host` (done))
 - [`viewer-dialog-offers-invites`](done/viewer-dialog-offers-invites.md) —

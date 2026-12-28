@@ -954,12 +954,29 @@ pub fn apply_rigged_attachments(
                     .record_overrides(object, key.uuid(), overrides);
             }
             (None, Some(agent)) => {
-                mirrors
-                    .avatars
-                    .record_joint_overrides(agent, key.uuid(), overrides);
-                // Record the worn rigged mesh for the avatar-state dump
-                // (viewer-avatar-state-dump-replay).
-                mirrors.avatars.record_worn_rigged_mesh(agent, key.uuid());
+                // The overrides, the worn mesh (for the avatar-state dump,
+                // viewer-avatar-state-dump-replay) and the object holding it, so
+                // they leave with the object on a detach.
+                if let Some(object_key) = mirrors
+                    .state
+                    .objects()
+                    .get(&scoped)
+                    .map(|tracked| tracked.full_key)
+                {
+                    mirrors.avatars.bind_worn_rigged_mesh(
+                        scoped,
+                        object_key,
+                        agent,
+                        key.uuid(),
+                        overrides,
+                    );
+                } else {
+                    warn!("rigged mesh {key} bound for {agent} by untracked object {scoped}");
+                    mirrors
+                        .avatars
+                        .record_joint_overrides(agent, key.uuid(), overrides);
+                    mirrors.avatars.record_worn_rigged_mesh(agent, key.uuid());
+                }
             }
             (None, None) => {}
         }

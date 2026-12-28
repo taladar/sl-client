@@ -425,6 +425,14 @@ pub struct AvatarState {
     /// meshes make up an avatar — the heavy geometry itself already persists in the
     /// mesh cache, so only the id set is needed to reconstruct it offline.
     worn_rigged_meshes: HashMap<AgentKey, HashSet<Uuid>>,
+    /// Which worn object bound which rigged mesh to which avatar, so the mesh's
+    /// joint overrides leave with the object
+    /// ([`forget_object`](Self::forget_object), the reference's
+    /// `removeAttachmentOverridesForObject`) and a mesh swapped on the same
+    /// object releases the old one. Keyed by the object's scoped id, with its
+    /// grid-wide key so a copy handed over to a neighbour region keeps the
+    /// link ([`track_object`](Self::track_object)).
+    rigged_objects: HashMap<ScopedObjectId, RiggedObjectLink>,
     /// Whether each avatar's `TEX_SKIRT_BAKED` slot holds a visible bake, from its
     /// latest appearance — the reference viewer's skirt-worn test. Absent means
     /// not yet known, treated as no skirt (the base skirt mesh stays hidden).
@@ -1302,11 +1310,64 @@ impl AvatarState {
         dropped
     }
 
+    /// Note that the worn object `scoped` (grid-wide `key`) binds the rigged
+    /// `mesh` to `agent`'s skeleton with `overrides`: records the mesh's
+    /// overrides ([`record_joint_overrides`](Self::record_joint_overrides)) and
+    /// the worn mesh, and remembers the object as the mesh's holder, so the
+    /// overrides leave with it ([`forget_object`](Self::forget_object)). An
+    /// object that bound another mesh, or the same mesh to another avatar,
+    /// first releases that one, as the reference's re-attach does.
+    pub fn bind_worn_rigged_mesh(
+        &mut self,
+        scoped: ScopedObjectId,
+        key: ObjectKey,
+        agent: AgentKey,
+        mesh: Uuid,
+        overrides: JointOverrides,
+    ) {
+        let link = RiggedObjectLink { key, agent, mesh };
+        if let Some(previous) = self.rigged_objects.insert(scoped, link)
+            && (previous.agent, previous.mesh) != (agent, mesh)
+        {
+            self.release_rigged_mesh(previous.agent, previous.mesh);
+        }
+        self.record_joint_overrides(agent, mesh, overrides);
+        self.record_worn_rigged_mesh(agent, mesh);
+    }
+
+    /// Drop `agent`'s overrides and worn entry of `mesh` unless another worn
+    /// object still binds it — several pieces of one mesh body can share a
+    /// mesh asset — flagging the avatar for a skeleton re-deform when
+    /// overrides went (the reference's `removeAttachmentOverridesForObject`).
+    fn release_rigged_mesh(&mut self, agent: AgentKey, mesh: Uuid) {
+        if self
+            .rigged_objects
+            .values()
+            .any(|link| link.agent == agent && link.mesh == mesh)
+        {
+            return;
+        }
+        if let Some(meshes) = self.worn_rigged_meshes.get_mut(&agent) {
+            let _was_worn = meshes.remove(&mesh);
+        }
+        let dropped = self
+            .joint_overrides
+            .get_mut(&agent)
+            .and_then(|per_mesh| per_mesh.remove(&mesh));
+        if dropped.is_some() {
+            debug!("{agent} no longer wears rigged mesh {mesh}: its joint overrides are dropped");
+            self.appearance_dirty.insert(agent);
+            self.bump_pose_inputs();
+        }
+    }
+
     /// Forget every joint position override recorded for `agent` (R1) — e.g. when
     /// the avatar despawns, so a re-spawn rebuilds them from scratch.
     pub(crate) fn clear_joint_overrides(&mut self, agent: AgentKey) {
         let _prev = self.joint_overrides.remove(&agent);
         let _worn = self.worn_rigged_meshes.remove(&agent);
+        self.rigged_objects
+            .retain(|_scoped, link| link.agent != agent);
         self.bump_pose_inputs();
     }
 
@@ -1397,6 +1458,7 @@ impl AvatarState {
         self.root_keys.clear();
         self.baked_hides.clear();
         self.scanned_objects.clear();
+        self.rigged_objects.clear();
         self.origin = None;
     }
 
@@ -1426,8 +1488,10 @@ impl AvatarState {
         self.object_parents
             .insert(scoped, object.scoped_parent_id());
         // Decode + scan a given object's texture entry only once (attachments do
-        // not change their baked-body sentinels under normal wear).
+        // not change their baked-body sentinels under normal wear). A first
+        // sighting is also when a copy handed over from a neighbour arrives.
         if self.scanned_objects.insert(scoped) {
+            self.hand_over_rigged_object(scoped, object.full_id);
             let slots = used_baked_slots(&object.texture_entry);
             if !slots.is_empty() {
                 self.baked_hides.insert(scoped, slots);
@@ -1465,12 +1529,41 @@ impl AvatarState {
         }
     }
 
-    /// Forget a departed object's attachment bookkeeping.
+    /// Move the rigged-mesh link of a worn object's copy elsewhere over to its
+    /// copy `scoped` arriving here. An avatar crossing a border brings its
+    /// attachments under new ids, announced before the copies left behind are
+    /// retired, so the link moves before that retirement could release the
+    /// mesh: the skeleton keeps its overrides through the crossing instead of
+    /// dropping them until the new copy binds.
+    fn hand_over_rigged_object(&mut self, scoped: ScopedObjectId, key: ObjectKey) {
+        if self.rigged_objects.contains_key(&scoped) {
+            return;
+        }
+        let Some(stale) = self
+            .rigged_objects
+            .iter()
+            .find(|(_scoped, link)| link.key == key)
+            .map(|(stale, _link)| *stale)
+        else {
+            return;
+        };
+        if let Some(link) = self.rigged_objects.remove(&stale) {
+            debug!("worn rigged object {key} handed over from {stale} to {scoped}");
+            let _none = self.rigged_objects.insert(scoped, link);
+        }
+    }
+
+    /// Forget a departed object's attachment bookkeeping, and the joint
+    /// overrides of the rigged mesh it bound unless another worn object still
+    /// binds that mesh.
     pub fn forget_object(&mut self, scoped: ScopedObjectId) {
         self.root_keys.remove(&scoped);
         self.object_parents.remove(&scoped);
         self.baked_hides.remove(&scoped);
         self.scanned_objects.remove(&scoped);
+        if let Some(link) = self.rigged_objects.remove(&scoped) {
+            self.release_rigged_mesh(link.agent, link.mesh);
+        }
     }
 
     /// The agent whose avatar `scoped` hangs off, by chasing parent links up to a
@@ -1551,6 +1644,18 @@ impl crate::world_scoped::WorldScoped for AvatarState {
 pub fn despawn_avatar(entities: AvatarEntities, commands: &mut Commands) {
     commands.entity(entities.anchor).try_despawn();
     commands.entity(entities.label).try_despawn();
+}
+
+/// The rigged mesh a worn object binds to its wearer's skeleton (see
+/// [`AvatarState::bind_worn_rigged_mesh`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RiggedObjectLink {
+    /// The object's grid-wide key.
+    key: ObjectKey,
+    /// The avatar wearing it.
+    agent: AgentKey,
+    /// The rigged mesh asset it binds.
+    mesh: Uuid,
 }
 
 /// When an avatar was first and last marked appearance-dirty, in
@@ -1789,6 +1894,136 @@ mod tests {
             "its live id takes it"
         );
         assert!(!world.entities().contains(entities.anchor));
+    }
+
+    /// The wearer of the rigged-mesh tests.
+    fn wearer() -> AgentKey {
+        AgentKey::from(Uuid::from_u128(0xa1))
+    }
+
+    /// A worn object's scoped id on circuit 1.
+    fn worn_id(local: u32) -> sl_client_bevy::ScopedObjectId {
+        sl_client_bevy::ScopedObjectId::new(
+            sl_client_bevy::CircuitId::new(1),
+            sl_client_bevy::RegionLocalObjectId::new(local),
+        )
+    }
+
+    /// A worn object's grid-wide key.
+    fn worn_key(n: u128) -> sl_client_bevy::ObjectKey {
+        Uuid::from_u128(0x0b00 | n).into()
+    }
+
+    /// A rig moving joint `joint` up by `metres`.
+    fn rig(joint: usize, metres: f32) -> sl_client_bevy::JointOverrides {
+        let mut overrides = sl_client_bevy::JointOverrides::default();
+        overrides.set_position(joint, bevy::math::Vec3::new(0.0, 0.0, metres));
+        overrides
+    }
+
+    /// Which of the joints the tests' rigs move (0 to 9) the wearer's
+    /// effective overrides move, in order.
+    fn moved_joints(avatars: &AvatarState) -> Vec<usize> {
+        let effective = avatars
+            .effective_joint_overrides(wearer())
+            .unwrap_or_default();
+        (0..10)
+            .filter(|joint| effective.position(*joint).is_some())
+            .collect()
+    }
+
+    /// Taking off a rigged mesh takes its joint overrides with it, flags the
+    /// wearer for a re-deform and leaves the meshes still worn alone
+    /// (`removeAttachmentOverridesForObject`).
+    #[test]
+    fn a_detached_rigged_mesh_takes_its_joint_overrides_along() {
+        let mut avatars = AvatarState::default();
+        let body = Uuid::from_u128(0xb0d);
+        let head = Uuid::from_u128(0x4ead);
+        avatars.bind_worn_rigged_mesh(worn_id(10), worn_key(10), wearer(), body, rig(3, 0.1));
+        avatars.bind_worn_rigged_mesh(worn_id(11), worn_key(11), wearer(), head, rig(7, 0.2));
+        assert_eq!(moved_joints(&avatars), vec![3, 7]);
+        avatars.appearance_dirty.clear();
+        let generation = avatars.pose_inputs_generation();
+
+        avatars.forget_object(worn_id(10));
+
+        assert_eq!(
+            moved_joints(&avatars),
+            vec![7],
+            "only the head's rig is left"
+        );
+        assert!(avatars.appearance_dirty.contains(&wearer()));
+        assert_ne!(avatars.pose_inputs_generation(), generation);
+        assert_eq!(
+            avatars
+                .worn_rigged_meshes
+                .get(&wearer())
+                .map(|meshes| meshes.iter().copied().collect::<Vec<_>>()),
+            Some(vec![head]),
+            "the dump no longer lists the body"
+        );
+
+        // An object that bound no rigged mesh leaves the skeleton alone.
+        avatars.appearance_dirty.clear();
+        avatars.forget_object(worn_id(12));
+        assert!(avatars.appearance_dirty.is_empty());
+        assert_eq!(moved_joints(&avatars), vec![7]);
+    }
+
+    /// Pieces of one mesh body can share a mesh asset: its overrides stay
+    /// until the last piece binding it goes.
+    #[test]
+    fn a_shared_rigged_mesh_keeps_its_overrides_until_its_last_holder_goes() {
+        let mut avatars = AvatarState::default();
+        let body = Uuid::from_u128(0xb0d);
+        avatars.bind_worn_rigged_mesh(worn_id(10), worn_key(10), wearer(), body, rig(3, 0.1));
+        avatars.bind_worn_rigged_mesh(worn_id(11), worn_key(11), wearer(), body, rig(3, 0.1));
+
+        avatars.forget_object(worn_id(10));
+        assert_eq!(moved_joints(&avatars), vec![3], "one piece still binds it");
+
+        avatars.forget_object(worn_id(11));
+        assert_eq!(moved_joints(&avatars), Vec::<usize>::new());
+        assert_eq!(avatars.effective_joint_overrides(wearer()), None);
+    }
+
+    /// An object whose mesh changes releases the mesh it bound before.
+    #[test]
+    fn a_rigged_object_rebinding_another_mesh_releases_the_old_one() {
+        let mut avatars = AvatarState::default();
+        let before = Uuid::from_u128(0xb0d);
+        let after = Uuid::from_u128(0xb0e);
+        avatars.bind_worn_rigged_mesh(worn_id(10), worn_key(10), wearer(), before, rig(3, 0.1));
+        avatars.bind_worn_rigged_mesh(worn_id(10), worn_key(10), wearer(), after, rig(5, 0.1));
+        assert_eq!(moved_joints(&avatars), vec![5]);
+
+        // Rebinding the same mesh changes nothing.
+        avatars.bind_worn_rigged_mesh(worn_id(10), worn_key(10), wearer(), after, rig(5, 0.1));
+        assert_eq!(moved_joints(&avatars), vec![5]);
+    }
+
+    /// A worn mesh's copy arriving in the region crossed into takes over its
+    /// link, so the retirement of the copy left behind keeps the overrides,
+    /// and the new copy's removal drops them.
+    #[test]
+    fn a_handed_over_rigged_object_keeps_its_overrides_through_a_crossing() {
+        let mut avatars = AvatarState::default();
+        let body = Uuid::from_u128(0xb0d);
+        avatars.bind_worn_rigged_mesh(worn_id(10), worn_key(10), wearer(), body, rig(3, 0.1));
+
+        let mut arrived = crate::object_graph::fixture_object(sl_client_bevy::pcode::PRIMITIVE);
+        arrived.circuit = sl_client_bevy::CircuitId::new(2);
+        arrived.local_id = sl_client_bevy::RegionLocalObjectId::new(40);
+        arrived.parent_id = sl_client_bevy::RegionLocalObjectId::new(39);
+        arrived.full_id = worn_key(10);
+        avatars.track_object(&arrived);
+
+        avatars.forget_object(worn_id(10));
+        assert_eq!(moved_joints(&avatars), vec![3], "the overrides cross along");
+
+        avatars.forget_object(arrived.scoped_id());
+        assert_eq!(moved_joints(&avatars), Vec::<usize>::new());
     }
 
     /// The provisional tag is the agent id's leading hex fragment, so two distinct
