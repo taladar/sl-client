@@ -2,7 +2,7 @@
 id: deps-zbus-6-advisory
 title: Drop the zbus advisory ignore once the dependents reach zbus 6
 topic: idiomatic
-status: ready
+status: done
 origin: cargo deny advisories refused a commit (2026-12-27)
 ---
 
@@ -20,3 +20,7 @@ The only fix is zbus 6.9, and every crate here that pulls zbus in requires
 When a release of those moves to zbus 6 (or a fixed zbus 5.x appears), update,
 remove the ignore entry and its comment from `deny.toml`, and check that
 `cargo deny check advisories` passes without it.
+
+Done 2026-12-29: zbus 5.19.1 brought the fix to the 5.x line (the advisory now
+lists `^5.19.1` as patched), so the lockfile update to zbus 5.19.2 was enough
+and no dependent had to move to zbus 6. The ignore entry is gone.

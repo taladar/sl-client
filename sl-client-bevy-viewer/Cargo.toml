@@ -302,7 +302,7 @@ sl-viewer-testkit = { workspace = true }
 # freed rather than reusing it, so three aditi sessions in one test process
 # grew it by most of a session each; jemalloc held it flat
 # (`tests/e2e/main.rs`).
-tikv-jemallocator = "0.7.0"
+tikv-jemallocator = "0.8.0"
 # Hosts the fake grid's tasks; `sync` for its `broadcast` receivers; `macros`
 # and `time` for the driver acceptance's concurrent runs and timeouts.
 tokio = { workspace = true, features = [

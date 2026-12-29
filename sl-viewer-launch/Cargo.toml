@@ -22,7 +22,7 @@ fs-err = { workspace = true }
 # viewer killed outright never sends its LogoutRequest.
 nix = { version = "0.32.0", features = ["signal"] }
 # The runner's own Ctrl-C, turned into a flag rather than a death.
-signal-hook = { version = "0.4.6", default-features = false }
+signal-hook = { version = "0.4.7", default-features = false }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

@@ -38,7 +38,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 # The graceful-quit signal handler: a harness asks this viewer to log out with
 # SIGTERM, and the default disposition would strand the grid session.
-signal-hook = { version = "0.4.6", default-features = false }
+signal-hook = { version = "0.4.7", default-features = false }
 sl-cef = { path = "../sl-cef", version = "0.1.0" }
 sl-client-bevy = { workspace = true, features = [
   "bevy_pbr",

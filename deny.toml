@@ -70,11 +70,6 @@ feature-depth = 1
 # A list of advisory IDs to ignore. Note that ignored advisories will still
 # output a note when they are encountered.
 ignore = [
-  # zbus's unknown-header-field DoS is fixed only in zbus 6.9, and every
-  # dependent here (accesskit_unix via bevy_winit, atspi, secret-service and
-  # its keyring store) requires zbus ^5. Drop this once they move to zbus 6
-  # (roadmap: deps-zbus-6-advisory).
-  { id = "RUSTSEC-2026-0724", reason = "no patched zbus 5.x; the dependents pin zbus ^5 (roadmap deps-zbus-6-advisory)" },
   # "RUSTSEC-0000-0000",
   # { id = "RUSTSEC-0000-0000", reason = "you can specify a reason the advisory is ignored" },
   # "a-crate-that-is-yanked@0.1.1", # you can also ignore yanked crate versions if you wish

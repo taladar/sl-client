@@ -120,7 +120,7 @@ publish = false
 accesskit = { version = "0.24.1" }
 arc-swap = { version = "1.9.5" }
 async-lock = { version = "3.5.0" }
-async-trait = { version = "0.1.92" }
+async-trait = { version = "0.1.95" }
 base64 = { version = "0.23.1" }
 bytes = { version = "1.12.2" }
 clap = { version = "4.6.10" }
@@ -129,8 +129,8 @@ clap_mangen = { version = "0.3.4" }
 crossbeam-channel = { version = "0.5.17" }
 dashmap = { version = "6.2.1" }
 event-listener = { version = "5.4.2" }
-flate2 = { version = "1.1.11" }
-fs-err = { version = "3.3.2" }
+flate2 = { version = "1.2.0" }
+fs-err = { version = "3.3.3" }
 hmac = { version = "0.13.0" }
 keyring = { version = "4.2.0" }
 md-5 = { version = "0.11.0" }
@@ -140,8 +140,8 @@ parking_lot = { version = "0.13.0" }
 pollster = { version = "1.0.3" }
 pretty_assertions = { version = "1.4.1" }
 regex = { version = "1.13.2" }
-reqwest = { version = "0.13.5", default-features = false }
-roxmltree = { version = "0.21.2" }
+reqwest = { version = "0.13.6", default-features = false }
+roxmltree = { version = "0.21.3" }
 rustyline = { version = "19.0.0" }
 serde = { version = "1.0.230" }
 serde_json = { version = "1.0.157" }
@@ -172,7 +172,7 @@ sl-secret-store = { path = "sl-secret-store", version = "0.1.0" }
 sl-settings = { path = "sl-settings", version = "0.1.0" }
 sl-test-assets = { path = "sl-test-assets", version = "0.1.0" }
 sl-test-meshes = { path = "sl-test-meshes", version = "0.1.0" }
-sl-types = { version = "0.13.2" }
+sl-types = { version = "0.13.4" }
 sl-viewer-ao = { path = "sl-viewer-ao", version = "0.1.0" }
 sl-viewer-asset-editors = { path = "sl-viewer-asset-editors", version = "0.1.0" }
 sl-viewer-audio = { path = "sl-viewer-audio", version = "0.1.0" }
@@ -217,15 +217,15 @@ sl-viewer-world-objects = { path = "sl-viewer-world-objects", version = "0.1.0" 
 sl-viewer-world-scene = { path = "sl-viewer-world-scene", version = "0.1.0" }
 sl-viewer-world-view = { path = "sl-viewer-world-view", version = "0.1.0" }
 sl-wire = { path = "sl-wire", version = "0.1.0" }
-thiserror = { version = "2.0.21" }
+thiserror = { version = "2.0.27" }
 time = { version = "0.3.55" }
-tokio = { version = "1.54.1" }
+tokio = { version = "1.55.1" }
 toml = { version = "1.2.3" }
-tracing = { version = "0.1.44" }
-tracing-appender = { version = "0.2.5" }
-tracing-subscriber = { version = "0.3.23" }
+tracing = { version = "0.1.45" }
+tracing-appender = { version = "0.2.6" }
+tracing-subscriber = { version = "0.3.24" }
 url = { version = "2.5.9" }
-uuid = { version = "1.29.3" }
+uuid = { version = "1.30.0" }
 wgpu-types = { version = "30" }
 # The window system behind `bevy_winit`, for what Bevy's `Window` does not
 # expose (the viewer's attention request). Must be the line `bevy_winit` uses

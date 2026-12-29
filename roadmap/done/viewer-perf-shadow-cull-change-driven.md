@@ -15,8 +15,8 @@ Context: [context/viewer.md](../context/viewer.md).
 Follow-up to the async off-thread cull in
 [[viewer-perf-pbr-shadow-cluster-rez]]. That moved the frustum tests off the
 critical path, but `dispatch_shadow_cull` still
-**snapshotted every caster (~40 k on a dense aditi scene) out of the ECS every frame**
-— the ~1.84 ms/frame that remained on the critical path.
+**snapshotted every caster (~40 k on a dense aditi scene) out of the ECS every
+frame** — the ~1.84 ms/frame that remained on the critical path.
 
 Key insight (do not re-litigate): we only ever stale the frustum-culling
 *decision*, never the shadow — the shadow map is re-rendered from casters' live

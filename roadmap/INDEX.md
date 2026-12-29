@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 136 |
-| ready | 233 |
+| ready | 232 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1801 |
+| done | 1802 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2269** |
@@ -327,7 +327,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (233)
+## ready (232)
 
 ### viewer
 
@@ -869,11 +869,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-world-text-in-the-overlay-pass`](ready/viewer-world-text-in-the-overlay-pass.md)
   — Name tags and hover text belong in the overlay pass, not the world pass
 
-### idiomatic
-
-- [`deps-zbus-6-advisory`](ready/deps-zbus-6-advisory.md) — Drop the zbus
-  advisory ignore once the dependents reach zbus 6
-
 ### test
 
 - [`test-e2e-sweep-live-grid`](ready/test-e2e-sweep-live-grid.md) — End-to-end
@@ -1028,7 +1023,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1801)
+## done (1802)
 
 ### protocol
 
@@ -3666,6 +3661,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 ### idiomatic
 
+- [`deps-zbus-6-advisory`](done/deps-zbus-6-advisory.md) — Drop the zbus
+  advisory ignore once the dependents reach zbus 6
 - [`idiomatic-audit-bevy-system-param-bundles`](done/idiomatic-audit-bevy-system-param-bundles.md)
   — 128+ too_many_arguments suppressions are Bevy systems that want a
   SystemParam bundle

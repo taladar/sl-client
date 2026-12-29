@@ -70,6 +70,6 @@ bench = false
 
 [dependencies]
 libfuzzer-sys = { version = "0.4.13" }
-sl-llsd = { path = "../sl-llsd" }
-sl-notecard = { path = "../sl-notecard" }
-sl-wire = { path = "../sl-wire" }
+sl-llsd = { path = "../sl-llsd", version = "0.1.0" }
+sl-notecard = { path = "../sl-notecard", version = "0.1.0" }
+sl-wire = { path = "../sl-wire", version = "0.1.0" }
