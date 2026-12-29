@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 235 |
 | blocked | 32 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1798 |
+| bugs | 7 |
+| done | 1799 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2268** |
@@ -1008,12 +1008,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
-- [`viewer-foot-ik-bends-overridden-legs`](bugs/viewer-foot-ik-bends-overridden-legs.md)
-  — The stand's foot IK bends legs a higher-priority animation owns
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1033,7 +1031,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1798)
+## done (1799)
 
 ### protocol
 
@@ -2088,6 +2086,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — "Stop flycam" button overlaps the "Chat" button in the bottom bar
 - [`viewer-focus-point-survives-origin-shift`](done/viewer-focus-point-survives-origin-shift.md)
   — A focus point is not moved when the scene origin shifts
+- [`viewer-foot-ik-bends-overridden-legs`](done/viewer-foot-ik-bends-overridden-legs.md)
+  — The stand's foot IK bends legs a higher-priority animation owns
 - [`viewer-fps-label-intermittent`](done/viewer-fps-label-intermittent.md) — FPS
   status readout intermittently drops its "fps" label
 - [`viewer-friends-list-shows-a-sixth-rights-column`](done/viewer-friends-list-shows-a-sixth-rights-column.md)

@@ -151,6 +151,9 @@ pub(crate) struct PlayingMotion<'a> {
     pub(crate) weight: f32,
     /// How long it has been sampled for, in seconds, before looping.
     pub(crate) elapsed: f32,
+    /// Whether it is one of the built-in stands, whose legs the foot IK plants
+    /// (`crate::locomotion_ik`).
+    pub(crate) stand: bool,
 }
 
 /// The body a constraint bends and where it stands.
@@ -233,8 +236,6 @@ pub(crate) struct ConstraintMemory {
     /// The constrained joints as last blended, held until another animation
     /// moves them.
     held: AnimationPose,
-    /// The joints a constraint moved this frame.
-    moved: HashSet<usize>,
 }
 
 impl ConstraintMemory {
@@ -246,11 +247,6 @@ impl ConstraintMemory {
     /// Lay the constrained joints over `pose`.
     pub(crate) fn overlay(&self, pose: &mut AnimationPose) {
         pose.hold(&self.held);
-    }
-
-    /// Whether a constraint moved `joint` this frame.
-    pub(crate) fn moves(&self, joint: usize) -> bool {
-        self.moved.contains(&joint)
     }
 
     /// Apply the constraints of the animations an avatar plays, for
@@ -267,7 +263,6 @@ impl ConstraintMemory {
         body: &ConstrainedBody<'_>,
         ground: &dyn Fn(Vec3) -> Option<GroundHit>,
     ) {
-        self.moved.clear();
         let constrained = playing
             .iter()
             .any(|play| !play.motion.constraints.is_empty());
@@ -327,7 +322,6 @@ impl ConstraintMemory {
         }
         joints.extend(turned.iter().copied());
         joints.extend(shifted.iter().copied());
-        self.moved = turned.union(&shifted).copied().collect();
         self.held = reblend(
             &self.held,
             playing,
@@ -1159,6 +1153,7 @@ mod tests {
                     order,
                     weight,
                     elapsed: time,
+                    stand: false,
                 })
                 .collect();
             let mut pose = AnimationPose::new();
@@ -1494,7 +1489,7 @@ mod tests {
                 &ground,
             );
             assert_eq!(
-                memory.moves(hip),
+                memory.held.rotation(hip).is_some(),
                 moves,
                 "priority {:?} at weight {weight}",
                 other.base_priority
@@ -1515,7 +1510,7 @@ mod tests {
         let ended = leg.play(&mut memory, &[], 0.1, &ground);
         let hip = leg.joint("mHipLeft")?;
         assert_eq!(ended.rotation(hip), posed.rotation(hip));
-        assert!(!memory.moves(hip), "nothing constrains it any more");
+        assert!(memory.active.is_empty(), "nothing constrains it any more");
         let free = bent_leg(0.1, 0.0, Vec::new());
         let moved = leg.play(&mut memory, &[(&free, 1.0)], 0.0, &ground);
         assert!(memory.is_empty(), "the other animation took the leg over");

@@ -67,6 +67,13 @@
 //! out any error in the simulator-reported avatar position, instead of absorbing it into
 //! the legs as a permanent crouch. See `plant_foot`.
 //!
+//! **Whose legs are planted.** The reference's foot IK writes the stand's own joint
+//! states, before the animations are blended by priority, so an animation that outranks
+//! the stand on the legs keeps them as authored. This one runs on the blended pose, so it
+//! is applied to each leg joint only by the stand's share of that joint's blend
+//! (`StandShares`). While a share is partial (one animation easing in or out over the
+//! other) the solve starts from the blended leg rather than the stand's own.
+//!
 //! # A standing leg is a near-singular IK chain
 //!
 //! Everything delicate here follows from one fact, and it is worth stating plainly because
@@ -99,13 +106,15 @@
 //! ever touched: **on flat ground the foot IK must be a bit-for-bit no-op**, and the ground
 //! probe must never depend on anything the IK produced.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
-use sl_client_bevy::{AgentKey, AnimationPose, RegionHandle};
+use sl_anim::{JointContribution, rotation_share};
+use sl_client_bevy::{AgentKey, AnimationPose, BevySkeleton, RegionHandle};
 
 use crate::ground::{AgentGround, GroundHit};
 use crate::ik::{Chain, JointSolver};
+use crate::keyframe_constraints::PlayingMotion;
 use crate::look_at::smooth_interpolant;
 use sl_viewer_kit::coords::{bevy_to_sl_vec, metres_to_f32, sl_to_bevy_rotation};
 use sl_viewer_world_api::AvatarMotion;
@@ -296,6 +305,62 @@ impl LegJoints {
             right: leg("mHipRight", "mKneeRight", "mAnkleRight"),
         }
     }
+
+    /// Every resolved joint of the two legs.
+    fn legs(self) -> impl Iterator<Item = usize> {
+        [self.left, self.right]
+            .into_iter()
+            .flatten()
+            .flat_map(|(hip, knee, ankle)| [hip, knee, ankle])
+    }
+}
+
+/// How much of each leg joint's blended rotation comes from a built-in stand
+/// (an `LLKeyframeStandMotion`), in `[0, 1]` by joint index. A joint no playing
+/// animation turns has no entry.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct StandShares(HashMap<usize, f32>);
+
+impl StandShares {
+    /// The stands' shares of the legs among the animations an avatar plays. A
+    /// stand easing out still counts, at the weight it has left.
+    pub(crate) fn of(
+        playing: &[PlayingMotion<'_>],
+        joints: LegJoints,
+        skeleton: &BevySkeleton,
+    ) -> Self {
+        let legs: HashSet<usize> = joints.legs().collect();
+        let mut contributions: HashMap<usize, Vec<JointContribution>> = HashMap::new();
+        for play in playing.iter().filter(|play| play.weight > 0.0) {
+            for track in &play.motion.joints {
+                let Some(joint) = skeleton.find(&track.name).filter(|at| legs.contains(at)) else {
+                    continue;
+                };
+                contributions
+                    .entry(joint)
+                    .or_default()
+                    .push(JointContribution {
+                        priority: track.effective_priority(play.motion.base_priority),
+                        order: play.order,
+                        weight: play.weight,
+                        // Only whether the joint is turned counts here, not
+                        // where to.
+                        rotation: (!track.rotation_keys.is_empty())
+                            .then_some(Quat::IDENTITY.to_array()),
+                        position: None,
+                    });
+            }
+        }
+        let is_stand = |order: u64| playing.iter().any(|play| play.stand && play.order == order);
+        Self(
+            contributions
+                .into_iter()
+                .filter_map(|(joint, mut joint_contributions)| {
+                    Some((joint, rotation_share(&mut joint_contributions, is_stand)?))
+                })
+                .collect(),
+        )
+    }
 }
 
 /// Which locomotion adjusters an avatar's currently-playing animation set calls for,
@@ -338,6 +403,10 @@ struct AgentAdjust {
     /// The eased `[0, 1]` weight of the foot IK, so it fades in and out with the ground
     /// instead of popping.
     foot_ik_weight: f32,
+    /// The stand's share of each leg joint as last driven: a joint no animation
+    /// turns any more keeps the pose it was left in, and with it whose pose that
+    /// is. Forgotten once the foot IK has faded out.
+    stand_shares: HashMap<usize, f32>,
     /// Each foot's smoothed ground displacement (left, right), metres — the filtered
     /// input the leg IK is actually solved against. See [`FOOT_GROUND_TIME_CONSTANT`].
     foot_displacement: (f32, f32),
@@ -366,6 +435,15 @@ impl LocomotionAdjust {
         self.states
             .get(&agent)
             .map_or(1.0, |state| state.anim_speed)
+    }
+
+    /// Whether the foot IK still moves `agent`'s legs: it fades out after the
+    /// stand it belongs to has stopped.
+    #[must_use]
+    pub(crate) fn plants_feet(&self, agent: AgentKey) -> bool {
+        self.states
+            .get(&agent)
+            .is_some_and(|state| state.foot_ik_weight > 0.0)
     }
 
     /// Forget every avatar not in `live` (they have despawned), so the state map does
@@ -449,6 +527,10 @@ pub(crate) struct AdjustInput<'a> {
     pub(crate) ground: AgentGround,
     /// Which adjusters the playing animation set calls for.
     pub(crate) anims: AdjusterAnims,
+    /// How much of each leg joint the built-in stand owns. Only read while the
+    /// foot IK applies ([`AdjusterAnims::standing`],
+    /// [`LocomotionAdjust::plants_feet`]).
+    pub(crate) stand_shares: StandShares,
     /// Whether the avatar is **seated** — its pose is owned by the sit animation,
     /// not the ground, so the airborne / fall / foot-plant adjusters are all
     /// suppressed (the reference's `!isSitting()` gate). This also lets the ground
@@ -519,7 +601,9 @@ fn compose(pose: &mut AnimationPose, index: Option<usize>, delta: Quat) {
 pub(crate) struct AdjustReport {
     /// The walk-animation playback multiplier published for the avatar.
     pub(crate) walk_speed: f32,
-    /// The eased `[0, 1]` weight the foot IK is currently applied at.
+    /// The `[0, 1]` weight the foot IK is currently applied at, averaged over the
+    /// leg joints: `1` only where the stand owns all of them, `0` where it owns
+    /// none.
     pub(crate) foot_ik_weight: f32,
     /// The fly bank, radians.
     pub(crate) roll: f32,
@@ -611,6 +695,25 @@ pub(crate) fn apply(
     if (target_weight - state.foot_ik_weight).abs() < SETTLE_EPSILON {
         state.foot_ik_weight = target_weight;
     }
+    if target_weight <= 0.0 && state.foot_ik_weight <= 0.0 {
+        state.stand_shares.clear();
+    } else {
+        for joint in input.joints.legs() {
+            if let Some(&share) = input.stand_shares.0.get(&joint) {
+                let _previous = state.stand_shares.insert(joint, share);
+            } else if pose.rotation(joint).is_none() {
+                // No animation has ever turned it: the leg is at rest, beneath a
+                // stand that is still loading, and there is no other to leave it to.
+                let _previous = state.stand_shares.insert(joint, 1.0);
+            } else {
+                let _kept = state.stand_shares.entry(joint).or_insert(0.0);
+            }
+        }
+    }
+    let weights = LegWeights {
+        eased: state.foot_ik_weight,
+        shares: &state.stand_shares,
+    };
     let mut displacement = (0.0, 0.0);
     if let Some(root_ground) = input.ground.root
         && state.foot_ik_weight > f32::EPSILON
@@ -631,17 +734,16 @@ pub(crate) fn apply(
         if (raw_right - state.foot_displacement.1).abs() < SETTLE_EPSILON {
             state.foot_displacement.1 = raw_right;
         }
-        let weight = state.foot_ik_weight;
         let (left, right) = state.foot_displacement;
         displacement = (
-            plant_foot(pose, input, Leg::Left, weight, left),
-            plant_foot(pose, input, Leg::Right, weight, right),
+            plant_foot(pose, input, Leg::Left, weights, left),
+            plant_foot(pose, input, Leg::Right, weights, right),
         );
     }
 
     AdjustReport {
         walk_speed: state.anim_speed,
-        foot_ik_weight: state.foot_ik_weight,
+        foot_ik_weight: weights.mean(input.joints),
         roll: state.roll,
         ground: (
             input.ground.root.is_some(),
@@ -835,9 +937,36 @@ enum Leg {
     Right,
 }
 
+/// How far the foot IK applies to each leg joint.
+#[derive(Clone, Copy)]
+struct LegWeights<'a> {
+    /// The weight eased in and out with the stand and the ground.
+    eased: f32,
+    /// The stand's share of each leg joint.
+    shares: &'a HashMap<usize, f32>,
+}
+
+impl LegWeights<'_> {
+    /// The weight on `joint`.
+    fn on(self, joint: usize) -> f32 {
+        self.eased * self.shares.get(&joint).copied().unwrap_or(0.0)
+    }
+
+    /// The weight averaged over the leg joints, `0` without any.
+    fn mean(self, joints: LegJoints) -> f32 {
+        let (sum, count) = joints
+            .legs()
+            .fold((0.0_f32, 0.0_f32), |(sum, count), joint| {
+                (sum + self.on(joint), count + 1.0)
+            });
+        if count > 0.0 { sum / count } else { 0.0 }
+    }
+}
+
 /// `LLKeyframeStandMotion`'s foot IK for one leg: raise or lower the ankle onto the ground
 /// under it, solve the hip and knee to put it there, and roll the ankle flat onto the
-/// surface. `weight` blends the whole correction against the animation's own leg pose;
+/// surface. `weights` blends the correction of each joint against the pose the
+/// animations gave it, and a leg the stand owns no part of is not solved at all;
 /// `displacement` is the already-smoothed height of this foot's ground above the root's.
 ///
 /// Returns the displacement it actually aimed by, for the diagnostic.
@@ -845,7 +974,7 @@ fn plant_foot(
     pose: &mut AnimationPose,
     input: &AdjustInput<'_>,
     leg: Leg,
-    weight: f32,
+    weights: LegWeights<'_>,
     displacement: f32,
 ) -> f32 {
     let (chain_joints, knee_axis, foot_ground) = match leg {
@@ -860,6 +989,12 @@ fn plant_foot(
     let (Some((hip, knee, ankle)), Some(pelvis)) = (chain_joints, input.joints.pelvis) else {
         return 0.0;
     };
+    if [hip, knee, ankle]
+        .into_iter()
+        .all(|joint| weights.on(joint) <= 0.0)
+    {
+        return 0.0;
+    }
     let (Some((hip_pos, hip_rot)), Some((knee_pos, knee_rot))) =
         (joint_pose(input.world, hip), joint_pose(input.world, knee))
     else {
@@ -933,9 +1068,9 @@ fn plant_foot(
     let forward = ankle_rot.mul_vec3(Vec3::X);
     let ankle_local = solved.b_rot.inverse().mul_quat(basis_from_up(forward, up));
 
-    blend_into(pose, hip, hip_local, weight);
-    blend_into(pose, knee, knee_local, weight);
-    blend_into(pose, ankle, ankle_local, weight);
+    blend_into(pose, hip, hip_local, weights.on(hip));
+    blend_into(pose, knee, knee_local, weights.on(knee));
+    blend_into(pose, ankle, ankle_local, weights.on(ankle));
     displacement
 }
 
@@ -958,11 +1093,285 @@ pub(crate) fn log_enabled() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        ANIM_SPEED_MAX, AvatarFrame, MAX_ROLL, basis_from_up, clamp_goal_to_reach, clamp_rescale,
-        fly_roll_target, walk_speed_multiplier,
+        ANIM_SPEED_MAX, AdjustInput, AdjustReport, AdjusterAnims, AvatarFrame, LegJoints,
+        LocomotionAdjust, MAX_ROLL, StandShares, apply, basis_from_up, clamp_goal_to_reach,
+        clamp_rescale, fly_roll_target, walk_speed_multiplier,
     };
+    use crate::ground::{AgentGround, GroundHit};
+    use crate::keyframe_constraints::PlayingMotion;
     use bevy::prelude::*;
-    use sl_client_bevy::RegionHandle;
+    use pretty_assertions::assert_eq;
+    use sl_anim::{HandPose, JointMotion, JointPriority, Motion, RotationKey};
+    use sl_client_bevy::{
+        AgentKey, AnimationPose, BevySkeleton, JointOverrides, RegionHandle, SkeletalDeformations,
+        Skeleton, Uuid, VolumeDeformations,
+    };
+    use sl_viewer_world_api::AvatarMotion;
+
+    /// A boxed error, so tests can use `?`.
+    type TestError = Box<dyn core::error::Error>;
+
+    /// A pelvis with both legs.
+    const LEGS: &str = r#"<linden_skeleton num_bones="7" num_collision_volumes="0" version="2.0">
+  <bone name="mPelvis" pos="0 0 1" rot="0 0 0" scale="1 1 1" pivot="0 0 1" end="0 0 0.1">
+    <bone name="mHipLeft" pos="0 0.1 0" rot="0 0 0" scale="1 1 1" pivot="0 0.1 0" end="0 0 -0.5">
+      <bone name="mKneeLeft" pos="0 0 -0.5" rot="0 0 0" scale="1 1 1" pivot="0 0 -0.5" end="0 0 -0.4">
+        <bone name="mAnkleLeft" pos="0 0 -0.4" rot="0 0 0" scale="1 1 1" pivot="0 0 -0.4" end="0.1 0 0"/>
+      </bone>
+    </bone>
+    <bone name="mHipRight" pos="0 -0.1 0" rot="0 0 0" scale="1 1 1" pivot="0 -0.1 0" end="0 0 -0.5">
+      <bone name="mKneeRight" pos="0 0 -0.5" rot="0 0 0" scale="1 1 1" pivot="0 0 -0.5" end="0 0 -0.4">
+        <bone name="mAnkleRight" pos="0 0 -0.4" rot="0 0 0" scale="1 1 1" pivot="0 0 -0.4" end="0.1 0 0"/>
+      </bone>
+    </bone>
+  </bone>
+</linden_skeleton>"#;
+
+    /// How far the slope lies above the root's ground under the left foot, and
+    /// below it under the right one, in metres.
+    const RISE: f32 = 0.05;
+
+    /// An avatar on a slope, its left foot uphill.
+    struct OnSlope {
+        /// The two legs.
+        skeleton: BevySkeleton,
+        /// Their joints.
+        joints: LegJoints,
+        /// The adjusters' state.
+        adjust: LocomotionAdjust,
+    }
+
+    impl OnSlope {
+        /// The avatar, before any frame.
+        fn new() -> Result<Self, TestError> {
+            let skeleton = BevySkeleton::from_skeleton(&Skeleton::from_xml(LEGS)?);
+            let joints = LegJoints::resolve(|name| skeleton.find(name));
+            Ok(Self {
+                skeleton,
+                joints,
+                adjust: LocomotionAdjust::default(),
+            })
+        }
+
+        /// Every joint's avatar-frame matrix under `pose`.
+        fn world(&self, pose: &AnimationPose) -> Vec<Mat4> {
+            self.skeleton.deformed_world_matrices(
+                &SkeletalDeformations::default(),
+                &VolumeDeformations::default(),
+                &JointOverrides::default(),
+                pose,
+            )
+        }
+
+        /// How high the left ankle stands under `pose`, in metres.
+        fn left_ankle(&self, pose: &AnimationPose) -> Result<f32, TestError> {
+            let (_hip, _knee, ankle) = self.joints.left.ok_or("no left leg")?;
+            Ok(self.world(pose).get(ankle).ok_or("no left ankle")?.w_axis.z)
+        }
+
+        /// Hold `keyframes`, the blend of `playing`, for four seconds, a
+        /// built-in stand among them, and return the pose the adjusters leave.
+        fn hold(
+            &mut self,
+            playing: &[PlayingMotion<'_>],
+            keyframes: &AnimationPose,
+        ) -> (AnimationPose, AdjustReport) {
+            let object =
+                sl_viewer_world_objects::objects::fixture_object(sl_client_bevy::pcode::AVATAR);
+            let motion = AvatarMotion::from_object(&object, true);
+            let root = GlobalTransform::from(Transform::from_rotation(Quat::from_rotation_x(
+                -core::f32::consts::FRAC_PI_2,
+            )));
+            let hit = |height: f32| {
+                Some(GroundHit {
+                    point: Vec3::new(0.0, height, 0.0),
+                    normal: Vec3::new(0.0, 1.0, 0.5).normalize(),
+                })
+            };
+            let world = self.world(keyframes);
+            let mut pose = keyframes.clone();
+            let mut report = AdjustReport::default();
+            for _frame in 0..240_u16 {
+                pose = keyframes.clone();
+                report = apply(
+                    &mut pose,
+                    &mut self.adjust,
+                    &AdjustInput {
+                        agent: AgentKey::from(Uuid::from_u128(1)),
+                        world: &world,
+                        root: &root,
+                        joints: self.joints,
+                        motion: Some(&motion),
+                        ground: AgentGround {
+                            root: hit(0.0),
+                            left: hit(RISE),
+                            right: hit(-RISE),
+                        },
+                        anims: AdjusterAnims {
+                            standing: true,
+                            ..AdjusterAnims::default()
+                        },
+                        stand_shares: StandShares::of(playing, self.joints, &self.skeleton),
+                        seated: false,
+                        dt: 1.0 / 60.0,
+                    },
+                );
+            }
+            (pose, report)
+        }
+    }
+
+    /// The joints of both legs.
+    const LEG_JOINTS: [&str; 6] = [
+        "mHipLeft",
+        "mKneeLeft",
+        "mAnkleLeft",
+        "mHipRight",
+        "mKneeRight",
+        "mAnkleRight",
+    ];
+
+    /// How `bend` radians at the hips, and twice that back at the knees, turn
+    /// `joint`.
+    fn bent(joint: &str, bend: f32) -> Quat {
+        if joint.starts_with("mHip") {
+            Quat::from_rotation_y(-bend)
+        } else if joint.starts_with("mKnee") {
+            Quat::from_rotation_y(2.0 * bend)
+        } else {
+            Quat::IDENTITY
+        }
+    }
+
+    /// An animation of `priority` holding `joints` bent by `bend`.
+    fn holding(joints: &[&str], bend: f32, priority: JointPriority) -> Motion {
+        Motion {
+            base_priority: priority,
+            duration: 10.0,
+            emote_name: String::new(),
+            loop_in_point: 0.0,
+            loop_out_point: 10.0,
+            loops: true,
+            ease_in_duration: 0.0,
+            ease_out_duration: 0.0,
+            hand_pose: HandPose::RELAXED,
+            joints: joints
+                .iter()
+                .map(|&joint| JointMotion {
+                    name: joint.to_owned(),
+                    priority: JointPriority::USE_MOTION,
+                    rotation_keys: vec![RotationKey {
+                        time: 0.0,
+                        rotation: bent(joint, bend).to_array(),
+                    }],
+                    position_keys: Vec::new(),
+                })
+                .collect(),
+            constraints: Vec::new(),
+        }
+    }
+
+    /// `motion` playing at `weight`, activated `order`th.
+    const fn playing(motion: &Motion, order: u64, weight: f32, stand: bool) -> PlayingMotion<'_> {
+        PlayingMotion {
+            motion,
+            order,
+            weight,
+            elapsed: 0.0,
+            stand,
+        }
+    }
+
+    /// The legs of `skeleton` bent by `bend`.
+    fn legs_bent(skeleton: &BevySkeleton, bend: f32) -> AnimationPose {
+        let mut pose = AnimationPose::new();
+        for name in LEG_JOINTS {
+            if let Some(joint) = skeleton.find(name) {
+                pose.set_rotation(joint, bent(name, bend));
+            }
+        }
+        pose
+    }
+
+    /// The stand alone plants its feet on the slope, also while its animation is
+    /// still loading and the legs are at rest.
+    #[test]
+    fn the_stand_alone_plants_its_feet() -> Result<(), TestError> {
+        let stand = holding(&LEG_JOINTS, 0.3, JointPriority::LOW);
+        let mut avatar = OnSlope::new()?;
+        let keyframes = legs_bent(&avatar.skeleton, 0.3);
+        let (posed, report) = avatar.hold(&[playing(&stand, 0, 1.0, true)], &keyframes);
+        near(report.foot_ik_weight, 1.0, 0.0);
+        near(
+            avatar.left_ankle(&posed)? - avatar.left_ankle(&keyframes)?,
+            RISE,
+            1e-3,
+        );
+
+        let mut loading = OnSlope::new()?;
+        let rest = AnimationPose::new();
+        let (posed, report) = loading.hold(&[], &rest);
+        near(report.foot_ik_weight, 1.0, 0.0);
+        near(
+            loading.left_ankle(&posed)? - loading.left_ankle(&rest)?,
+            RISE,
+            1e-3,
+        );
+        Ok(())
+    }
+
+    /// An animation of a higher priority keeps its own legs on a slope, over a
+    /// stand beneath it and after it has ended; one easing in takes them over by
+    /// its weight.
+    #[test]
+    fn an_animation_over_the_stand_keeps_its_legs() -> Result<(), TestError> {
+        let stand = holding(&LEG_JOINTS, 0.1, JointPriority::LOW);
+        let dance = holding(&LEG_JOINTS, 0.3, JointPriority::HIGH);
+        let mut avatar = OnSlope::new()?;
+        let keyframes = legs_bent(&avatar.skeleton, 0.3);
+        let beneath = playing(&stand, 1, 1.0, true);
+
+        let easing_in = [beneath, playing(&dance, 0, 0.25, false)];
+        let (_posed, report) = avatar.hold(&easing_in, &keyframes);
+        near(report.foot_ik_weight, 0.75, 1e-5);
+
+        let over = [beneath, playing(&dance, 0, 1.0, false)];
+        let (posed, report) = avatar.hold(&over, &keyframes);
+        near(report.foot_ik_weight, 0.0, 0.0);
+        assert_eq!(posed, keyframes, "the animation's legs were bent");
+
+        // Its legs stay as it left them while nothing else turns them.
+        let (posed, _report) = avatar.hold(&[], &keyframes);
+        assert_eq!(posed, keyframes, "the held legs were bent");
+        Ok(())
+    }
+
+    /// An animation that takes only the ankles leaves the stand the rest of the
+    /// legs.
+    #[test]
+    fn the_stand_plants_the_joints_it_owns() -> Result<(), TestError> {
+        let stand = holding(&LEG_JOINTS, 0.3, JointPriority::LOW);
+        let ankles = holding(&["mAnkleLeft", "mAnkleRight"], 0.3, JointPriority::HIGH);
+        let mut avatar = OnSlope::new()?;
+        let keyframes = legs_bent(&avatar.skeleton, 0.3);
+        let both = [
+            playing(&stand, 1, 1.0, true),
+            playing(&ankles, 0, 1.0, false),
+        ];
+        let (posed, _report) = avatar.hold(&both, &keyframes);
+        let (hip, _knee, ankle) = avatar.joints.left.ok_or("no left leg")?;
+        assert_eq!(posed.rotation(ankle), keyframes.rotation(ankle));
+        assert!(
+            posed.rotation(hip) != keyframes.rotation(hip),
+            "the hip was not turned"
+        );
+        near(
+            avatar.left_ankle(&posed)? - avatar.left_ankle(&keyframes)?,
+            RISE,
+            1e-3,
+        );
+        Ok(())
+    }
 
     /// Absolute-difference float check (the workspace forbids bare `==` on floats).
     fn near(a: f32, b: f32, eps: f32) {

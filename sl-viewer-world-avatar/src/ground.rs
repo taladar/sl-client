@@ -122,8 +122,9 @@ pub struct OwnFeet {
     pub left: PlantedFoot,
     /// The right foot.
     pub right: PlantedFoot,
-    /// The eased `[0, 1]` weight the foot IK was applied at: `1` on a standing
-    /// avatar with ground under it, `0` while it walks or is airborne.
+    /// The `[0, 1]` weight the foot IK was applied at, averaged over the leg
+    /// joints: `1` on a standing avatar with ground under it, `0` while it walks,
+    /// is airborne, or another animation owns its legs.
     pub foot_ik_weight: f32,
     /// Whether one of the built-in stands is playing, the motions whose lower body
     /// the foot IK plants (`LLKeyframeStandMotion`); an uploaded stand, as an

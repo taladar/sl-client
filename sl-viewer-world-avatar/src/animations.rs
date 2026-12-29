@@ -55,7 +55,7 @@ use crate::avatars::{AvatarBody, AvatarBodyPart, AvatarRig, AvatarRuntimeMorphs}
 use crate::body_physics::{BodyPhysicsInput, BodyPhysicsMotion};
 use crate::ground::AvatarGround;
 use crate::keyframe_constraints::{ConstrainedBody, ConstraintMemory, PlayingMotion, ScreenArea};
-use crate::locomotion_ik::{AdjustInput, AdjusterAnims, LegJoints, LocomotionAdjust};
+use crate::locomotion_ik::{AdjustInput, AdjusterAnims, LegJoints, LocomotionAdjust, StandShares};
 use crate::look_at::{
     BLINK_LEFT_PARAM, BLINK_RIGHT_PARAM, LookAtJoints, LookAtMotion, LookAtTargets,
 };
@@ -1490,6 +1490,7 @@ pub(crate) fn playing_motions<'a>(
                 order: play.order,
                 weight: motion.pose_weight(elapsed, play.stopped_at),
                 elapsed: elapsed + play.anim_offset,
+                stand: sl_anim::keyframe_motion_class(*id) == KeyframeMotionClass::Stand,
             })
         })
         .collect()
@@ -2122,7 +2123,10 @@ pub(crate) fn pose_avatar_skeletons(
         // hand held on a hip. The reference solves them within each animation,
         // before the blend, so they are in the pose every adjuster below reads.
         let mut constraints = anim.playback.constraints.remove(&agent).unwrap_or_default();
-        {
+        // How much of the legs the built-in stand's foot IK may plant: a leg
+        // another animation owns, held to the ground by its own constraint or
+        // not, is that animation's.
+        let stand_shares = {
             let merged = anim.playback.merged_active(agent);
             let mut playing = playing_motions(&merged, now, &anim.manager);
             let plane = ground
@@ -2143,21 +2147,18 @@ pub(crate) fn pose_avatar_skeletons(
                 },
                 &|at| crate::ground::constraint_ground(at, plane, &terrain),
             );
-        }
+            if anims.standing || adjusters.locomotion.plants_feet(agent) {
+                StandShares::of(&playing, leg_joints, skeleton)
+            } else {
+                StandShares::default()
+            }
+        };
         if !constraints.is_empty() {
             // The idle motion goes on top of the constrained joints, as it does
             // on the keyframed ones.
             pose = anim.playback.poses.get(&agent).cloned().unwrap_or_default();
             constraints.overlay(&mut pose);
             idle(&mut pose);
-        }
-        // A leg an animation holds to its own ground is that animation's: the
-        // built-in stand's foot IK would plant it a second time.
-        let legs_constrained = [leg_joints.left, leg_joints.right]
-            .into_iter()
-            .flatten()
-            .any(|(hip, _knee, _ankle)| constraints.moves(hip));
-        if !constraints.is_empty() {
             let _none = anim.playback.constraints.insert(agent, constraints);
         }
         // Fold in the head & eye look-at adjusters (P31.12) before the final world
@@ -2305,10 +2306,8 @@ pub(crate) fn pose_avatar_skeletons(
                 joints: leg_joints,
                 motion: avatar_motion,
                 ground: ground.get(agent),
-                anims: AdjusterAnims {
-                    standing: anims.standing && !legs_constrained,
-                    ..anims
-                },
+                anims,
+                stand_shares,
                 seated: avatars.state.is_seated(agent),
                 dt,
             },

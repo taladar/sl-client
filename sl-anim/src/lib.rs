@@ -28,7 +28,9 @@ pub mod decode;
 pub mod registry;
 mod sample;
 
-pub use blend::{BlendedJoint, JointContribution, MAX_JOINT_CONTRIBUTIONS, blend_joint};
+pub use blend::{
+    BlendedJoint, JointContribution, MAX_JOINT_CONTRIBUTIONS, blend_joint, rotation_share,
+};
 pub use decode::{
     AnimDecodeError, Constraint, ConstraintTargetType, ConstraintType, HandPose, JointMotion,
     JointPriority, Motion, PositionKey, RotationKey,

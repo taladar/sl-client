@@ -296,7 +296,8 @@ pub struct FeetReadout {
     pub right: FootReadout,
     /// How far the foot IK that plants a standing avatar's feet on the ground
     /// was applied, `0` to `1`: `1` while the avatar stands with ground
-    /// under it, `0` while it walks or is in the air.
+    /// under it, `0` while it walks, is in the air, or plays an animation that
+    /// takes the legs from the stand.
     pub foot_ik_weight: f32,
     /// Whether the avatar plays one of the built-in stands, the motions whose
     /// legs the foot IK plants. An uploaded stand, as an animation overrider

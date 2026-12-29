@@ -101,17 +101,7 @@ pub struct BlendedJoint {
     reason = "`blend_joint` names the pose-blend operation clearly; the `blend` module groups the P18.4 blender"
 )]
 pub fn blend_joint(contributions: &mut [JointContribution]) -> BlendedJoint {
-    // Priority descending, recency (order) descending for ties — the reference's
-    // slot order, where a newly-started motion sits ahead of equal-priority ones
-    // already present.
-    contributions.sort_by(|a, b| {
-        b.priority
-            .cmp(&a.priority)
-            .then_with(|| b.order.cmp(&a.order))
-    });
-    let capped = contributions
-        .get(..MAX_JOINT_CONTRIBUTIONS)
-        .unwrap_or(contributions);
+    let capped = slots(contributions);
 
     let mut rotation: Option<[f32; 4]> = None;
     let mut sum_rotation = 0.0_f32;
@@ -155,6 +145,52 @@ pub fn blend_joint(contributions: &mut [JointContribution]) -> BlendedJoint {
     }
 
     BlendedJoint { rotation, position }
+}
+
+/// How much of the joint's blended rotation ([`blend_joint`]) comes from the
+/// motions `selected` picks by their [`order`](JointContribution::order), in
+/// `0..=1`, or `None` when no contribution animates the rotation.
+///
+/// The slice is reordered in place, as [`blend_joint`] does.
+#[must_use]
+pub fn rotation_share(
+    contributions: &mut [JointContribution],
+    selected: impl Fn(u64) -> bool,
+) -> Option<f32> {
+    let mut blended: Option<(f32, f32)> = None;
+    for contribution in slots(contributions) {
+        if contribution.weight <= 0.0 || contribution.rotation.is_none() {
+            continue;
+        }
+        let own = if selected(contribution.order) {
+            1.0
+        } else {
+            0.0
+        };
+        blended = Some(match blended {
+            None => (own, contribution.weight),
+            Some((share, sum)) => {
+                let new_sum = (contribution.weight + sum).min(1.0);
+                let fraction = sum / new_sum;
+                (share * fraction + own * (1.0 - fraction), new_sum)
+            }
+        });
+    }
+    blended.map(|(share, _sum)| share)
+}
+
+/// Put `contributions` in the reference's slot order and return those that
+/// have a slot: priority descending, recency (order) descending for ties, so a
+/// newly-started motion sits ahead of equal-priority ones already present.
+fn slots(contributions: &mut [JointContribution]) -> &[JointContribution] {
+    contributions.sort_by(|a, b| {
+        b.priority
+            .cmp(&a.priority)
+            .then_with(|| b.order.cmp(&a.order))
+    });
+    contributions
+        .get(..MAX_JOINT_CONTRIBUTIONS)
+        .unwrap_or(contributions)
 }
 
 #[cfg(test)]
@@ -269,6 +305,30 @@ mod tests {
         let mut contributions = [rot(2, 9, 0.0, faded), rot(0, 1, 1.0, live)];
         let blended = blend_joint(&mut contributions);
         approx4(blended.rotation.ok_or("rotation")?, live);
+        Ok(())
+    }
+
+    /// A motion's share of a joint is what the blend gives it: all of it alone
+    /// or on top at full weight, none beneath a full-weight winner, and the
+    /// unfilled budget beneath one easing in.
+    #[test]
+    fn a_rotation_share_follows_the_blend() -> TestResult {
+        let turn = [0.0, 0.0, 0.0, 1.0];
+        let share = |contributions: &mut [JointContribution]| {
+            rotation_share(contributions, |order| order == 1)
+        };
+        for (mut contributions, expected) in [
+            (vec![rot(0, 1, 0.25, turn)], 1.0),
+            (vec![rot(0, 1, 1.0, turn), rot(2, 2, 1.0, turn)], 0.0),
+            (vec![rot(2, 1, 1.0, turn), rot(0, 2, 1.0, turn)], 1.0),
+            (vec![rot(0, 1, 1.0, turn), rot(0, 2, 1.0, turn)], 0.0),
+            (vec![rot(0, 1, 1.0, turn), rot(2, 2, 0.25, turn)], 0.75),
+            (vec![rot(0, 1, 1.0, turn), rot(2, 2, 0.0, turn)], 1.0),
+        ] {
+            let actual = share(&mut contributions).ok_or("a share")?;
+            assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+        }
+        assert_eq!(share(&mut []), None);
         Ok(())
     }
 
