@@ -289,6 +289,45 @@ animation-explorer-action-blacklist = Blacklist
 # Hides the animations the own avatar played (its gestures, an overrider's).
 animation-explorer-no-owned = No Owned Animations
 
+## The Compass (viewer-avatar-alignment-tools) — the own avatar's heading, and
+## the buttons that turn it. A `-name` key is what a screen reader calls the
+## button above it, whose label is only an angle.
+
+avatar-align-title = Compass
+# What a screen reader calls the rose itself.
+avatar-align-rose = Compass rose
+# The points of the compass, one letter each round the rose.
+avatar-align-north = N
+avatar-align-east = E
+avatar-align-south = S
+avatar-align-west = W
+# The buttons that switch to the small form and back.
+avatar-align-mini = Mini
+avatar-align-mini-name = Switch to the small compass
+avatar-align-full = Full
+avatar-align-full-name = Switch to the full compass
+# The steps: minus turns left, plus right.
+avatar-align-left-1 = -1°
+avatar-align-left-1-name = Rotate your avatar 1° to the left
+avatar-align-right-1 = +1°
+avatar-align-right-1-name = Rotate your avatar 1° to the right
+avatar-align-left-10 = -10°
+avatar-align-left-10-name = Rotate your avatar 10° to the left
+avatar-align-right-10 = +10°
+avatar-align-right-10-name = Rotate your avatar 10° to the right
+avatar-align-left-45 = -45°
+avatar-align-left-45-name = Rotate your avatar 45° to the left
+avatar-align-right-45 = +45°
+avatar-align-right-45-name = Rotate your avatar 45° to the right
+avatar-align-left-90 = -90°
+avatar-align-left-90-name = Rotate your avatar 90° to the left
+avatar-align-right-90 = +90°
+avatar-align-right-90-name = Rotate your avatar 90° to the right
+avatar-align-nearest-cardinal = To nearest cardinal
+avatar-align-face-nearest = Face nearest avatar
+# The same on the small form, where there is no room for more.
+avatar-align-face-short = Face
+
 ## The Asset Blacklist floater (viewer-derender-blacklist) — everything this
 ## avatar has derendered (dropped from its own view), and the way back.
 
@@ -5940,6 +5979,8 @@ menu-bar-joystick-flycam = Joystick Flycam
 menu-bar-movement = Movement
 menu-bar-sit-down = Sit Down
 menu-bar-stand-up = Stand Up
+menu-bar-face-nearest-avatar = Face nearest avatar
+menu-bar-avatar-alignment = Avatar alignment
 menu-bar-avatar-health = Avatar Health
 menu-bar-stop-animations = Stop Avatar Animations
 menu-bar-stop-animations-revoke = Stop Avatar Animations & Revoke Permissions
@@ -6238,6 +6279,7 @@ menu-radar-view-profile = View Profile
 menu-radar-im = IM
 menu-radar-start-tracking = Start Tracking
 menu-radar-stop-tracking = Stop Tracking
+menu-radar-face-towards = Face towards avatar
 menu-radar-teleport-to = Teleport To
 menu-radar-offer-teleport = Offer Teleport
 menu-radar-add-friend = Add Friend
@@ -6543,6 +6585,7 @@ setting-desc-ApplyColorImmediately = Hand a colour to whatever is being tinted w
 setting-desc-AssetCacheSizeMb = Size ceiling in MB for each asset disk cache (takes effect on restart)
 setting-desc-AudioLevelWind = How much of the region's own wind the wind noise carries while flying (the agent's motion is always heard in full)
 setting-desc-AudioOutputDevice = The audio output device, by name (empty: the system default)
+setting-desc-AvatarAlignMini = Open the compass in its small form instead of the full one
 setting-desc-AutoAcceptNewInventory = Silently accept inventory offers into the type-appropriate folder
 setting-desc-AutoLeveling = Ease the flycam horizon back to level
 setting-desc-AutomaticFly = Take off by holding the jump key (landing by holding crouch stays on)

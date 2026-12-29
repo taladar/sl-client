@@ -1090,6 +1090,10 @@ impl Plugin for ViewerUiPlugins {
             .add_plugins(crate::preferences_network_cache::PreferencesNetworkCachePlugin)
             // In-world hover tooltips over objects / avatars / land (viewer-hover-tooltips).
             .add_plugins(crate::hover_tooltip::HoverTooltipPlugin)
+            // Turning the avatar to an exact heading or towards another avatar, and
+            // the Compass window (viewer-avatar-alignment-tools). Opened from
+            // Avatar ▸ Movement ▸ Avatar alignment.
+            .add_plugins(crate::avatar_align::AvatarAlignPlugin)
             // The `F3` pipeline-status overlay and the asset-store statistics it and the
             // Tracy plots read.
             .add_plugins((

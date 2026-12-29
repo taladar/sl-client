@@ -101,7 +101,7 @@ use bevy::prelude::*;
 use sl_client_bevy::{AgentKey, Command, SlAgentParcel, SlCommand, SurfaceInfo};
 
 use crate::avatar_menu::{
-    AvatarMenuTarget, OTHER_MUTE_PIE, SELF_RESET_PIE, SELF_SITTING, SELF_STANDING,
+    AvatarMenuTarget, OTHER_MUTE_PIE, SELF_RESET_PIE, SELF_SITTING, SELF_STANDING, TARGET_FACEABLE,
     TARGET_NAME_SHOWN, TARGET_NOT_FRIEND, TARGET_PAYABLE,
 };
 use crate::derender::RequestDerender;
@@ -596,7 +596,7 @@ static OTHER_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-face-towards",
                 action: "face-towards",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_FACEABLE),
             }),
         },
         PieEntry {
@@ -783,6 +783,7 @@ fn open_attachment_menu(
         parcel,
         ground_sit,
         friends,
+        facing,
     } = facts;
     for request in requests.read() {
         // The wearer: resolved by the avatar pick, or looked up from the
@@ -841,6 +842,9 @@ fn open_attachment_menu(
         } else {
             if !friends.is_friend(wearer) {
                 conditions.push(TARGET_NOT_FRIEND);
+            }
+            if facing.can_face(wearer) {
+                conditions.push(TARGET_FACEABLE);
             }
             if display.can_show_name(wearer.uuid()) {
                 conditions.push(TARGET_NAME_SHOWN);

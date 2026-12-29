@@ -148,6 +148,10 @@ pub const TARGET_NAME_SHOWN: &str = "target-name-shown";
 /// `EnablePayAvatar` (`canShowName` and `canPayAvatar`).
 pub const TARGET_PAYABLE: &str = "target-payable";
 
+/// Holds when the picked agent stands near enough to turn towards — enables
+/// Face Towards, the reference's `Avatar.CanFaceTowards`.
+pub const TARGET_FACEABLE: &str = "target-faceable";
+
 /// Holds when the picked agent is **not** already pinned to "always draw in
 /// full" — enables More ▸ Render ▸ Fully.
 pub const TARGET_RENDER_NOT_FULLY: &str = "target-render-not-fully";
@@ -345,7 +349,7 @@ static OTHER_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-face-towards",
                 action: "face-towards",
-                when: Some(UNIMPLEMENTED),
+                when: Some(TARGET_FACEABLE),
             }),
         },
         PieEntry {
@@ -858,6 +862,7 @@ impl Plugin for AvatarMenuPlugin {
             .add_message::<sl_viewer_intents::OpenPay>()
             .add_message::<sl_viewer_intents::OpenAvatarTextures>()
             .add_message::<sl_viewer_intents::DumpAppearanceXml>()
+            .add_message::<sl_viewer_world_view::avatar_align::AlignAvatar>()
             .add_systems(
                 Update,
                 (
@@ -964,6 +969,8 @@ struct AvatarMenuOut<'w> {
     resets: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::ResetSkeleton>,
     /// A mesh level-of-detail reset (the Reset sub-pie's third slice).
     lod_resets: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::ResetMeshLod>,
+    /// A turn of the own avatar towards the picked one.
+    turns: MessageWriter<'w, sl_viewer_world_view::avatar_align::AlignAvatar>,
 }
 
 /// Rewrite the pick inspector each frame with what a pick at the cursor would
@@ -1266,6 +1273,7 @@ fn open_avatar_menu(
         parcel,
         ground_sit,
         friends,
+        facing,
     } = facts;
     for request in requests.read() {
         target.agent = Some(request.agent);
@@ -1292,6 +1300,9 @@ fn open_avatar_menu(
                 if rlv.allows(|rlv| rlv.can_pay_avatar()) {
                     conditions.push(TARGET_PAYABLE);
                 }
+            }
+            if facing.can_face(request.agent) {
+                conditions.push(TARGET_FACEABLE);
             }
             // The Render sub-pie greys out the decision already in force for
             // this person, so the pie also *reads* their standing exception.
@@ -1344,6 +1355,7 @@ fn handle_avatar_menu_actions(
         mut dumps,
         mut resets,
         mut lod_resets,
+        mut turns,
     } = out;
     for action in actions.read() {
         if action.element != AVATAR_MENU_ELEMENT && action.element != ATTACHMENT_MENU_ELEMENT {
@@ -1412,6 +1424,10 @@ fn handle_avatar_menu_actions(
             }
             "reset-mesh-lod" => {
                 lod_resets.write(sl_viewer_world_avatar::skeleton_reset::ResetMeshLod { agent });
+            }
+            // `Avatar.FaceTowards`: the avatar, or the attachment's wearer.
+            "face-towards" => {
+                turns.write(sl_viewer_world_view::avatar_align::AlignAvatar::Face(agent));
             }
             // The avatar's texture slots (`Avatar.Debug`) and its shape as an
             // archetype (`Advanced.AppearanceToXML`), both answered by
@@ -1866,6 +1882,19 @@ mod tests {
         let anonymous = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::default());
         assert!(!slot_at(&anonymous, Compass::SouthEast)?.enabled, "IM");
         assert!(!slot_at(&anonymous, Compass::East)?.enabled, "Profile");
+        Ok(())
+    }
+
+    /// Face Towards is live only for an avatar near enough to turn towards.
+    #[test]
+    fn face_towards_follows_its_range() -> Result<(), TestError> {
+        for near in [true, false] {
+            let conditions = PieConditions::new(near.then_some(super::TARGET_FACEABLE));
+            let slots = resolve_slots(&super::OTHER_MORE_PIE, &conditions);
+            let face = slot_at(&slots, Compass::NorthWest)?;
+            assert_eq!(face.outcome, SlotOutcome::Action("face-towards"));
+            assert_eq!(face.enabled, near);
+        }
         Ok(())
     }
 

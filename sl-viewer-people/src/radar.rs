@@ -59,6 +59,7 @@ use sl_client_bevy::{
     SlSessionEvent, Vector,
 };
 use sl_settings::SettingValue;
+use sl_viewer_world_view::avatar_align::{AlignAvatar, MAX_FACE_DISTANCE};
 
 use crate::animations::AnimationPlayback;
 use crate::avatar_complexity::RenderOverride;
@@ -455,6 +456,8 @@ static RADAR_TABLE: TableSpec = TableSpec {
 const COND_TRACKING: &str = "radar-tracking";
 /// Condition: the pressed avatar's full position is known (teleport-to).
 const COND_POSITION: &str = "radar-position-known";
+/// Condition: the pressed avatar is drawn and near enough to turn towards.
+const COND_FACEABLE: &str = "radar-faceable";
 /// Condition: at least one selected avatar is muted.
 const COND_MUTED: &str = "radar-muted";
 /// Condition: at least one selected avatar is not muted.
@@ -523,6 +526,9 @@ static RADAR_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-radar-stop-tracking", "stop-tracking")
                 .visible_when(COND_TRACKING),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-radar-face-towards", "face-towards").enabled_when(COND_FACEABLE),
         ),
         MenuItemDef::Command(
             MenuCommand::new("menu-radar-teleport-to", "teleport-to").enabled_when(COND_POSITION),
@@ -1019,6 +1025,8 @@ struct RadarActionOut<'w> {
     contact_sets: MessageWriter<'w, OpenAddToContactSet>,
     /// A per-avatar render exception.
     exceptions: MessageWriter<'w, RequestRenderException>,
+    /// A turn of the own avatar towards the row's.
+    turns: MessageWriter<'w, AlignAvatar>,
 }
 
 // --- Plugin ---------------------------------------------------------------
@@ -1032,6 +1040,7 @@ impl Plugin for RadarPlugin {
         // The radar's arrival / departure announcements go to local chat, so
         // the channel is registered by the crate that writes them.
         app.add_message::<LocalChatNotice>()
+            .add_message::<AlignAvatar>()
             .init_resource::<RadarState>()
             .init_resource::<RadarView>()
             .init_resource::<RadarSelection>()
@@ -2383,6 +2392,17 @@ fn radar_menu_conditions(agents: &[AgentKey], facts: &RadarMenuFacts) -> Vec<&'s
     }) {
         conditions.push(COND_POSITION);
     }
+    // An avatar known only coarsely has no body to turn towards.
+    if agents.iter().any(|agent| {
+        facts.state.model.entry(*agent).is_some_and(|entry| {
+            !entry.coarse_only
+                && entry
+                    .last_distance
+                    .is_some_and(|distance| distance <= MAX_FACE_DISTANCE)
+        })
+    }) {
+        conditions.push(COND_FACEABLE);
+    }
     if agents.iter().any(is_muted) {
         conditions.push(COND_MUTED);
     }
@@ -2535,6 +2555,11 @@ fn handle_radar_actions(
             "stop-tracking" => {
                 tracking.target = None;
             }
+            "face-towards" => {
+                if let Some(agent) = first {
+                    out.turns.write(AlignAvatar::Face(agent));
+                }
+            }
             "teleport-to" => {
                 let Some((east, north, up)) = first
                     .and_then(|agent| model.state.model.entry(agent))
@@ -2665,12 +2690,12 @@ fn handle_radar_actions(
 #[cfg(test)]
 mod tests {
     use super::{
-        AgentKey, AvatarState, MARK_COLORS, MapTracking, MenuCommand, MenuDef, MenuDynamicPick,
-        MenuItemDef, MinimapMarks, MuteModel, OpenAddToContactSet, OpenAvatarProfile,
-        OpenConversation, PaymentInfo, RADAR_ELEMENT, RADAR_MENU, RADAR_MULTI_MENU,
-        RadarMenuTarget, RadarRow, RadarSelection, RadarState, RadarView, RequestBlock,
-        RequestDerender, RequestFriendship, RequestRenderException, RequestUnblock, SLOT_PROFILES,
-        StartConference, UiAction, handle_radar_actions, handle_radar_profile_picks,
+        AgentKey, AlignAvatar, AvatarState, MARK_COLORS, MapTracking, MenuCommand, MenuDef,
+        MenuDynamicPick, MenuItemDef, MinimapMarks, MuteModel, OpenAddToContactSet,
+        OpenAvatarProfile, OpenConversation, PaymentInfo, RADAR_ELEMENT, RADAR_MENU,
+        RADAR_MULTI_MENU, RadarMenuTarget, RadarRow, RadarSelection, RadarState, RadarView,
+        RequestBlock, RequestDerender, RequestFriendship, RequestRenderException, RequestUnblock,
+        SLOT_PROFILES, StartConference, UiAction, handle_radar_actions, handle_radar_profile_picks,
     };
     use bevy::prelude::*;
     use pretty_assertions::assert_eq;
@@ -2734,6 +2759,7 @@ mod tests {
         "im",
         "start-tracking",
         "stop-tracking",
+        "face-towards",
         "teleport-to",
         "offer-teleport",
         "add-friend",
@@ -2787,7 +2813,13 @@ mod tests {
             .collect();
         assert_eq!(
             single_only,
-            vec!["profile", "start-tracking", "stop-tracking", "teleport-to"],
+            vec![
+                "profile",
+                "start-tracking",
+                "stop-tracking",
+                "face-towards",
+                "teleport-to"
+            ],
             "only the entries that address one row stand down for a multi-selection"
         );
         assert!(
@@ -2844,6 +2876,7 @@ mod tests {
             .add_message::<OpenAvatarProfile>()
             .add_message::<OpenAddToContactSet>()
             .add_message::<RequestRenderException>()
+            .add_message::<AlignAvatar>()
             .init_resource::<RadarState>()
             .init_resource::<AvatarState>()
             .init_resource::<MuteModel>()
@@ -2967,6 +3000,11 @@ mod tests {
         );
         pick(&mut app, "stop-tracking");
         assert_eq!(app.world().resource::<MapTracking>().target, None);
+        pick(&mut app, "face-towards");
+        assert_eq!(
+            drain::<AlignAvatar>(&app),
+            vec![AlignAvatar::Face(agent(7))]
+        );
     }
 
     /// A **View Profiles** pick names its avatar by index into the snapshot the

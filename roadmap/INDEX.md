@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 237 |
+| ready | 236 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1796 |
+| done | 1797 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2267** |
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (237)
+## ready (236)
 
 ### viewer
 
@@ -343,8 +343,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`viewer-autopilot-click-to-walk`](ready/viewer-autopilot-click-to-walk.md) —
   Autopilot core + click-to-walk (blocked by `viewer-input-action-map` (done))
-- [`viewer-avatar-alignment-tools`](ready/viewer-avatar-alignment-tools.md) —
-  Face-nearest and avatar fine-alignment tools
 - [`viewer-avatar-keyframe-constraints`](ready/viewer-avatar-keyframe-constraints.md)
   — Apply an animation's own joint constraints (ground and body-volume targets)
 - [`viewer-avatar-moderation-actions`](ready/viewer-avatar-moderation-actions.md)
@@ -1035,7 +1033,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1796)
+## done (1797)
 
 ### protocol
 
@@ -1733,6 +1731,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-automation-world-model`](done/viewer-automation-world-model.md) —
   World locators — find and read objects and avatars (blocked by
   `viewer-automation-protocol` (done))
+- [`viewer-avatar-alignment-tools`](done/viewer-avatar-alignment-tools.md) —
+  Face-nearest and avatar fine-alignment tools
 - [`viewer-avatar-complexity-limit`](done/viewer-avatar-complexity-limit.md) —
   Avatar complexity limiting (jellydoll)
 - [`viewer-avatar-context-menu`](done/viewer-avatar-context-menu.md) — Avatar

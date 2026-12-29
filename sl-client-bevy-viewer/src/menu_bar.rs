@@ -133,6 +133,10 @@ const BLACKLIST_OPEN: &str = "asset-blacklist-open";
 /// the check mark on the World ▸ Animation Explorer entry.
 const ANIMATION_EXPLORER_OPEN: &str = "animation-explorer-open";
 
+/// The condition key that holds while the Compass is open in either form —
+/// drives the check mark on the Avatar ▸ Movement ▸ Avatar alignment entry.
+const AVATAR_ALIGN_OPEN: &str = "avatar-align-open";
+
 /// The condition key that holds while the Money Tracker is open — drives the
 /// check mark on the Avatar ▸ Money Tracker entry.
 const MONEY_TRACKER_OPEN: &str = "money-tracker-open";
@@ -316,7 +320,9 @@ const fn rlv_master_toggle(label: &'static str) -> MenuItemDef {
 /// (on the ground) and **Stand Up**. They share the reference's `Alt+Shift+S`
 /// and only one is ever drawn — Sit Down while standing, Stand Up while
 /// sitting (`Self.ShowSitDown` / `Self.ShowStandUp`) — so the chord is a
-/// sit/stand toggle, as the reference's is.
+/// sit/stand toggle, as the reference's is. Below them, turning the avatar:
+/// **Face nearest avatar** and the **Avatar alignment** compass
+/// ([`crate::avatar_align`]).
 static MOVEMENT_MENU: MenuDef = MenuDef {
     label_key: "menu-bar-movement",
     items: &[
@@ -331,6 +337,15 @@ static MOVEMENT_MENU: MenuDef = MenuDef {
                 .accel("Alt+Shift+S")
                 .visible_when(SELF_SITTING)
                 .enabled_when(CAN_STAND_UP),
+        ),
+        MenuItemDef::Separator,
+        MenuItemDef::Command(MenuCommand::new(
+            "menu-bar-face-nearest-avatar",
+            "face-nearest-avatar",
+        )),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-avatar-alignment", "toggle-avatar-align")
+                .checked_when(AVATAR_ALIGN_OPEN),
         ),
     ],
 };
@@ -1213,6 +1228,7 @@ impl Plugin for TopMenuBarPlugin {
             .add_message::<crate::intents::OpenAvatarTextures>()
             .add_message::<crate::avatar_debug::textures::DumpLocalTextures>()
             .add_message::<sl_viewer_inventory::wear_outfit_by_name::WearOutfitByName>()
+            .add_message::<crate::avatar_align::AlignAvatar>()
             .add_systems(
                 Startup,
                 spawn_top_menu_bar.after(UiScaffoldSystems::SpawnRoot),
@@ -1526,6 +1542,8 @@ struct TopMenuSit<'w, 's> {
     stop_animations: MessageWriter<'w, StopOwnAnimations>,
     /// World ▸ Resync Animations.
     resync_animations: MessageWriter<'w, ResyncAnimations>,
+    /// Avatar ▸ Movement's Face nearest avatar.
+    turns: MessageWriter<'w, crate::avatar_align::AlignAvatar>,
     /// What RLV leaves of sitting, standing and building.
     rlv: RlvGate<'w, 's>,
 }
@@ -1618,6 +1636,8 @@ fn update_top_menu_conditions(
     let experiences_open = open(crate::experiences_floater::EXPERIENCES_FLOATER_ID);
     let blacklist_open = open(crate::asset_blacklist::BLACKLIST_FLOATER_ID);
     let animation_explorer_open = open(crate::animation_explorer::ANIMATION_EXPLORER_FLOATER_ID);
+    let avatar_align_open = open(crate::avatar_align::compass::COMPASS_FLOATER_ID)
+        || open(crate::avatar_align::compass::COMPASS_MINI_FLOATER_ID);
     let money_tracker_open = open(crate::money_tracker::MONEY_TRACKER_FLOATER_ID);
     let gestures_open = open(crate::gestures::floater::GESTURES_FLOATER_ID);
     let phototools_open = open(crate::phototools::PHOTOTOOLS_FLOATER_ID);
@@ -1669,6 +1689,9 @@ fn update_top_menu_conditions(
     }
     if animation_explorer_open {
         wanted.push(ANIMATION_EXPLORER_OPEN);
+    }
+    if avatar_align_open {
+        wanted.push(AVATAR_ALIGN_OPEN);
     }
     if money_tracker_open {
         wanted.push(MONEY_TRACKER_OPEN);
@@ -1968,6 +1991,24 @@ fn handle_top_menu_actions(
             // the same helpers so the tracked ground sit follows either way.
             "sit-ground" => sit_down(&mut sit.ground_sit, &mut sit.commands, &sit.rlv),
             "stand" => stand_up(&mut sit.ground_sit, &mut sit.commands, &sit.rlv),
+            "face-nearest-avatar" => {
+                sit.turns
+                    .write(crate::avatar_align::AlignAvatar::FaceNearest);
+            }
+            // The Compass: closed in whichever form is open, else opened in
+            // the one last used (`Avatar.AlignToggle`).
+            "toggle-avatar-align" => {
+                use crate::avatar_align::compass::CompassForm;
+                let open = [CompassForm::Full, CompassForm::Mini]
+                    .into_iter()
+                    .find(|form| {
+                        crate::floater::floater_panel(&floaters, form.floater_id())
+                            .and_then(|panel| panels.get(panel).ok())
+                            .is_some_and(|shown| shown.0)
+                    });
+                let form = open.unwrap_or_else(|| CompassForm::chosen(&settings));
+                toggle_floater(&floaters, &mut panels, form.floater_id());
+            }
             // Avatar ▸ Avatar Health: stop the own avatar's animations, the
             // second entry also revoking the animation permissions.
             "stop-animations" | "stop-animations-revoke" => {
@@ -2449,6 +2490,14 @@ mod tests {
                 "sit-ground",
             ),
             ("menu-bar-avatar > menu-bar-movement".to_owned(), "stand"),
+            (
+                "menu-bar-avatar > menu-bar-movement".to_owned(),
+                "face-nearest-avatar",
+            ),
+            (
+                "menu-bar-avatar > menu-bar-movement".to_owned(),
+                "toggle-avatar-align",
+            ),
             (
                 "menu-bar-avatar > menu-bar-avatar-health".to_owned(),
                 "stop-animations",

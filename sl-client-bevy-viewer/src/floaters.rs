@@ -148,6 +148,29 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::avatar_align::compass::COMPASS_FLOATER_ID,
+        summary: "Compass: the own avatar's heading on a compass rose that turns it when \
+                  clicked, over the 1° / 10° / 45° / 90° steps, To nearest cardinal and \
+                  Face nearest avatar.",
+        spec: crate::avatar_align::compass::compass_floater_spec,
+        content: crate::avatar_align::compass::spawn_compass_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_avatar_align.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
+        id: crate::avatar_align::compass::COMPASS_MINI_FLOATER_ID,
+        summary: "Compass, the small form: the rose with the 1° steps, the facing and the way \
+                  back to the full form.",
+        spec: crate::avatar_align::compass::compass_mini_floater_spec,
+        content: crate::avatar_align::compass::spawn_compass_mini_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_avatar_align_mini.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
         id: "avatar-picker",
         summary: "Choose Resident: the name search field over its result list, and the OK / Cancel \
                   reply row every consumer is written against.",

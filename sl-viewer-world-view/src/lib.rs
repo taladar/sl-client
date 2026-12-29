@@ -6,13 +6,15 @@
 //! ties a login to a rendered region. It sits above both the object layer
 //! (`sl-viewer-world-objects`) and the scene layer (`sl-viewer-world-scene`).
 //!
-//! Three surfaces here are screen-space UI rather than view machinery, and are
+//! Four surfaces here are screen-space UI rather than view machinery, and are
 //! here because of what they read, not what they draw: [`hover_tooltip`] is the
 //! dwell tip over whatever [`gpu_pick`] resolved under the cursor,
 //! [`media_controls`] is the bar that drives a [`media_prim`] surface and the
-//! camera focus that frames it, and [`nearby_media`] is the window listing every
-//! such surface with the same controls and zoom. None could sit lower without
-//! dragging the pick buffers and the camera down with it.
+//! camera focus that frames it, [`nearby_media`] is the window listing every
+//! such surface with the same controls and zoom, and [`avatar_align::compass`]
+//! is the rose that turns the avatar [`movement`] steers. None could sit lower
+//! without dragging the pick buffers, the camera or the movement driver down
+//! with it.
 //!
 //! Every reach into a lower crate names that crate: a call site says
 //! `sl_viewer_kit::coords` or `sl_viewer_world_api::ObjectState`, never a
@@ -30,6 +32,7 @@
 )]
 
 pub mod arrival;
+pub mod avatar_align;
 pub mod camera;
 pub mod camera_rlv;
 pub mod gpu_pick;

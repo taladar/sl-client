@@ -97,6 +97,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::skeleton_reset::register_settings,
     crate::hover_text::register_settings,
     crate::hover_tooltip::register_settings,
+    crate::avatar_align::register_settings,
     crate::double_click::register_settings,
     crate::preferences_camera_move::register_settings,
     crate::preferences_chat::register_settings,
@@ -161,6 +162,7 @@ pub(crate) use sl_viewer_world_avatar::avatar_replay;
 pub(crate) use sl_viewer_world_avatar::avatars;
 pub(crate) use sl_viewer_world_scene::beacons;
 pub(crate) use sl_viewer_world_scene::debug_beacons;
+pub(crate) use sl_viewer_world_view::avatar_align;
 mod bottom_toolbar;
 // Media (the CEF / GStreamer backends, the browser widget) is its own crate;
 // each module is aliased under its old name so every `crate::<module>::…`

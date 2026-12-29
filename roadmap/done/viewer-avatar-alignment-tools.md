@@ -2,7 +2,7 @@
 id: viewer-avatar-alignment-tools
 title: Face-nearest and avatar fine-alignment tools
 topic: viewer
-status: ready
+status: done
 origin: main-menu survey (2026-07-23)
 refs: [viewer-attachment-align, viewer-p31-5]
 ---
@@ -39,3 +39,31 @@ avatar, offered on the avatar-other and attachment-other menus. Our
 UNIMPLEMENTED placeholders; the task as written only covers the Face
 nearest-avatar action. Wire both slices onto the same turn-to-face
 core.
+
+## As implemented
+
+`sl-viewer-world-view`'s `avatar_align` module holds the turning core:
+one `AlignAvatar` message (a bearing, a turn, the nearest of the eight
+points, the nearest avatar, a named avatar) handed to the movement
+driver as its forced heading, and `AvatarFacing::can_face`, the
+reference's 20 m gate. Written by Avatar ▸ Movement ▸ *Face nearest
+avatar*, the *Face Towards* slices of the avatar and attachment pies,
+the radar's *Face towards avatar* and the **Compass** window
+(`avatar_align::compass`), which Avatar ▸ Movement ▸ *Avatar alignment*
+opens in the form last used (`AvatarAlignMini`).
+
+**The scope above misread the reference.** Its floater
+(`fsfloateravataralign.cpp`) only turns the avatar: a compass rose to
+click, fixed steps of 1°, 10°, 45° and 90°, *To nearest cardinal* and
+*Face nearest avatar*. It has no position steps and no step-size
+control, and neither has ours.
+
+Differences from the reference:
+
+- The small form keeps its title bar, and can be closed from it.
+- The button that switches forms names the form it switches to.
+- A seated avatar is not turned, since its seat owns its facing.
+
+Not done here: the minimap's entry ([[viewer-minimap-menu-cam-face]])
+and the two toolbar buttons (`avatar_align`, `face_nearest_avatar`),
+which need a toolbar that can be customised.

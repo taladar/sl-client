@@ -24,6 +24,11 @@ zoom range; Face towards only for another (not self), living avatar
 within a distance cap. Wire both through a shared avatar-action layer
 so the radar and people panel can reuse them.
 
+Face towards has its shared layer since [[viewer-avatar-alignment-tools]]:
+write `AlignAvatar::Face(agent)` and gate the entry on
+`AvatarFacing::can_face` (both in `sl-viewer-world-view`'s
+`avatar_align`), as the pies do. Cam still needs one.
+
 Reference (Firestorm, read-only): `llnetmap.cpp` (`handleCam`,
 `handleFaceTowards`, `canFaceTowards`), `llavataractions.cpp`
 (`zoomIn`, `canZoomIn`).
