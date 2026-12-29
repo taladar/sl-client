@@ -123,7 +123,7 @@ fn angle_between(a: Vec3, b: Vec3) -> f32 {
 
 /// The rotation taking `from` onto `to` along the shortest arc (Linden's
 /// `LLQuaternion::shortestArc`). Degenerate inputs yield the identity.
-fn shortest_arc(from: Vec3, to: Vec3) -> Quat {
+pub(crate) fn shortest_arc(from: Vec3, to: Vec3) -> Quat {
     let (from, to) = (from.normalize_or_zero(), to.normalize_or_zero());
     if from.length_squared() < f32::EPSILON || to.length_squared() < f32::EPSILON {
         return Quat::IDENTITY;

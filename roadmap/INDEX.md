@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 135 |
-| ready | 236 |
+| ready | 235 |
 | blocked | 32 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1797 |
+| bugs | 8 |
+| done | 1798 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2267** |
+| **total** | **2268** |
 
 ## ideas (135)
 
@@ -325,7 +325,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (236)
+## ready (235)
 
 ### viewer
 
@@ -343,8 +343,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`viewer-autopilot-click-to-walk`](ready/viewer-autopilot-click-to-walk.md) —
   Autopilot core + click-to-walk (blocked by `viewer-input-action-map` (done))
-- [`viewer-avatar-keyframe-constraints`](ready/viewer-avatar-keyframe-constraints.md)
-  — Apply an animation's own joint constraints (ground and body-volume targets)
 - [`viewer-avatar-moderation-actions`](ready/viewer-avatar-moderation-actions.md)
   — Per-avatar parcel / estate moderation — the shared action layer (blocked by
   `viewer-region-options-estate` (done))
@@ -1010,10 +1008,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
+- [`viewer-foot-ik-bends-overridden-legs`](bugs/viewer-foot-ik-bends-overridden-legs.md)
+  — The stand's foot IK bends legs a higher-priority animation owns
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1033,7 +1033,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1797)
+## done (1798)
 
 ### protocol
 
@@ -1750,6 +1750,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   position)
 - [`viewer-avatar-ground-from-collision-plane`](done/viewer-avatar-ground-from-collision-plane.md)
   — Avatar ground probe from the simulator's collision plane (drop the raycast)
+- [`viewer-avatar-keyframe-constraints`](done/viewer-avatar-keyframe-constraints.md)
+  — Apply an animation's own joint constraints (ground and body-volume targets)
 - [`viewer-avatar-mesh-accurate-pick`](done/viewer-avatar-mesh-accurate-pick.md)
   — Mesh-accurate avatar picking (replace the bounding-box approximation)
   (blocked by `viewer-avatar-context-menu` (done))

@@ -156,6 +156,79 @@ impl AvatarGround {
     pub(crate) fn set_probe_targets(&mut self, agent: AgentKey, left: Vec3, right: Vec3) {
         let _prev = self.targets.insert(agent, (left, right));
     }
+
+    /// The last collision plane seen for `agent` (region-local `[nx, ny, nz, w]`).
+    pub(crate) fn plane(&self, agent: AgentKey) -> Option<[f32; 4]> {
+        self.planes.get(&agent).copied()
+    }
+}
+
+/// How much lower than its collision plane the reference takes the ground to be,
+/// metres: `resolveStepHeightGlobal`'s allowance for the error in the plane the
+/// simulator reports.
+const PLANE_ERROR: f32 = 0.05;
+
+/// How far apart the land is sampled for its slope, metres.
+const LAND_SLOPE_STEP: f32 = 0.5;
+
+/// The ground a keyframe constraint plants its source on, under the Bevy-world point
+/// `sample`: the reference's `getGround`, which unlike [`resolve_ground`] answers
+/// however far below or above the land is, since a constraint asks where the ground
+/// *is*, not whether the avatar stands on it.
+///
+/// `plane` is the avatar's collision plane with the region it is stated in, absent for
+/// an animated object, which has none. [`None`] while no land is known at the point.
+pub(crate) fn constraint_ground(
+    sample: Vec3,
+    plane: Option<([f32; 4], RegionHandle)>,
+    terrain: &TerrainState,
+) -> Option<GroundHit> {
+    let land = terrain.ground_at(sample)?;
+    // The land's rise over one step along `x` and `z`, level at an edge past which no
+    // land is known.
+    let rise = |x: f32, z: f32| {
+        terrain
+            .ground_at(Vec3::new(sample.x + x, sample.y, sample.z + z))
+            .map_or(0.0, |height| height - land)
+    };
+    let normal = Vec3::new(
+        -rise(LAND_SLOPE_STEP, 0.0),
+        LAND_SLOPE_STEP,
+        -rise(0.0, LAND_SLOPE_STEP),
+    )
+    .normalize_or(Vec3::Y);
+    let plane = plane.map(|(plane, region)| (plane, region_offset_bevy(region, terrain.origin())));
+    Some(step_ground(sample, plane, (land, normal)))
+}
+
+/// The higher of the land and the collision plane under `sample`
+/// (`LLWorld::resolveStepHeightGlobal`). The plane, given with its region's Bevy
+/// offset, only counts within the metre above and below the point; `land` is the
+/// land's height there and its normal.
+fn step_ground(
+    sample: Vec3,
+    plane: Option<([f32; 4], Vec3)>,
+    (land, land_normal): (f32, Vec3),
+) -> GroundHit {
+    let from_land = GroundHit {
+        point: Vec3::new(sample.x, land, sample.z),
+        normal: land_normal,
+    };
+    let Some(([nx, ny, nz, w], offset)) = plane else {
+        return from_land;
+    };
+    let top = sample.y + PROBE_ABOVE;
+    // The start of the probe in the plane's region, Second Life axes.
+    let (x, y, z) = (sample.x - offset.x, -(sample.z - offset.z), top - offset.y);
+    let drop = (x * nx + y * ny + z * nz - w + PLANE_ERROR).clamp(0.0, PROBE_ABOVE + PROBE_BELOW);
+    let height = top - drop;
+    if height <= land {
+        return from_land;
+    }
+    GroundHit {
+        point: Vec3::new(sample.x, height, sample.z),
+        normal: Vec3::new(nx, nz, -ny).normalize_or(Vec3::Y),
+    }
 }
 
 /// `SL_VIEWER_LOG_GROUND=1` logs, per avatar and only when it *changes*, whether the
@@ -362,8 +435,35 @@ pub(crate) fn probe_avatar_ground(
 
 #[cfg(test)]
 mod tests {
-    use super::{PROBE_ABOVE, PROBE_BELOW, resolve_ground};
+    use super::{PLANE_ERROR, PROBE_ABOVE, PROBE_BELOW, resolve_ground, step_ground};
     use bevy::prelude::Vec3;
+
+    /// A constraint's ground is the land however far away it is, or the
+    /// collision plane where that is higher, in its own region's frame.
+    #[test]
+    fn a_constraint_finds_the_land_or_the_plane_above_it() {
+        let sample = Vec3::new(258.0, 25.0, -3.0);
+        let slope = Vec3::new(0.0, 1.0, 0.5).normalize();
+        let land = step_ground(sample, None, (20.0, slope));
+        assert!(
+            land.point.abs_diff_eq(Vec3::new(258.0, 20.0, -3.0), 1e-4)
+                && land.normal.abs_diff_eq(slope, 1e-6),
+            "the land 5 m down, with its slope, got {land:?}"
+        );
+        let offset = Vec3::new(256.0, 0.0, 0.0);
+        let floor = Some(([0.0, 0.0, 1.0, 24.8], offset));
+        let on_floor = step_ground(sample, floor, (20.0, slope));
+        assert!(
+            (on_floor.point.y - (24.8 - PLANE_ERROR)).abs() < 1e-4
+                && on_floor.normal.abs_diff_eq(Vec3::Y, 1e-6),
+            "the floor 20 cm down, got {on_floor:?}"
+        );
+        let buried = step_ground(sample, floor, (24.9, slope));
+        assert!(
+            (buried.point.y - 24.9).abs() < 1e-4,
+            "land above the plane wins, got {buried:?}"
+        );
+    }
 
     /// A flat foot plane (up normal, `w` the height) grounds a sample right at the plane
     /// height, with an up normal — the common standing case.

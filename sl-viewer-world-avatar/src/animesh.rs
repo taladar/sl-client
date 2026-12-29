@@ -53,17 +53,21 @@ impl Plugin for AnimeshPosePlugin {
     }
 }
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AnimationPose, AssetKey, JointOverrides, ObjectKey, ScopedObjectId, SlEvent, SlSessionEvent,
-    Uuid,
+    AnimationPose, AssetKey, JointOverrides, ObjectKey, ScopedObjectId, SkeletalDeformations,
+    SlEvent, SlSessionEvent, Uuid, VolumeDeformations,
 };
 
 use crate::animations::{
-    AnimationManager, PlayState, reconcile_playing, resolve_pose, retain_active,
+    AnimationManager, PlayState, playing_motions, pose_corrections, reconcile_playing,
+    resolve_pose, retain_active,
 };
 use crate::avatars::AvatarBody;
-use sl_viewer_world_api::ObjectState;
+use crate::keyframe_constraints::{ConstrainedBody, ConstraintMemory, ScreenArea};
+use sl_viewer_kit::avatar_assets::AvatarAssetLibrary;
+use sl_viewer_world_api::{ObjectState, TerrainState};
 
 /// A guard on the linkset-chain walk in [`animesh_root`], against a malformed
 /// parent cycle.
@@ -191,6 +195,14 @@ pub struct ControlAvatarState {
     /// The GPU-avatar scheduler builds this slot's playback rows + sample jobs
     /// from it, so passes A+B blend the same motions the CPU resolver would.
     merged: HashMap<ObjectKey, HashMap<Uuid, PlayState>>,
+    /// Each root object's held pose: the last value any animation gave each
+    /// joint channel, which the GPU holds the same way. The keyframe
+    /// constraints below are solved over it.
+    held: HashMap<ObjectKey, AnimationPose>,
+    /// What each root object's keyframe constraints remember between frames
+    /// ([`crate::keyframe_constraints`]). Only objects that have played an
+    /// animation with a constraint appear.
+    constraints: HashMap<ObjectKey, ConstraintMemory>,
 }
 
 /// The signalled-part cap: above this many parts with live animation sets, the
@@ -469,6 +481,17 @@ impl ControlAvatarState {
         self.avatars.retain(|&object, _| keep(object));
         self.poses.retain(|&object, _| keep(object));
         self.merged.retain(|&object, _| keep(object));
+        self.held.retain(|&object, _| keep(object));
+        self.constraints.retain(|&object, _| keep(object));
+    }
+
+    /// Let go of `object`'s held pose and constrained joints, the control
+    /// avatar's
+    /// [`AnimationPlayback::release_held`](crate::animations::AnimationPlayback::release_held).
+    /// Returns whether there were any.
+    pub(crate) fn release_held(&mut self, object: ObjectKey) -> bool {
+        let constrained = self.constraints.remove(&object).is_some();
+        self.held.remove(&object).is_some() || constrained
     }
 
     /// The memory backstop on the persistent signalled-animation map: once more
@@ -664,6 +687,7 @@ pub(crate) fn drive_control_avatars(
         }
         let _prev = root_merged.insert(root, anims.clone());
         if let Some(pose) = resolve_pose(anims, now, &manager, |name| body.joint_index(name)) {
+            control.held.entry(root).or_default().hold(&pose);
             let _prev = poses.insert(root, pose);
         }
     }
@@ -691,33 +715,109 @@ pub(crate) fn drive_control_avatars(
 
 /// Publish each animesh control avatar's pose slot to the GPU feed (§5): its
 /// root matrix (the object's Bevy world transform, the SL → Bevy basis change +
-/// world placement) and — since an animesh has no procedural adjusters — an
-/// empty correction list. The GPU then samples, blends and FK-poses the
-/// skeleton in place (passes A–D), exactly like an avatar; there are no per-
-/// object joint entities to write.
+/// world placement) and the joints its animations' own constraints move
+/// ([`crate::keyframe_constraints`]) — an animesh has no procedural adjusters,
+/// so for most the correction list is empty. The GPU then samples, blends and
+/// FK-poses the skeleton in place (passes A–D), exactly like an avatar; there
+/// are no per-object joint entities to write.
+///
+/// A constraint's ground is the land alone: a control avatar has no collision
+/// plane, in the reference either.
 ///
 /// Runs in `PostUpdate` **after** transform propagation (so the control-avatar
 /// root's `GlobalTransform` is current) and **before**
 /// [`stage_gpu_avatars`](crate::gpu_avatars) reads the feed. A no-op on a
 /// downlevel device, where the GPU pipeline is inactive.
 pub(crate) fn publish_control_avatars(
-    control: Res<ControlAvatarState>,
+    time: Res<Time>,
+    mut control: ResMut<ControlAvatarState>,
     mut feed: ResMut<crate::gpu_avatars::GpuAvatarPoseFeed>,
     mode: Option<Res<crate::gpu_avatars::GpuAvatarsMode>>,
     globals: Query<&GlobalTransform>,
+    solve: ConstraintInputs,
 ) {
     if !mode.is_some_and(|mode| mode.active) {
         return;
     }
-    for (&object, avatar) in &control.avatars {
+    // Only an animation with a constraint changes the state here.
+    let state = control.bypass_change_detection();
+    let mut constraints = core::mem::take(&mut state.constraints);
+    for (&object, avatar) in &state.avatars {
         let Ok(root_global) = globals.get(avatar.root) else {
             continue;
         };
+        let mut memory = constraints.remove(&object).unwrap_or_default();
+        let corrections = solve.corrections(state, object, root_global, &time, &mut memory);
+        if !memory.is_empty() {
+            let _none = constraints.insert(object, memory);
+        }
         feed.publish_real(
             sl_viewer_world_api::PoseSlotKey::Animesh(object),
             root_global.to_matrix(),
-            Vec::new(),
+            corrections,
         );
+    }
+    state.constraints = constraints;
+}
+
+/// What [`publish_control_avatars`] solves the keyframe constraints with.
+#[derive(SystemParam)]
+pub(crate) struct ConstraintInputs<'w, 's> {
+    /// The decoded animations.
+    manager: Option<Res<'w, AnimationManager>>,
+    /// The standard skeleton's library, absent without the character assets.
+    library: Option<Res<'w, AvatarAssetLibrary>>,
+    /// The land a foot is planted on.
+    terrain: Option<Res<'w, TerrainState>>,
+    /// How large the object is on the screen.
+    screen: ScreenArea<'w, 's>,
+}
+
+impl ConstraintInputs<'_, '_> {
+    /// Solve the constraints of what `object`'s control avatar, standing at
+    /// `root`, plays, and return the joints they move as corrections to the
+    /// pose the GPU blends.
+    fn corrections(
+        &self,
+        state: &ControlAvatarState,
+        object: ObjectKey,
+        root: &GlobalTransform,
+        time: &Time,
+        memory: &mut ConstraintMemory,
+    ) -> Vec<(u32, crate::gpu_avatars::types::GpuLocalPose)> {
+        let (Some(manager), Some(library), Some(terrain)) =
+            (&self.manager, &self.library, &self.terrain)
+        else {
+            return Vec::new();
+        };
+        let merged = state.merged_active(object);
+        let mut playing = playing_motions(&merged, time.elapsed_secs(), manager);
+        if memory.is_empty()
+            && playing
+                .iter()
+                .all(|play| play.motion.constraints.is_empty())
+        {
+            return Vec::new();
+        }
+        let blended = state.held.get(&object).cloned().unwrap_or_default();
+        memory.apply(
+            &mut playing,
+            &blended,
+            &ConstrainedBody {
+                skeleton: library.skeleton(),
+                deform: &SkeletalDeformations::default(),
+                volumes: &VolumeDeformations::default(),
+                overrides: &state.effective_overrides(object),
+                root,
+                origin: terrain.origin(),
+                pixel_area: self.screen.of_avatar(root.translation()),
+                dt: time.delta_secs(),
+            },
+            &|at| crate::ground::constraint_ground(at, None, terrain),
+        );
+        let mut posed = blended.clone();
+        memory.overlay(&mut posed);
+        pose_corrections(&blended, &posed)
     }
 }
 

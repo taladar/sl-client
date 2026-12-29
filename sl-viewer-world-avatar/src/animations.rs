@@ -54,12 +54,14 @@ use sl_client_bevy::{
 use crate::avatars::{AvatarBody, AvatarBodyPart, AvatarRig, AvatarRuntimeMorphs};
 use crate::body_physics::{BodyPhysicsInput, BodyPhysicsMotion};
 use crate::ground::AvatarGround;
+use crate::keyframe_constraints::{ConstrainedBody, ConstraintMemory, PlayingMotion, ScreenArea};
 use crate::locomotion_ik::{AdjustInput, AdjusterAnims, LegJoints, LocomotionAdjust};
 use crate::look_at::{
     BLINK_LEFT_PARAM, BLINK_RIGHT_PARAM, LookAtJoints, LookAtMotion, LookAtTargets,
 };
 use crate::reach::{PointAtTargets, ReachInput, ReachJoints, ReachMotion};
 use sl_viewer_world_api::AvatarState;
+use sl_viewer_world_api::TerrainState;
 use sl_viewer_world_api::{AvatarMotion, DerenderKind, WorldPhase, world_has_keyboard};
 
 /// The avatar animation pipeline's own scheduling.
@@ -867,6 +869,12 @@ pub struct AnimationPlayback {
     /// which is also when the GPU pipeline frees the avatar's slot and with it
     /// the GPU-side held rows, so the two restart together.
     held: HashMap<AgentKey, AnimationPose>,
+    /// What each rigged avatar's keyframe constraints remember between frames
+    /// ([`crate::keyframe_constraints`]), the joints they hold among it. Only
+    /// avatars that have played an animation with a constraint appear. Let go
+    /// together with [`held`](Self::held): on a skeleton reset, and when the
+    /// avatar stops being rigged.
+    constraints: HashMap<AgentKey, ConstraintMemory>,
 }
 
 impl AnimationPlayback {
@@ -986,7 +994,8 @@ impl AnimationPlayback {
     /// reference's `resetSkeleton` does by rebuilding the joints. Returns
     /// whether a held pose was dropped.
     pub(crate) fn release_held(&mut self, agent: AgentKey) -> bool {
-        self.held.remove(&agent).is_some()
+        let constrained = self.constraints.remove(&agent).is_some();
+        self.held.remove(&agent).is_some() || constrained
     }
 
     /// Begin easing out, at `now`, each of `animations` that `agent`'s
@@ -1460,6 +1469,32 @@ pub(crate) fn resolve_pose(
     Some(pose)
 }
 
+/// The decoded animations of a playing set as the constraint pass
+/// ([`ConstraintMemory::apply`]) takes them, on the clocks and at the weights
+/// [`resolve_pose`] blends them with. An animation still being fetched is left
+/// out.
+pub(crate) fn playing_motions<'a>(
+    anims: &[(Uuid, PlayState)],
+    now: f32,
+    manager: &'a AnimationManager,
+) -> Vec<PlayingMotion<'a>> {
+    anims
+        .iter()
+        .filter_map(|(id, play)| {
+            let motion: &Motion = manager.motion(AssetKey::from(*id))?;
+            // The weight runs on wall time, the sampling clock on the walk's
+            // speed, as in `resolve_pose`.
+            let elapsed = now - play.start;
+            Some(PlayingMotion {
+                motion,
+                order: play.order,
+                weight: motion.pose_weight(elapsed, play.stopped_at),
+                elapsed: elapsed + play.anim_offset,
+            })
+        })
+        .collect()
+}
+
 /// The joints the CPU adjusters read geometry from or write channels to —
 /// the static half of the §5.3 mini-pose subset: the look-at chain (neck /
 /// head / eyes), the leg chains the locomotion IK solves, the left-arm reach
@@ -1678,6 +1713,9 @@ pub(crate) fn drive_avatar_skeletons(
     playback
         .held
         .retain(|agent, _held| avatars.state.is_rigged(*agent));
+    playback
+        .constraints
+        .retain(|agent, _memory| avatars.state.is_rigged(*agent));
     let mut agents: HashSet<AgentKey> = playback.playing.keys().copied().collect();
     agents.extend(playback.client_locomotion.keys().copied());
     agents.extend(playback.client_typing.keys().copied());
@@ -1807,7 +1845,7 @@ impl GpuAvatarHooks<'_, '_> {
 /// joint (the GPU binary-searches). Exact float comparison is deliberate: an
 /// adjuster that wrote the identical value needs no correction, and an
 /// active adjuster's output moves every frame.
-fn pose_corrections(
+pub(crate) fn pose_corrections(
     baseline: &AnimationPose,
     posed: &AnimationPose,
 ) -> Vec<(u32, crate::gpu_avatars::types::GpuLocalPose)> {
@@ -1837,14 +1875,19 @@ fn pose_corrections(
     out
 }
 
-/// The ground [`pose_avatar_skeletons`] stands each avatar's feet on, and the
-/// own agent, whose posed feet it records there for the automation probe.
-#[derive(Debug, SystemParam)]
-pub(crate) struct PoseGround<'w> {
+/// The ground [`pose_avatar_skeletons`] stands each avatar's feet on, the own
+/// agent, whose posed feet it records there for the automation probe, and what
+/// the animations' own constraints are solved with.
+#[derive(SystemParam)]
+pub(crate) struct PoseGround<'w, 's> {
     /// Each avatar's ground under its root and ankles, and the own feet.
     ground: ResMut<'w, AvatarGround>,
     /// Which avatar is our own.
     identity: Res<'w, SlIdentity>,
+    /// The land, for the ground a keyframe constraint plants a foot on.
+    terrain: Res<'w, TerrainState>,
+    /// How large an avatar is on the screen, which bounds a constraint's solve.
+    screen: ScreenArea<'w, 's>,
 }
 
 /// The procedural adjusters' resources, bundled so [`pose_avatar_skeletons`] stays
@@ -1930,7 +1973,7 @@ struct SocketTarget<'a> {
 /// skinning at all, so the whole system is a no-op there.
 pub(crate) fn pose_avatar_skeletons(
     time: Res<Time>,
-    anim: AnimationState,
+    mut anim: AnimationState,
     avatars: AvatarRig,
     pose_ground: PoseGround,
     mut adjusters: AvatarAdjusters,
@@ -1940,6 +1983,8 @@ pub(crate) fn pose_avatar_skeletons(
     let PoseGround {
         mut ground,
         identity,
+        terrain,
+        screen,
     } = pose_ground;
     // Re-recorded below for a posed own avatar; anything else leaves it absent.
     ground.set_own_feet(None);
@@ -2014,15 +2059,24 @@ pub(crate) fn pose_avatar_skeletons(
         // in the always-on procedural idle adjusters (P31.8) so every avatar
         // breathes and sways subtly even when no animation is playing. The T-pose
         // switch takes neither: the shaped rest skeleton *is* the T-pose.
-        let mut pose = if t_pose {
+        //
+        // This is also the adjuster-diff baseline (§5.3): the mini pose as it
+        // stands after the keyframe + idle folds — exactly what pass B computes
+        // GPU-side — so the corrections carry only what the animations' own
+        // constraints and the adjusters below change.
+        let idle = |pose: &mut AnimationPose| {
+            crate::procedural::apply_idle_adjustments(pose, idle_now, |name| {
+                body.joint_index(name)
+            });
+        };
+        let baseline = if t_pose {
             AnimationPose::default()
         } else {
             let mut pose = anim.playback.poses.get(&agent).cloned().unwrap_or_default();
-            crate::procedural::apply_idle_adjustments(&mut pose, idle_now, |name| {
-                body.joint_index(name)
-            });
+            idle(&mut pose);
             pose
         };
+        let mut pose = baseline.clone();
         // The shape's collision-volume displacements (P34.3) ride the same
         // recurrence; an avatar whose shape displaces none has no entry.
         let volumes = avatars
@@ -2063,6 +2117,49 @@ pub(crate) fn pose_avatar_skeletons(
             gpu.publish_real(agent, root_global.to_matrix(), Vec::new());
             continue;
         }
+        let avatar_motion = sockets.motions.get(root).ok();
+        // The animations' own joint constraints: a foot planted on the ground, a
+        // hand held on a hip. The reference solves them within each animation,
+        // before the blend, so they are in the pose every adjuster below reads.
+        let mut constraints = anim.playback.constraints.remove(&agent).unwrap_or_default();
+        {
+            let merged = anim.playback.merged_active(agent);
+            let mut playing = playing_motions(&merged, now, &anim.manager);
+            let plane = ground
+                .plane(agent)
+                .zip(avatar_motion.map(AvatarMotion::region));
+            constraints.apply(
+                &mut playing,
+                &baseline,
+                &ConstrainedBody {
+                    skeleton,
+                    deform,
+                    volumes,
+                    overrides: &overrides,
+                    root: &root_global,
+                    origin: terrain.origin(),
+                    pixel_area: screen.of_avatar(root_global.translation()),
+                    dt,
+                },
+                &|at| crate::ground::constraint_ground(at, plane, &terrain),
+            );
+        }
+        if !constraints.is_empty() {
+            // The idle motion goes on top of the constrained joints, as it does
+            // on the keyframed ones.
+            pose = anim.playback.poses.get(&agent).cloned().unwrap_or_default();
+            constraints.overlay(&mut pose);
+            idle(&mut pose);
+        }
+        // A leg an animation holds to its own ground is that animation's: the
+        // built-in stand's foot IK would plant it a second time.
+        let legs_constrained = [leg_joints.left, leg_joints.right]
+            .into_iter()
+            .flatten()
+            .any(|(hip, _knee, _ankle)| constraints.moves(hip));
+        if !constraints.is_empty() {
+            let _none = anim.playback.constraints.insert(agent, constraints);
+        }
         // Fold in the head & eye look-at adjusters (P31.12) before the final world
         // matrices. When the avatar has a look-at target the head aim needs its head
         // and eye joint world positions, so resolve them from an initial deformed
@@ -2100,10 +2197,6 @@ pub(crate) fn pose_avatar_skeletons(
             }
             dense
         };
-        // The adjuster-diff baseline (§5.3): the mini pose as it stands after
-        // the keyframe + idle folds — exactly what pass B computes GPU-side —
-        // so the corrections carry only what the adjusters below change.
-        let baseline = pose.clone();
         let joint_pos = |index: Option<usize>| {
             index
                 .and_then(|i| world0.get(i))
@@ -2184,10 +2277,6 @@ pub(crate) fn pose_avatar_skeletons(
         // standing avatar's ankles on it, the landing recovery's ground alignment, and
         // the fly bank. They read the leg geometry out of `world0` — the pose as it
         // stands after the keyframe, idle and look-at folds — and correct it.
-        let avatar_motion = avatars
-            .state
-            .body_root_of(agent)
-            .and_then(|anchor| sockets.motions.get(anchor).ok());
         // Publish this avatar's **pre-IK** ankle world positions for the next frame's
         // ground probe. `world0` is the pose *before* the locomotion fold, so the probe
         // stays a function of the animation alone and the foot IK cannot perturb its own
@@ -2216,7 +2305,10 @@ pub(crate) fn pose_avatar_skeletons(
                 joints: leg_joints,
                 motion: avatar_motion,
                 ground: ground.get(agent),
-                anims,
+                anims: AdjusterAnims {
+                    standing: anims.standing && !legs_constrained,
+                    ..anims
+                },
                 seated: avatars.state.is_seated(agent),
                 dt,
             },

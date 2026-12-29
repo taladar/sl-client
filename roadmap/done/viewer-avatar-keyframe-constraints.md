@@ -2,7 +2,7 @@
 id: viewer-avatar-keyframe-constraints
 title: Apply an animation's own joint constraints (ground and body-volume targets)
 topic: viewer
-status: ready
+status: done
 origin: viewer-avatar-ground-from-collision-plane review (2026-11-08)
 refs:
   - viewer-avatar-ground-from-collision-plane
@@ -58,3 +58,44 @@ small, but it is a fidelity gap in what every uploaded animation can express.
 - An e2e check where possible: the fake grid can play an uploaded
   animation carrying a ground constraint, and the `feet` probe on the agent
   readout shows the ankle's clearance over the ground.
+
+## As implemented (2026-12-29)
+
+The solver is `sl-viewer-world-avatar/src/keyframe_constraints.rs`. The GPU
+samples and blends the keyframes and knows nothing of constraints, so the
+pose pass solves them on the CPU, blends the constrained joints again by the
+same priorities and weights, and sends the difference as corrections, as the
+procedural adjusters do. A constrained joint keeps its value after its
+animation ends until another one moves it, and a skeleton reset lets go of
+it. An avatar playing no constrained animation costs nothing extra.
+
+- `pose_avatar_skeletons` runs it for avatars, before the look-at and the
+  locomotion adjusters; `publish_control_avatars` for animated objects,
+  whose ground is the land alone, as in the reference.
+- The ground is `ground::constraint_ground`: the higher of the land and the
+  avatar's collision plane at the constrained point, however far away.
+- The built-in stand's foot IK is off while a constraint moves a leg, which
+  would otherwise be planted twice. The wider gap, that it also bends legs a
+  higher-priority animation owns, is
+  [[viewer-foot-ik-bends-overridden-legs]].
+
+Tests: unit tests for the held foot, the plane on a slope, the origin moving
+to a neighbour region, the easing, a body target, unreachable and unknown
+ground, the mask, the hold, unresolvable constraints, a pelvis constraint
+and the ground lookup; and an end-to-end stage
+(`an_animations_ground_constraints_hold_the_feet_to_a_slope`) playing the
+new `sl_test_assets::anim::planted_feet_animation_asset` on a hillside. The
+animated-object path has no test of its own, and nothing was checked on a
+live grid.
+
+Differences from the reference:
+
+- Bone lengths are measured every frame, not once per skeleton change.
+- A constraint starts from this frame's blend with last frame's constrained
+  joints, so the gaze and the foot IK do not feed back into it.
+- A pelvis constraint moves the pelvis from its keyframed position, not from
+  last frame's.
+- An animation with a constraint that cannot be resolved plays without that
+  constraint, where the reference refuses the animation.
+- A chain of more than three joints is left out; the reference has no room
+  for one and does not check.

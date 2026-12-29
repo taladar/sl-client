@@ -442,13 +442,15 @@ pub(crate) fn apply_skeleton_resets(
                 let dropped = stores
                     .control
                     .retain_overrides(object, |mesh| linked.contains(&mesh));
+                let held = stores.control.release_held(object);
                 let gpu_held = stores
                     .gpu
                     .as_deref_mut()
                     .is_some_and(|gpu| gpu.release_held(PoseSlotKey::Animesh(object)));
                 info!(
                     "reset the skeleton of animated object {object} (overrides of {dropped} \
-                     mesh(es) no longer linked dropped, held pose released: {gpu_held})"
+                     mesh(es) no longer linked dropped, held pose released: {})",
+                    held || gpu_held
                 );
             }
             SkeletonOf::SelectedOrOwn => {

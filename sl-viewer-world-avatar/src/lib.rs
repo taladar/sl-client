@@ -59,6 +59,7 @@ pub mod hand_pose;
 mod headless_gpu;
 pub mod hover;
 pub mod ik;
+mod keyframe_constraints;
 pub mod locomotion;
 pub mod locomotion_ik;
 pub mod look_at;

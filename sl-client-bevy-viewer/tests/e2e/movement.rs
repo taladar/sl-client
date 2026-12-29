@@ -29,7 +29,9 @@
 //! live grid only (the fake grid's controller collides with no prim), builds a
 //! ramp and a floor at its top from the Build window and walks the avatar up
 //! onto both: the foot plane has to be each prim's top face, over the land,
-//! with the feet planted on it.
+//! with the feet planted on it. A fifth, on the fake grid only, plays an
+//! animation that holds the feet to the slope by its own ground constraints
+//! ([[viewer-avatar-keyframe-constraints]]).
 //!
 //! It runs on the fake grid, whose avatar controller moves the avatar to each
 //! flavour's measurements (`sl_fake_grid::movement`) — the Second Life flavour
@@ -51,8 +53,9 @@ pub(crate) mod test {
         WorldNode,
     };
     use sl_e2e::{BodyError, Grid, Need, Stage, StageBuilder};
-    use sl_fake_grid::{Heightfield, RegionConfig, TerrainFixture};
-    use sl_proto::RegionCoordinates;
+    use sl_fake_grid::animations::STAND;
+    use sl_fake_grid::{Heightfield, RegionConfig, RegionFixture, TerrainFixture};
+    use sl_proto::{AssetKey, PlayingAnimation, RegionCoordinates, Uuid};
     use sl_viewer_driver::Viewer;
     use sl_viewer_edit::edit_math::{
         euler_deg_to_rotation, quat_to_rotation, rotation_to_euler_deg,
@@ -442,6 +445,110 @@ pub(crate) mod test {
                 Ok(())
             })?;
         Ok(())
+    }
+
+    /// The uploaded animation the constraint stage plays.
+    const PLANTED_FEET: Uuid = Uuid::from_u128(0x7F01);
+
+    /// **An animation's own ground constraints**
+    /// ([[viewer-avatar-keyframe-constraints]]): an uploaded animation whose
+    /// keyframes lift both feet 17 cm, but which holds each to the ground
+    /// under it, leaves an avatar on a hillside standing with one foot higher
+    /// than the other, each a sole's height over its own ground. The built-in
+    /// stand still plays beneath it, but its foot IK leaves the legs alone.
+    #[sl_e2e::stage_test]
+    fn an_animations_ground_constraints_hold_the_feet_to_a_slope() -> Result<(), TestError> {
+        let (east, north) = ON_THE_FLANK;
+        let mut fixture = RegionFixture::new();
+        fixture.terrain = TerrainFixture::default().with_heights(RIDGE);
+        let _previous = fixture.assets.insert(
+            AssetKey::from(PLANTED_FEET),
+            sl_test_assets::anim::planted_feet_animation_asset(),
+        );
+        StageBuilder::new("movement_constraints")
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .region(fixture.into_region(RegionConfig::default()))
+            .start_position(RegionCoordinates::new(
+                east,
+                north,
+                RIDGE.height_at(east, north) + 1.0,
+            ))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                // Face along the slope and come to rest in the built-in stand.
+                let _walked = walk(alpha).await?;
+                let _feet = feet_planted(alpha)
+                    .await?
+                    .ok_or("the avatar plays no built-in stand on the fake grid")?;
+
+                let agent_id = stage.agent_id("Alpha")?;
+                let agent = stage.agent("Alpha").await?;
+                let now = std::time::Instant::now();
+                agent
+                    .with_sim(|sim| {
+                        sim.send_avatar_animation(
+                            agent_id,
+                            &[
+                                PlayingAnimation {
+                                    anim_id: STAND,
+                                    sequence_id: 1,
+                                    source_id: None,
+                                },
+                                PlayingAnimation {
+                                    anim_id: PLANTED_FEET,
+                                    sequence_id: 2,
+                                    source_id: None,
+                                },
+                            ],
+                            now,
+                        )
+                    })
+                    .await?;
+
+                let started = std::time::Instant::now();
+                let feet = loop {
+                    let held = constrained_feet(&alpha.agent().await?);
+                    if held.is_ok() || started.elapsed() >= FEET_WITHIN {
+                        break held?;
+                    }
+                    tokio::time::sleep(READ_EVERY).await;
+                };
+                let (Some(left), Some(right)) = (feet.left.ground, feet.right.ground) else {
+                    return Err(format!("no ground under a foot: {feet:?}").into());
+                };
+                assert!(
+                    (left - right).abs() >= UPHILL,
+                    "the feet stand on level ground, not the slope: {feet:?}"
+                );
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// Whether the viewer poses the avatar with both feet on the ground by an
+    /// animation's own constraints: over a built-in stand whose foot IK has
+    /// let go of the legs, each ankle a sole's height above its ground.
+    fn constrained_feet(agent: &AgentReadout) -> Result<FeetReadout, BodyError> {
+        let feet = agent
+            .feet
+            .ok_or_else(|| format!("the viewer poses no feet: {agent:?}"))?;
+        if !feet.standing {
+            return Err(format!("the built-in stand has stopped: {feet:?}").into());
+        }
+        if feet.foot_ik_weight > 0.01 {
+            return Err(format!("the stand's foot IK still moves the legs: {feet:?}").into());
+        }
+        for foot in [feet.left, feet.right] {
+            let [_x, _y, z] = foot.ankle;
+            let ground = foot
+                .ground
+                .ok_or_else(|| format!("no ground under a foot: {feet:?}"))?;
+            if !ANKLE_CLEARANCE.contains(&(z - ground)) {
+                return Err(format!("an ankle is not on its ground: {feet:?}").into());
+            }
+        }
+        Ok(feet)
     }
 
     /// The ramp the prim-floor stage builds: its length up the slope, its

@@ -9,9 +9,11 @@
 //! `1.0` encoding is written; the decoder also reads the legacy `0.1` Euler
 //! form, which no fixture has any reason to emit.
 //!
-//! What it writes is deliberately the smallest motion the decoder accepts and a
-//! camera can still see: the fixed header, **one** animated joint, a rotation
-//! track, an empty position track and no constraints.
+//! What it writes is deliberately small: the fixed header, a rotation track and
+//! an empty position track per animated joint, and the ground constraints
+//! [`planted_feet_animation_asset`] needs. [`chest_twist_animation_asset`] is
+//! the smallest motion the decoder accepts and a camera can still see, **one**
+//! animated joint and no constraints.
 
 use crate::{push_u16, quantize_u16};
 
@@ -80,32 +82,120 @@ struct RotationKey {
 #[must_use]
 pub fn chest_twist_animation_asset() -> Vec<u8> {
     keyframe_motion(
-        TWIST_JOINT,
-        &[
-            RotationKey {
-                time: 0.0,
-                rotation: NO_ROTATION,
-            },
-            RotationKey {
-                time: TWIST_DURATION_S / 2.0,
-                rotation: TWIST,
-            },
-            RotationKey {
-                time: TWIST_DURATION_S,
-                rotation: NO_ROTATION,
-            },
-        ],
+        &[(
+            TWIST_JOINT,
+            &[
+                RotationKey {
+                    time: 0.0,
+                    rotation: NO_ROTATION,
+                },
+                RotationKey {
+                    time: TWIST_DURATION_S / 2.0,
+                    rotation: TWIST,
+                },
+                RotationKey {
+                    time: TWIST_DURATION_S,
+                    rotation: NO_ROTATION,
+                },
+            ],
+        )],
+        &[],
     )
 }
 
-/// The whole `.anim` body: the fixed header, one animated `joint` carrying
-/// `rotations`, an empty position track, and no constraints.
+/// How long the planted-feet motion's loop is, in seconds.
+const PLANTED_DURATION_S: f32 = 2.0;
+
+/// How far, in radians, the planted-feet keyframes bend each thigh forward and
+/// the foot back to level; the knee bends by twice that. The feet end up some
+/// 17 cm higher than on a straight leg.
+const PLANTED_BEND: f32 = 0.6;
+
+/// How far above the ground the planted-feet motion holds the middle of each
+/// foot's collision volume, in metres: about half the foot's height.
+const PLANTED_SOLE: f32 = 0.04;
+
+/// A **planted-feet animation asset**: both knees bent so that the keyframes
+/// alone lift the feet well off the ground, and a ground constraint per foot
+/// (`L_FOOT` and `R_FOOT`, through the knee and the hip) that puts them back on
+/// it. It loops and never eases.
+///
+/// A viewer that ignores the constraints shows the avatar's feet in the air; one
+/// that applies them shows each foot on the ground under it, on a slope too.
+#[must_use]
+pub fn planted_feet_animation_asset() -> Vec<u8> {
+    /// A turn of `angle` radians about the joint's local Y axis.
+    fn pitch(angle: f32) -> [f32; 4] {
+        [0.0, (angle / 2.0).sin(), 0.0, (angle / 2.0).cos()]
+    }
+    /// A track holding `rotation` for the whole loop.
+    const fn held(rotation: [f32; 4]) -> [RotationKey; 2] {
+        [
+            RotationKey {
+                time: 0.0,
+                rotation,
+            },
+            RotationKey {
+                time: PLANTED_DURATION_S,
+                rotation,
+            },
+        ]
+    }
+    let back = held(pitch(-PLANTED_BEND));
+    let knee = held(pitch(2.0 * PLANTED_BEND));
+    keyframe_motion(
+        &[
+            ("mHipLeft", &back),
+            ("mKneeLeft", &knee),
+            ("mAnkleLeft", &back),
+            ("mHipRight", &back),
+            ("mKneeRight", &knee),
+            ("mAnkleRight", &back),
+        ],
+        &["L_FOOT", "R_FOOT"],
+    )
+}
+
+/// The length of a constraint's collision-volume name field, NUL-padded.
+const VOLUME_NAME_LEN: usize = 16;
+
+/// Appends a constraint holding the middle of the collision volume `volume` to
+/// the ground through the two joints above its own, for the whole of a motion
+/// `duration` seconds long.
+fn push_ground_constraint(out: &mut Vec<u8>, volume: &str, duration: f32) {
+    /// Appends a NUL-padded volume name.
+    fn push_name(out: &mut Vec<u8>, name: &str) {
+        let padding = core::iter::repeat(0);
+        out.extend(name.bytes().chain(padding).take(VOLUME_NAME_LEN));
+    }
+    // The chain length, then the constraint type: a point.
+    out.push(2);
+    out.push(0);
+    push_name(out, volume);
+    for component in [0.0, 0.0, 0.0] {
+        push_f32(out, component);
+    }
+    push_name(out, "GROUND");
+    // The target offset, then the target direction, which nothing reads.
+    for component in [0.0, 0.0, PLANTED_SOLE, 0.0, 0.0, 0.0] {
+        push_f32(out, component);
+    }
+    // Ease in from start to stop, then out: at once, and never.
+    for time in [0.0, 0.0, duration, duration] {
+        push_f32(out, time);
+    }
+}
+
+/// The whole `.anim` body: the fixed header, each of `joints` carrying its
+/// rotation track and an empty position track, and a ground constraint per
+/// collision volume in `planted` (see [`push_ground_constraint`]).
 ///
 /// The motion's duration is the last keyframe's time, because a rotation key
 /// past the duration is what the decoder rejects as corrupt.
-fn keyframe_motion(joint: &str, rotations: &[RotationKey]) -> Vec<u8> {
-    let duration = rotations
+fn keyframe_motion(joints: &[(&str, &[RotationKey])], planted: &[&str]) -> Vec<u8> {
+    let duration = joints
         .iter()
+        .flat_map(|(_joint, rotations)| rotations.iter())
         .fold(0.0_f32, |longest, key| longest.max(key.time));
 
     let mut out = Vec::new();
@@ -123,22 +213,26 @@ fn keyframe_motion(joint: &str, rotations: &[RotationKey]) -> Vec<u8> {
     push_f32(&mut out, 0.0);
     push_f32(&mut out, 0.0);
     push_u32(&mut out, HAND_POSE);
-    push_u32(&mut out, 1);
+    push_u32(&mut out, u32::try_from(joints.len()).unwrap_or(0));
 
-    push_cstring(&mut out, joint);
-    push_i32(&mut out, JOINT_PRIORITY);
-    push_i32(&mut out, i32::try_from(rotations.len()).unwrap_or(0));
-    for key in rotations {
-        push_u16(&mut out, quantize_u16(key.time, 0.0, duration));
-        let [x, y, z, _w] = key.rotation;
-        for component in [x, y, z] {
-            push_u16(&mut out, quantize_u16(component, -1.0, 1.0));
+    for (joint, rotations) in joints {
+        push_cstring(&mut out, joint);
+        push_i32(&mut out, JOINT_PRIORITY);
+        push_i32(&mut out, i32::try_from(rotations.len()).unwrap_or(0));
+        for key in *rotations {
+            push_u16(&mut out, quantize_u16(key.time, 0.0, duration));
+            let [x, y, z, _w] = key.rotation;
+            for component in [x, y, z] {
+                push_u16(&mut out, quantize_u16(component, -1.0, 1.0));
+            }
         }
+        // No position keys: the motion rotates a joint, it does not move one.
+        push_i32(&mut out, 0);
     }
-    // No position keys: the motion rotates a joint, it does not move one.
-    push_i32(&mut out, 0);
-    // No collision-volume constraints.
-    push_i32(&mut out, 0);
+    push_i32(&mut out, i32::try_from(planted.len()).unwrap_or(0));
+    for volume in planted {
+        push_ground_constraint(&mut out, volume, duration);
+    }
     out
 }
 
@@ -172,8 +266,10 @@ fn push_cstring(out: &mut Vec<u8>, value: &str) {
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
+    use sl_anim::{Constraint, ConstraintTargetType, ConstraintType};
     use sl_anim::{HandPose, JointPriority, Motion};
 
+    use super::{PLANTED_DURATION_S, PLANTED_SOLE};
     use super::{TWIST, TWIST_DURATION_S, TWIST_JOINT, chest_twist_animation_asset};
 
     type TestError = Box<dyn core::error::Error>;
@@ -212,6 +308,41 @@ mod tests {
             joint.position_keys.is_empty(),
             "the motion writes no position track"
         );
+        Ok(())
+    }
+
+    /// The planted-feet asset decodes into both legs and a ground constraint
+    /// per foot, each through a chain its joints cover.
+    #[test]
+    fn the_planted_feet_decode_with_their_constraints() -> Result<(), TestError> {
+        let motion = Motion::from_bytes(&super::planted_feet_animation_asset())?;
+        let joints: Vec<&str> = motion.joints.iter().map(|j| j.name.as_str()).collect();
+        assert_eq!(
+            joints,
+            [
+                "mHipLeft",
+                "mKneeLeft",
+                "mAnkleLeft",
+                "mHipRight",
+                "mKneeRight",
+                "mAnkleRight"
+            ]
+        );
+        let planted = |volume: &str| Constraint {
+            chain_length: 2,
+            constraint_type: ConstraintType::Point,
+            source_volume: volume.to_owned(),
+            source_offset: [0.0; 3],
+            target_type: ConstraintTargetType::Ground,
+            target_volume: String::new(),
+            target_offset: [0.0, 0.0, PLANTED_SOLE],
+            target_dir: [0.0; 3],
+            ease_in_start_time: 0.0,
+            ease_in_stop_time: 0.0,
+            ease_out_start_time: PLANTED_DURATION_S,
+            ease_out_stop_time: PLANTED_DURATION_S,
+        };
+        assert_eq!(motion.constraints, [planted("L_FOOT"), planted("R_FOOT")]);
         Ok(())
     }
 
