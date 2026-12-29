@@ -542,11 +542,23 @@ const AT_LINK: i8 = 24;
 /// wearables are read from the folder — its links, and each link's target
 /// item for the wearable's asset and slot — as the reference's
 /// `LLAppearanceMgr::updateAppearanceFromCOF` does.
+///
+/// OpenSim answers with the outfit it holds, in whatever order the last
+/// `AgentIsNowWearing` named it. There the folder adds only the order of the
+/// layers within a slot: the [`tokens`](Self::tokens) of its links.
 #[derive(Debug, Default)]
 struct CofOutfit {
     /// Whether the outfit is read from the folder: the grid answered the
     /// placeholders.
     active: bool,
+    /// Whether the folder's contents are wanted: the grid answered an outfit,
+    /// or the placeholders for one.
+    wanted: bool,
+    /// The layer order of each linked item, as its link's description states
+    /// it, on a grid that states the outfit itself. Merged from every sight of
+    /// a link, since a listing over UDP can come in several parts; an item no
+    /// longer worn is never looked up, so its entry does no harm.
+    tokens: HashMap<InventoryKey, u32>,
     /// The folder, once known.
     folder: Option<InventoryFolderKey>,
     /// The folder's item links as last listed: each target and the link's
@@ -583,6 +595,49 @@ impl CofOutfit {
             .map(|(target, _description)| *target)
             .filter(|target| !self.targets.contains_key(target))
             .collect()
+    }
+
+    /// Asks for the folder's contents — or, while the folder itself is
+    /// unknown, for the folders to find it among.
+    fn request(&mut self) -> Command {
+        self.wanted = true;
+        self.folder.map_or(
+            Command::QueryInventoryFolders,
+            Command::RequestFolderContents,
+        )
+    }
+
+    /// Notes the layer order each link among `items` that is in the folder
+    /// states for its target.
+    fn note_tokens<'item>(&mut self, items: impl IntoIterator<Item = &'item InventoryItem>) {
+        for item in items {
+            if item.item_type != AT_LINK || Some(item.folder_id) != self.folder {
+                continue;
+            }
+            let target = InventoryKey::from(item.asset_id);
+            let _previous = match order_token(&item.description) {
+                Some(token) => self.tokens.insert(target, token),
+                None => self.tokens.remove(&target),
+            };
+        }
+    }
+
+    /// Puts `wearables`, an outfit the grid stated, into the order of the
+    /// links' tokens: by slot and, within one, by token, a layer without one
+    /// last (the reference's `WearablesOrderComparator`) and otherwise as
+    /// stated. An outfit no link orders stays wholly as stated.
+    fn order(&self, wearables: &mut [Wearable]) {
+        if wearables
+            .iter()
+            .any(|worn| self.tokens.contains_key(&worn.item_id))
+        {
+            wearables.sort_by_key(|worn| {
+                (
+                    worn.wearable_type.to_code(),
+                    self.tokens.get(&worn.item_id).copied().unwrap_or(u32::MAX),
+                )
+            });
+        }
     }
 
     /// Notes every item of `items` that is a link's target.
@@ -679,6 +734,28 @@ fn take_outfit(
     }
 }
 
+/// Notes the layer order the links among `items` state, on a grid that states
+/// the outfit itself, and where that moves a layer of the worn outfit puts the
+/// layers in the new order. The assets are in hand or on their way whatever the
+/// order, so a settled pipeline only goes back to assembling them.
+fn take_layer_order<'item>(
+    state: &mut OwnBakeInputs,
+    items: impl IntoIterator<Item = &'item InventoryItem>,
+) {
+    state.cof.note_tokens(items);
+    let mut ordered = state.wearables.clone();
+    state.cof.order(&mut ordered);
+    if ordered == state.wearables {
+        return;
+    }
+    state.wearables = ordered;
+    state.sort_assets();
+    if state.stage == BakeInputStage::Ready {
+        state.stage = BakeInputStage::FetchingTextures;
+    }
+    debug!("the Current Outfit Folder orders the worn layers differently; re-assembling the bake");
+}
+
 /// Drive the request half: once the region handshake completes, ask the sim for
 /// our current outfit; when it replies, record the worn wearables and start
 /// fetching their assets.
@@ -714,33 +791,25 @@ pub fn drive_wearable_requests(
                 if Wearable::is_placeholder_outfit(wearables) =>
             {
                 state.cof.active = true;
-                match state.cof.folder {
-                    Some(folder) => {
-                        writer.write(SlCommand(Command::RequestFolderContents(folder)));
-                    }
-                    None => {
-                        writer.write(SlCommand(Command::QueryInventoryFolders));
-                    }
-                }
+                writer.write(SlCommand(state.cof.request()));
                 debug!("the grid keeps the outfit in the Current Outfit Folder; reading it");
             }
-            // The initial outfit reply: start the first bake.
-            SlSessionEvent::AgentWearables { wearables, .. }
-                if state.stage == BakeInputStage::AwaitingWearables =>
-            {
-                start_asset_fetch(&mut state, &mut manager, wearables, time.elapsed_secs());
-            }
-            // A runtime outfit change (took off / put on / swapped a worn layer):
-            // the sim re-broadcasts our wearables. Re-fetch + re-assemble so the
-            // change shows — the passive-viewer assumption that the worn outfit
-            // never changes no longer holds. Only when the pipeline is settled; a
-            // change mid-fetch is deferred (applied above once ready) so it cannot
-            // corrupt the in-flight bake.
+            // The outfit itself (OpenSim). The initial reply starts the first
+            // bake. A later one is a runtime outfit change (took off / put on /
+            // swapped a worn layer), which the sim re-broadcasts our wearables
+            // for: re-fetch + re-assemble so the change shows — the
+            // passive-viewer assumption that the worn outfit never changes no
+            // longer holds. Only when the pipeline is settled; a change
+            // mid-fetch is deferred (applied above once ready) so it cannot
+            // corrupt the in-flight bake. The folder is read alongside, for the
+            // order of the layers; the bake does not wait for it, since a grid
+            // need not have one.
             SlSessionEvent::AgentWearables { wearables, .. } => {
                 take_outfit(&mut state, &mut manager, wearables, time.elapsed_secs());
+                writer.write(SlCommand(state.cof.request()));
             }
             SlSessionEvent::InventoryFolders(folders)
-                if state.cof.active && state.cof.folder.is_none() =>
+                if state.cof.wanted && state.cof.folder.is_none() =>
             {
                 state.cof.folder = folders
                     .iter()
@@ -764,6 +833,16 @@ pub fn drive_wearable_requests(
                 if state.cof.active =>
             {
                 state.cof.note_items(items);
+            }
+            // On a grid that states the outfit itself, the folder's links only
+            // order it: as listed, as pushed, and as one is made for a layer
+            // just put on.
+            SlSessionEvent::InventoryDescendents { items, .. }
+            | SlSessionEvent::InventoryBulkUpdate { items, .. } => {
+                take_layer_order(&mut state, items);
+            }
+            SlSessionEvent::InventoryItemCreated { item, .. } if !state.cof.active => {
+                take_layer_order(&mut state, [item]);
             }
             _other => {}
         }
@@ -792,6 +871,7 @@ fn start_asset_fetch(
         .filter(|w| w.asset_id.is_some_and(|id| !id.is_nil()))
         .copied()
         .collect();
+    state.cof.order(&mut state.wearables);
     for wearable in &state.wearables {
         if let Some(asset_id) = wearable.asset_id {
             let key = AssetKey::from(asset_id);
@@ -1245,9 +1325,12 @@ mod tests {
     /// Worn assets by item: what the appearance editor seeds from and previews
     /// into.
     mod by_item {
-        use super::super::{OwnBakeInputs, file_worn_asset};
+        use super::super::{BakeInputStage, OwnBakeInputs, file_worn_asset, take_layer_order};
+        use super::link;
         use pretty_assertions::assert_eq;
-        use sl_client_bevy::{AssetKey, InventoryKey, Uuid, Wearable, WearableAsset, WearableType};
+        use sl_client_bevy::{
+            AssetKey, InventoryFolderKey, InventoryKey, Uuid, Wearable, WearableAsset, WearableType,
+        };
         use std::collections::BTreeMap;
 
         /// The item id `id` stands for.
@@ -1284,6 +1367,65 @@ mod tests {
                 ],
                 ..OwnBakeInputs::default()
             }
+        }
+
+        /// The worn items, in worn order.
+        fn order_of(inputs: &OwnBakeInputs) -> Vec<InventoryKey> {
+            inputs.wearables.iter().map(|worn| worn.item_id).collect()
+        }
+
+        /// **The folder's tokens order an outfit the grid stated.** The worn
+        /// list and the parsed assets follow them, and a settled bake is
+        /// assembled again — once, not on every listing that says the same.
+        #[test]
+        fn the_folders_tokens_reorder_a_stated_outfit() {
+            let mut inputs = two_shirts();
+            inputs.cof.folder = Some(InventoryFolderKey::from(Uuid::nil()));
+            inputs.stage = BakeInputStage::Ready;
+            for (id, name) in [(0xA1, "first"), (0xA2, "second")] {
+                file_worn_asset(
+                    &mut inputs,
+                    AssetKey::from(Uuid::from_u128(id)),
+                    &asset(name, WearableType::Shirt),
+                );
+            }
+            let links = [link(0x21, 1, "@401"), link(0x22, 2, "@400")];
+            take_layer_order(&mut inputs, &links);
+            assert_eq!(order_of(&inputs), vec![key(2), key(1)]);
+            assert_eq!(
+                inputs
+                    .worn_asset(WearableType::Shirt)
+                    .map(|asset| asset.name.as_str()),
+                Some("second"),
+                "the assets follow the worn order"
+            );
+            assert_eq!(inputs.stage, BakeInputStage::FetchingTextures);
+            inputs.stage = BakeInputStage::Ready;
+            take_layer_order(&mut inputs, &links);
+            assert_eq!(inputs.stage, BakeInputStage::Ready, "nothing moved");
+        }
+
+        /// Without tokens, or with links outside the outfit folder, the
+        /// outfit stays as the grid stated it, across slots too; a layer
+        /// without a token goes over the ones that have one.
+        #[test]
+        fn an_outfit_without_tokens_stays_as_stated() {
+            let mut inputs = OwnBakeInputs {
+                wearables: vec![
+                    worn(3, 0xA3, WearableType::Pants),
+                    worn(1, 0xA1, WearableType::Shirt),
+                    worn(2, 0xA2, WearableType::Shirt),
+                ],
+                ..OwnBakeInputs::default()
+            };
+            let tokened = [link(0x22, 2, "@400")];
+            take_layer_order(&mut inputs, &tokened);
+            assert_eq!(order_of(&inputs), vec![key(3), key(1), key(2)], "no folder");
+            inputs.cof.folder = Some(InventoryFolderKey::from(Uuid::nil()));
+            take_layer_order(&mut inputs, &[link(0x21, 1, ""), link(0x22, 2, "")]);
+            assert_eq!(order_of(&inputs), vec![key(3), key(1), key(2)], "no token");
+            take_layer_order(&mut inputs, &tokened);
+            assert_eq!(order_of(&inputs), vec![key(2), key(1), key(3)]);
         }
 
         /// The name of the asset filed under `item`.

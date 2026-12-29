@@ -24,9 +24,12 @@ outfit in the **Current Outfit Folder** alone — links to the worn items, a
 clothing link's description its layer's order token — and answers
 `AgentWearablesRequest` with four fixed placeholder items whatever is worn
 (`Wearable::is_placeholder_outfit` recognises them). A viewer there reads the
-folder; the viewer here does. Where each grid keeps the outfit, and what each
-answers every way of changing it, is measured in the *Grid behaviour* part's
-[appearance chapter](../gridspec/appearance.md#outfits).
+folder; the viewer here does. On OpenSim it takes the outfit from the answer,
+and from the folder only the order of the layers within a slot, so the bake it
+composites there stacks them as Second Life's would; where no link carries a
+token, the answer's own order stands. Where each grid keeps the outfit, and
+what each answers every way of changing it, is measured in the *Grid behaviour*
+part's [appearance chapter](../gridspec/appearance.md#outfits).
 
 ## Baking: client-side vs server-side
 

@@ -2,7 +2,7 @@
 id: viewer-bake-cof-layer-order
 title: Client-side bake honours COF layer-ordering tokens
 topic: viewer
-status: ready
+status: done
 origin: user request (2026-07-22); consistency follow-up to the COF
   layer-ordering tokens
 refs: [viewer-inventory-cof-maintenance, viewer-outfit-layer-reorder]
@@ -31,3 +31,23 @@ Where that order comes from:
   the wear-set order when there is no COF or no tokens (plain OpenSim).
 
 Touches: `bake_inputs.rs` (outfit order: `take_outfit` / `CofOutfit`).
+
+## What was built (2026-12-29)
+
+On a grid that states the outfit itself, every `AgentWearables` answer now
+also asks for the Current Outfit Folder's contents. `CofOutfit::tokens` keeps
+the order token of each linked item, and `CofOutfit::order` sorts the worn set
+by slot and token, a layer without a token last as the reference's
+`WearablesOrderComparator` has it. With no folder or no tokens the wear-set
+order stands.
+
+The first bake does not wait for the folder, since a grid need not have one.
+When the listing arrives and moves a layer (`take_layer_order`), the worn
+assets are re-sorted and the bake is assembled and published again, without
+fetching anything a second time. A link made or pushed later is read the same
+way. A token rewritten without either is seen at the next `AgentWearables`
+answer; the UI that would do that is [[viewer-outfit-layer-reorder]].
+
+Tests: the token order, the fallback and the re-assembly as unit tests, and a
+full-stack test against the fake OpenSim whose answer holds two layers in the
+opposite order to their tokens. Not checked on a live grid.

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 136 |
-| ready | 234 |
+| ready | 233 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1800 |
+| done | 1801 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2269** |
@@ -327,7 +327,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (234)
+## ready (233)
 
 ### viewer
 
@@ -347,8 +347,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Autopilot core + click-to-walk (blocked by `viewer-input-action-map` (done))
 - [`viewer-avatar-preview-studio`](ready/viewer-avatar-preview-studio.md) — An
   off-screen avatar preview that plays a chosen animation, in a window
-- [`viewer-bake-cof-layer-order`](ready/viewer-bake-cof-layer-order.md) —
-  Client-side bake honours COF layer-ordering tokens
 - [`viewer-bake-publish-morph-mask`](ready/viewer-bake-publish-morph-mask.md) —
   Compute the clothing morph mask our published bake carries
 - [`viewer-beacons-control`](ready/viewer-beacons-control.md) — Tracking beacon
@@ -1030,7 +1028,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1800)
+## done (1801)
 
 ### protocol
 
@@ -1778,6 +1776,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Avatar tongue protrudes (rigged mesh + base-system head)
 - [`viewer-bake-cache-query`](done/viewer-bake-cache-query.md) — Ask a
   client-baking region's cache before re-uploading the own bakes
+- [`viewer-bake-cof-layer-order`](done/viewer-bake-cof-layer-order.md) —
+  Client-side bake honours COF layer-ordering tokens
 - [`viewer-beacons-beam-render`](done/viewer-beacons-beam-render.md) — Tracking
   beacon — beam + off-screen direction arrow
 - [`viewer-bespoke-card-responses-lose-the-button`](done/viewer-bespoke-card-responses-lose-the-button.md)

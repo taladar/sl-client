@@ -4806,6 +4806,70 @@ mod tests {
         Ok(())
     }
 
+    /// Two layers of one slot are baked in the order of their Current Outfit
+    /// Folder links' tokens on OpenSim, whose answer to
+    /// `AgentWearablesRequest` holds them in the other order
+    /// (`book/src/gridspec/appearance.md` § Layer order).
+    #[test]
+    fn opensims_outfit_is_layered_in_the_folders_order() -> Result<(), TestError> {
+        let mut harness =
+            ViewerHarness::start_imitating(stock_fixture(), sl_fake_grid::ImitatedGrid::OpenSim)?;
+        harness.login()?;
+        let agent = harness.agent()?;
+        let copy_id = |id: u128| sl_proto::InventoryKey::from(sl_proto::Uuid::from_u128(id));
+        let (upper, lower) = (copy_id(0x1A7E_0001), copy_id(0x1A7E_0002));
+        let slot = harness
+            .grid(agent.with_sim(|sim| {
+                let tree = sim.agent_inventory();
+                let folder = tree
+                    .folders()
+                    .find(|folder| {
+                        folder.folder_type == sl_proto::FolderType::CurrentOutfit.to_code()
+                    })?
+                    .folder_id;
+                let garment = tree.items().find(|item| item.item_type == 5)?.clone();
+                let code = u8::try_from(garment.flags & 0xFF).ok()?;
+                let slot = sl_proto::WearableType::from_code(code);
+                let mut worn = sim.agent_wearables().1.to_vec();
+                // The answer names the upper layer first.
+                for (item_id, index) in [(upper, 1_u32), (lower, 0)] {
+                    let mut item = garment.clone();
+                    item.item_id = item_id;
+                    sim.agent_inventory_mut().insert_item(item);
+                    let mut link = garment.clone();
+                    link.item_id = copy_id(0x1A7E_0010_u128.saturating_add(u128::from(index)));
+                    link.folder_id = folder;
+                    link.asset_id = item_id.uuid();
+                    link.item_type = 24;
+                    link.description = format!(
+                        "@{}",
+                        u32::from(code).saturating_mul(100).saturating_add(index)
+                    );
+                    sim.agent_inventory_mut().insert_item(link);
+                    worn.push(sl_proto::Wearable {
+                        item_id,
+                        asset_id: Some(garment.asset_id),
+                        wearable_type: slot,
+                    });
+                }
+                sim.set_agent_wearables(worn);
+                Some(slot)
+            }))
+            .ok_or("the fixture has no outfit folder or no clothing")?;
+        harness.command(sl_client_bevy::Command::RequestWearables);
+        harness.run_until("the layers in the folder's order", |harness| {
+            let layers: Vec<sl_proto::InventoryKey> = harness
+                .world()
+                .get_resource::<sl_viewer_world_avatar::bake_inputs::OwnBakeInputs>()?
+                .worn_wearable_assets()
+                .filter(|(_item, asset)| asset.wearable_type == slot)
+                .map(|(item, _asset)| item)
+                .collect();
+            (layers == [lower, upper]).then_some(())
+        })?;
+        harness.logout()
+    }
+
     /// Asks for a folder named `name` under `parent` and waits for the grid's
     /// answer: the id it gave the folder, which Second Life's AIS3 mints
     /// itself (`Event::InventoryFolderCreated`).

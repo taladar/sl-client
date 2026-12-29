@@ -391,7 +391,8 @@ in each order.
 
 The reference sorts a slot's links by their description's token
 (`LLAppearanceMgr` `sortItemsByActualDescription`); the order a folder lists
-them in says nothing. Our viewer orders the folder's wearables the same way.
+them in says nothing. Our viewer orders the folder's wearables the same way,
+and on OpenSim the outfit the simulator stated.
 
 ### What the fake grid does (outfits)
 
