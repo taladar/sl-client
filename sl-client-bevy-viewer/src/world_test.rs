@@ -8290,3 +8290,152 @@ mod vehicle_crossing_tests {
         Ok(())
     }
 }
+
+/// A **prim a script spins** (`llTargetOmega`), streamed as a simulator sends it:
+/// a fixed rotation and an angular velocity, which the viewer turns the prim by
+/// ([[viewer-object-target-omega-spin]]).
+#[cfg(test)]
+mod spinning_prim_tests {
+    use bevy::prelude::*;
+
+    use sl_client_bevy::{
+        AgentKey, Object, ObjectKey, RegionLocalObjectId, ScopedObjectId, SlEvent,
+        SlSessionEvent as SessionEvent, Uuid, Vector, pcode,
+    };
+
+    use super::{
+        avatar_position_of, fixture_prim, scene_position_of, seed_child_prim, seed_object, settle,
+        world_app,
+    };
+
+    /// A boxed error so tests can use `?`.
+    type TestError = Box<dyn core::error::Error>;
+
+    /// The spinning root's region-local id.
+    const ROOT: u32 = 1;
+
+    /// The region-local id of the plain prim linked to it.
+    const LINKED: u32 = 2;
+
+    /// The region-local id of the avatar sitting on it.
+    const RIDER_LOCAL: u32 = 3;
+
+    /// The rider's agent id.
+    const RIDER: u128 = 0x5EA7_ED01;
+
+    /// How far east of the root its linked prim and its rider are, in metres.
+    const REACH: f32 = 2.0;
+
+    /// The root at height `z`, spinning about the vertical at `speed` radians a
+    /// second and never turned by the simulator.
+    fn root(z: f32, speed: f32) -> Object {
+        let mut object = fixture_prim(
+            ROOT,
+            Vector {
+                x: 128.0,
+                y: 128.0,
+                z,
+            },
+            0,
+        );
+        object.motion.angular_velocity = Vector {
+            x: 0.0,
+            y: 0.0,
+            z: speed,
+        };
+        object
+    }
+
+    /// Stream a later update of the root.
+    fn update_root(app: &mut App, object: Object) {
+        app.world_mut()
+            .write_message(SlEvent(SessionEvent::ObjectUpdated(Box::new(object))));
+    }
+
+    /// The angle, in radians about Second Life's vertical, `at` stands at round
+    /// the root, having checked that it is still [`REACH`] metres out.
+    fn bearing(app: &mut App, root: ScopedObjectId, at: Vec3) -> Result<f32, TestError> {
+        let centre = scene_position_of(app, root).ok_or("the root is not in the scene")?;
+        // Second Life's north is Bevy's -Z.
+        let (east, north) = (at.x - centre.x, centre.z - at.z);
+        let reach = east.hypot(north);
+        if (reach - REACH).abs() > 1.0e-3 {
+            return Err(format!("it is {reach} m from the root rather than {REACH} m").into());
+        }
+        Ok(north.atan2(east))
+    }
+
+    /// **The spin carries the linkset and the rider**, goes on through an update
+    /// that only moves the prim, and a stop puts it back at the rotation the
+    /// simulator has it at.
+    #[test]
+    fn a_spinning_root_carries_its_linkset_and_its_rider() -> Result<(), TestError> {
+        let mut app = world_app();
+        let root_id = seed_object(&mut app, root(30.0, 1.0));
+        settle(&mut app, 2);
+        let linked = seed_child_prim(
+            &mut app,
+            ROOT,
+            LINKED,
+            Vector {
+                x: REACH,
+                y: 0.0,
+                z: 0.0,
+            },
+        );
+        let rider = AgentKey::from(Uuid::from_u128(RIDER));
+        let mut seated: Object = crate::objects::fixture_object(pcode::AVATAR);
+        seated.local_id = RegionLocalObjectId(RIDER_LOCAL);
+        seated.full_id = ObjectKey::from(rider.uuid());
+        seated.parent_id = RegionLocalObjectId(ROOT);
+        seated.motion.position = Vector {
+            x: REACH,
+            y: 0.0,
+            z: 0.6,
+        };
+        seed_object(&mut app, seated);
+        settle(&mut app, 4);
+
+        let bearings = |app: &mut App| -> Result<(f32, f32), TestError> {
+            let prim = scene_position_of(app, linked).ok_or("the linked prim is gone")?;
+            let avatar = avatar_position_of(app, rider).ok_or("the rider is gone")?;
+            Ok((bearing(app, root_id, prim)?, bearing(app, root_id, avatar)?))
+        };
+        let (before, rider_before) = bearings(&mut app)?;
+        assert!(
+            (before - rider_before).abs() < 1.0e-3,
+            "the rider sits where the linked prim is ({rider_before} and {before} rad)"
+        );
+        // Fifty frames of 16 ms at a radian a second.
+        settle(&mut app, 50);
+        let (after, rider_after) = bearings(&mut app)?;
+        assert!(
+            (after - before - 0.8).abs() < 1.0e-2,
+            "the root turned from {before} to {after} rad rather than by 0.8"
+        );
+        assert!(
+            (rider_after - after).abs() < 1.0e-3,
+            "the rider was left behind at {rider_after} rad with the prim at {after}"
+        );
+
+        update_root(&mut app, root(31.0, 1.0));
+        settle(&mut app, 1);
+        let (moved, _rider) = bearings(&mut app)?;
+        assert!(
+            (moved - after - 0.016).abs() < 1.0e-2,
+            "an update that only lifts the prim must not turn it back ({after} to {moved} rad)"
+        );
+
+        update_root(&mut app, root(31.0, 0.0));
+        settle(&mut app, 2);
+        let (stopped, rider_stopped) = bearings(&mut app)?;
+        assert!(
+            stopped.abs() < 1.0e-3 && rider_stopped.abs() < 1.0e-3,
+            "a stopped prim stands as the simulator has it, not at {stopped} rad"
+        );
+        settle(&mut app, 20);
+        let (still, _rider) = bearings(&mut app)?;
+        assert!(still.abs() < 1.0e-3, "it went on turning to {still} rad");
+        Ok(())
+    }
+}

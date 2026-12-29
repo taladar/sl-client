@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 136 |
-| ready | 232 |
+| ready | 231 |
 | blocked | 32 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1802 |
+| bugs | 8 |
+| done | 1803 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2269** |
+| **total** | **2270** |
 
 ## ideas (136)
 
@@ -327,7 +327,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (232)
+## ready (231)
 
 ### viewer
 
@@ -623,8 +623,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-object-ping-forward-interpolation`](ready/viewer-object-ping-forward-interpolation.md)
   — Nudge dead-reckoned objects forward by half the ping (sPingInterpolate
   parity)
-- [`viewer-object-target-omega-spin`](ready/viewer-object-target-omega-spin.md)
-  — Client-side llTargetOmega spin for non-physical prims
 - [`viewer-object-texture-refresh`](ready/viewer-object-texture-refresh.md) —
   Object / attachment texture refresh (Object.TexRefresh)
 - [`viewer-object-weights`](ready/viewer-object-weights.md) — Object weights /
@@ -1000,7 +998,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
@@ -1013,6 +1011,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   hides it
 - [`viewer-near-avatar-stuck-coarse-sphere`](bugs/viewer-near-avatar-stuck-coarse-sphere.md)
   — A nearby avatar stays a coarse sphere even as the camera closes in
+- [`viewer-physical-object-spin-axis-frame`](bugs/viewer-physical-object-spin-axis-frame.md)
+  — A physical object is turned about its own axis instead of the region's
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
@@ -1023,7 +1023,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1802)
+## done (1803)
 
 ### protocol
 
@@ -2536,6 +2536,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-object-selection-core`](done/viewer-object-selection-core.md) —
   Object selection core (select set + protocol) (blocked by
   `viewer-ui-widget-scaffold` (done))
+- [`viewer-object-target-omega-spin`](done/viewer-object-target-omega-spin.md) —
+  Client-side llTargetOmega spin for non-physical prims
 - [`viewer-object-wear-attach`](done/viewer-object-wear-attach.md) — Wear / Add
   / Attach To an in-world object from the object menu
 - [`viewer-objectupdate-truncated-block-drops-message`](done/viewer-objectupdate-truncated-block-drops-message.md)

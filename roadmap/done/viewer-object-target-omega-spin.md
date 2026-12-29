@@ -2,9 +2,9 @@
 id: viewer-object-target-omega-spin
 title: Client-side llTargetOmega spin for non-physical prims
 topic: viewer
-status: ready
+status: done
 origin: script-interface survey (2026-07-23)
-refs: [viewer-p31-2]
+refs: [viewer-p31-2, viewer-physical-object-spin-axis-frame]
 ---
 
 Context: [context/viewer.md](../context/viewer.md).
@@ -35,3 +35,32 @@ integration.
 
 Builds on: the object update pipeline and the existing `angular_step`
 integrator in `physics.rs` ([[viewer-p31-2]]).
+
+## As implemented (2026-12-29)
+
+The object ingest path keeps an `ObjectSpin` (`sl-viewer-world-api`) on every
+prim that spins and is not a physical root. `drive_object_spin`, in
+`sl-viewer-world-view`'s new `object_spin` module, turns the object entity each
+frame, slowed by the region's time dilation. A spinning root carries its linkset
+and whoever sits on it, a child turns within its linkset, and a worn prim turns
+on its attachment point.
+
+- The axis is in the parent's frame, as in the reference.
+- An update that leaves the authored rotation alone (a move, a new speed) keeps
+  how far the prim has turned. A new authored rotation starts over from it.
+- The colliders a spin moves are kept in the moving set instead of the static
+  raycast index, which would otherwise be rebuilt every frame.
+- Trees, grass and avatars do not spin.
+
+Differences from the reference:
+
+- A spin stopped by a terse update leaves the reference's prim at the angle it
+  had reached, and one stopped by a full update puts it back at its authored
+  rotation. Ours always goes back.
+- A selected prim stops at its authored rotation, where the reference's stops at
+  the angle it had reached. The build tools show and send the authored one.
+- Selecting a whole linkset holds its children through the root, since our
+  selection names only the root.
+
+The integrator for physical objects was left alone, but reading it turned up
+[[viewer-physical-object-spin-axis-frame]].

@@ -15,8 +15,8 @@ use bevy::prelude::*;
 use sl_client_bevy::{
     ControlFlags, DecodedTexture, LightData, Object, ObjectKey, PrimFaceId, PrimShapeParams,
     Priority, ReflectionProbe, ReflectionProbeFlags, RegionHandle, Rotation, ScopedObjectId,
-    SurfaceInfo, TextureFace, TextureKey, TextureUpload, Uuid, Vector, texture_face_uv_transform,
-    upload_decoded,
+    SurfaceInfo, TextureFace, TextureKey, TextureUpload, Uuid, Vector, pcode,
+    texture_face_uv_transform, upload_decoded,
 };
 use sl_viewer_kit::coords::{bevy_to_sl_vec, sl_rotation_to_quat, sl_to_bevy_rotation};
 
@@ -307,6 +307,110 @@ pub struct PhysicalObject {
     pub region_handle: RegionHandle,
     /// The object's size (metres per axis), the source for its cuboid collider.
     pub scale: Vector,
+}
+
+/// The squared angular speed (rad²/s²) at or below which an object does not spin:
+/// the cut-off of the reference viewer's `LLViewerObject::applyAngularVelocity`.
+/// It also swallows the ±0.001 rad/s per axis a terse update's quantisation
+/// leaves of an exact zero.
+const SPIN_CUTOFF_SQ: f32 = 1.0e-5;
+
+/// The client-side spin of an object that is not a physical root: a script's
+/// `llTargetOmega`, which the simulator only announces, as an angular velocity in
+/// the object update. Its own copy of the object never turns.
+///
+/// Attached by the object ingest path while the object spins and removed when it
+/// stops, so its presence alone marks the entities `drive_object_spin` turns. A
+/// physical root spins through its [`PhysicalObject`] dead-reckoning instead and
+/// never carries this.
+///
+/// The axis is in the frame the object's own rotation is given in: the region's
+/// for a linkset root, the root's for a linkset child, the attachment point's for
+/// a worn object.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct ObjectSpin {
+    /// The angular velocity (rotation axis scaled by radians/second).
+    angular_velocity: [f32; 3],
+    /// The region the object lives in, whose time dilation slows the spin.
+    region_handle: RegionHandle,
+    /// The authored rotation [`turned`](Self::turned) counts from.
+    authored: Rotation,
+    /// How far the object has turned from its authored rotation, in the parent
+    /// frame (the reference's `mAngularVelocityRot`).
+    turned: Quat,
+}
+
+impl ObjectSpin {
+    /// The spin `object`'s update asks for, not yet turned at all, or `None` when
+    /// it asks for none.
+    ///
+    /// Only a prim spins. The reference viewer zeroes the angular velocity of
+    /// trees and grass, and an avatar turns through its own motion path. The
+    /// caller excludes physical roots.
+    #[must_use]
+    pub fn of(object: &Object) -> Option<Self> {
+        let angular_velocity = vector_to_array(&object.motion.angular_velocity);
+        let speed_sq = squared_length(angular_velocity);
+        // A NaN fails the comparison and an infinity the finiteness check, so a
+        // malformed update cannot poison the pose.
+        if object.pcode != pcode::PRIMITIVE || !speed_sq.is_finite() || speed_sq <= SPIN_CUTOFF_SQ {
+            return None;
+        }
+        Some(Self {
+            angular_velocity,
+            region_handle: object.region_handle,
+            authored: object.motion.rotation.clone(),
+            turned: Quat::IDENTITY,
+        })
+    }
+
+    /// Take over the velocity of a fresh update, keeping how far the object has
+    /// turned: a script that only changes the speed does not make it jump. A new
+    /// authored rotation does start the turn over ([`spin`](Self::spin)).
+    pub const fn retune(&mut self, update: &Self) {
+        self.angular_velocity = update.angular_velocity;
+        self.region_handle = update.region_handle;
+    }
+
+    /// The region whose time dilation slows this spin.
+    #[must_use]
+    pub const fn region_handle(&self) -> RegionHandle {
+        self.region_handle
+    }
+
+    /// Turn the object on by `dt` seconds and return its rotation, in the frame of
+    /// `authored`, its current rotation as the simulator has it. An authored
+    /// rotation that differs from the last one starts the turn over from it, as
+    /// the reference viewer does.
+    pub fn spin(&mut self, authored: &Rotation, dt: f32) -> Quat {
+        if self.authored != *authored {
+            self.authored = authored.clone();
+            self.turned = Quat::IDENTITY;
+        }
+        let [x, y, z] = self.angular_velocity;
+        let speed = squared_length(self.angular_velocity).sqrt();
+        let step = Quat::from_axis_angle(Vec3::new(x / speed, y / speed, z / speed), speed * dt);
+        // The axis is in the parent frame, so each step turns the object after
+        // its rotation so far (the reference's `getRotation() * dQ`, which reads
+        // left to right).
+        self.turned = step.mul_quat(self.turned).normalize();
+        self.turned
+            .mul_quat(sl_rotation_to_quat(authored))
+            .normalize()
+    }
+
+    /// Put the object back at its authored rotation, from which the next
+    /// [`spin`](Self::spin) starts. Returns whether it had turned away from it.
+    pub fn rewind(&mut self) -> bool {
+        let turned = self.turned != Quat::IDENTITY;
+        self.turned = Quat::IDENTITY;
+        turned
+    }
+}
+
+/// The squared length of a component triple.
+const fn squared_length([x, y, z]: [f32; 3]) -> f32 {
+    x * x + y * y + z * z
 }
 
 /// The evolving dead-reckoning prediction shared by the object
@@ -1252,8 +1356,8 @@ impl PipelineStats {
 #[cfg(test)]
 mod tests {
     use super::{
-        BOX_FALLOFF, MIN_NEAR_CLIP, MotionState, SPHERE_FALLOFF, SurfaceFrame, bevy_rotation_of,
-        light_from_object, particles_from_object, reflection_probe_from_object,
+        BOX_FALLOFF, MIN_NEAR_CLIP, MotionState, ObjectSpin, SPHERE_FALLOFF, SurfaceFrame,
+        bevy_rotation_of, light_from_object, particles_from_object, reflection_probe_from_object,
         surface_info_from_hit,
     };
     use crate::object_graph::fixture_object;
@@ -1453,6 +1557,85 @@ mod tests {
                 system: particle_system(0x00C0_FFEE)
             })
         );
+    }
+
+    /// A Second Life rotation by a quarter turn about its X axis.
+    const QUARTER_ABOUT_X: Rotation = Rotation {
+        x: core::f32::consts::FRAC_1_SQRT_2,
+        y: 0.0,
+        z: 0.0,
+        s: core::f32::consts::FRAC_1_SQRT_2,
+    };
+
+    /// A prim turned by [`QUARTER_ABOUT_X`], spinning about Z at `speed` radians a
+    /// second.
+    fn spinner(speed: f32) -> Object {
+        let mut object = fixture_object(pcode::PRIMITIVE);
+        object.motion.rotation = QUARTER_ABOUT_X;
+        object.motion.angular_velocity = Vector {
+            x: 0.0,
+            y: 0.0,
+            z: speed,
+        };
+        object
+    }
+
+    /// Only a prim with a real angular velocity spins: not one at rest, not one
+    /// whose velocity is a terse update's quantised zero, not a malformed one,
+    /// and neither a tree nor an avatar.
+    #[test]
+    fn only_a_turning_prim_spins() {
+        assert!(ObjectSpin::of(&spinner(1.0)).is_some());
+        assert_eq!(ObjectSpin::of(&spinner(0.0)), None);
+        assert_eq!(ObjectSpin::of(&spinner(0.001)), None);
+        assert_eq!(ObjectSpin::of(&spinner(f32::NAN)), None);
+        assert_eq!(ObjectSpin::of(&spinner(f32::INFINITY)), None);
+        for code in [pcode::TREE, pcode::GRASS, pcode::AVATAR] {
+            let mut object = spinner(1.0);
+            object.pcode = code;
+            assert_eq!(ObjectSpin::of(&object), None);
+        }
+    }
+
+    /// The axis is the parent frame's, not the object's own: a prim lying on its
+    /// side that spins about Z turns about the vertical.
+    #[test]
+    fn a_spin_turns_about_the_parent_frame_s_axis() -> Result<(), &'static str> {
+        let mut spin = ObjectSpin::of(&spinner(core::f32::consts::FRAC_PI_2)).ok_or("no spin")?;
+        let _half_way = spin.spin(&QUARTER_ABOUT_X, 0.5);
+        let rotation = spin.spin(&QUARTER_ABOUT_X, 0.5);
+        // The authored rotation leaves X alone and stands Y up; a quarter turn
+        // about the vertical then takes X to Y and leaves Y standing.
+        assert!(close3(rotation * Vec3::X, Vec3::Y));
+        assert!(close3(rotation * Vec3::Y, Vec3::Z));
+        Ok(())
+    }
+
+    /// A new speed carries on from where the object had turned to; a new authored
+    /// rotation, or a rewind, starts over from the authored one.
+    #[test]
+    fn a_spin_survives_a_new_speed_but_not_a_new_rotation() -> Result<(), &'static str> {
+        let quarter = core::f32::consts::FRAC_PI_2;
+        let mut spin = ObjectSpin::of(&spinner(quarter)).ok_or("no spin")?;
+        let _quarter_turn = spin.spin(&QUARTER_ABOUT_X, 1.0);
+        spin.retune(&ObjectSpin::of(&spinner(-quarter)).ok_or("no spin")?);
+        assert!(close3(spin.spin(&QUARTER_ABOUT_X, 0.0) * Vec3::X, Vec3::Y));
+        assert!(close3(spin.spin(&QUARTER_ABOUT_X, 1.0) * Vec3::X, Vec3::X));
+
+        let _quarter_back = spin.spin(&QUARTER_ABOUT_X, 1.0);
+        let level = Rotation {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            s: 1.0,
+        };
+        assert!(close3(spin.spin(&level, 0.0) * Vec3::X, Vec3::X));
+
+        let _quarter_on = spin.spin(&level, 1.0);
+        assert!(spin.rewind());
+        assert!(!spin.rewind());
+        assert!(close3(spin.spin(&level, 0.0) * Vec3::X, Vec3::X));
+        Ok(())
     }
 
     /// A predicted pose's Bevy orientation applies the basis change after the

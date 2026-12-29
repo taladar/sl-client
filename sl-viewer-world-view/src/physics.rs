@@ -84,7 +84,9 @@ use sl_viewer_kit::coords::{
 };
 use sl_viewer_kit::raycast_index::{DynamicColliders, RaycastIndexColliders};
 use sl_viewer_world_api::ObjectState;
-use sl_viewer_world_avatar::avatars::update_avatar_objects;
+use sl_viewer_world_avatar::avatars::{
+    SeatChainQuery, seat_world_transform, update_avatar_objects,
+};
 use sl_viewer_world_objects::meshes::{MeshManager, MeshPhysicsAvailability};
 use sl_viewer_world_objects::objects::{
     GeometryHolder, ObjectCategory, ObjectSlMotion, SceneObject, update_objects,
@@ -96,9 +98,11 @@ use sl_viewer_world_api::avatar_pose_override::AvatarPoseOverrides;
 use sl_viewer_world_api::region_scoped::{RegionScoped, RegionScopedAppExt as _};
 use sl_viewer_world_api::world_scoped::{WorldPurge, WorldScoped, WorldScopedAppExt as _};
 use sl_viewer_world_api::{
-    AvatarControls, AvatarInterp, AvatarMotion, MotionState, PhysicalObject, ViewerCamera,
-    bevy_rotation_of,
+    AvatarControls, AvatarInterp, AvatarMotion, MotionState, ObjectSpin, PhysicalObject,
+    ViewerCamera, bevy_rotation_of,
 };
+
+use crate::object_spin::{SpinningLinksets, drive_object_spin};
 
 /// Clamp a raw region time dilation into the `0.0..=1.0` speed factor the
 /// dead-reckoning step multiplies by. Guard a non-finite value (falling back to
@@ -120,6 +124,14 @@ const fn clamp_dilation(dilation: f32) -> f32 {
 pub(crate) struct RegionTimeDilation {
     /// The latest dilation (`0.0..=1.0`) for each region, keyed by handle.
     per_region: HashMap<RegionHandle, f32>,
+}
+
+impl RegionTimeDilation {
+    /// The factor (`0.0..=1.0`) `region`'s time runs at, full speed while its
+    /// dilation is not known.
+    pub(crate) fn speed_factor(&self, region: RegionHandle) -> f32 {
+        clamp_dilation(self.per_region.get(&region).copied().unwrap_or(1.0))
+    }
 }
 
 impl WorldScoped for RegionTimeDilation {
@@ -172,6 +184,12 @@ impl Plugin for PhysicsPlugin {
                     // has attached / refreshed the [`PhysicalObject`] marker.
                     drive_physical_objects.after(update_objects),
                     detach_physical_bodies.after(update_objects),
+                    // Turn the prims a script spins (`llTargetOmega`), after an
+                    // update put them back at their authored rotation and before
+                    // whoever sits on one is placed.
+                    drive_object_spin
+                        .after(update_objects)
+                        .before(sl_viewer_world_avatar::avatars::place_seated_avatars),
                     // P31.4: dead-reckon avatars between updates (the avatars.rs
                     // path), after `apply_object` has refreshed the [`AvatarMotion`]
                     // and after anything that re-plants a body, so a newly tracked
@@ -241,12 +259,14 @@ impl Plugin for PhysicsPlugin {
                     sync_raycast_index
                         .after(apply_static_colliders)
                         .after(detach_static_colliders),
-                    // Refill the moving-collider set from the physical prims' current
-                    // poses each frame (camera collision sees them),
-                    // after their collider shapes and world poses are up to date.
+                    // Refill the moving-collider set from the current poses of the
+                    // physical and the spinning prims each frame (camera collision
+                    // sees them), after their collider shapes and world poses are up
+                    // to date.
                     sync_dynamic_colliders
                         .after(refine_physical_colliders)
-                        .after(drive_physical_objects),
+                        .after(drive_physical_objects)
+                        .after(drive_object_spin),
                     // Diagnostic (SL_VIEWER_LOG_CAMERA_COLLISION=1): list colliders
                     // near the avatar to hunt a stray one the camera pulls in on.
                     log_colliders_near_avatar,
@@ -2766,12 +2786,20 @@ pub(crate) fn detach_static_colliders(
 /// index pose is the entity's world translation + rotation only. `solid` follows
 /// the prim's collidability (`!non_solid`), though camera collision — the sole
 /// consumer today — queries all colliders regardless.
+///
+/// A prim a spin moves ([`SpinningLinksets`]) changes pose every frame and would
+/// have the whole index rebuilt without end, so its collider leaves the index for
+/// the moving set ([`sync_dynamic_colliders`]) and comes back when the spin stops.
 #[expect(
     clippy::type_complexity,
     reason = "an ECS system's arguments are its injected queries; the change-detection filter is inherently a nested tuple"
 )]
 pub(crate) fn sync_raycast_index(
     mut index: ResMut<RaycastIndexColliders>,
+    spinning: SpinningLinksets,
+    mut stopped: RemovedComponents<ObjectSpin>,
+    children: Query<&Children>,
+    colliders: Query<(&GlobalTransform, &StaticCollider)>,
     changed: Query<
         (Entity, &GlobalTransform, &StaticCollider),
         Or<(
@@ -2785,7 +2813,11 @@ pub(crate) fn sync_raycast_index(
     for entity in removed.read() {
         index.remove(entity);
     }
-    for (entity, global, static_collider) in &changed {
+    let mut file = |entity: Entity, global: &GlobalTransform, static_collider: &StaticCollider| {
+        if spinning.moves(entity) {
+            index.remove(entity);
+            return;
+        }
         let (_scale, rotation, translation) = global.to_scale_rotation_translation();
         index.upsert(
             entity,
@@ -2794,11 +2826,24 @@ pub(crate) fn sync_raycast_index(
             rotation,
             !static_collider.non_solid,
         );
+    };
+    for (entity, global, static_collider) in &changed {
+        file(entity, global, static_collider);
+    }
+    // What a spin that stopped used to move. Its last turn may have left it just
+    // where it stands now, so its pose need not count as changed.
+    for root in stopped.read() {
+        for member in core::iter::once(root).chain(children.iter_descendants(root)) {
+            if let Ok((global, static_collider)) = colliders.get(member) {
+                file(member, global, static_collider);
+            }
+        }
     }
 }
 
-/// Refill the moving-collider set ([`DynamicColliders`]) from the physical prims'
-/// current world poses, each frame. Physical prims move continuously, so — unlike
+/// Refill the moving-collider set ([`DynamicColliders`]) from the current world
+/// poses of the physical prims and of the prims a spin moves
+/// ([`SpinningLinksets`]), each frame. They move continuously, so — unlike
 /// the static BVH — they are kept in a small linear set that never triggers an
 /// off-thread rebuild. A prim contributes only once its [`RefinedCollider`] holds
 /// a shape (a `PhysicsShapeType::None` prim has no collider and is skipped, so it
@@ -2813,9 +2858,14 @@ pub(crate) fn sync_raycast_index(
 /// (`is_physical_root` requires no parent object and no attachment point), so it is
 /// a top-level entity and its `Transform` is its world pose; the object scale is
 /// baked into the collider geometry, so only the translation and rotation matter.
+/// A spinning prim may be a linkset child, so its pose is composed from the local
+/// transforms up its parents, for the same reason.
 pub(crate) fn sync_dynamic_colliders(
     mut dynamic: ResMut<DynamicColliders>,
     physical: Query<(Entity, &Transform, &RefinedCollider), With<PhysicsInterp>>,
+    spinning: SpinningLinksets,
+    spun: Query<&StaticCollider>,
+    chain: SeatChainQuery,
 ) {
     dynamic.clear();
     for (entity, transform, refined) in &physical {
@@ -2828,6 +2878,21 @@ pub(crate) fn sync_dynamic_colliders(
             transform.translation,
             transform.rotation,
             true,
+        );
+    }
+    for entity in spinning.moved() {
+        let Ok(static_collider) = spun.get(entity) else {
+            continue;
+        };
+        let Some(pose) = seat_world_transform(entity, &chain) else {
+            continue;
+        };
+        dynamic.push(
+            entity,
+            static_collider.collider.clone(),
+            pose.translation,
+            pose.rotation,
+            !static_collider.non_solid,
         );
     }
 }
@@ -4597,6 +4662,96 @@ mod tests {
             "the collider sits at this frame's pose ({current:?}), not the frame-old \
              GlobalTransform's ({stale:?}) — got {hit:?}",
         );
+    }
+
+    /// The colliders a spin moves leave the static index, which would otherwise be
+    /// rebuilt every frame, for the moving set — the spinning root's and its
+    /// child's alike — and come back when the spin stops.
+    #[test]
+    fn a_spinning_linkset_s_colliders_are_in_the_moving_set()
+    -> Result<(), Box<dyn core::error::Error>> {
+        use super::{ColliderWait, StaticCollider, sync_dynamic_colliders, sync_raycast_index};
+        use bevy::prelude::{App, ChildOf, IntoScheduleConfigs as _, MinimalPlugins, Update};
+        use bevy::transform::TransformPlugin;
+        use sl_viewer_kit::raycast_index::{
+            DynamicColliders, RaycastIndexPlugin, StaticRaycastIndex,
+        };
+        use sl_viewer_world_api::{ObjectSpin, fixture_object};
+        use std::collections::HashSet;
+
+        /// How far down +Z the root and its child are met in the static index
+        /// and in the moving set. Each is cast at from its own side, so that
+        /// neither hides the other.
+        fn hits(app: &App) -> [[Option<f32>; 2]; 2] {
+            let none = HashSet::new();
+            let fixed = app.world().resource::<StaticRaycastIndex>();
+            let moving = app.world().resource::<DynamicColliders>();
+            let rays = [
+                (Vec3::ZERO, Vec3::Z),
+                (Vec3::new(0.0, 0.0, 50.0), Vec3::NEG_Z),
+            ];
+            [
+                rays.map(|(from, along)| fixed.cast_ray(from, along, 100.0, true, false, &none)),
+                rays.map(|(from, along)| moving.cast_ray(from, along, 100.0, true, false, &none)),
+            ]
+        }
+
+        /// Run frames until both rays hit in the `set`th set and miss in the
+        /// other; the static index is built on a background task.
+        fn wait_for(app: &mut App, set: usize) -> Result<(), String> {
+            for _attempt in 0_u32..500 {
+                app.update();
+                let found = hits(app);
+                let filed = found
+                    .iter()
+                    .enumerate()
+                    .all(|(index, rays)| rays.iter().all(|hit| hit.is_some() == (index == set)));
+                if filed {
+                    return Ok(());
+                }
+                std::thread::sleep(core::time::Duration::from_millis(2));
+            }
+            Err(format!(
+                "the colliders never settled in set {set}: {:?}",
+                hits(app)
+            ))
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin, RaycastIndexPlugin))
+            .add_systems(Update, (sync_raycast_index, sync_dynamic_colliders).chain());
+        let collider = || StaticCollider {
+            collider: SharedShape::ball(1.0),
+            scale: [1.0, 1.0, 1.0],
+            non_solid: false,
+            shape: None,
+            wait: ColliderWait::Nothing,
+        };
+        let root = app
+            .world_mut()
+            .spawn((Transform::from_xyz(0.0, 0.0, 20.0), collider()))
+            .id();
+        app.world_mut().spawn((
+            Transform::from_xyz(0.0, 0.0, 10.0),
+            collider(),
+            ChildOf(root),
+        ));
+        wait_for(&mut app, 0)?;
+
+        let mut object = fixture_object(sl_client_bevy::pcode::PRIMITIVE);
+        object.motion.angular_velocity.z = 1.0;
+        let spin = ObjectSpin::of(&object).ok_or("no spin")?;
+        app.world_mut().entity_mut(root).insert(spin);
+        // A turn, as the driver makes each frame: only a pose that changed is
+        // looked at. It is about the line both stand on, so they stay on it.
+        app.world_mut()
+            .entity_mut(root)
+            .insert(Transform::from_xyz(0.0, 0.0, 20.0).with_rotation(Quat::from_rotation_z(0.5)));
+        wait_for(&mut app, 1)?;
+
+        app.world_mut().entity_mut(root).remove::<ObjectSpin>();
+        wait_for(&mut app, 0)?;
+        Ok(())
     }
 
     /// An avatar the build tools moved and turned is drawn there, keeping the

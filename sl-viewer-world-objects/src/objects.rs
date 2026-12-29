@@ -72,10 +72,10 @@ use sl_viewer_world_api::world_has_keyboard;
 use sl_viewer_world_api::world_scoped::{WorldPurge, WorldScoped};
 use sl_viewer_world_api::{
     AVATAR_BOOST_PRIORITY, FLAGS_USE_PHYSICS, INITIAL_TREE_TIER, MAX_PARENT_WALK, ObjectLight,
-    ObjectParticleSystem, ObjectPickSummary, ObjectReflectionProbe, ObjectState, PhysicalObject,
-    PoseSlotKey, ShapeFingerprint, SurfaceFrame, TrackedObject, TreeTier, ViewerCamera,
-    is_hud_point, light_from_object, particles_from_object, reflection_probe_from_object,
-    surface_info_from_hit,
+    ObjectParticleSystem, ObjectPickSummary, ObjectReflectionProbe, ObjectSpin, ObjectState,
+    PhysicalObject, PoseSlotKey, ShapeFingerprint, SurfaceFrame, TrackedObject, TreeTier,
+    ViewerCamera, is_hud_point, light_from_object, particles_from_object,
+    reflection_probe_from_object, surface_info_from_hit,
 };
 
 use crate::legacy_materials::LegacyMaterialManager;
@@ -3385,6 +3385,34 @@ fn refresh_physical_motion(entity: Entity, object: &Object, commands: &mut Comma
     }
 }
 
+/// Attach, retune or remove the [`ObjectSpin`] of an object entity to match the
+/// angular velocity of its latest update. A physical root has none: its spin is
+/// part of its dead-reckoning ([`refresh_physical_motion`]).
+///
+/// An object already spinning is retuned rather than given a fresh component, so
+/// an update that says nothing new about its rotation does not make it jump back
+/// to the authored one.
+fn apply_spin(entity: Entity, object: &Object, commands: &mut Commands) {
+    let spin = if is_physical_root(object) {
+        None
+    } else {
+        ObjectSpin::of(object)
+    };
+    match spin {
+        Some(spin) => {
+            let update = spin.clone();
+            commands
+                .entity(entity)
+                .entry::<ObjectSpin>()
+                .and_modify(move |mut current| current.retune(&update))
+                .or_insert(spin);
+        }
+        None => {
+            commands.entity(entity).remove::<ObjectSpin>();
+        }
+    }
+}
+
 /// Reconcile an object entity's [`ObjectParticleSystem`] component (P30.1) with
 /// its current particle-system block: insert / refresh it when the object is a
 /// live particle source, remove it when the source was cleared in-world (a null
@@ -3704,6 +3732,9 @@ fn apply_object(
             // unchanged, so the non-physical case pays nothing.
             refresh_physical_motion(existing.entity, object, build.commands);
         }
+        // A spin (`llTargetOmega`) is part of the motion, so a motion-only update
+        // starts, retunes and stops one too.
+        apply_spin(existing.entity, object, build.commands);
         if rebuilt {
             // A genuine shape (or category) change, or a texture change:
             // re-tessellate the object's faces. A category change is subsumed
@@ -3851,6 +3882,9 @@ fn apply_object(
     // A server-flagged physical root prim gets the kinematic-body marker (P31.2);
     // any other object gets nothing (the marker's absence is the signal).
     apply_physics(entity, object, build.commands);
+    // A prim a script spins (`llTargetOmega`) gets the spin the view layer turns
+    // it by.
+    apply_spin(entity, object, build.commands);
     // Mirror the object's floating text (`llSetText`, viewer-hover-text) onto the
     // fresh entity so [`crate::hover_text`] spawns its billboard.
     apply_floating_text(entity, object, is_hud, build.commands);

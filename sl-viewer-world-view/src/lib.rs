@@ -47,6 +47,7 @@ pub mod media_controls;
 pub mod media_prim;
 pub mod movement;
 pub mod nearby_media;
+mod object_spin;
 pub mod panorama;
 pub mod parcel_media;
 pub mod physics;
