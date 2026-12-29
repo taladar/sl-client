@@ -10631,6 +10631,7 @@ dependencies = [
  "sl-viewer-intents",
  "sl-viewer-inventory",
  "sl-viewer-kit",
+ "sl-viewer-map",
  "sl-viewer-people",
  "sl-viewer-places",
  "sl-viewer-social",

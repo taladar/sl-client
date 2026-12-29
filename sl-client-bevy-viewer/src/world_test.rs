@@ -6067,8 +6067,8 @@ mod pie_dispatch_tests {
     use crate::derender::RequestDerender;
     use crate::edit_contents::OpenObjectContents;
     use crate::intents::{
-        ConversationKey, OpenAddToContactSet, OpenAvatarProfile, OpenConversation, RequestBlock,
-        RequestFriendship,
+        ConversationKey, ModerationAction, OpenAddToContactSet, OpenAvatarProfile,
+        OpenConversation, RequestBlock, RequestFriendship, RequestModeration,
     };
     use crate::inventory::InventoryModel;
     use crate::land_menu::LAND_MENU_ELEMENT;
@@ -6119,6 +6119,7 @@ mod pie_dispatch_tests {
     fn record_effects(app: &mut App) {
         sl_viewer_testkit::record::<RequestBlock>(app);
         sl_viewer_testkit::record::<RequestFriendship>(app);
+        sl_viewer_testkit::record::<RequestModeration>(app);
         sl_viewer_testkit::record::<RequestDerender>(app);
         sl_viewer_testkit::record::<RequestRenderException>(app);
         sl_viewer_testkit::record::<RefetchAvatarTextures>(app);
@@ -6927,6 +6928,38 @@ mod pie_dispatch_tests {
             vec![vec![wearer]],
             "an attachment pie's Add as Friend must ask to befriend the wearer"
         );
+
+        commit(&mut app, ATTACHMENT_MENU_ELEMENT, "eject");
+        assert_eq!(
+            sl_viewer_testkit::drain::<RequestModeration>(&mut app),
+            vec![RequestModeration {
+                action: ModerationAction::Eject,
+                targets: vec![wearer],
+            }],
+            "an attachment pie's Eject must be about the wearer"
+        );
+        Ok(())
+    }
+
+    /// **Freeze and Eject go through the prompted path**: the pie asks, and
+    /// `sl_viewer_people::moderation` confirms before anything is sent.
+    #[test]
+    fn freeze_and_eject_ask_for_the_clicked_avatar() -> Result<(), TestError> {
+        let (mut app, other) = other_avatar_world()?;
+        for (name, action) in [
+            ("freeze", ModerationAction::Freeze),
+            ("eject", ModerationAction::Eject),
+        ] {
+            commit(&mut app, AVATAR_MENU_ELEMENT, name);
+            assert_eq!(
+                sl_viewer_testkit::drain::<RequestModeration>(&mut app),
+                vec![RequestModeration {
+                    action,
+                    targets: vec![other],
+                }]
+            );
+            assert_eq!(command_names(&mut app), Vec::<&str>::new());
+        }
         Ok(())
     }
 

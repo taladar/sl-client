@@ -12,26 +12,26 @@ use crate::{
     Camera, ChatChannel, ChatSessionKind, ChatType, ClassifiedCategory, ClassifiedKey,
     ClassifiedQueryFlags, ClassifiedUpdate, ClickAction, ControlFlags, CreateGroupParams,
     CreateListing, DeRezDestination, DetachOrder, DirFindFlags, DirectoryVisibility, Distance,
-    EjectAction, EnvironmentUpdate, EstateAccessDelta, EstateInfoUpdate, EventId, ExperienceKey,
-    ExperiencePermission, ExperienceUpdate, FaceMaterialPut, FolderType, FreezeAction, FriendKey,
-    FriendRights, GestureActivation, GodKickAction, GodKickTarget, GodRegionUpdate, GroupKey,
-    GroupNoticeAttachment, GroupNoticeKey, GroupRequestId, GroupRoleEdit, GroupRoleKey,
-    GroupRoleMemberChange, IceCandidate, ImSessionId, InterestListMode, InterestsUpdate,
-    InventoryCursor, InventoryFolderKey, InventoryItem, InventoryKey, InventoryOffer,
-    InventoryType, LandEdit, LandSearchType, LandStatReportType, LindenAmount, ListingId, LureId,
-    MapItemType, MapRequestFlags, Material, MaterialOverrideUpdate, Maturity, MediaEntry, MeshKey,
-    MessageCursor, MoneyPayee, MoneyTransactionType, MovementMode, MuteFlags, MuteType,
-    NewInventoryItem, NewInventoryLink, NotecardRez, ObjectBuyItem, ObjectExtraParams,
-    ObjectFlagSettings, ObjectKey, ObjectPhysicsData, ObjectTransform, OwnerKey, ParcelAccessEntry,
-    ParcelAccessScope, ParcelCategory, ParcelKey, ParcelReturnType, ParcelUpdate, PermissionField,
-    Permissions, PickKey, PickUpdate, Postcard, PrimShape, PrimShapeParams, ProfileImage,
-    ProfileUpdate, ProposalVoteId, QueryId, RegionCoordinates, RegionDebugUpdate, RegionHandle,
-    RegionInfoUpdate, RegionTerrainUpdate, Reliability, RestoreItem, RezAttachment,
-    RezObjectParams, RezScriptParams, Rotation, SaleType, ScriptLanguage, ScriptPermissions,
-    ScriptTarget, ScriptUploadLocation, SimWideDeleteFlags, StartLocationSlot, SurfaceInfo,
-    TaskInventoryKey, TextureEntry, TextureKey, Throttle, ThumbnailTarget, TransactionId,
-    UpdatableAssetType, UpdateGroupInfoParams, UpdateListing, Uuid, Vector, ViewerEffect,
-    VoiceProvisionRequest, Wearable,
+    EjectAction, EnvironmentUpdate, EstateAccessDelta, EstateAccessScope, EstateInfoUpdate,
+    EventId, ExperienceKey, ExperiencePermission, ExperienceUpdate, FaceMaterialPut, FolderType,
+    FreezeAction, FriendKey, FriendRights, GestureActivation, GodKickAction, GodKickTarget,
+    GodRegionUpdate, GroupKey, GroupNoticeAttachment, GroupNoticeKey, GroupRequestId,
+    GroupRoleEdit, GroupRoleKey, GroupRoleMemberChange, IceCandidate, ImSessionId,
+    InterestListMode, InterestsUpdate, InventoryCursor, InventoryFolderKey, InventoryItem,
+    InventoryKey, InventoryOffer, InventoryType, LandEdit, LandSearchType, LandStatReportType,
+    LindenAmount, ListingId, LureId, MapItemType, MapRequestFlags, Material,
+    MaterialOverrideUpdate, Maturity, MediaEntry, MeshKey, MessageCursor, MoneyPayee,
+    MoneyTransactionType, MovementMode, MuteFlags, MuteType, NewInventoryItem, NewInventoryLink,
+    NotecardRez, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectKey,
+    ObjectPhysicsData, ObjectTransform, OwnerKey, ParcelAccessEntry, ParcelAccessScope,
+    ParcelCategory, ParcelKey, ParcelReturnType, ParcelUpdate, PermissionField, Permissions,
+    PickKey, PickUpdate, Postcard, PrimShape, PrimShapeParams, ProfileImage, ProfileUpdate,
+    ProposalVoteId, QueryId, RegionCoordinates, RegionDebugUpdate, RegionHandle, RegionInfoUpdate,
+    RegionTerrainUpdate, Reliability, RestoreItem, RezAttachment, RezObjectParams, RezScriptParams,
+    Rotation, SaleType, ScriptLanguage, ScriptPermissions, ScriptTarget, ScriptUploadLocation,
+    SimWideDeleteFlags, StartLocationSlot, SurfaceInfo, TaskInventoryKey, TextureEntry, TextureKey,
+    Throttle, ThumbnailTarget, TransactionId, UpdatableAssetType, UpdateGroupInfoParams,
+    UpdateListing, Uuid, Vector, ViewerEffect, VoiceProvisionRequest, Wearable,
 };
 
 /// A command sent to a running [`Session`](crate::Session) via an I/O driver.
@@ -1329,15 +1329,28 @@ pub enum Command {
         /// The target agent or group id.
         target: OwnerKey,
     },
+    /// Ban agents from the estate, and take them off its allowed list, as the
+    /// reference viewer's Estate Ban does (`estateaccessdelta`, one message per
+    /// agent, answered with the updated lists once).
+    BanFromEstate {
+        /// The agents to ban.
+        targets: Vec<AgentKey>,
+        /// Which estates to ban them from.
+        scope: EstateAccessScope,
+    },
     /// Kick (eject) an agent from the region (`kickestate`).
     KickEstateUser {
         /// The agent to kick.
         target: AgentKey,
+        /// The region the agent named is in; `None` for the agent's own.
+        region: Option<RegionHandle>,
     },
     /// Teleport an agent home (`teleporthomeuser`).
     TeleportHomeUser {
         /// The agent to send home.
         target: AgentKey,
+        /// The region the agent named is in; `None` for the agent's own.
+        region: Option<RegionHandle>,
     },
     /// Teleport every agent in the region home (`teleporthomeallusers`).
     TeleportHomeAllUsers,
@@ -3184,6 +3197,8 @@ pub enum Command {
         target: AgentKey,
         /// Whether to also ban the agent from the parcel.
         action: EjectAction,
+        /// The region the agent named is in; `None` for the agent's own.
+        region: Option<RegionHandle>,
     },
     /// Freeze or unfreeze an agent on the agent's land (`FreezeUser`).
     FreezeUser {
@@ -3191,6 +3206,8 @@ pub enum Command {
         target: AgentKey,
         /// Whether to freeze or unfreeze.
         action: FreezeAction,
+        /// The region the agent named is in; `None` for the agent's own.
+        region: Option<RegionHandle>,
     },
     /// Delete or return all objects an owner has across the region
     /// (`SimWideDeletes`; needs estate/god rights).
@@ -3477,6 +3494,7 @@ impl Command {
             Self::RequestRegionTerrainDownload { .. } => "RequestRegionTerrainDownload",
             Self::RequestRegionTerrainUpload { .. } => "RequestRegionTerrainUpload",
             Self::UpdateEstateAccess { .. } => "UpdateEstateAccess",
+            Self::BanFromEstate { .. } => "BanFromEstate",
             Self::KickEstateUser { .. } => "KickEstateUser",
             Self::TeleportHomeUser { .. } => "TeleportHomeUser",
             Self::TeleportHomeAllUsers => "TeleportHomeAllUsers",

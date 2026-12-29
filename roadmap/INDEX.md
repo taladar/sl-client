@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 135 |
-| ready | 235 |
+| ideas | 136 |
+| ready | 234 |
 | blocked | 32 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1799 |
+| done | 1800 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2268** |
+| **total** | **2269** |
 
-## ideas (135)
+## ideas (136)
 
 ### protocol
 
@@ -128,6 +128,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Region-wide parcel ban-line / access display
 - [`viewer-people-groups-list-options`](ideas/viewer-people-groups-list-options.md)
   — Contacts & groups list display options
+- [`viewer-people-list-and-inspector-menus`](ideas/viewer-people-list-and-inspector-menus.md)
+  — The avatar menus of the Friends and contact-set lists and the inspector
 - [`viewer-perf-chat-transcript-virtual-list`](ideas/viewer-perf-chat-transcript-virtual-list.md)
   — Chat transcript via virtual list — stop re-shaping the whole history
 - [`viewer-perf-flexi-distance-lod`](ideas/viewer-perf-flexi-distance-lod.md) —
@@ -325,7 +327,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (235)
+## ready (234)
 
 ### viewer
 
@@ -343,9 +345,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`viewer-autopilot-click-to-walk`](ready/viewer-autopilot-click-to-walk.md) —
   Autopilot core + click-to-walk (blocked by `viewer-input-action-map` (done))
-- [`viewer-avatar-moderation-actions`](ready/viewer-avatar-moderation-actions.md)
-  — Per-avatar parcel / estate moderation — the shared action layer (blocked by
-  `viewer-region-options-estate` (done))
 - [`viewer-avatar-preview-studio`](ready/viewer-avatar-preview-studio.md) — An
   off-screen avatar preview that plays a chosen animation, in a window
 - [`viewer-bake-cof-layer-order`](ready/viewer-bake-cof-layer-order.md) —
@@ -1031,7 +1030,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1799)
+## done (1800)
 
 ### protocol
 
@@ -1753,6 +1752,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-avatar-mesh-accurate-pick`](done/viewer-avatar-mesh-accurate-pick.md)
   — Mesh-accurate avatar picking (replace the bounding-box approximation)
   (blocked by `viewer-avatar-context-menu` (done))
+- [`viewer-avatar-moderation-actions`](done/viewer-avatar-moderation-actions.md)
+  — Per-avatar parcel / estate moderation — the shared action layer (blocked by
+  `viewer-region-options-estate` (done))
 - [`viewer-avatar-motion-render-smoothing`](done/viewer-avatar-motion-render-smoothing.md)
   — Smooth the avatar's rendered position (dead-reckoning jitter)
 - [`viewer-avatar-picker-multi-pick`](done/viewer-avatar-picker-multi-pick.md) —

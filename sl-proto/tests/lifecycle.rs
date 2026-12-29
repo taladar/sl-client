@@ -18,34 +18,35 @@ mod test {
         CreateGroupParams, DayCycle, DayCycleFrame, DeRezDestination, DensityLayer, DetachOrder,
         Diagnostic, DirFindFlags, Direction, DirectoryVisibility, DisconnectReason, DisplayName,
         DisplayNameUpdate, Distance, EjectAction, EnvironmentSettings, EstateAccessDelta,
-        EstateAccessKind, Event, EventId, FolderInfo, FolderState, FolderType, FollowCamProperty,
-        FreezeAction, FriendKey, FriendPresence, FriendRights, GestureActivation,
-        GlobalCoordinates, Glow, GodRegionUpdate, GridCoordinates, GroupKey, GroupNoticeAttachment,
-        GroupRequestId, GroupRoleChange, GroupRoleEdit, GroupRoleKey, GroupRoleMemberChange,
-        GroupRoleUpdateType, INVENTORY_FETCH_MAX_IN_FLIGHT, INVENTORY_FETCH_TIMEOUT, ImDialog,
-        ImSessionId, ImageCodec, InterestsUpdate, InventoryCallbackId, InventoryFolder,
-        InventoryFolderKey, InventoryItem, InventoryItemMove, InventoryItemOrFolderKey,
-        InventoryKey, InventoryOwner, InventoryType, InviteChannel, ItemInfo, LandArea,
-        LandBrushAction, LandBrushRadius, LandBrushSize, LandEdit, LandImpact, LandingType,
-        LightData, LindenAmount, LindenBalance, LoginAccount, LoginParams, LoginRedirect,
-        LookAtType, LureId, MapItemType, MapRequestFlags, Material, Maturity, MeanCollisionType,
-        MeshKey, MoneyPayee, MoneyTransactionType, MovementMode, MuteFlags, MuteType,
-        NavMeshBuildStatus, NavMeshStatus, NewInventoryItem, NewInventoryLink, NotecardRez,
-        ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectKey, ObjectTransform, OwnerKey,
-        ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope, ParcelCategory, ParcelFlags,
-        ParcelKey, ParcelMediaCommand, ParcelRect, ParcelRequestResult, ParcelReturnType,
-        ParcelStatus, ParcelUpdate, PendingInvite, PermissionField, Permissions, Permissions5,
-        PickUpdate, PointAtType, Postcard, PrimShape, PrimShapeParams, ProductType, ProfileUpdate,
-        QueryId, ReflectionProbeFlags, RegionCoordinates, RegionHandle, RegionInfoUpdate,
-        RegionLocalParcelId, RegionName, Reliability, RequiredVoiceVersion, RestoreItem,
-        RezAttachment, RezObjectParams, RezScriptParams, SaleInfo, SaleType, Scale, ScopedObjectId,
-        ScopedParcelId, ScriptControlAction, ScriptPermissionStatus, ScriptPermissions,
-        SculptOrMeshKey, Session, SessionMessage, SessionVoiceFailure, SessionVoiceRequest,
-        SetDisplayNameReply, SimStatId, SimWideDeleteFlags, SimulatorTime, SkySettings, SoundFlags,
-        StartLocationSlot, TEXTURE_DOWNLOAD_MAX_ATTEMPTS, TaskInventoryKey, TaskInventoryReply,
-        TeleportFlags, TerraformArea, TerrainLayerType, TextureEntry, TextureFace, TextureKey,
-        Throttle, TransactionId, TransferStatus, Transmit, UpdateGroupInfoParams, UserInfo,
-        ViewerEffect, ViewerEffectData, ViewerEffectType, WaterSettings, WearableType, XferListing,
+        EstateAccessKind, EstateAccessScope, Event, EventId, FolderInfo, FolderState, FolderType,
+        FollowCamProperty, FreezeAction, FriendKey, FriendPresence, FriendRights,
+        GestureActivation, GlobalCoordinates, Glow, GodRegionUpdate, GridCoordinates, GroupKey,
+        GroupNoticeAttachment, GroupRequestId, GroupRoleChange, GroupRoleEdit, GroupRoleKey,
+        GroupRoleMemberChange, GroupRoleUpdateType, INVENTORY_FETCH_MAX_IN_FLIGHT,
+        INVENTORY_FETCH_TIMEOUT, ImDialog, ImSessionId, ImageCodec, InterestsUpdate,
+        InventoryCallbackId, InventoryFolder, InventoryFolderKey, InventoryItem, InventoryItemMove,
+        InventoryItemOrFolderKey, InventoryKey, InventoryOwner, InventoryType, InviteChannel,
+        ItemInfo, LandArea, LandBrushAction, LandBrushRadius, LandBrushSize, LandEdit, LandImpact,
+        LandingType, LightData, LindenAmount, LindenBalance, LoginAccount, LoginParams,
+        LoginRedirect, LookAtType, LureId, MapItemType, MapRequestFlags, Material, Maturity,
+        MeanCollisionType, MeshKey, MoneyPayee, MoneyTransactionType, MovementMode, MuteFlags,
+        MuteType, NavMeshBuildStatus, NavMeshStatus, NewInventoryItem, NewInventoryLink,
+        NotecardRez, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectKey,
+        ObjectTransform, OwnerKey, ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope,
+        ParcelCategory, ParcelFlags, ParcelKey, ParcelMediaCommand, ParcelRect,
+        ParcelRequestResult, ParcelReturnType, ParcelStatus, ParcelUpdate, PendingInvite,
+        PermissionField, Permissions, Permissions5, PickUpdate, PointAtType, Postcard, PrimShape,
+        PrimShapeParams, ProductType, ProfileUpdate, QueryId, ReflectionProbeFlags,
+        RegionCoordinates, RegionHandle, RegionInfoUpdate, RegionLocalParcelId, RegionName,
+        Reliability, RequiredVoiceVersion, RestoreItem, RezAttachment, RezObjectParams,
+        RezScriptParams, SaleInfo, SaleType, Scale, ScopedObjectId, ScopedParcelId,
+        ScriptControlAction, ScriptPermissionStatus, ScriptPermissions, SculptOrMeshKey, Session,
+        SessionMessage, SessionVoiceFailure, SessionVoiceRequest, SetDisplayNameReply, SimStatId,
+        SimWideDeleteFlags, SimulatorTime, SkySettings, SoundFlags, StartLocationSlot,
+        TEXTURE_DOWNLOAD_MAX_ATTEMPTS, TaskInventoryKey, TaskInventoryReply, TeleportFlags,
+        TerraformArea, TerrainLayerType, TextureEntry, TextureFace, TextureKey, Throttle,
+        TransactionId, TransferStatus, Transmit, UpdateGroupInfoParams, UserInfo, ViewerEffect,
+        ViewerEffectData, ViewerEffectType, WaterSettings, WearableType, XferListing,
         avatar_texture, chat_session_agent_params_from_llsd, chat_session_agents_body,
         chat_session_request_body, decode_texture_entry, group_powers, pcode,
     };
@@ -5355,8 +5356,8 @@ mod test {
 
         let target = AgentKey::from(uuid::Uuid::from_u128(0x0B10_CCED));
         session.request_godlike_powers(true, now)?;
-        session.eject_user(target, EjectAction::EjectAndBan, now)?;
-        session.freeze_user(target, FreezeAction::Freeze, now)?;
+        session.eject_user(target, EjectAction::EjectAndBan, None, now)?;
+        session.freeze_user(target, FreezeAction::Freeze, None, now)?;
         session.sim_wide_deletes(
             target,
             SimWideDeleteFlags {
@@ -14388,6 +14389,103 @@ mod test {
         Ok(())
     }
 
+    /// What is done to an avatar in a neighbour region goes to that region's
+    /// simulator, and to nobody once no circuit reaches the region.
+    #[test]
+    fn moderating_a_neighbours_avatar_goes_out_on_its_circuit() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established_in_region(now, Some(256_000), Some(256_000))?;
+        enable_neighbour_b(&mut session, 9, now)?;
+        while session.poll_transmit().is_some() {}
+
+        let target = AgentKey::from(uuid::Uuid::from_u128(0x0B10_CCED));
+        let neighbour = Some(RegionHandle(0x0003_E900_0003_E800));
+        session.freeze_user(target, FreezeAction::Freeze, neighbour, now)?;
+        assert!(matches!(
+            take_transmit_to(&mut session, sim_b()),
+            Some(AnyMessage::FreezeUser(_))
+        ));
+        session.eject_user(target, EjectAction::Eject, neighbour, now)?;
+        assert!(matches!(
+            take_transmit_to(&mut session, sim_b()),
+            Some(AnyMessage::EjectUser(_))
+        ));
+        session.kick_estate_user(target, neighbour, now)?;
+        assert!(matches!(
+            take_transmit_to(&mut session, sim_b()),
+            Some(AnyMessage::EstateOwnerMessage(_))
+        ));
+        session.teleport_home_user(target, neighbour, now)?;
+        assert!(matches!(
+            take_transmit_to(&mut session, sim_b()),
+            Some(AnyMessage::EstateOwnerMessage(_))
+        ));
+
+        // The agent's own region named by its handle is the root circuit.
+        let own = session.region_handle();
+        assert!(own.is_some(), "the root region's handle is known");
+        session.freeze_user(target, FreezeAction::Freeze, own, now)?;
+        assert!(matches!(
+            take_transmit_to(&mut session, sim_addr()),
+            Some(AnyMessage::FreezeUser(_))
+        ));
+
+        // A region nothing reaches: an error, and nothing sent to the root.
+        let unknown = Some(RegionHandle(0x0004_0000_0004_0000));
+        assert!(matches!(
+            session.freeze_user(target, FreezeAction::Freeze, unknown, now),
+            Err(sl_proto::Error::UnknownCircuit)
+        ));
+        assert!(session.poll_transmit().is_none());
+        Ok(())
+    }
+
+    /// An estate ban is one change per target — banned, and off the allowed
+    /// list — with the scope on each, and only the last asks for the lists.
+    #[test]
+    fn an_estate_ban_asks_for_the_lists_once() -> Result<(), TestError> {
+        let now = Instant::now();
+        let mut session = established(now)?;
+        drain(&mut session)?;
+        let targets = [
+            AgentKey::from(uuid::Uuid::from_u128(9)),
+            AgentKey::from(uuid::Uuid::from_u128(10)),
+        ];
+        for (scope, bit) in [
+            (EstateAccessScope::ThisEstate, 0_u32),
+            (EstateAccessScope::AllEstates, 1),
+            (EstateAccessScope::ManagedEstates, 2),
+        ] {
+            session.ban_from_estate(&targets, scope, now)?;
+            let sent: Vec<(String, String)> = drain(&mut session)?
+                .iter()
+                .filter_map(|message| match message {
+                    AnyMessage::EstateOwnerMessage(message) => Some((
+                        param_at(&message.param_list, 1),
+                        param_at(&message.param_list, 2),
+                    )),
+                    _ => None,
+                })
+                .collect();
+            // Banned-agent-add (64) and allowed-agent-remove (8); no-reply
+            // (1024) on all but the last.
+            assert_eq!(
+                sent,
+                vec![
+                    (
+                        (64 | 8 | 1024 | bit).to_string(),
+                        uuid::Uuid::from_u128(9).to_string()
+                    ),
+                    (
+                        (64 | 8 | bit).to_string(),
+                        uuid::Uuid::from_u128(10).to_string()
+                    ),
+                ]
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn child_circuit_replies_to_ping_on_its_own_circuit() -> Result<(), TestError> {
         let now = Instant::now();
@@ -16298,7 +16396,7 @@ mod test {
             OwnerKey::Agent(AgentKey::from(uuid::Uuid::from_u128(9))),
             now,
         )?;
-        session.kick_estate_user(AgentKey::from(uuid::Uuid::from_u128(9)), now)?;
+        session.kick_estate_user(AgentKey::from(uuid::Uuid::from_u128(9)), None, now)?;
         session.restart_region(-1, now)?;
         session.send_region_message("hello region", now)?;
         session.send_estate_message("hello estate", now)?;

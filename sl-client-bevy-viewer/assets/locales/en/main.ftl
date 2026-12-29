@@ -6293,6 +6293,18 @@ menu-radar-view-profiles = View Profiles
 menu-radar-add-friends = Add Friends
 menu-radar-remove-friends = Remove Friends
 
+## The moderation entries every avatar menu shares, and what "all estates"
+## stands for in the estate ban's dialog (viewer-avatar-moderation-actions).
+menu-moderate-freeze = Freeze
+menu-moderate-parcel-eject = Parcel Eject
+menu-moderate-estate-kick = Estate Kick
+menu-moderate-estate-teleport-home = Estate Teleport Home
+menu-moderate-estate-ban = Estate Ban
+moderation-all-estates = all estates
+moderation-all-estates-you-own = all estates that you own
+moderation-all-estates-owned-by = all estates owned by { $owner }
+moderation-all-estates-you-manage = all estates that you manage for { $owner }
+
 ## The block list's row menu (viewer-people-blocked).
 menu-blocked-blocked = Blocked
 menu-blocked-unblock = Unblock

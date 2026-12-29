@@ -72,28 +72,29 @@ use sl_proto::{
     AttachmentPoint, Camera, ChatLogConfig, ChatType, ClassifiedCategory, ClassifiedQueryFlags,
     ClassifiedUpdate, ClockStyle, Command, ControlFlags, CreateGroupParams, CreateListing,
     DeRezDestination, DetachOrder, DirFindFlags, DirectoryVisibility, EjectAction,
-    EstateAccessDelta, EstateInfoUpdate, ExperiencePermission, ExperienceUpdate, ExtendedMesh,
-    FaceMaterialPut, FlexibleData, FolderType, FreezeAction, FriendRights, GestureActivation,
-    GodRegionUpdate, GroupNoticeAttachment, GroupNoticeKey, GroupRoleChange, GroupRoleEdit,
-    GroupRoleMemberChange, InterestsUpdate, InventoryItem, InventoryOffer, InventoryType,
-    LandBrushAction, LandBrushRadius, LandBrushSize, LandEdit, LandSearchType, LandStatReportType,
-    LegacyMaterial, LightData, LightImage, LindenAmount, ListingId, LoggedChatType, LookAtType,
-    MapItemType, MapRequestFlags, MarketplaceAssociateInventoryInfo, MarketplaceInventoryInfo,
-    Material, MaterialOverrideUpdate, Maturity, MediaEntry, MoneyPayee, MoneyTransactionType,
-    MovementMode, MuteFlags, MuteType, NewInventoryItem, NewInventoryLink, NotecardRez,
-    ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectPermMasks, ObjectTransform,
-    ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope, ParcelCategory, ParcelFlags,
-    ParcelReturnType, ParcelUpdate, PermissionField, Permissions, Permissions5, PickKey,
-    PickUpdate, PointAtType, Postcard, PrimShape, PrimShapeParams, ProfileImage, ProfileUpdate,
-    ProposalVoteId, ReflectionProbe, ReflectionProbeFlags, RegionDebugUpdate, RegionFlags,
-    RegionHandle, RegionInfoUpdate, RegionLocalObjectId, RegionLocalParcelId, RegionName,
-    RegionSchedule, RegionTerrainUpdate, RenderMaterialRef, RestartDays, RestartWhen, RestoreItem,
-    RezAttachment, RezObjectParams, RezScriptParams, Rotation, SaleType, ScopedObjectId,
-    ScopedParcelId, ScriptLanguage, ScriptPermissions, ScriptTarget, ScriptUploadLocation,
-    SculptData, SculptOrMeshKey, SimWideDeleteFlags, StartLocationSlot, TaskInventoryKey,
-    TerraformArea, TextureEntry, TextureFace, Throttle, ThumbnailTarget, TimestampFormat,
-    UpdatableAssetType, UpdateGroupInfoParams, UpdateListing, Uuid, Vector, ViewerEffect,
-    ViewerEffectData, ViewerEffectType, VoiceProvisionRequest, Wearable, WearableType,
+    EstateAccessDelta, EstateAccessScope, EstateInfoUpdate, ExperiencePermission, ExperienceUpdate,
+    ExtendedMesh, FaceMaterialPut, FlexibleData, FolderType, FreezeAction, FriendRights,
+    GestureActivation, GodRegionUpdate, GroupNoticeAttachment, GroupNoticeKey, GroupRoleChange,
+    GroupRoleEdit, GroupRoleMemberChange, InterestsUpdate, InventoryItem, InventoryOffer,
+    InventoryType, LandBrushAction, LandBrushRadius, LandBrushSize, LandEdit, LandSearchType,
+    LandStatReportType, LegacyMaterial, LightData, LightImage, LindenAmount, ListingId,
+    LoggedChatType, LookAtType, MapItemType, MapRequestFlags, MarketplaceAssociateInventoryInfo,
+    MarketplaceInventoryInfo, Material, MaterialOverrideUpdate, Maturity, MediaEntry, MoneyPayee,
+    MoneyTransactionType, MovementMode, MuteFlags, MuteType, NewInventoryItem, NewInventoryLink,
+    NotecardRez, ObjectBuyItem, ObjectExtraParams, ObjectFlagSettings, ObjectPermMasks,
+    ObjectTransform, ParcelAccessEntry, ParcelAccessFlags, ParcelAccessScope, ParcelCategory,
+    ParcelFlags, ParcelReturnType, ParcelUpdate, PermissionField, Permissions, Permissions5,
+    PickKey, PickUpdate, PointAtType, Postcard, PrimShape, PrimShapeParams, ProfileImage,
+    ProfileUpdate, ProposalVoteId, ReflectionProbe, ReflectionProbeFlags, RegionDebugUpdate,
+    RegionFlags, RegionHandle, RegionInfoUpdate, RegionLocalObjectId, RegionLocalParcelId,
+    RegionName, RegionSchedule, RegionTerrainUpdate, RenderMaterialRef, RestartDays, RestartWhen,
+    RestoreItem, RezAttachment, RezObjectParams, RezScriptParams, Rotation, SaleType,
+    ScopedObjectId, ScopedParcelId, ScriptLanguage, ScriptPermissions, ScriptTarget,
+    ScriptUploadLocation, SculptData, SculptOrMeshKey, SimWideDeleteFlags, StartLocationSlot,
+    TaskInventoryKey, TerraformArea, TextureEntry, TextureFace, Throttle, ThumbnailTarget,
+    TimestampFormat, UpdatableAssetType, UpdateGroupInfoParams, UpdateListing, Uuid, Vector,
+    ViewerEffect, ViewerEffectData, ViewerEffectType, VoiceProvisionRequest, Wearable,
+    WearableType,
 };
 
 use crate::args::{self, Args};
@@ -529,6 +530,16 @@ fn parse_estate_access_delta(field: &str, value: &str) -> Result<EstateAccessDel
         "manageradd" => EstateAccessDelta::ManagerAdd,
         "managerremove" => EstateAccessDelta::ManagerRemove,
         _ => return Err(invalid(field, value, "estate access delta")),
+    })
+}
+
+/// Parse an [`EstateAccessScope`] from its name.
+fn parse_estate_access_scope(field: &str, value: &str) -> Result<EstateAccessScope, ReplError> {
+    Ok(match norm(value).as_str() {
+        "this" | "thisestate" => EstateAccessScope::ThisEstate,
+        "all" | "allestates" => EstateAccessScope::AllEstates,
+        "managed" | "managedestates" => EstateAccessScope::ManagedEstates,
+        _ => return Err(invalid(field, value, "estate access scope")),
     })
 }
 
@@ -3582,7 +3593,7 @@ fn all_specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             name: "eject_user",
-            usage: "<target> [ban:bool=false]",
+            usage: "<target> [ban:bool=false] [region-u64]",
             build: |args, ctx| {
                 let action = if args.bool_or(ctx, "ban", 1, false)? {
                     EjectAction::EjectAndBan
@@ -3592,12 +3603,13 @@ fn all_specs() -> Vec<CommandSpec> {
                 Ok(Command::EjectUser {
                     target: args.req_agent(ctx, "target", 0)?,
                     action,
+                    region: args.opt_region(ctx, "region", 2)?,
                 })
             },
         },
         CommandSpec {
             name: "freeze_user",
-            usage: "<target> [unfreeze:bool=false]",
+            usage: "<target> [unfreeze:bool=false] [region-u64]",
             build: |args, ctx| {
                 let action = if args.bool_or(ctx, "unfreeze", 1, false)? {
                     FreezeAction::Unfreeze
@@ -3607,6 +3619,7 @@ fn all_specs() -> Vec<CommandSpec> {
                 Ok(Command::FreezeUser {
                     target: args.req_agent(ctx, "target", 0)?,
                     action,
+                    region: args.opt_region(ctx, "region", 2)?,
                 })
             },
         },
@@ -4221,20 +4234,32 @@ fn all_specs() -> Vec<CommandSpec> {
             },
         },
         CommandSpec {
+            name: "ban_from_estate",
+            usage: "<scope:this|all|managed> <target> [target...]",
+            build: |args, ctx| {
+                Ok(Command::BanFromEstate {
+                    scope: enum_arg(args, ctx, "scope", 0, parse_estate_access_scope)?,
+                    targets: args.req_agent_list(ctx, "target", 1)?,
+                })
+            },
+        },
+        CommandSpec {
             name: "kick_estate_user",
-            usage: "<target>",
+            usage: "<target> [region-u64]",
             build: |args, ctx| {
                 Ok(Command::KickEstateUser {
                     target: args.req_agent(ctx, "target", 0)?,
+                    region: args.opt_region(ctx, "region", 1)?,
                 })
             },
         },
         CommandSpec {
             name: "teleport_home_user",
-            usage: "<target>",
+            usage: "<target> [region-u64]",
             build: |args, ctx| {
                 Ok(Command::TeleportHomeUser {
                     target: args.req_agent(ctx, "target", 0)?,
+                    region: args.opt_region(ctx, "region", 1)?,
                 })
             },
         },
@@ -6941,14 +6966,14 @@ mod tests {
     use sl_proto::{
         AbuseReportType, AgentKey, AgentPreferences, AssetKey, AssetType, AvatarRenderReport,
         ChatChannel, ChatType, CircuitId, ClockStyle, Command, ControlFlags, DirFindFlags,
-        DirectoryVisibility, EjectAction, EventId, FolderType, FreezeAction, FriendRights,
-        GroupKey, InventoryFolderKey, InventoryItemOrFolderKey, InventoryKey, InventoryType,
-        LandBrushAction, LandBrushSize, LandEdit, LandStatReportType, LindenAmount, MapItemType,
-        Maturity, MovementMode, ObjectBuyItem, ObjectKey, OwnerKey, ReflectionProbeFlags,
-        RegionDebugUpdate, RegionHandle, RegionLocalObjectId, RegionLocalParcelId,
-        RegionTerrainUpdate, RenderMaterialRef, SaleType, ScopedObjectId, ScopedParcelId,
-        ScriptPermissions, SimWideDeleteFlags, StartLocationSlot, TaskInventoryKey, TerraformArea,
-        TextureKey, TimestampFormat, TransactionId, Uuid,
+        DirectoryVisibility, EjectAction, EstateAccessScope, EventId, FolderType, FreezeAction,
+        FriendRights, GroupKey, InventoryFolderKey, InventoryItemOrFolderKey, InventoryKey,
+        InventoryType, LandBrushAction, LandBrushSize, LandEdit, LandStatReportType, LindenAmount,
+        MapItemType, Maturity, MovementMode, ObjectBuyItem, ObjectKey, OwnerKey,
+        ReflectionProbeFlags, RegionDebugUpdate, RegionHandle, RegionLocalObjectId,
+        RegionLocalParcelId, RegionTerrainUpdate, RenderMaterialRef, SaleType, ScopedObjectId,
+        ScopedParcelId, ScriptPermissions, SimWideDeleteFlags, StartLocationSlot, TaskInventoryKey,
+        TerraformArea, TextureKey, TimestampFormat, TransactionId, Uuid,
     };
 
     use pretty_assertions::assert_eq;
@@ -7593,8 +7618,16 @@ mod tests {
     fn eject_user_parses_target_and_ban_flag() {
         assert!(matches!(
             build(&format!("eject_user {ONE} true")),
-            Ok(Command::EjectUser { target, action: EjectAction::EjectAndBan })
+            Ok(Command::EjectUser { target, action: EjectAction::EjectAndBan, region: None })
                 if target == AgentKey::from(uuid(ONE))
+        ));
+        assert!(matches!(
+            build(&format!("eject_user {ONE} region=1000")),
+            Ok(Command::EjectUser {
+                action: EjectAction::Eject,
+                region: Some(RegionHandle(1000)),
+                ..
+            })
         ));
         // The ban flag defaults to a plain eject.
         assert!(matches!(
@@ -7607,10 +7640,19 @@ mod tests {
     }
 
     #[test]
+    fn ban_from_estate_parses_scope_and_targets() {
+        assert!(matches!(
+            build(&format!("ban_from_estate managed {ONE}")),
+            Ok(Command::BanFromEstate { targets, scope: EstateAccessScope::ManagedEstates })
+                if targets == vec![AgentKey::from(uuid(ONE))]
+        ));
+    }
+
+    #[test]
     fn freeze_user_parses_target_and_unfreeze_flag() {
         assert!(matches!(
             build(&format!("freeze_user {ONE}")),
-            Ok(Command::FreezeUser { target, action: FreezeAction::Freeze })
+            Ok(Command::FreezeUser { target, action: FreezeAction::Freeze, region: None })
                 if target == AgentKey::from(uuid(ONE))
         ));
         assert!(matches!(

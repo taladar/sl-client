@@ -78,33 +78,33 @@ use crate::types::{
     ClassifiedQueryFlags, ClassifiedUpdate, ClickAction, CoarseLocation, CreateGroupParams,
     DeRezDestination, DetachOrder, Diagnostic, DirClassifiedResult, DirEventResult, DirFindFlags,
     DirGroupResult, DirLandResult, DirPeopleResult, DirPlaceResult, DirectoryVisibility,
-    DisconnectReason, EjectAction, EstateAccessDelta, EstateCovenant, EstateInfoUpdate, Event,
-    EventInfo, FeatureDisabled, FolderInfo, FolderType, FollowCamProperty, FollowCamPropertyValue,
-    FreezeAction, Friend, FriendRights, GenericMessage, GenericStreamingMessage, GestureActivation,
-    GodKickAction, GodKickTarget, GodRegionUpdate, GroupNoticeAttachment, GroupNoticeKey,
-    GroupRoleEdit, GroupRoleMember, GroupRoleMemberChange, ImDialog, ImageCodec, InterestsUpdate,
-    InventoryCursor, InventoryFolder, InventoryItem, InventoryItemMove, InventoryOffer, ItemInfo,
-    Kick, LandEdit, LandSearchType, LandStatItem, LandStatReportType, LandStatScore,
-    LoadUrlRequest, LoginAccount, LoginHttpRequest, LoginParams, MapItemType, MapRequestFlags,
-    Material, Maturity, MeanCollision, MeanCollisionType, MoneyPayee, MoneyTransactionType,
-    MovementMode, MuteEntry, MuteFlags, MuteType, NeighborInfo, NeighborRetirement,
-    NewInventoryItem, NewInventoryLink, NotecardRez, Object, ObjectBuyItem, ObjectExtraParams,
-    ObjectFlagSettings, ObjectPlayingAnimation, ObjectPropertiesFamily, ObjectStreamBatch,
-    ObjectStreamEntry, ObjectTransform, ObjectUpdateForm, ParcelAccessEntry, ParcelAccessFlags,
-    ParcelAccessScope, ParcelCategory, ParcelDetails, ParcelInfo, ParcelListingFlags,
-    ParcelMediaCommand, ParcelMediaUpdateInfo, ParcelObjectOwner, ParcelObjectOwnersPart,
-    ParcelOverlayInfo, ParcelRect, ParcelReturnType, ParcelUpdate, PermissionField, PickKey,
-    PickUpdate, PlacesResult, Postcard, PrimShape, PrimShapeParams, ProfileUpdate, ProposalVoteId,
-    RegionDebugUpdate, RegionHandshakeReplyFlags, RegionInfoUpdate, RegionStats,
-    RegionTerrainUpdate, RegionWind, Reliability, RestoreItem, RezAttachment, RezObjectParams,
-    RezScriptParams, SaleType, ScriptControl, ScriptControlAction, ScriptControlsInfo,
-    ScriptGrantInfo, ScriptLanguage, ScriptPermissionState, ScriptPermissionStatus,
-    ScriptPermissions, ScriptTeleportRequest, ServerError, SimStatId, SimWideDeleteFlags,
-    SimulatorTime, SoundFlags, SoundPreload, StartLocationSlot, SurfaceInfo, TaskInventoryKey,
-    TaskInventoryReply, TelehubInfo, TeleportFlags, TerrainLayerBatch, TerrainLayerType,
-    TerrainPatch, TerrainPatchHeader, Texture, TextureEntry, Throttle, TransferStatus, Transmit,
-    UpdateGroupInfoParams, UserInfo, ViewerEffect, ViewerEffectData, ViewerEffectType, Wearable,
-    WearableType, XferListing,
+    DisconnectReason, ESTATE_ACCESS_NO_REPLY, EjectAction, EstateAccessDelta, EstateAccessScope,
+    EstateCovenant, EstateInfoUpdate, Event, EventInfo, FeatureDisabled, FolderInfo, FolderType,
+    FollowCamProperty, FollowCamPropertyValue, FreezeAction, Friend, FriendRights, GenericMessage,
+    GenericStreamingMessage, GestureActivation, GodKickAction, GodKickTarget, GodRegionUpdate,
+    GroupNoticeAttachment, GroupNoticeKey, GroupRoleEdit, GroupRoleMember, GroupRoleMemberChange,
+    ImDialog, ImageCodec, InterestsUpdate, InventoryCursor, InventoryFolder, InventoryItem,
+    InventoryItemMove, InventoryOffer, ItemInfo, Kick, LandEdit, LandSearchType, LandStatItem,
+    LandStatReportType, LandStatScore, LoadUrlRequest, LoginAccount, LoginHttpRequest, LoginParams,
+    MapItemType, MapRequestFlags, Material, Maturity, MeanCollision, MeanCollisionType, MoneyPayee,
+    MoneyTransactionType, MovementMode, MuteEntry, MuteFlags, MuteType, NeighborInfo,
+    NeighborRetirement, NewInventoryItem, NewInventoryLink, NotecardRez, Object, ObjectBuyItem,
+    ObjectExtraParams, ObjectFlagSettings, ObjectPlayingAnimation, ObjectPropertiesFamily,
+    ObjectStreamBatch, ObjectStreamEntry, ObjectTransform, ObjectUpdateForm, ParcelAccessEntry,
+    ParcelAccessFlags, ParcelAccessScope, ParcelCategory, ParcelDetails, ParcelInfo,
+    ParcelListingFlags, ParcelMediaCommand, ParcelMediaUpdateInfo, ParcelObjectOwner,
+    ParcelObjectOwnersPart, ParcelOverlayInfo, ParcelRect, ParcelReturnType, ParcelUpdate,
+    PermissionField, PickKey, PickUpdate, PlacesResult, Postcard, PrimShape, PrimShapeParams,
+    ProfileUpdate, ProposalVoteId, RegionDebugUpdate, RegionHandshakeReplyFlags, RegionInfoUpdate,
+    RegionStats, RegionTerrainUpdate, RegionWind, Reliability, RestoreItem, RezAttachment,
+    RezObjectParams, RezScriptParams, SaleType, ScriptControl, ScriptControlAction,
+    ScriptControlsInfo, ScriptGrantInfo, ScriptLanguage, ScriptPermissionState,
+    ScriptPermissionStatus, ScriptPermissions, ScriptTeleportRequest, ServerError, SimStatId,
+    SimWideDeleteFlags, SimulatorTime, SoundFlags, SoundPreload, StartLocationSlot, SurfaceInfo,
+    TaskInventoryKey, TaskInventoryReply, TelehubInfo, TeleportFlags, TerrainLayerBatch,
+    TerrainLayerType, TerrainPatch, TerrainPatchHeader, Texture, TextureEntry, Throttle,
+    TransferStatus, Transmit, UpdateGroupInfoParams, UserInfo, ViewerEffect, ViewerEffectData,
+    ViewerEffectType, Wearable, WearableType, XferListing,
 };
 use sl_types::chat::ChatChannel;
 use sl_types::key::{
@@ -4573,6 +4573,23 @@ impl Session {
             return Err(Error::NoCircuit);
         }
         self.circuit_by_id_mut(circuit).ok_or(Error::UnknownCircuit)
+    }
+
+    /// The circuit an **avatar-addressed** moderation send goes out on: the
+    /// one of the region at `region`, the reference's
+    /// `pAgentRegion->getHost()`, or the root circuit for `None`. A region no
+    /// live circuit reaches is [`Error::UnknownCircuit`] rather than a fall
+    /// back to the root, whose simulator does not know the avatar.
+    fn circuit_for_region(&mut self, region: Option<RegionHandle>) -> Result<&mut Circuit, Error> {
+        let root = self.circuit.as_ref().ok_or(Error::NoCircuit)?.id;
+        let id = match region {
+            None => root,
+            Some(region) => std::iter::once(root)
+                .chain(self.children.values().map(|child| child.id))
+                .find(|id| self.world.region_handle(*id) == Some(region))
+                .ok_or(Error::UnknownCircuit)?,
+        };
+        self.circuit_by_id_mut(id).ok_or(Error::UnknownCircuit)
     }
 
     /// The [`CircuitId`] of the current root circuit, if login has established
@@ -14712,27 +14729,78 @@ impl Session {
         Ok(())
     }
 
-    /// Kicks (ejects) an agent from the region via `EstateOwnerMessage`/
-    /// `kickestate`. The agent is sent home.
+    /// Bans `targets` from the estate, taking each off its allowed list, as the
+    /// reference viewer's per-avatar Estate Ban does: one `estateaccessdelta`
+    /// per target carrying both changes and `scope`, every one but the last
+    /// asking for no reply, so the updated lists arrive once
+    /// ([`Event::EstateAccessList`]).
     ///
     /// # Errors
     ///
     /// Returns [`Error::NoCircuit`] if no circuit is established yet, or
-    /// [`Error::Wire`] if the request fails to encode.
-    pub fn kick_estate_user(&mut self, target: AgentKey, now: Instant) -> Result<(), Error> {
+    /// [`Error::Wire`] if a request fails to encode.
+    pub fn ban_from_estate(
+        &mut self,
+        targets: &[AgentKey],
+        scope: EstateAccessScope,
+        now: Instant,
+    ) -> Result<(), Error> {
         let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
+        let ban = EstateAccessDelta::BannedAgentAdd.to_u32()
+            | EstateAccessDelta::AllowedAgentRemove.to_u32()
+            | scope.to_u32();
+        let mut remaining = targets.iter().peekable();
+        while let Some(target) = remaining.next() {
+            let flags = if remaining.peek().is_some() {
+                ban | ESTATE_ACCESS_NO_REPLY
+            } else {
+                ban
+            };
+            let params = [
+                circuit.agent_id.to_string(),
+                flags.to_string(),
+                target.uuid().to_string(),
+            ];
+            circuit.send_estate_owner_message("estateaccessdelta", &params, now)?;
+        }
+        Ok(())
+    }
+
+    /// Kicks (ejects) an agent from the region at `region` (`None`: the
+    /// agent's own) via `EstateOwnerMessage`/`kickestate`. The agent is sent
+    /// home.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NoCircuit`] if no circuit is established yet,
+    /// [`Error::UnknownCircuit`] if none reaches `region`, or
+    /// [`Error::Wire`] if the request fails to encode.
+    pub fn kick_estate_user(
+        &mut self,
+        target: AgentKey,
+        region: Option<RegionHandle>,
+        now: Instant,
+    ) -> Result<(), Error> {
+        let circuit = self.circuit_for_region(region)?;
         circuit.send_estate_owner_message("kickestate", &[target.uuid().to_string()], now)?;
         Ok(())
     }
 
-    /// Teleports an agent home via `EstateOwnerMessage`/`teleporthomeuser`.
+    /// Teleports an agent in the region at `region` (`None`: the agent's own)
+    /// home via `EstateOwnerMessage`/`teleporthomeuser`.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::NoCircuit`] if no circuit is established yet, or
+    /// Returns [`Error::NoCircuit`] if no circuit is established yet,
+    /// [`Error::UnknownCircuit`] if none reaches `region`, or
     /// [`Error::Wire`] if the request fails to encode.
-    pub fn teleport_home_user(&mut self, target: AgentKey, now: Instant) -> Result<(), Error> {
-        let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
+    pub fn teleport_home_user(
+        &mut self,
+        target: AgentKey,
+        region: Option<RegionHandle>,
+        now: Instant,
+    ) -> Result<(), Error> {
+        let circuit = self.circuit_for_region(region)?;
         let params = [circuit.agent_id.to_string(), target.uuid().to_string()];
         circuit.send_estate_owner_message("teleporthomeuser", &params, now)?;
         Ok(())
@@ -16596,38 +16664,44 @@ impl Session {
 
     /// Ejects `target` from the agent's land via `EjectUser`, optionally also
     /// banning them from the parcel (`action`). The agent must own or manage
-    /// the land the target is standing on.
+    /// the land the target is standing on, in the region at `region` (`None`:
+    /// the agent's own).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::NoCircuit`] if no circuit is established, or
+    /// Returns [`Error::NoCircuit`] if no circuit is established,
+    /// [`Error::UnknownCircuit`] if none reaches `region`, or
     /// [`Error::Wire`] if the request fails to encode.
     pub fn eject_user(
         &mut self,
         target: AgentKey,
         action: EjectAction,
+        region: Option<RegionHandle>,
         now: Instant,
     ) -> Result<(), Error> {
-        let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
+        let circuit = self.circuit_for_region(region)?;
         circuit.send_eject_user(target.uuid(), action.to_wire(), now)?;
         Ok(())
     }
 
     /// Freezes or unfreezes `target` on the agent's land via `FreezeUser`
     /// (`action`). A frozen avatar cannot move or act until unfrozen (or until
-    /// the freeze times out). The agent must own or manage the land.
+    /// the freeze times out). The agent must own or manage the land, in the
+    /// region at `region` (`None`: the agent's own).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::NoCircuit`] if no circuit is established, or
+    /// Returns [`Error::NoCircuit`] if no circuit is established,
+    /// [`Error::UnknownCircuit`] if none reaches `region`, or
     /// [`Error::Wire`] if the request fails to encode.
     pub fn freeze_user(
         &mut self,
         target: AgentKey,
         action: FreezeAction,
+        region: Option<RegionHandle>,
         now: Instant,
     ) -> Result<(), Error> {
-        let circuit = self.circuit.as_mut().ok_or(Error::NoCircuit)?;
+        let circuit = self.circuit_for_region(region)?;
         circuit.send_freeze_user(target.uuid(), action.to_wire(), now)?;
         Ok(())
     }

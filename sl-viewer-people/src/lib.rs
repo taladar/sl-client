@@ -9,6 +9,7 @@
 //! own grouping of them, [`mutes`] and [`auto_reject`] for who is refused,
 //! [`offers_invites`] and [`group_notice`] for what they send,
 //! [`add_friend`] for the one prompted way to offer friendship back,
+//! [`moderation`] for freezing, ejecting and banning them,
 //! [`incoming_im`] for how what they send asks for attention, and
 //! [`presence`] for how the agent appears back.
 //!
@@ -94,6 +95,7 @@ pub mod group_notice;
 pub mod group_profile;
 pub mod groups;
 pub mod incoming_im;
+pub mod moderation;
 pub mod mutes;
 pub mod offers_invites;
 pub mod people;

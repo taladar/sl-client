@@ -5014,10 +5014,10 @@ mod test {
         client.request_godlike_powers(true, now)?;
         // EjectUser: eject and ban an avatar from the agent's land.
         let ejected = AgentKey::from(uuid::Uuid::from_u128(0x9001));
-        client.eject_user(ejected, EjectAction::EjectAndBan, now)?;
+        client.eject_user(ejected, EjectAction::EjectAndBan, None, now)?;
         // FreezeUser: unfreeze an avatar on the agent's land.
         let frozen = AgentKey::from(uuid::Uuid::from_u128(0x9002));
-        client.freeze_user(frozen, FreezeAction::Unfreeze, now)?;
+        client.freeze_user(frozen, FreezeAction::Unfreeze, None, now)?;
         // SimWideDeletes: return a scripted owner's objects region-wide.
         let owner = AgentKey::from(uuid::Uuid::from_u128(0x9003));
         let delete_flags = SimWideDeleteFlags {
@@ -7933,7 +7933,7 @@ mod test {
         drain_server(&mut sim);
 
         let target = AgentKey::from(uuid::Uuid::from_u128(0xE57A));
-        client.kick_estate_user(target, now)?;
+        client.kick_estate_user(target, None, now)?;
         pump(&mut client, &mut sim, now)?;
         let server_events = drain_server(&mut sim);
         assert!(

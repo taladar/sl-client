@@ -122,6 +122,36 @@ impl RequestFriendship {
     }
 }
 
+/// What a land owner or an estate manager does to an avatar on their land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModerationAction {
+    /// Freeze the avatar where it stands, or let it go again: the dialog asks
+    /// which.
+    Freeze,
+    /// Put the avatar off the parcel; the dialog offers to ban it there too.
+    Eject,
+    /// Kick the avatar from the estate.
+    EstateKick,
+    /// Send the avatar home.
+    EstateTeleportHome,
+    /// Ban the avatar from this estate or from all of its owner's.
+    EstateBan,
+}
+
+/// A request to moderate one or more avatars: the single **prompted** entry
+/// point every Freeze, Eject and Estate entry writes instead of a command.
+///
+/// `sl_viewer_people::moderation` answers it: it drops the avatars the agent
+/// has no right over, asks the reference's confirmation once for the rest, and
+/// sends to the simulator of the region each of them stands in.
+#[derive(Message, Debug, Clone, PartialEq, Eq)]
+pub struct RequestModeration {
+    /// What to do.
+    pub action: ModerationAction,
+    /// The avatars to do it to. A multi-selection is one request.
+    pub targets: Vec<AgentKey>,
+}
+
 /// Open the profile floater on an avatar (from the pie menu's Profile slice,
 /// the People list, or a repaint after an edit).
 #[derive(Message, Debug, Clone, Copy)]

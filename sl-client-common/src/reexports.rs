@@ -83,6 +83,7 @@ macro_rules! runtime_reexports {
             DisplayName, DisplayNameUpdate, Distance, DynamicMenus, EconomyData, EjectAction,
             EnvironmentAsset, EnvironmentPushAction, EnvironmentSettings, EnvironmentUpdate,
             Error as SessionError, EstateAccessDelta, EstateAccessKind, EstateAccessLists,
+            EstateAccessScope,
             EstateBan, EstateCovenant, EstateInfo, EstateInfoUpdate, EventId, EventInfo,
             ExperienceEnvironmentPush, ExperienceEvent, ExperienceEventPermission, ExperienceInfo,
             ExperienceKey, ExperienceLocation, ExperiencePermission, ExperienceProperties,

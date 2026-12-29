@@ -30,12 +30,8 @@ per-menu reimplementation:
   Info.
 - Unblock (needs the mute-list mirror — [[viewer-block-list]]).
 - Report ([[viewer-report-abuse]]).
-- Freeze / Parcel Eject / Estate Kick / Teleport Home / Ban — all five
-  are now [[viewer-avatar-moderation-actions]], which owns the shared
-  per-avatar layer (the two visibility predicates and one guarded
-  request channel per action) that this menu, the avatar pie and the
-  radar's row menus all want. Freeze's receive side was [[api-g17]];
-  the estate half waits on [[viewer-region-options-estate]].
+- Freeze / Parcel Eject / Estate Kick / Teleport Home / Ban: done, all
+  five, by [[viewer-avatar-moderation-actions]].
 - Derender / Derender + Blacklist ([[viewer-derender-blacklist]]).
 
 Deps carry the partial order for the three with concrete task files;

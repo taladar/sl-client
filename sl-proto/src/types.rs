@@ -530,11 +530,11 @@ pub use inventory::{
 };
 pub use land::{LandBrushAction, LandBrushRadius, LandBrushSize, LandEdit, TerraformArea};
 pub use map::{
-    EjectAction, EstateAccessDelta, EstateAccessKind, EstateCovenant, EstateInfo, EstateInfoUpdate,
-    FreezeAction, GodKickAction, GodKickTarget, GodRegionUpdate, MapBlockBatch, MapBlockKind,
-    MapBlockRecord, MapItem, MapItemType, MapLayer, MapRegionInfo, MapRequestFlags, NeighborInfo,
-    NeighborRetirement, RegionDebugUpdate, RegionInfoUpdate, RegionTerrainUpdate,
-    SimWideDeleteFlags, TelehubInfo,
+    ESTATE_ACCESS_NO_REPLY, EjectAction, EstateAccessDelta, EstateAccessKind, EstateAccessScope,
+    EstateCovenant, EstateInfo, EstateInfoUpdate, FreezeAction, GodKickAction, GodKickTarget,
+    GodRegionUpdate, MapBlockBatch, MapBlockKind, MapBlockRecord, MapItem, MapItemType, MapLayer,
+    MapRegionInfo, MapRequestFlags, NeighborInfo, NeighborRetirement, RegionDebugUpdate,
+    RegionInfoUpdate, RegionTerrainUpdate, SimWideDeleteFlags, TelehubInfo,
 };
 pub use name::{AvatarName, GroupName};
 pub use nearby::{

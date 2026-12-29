@@ -33,9 +33,9 @@
 use std::time::Instant;
 
 use sl_proto::{
-    AgentKey, AlertInfo, EstateAccessDelta, EstateAccessKind, EstateAccessLists, EstateCovenant,
-    EstateInfo, GroupKey, REGION_RESTART_MINUTES, REGION_RESTART_SECONDS, RegionIdentity,
-    ServerEvent, SimSession,
+    AgentKey, AlertInfo, ESTATE_ACCESS_NO_REPLY, EstateAccessDelta, EstateAccessKind,
+    EstateAccessLists, EstateCovenant, EstateInfo, GroupKey, REGION_RESTART_MINUTES,
+    REGION_RESTART_SECONDS, RegionIdentity, ServerEvent, SimSession,
 };
 
 use crate::agent_requests::AgentPolicy;
@@ -660,13 +660,18 @@ pub(crate) fn answer_estate_request(
             // finished message.
             return Some(vec![RegionChange::TerrainRetextured(Box::new(composition))]);
         }
-        // One add or remove against one of the four lists. The viewer sends its
-        // own id first, the change second and the target third.
+        // Adds and removes against the four lists, one per bit of the flags: a
+        // viewer's estate ban names two at once. The viewer sends its own id
+        // first, the changes second and the target third. The bits that reach
+        // for the owner's other estates have nothing to do here, since this
+        // grid has the one.
         ACCESS_DELTA => {
-            let Some(delta) = number(params, 1).and_then(EstateAccessDelta::from_u32) else {
+            let flags = number(params, 1).unwrap_or_default();
+            let deltas: Vec<EstateAccessDelta> = EstateAccessDelta::all_in(flags).collect();
+            if deltas.is_empty() {
                 tracing::debug!("an estateaccessdelta named no change this grid knows");
                 return Some(Vec::new());
-            };
+            }
             let Some(target) = params
                 .get(2)
                 .and_then(|value| value.parse::<uuid::Uuid>().ok())
@@ -682,23 +687,33 @@ pub(crate) fn answer_estate_request(
                 tracing::debug!("an estateaccessdelta about the estate owner, ignored");
                 return Some(Vec::new());
             }
-            let kind = delta.list();
-            let list = world.estate.list_mut(kind);
-            list.retain(|held| *held != target);
-            if delta.is_add() {
-                list.push(target);
-            }
-            if kind == EstateAccessKind::BannedAgents {
+            let mut changed: Vec<EstateAccessKind> = Vec::new();
+            for delta in deltas {
+                let kind = delta.list();
+                let list = world.estate.list_mut(kind);
+                list.retain(|held| *held != target);
                 if delta.is_add() {
-                    let _previous = world
-                        .estate
-                        .banned_by
-                        .insert(target, asker.agent.agent_id.uuid());
-                    let _previous = world.estate.banned_at.insert(target, now);
-                } else {
-                    let _removed = world.estate.banned_by.remove(&target);
-                    let _removed = world.estate.banned_at.remove(&target);
+                    list.push(target);
                 }
+                if kind == EstateAccessKind::BannedAgents {
+                    if delta.is_add() {
+                        let _previous = world
+                            .estate
+                            .banned_by
+                            .insert(target, asker.agent.agent_id.uuid());
+                        let _previous = world.estate.banned_at.insert(target, now);
+                    } else {
+                        let _removed = world.estate.banned_by.remove(&target);
+                        let _removed = world.estate.banned_at.remove(&target);
+                    }
+                }
+                if !changed.contains(&kind) {
+                    changed.push(kind);
+                }
+            }
+            // All but the last of a run of changes ask not to be answered.
+            if flags & ESTATE_ACCESS_NO_REPLY != 0 {
+                return Some(Vec::new());
             }
             let estate_id = world.limits(identity).estate_id;
             // OpenSim answers a change to the allowed or the banned agents
@@ -706,17 +721,19 @@ pub(crate) fn answer_estate_request(
             // census, 2026-10-17); a change to the managers or the groups
             // with that list alone. Second Life is unmeasured and answers
             // as OpenSim does.
-            let kinds: &[EstateAccessKind] = match kind {
-                EstateAccessKind::AllowedAgents | EstateAccessKind::BannedAgents => &[
-                    EstateAccessKind::AllowedAgents,
-                    EstateAccessKind::BannedAgents,
-                ],
-                _ => std::slice::from_ref(&kind),
-            };
+            let agents = [
+                EstateAccessKind::AllowedAgents,
+                EstateAccessKind::BannedAgents,
+            ];
+            let mut kinds: Vec<EstateAccessKind> = Vec::new();
+            if changed.iter().any(|kind| agents.contains(kind)) {
+                kinds.extend(agents);
+            }
+            kinds.extend(changed.into_iter().filter(|kind| !agents.contains(kind)));
             for kind in kinds {
-                let members = world.estate.list(*kind).to_vec();
+                let members = world.estate.list(kind).to_vec();
                 if let Err(error) =
-                    sim.send_estate_access_list(estate_id, *kind, &members, invoice, now)
+                    sim.send_estate_access_list(estate_id, kind, &members, invoice, now)
                 {
                     tracing::warn!("answering an estate access change failed: {error}");
                 }

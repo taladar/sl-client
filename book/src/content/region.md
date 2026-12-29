@@ -145,12 +145,16 @@ The same four lists come in one read over the `EstateAccess` capability:
 `Command::RequestEstateAccessLists` answers `Event::EstateAccessLists`, which
 adds, for each ban, who set it and when — the reference viewer's Access tab is
 read from there. Edits stay on `Command::UpdateEstateAccess`
-(`estateaccessdelta`). The estate's other commands — kick, send home, freeze,
-eject, the region and estate messages (`Command::SendRegionMessage`,
-`Command::SendEstateMessage`), the covenant (`Command::SetEstateCovenant`) and
-a restart — and what each grid answers to them, including the restart notices
-read into `Event::RegionRestart`, are in
-[Grid Behaviour → Estate](../gridspec/estate.md).
+(`estateaccessdelta`). `Command::BanFromEstate { targets, scope }` is the
+reference viewer's ban of an avatar picked in the world: each target goes on the
+ban list and off the allowed one in a single change, in this estate or, by
+`EstateAccessScope`, in all of its owner's estates or those the agent manages.
+Only the last change asks for the updated lists (`ban_from_estate` in the REPL).
+The estate's other commands — kick, send home, freeze, eject, the region and
+estate messages (`Command::SendRegionMessage`, `Command::SendEstateMessage`),
+the covenant (`Command::SetEstateCovenant`) and a restart — and what each
+grid answers to them, including the restart notices read into
+`Event::RegionRestart`, are in [Grid Behaviour → Estate](../gridspec/estate.md).
 
 ### Estate covenant
 

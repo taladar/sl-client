@@ -7,6 +7,9 @@
 //!
 //! Both read the world -- terrain, avatars, the camera -- and neither is read
 //! back by it.
+//!
+//! [`moderation`] answers a question about the same picture, for every avatar
+//! menu: whom the agent may freeze, eject, kick or ban where they stand.
 
 #![expect(
     clippy::module_name_repetitions,
@@ -43,6 +46,7 @@ pub(crate) use sl_viewer_world_api as world_api;
 pub(crate) use sl_viewer_world_scene::water;
 
 pub mod minimap;
+pub mod moderation;
 pub mod world_map;
 pub mod world_map_math;
 pub mod world_map_tiles;

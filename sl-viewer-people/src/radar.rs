@@ -34,11 +34,11 @@
 //! them, a name is in the list's own text colour, a friend's **bold** and a
 //! muted avatar's *italic*, and a range is bold while its avatar is drawn
 //! (`set_row_styles`); the range bands are skin roles (`RANGE_CLASS`).
-//! Both row menus are missing the reference's
-//! parcel / estate moderation entries (Freeze, Parcel Eject, Estate Kick /
-//! Teleport Home / Ban), which no viewer surface offers per avatar yet — they
-//! are `viewer-avatar-moderation-actions`, and light up in the pie, here and
-//! the minimap at once when that shared layer lands.
+//!
+//! Both row menus carry the reference's moderation entries (Freeze, Parcel
+//! Eject, Estate Kick / Teleport Home / Ban) while the agent has the right to
+//! them over anyone selected: see [`sl_viewer_map::moderation`] for the right
+//! and [`crate::moderation`] for what a pick does.
 
 use crate::skin::{ACTION_BUTTON_CLASS, TEXT_CLASS, set_state_class, text_role};
 use crate::skin_palette::SkinPalette;
@@ -59,6 +59,7 @@ use sl_client_bevy::{
     SlSessionEvent, Vector,
 };
 use sl_settings::SettingValue;
+use sl_viewer_map::moderation::{AvatarModeration, action_named, menu_command};
 use sl_viewer_world_view::avatar_align::{AlignAvatar, MAX_FACE_DISTANCE};
 
 use crate::animations::AnimationPlayback;
@@ -77,6 +78,7 @@ use crate::intents::OpenAvatarProfile;
 use crate::intents::RequestFriendship;
 use crate::intents::StartConference;
 use crate::intents::{ConversationKey, OpenConversation};
+use crate::intents::{ModerationAction, RequestModeration};
 use crate::intents::{RequestBlock, RequestUnblock};
 use crate::menu::{
     MenuCommand, MenuDef, MenuDynamicPick, MenuItemDef, OpenContextMenu, SetMenuDynamicLabels,
@@ -552,6 +554,11 @@ static RADAR_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-radar-unblock", "unblock").visible_when(COND_MUTED),
         ),
+        MenuItemDef::Command(menu_command(ModerationAction::Freeze)),
+        MenuItemDef::Command(menu_command(ModerationAction::Eject)),
+        MenuItemDef::Command(menu_command(ModerationAction::EstateKick)),
+        MenuItemDef::Command(menu_command(ModerationAction::EstateTeleportHome)),
+        MenuItemDef::Command(menu_command(ModerationAction::EstateBan)),
         MenuItemDef::Separator,
         // Client-side derender (`viewer-derender-blacklist`), the reference
         // radar's own Derender / Derender + blacklist pair: the radar is where
@@ -606,6 +613,11 @@ static RADAR_MULTI_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-radar-unblock", "unblock").visible_when(COND_MUTED),
         ),
+        MenuItemDef::Command(menu_command(ModerationAction::Freeze)),
+        MenuItemDef::Command(menu_command(ModerationAction::Eject)),
+        MenuItemDef::Command(menu_command(ModerationAction::EstateKick)),
+        MenuItemDef::Command(menu_command(ModerationAction::EstateTeleportHome)),
+        MenuItemDef::Command(menu_command(ModerationAction::EstateBan)),
         MenuItemDef::Separator,
         MenuItemDef::Command(MenuCommand::new("menu-radar-derender", "derender")),
         MenuItemDef::Command(MenuCommand::new(
@@ -842,7 +854,7 @@ impl RadarRlv {
 /// The facts a radar row menu's conditions are read from, bundled as one
 /// [`SystemParam`] for the same reason.
 #[derive(SystemParam)]
-struct RadarMenuFacts<'w> {
+struct RadarMenuFacts<'w, 's> {
     /// The current row order, to place a right-clicked agent.
     view: Res<'w, RadarView>,
     /// The map tracking target (Start / Stop Tracking).
@@ -856,6 +868,8 @@ struct RadarMenuFacts<'w> {
     /// What RLV hides: under `@shownames` a row opens neither its menu nor
     /// its profile (`FSRadarListCtrl::handleRightMouseDown`).
     rlv: Option<Res<'w, crate::world_api::rlv::RlvDisplayRules>>,
+    /// Whom the agent may moderate (Freeze, Eject and the Estate entries).
+    moderation: AvatarModeration<'w, 's>,
 }
 
 /// The per-agent labels a multi-select radar menu carries, bundled as one
@@ -1027,6 +1041,8 @@ struct RadarActionOut<'w> {
     exceptions: MessageWriter<'w, RequestRenderException>,
     /// A turn of the own avatar towards the row's.
     turns: MessageWriter<'w, AlignAvatar>,
+    /// A Freeze, an Eject or one of the Estate entries.
+    moderations: MessageWriter<'w, RequestModeration>,
 }
 
 // --- Plugin ---------------------------------------------------------------
@@ -2340,7 +2356,8 @@ fn on_radar_row_press(
                 slot: SLOT_PROFILES,
                 labels,
             });
-            let conditions = radar_menu_conditions(&agents, &facts);
+            let mut conditions = radar_menu_conditions(&agents, &facts);
+            conditions.extend(facts.moderation.conditions(&names.avatars, &agents));
             let menu = if agents.len() > 1 {
                 &RADAR_MULTI_MENU
             } else {
@@ -2522,6 +2539,15 @@ fn handle_radar_actions(
         }
         let agents = target.agents.as_slice();
         if agents.is_empty() {
+            continue;
+        }
+        if let Some(moderation) = action_named(action.action) {
+            // One request for the selection: `crate::moderation` drops whom
+            // the agent has no right over and asks once for the rest.
+            out.moderations.write(RequestModeration {
+                action: moderation,
+                targets: agents.to_vec(),
+            });
             continue;
         }
         // The row a single-avatar entry means: those entries are declared only
@@ -2785,6 +2811,7 @@ mod tests {
         collect_commands(&RADAR_MULTI_MENU, &mut commands);
         for command in commands {
             let handled = HANDLED.contains(&command.action)
+                || super::action_named(command.action).is_some()
                 || MARK_COLORS
                     .iter()
                     .any(|(name, _color)| *name == command.action);
@@ -2877,6 +2904,7 @@ mod tests {
             .add_message::<OpenAddToContactSet>()
             .add_message::<RequestRenderException>()
             .add_message::<AlignAvatar>()
+            .add_message::<crate::intents::RequestModeration>()
             .init_resource::<RadarState>()
             .init_resource::<AvatarState>()
             .init_resource::<MuteModel>()
@@ -2941,6 +2969,16 @@ mod tests {
             started,
             vec![selection.clone()],
             "several rows are one conference request naming them all"
+        );
+
+        pick(&mut app, "estate-kick");
+        assert_eq!(
+            drain::<crate::intents::RequestModeration>(&app),
+            vec![crate::intents::RequestModeration {
+                action: crate::intents::ModerationAction::EstateKick,
+                targets: selection.clone(),
+            }],
+            "a moderation asks once, for the whole selection"
         );
 
         pick(&mut app, "add-to-set");

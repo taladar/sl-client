@@ -13,8 +13,8 @@ use sl_client_bevy::{SlAgentParcel, SlIdentity};
 
 /// What a context menu's conditions are drawn from, bundled as one
 /// [`SystemParam`](bevy::ecs::system::SystemParam): our own agent, the parcel we
-/// are standing in, whether we are ground-sitting, the friend roster, and who
-/// is within reach to face.
+/// are standing in, whether we are ground-sitting, the friend roster, who is
+/// within reach to face, and whom we may moderate.
 ///
 /// Every menu in this crate opens against exactly these — the entries it greys
 /// are a function of who we are, where we are, what we are doing and who we
@@ -31,4 +31,6 @@ pub(crate) struct MenuConditionFacts<'w, 's> {
     pub(crate) friends: Res<'w, FriendsModel>,
     /// Which avatars stand near enough to turn towards, for Face Towards.
     pub(crate) facing: sl_viewer_world_view::avatar_align::AvatarFacing<'w, 's>,
+    /// Which avatars the agent may moderate, for Freeze and Eject.
+    pub(crate) moderation: sl_viewer_map::moderation::AvatarModeration<'w, 's>,
 }

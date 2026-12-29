@@ -1503,7 +1503,10 @@ async fn legs(
             metrics,
             "refuse_kick",
             Who::B,
-            vec![Command::KickEstateUser { target: a }],
+            vec![Command::KickEstateUser {
+                target: a,
+                region: None,
+            }],
         )
         .await?;
     census
@@ -1511,7 +1514,10 @@ async fn legs(
             metrics,
             "refuse_home",
             Who::B,
-            vec![Command::TeleportHomeUser { target: a }],
+            vec![Command::TeleportHomeUser {
+                target: a,
+                region: None,
+            }],
         )
         .await?;
     census
@@ -1573,6 +1579,7 @@ async fn legs(
             vec![Command::FreezeUser {
                 target: a,
                 action: FreezeAction::Freeze,
+                region: None,
             }],
         )
         .await?;
@@ -1584,6 +1591,7 @@ async fn legs(
             vec![Command::EjectUser {
                 target: a,
                 action: EjectAction::Eject,
+                region: None,
             }],
         )
         .await?;
@@ -1792,6 +1800,7 @@ async fn legs(
             vec![Command::FreezeUser {
                 target: b,
                 action: FreezeAction::Freeze,
+                region: None,
             }],
         )
         .await?;
@@ -1803,6 +1812,7 @@ async fn legs(
             vec![Command::FreezeUser {
                 target: b,
                 action: FreezeAction::Unfreeze,
+                region: None,
             }],
         )
         .await?;
@@ -1814,6 +1824,7 @@ async fn legs(
             vec![Command::FreezeUser {
                 target: b,
                 action: FreezeAction::Freeze,
+                region: None,
             }],
             if grid.is_fake() {
                 FAKE_FREEZE_WINDOW
@@ -1830,6 +1841,7 @@ async fn legs(
             vec![Command::EjectUser {
                 target: b,
                 action: EjectAction::Eject,
+                region: None,
             }],
         )
         .await?;
@@ -1842,6 +1854,7 @@ async fn legs(
             vec![Command::EjectUser {
                 target: b,
                 action: EjectAction::EjectAndBan,
+                region: None,
             }],
         )
         .await?;
@@ -1877,7 +1890,10 @@ async fn legs(
             metrics,
             "home",
             Who::A,
-            vec![Command::TeleportHomeUser { target: b }],
+            vec![Command::TeleportHomeUser {
+                target: b,
+                region: None,
+            }],
         )
         .await?;
     census.bring_back(metrics, "home").await?;
@@ -1903,7 +1919,10 @@ async fn legs(
             metrics,
             "kick",
             Who::A,
-            vec![Command::KickEstateUser { target: b }],
+            vec![Command::KickEstateUser {
+                target: b,
+                region: None,
+            }],
         )
         .await?;
     census.bring_back(metrics, "kick").await?;

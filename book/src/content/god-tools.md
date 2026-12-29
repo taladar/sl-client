@@ -64,13 +64,18 @@ Two operations let a parcel owner or estate manager remove a disruptive avatar.
 Unlike the rest of this chapter they do **not** need full god rights — land
 rights over the parcel suffice.
 
-- `Command::EjectUser { target, action }` sends an avatar away from the agent's
-  land. `target` is the `AgentKey` to eject; `action` is
-  an `EjectAction` — `Eject` (just send them away) or `EjectAndBan` (also add
-  them to the parcel ban list). The wire `Flags` field is `0x0` / `0x1`
-  respectively, matching the reference viewer's `handleEjectAvatar`.
-- `Command::FreezeUser { target, action }` freezes an avatar in place so it
-  cannot move or act, or releases it again. `action` is a `FreezeAction` —
+Both name the region the avatar is in (`region`, a `RegionHandle`; `None` is the
+agent's own), because only that region's simulator can act on it. The request
+goes out on that region's circuit, and `Error::UnknownCircuit` says none reaches
+it.
+
+- `Command::EjectUser { target, action, region }` sends an avatar away from the
+  agent's land. `target` is the `AgentKey` to eject; `action` is an
+  `EjectAction` — `Eject` (just send them away) or `EjectAndBan` (also add them
+  to the parcel ban list). The wire `Flags` field is `0x0` / `0x1` respectively,
+  matching the reference viewer's `handleEjectAvatar`.
+- `Command::FreezeUser { target, action, region }` freezes an avatar in place so
+  it cannot move or act, or releases it again. `action` is a `FreezeAction` —
   `Freeze` (`0x0`) or `Unfreeze` (`0x1`), mirroring `handleFreezeAvatar`.
 
 ## Region administration (god)
@@ -174,8 +179,8 @@ exactly as the reference viewer does.
 > - In the [REPL](../tools/sl-repl.md): `request_godlike_powers <godlike:bool>`,
 >   `god_kick_user <target|everyone> [action:kick|freeze|unfreeze=kick]
 >   [reason]`, `force_object_owner <local_ids> <owner> [group_id]`,
->   `eject_user <target> [ban:bool=false]`,
->   `freeze_user <target> [unfreeze:bool=false]`,
+>   `eject_user <target> [ban:bool=false] [region-u64]`,
+>   `freeze_user <target> [unfreeze:bool=false] [region-u64]`,
 >   `sim_wide_deletes <owner> [others_land_only] [always_return_objects]
 >   [scripted_only]`, `god_update_region_info <sim_name> <estate_id>
 >   <parent_estate_id> <region_flags> <billable_factor> <price_per_meter>

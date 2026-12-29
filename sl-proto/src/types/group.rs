@@ -665,6 +665,12 @@ pub mod group_powers {
     /// Terraform group land even where the parcel forbids it (the reference's
     /// `GP_LAND_ALLOW_EDIT_LAND`, "Bypass Edit Land Restriction").
     pub const LAND_ALLOW_EDIT_LAND: u64 = 1 << 23;
+    /// Manage the ban list of group land (the reference's
+    /// `GP_LAND_MANAGE_BANNED`).
+    pub const LAND_MANAGE_BANNED: u64 = 1 << 30;
+    /// Eject and freeze avatars on group land (the reference's
+    /// `GP_LAND_ADMIN`).
+    pub const LAND_ADMIN: u64 = 1 << 32;
     /// Return objects set to the group from the group's land (the reference's
     /// `GP_LAND_RETURN_GROUP_SET`).
     pub const LAND_RETURN_GROUP_SET: u64 = 1 << 33;

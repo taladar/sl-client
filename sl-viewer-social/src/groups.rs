@@ -113,6 +113,14 @@ impl GroupsModel {
             .is_some_and(|powers| powers & power != 0)
     }
 
+    /// Whether the agent holds `power` in **any** of its groups: all that can
+    /// be said about land known to belong to a group of the agent's, but not
+    /// to which.
+    #[must_use]
+    pub fn has_power_in_any(&self, power: u64) -> bool {
+        self.powers.values().any(|powers| powers & power != 0)
+    }
+
     /// The agent's whole powers bitfield in `group`, from its membership;
     /// none in a group it is not in. A group profile window keeps the value
     /// so a change of role re-lays it out.

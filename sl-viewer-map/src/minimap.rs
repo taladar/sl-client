@@ -54,6 +54,7 @@ use crate::intents::OpenAvatarProfile;
 use crate::intents::RequestBlock;
 use crate::intents::RequestFriendship;
 use crate::intents::{ConversationKey, OpenConversation};
+use crate::intents::{ModerationAction, RequestModeration};
 use crate::menu::{
     MenuCommand, MenuDef, MenuDynamicPick, MenuItemDef, OpenContextMenu, SetMenuDynamicLabels,
 };
@@ -63,6 +64,7 @@ use crate::minimap_math::{
     COLOR_TRACK, COLOR_WHISPER_RING, DoubleClickAction, LayerRaster, MapView, ObjectAccents,
     ParcelCell, Rgba, Surface,
 };
+use crate::moderation::{AvatarModeration, action_named, menu_command};
 use crate::settings::ViewerSettings;
 use crate::skin_colors;
 use crate::social::MuteModel;
@@ -1260,7 +1262,7 @@ struct ClickOut<'w> {
 /// also requests a name it has not seen) and the translator that renders a
 /// placeholder meanwhile.
 #[derive(bevy::ecs::system::SystemParam)]
-struct MinimapNames<'w> {
+struct MinimapNames<'w, 's> {
     /// The avatar mirror, which also requests an unseen name.
     avatars: ResMut<'w, AvatarState>,
     /// The translator, for a placeholder while a name resolves.
@@ -1268,6 +1270,8 @@ struct MinimapNames<'w> {
     /// What RLV hides: under `@shownames` the name entries are disabled and
     /// the View Profiles list is not offered.
     rlv: Option<Res<'w, crate::world_api::rlv::RlvDisplayRules>>,
+    /// Whom the agent may moderate, for the More Options entries.
+    moderation: AvatarModeration<'w, 's>,
 }
 
 /// What a minimap right-click opens, bundled as one
@@ -1296,6 +1300,8 @@ struct MinimapActionOut<'w> {
     profiles: MessageWriter<'w, OpenAvatarProfile>,
     /// The add-to-set floater.
     contact_sets: MessageWriter<'w, OpenAddToContactSet>,
+    /// A Freeze, an Eject or one of the Estate entries.
+    moderations: MessageWriter<'w, RequestModeration>,
 }
 
 /// Update the per-frame view state: seed the scale from its setting, size the
@@ -3166,6 +3172,7 @@ fn on_minimap_context(
         mut avatars,
         translator,
         rlv,
+        moderation,
     } = names;
     let names_shown = rlv.as_deref().is_none_or(|rules| !rules.names_hidden());
     let MinimapMenuOut {
@@ -3203,8 +3210,9 @@ fn on_minimap_context(
     });
 
     let mut conditions: Vec<&'static str> = Vec::new();
-    if state.menu.agent.is_some() {
+    if let Some(agent) = state.menu.agent {
         conditions.push(COND_AVATAR);
+        conditions.extend(moderation.conditions(&avatars, &[agent]));
     }
     if state.menu.agents.len() == 1 {
         conditions.push(COND_ONE_AVATAR);
@@ -3446,6 +3454,17 @@ static MINIMAP_MORE_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-minimap-block", "block").enabled_when(COND_NAMES_SHOWN),
         ),
+        MenuItemDef::Command(menu_command(ModerationAction::Freeze).enabled_when(COND_NAMES_SHOWN)),
+        MenuItemDef::Command(menu_command(ModerationAction::Eject).enabled_when(COND_NAMES_SHOWN)),
+        MenuItemDef::Command(
+            menu_command(ModerationAction::EstateKick).enabled_when(COND_NAMES_SHOWN),
+        ),
+        MenuItemDef::Command(
+            menu_command(ModerationAction::EstateTeleportHome).enabled_when(COND_NAMES_SHOWN),
+        ),
+        MenuItemDef::Command(
+            menu_command(ModerationAction::EstateBan).enabled_when(COND_NAMES_SHOWN),
+        ),
     ],
 };
 
@@ -3620,12 +3639,22 @@ fn handle_minimap_actions(
         mut conversations,
         mut profiles,
         mut contact_sets,
+        mut moderations,
     } = out;
     for action in actions.read() {
         if action.element != MINIMAP_ELEMENT {
             continue;
         }
         let agent = state.menu.agent;
+        if let Some(moderation) = action_named(action.action) {
+            if let Some(agent) = agent {
+                moderations.write(RequestModeration {
+                    action: moderation,
+                    targets: vec![agent],
+                });
+            }
+            continue;
+        }
         match action.action {
             "profile" => {
                 if let Some(agent) = agent {
@@ -4448,6 +4477,7 @@ mod tests {
         collect_actions(&MINIMAP_MENU, &mut actions);
         for action in actions {
             let handled = HANDLED.contains(&action)
+                || super::action_named(action).is_some()
                 || MARK_COLORS.iter().any(|(name, _color)| *name == action);
             assert!(handled, "menu action {action:?} has no handler arm");
         }

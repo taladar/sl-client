@@ -60,7 +60,10 @@ impl GridTest for KickUser {
             // estate power the simulator silently ignores the request.
             let started_at = Instant::now();
             session
-                .send(Command::KickEstateUser { target: agent_id })
+                .send(Command::KickEstateUser {
+                    target: agent_id,
+                    region: None,
+                })
                 .await?;
 
             let kick = match session

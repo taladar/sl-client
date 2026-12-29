@@ -21,6 +21,8 @@
 //!   and derenders a resident (with what they wear); its sort survives a
 //!   relog; an arrival raises a toast and a sound; a neighbour region's
 //!   resident is drawn as an approximate position;
+//! - the estate's owner freezes and kicks a resident from the radar's row
+//!   menu, each once its dialog is answered;
 //! - the minimap draws a resident and a tracking beacon in different colours;
 //! - an About Land window left open follows the owner's rename;
 //! - the viewer's own bake reaches the grid, and (OpenSim) the other viewer;
@@ -70,9 +72,9 @@ pub(crate) mod test {
         AccountConfig, AvatarIdentity, GroupConfig, ImitatedGrid, NpcFixture, RegionConfig,
     };
     use sl_proto::{
-        AgentKey, ChatSource, ChatType, CoarseLocation, FriendKey, FriendRights, GroupKey,
-        ImDialog, InstantMessage, OwnerKey, RegionCoordinates, RegionLocalObjectId, ServerEvent,
-        UserRightsEntry, Uuid, Vector,
+        AgentKey, ChatSource, ChatType, CoarseLocation, FreezeAction, FriendKey, FriendRights,
+        GroupKey, ImDialog, InstantMessage, OwnerKey, RegionCoordinates, RegionLocalObjectId,
+        ServerEvent, UserRightsEntry, Uuid, Vector,
     };
     use sl_viewer_driver::{UiLocator, Viewer};
     use tokio::sync::broadcast;
@@ -1509,6 +1511,10 @@ pub(crate) mod test {
                     !radar_menu_offers(alpha, NEAR_NPC, "menu-radar-stop-tracking").await?,
                     "Stop Tracking before anything is tracked"
                 );
+                assert!(
+                    !radar_menu_offers(alpha, NEAR_NPC, "menu-moderate-estate-kick").await?,
+                    "Estate Kick to a resident with no say in the estate"
+                );
                 radar_menu(alpha, NEAR_NPC, "menu-radar-start-tracking").await?;
                 assert!(
                     radar_menu_offers(alpha, NEAR_NPC, "menu-radar-stop-tracking").await?,
@@ -1592,6 +1598,62 @@ pub(crate) mod test {
                         .to_be_detached()
                         .await?;
                 }
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// Answer the notification `template` with its `button`.
+    async fn answer_dialog(viewer: &Viewer, template: &str, button: &str) -> Result<(), BodyError> {
+        let _shown = viewer
+            .expect_notification()
+            .timeout(WAIT)
+            .to_show(template)
+            .await?;
+        let _answered = viewer
+            .ui()
+            .test_id(&format!("toast-button:{button}"))
+            .click()
+            .await?;
+        Ok(())
+    }
+
+    /// **Moderation from the radar**: the estate's owner freezes and kicks a
+    /// resident from the row menu, each only once the dialog is answered.
+    #[sl_e2e::stage_test]
+    fn the_estate_owner_freezes_and_kicks_from_the_radar() -> Result<(), TestError> {
+        stage("radar_moderation", &["Alpha"])
+            // The first estate manager is the grid's estate owner.
+            .estate_manager("Alpha")
+            .region(catalogue()?)
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let mut heard = stage.agent("Alpha").await?.events();
+                open_radar(alpha).await?;
+                let _listed = alpha
+                    .expect(&radar_row(alpha, NEAR_NPC))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+                let npc = alpha.world().avatar(NEAR_NPC).node().await?.full_id;
+
+                radar_menu(alpha, NEAR_NPC, "menu-moderate-freeze").await?;
+                answer_dialog(alpha, "FreezeAvatarFullname", "Yes").await?;
+                let _frozen = grid_hears(&mut heard, "freeze", |event| {
+                    matches!(event, ServerEvent::FreezeUser { target, action }
+                        if target.uuid() == npc && *action == FreezeAction::Freeze)
+                })
+                .await?;
+
+                radar_menu(alpha, NEAR_NPC, "menu-moderate-estate-kick").await?;
+                answer_dialog(alpha, "EstateKickUser", "OK").await?;
+                let _kicked = grid_hears(&mut heard, "estate kick", |event| {
+                    matches!(event, ServerEvent::EstateOwnerRequest { method, params, .. }
+                        if method == "kickestate"
+                            && params.first() == Some(&npc.to_string()))
+                })
+                .await?;
                 Ok(())
             })?;
         Ok(())

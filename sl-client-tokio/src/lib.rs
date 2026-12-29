@@ -2344,11 +2344,14 @@ impl Client {
                             Some(Command::UpdateEstateAccess { delta, target }) => {
                                 self.session.update_estate_access(delta, target, Instant::now())?;
                             }
-                            Some(Command::KickEstateUser { target }) => {
-                                self.session.kick_estate_user(target, Instant::now())?;
+                            Some(Command::BanFromEstate { targets, scope }) => {
+                                self.session.ban_from_estate(&targets, scope, Instant::now())?;
                             }
-                            Some(Command::TeleportHomeUser { target }) => {
-                                self.session.teleport_home_user(target, Instant::now())?;
+                            Some(Command::KickEstateUser { target, region }) => {
+                                self.session.kick_estate_user(target, region, Instant::now())?;
+                            }
+                            Some(Command::TeleportHomeUser { target, region }) => {
+                                self.session.teleport_home_user(target, region, Instant::now())?;
                             }
                             Some(Command::TeleportHomeAllUsers) => {
                                 self.session.teleport_home_all_users(Instant::now())?;
@@ -3447,11 +3450,11 @@ impl Client {
                             Some(Command::RequestGodlikePowers { godlike }) => {
                                 self.session.request_godlike_powers(godlike, Instant::now())?;
                             }
-                            Some(Command::EjectUser { target, action }) => {
-                                self.session.eject_user(target, action, Instant::now())?;
+                            Some(Command::EjectUser { target, action, region }) => {
+                                self.session.eject_user(target, action, region, Instant::now())?;
                             }
-                            Some(Command::FreezeUser { target, action }) => {
-                                self.session.freeze_user(target, action, Instant::now())?;
+                            Some(Command::FreezeUser { target, action, region }) => {
+                                self.session.freeze_user(target, action, region, Instant::now())?;
                             }
                             Some(Command::SimWideDeletes { owner, flags }) => {
                                 self.session.sim_wide_deletes(owner, flags, Instant::now())?;

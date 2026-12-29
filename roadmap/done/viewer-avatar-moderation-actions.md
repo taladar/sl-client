@@ -2,7 +2,7 @@
 id: viewer-avatar-moderation-actions
 title: Per-avatar parcel / estate moderation — the shared action layer
 topic: viewer
-status: ready
+status: done
 origin: gap found (2026-08-21) while building viewer-radar-multi-select
 blocked_by: [viewer-region-options-estate]
 refs:
@@ -70,3 +70,40 @@ Reference (Firestorm, read-only): `llviewermenu.cpp`
 `enable_freeze_eject` predicate), `llfloaterregioninfo.cpp` (the estate
 side), `menu_fs_radar.xml`, `menu_fs_radar_multiselect.xml`,
 `menu_pie_avatar_other.xml`.
+
+## What was built
+
+- **The rights**, `sl_viewer_map::moderation::AvatarModeration`, asked about
+  where the *avatar* stands: the land (god, estate owner or manager, parcel
+  owner, or `LAND_ADMIN` in the group owning it) and the estate (god, owner
+  or manager). Every menu takes its conditions and its menu lines from there.
+- **One channel for all five**, `RequestModeration { action, targets }`,
+  answered by `sl_viewer_people::moderation`: it drops whoever the agent has
+  no right over, asks once with the catalogue's single or *Multiple* dialog,
+  and sends per avatar. An eject offers the ban only where the agent may edit
+  the parcel's ban list.
+- **The surfaces**: Freeze and Eject on the avatar and the attachment pie and
+  in the Recent list's menu (the reference's People menu has these two), all
+  five in both radar menus and the minimap's More Options.
+- **The protocol**: `FreezeUser`, `EjectUser`, `KickEstateUser` and
+  `TeleportHomeUser` take the region to send to, as the reference sends to
+  the avatar's own; `BanFromEstate` bans a list from this estate, all of the
+  agent's or all they manage, in the reference's combined flags. The fake
+  grid reads those flags, and the REPL has both.
+
+Differences from the reference:
+
+- On group land whose parcel the viewer was not told of, the reference
+  selects the parcel to learn the group. Here the overlay's word that it is
+  one of the agent's groups' land is enough, if the agent has the power in
+  any group; the simulator refuses in the end if it was the wrong one.
+- Estate Ban is offered only with a say in the estate the agent itself is
+  in, since the ban goes there; the reference shows it and does nothing.
+
+Without a menu to put the entries in: the Friends and contact-set lists and
+the avatar inspector ([[viewer-people-list-and-inspector-menus]]). The
+reference's profile has Kick and Freeze too, but those are a god's
+(`GodKickUser`) and belong to [[viewer-god-tools]].
+
+A new end-to-end test freezes and kicks a resident from the radar on the
+fake grid. Not checked on a live grid.

@@ -89,6 +89,24 @@ impl EstateAccessDelta {
         }
     }
 
+    /// Every change an `estateaccessdelta` flag value names, in the order
+    /// OpenSim applies them. The reference viewer's estate ban sends two in one
+    /// value: onto the ban list and off the allowed one.
+    pub fn all_in(flags: u32) -> impl Iterator<Item = Self> {
+        [
+            Self::AllowedAgentAdd,
+            Self::AllowedAgentRemove,
+            Self::AllowedGroupAdd,
+            Self::AllowedGroupRemove,
+            Self::BannedAgentAdd,
+            Self::BannedAgentRemove,
+            Self::ManagerAdd,
+            Self::ManagerRemove,
+        ]
+        .into_iter()
+        .filter(move |delta| flags & delta.to_u32() != 0)
+    }
+
     /// Which of the estate's four lists this change edits.
     #[must_use]
     pub const fn list(self) -> EstateAccessKind {
@@ -107,6 +125,38 @@ impl EstateAccessDelta {
             self,
             Self::AllowedAgentAdd | Self::AllowedGroupAdd | Self::BannedAgentAdd | Self::ManagerAdd
         )
+    }
+}
+
+/// The `estateaccessdelta` bit asking the simulator not to answer with the
+/// changed lists (`ESTATE_ACCESS_NO_REPLY`), set on all but the last of a run
+/// of changes.
+pub const ESTATE_ACCESS_NO_REPLY: u32 = 1 << 10;
+
+/// Which estates an access change applies to, for
+/// [`Session::ban_from_estate`](crate::Session::ban_from_estate).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EstateAccessScope {
+    /// The estate of the region the agent is in.
+    #[default]
+    ThisEstate,
+    /// Every estate of this estate's owner: what the owner itself (or a god)
+    /// asks for (`ESTATE_ACCESS_APPLY_TO_ALL_ESTATES`).
+    AllEstates,
+    /// Every estate of this estate's owner that the agent manages
+    /// (`ESTATE_ACCESS_APPLY_TO_MANAGED_ESTATES`).
+    ManagedEstates,
+}
+
+impl EstateAccessScope {
+    /// The `estateaccessdelta` flag bit for this scope.
+    #[must_use]
+    pub const fn to_u32(self) -> u32 {
+        match self {
+            Self::ThisEstate => 0,
+            Self::AllEstates => 1 << 0,
+            Self::ManagedEstates => 1 << 1,
+        }
     }
 }
 

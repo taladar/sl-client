@@ -17,7 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use sl_proto::{
-    AgentKey, ExperienceKey, GroupKey, ObjectKey, OwnerKey, Rotation, TextureKey, Uuid, Vector,
+    AgentKey, ExperienceKey, GroupKey, ObjectKey, OwnerKey, RegionHandle, Rotation, TextureKey,
+    Uuid, Vector,
 };
 
 use crate::context::ReplContext;
@@ -500,6 +501,28 @@ impl Args {
                         expected: "URL".to_owned(),
                     })
             }
+            _ => Ok(None),
+        }
+    }
+
+    /// An optional region handle argument: an absent or empty value maps to
+    /// `None`, the agent's own region.
+    pub(crate) fn opt_region(
+        &self,
+        ctx: &dyn ReplContext,
+        field: &str,
+        pos: usize,
+    ) -> Result<Option<RegionHandle>, ReplError> {
+        match self.opt_str(ctx, field, pos)? {
+            Some(value) if !value.trim().is_empty() => value
+                .trim()
+                .parse()
+                .map(|handle| Some(RegionHandle(handle)))
+                .map_err(|_invalid| ReplError::InvalidArg {
+                    field: field.to_owned(),
+                    value,
+                    expected: "u64".to_owned(),
+                }),
             _ => Ok(None),
         }
     }

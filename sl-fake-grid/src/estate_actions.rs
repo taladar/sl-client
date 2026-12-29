@@ -543,13 +543,11 @@ async fn estate_command(core: &Arc<GridCore>, shared: &SharedSim, method: &str, 
             }
         }
         crate::estate::ACCESS_DELTA => {
-            let Some(delta) = params
+            let deltas: Vec<EstateAccessDelta> = params
                 .get(1)
                 .and_then(|value| value.trim().split('.').next()?.parse::<u32>().ok())
-                .and_then(EstateAccessDelta::from_u32)
-            else {
-                return;
-            };
+                .map(|flags| EstateAccessDelta::all_in(flags).collect())
+                .unwrap_or_default();
             let Some(target) = named(2) else {
                 return;
             };
@@ -557,11 +555,12 @@ async fn estate_command(core: &Arc<GridCore>, shared: &SharedSim, method: &str, 
             if target == core.estate_owner {
                 return;
             }
-            if delta.list() == EstateAccessKind::Managers {
-                manage(core, target, asker.region, delta.is_add()).await;
-                return;
+            for delta in &deltas {
+                if delta.list() == EstateAccessKind::Managers {
+                    manage(core, target, asker.region, delta.is_add()).await;
+                }
             }
-            if !(delta.is_add() && delta.list() == EstateAccessKind::BannedAgents) {
+            if !deltas.contains(&EstateAccessDelta::BannedAgentAdd) {
                 return;
             }
             let Some(sent) = present_in(core, target, asker.region).await else {

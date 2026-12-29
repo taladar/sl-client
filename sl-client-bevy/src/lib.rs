@@ -3582,11 +3582,14 @@ fn apply_command(
         Command::UpdateEstateAccess { delta, target } => {
             session.update_estate_access(*delta, *target, now)?;
         }
-        Command::KickEstateUser { target } => {
-            session.kick_estate_user(*target, now)?;
+        Command::BanFromEstate { targets, scope } => {
+            session.ban_from_estate(targets, *scope, now)?;
         }
-        Command::TeleportHomeUser { target } => {
-            session.teleport_home_user(*target, now)?;
+        Command::KickEstateUser { target, region } => {
+            session.kick_estate_user(*target, *region, now)?;
+        }
+        Command::TeleportHomeUser { target, region } => {
+            session.teleport_home_user(*target, *region, now)?;
         }
         Command::TeleportHomeAllUsers => {
             session.teleport_home_all_users(now)?;
@@ -5399,11 +5402,19 @@ fn apply_command(
         Command::RequestGodlikePowers { godlike } => {
             session.request_godlike_powers(*godlike, now)?;
         }
-        Command::EjectUser { target, action } => {
-            session.eject_user(*target, *action, now)?;
+        Command::EjectUser {
+            target,
+            action,
+            region,
+        } => {
+            session.eject_user(*target, *action, *region, now)?;
         }
-        Command::FreezeUser { target, action } => {
-            session.freeze_user(*target, *action, now)?;
+        Command::FreezeUser {
+            target,
+            action,
+            region,
+        } => {
+            session.freeze_user(*target, *action, *region, now)?;
         }
         Command::SimWideDeletes { owner, flags } => {
             session.sim_wide_deletes(*owner, *flags, now)?;

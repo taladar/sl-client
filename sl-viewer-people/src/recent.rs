@@ -58,6 +58,7 @@ use sl_client_bevy::{
     SlSessionEvent,
 };
 
+use crate::intents::{ModerationAction, RequestModeration};
 use crate::intents::{OpenAvatarProfile, RequestBlock, RequestFriendship, StartConference};
 use crate::menu::{MenuCommand, MenuDef, MenuItemDef, OpenContextMenu};
 use crate::people::PeopleUi;
@@ -80,6 +81,7 @@ use crate::ui_table::{
 use crate::virtual_list::{VirtualList, VirtualRow, layout_virtual_lists};
 use crate::world_api::AvatarState;
 use crate::world_api::rlv_display::RlvDisplayFilter;
+use sl_viewer_map::moderation::{AvatarModeration, action_named, menu_command};
 use sl_viewer_ui_core::double_click::DoubleClickWindow;
 
 /// The `element` the Recent list's menu actions are attributed to.
@@ -577,6 +579,8 @@ static RECENT_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("recent-action-block", "block").visible_when(COND_NOT_MUTED),
         ),
+        MenuItemDef::Command(menu_command(ModerationAction::Freeze)),
+        MenuItemDef::Command(menu_command(ModerationAction::Eject)),
     ],
 };
 
@@ -593,6 +597,8 @@ struct RecentFacts<'w, 's> {
     /// The RLV name restriction: a resident the user cannot name is one they
     /// cannot act on from here, as on the radar.
     rlv: RlvDisplayFilter<'w, 's>,
+    /// Whom the agent may moderate, for the menu's Freeze and Eject.
+    moderation: AvatarModeration<'w, 's>,
 }
 
 impl RecentFacts<'_, '_> {
@@ -1217,7 +1223,8 @@ fn on_recent_row_press(
             if agents.is_empty() {
                 return;
             }
-            let conditions = facts.conditions(&agents);
+            let mut conditions = facts.conditions(&agents);
+            conditions.extend(facts.moderation.conditions(&facts.avatars, &agents));
             click.target.0 = agents;
             menus.write(OpenContextMenu {
                 menu: &RECENT_MENU,
@@ -1255,9 +1262,17 @@ fn handle_recent_menu_actions(
     target: Res<RecentMenuTarget>,
     facts: RecentFacts,
     mut out: RecentOut,
+    mut moderations: MessageWriter<RequestModeration>,
 ) {
     for action in actions.read() {
         if action.element != RECENT_ELEMENT {
+            continue;
+        }
+        if let Some(moderation) = action_named(action.action) {
+            moderations.write(RequestModeration {
+                action: moderation,
+                targets: facts.actionable(&target.0),
+            });
             continue;
         }
         let Some(recent_action) = RecentAction::of_token(action.action) else {

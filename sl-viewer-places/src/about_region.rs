@@ -5104,10 +5104,16 @@ fn apply_avatar_picks(
             let agent = chosen.agent;
             match action {
                 AboutRegionAction::TeleportHomeOne => {
-                    commands.write(SlCommand(Command::TeleportHomeUser { target: agent }));
+                    commands.write(SlCommand(Command::TeleportHomeUser {
+                        target: agent,
+                        region: None,
+                    }));
                 }
                 AboutRegionAction::KickEstate => {
-                    commands.write(SlCommand(Command::KickEstateUser { target: agent }));
+                    commands.write(SlCommand(Command::KickEstateUser {
+                        target: agent,
+                        region: None,
+                    }));
                 }
                 AboutRegionAction::AddManager => {
                     add_access_entry(

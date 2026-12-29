@@ -7805,6 +7805,56 @@ default
         Ok(())
     }
 
+    /// An estate ban of two avatars takes one off the allowed list as it bans
+    /// it, and is answered with the lists once, holding both.
+    #[tokio::test]
+    async fn an_estate_ban_bans_and_disallows_in_one_change() -> Result<(), TestError> {
+        let grid = two_avatar_grid_imitating(ImitatedGrid::SecondLife).await?;
+        let mut first = join(&grid, "First").await?;
+        let allowed = sl_client_tokio::AgentKey::from(uuid::Uuid::from_u128(0xA110));
+        let other = sl_client_tokio::AgentKey::from(uuid::Uuid::from_u128(0x07E2));
+        first
+            .commands
+            .send(Command::UpdateEstateAccess {
+                delta: sl_client_tokio::EstateAccessDelta::AllowedAgentAdd,
+                target: sl_client_tokio::OwnerKey::Agent(allowed),
+            })
+            .await?;
+        first
+            .commands
+            .send(Command::BanFromEstate {
+                targets: vec![allowed, other],
+                scope: sl_client_tokio::EstateAccessScope::AllEstates,
+            })
+            .await?;
+        let mut answers = Vec::new();
+        while answers.len() < 4 {
+            answers.push(
+                wait_on(&mut first.events, |event| match event {
+                    Event::EstateAccessList { kind, members, .. } => Some((*kind, members.clone())),
+                    _ => None,
+                })
+                .await?,
+            );
+        }
+        assert_eq!(
+            answers,
+            vec![
+                (
+                    sl_client_tokio::EstateAccessKind::AllowedAgents,
+                    vec![allowed.uuid()]
+                ),
+                (sl_client_tokio::EstateAccessKind::BannedAgents, Vec::new()),
+                (sl_client_tokio::EstateAccessKind::AllowedAgents, Vec::new()),
+                (
+                    sl_client_tokio::EstateAccessKind::BannedAgents,
+                    vec![allowed.uuid(), other.uuid()]
+                ),
+            ]
+        );
+        Ok(())
+    }
+
     /// What an avatar is told when it asks for god powers: a grant at its
     /// level, an agent alert, or a keyed alert.
     async fn ask_for_god_powers(avatar: &mut Joined, godlike: bool) -> Result<String, TestError> {

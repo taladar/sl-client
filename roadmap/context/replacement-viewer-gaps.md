@@ -377,8 +377,7 @@ scrollbar, and no table scrolls sideways), `viewer-floater-font-size-threading`
 **Safety and moderation.** `viewer-report-abuse` (the protocol is done; the
 form is not — a viewer with no abuse report is not one to hand a stranger),
 `viewer-bumps-floater` (the harassment-evidence log), `viewer-anti-spam-filter`,
-`viewer-avatar-moderation-actions` (freeze / eject / ban, shared across
-every avatar surface), `viewer-group-session-moderation`,
+`viewer-group-session-moderation`,
 `viewer-parcel-ban-duration`, `viewer-region-entry-maturity-gate` (eight
 notifications are ported and nothing raises them),
 `viewer-search-maturity-filter` (search asks for every rating whatever the

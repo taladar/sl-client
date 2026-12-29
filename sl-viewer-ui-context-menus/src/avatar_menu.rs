@@ -12,9 +12,8 @@
 //! # What is wired, and what is a disabled placeholder
 //!
 //! The reference offers many avatar actions; most of them are features this
-//! viewer does not have yet (a pay dialog, an abuse report, outfit editing,
-//! the moderation powers). Those are declared **in their
-//! reference compass positions but disabled** — a slice you can see and aim at but
+//! viewer does not have yet (an abuse report, outfit editing). Those are
+//! declared **in their reference compass positions but disabled** — a slice you can see and aim at but
 //! not pick, so the menu's shape (the muscle memory) is laid down now and the
 //! slices light up as the features land. A disabled slice is one whose `when`
 //! names [`UNIMPLEMENTED`], a condition that is never supplied, so it always reads
@@ -36,6 +35,10 @@
 //!   that asks for the offer's message, `sl_viewer_people::add_friend`),
 //!   disabled via [`TARGET_NOT_FRIEND`] when the agent already is a friend,
 //!   matching the reference's `on_enable`.
+//! - **Freeze / Eject** (other) → a prompted
+//!   [`crate::intents::RequestModeration`] for the picked agent, live while
+//!   the agent has the right over the land they stand on
+//!   ([`sl_viewer_map::moderation`]).
 //! - **Profile** (self and other) → opens the avatar profile floater
 //!   ([`crate::intents::OpenAvatarProfile`]).
 //! - **More ▸ Derender ▸ Blacklist / Temporary** (other) → a guarded
@@ -113,6 +116,7 @@ use crate::world_api::SelfGroundSit;
 use crate::world_api::pointer_over_blocking_ui;
 use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::targeted_ray_cast::TargetedRayCast;
+use sl_viewer_map::moderation::{COND_MODERATE_LAND, action_named};
 
 /// The `element` both avatar pies attribute their [`UiAction`]s to.
 ///
@@ -325,7 +329,7 @@ static OTHER_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-freeze",
                 action: "freeze",
-                when: Some(UNIMPLEMENTED),
+                when: Some(COND_MODERATE_LAND),
             }),
         },
         PieEntry {
@@ -357,7 +361,7 @@ static OTHER_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-eject",
                 action: "eject",
-                when: Some(UNIMPLEMENTED),
+                when: Some(COND_MODERATE_LAND),
             }),
         },
         PieEntry {
@@ -859,6 +863,7 @@ impl Plugin for AvatarMenuPlugin {
             // declares them rather than assuming its answerers are present.
             .add_message::<sl_viewer_intents::RequestBlock>()
             .add_message::<sl_viewer_intents::RequestFriendship>()
+            .add_message::<sl_viewer_intents::RequestModeration>()
             .add_message::<sl_viewer_intents::OpenPay>()
             .add_message::<sl_viewer_intents::OpenAvatarTextures>()
             .add_message::<sl_viewer_intents::DumpAppearanceXml>()
@@ -971,6 +976,8 @@ struct AvatarMenuOut<'w> {
     lod_resets: MessageWriter<'w, sl_viewer_world_avatar::skeleton_reset::ResetMeshLod>,
     /// A turn of the own avatar towards the picked one.
     turns: MessageWriter<'w, sl_viewer_world_view::avatar_align::AlignAvatar>,
+    /// A Freeze or an Eject.
+    moderations: MessageWriter<'w, crate::intents::RequestModeration>,
 }
 
 /// Rewrite the pick inspector each frame with what a pick at the cursor would
@@ -1261,7 +1268,7 @@ pub fn resolve_right_click_pick(
 /// conditions, and stash the target for the action handler.
 fn open_avatar_menu(
     mut requests: MessageReader<OpenAvatarMenu>,
-    facts: MenuConditionFacts,
+    (facts, avatars): (MenuConditionFacts, Res<AvatarState>),
     exceptions: Res<crate::avatar_render_settings::AvatarRenderSettings>,
     rlv: RlvGate,
     mut target: ResMut<AvatarMenuTarget>,
@@ -1274,6 +1281,7 @@ fn open_avatar_menu(
         ground_sit,
         friends,
         facing,
+        moderation,
     } = facts;
     for request in requests.read() {
         target.agent = Some(request.agent);
@@ -1304,6 +1312,7 @@ fn open_avatar_menu(
             if facing.can_face(request.agent) {
                 conditions.push(TARGET_FACEABLE);
             }
+            conditions.extend(moderation.conditions(&avatars, &[request.agent]));
             // The Render sub-pie greys out the decision already in force for
             // this person, so the pie also *reads* their standing exception.
             conditions.extend(render_pie_conditions(exceptions.setting_of(request.agent)));
@@ -1356,6 +1365,7 @@ fn handle_avatar_menu_actions(
         mut resets,
         mut lod_resets,
         mut turns,
+        mut moderations,
     } = out;
     for action in actions.read() {
         if action.element != AVATAR_MENU_ELEMENT && action.element != ATTACHMENT_MENU_ELEMENT {
@@ -1380,6 +1390,14 @@ fn handle_avatar_menu_actions(
                     action.action == "derender-blacklist",
                 ));
             }
+            continue;
+        }
+        // Freeze and Eject: the avatar, or the attachment's wearer.
+        if let Some(moderation) = action_named(action.action) {
+            moderations.write(crate::intents::RequestModeration {
+                action: moderation,
+                targets: vec![agent],
+            });
             continue;
         }
         // The per-avatar render exception (`viewer-avatar-complexity-limit`),
@@ -1969,6 +1987,16 @@ mod tests {
             profile.enabled,
             "Profile is wired to the profile floater and must be enabled"
         );
+        // Freeze and Eject follow the agent's right over the land.
+        for point in [Compass::East, Compass::West] {
+            let without = resolve_slots(&super::OTHER_MORE_PIE, &PieConditions::default());
+            assert!(!slot_at(&without, point)?.enabled);
+            let with = resolve_slots(
+                &super::OTHER_MORE_PIE,
+                &PieConditions::new([super::COND_MODERATE_LAND]),
+            );
+            assert!(slot_at(&with, point)?.enabled);
+        }
         // The proof that the sentinel is what disables them: hold it, and they
         // light up. The live viewer never does this.
         let held = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::new([UNIMPLEMENTED]));

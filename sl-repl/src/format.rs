@@ -663,6 +663,7 @@ const fn command_name(command: &Command) -> &'static str {
         Command::RequestRegionTerrainDownload { .. } => "request_region_terrain_download",
         Command::RequestRegionTerrainUpload { .. } => "request_region_terrain_upload",
         Command::UpdateEstateAccess { .. } => "update_estate_access",
+        Command::BanFromEstate { .. } => "ban_from_estate",
         Command::KickEstateUser { .. } => "kick_estate_user",
         Command::TeleportHomeUser { .. } => "teleport_home_user",
         Command::TeleportHomeAllUsers => "teleport_home_all_users",

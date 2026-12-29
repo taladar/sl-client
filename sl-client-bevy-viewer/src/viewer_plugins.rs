@@ -1007,6 +1007,10 @@ impl Plugin for ViewerUiPlugins {
             // confirming what was sent. After NotificationHostPlugin, whose dialog it
             // raises and whose answer it reads.
             .add_plugins(crate::add_friend::AddFriendPlugin)
+            // The moderation path (viewer-avatar-moderation-actions): the one prompted
+            // way a Freeze, an Eject or an Estate entry of any avatar menu reaches the
+            // wire. After NotificationHostPlugin for the same reason.
+            .add_plugins(sl_viewer_people::moderation::ModerationPlugin)
             // The presence modes (viewer-do-not-disturb-away): Away / auto-AFK, Do Not
             // Disturb and the two autorespond modes, their signalled-animation wire
             // writes, and the canned IM replies they send. After the conversations

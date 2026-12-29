@@ -55,7 +55,7 @@
 //!   unnamed (the blacklist shows a placeholder).
 //!
 //! On the **other** pie the avatar-derived slices — **IM**, **Mute >**, **Add
-//! as Friend** — act on the *wearer* and reuse the avatar pie's dispatch
+//! as Friend**, **Freeze**, **Eject** — act on the *wearer* and reuse the avatar pie's dispatch
 //! wholesale: this module's opener stores the wearer in
 //! [`AvatarMenuTarget`] and the shared handler in [`crate::avatar_menu`]
 //! accepts this menu's element, so those actions run through exactly the code
@@ -118,6 +118,7 @@ use crate::world_api::FLAGS_HANDLE_TOUCH;
 use crate::world_api::ObjectPickSummary;
 use crate::world_api::ObjectState;
 use crate::world_api::rlv_gate::RlvGate;
+use sl_viewer_map::moderation::COND_MODERATE_LAND;
 
 /// The `element` both attachment pies attribute their [`UiAction`]s to.
 ///
@@ -572,7 +573,7 @@ static OTHER_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-freeze",
                 action: "freeze",
-                when: Some(UNIMPLEMENTED),
+                when: Some(COND_MODERATE_LAND),
             }),
         },
         PieEntry {
@@ -604,7 +605,7 @@ static OTHER_MORE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-eject",
                 action: "eject",
-                when: Some(UNIMPLEMENTED),
+                when: Some(COND_MODERATE_LAND),
             }),
         },
         PieEntry {
@@ -784,6 +785,7 @@ fn open_attachment_menu(
         ground_sit,
         friends,
         facing,
+        moderation,
     } = facts;
     for request in requests.read() {
         // The wearer: resolved by the avatar pick, or looked up from the
@@ -846,6 +848,7 @@ fn open_attachment_menu(
             if facing.can_face(wearer) {
                 conditions.push(TARGET_FACEABLE);
             }
+            conditions.extend(moderation.conditions(&avatars, &[wearer]));
             if display.can_show_name(wearer.uuid()) {
                 conditions.push(TARGET_NAME_SHOWN);
                 // Pay pays the wearer (`EnablePayAvatar`).
