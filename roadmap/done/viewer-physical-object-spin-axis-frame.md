@@ -2,7 +2,7 @@
 id: viewer-physical-object-spin-axis-frame
 title: A physical object is turned about its own axis instead of the region's
 topic: viewer
-status: bugs
+status: done
 origin: viewer-object-target-omega-spin (2026-12-29)
 refs: [viewer-object-target-omega-spin, viewer-p31-2]
 ---
@@ -33,3 +33,10 @@ Multiply the other way round (`delta.mul_quat(rotation)`), as `ObjectSpin::spin`
 does for objects that are not physical, and extend the unit test
 `angular_step_rotates_about_axis`, which only starts from the unturned rotation,
 with a tilted object.
+
+## As implemented (2026-12-30)
+
+As planned, with the tilted object as a unit test of its own that runs through
+`advance_motion`. The order was checked against the component formulas of
+`llquaternion.cpp`: its `a * b` is the Hamilton product `b ⊗ a`. Not checked on
+a live grid.

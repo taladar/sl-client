@@ -835,6 +835,10 @@ fn dead_reckon(
 /// `LLViewerObject::applyAngularVelocity` (a delta quaternion about the normalised
 /// angular-velocity axis). A near-zero angular velocity leaves the rotation
 /// unchanged.
+///
+/// The axis is in the region's frame, not the object's own, so the delta turns the
+/// object after its rotation so far (the reference's `getRotation() * dQ`, which
+/// reads left to right).
 fn angular_step(rotation: Quat, angular_velocity: [f32; 3], dt: f32) -> Quat {
     let [ax, ay, az] = angular_velocity;
     let omega_sq = ax * ax + ay * ay + az * az;
@@ -844,8 +848,8 @@ fn angular_step(rotation: Quat, angular_velocity: [f32; 3], dt: f32) -> Quat {
     let omega = omega_sq.sqrt();
     let angle = omega * dt;
     let axis = Vec3::new(ax / omega, ay / omega, az / omega);
-    rotation
-        .mul_quat(Quat::from_axis_angle(axis, angle))
+    Quat::from_axis_angle(axis, angle)
+        .mul_quat(rotation)
         .normalize()
 }
 
@@ -3165,6 +3169,37 @@ mod tests {
         assert!(rotated.abs_diff_eq(expected, 1.0e-5) || rotated.abs_diff_eq(-expected, 1.0e-5));
         let still = angular_step(Quat::IDENTITY, [0.0, 0.0, 0.0], 1.0);
         assert!(still.abs_diff_eq(Quat::IDENTITY, 1.0e-6));
+    }
+
+    /// A tilted object turns about the region's axis, not its own: one lying on
+    /// its side that spins about the vertical swings round level, where its own Z
+    /// would have it roll.
+    #[test]
+    fn angular_step_turns_a_tilted_object_about_the_region_axis() {
+        let quarter = core::f32::consts::FRAC_PI_2;
+        let on_its_side = Quat::from_rotation_x(quarter);
+        let mut motion = moving([0.0; 3], [0.0, 0.0, quarter], on_its_side);
+        for _frame in 0_u8..2 {
+            advance_motion(
+                &mut motion,
+                [true; 4],
+                0.5,
+                1.0,
+                0.0,
+                CrossingPolicy::FIXED,
+                |_x, _y| None,
+            );
+        }
+        // The tilt leaves the object's X level and stands its Y up. A quarter turn
+        // about the vertical takes X to Y and leaves the standing Y alone.
+        near3(
+            motion.rotation.mul_vec3(Vec3::X).to_array(),
+            [0.0, 1.0, 0.0],
+        );
+        near3(
+            motion.rotation.mul_vec3(Vec3::Y).to_array(),
+            [0.0, 0.0, 1.0],
+        );
     }
 
     /// The height clamps: an object predicted above the region ceiling is capped

@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 231 |
 | blocked | 32 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1803 |
+| bugs | 7 |
+| done | 1804 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2270** |
@@ -998,7 +998,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -1011,8 +1011,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   hides it
 - [`viewer-near-avatar-stuck-coarse-sphere`](bugs/viewer-near-avatar-stuck-coarse-sphere.md)
   — A nearby avatar stays a coarse sphere even as the camera closes in
-- [`viewer-physical-object-spin-axis-frame`](bugs/viewer-physical-object-spin-axis-frame.md)
-  — A physical object is turned about its own axis instead of the region's
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
 
@@ -1023,7 +1021,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1803)
+## done (1804)
 
 ### protocol
 
@@ -2916,6 +2914,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-physical-object-motion-not-smooth`](done/viewer-physical-object-motion-not-smooth.md)
   — Physical object (vehicle) motion is not as smooth as it should be between
   updates
+- [`viewer-physical-object-spin-axis-frame`](done/viewer-physical-object-spin-axis-frame.md)
+  — A physical object is turned about its own axis instead of the region's
 - [`viewer-physics-static-prim-colliders`](done/viewer-physics-static-prim-colliders.md)
   — Colliders for all prims — a shared avian spatial index
 - [`viewer-pie-label-width-alternates`](done/viewer-pie-label-width-alternates.md)
