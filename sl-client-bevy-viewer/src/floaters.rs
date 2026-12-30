@@ -483,6 +483,17 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: sl_viewer_world_avatar::hover_floater::HOVER_HEIGHT_FLOATER_ID,
+        summary: "Set Hover Height: the slider that raises or sinks the own avatar, its step \
+                  and reset buttons, and whether the camera goes along.",
+        spec: sl_viewer_world_avatar::hover_floater::hover_height_floater_spec,
+        content: sl_viewer_world_avatar::hover_floater::spawn_hover_height_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_edit_hover_height.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: "inventory",
         summary: "Inventory: the tab / expand / collapse toolbar, the search field and the \
                   virtualized folder tree — the viewer's largest window.",

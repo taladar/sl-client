@@ -2,7 +2,7 @@
 id: viewer-hover-height
 title: Avatar hover-height setting
 topic: viewer
-status: ready
+status: done
 origin: user request (2026-07)
 refs: [viewer-quick-preferences, viewer-preferences-floater, viewer-agent-hover-height-ingest, protocol-arrival-preferences-not-the-stored-set]
 ---
@@ -74,3 +74,37 @@ plumbing, `LLVOAvatar::setHoverOffset`.
 
 Builds on: `api-g14` `AgentPreferences` caps and the decoded
 `AvatarAppearance.hover_height`.
+
+## Done (2026-12-30)
+
+- **The setting** is `AvatarHoverOffsetZ`, per avatar, held to ±3 m. It is the
+  one place the height is kept: the window, Quick Preferences, the
+  `/zoffset_…` chat commands and RLV's `@adjustheight` all write it, and
+  `sl-viewer-world-avatar`'s `hover` module applies it and sends it. The chat
+  commands and `@adjustheight` were held to ±2 m before and only sent it.
+- **Applied at once** to our own avatar, whose appearance no longer has a say
+  in it. It is sent at each login, zero included, and then on each change; a
+  dragged slider sends only where it is let go.
+- **Where a region does not enable hover height** the avatar stands at zero,
+  and the window's and Quick Preferences' controls and the pie slices are
+  greyed.
+- **The Hover Height window** (`floater_edit_hover_height.xml`) opens from
+  Appearance ▸ Hover Height on the own avatar's and attachments' pies: the
+  slider, `-` / `0` / `+` (1 cm, 10 cm with `Alt`, 1 mm with `Ctrl` or
+  `Shift`) and the camera checkbox.
+- **The camera** leaves the height out unless `HoverHeightAffectsCamera` is
+  on. Mouselook and a scripted sit camera are unchanged.
+
+Differences from the reference: the window has the size of its content and
+cannot be widened, its slider has no field to type a height into, and with
+the camera checkbox on both the camera and the point it looks at follow, not
+the camera alone. A `quick_preferences.json` written before this does not get
+the new entry by itself.
+
+Tests: unit tests for what is sent and when, for regions without support, the
+buttons' steps, the greying, the pies, the camera and the chat commands; the
+full-stack hover test lifts our own avatar by the setting; and an end-to-end
+test opens the window from the pie, uses its slider, buttons and checkbox, and
+finds the height again after a relog.
+
+Not checked live.

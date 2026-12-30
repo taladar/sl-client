@@ -54,6 +54,7 @@ use crate::settings::ViewerSettings;
 use crate::settings_binding::SettingBinding;
 use crate::world_api::rlv::{RlvCameraControls, RlvForcedFov};
 use crate::world_api::{FirstPersonAvatarVisible, ViewerCamera};
+use sl_viewer_settings::keys::hover_height::SETTING_HOVER_AFFECTS_CAMERA;
 use sl_viewer_world_scene::viewer_camera::{
     DEFAULT_FIELD_OF_VIEW, MAX_FIELD_OF_VIEW, MIN_FIELD_OF_VIEW, clamp_field_of_view,
 };
@@ -469,6 +470,9 @@ fn refresh_camera_tuning(settings: Option<Res<ViewerSettings>>, mut tuning: ResM
         invert_mouse_y: store
             .get_bool(SETTING_INVERT_MOUSE)
             .unwrap_or(defaults.invert_mouse_y),
+        hover_affects_camera: store
+            .get_bool(SETTING_HOVER_AFFECTS_CAMERA)
+            .unwrap_or(defaults.hover_affects_camera),
     };
     if *tuning != next {
         *tuning = next;

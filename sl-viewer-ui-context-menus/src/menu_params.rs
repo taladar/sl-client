@@ -33,4 +33,6 @@ pub(crate) struct MenuConditionFacts<'w, 's> {
     pub(crate) facing: sl_viewer_world_view::avatar_align::AvatarFacing<'w, 's>,
     /// Which avatars the agent may moderate, for Freeze and Eject.
     pub(crate) moderation: sl_viewer_map::moderation::AvatarModeration<'w, 's>,
+    /// Whether the region takes a hover height, for Hover Height.
+    pub(crate) hover: Res<'w, crate::world_api::HoverHeightSupport>,
 }

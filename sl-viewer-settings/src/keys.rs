@@ -541,6 +541,29 @@ pub mod particles {
     pub const SETTING_MAX_PARTICLES: &str = "RenderMaxPartCount";
 }
 
+/// The own avatar's hover height, owned by `sl-viewer-world-avatar`'s `hover`,
+/// drawn on the quick-preferences panel and in the Hover Height window, and
+/// written by the chat command line and RLV's `@adjustheight` too. In the
+/// `[avatar.hover]` section.
+pub mod hover_height {
+    /// How far the own avatar is raised (or, below zero, sunk), metres: the
+    /// reference's `AvatarHoverOffsetZ`. Per avatar.
+    pub const SETTING_HOVER_HEIGHT: &str = "AvatarHoverOffsetZ";
+
+    /// Whether the third-person camera goes up and down with the hover height
+    /// (the reference's `HoverHeightAffectsCamera`). Global.
+    pub const SETTING_HOVER_AFFECTS_CAMERA: &str = "HoverHeightAffectsCamera";
+
+    /// The lowest hover height, metres (`MIN_HOVER_Z`, `llvoavatar.cpp`).
+    pub const MIN_HOVER_HEIGHT: f32 = -3.0;
+
+    /// The highest hover height, metres (`MAX_HOVER_Z`, `llvoavatar.cpp`).
+    pub const MAX_HOVER_HEIGHT: f32 = 3.0;
+
+    /// The step of a hover-height slider, metres.
+    pub const HOVER_HEIGHT_STEP: f32 = 0.001;
+}
+
 /// The in-world property-line toggle owned by `sl-viewer-world-scene`'s
 /// `parcel_borders`, drawn on the preferences move & view tab. Its sibling
 /// `ShowParcelOwners` is named by the scene and the land tool only, so it stays

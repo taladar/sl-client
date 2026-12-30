@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 137 |
-| ready | 230 |
+| ready | 229 |
 | blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1806 |
+| done | 1807 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2271** |
@@ -329,7 +329,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (230)
+## ready (229)
 
 ### viewer
 
@@ -498,8 +498,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Group titles & favourite groups quick-switch
 - [`viewer-highlight-transparent`](ready/viewer-highlight-transparent.md) —
   Highlight Transparent view mode (blocked by `viewer-input-action-map` (done))
-- [`viewer-hover-height`](ready/viewer-hover-height.md) — Avatar hover-height
-  setting
 - [`viewer-i18n-agent-language`](ready/viewer-i18n-agent-language.md) — Send
   agent-language preference to the grid
 - [`viewer-i18n-chat-translation`](ready/viewer-i18n-chat-translation.md) —
@@ -1018,7 +1016,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1806)
+## done (1807)
 
 ### protocol
 
@@ -2125,6 +2123,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   surroundings
 - [`viewer-horizon-thin-line-flashes`](done/viewer-horizon-thin-line-flashes.md)
   — Flashes along a thin line near the horizon
+- [`viewer-hover-height`](done/viewer-hover-height.md) — Avatar hover-height
+  setting
 - [`viewer-hover-text`](done/viewer-hover-text.md) — Object hover text
   (llSetText floating text)
 - [`viewer-hover-text-colour-change-not-redrawn`](done/viewer-hover-text-colour-change-not-redrawn.md)

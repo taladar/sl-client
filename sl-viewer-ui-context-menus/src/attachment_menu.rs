@@ -101,8 +101,8 @@ use bevy::prelude::*;
 use sl_client_bevy::{AgentKey, Command, SlAgentParcel, SlCommand, SurfaceInfo};
 
 use crate::avatar_menu::{
-    AvatarMenuTarget, OTHER_MUTE_PIE, SELF_RESET_PIE, SELF_SITTING, SELF_STANDING, TARGET_FACEABLE,
-    TARGET_NAME_SHOWN, TARGET_NOT_FRIEND, TARGET_PAYABLE,
+    AvatarMenuTarget, HOVER_HEIGHT_TAKEN, OTHER_MUTE_PIE, SELF_RESET_PIE, SELF_SITTING,
+    SELF_STANDING, TARGET_FACEABLE, TARGET_NAME_SHOWN, TARGET_NOT_FRIEND, TARGET_PAYABLE,
 };
 use crate::derender::RequestDerender;
 use crate::edit_tool::BuildToolsSurfaces;
@@ -259,7 +259,7 @@ static SELF_MORE_PIE: PieMenuDef = PieMenuDef {
 /// XML lays the same actions out differently (separators at north / north-west
 /// / south-west; Dump XML at south, Hover Height at south-east) and omits the
 /// Texture Refresh / Textures slices, so this pins the attachment layout.
-static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
+pub(crate) static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-attachment-appearance",
     entries: &[
         PieEntry {
@@ -295,7 +295,7 @@ static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-hover-height",
                 action: "hover-height",
-                when: Some(UNIMPLEMENTED),
+                when: Some(HOVER_HEIGHT_TAKEN),
             }),
         },
     ],
@@ -786,6 +786,7 @@ fn open_attachment_menu(
         friends,
         facing,
         moderation,
+        hover,
     } = facts;
     for request in requests.read() {
         // The wearer: resolved by the avatar pick, or looked up from the
@@ -839,6 +840,9 @@ fn open_attachment_menu(
             }
             if !request.hud && verdicts.drop {
                 conditions.push(TARGET_DROPPABLE);
+            }
+            if hover.enabled() {
+                conditions.push(HOVER_HEIGHT_TAKEN);
             }
             &ATTACHMENT_SELF_PIE
         } else {

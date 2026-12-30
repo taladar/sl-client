@@ -8,6 +8,7 @@ use sl_settings::{Scope, SettingValue, SettingsStore};
 use sl_viewer_gestures::GestureChatStep;
 use sl_viewer_intents::{ClearNearbyChat, NearbyChatNotice};
 use sl_viewer_settings::ViewerSettings;
+use sl_viewer_settings::keys::hover_height::SETTING_HOVER_HEIGHT;
 use sl_viewer_world_api::{AvatarState, SETTING_USE_AO, SetAoSitOverride};
 
 use crate::parse::{Amount, AoCommand};
@@ -45,6 +46,12 @@ fn test_app() -> App {
         SETTING_USE_AO,
         SettingValue::Bool(false),
         "setting-desc-UseAO",
+    );
+    settings.register_in(
+        &["test"],
+        SETTING_HOVER_HEIGHT,
+        SettingValue::F32(0.0),
+        "setting-desc-AvatarHoverOffsetZ",
     );
     settings.mark_account_loaded_for_test();
     app.insert_resource(settings)
@@ -259,8 +266,39 @@ fn reports_are_announced_on_a_channel() {
     );
 }
 
-/// Standing, going home, offering a teleport, the hover steps and clearing
-/// chat each send what the reference sends.
+/// The hover commands write the per-avatar setting: a step from what is set, a
+/// height kept within the 3 m either way, a change by an amount, and zero.
+#[test]
+fn hover_commands_set_the_hover_height() {
+    let mut app = test_app();
+    let mut heights = Vec::new();
+    for command in [
+        ChatCommand::HoverUp,
+        ChatCommand::HoverUp,
+        ChatCommand::HoverDown,
+        ChatCommand::Hover(Some(Some(Amount::Absolute(5.0)))),
+        ChatCommand::HoverReset,
+        ChatCommand::Hover(Some(Some(Amount::Absolute(-5.0)))),
+    ] {
+        run(&mut app, command);
+        heights.push(
+            app.world()
+                .resource::<ViewerSettings>()
+                .store()
+                .get_f32(SETTING_HOVER_HEIGHT)
+                .unwrap_or(f32::NAN),
+        );
+    }
+    let expected = [0.05, 0.1, 0.05, 3.0, 0.0, -3.0];
+    assert_eq!(heights.len(), expected.len());
+    for (got, want) in heights.iter().zip(expected) {
+        assert!((got - want).abs() < 1e-6, "{heights:?}");
+    }
+    assert!(drain_wire(&mut app).is_empty());
+}
+
+/// Standing, going home, offering a teleport and clearing chat each send what
+/// the reference sends.
 #[test]
 fn simple_commands_reach_the_wire() {
     let mut app = test_app();
@@ -268,14 +306,9 @@ fn simple_commands_reach_the_wire() {
     run(&mut app, ChatCommand::StandUp);
     run(&mut app, ChatCommand::TeleportHome);
     run(&mut app, ChatCommand::OfferTeleport(Some(friend)));
-    run(&mut app, ChatCommand::HoverUp);
-    run(
-        &mut app,
-        ChatCommand::Hover(Some(Some(Amount::Absolute(5.0)))),
-    );
     run(&mut app, ChatCommand::ClearChat);
     let wire = drain_wire(&mut app);
-    assert_eq!(wire.len(), 5, "{wire:?}");
+    assert_eq!(wire.len(), 3, "{wire:?}");
     assert!(matches!(wire.first(), Some(Command::Stand)), "{wire:?}");
     assert!(
         matches!(
@@ -292,19 +325,6 @@ fn simple_commands_reach_the_wire() {
         ),
         "{wire:?}"
     );
-    let hovers: Vec<f64> = wire
-        .iter()
-        .filter_map(|command| match command {
-            Command::SetAgentPreferences(preferences) => preferences.hover_height,
-            _other => None,
-        })
-        .collect();
-    // The step's 0.05 from a zero hover, and 5 m kept within the grid's 2 m.
-    let expected = [0.05_f64, 2.0];
-    assert_eq!(hovers.len(), expected.len(), "{hovers:?}");
-    for (got, want) in hovers.iter().zip(expected) {
-        assert!((got - want).abs() < 1e-6, "{hovers:?}");
-    }
     assert_eq!(
         drain_reports(&mut app),
         vec![

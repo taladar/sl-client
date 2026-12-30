@@ -19,8 +19,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AgentKey, AgentPreferences, Command, GroupKey, GroupRoleKey, ObjectKey, RegionCoordinates,
-    SlCommand, SlEvent, SlSessionEvent, Vector,
+    AgentKey, Command, GroupKey, GroupRoleKey, ObjectKey, RegionCoordinates, SlCommand, SlEvent,
+    SlSessionEvent, Vector,
 };
 use sl_rlv::{
     ISSUER_WAIT_SECONDS, RlvActionSource, RlvActions, RlvAgentFacts, RlvBehaviour, RlvCameraFocus,
@@ -39,7 +39,9 @@ use sl_viewer_world_api::rlv::{
 use sl_viewer_world_api::rlv_gate::RlvWorldView;
 use sl_viewer_world_api::rlv_inventory::{RlvInventoryMirror, RlvOutfitRequest, own_outfit};
 use sl_viewer_world_api::{AvatarControls, AvatarState, ObjectState, SelfGroundSit};
-use sl_viewer_world_api::{CameraLook, CameraLookTarget, CameraRequest, ViewerCamera};
+use sl_viewer_world_api::{
+    CameraLook, CameraLookTarget, CameraRequest, SetHoverHeight, ViewerCamera,
+};
 use uuid::Uuid;
 
 /// Something a forced command asks of the world, carried out once the line has
@@ -615,6 +617,8 @@ pub(crate) struct RlvForceParams<'w, 's> {
     commands: MessageWriter<'w, SlCommand>,
     /// Where an outfit change goes.
     outfit: MessageWriter<'w, RlvOutfitRequest>,
+    /// Where a hover height goes, to be stored and sent as the user's is.
+    hover: MessageWriter<'w, SetHoverHeight>,
     /// Holds a forced teleport to the end: it offers no Cancel.
     teleport_lock: ResMut<'w, RlvTeleportCancelLock>,
     /// The camera's side of RLV: the view the forced offsets write, the
@@ -902,14 +906,7 @@ impl RlvForceParams<'_, '_> {
                 }
             }
             RlvWorldAction::HoverHeight(height) => {
-                let preferences = AgentPreferences {
-                    hover_height: Some(f64::from(height)),
-                    ..AgentPreferences::default()
-                };
-                self.commands
-                    .write(SlCommand(Command::SetAgentPreferences(Box::new(
-                        preferences,
-                    ))));
+                self.hover.write(SetHoverHeight(height));
             }
             RlvWorldAction::CameraFov { radians, clamped } => {
                 self.camera.fov.force(radians, clamped);

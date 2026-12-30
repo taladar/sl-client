@@ -328,6 +328,20 @@ avatar-align-face-nearest = Face nearest avatar
 # The same on the small form, where there is no room for more.
 avatar-align-face-short = Face
 
+## The Hover Height floater (viewer-hover-height) — how far the own avatar is
+## raised above the ground, or sunk into it.
+
+hover-height-title = Set Hover Height
+hover-height-label = Height
+hover-height-affects-camera = Affect camera view
+# The buttons beside the checkbox, and what a screen reader calls them.
+hover-height-lower = -
+hover-height-lower-name = Lower your avatar
+hover-height-reset = 0
+hover-height-reset-name = Set the hover height back to zero
+hover-height-raise = +
+hover-height-raise-name = Raise your avatar
+
 ## The Asset Blacklist floater (viewer-derender-blacklist) — everything this
 ## avatar has derendered (dropped from its own view), and the way back.
 
@@ -5838,6 +5852,7 @@ quick-prefs-quality = Quality preset
 quick-prefs-master-volume = Master volume
 quick-prefs-friends-only = Show friends only
 quick-prefs-avatar-complexity = Max avatar complexity
+quick-prefs-hover-height = Hover height
 quick-prefs-probe-dynamic = Avatars in reflections
 
 # In-world hover tooltips (viewer-hover-tooltips): the static labels the tip
@@ -6674,6 +6689,7 @@ setting-desc-AutorespondNonFriendsResponse = The automatic reply sent to non-fri
 setting-desc-AutorespondResponse = The automatic reply sent to IMs while in autorespond mode
 setting-desc-AutoresponseItemUUID = The inventory item sent with every autoresponse (item id; empty = none)
 setting-desc-AvatarFeathering = Avatar-motion feathering (less is softer)
+setting-desc-AvatarHoverOffsetZ = How far, in metres, your avatar is raised above the ground, or sunk into it below zero
 setting-desc-AvatarSitOnAway = Sit the avatar down while away, standing back up on return
 setting-desc-AvatarTurnRate = How fast the left / right keys turn the avatar, radians per second
 setting-desc-AwayAvatarResponse = The automatic reply sent to IMs while away
@@ -6785,6 +6801,7 @@ setting-desc-FirstPersonAvatarVisible = Show my own avatar (and its attachments)
 setting-desc-FlycamFeathering = Flycam feathering (less is softer)
 setting-desc-FramePerSecondLimit = The frame-rate cap, frames per second, while FSLimitFramerate is on
 setting-desc-HideOwnGroupTitle = Hide my group title, on my name tag and from everyone else (Second Life honours it; OpenSim ignores it)
+setting-desc-HoverHeightAffectsCamera = Move the third-person camera up and down with your avatar's hover height
 setting-desc-HoverTextFadeDistance = Distance in metres at which floating object text starts to fade
 setting-desc-HoverTextFadeRange = Metres past the fade start at which floating object text is hidden
 setting-desc-HttpProxy = The HTTP proxy as host:port, e.g. 127.0.0.1:8888 (takes effect on restart)

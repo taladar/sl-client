@@ -62,6 +62,9 @@ use crate::ui_font::UiFont;
 use crate::ui_slider::{SliderFormat, SliderLabels, SliderStyle, spawn_slider};
 use crate::ui_spawn::{self, ButtonKind, ButtonSpec, UiLabel};
 use crate::world_api::rlv::{RlvSession, can_pick_environment_presets};
+use sl_viewer_settings::keys::hover_height::{
+    HOVER_HEIGHT_STEP, MAX_HOVER_HEIGHT, MIN_HOVER_HEIGHT, SETTING_HOVER_HEIGHT,
+};
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::semantic::LabelledBy;
 use sl_viewer_ui_widgets::floater_persist::FloaterOpenExempt;
@@ -251,6 +254,19 @@ fn default_entries() -> Vec<QuickPrefEntry> {
             min: 0.0,
             max: crate::avatar_complexity::MAX_COMPLEXITY_SLIDER_MAX,
             increment: crate::avatar_complexity::MAX_COMPLEXITY_SLIDER_STEP,
+        },
+        // How far the own avatar is raised (viewer-hover-height): nudged with
+        // every change of shoes. Greyed by `sl-viewer-world-avatar` where the
+        // region takes none.
+        QuickPrefEntry {
+            control_name: SETTING_HOVER_HEIGHT.to_owned(),
+            label: QuickPrefLabel::Key("quick-prefs-hover-height".to_owned()),
+            scope: Scope::Account,
+            kind: QuickPrefKind::Slider,
+            integer: false,
+            min: MIN_HOVER_HEIGHT,
+            max: MAX_HOVER_HEIGHT,
+            increment: HOVER_HEIGHT_STEP,
         },
         // Draw only friends' avatars (viewer-render-friends-only) — the
         // crowded-event escape hatch, reached for exactly when the machine is

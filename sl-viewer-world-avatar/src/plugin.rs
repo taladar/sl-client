@@ -128,6 +128,8 @@ fn register_state(app: &mut App) {
     app.init_resource::<sl_viewer_world_api::rlv::RlvExtFacts>();
     app.add_message::<WearableAssetFetched>();
     app.add_message::<RefetchAvatarTextures>();
+    app.init_resource::<sl_viewer_world_api::HoverHeightSupport>();
+    app.add_message::<sl_viewer_world_api::SetHoverHeight>();
     app.add_message::<crate::rebake::RebakeOwnAvatar>();
     app.add_message::<crate::force_default_params::ForceOwnParamsToDefault>();
     app.add_plugins(crate::animation_info::AnimationInfoPlugin);

@@ -102,7 +102,16 @@ impl Plugin for AvatarAppearancePlugin {
                 dress_avatar_spheres.after(WorldPhase::AvatarsUpdated),
                 // Both move an already-planted body, so both follow the update
                 // fold, whose queued placement would otherwise undo the move.
-                (apply_avatar_appearance, crate::hover::ingest_hover_offsets)
+                (
+                    apply_avatar_appearance,
+                    crate::hover::ingest_hover_offsets,
+                    (
+                        crate::hover::track_hover_support,
+                        crate::hover::take_hover_requests,
+                        crate::hover::drive_own_hover,
+                    )
+                        .chain(),
+                )
                     .in_set(WorldPhase::AvatarAppearanceApplied)
                     .after(WorldPhase::AvatarsUpdated),
                 // Drive the per-frame runtime morph params (eye blink, body

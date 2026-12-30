@@ -45,12 +45,12 @@ pub const SETGROUP_THROTTLE_SECONDS: f64 = 60.0;
 pub const ISSUER_WAIT_SECONDS: f64 = 30.0;
 
 /// The lowest hover height `@adjustheight` may set, in metres
-/// (`MIN_HOVER_Z`, `llvoavatar.h`).
-pub const MIN_HOVER_Z: f32 = -2.0;
+/// (`MIN_HOVER_Z`, `llvoavatar.cpp`).
+pub const MIN_HOVER_Z: f32 = -3.0;
 
 /// The highest hover height `@adjustheight` may set, in metres
-/// (`MAX_HOVER_Z`, `llvoavatar.h`).
-pub const MAX_HOVER_Z: f32 = 2.0;
+/// (`MAX_HOVER_Z`, `llvoavatar.cpp`).
+pub const MAX_HOVER_Z: f32 = 3.0;
 
 // --------------------------------------------------------------- the command
 

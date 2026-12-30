@@ -911,6 +911,10 @@ impl Plugin for ViewerUiPlugins {
             // on the own avatar and by whom, with Stop, Stop and Revoke and
             // Blacklist. After DerenderPlugin, whose requests its Blacklist writes.
             .add_plugins(AnimationExplorerPlugin)
+            // The Hover Height window (viewer-hover-height), opened from the own
+            // avatar's and attachments' pies, and the greying of every control of
+            // the hover height where the region takes none.
+            .add_plugins(sl_viewer_world_avatar::hover_floater::HoverHeightFloaterPlugin)
             // The RLVa control surface (viewer-rlva-floaters-toggles): the console,
             // the restrictions / locks / strings windows, and the RLVa menu's toggles.
             // They read the one RlvSession the world-API tier holds, so they can go

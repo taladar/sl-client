@@ -4,9 +4,8 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AgentKey, AgentPreferences, ChatType, Command, GlobalCoordinates, Material, ObjectKey,
-    PrimShape, RegionHandle, SlCommand, SlCurrentRegion, SlIdentity, SlRegionIdentity, Uuid,
-    Vector, prim_flags,
+    AgentKey, ChatType, Command, GlobalCoordinates, Material, ObjectKey, PrimShape, RegionHandle,
+    SlCommand, SlCurrentRegion, SlIdentity, SlRegionIdentity, Uuid, Vector, prim_flags,
 };
 use sl_viewer_gestures::GestureChatStep;
 use sl_viewer_intents::{
@@ -15,6 +14,9 @@ use sl_viewer_intents::{
 };
 use sl_viewer_kit::coords::bevy_to_sl_vec;
 use sl_viewer_settings::ViewerSettings;
+use sl_viewer_settings::keys::hover_height::{
+    MAX_HOVER_HEIGHT, MIN_HOVER_HEIGHT, SETTING_HOVER_HEIGHT,
+};
 use sl_viewer_social::groups::GroupsModel;
 use sl_viewer_social::map_tracking::{MapTracking, TrackTarget};
 use sl_viewer_ui_core::i18n::Translator;
@@ -45,12 +47,6 @@ pub const SETTING_MAX_BANDWIDTH: &str = "ThrottleBandwidthKbps";
 /// keeps the camera within; registered by the world view, whose name the
 /// viewer's tests hold this one to.
 pub const SETTING_DRAW_DISTANCE: &str = "RenderFarClip";
-
-/// The lowest hover height the grid takes (`MIN_HOVER_Z`, `llvoavatar.h`).
-const MIN_HOVER_Z: f32 = -2.0;
-
-/// The highest hover height the grid takes (`MAX_HOVER_Z`).
-const MAX_HOVER_Z: f32 = 2.0;
 
 /// The smallest platform side `rezplat` asks for — the reference's
 /// `getRegionMinPrimScale` default.
@@ -549,7 +545,7 @@ pub(crate) fn run_chat_commands(
                 }
             }
             ChatCommand::HoverUp | ChatCommand::HoverDown | ChatCommand::HoverReset => {
-                let current = current_hover(&facts);
+                let current = current_hover(&effects);
                 let step = effects
                     .settings
                     .as_deref()
@@ -565,7 +561,7 @@ pub(crate) fn run_chat_commands(
             ChatCommand::Hover(value) => match value {
                 None => said.push(Report::HoverUsage),
                 Some(Some(amount)) => {
-                    let height = amount.resolve(current_hover(&facts));
+                    let height = amount.resolve(current_hover(&effects));
                     set_hover(height, &mut effects);
                 }
                 Some(None) => {}
@@ -723,25 +719,24 @@ fn object_in_view(facts: &Facts, key: Uuid) -> Option<sl_client_bevy::ScopedObje
         .next()
 }
 
-/// The agent's hover height as the grid last stated it.
-fn current_hover(facts: &Facts) -> f32 {
-    facts
-        .own()
-        .zip(facts.avatars.as_deref())
-        .map_or(0.0, |(own, avatars)| avatars.hover_offset(own))
+/// The agent's hover height, as set.
+fn current_hover(effects: &Effects) -> f32 {
+    effects
+        .settings
+        .as_deref()
+        .and_then(|settings| settings.store().get_f32(SETTING_HOVER_HEIGHT).ok())
+        .unwrap_or(0.0)
 }
 
-/// Ask the grid for the hover height `height`, kept within the grid's range.
+/// Set the hover height to `height`, kept within its range. The setting's
+/// owner, `sl-viewer-world-avatar`, moves the avatar and tells the grid.
 fn set_hover(height: f32, effects: &mut Effects) {
-    let preferences = AgentPreferences {
-        hover_height: Some(f64::from(height.clamp(MIN_HOVER_Z, MAX_HOVER_Z))),
-        ..AgentPreferences::default()
-    };
-    effects
-        .wire
-        .write(SlCommand(Command::SetAgentPreferences(Box::new(
-            preferences,
-        ))));
+    if let Some(settings) = effects.settings.as_deref_mut() {
+        settings.set_account(
+            SETTING_HOVER_HEIGHT,
+            sl_settings::SettingValue::F32(height.clamp(MIN_HOVER_HEIGHT, MAX_HOVER_HEIGHT)),
+        );
+    }
 }
 
 /// Rez `rezplat`'s platform under the agent (`cmdline_rezplat`): a flat

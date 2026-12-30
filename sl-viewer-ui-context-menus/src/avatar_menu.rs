@@ -156,6 +156,10 @@ pub const TARGET_PAYABLE: &str = "target-payable";
 /// Face Towards, the reference's `Avatar.CanFaceTowards`.
 pub const TARGET_FACEABLE: &str = "target-faceable";
 
+/// Holds where the region takes a hover height — enables Hover Height, the
+/// reference's `Edit.EnableHoverHeight`.
+pub const HOVER_HEIGHT_TAKEN: &str = "hover-height-taken";
+
 /// Holds when the picked agent is **not** already pinned to "always draw in
 /// full" — enables More ▸ Render ▸ Fully.
 pub const TARGET_RENDER_NOT_FULLY: &str = "target-render-not-fully";
@@ -713,7 +717,7 @@ static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-hover-height",
                 action: "hover-height",
-                when: Some(UNIMPLEMENTED),
+                when: Some(HOVER_HEIGHT_TAKEN),
             }),
         },
         PieEntry {
@@ -868,6 +872,8 @@ impl Plugin for AvatarMenuPlugin {
             .add_message::<sl_viewer_intents::OpenAvatarTextures>()
             .add_message::<sl_viewer_intents::OpenAppearance>()
             .add_message::<sl_viewer_intents::DumpAppearanceXml>()
+            .init_resource::<crate::world_api::HoverHeightSupport>()
+            .add_message::<sl_viewer_world_avatar::hover_floater::OpenHoverHeight>()
             .add_message::<sl_viewer_world_view::avatar_align::AlignAvatar>()
             .add_systems(
                 Update,
@@ -971,6 +977,8 @@ struct AvatarMenuOut<'w> {
     textures: MessageWriter<'w, crate::intents::OpenAvatarTextures>,
     /// The Appearance window, on what is worn.
     appearance: MessageWriter<'w, crate::intents::OpenAppearance>,
+    /// The Hover Height window.
+    hover: MessageWriter<'w, sl_viewer_world_avatar::hover_floater::OpenHoverHeight>,
     /// An appearance dump.
     dumps: MessageWriter<'w, crate::intents::DumpAppearanceXml>,
     /// A skeleton reset (the Reset sub-pie's first two slices).
@@ -1285,6 +1293,7 @@ fn open_avatar_menu(
         friends,
         facing,
         moderation,
+        hover,
     } = facts;
     for request in requests.read() {
         target.agent = Some(request.agent);
@@ -1299,7 +1308,10 @@ fn open_avatar_menu(
             let sitting = self_sitting(&parcel, &ground_sit);
             (
                 &AVATAR_SELF_PIE,
-                sit_stand_condition(sitting, &rlv).into_iter().collect(),
+                sit_stand_condition(sitting, &rlv)
+                    .into_iter()
+                    .chain(hover.enabled().then_some(HOVER_HEIGHT_TAKEN))
+                    .collect(),
             )
         } else {
             let mut conditions = Vec::new();
@@ -1365,6 +1377,7 @@ fn handle_avatar_menu_actions(
         mut pays,
         mut textures,
         mut appearance,
+        mut hover,
         mut dumps,
         mut resets,
         mut lod_resets,
@@ -1462,6 +1475,10 @@ fn handle_avatar_menu_actions(
                 appearance.write(crate::intents::OpenAppearance {
                     page: crate::intents::AppearancePage::Wearing,
                 });
+            }
+            // `Edit.HoverHeight`, on the same two pies.
+            "hover-height" => {
+                hover.write(sl_viewer_world_avatar::hover_floater::OpenHoverHeight);
             }
             "dump-xml" if action.element == AVATAR_MENU_ELEMENT => {
                 dumps.write(crate::intents::DumpAppearanceXml { agent });
@@ -1954,6 +1971,27 @@ mod tests {
         assert!(live(RenderOverride::Never, Compass::East)?);
         assert!(live(RenderOverride::Never, Compass::North)?);
         assert!(!live(RenderOverride::Never, Compass::West)?);
+        Ok(())
+    }
+
+    /// Hover Height is live on both of the agent's own Appearance pies exactly
+    /// where the region takes a hover height.
+    #[test]
+    fn hover_height_is_live_where_the_region_takes_one() -> Result<(), TestError> {
+        for (pie, point) in [
+            (&super::SELF_APPEARANCE_PIE, Compass::SouthWest),
+            (
+                &crate::attachment_menu::SELF_APPEARANCE_PIE,
+                Compass::SouthEast,
+            ),
+        ] {
+            let without = resolve_slots(pie, &PieConditions::default());
+            let slot = slot_at(&without, point)?;
+            assert_eq!(slot.outcome, SlotOutcome::Action("hover-height"));
+            assert!(!slot.enabled);
+            let with = resolve_slots(pie, &PieConditions::new([super::HOVER_HEIGHT_TAKEN]));
+            assert!(slot_at(&with, point)?.enabled);
+        }
         Ok(())
     }
 

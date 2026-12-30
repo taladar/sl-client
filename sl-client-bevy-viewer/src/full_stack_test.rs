@@ -3373,8 +3373,8 @@ mod tests {
 
     /// **A hover height lifts an avatar that stands still, and it stays up.**
     ///
-    /// Our own avatar and the NPC each take it from their appearance. Neither
-    /// moves, so no object update follows to place it again. What is
+    /// Our own avatar takes it from its settings, the NPC from its appearance.
+    /// Neither moves, so no object update follows to place it again. What is
     /// asked is that the frames after the lift keep it: the dead-reckoner
     /// writes a body's position every frame, and it used to write back the
     /// position from before a re-plant.
@@ -3388,11 +3388,11 @@ mod tests {
             .agent_id
             .ok_or("the viewer has no agent id after login")?;
         let npc = sl_client_bevy::AgentKey::from(sl_fake_grid::fixtures::catalogue::NPC_AGENT);
-        let own_appearance = harness.wait_event("our own appearance", |event| match event {
+        harness.wait_event("our own appearance", |event| match event {
             sl_client_bevy::SlSessionEvent::AvatarAppearance(appearance)
                 if appearance.avatar_id == own && appearance.has_visual_params() =>
             {
-                Some(appearance.as_ref().clone())
+                Some(())
             }
             _ => None,
         })?;
@@ -3409,20 +3409,25 @@ mod tests {
                 (still >= HOVER_HELD_FRAMES).then_some(now)
             })?;
 
-        let npc_appearance = sl_fake_grid::fixtures::catalogue::npc().appearance_record();
-        for appearance in [own_appearance, npc_appearance] {
-            let hovering = sl_client_bevy::AvatarAppearance {
-                hover_height: Some(Vector {
-                    x: 0.0,
-                    y: 0.0,
-                    z: HOVER,
-                }),
-                ..appearance
-            };
-            let agent = harness.agent()?;
-            let now = agent.now();
-            harness.grid(agent.with_sim(|sim| sim.send_avatar_appearance(&hovering, now)))?;
-        }
+        harness
+            .app
+            .world_mut()
+            .resource_mut::<crate::settings::ViewerSettings>()
+            .set_account(
+                sl_viewer_settings::keys::hover_height::SETTING_HOVER_HEIGHT,
+                sl_settings::SettingValue::F32(HOVER),
+            );
+        let hovering = sl_client_bevy::AvatarAppearance {
+            hover_height: Some(Vector {
+                x: 0.0,
+                y: 0.0,
+                z: HOVER,
+            }),
+            ..sl_fake_grid::fixtures::catalogue::npc().appearance_record()
+        };
+        let agent = harness.agent()?;
+        let now = agent.now();
+        harness.grid(agent.with_sim(|sim| sim.send_avatar_appearance(&hovering, now)))?;
 
         harness.run_until("both hover offsets to arrive", |harness| {
             let state = harness.world().resource::<crate::world_api::AvatarState>();

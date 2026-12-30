@@ -551,6 +551,8 @@ impl Plugin for RlvIntakePlugin {
             // drawn, kept with the camera's view and limits.
             .init_resource::<RlvRenderOverrides>()
             .add_message::<CameraRequest>()
+            // What `@adjustheight` sets, stored and sent by the avatar layer.
+            .add_message::<sl_viewer_world_api::SetHoverHeight>()
             .add_systems(Update, sync_rlv_camera.after(drain_rlv_replies))
             // What `@show*` and `@view*` let the display surfaces show.
             .init_resource::<RlvDisplayRules>()

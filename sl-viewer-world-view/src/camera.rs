@@ -176,6 +176,10 @@ pub struct CameraTuning {
     /// Invert the mouselook pitch axis (mouse up looks down) — the reference's
     /// `InvertMouse`. Applies to mouselook only, as the reference does.
     pub invert_mouse_y: bool,
+    /// Whether the third-person camera goes up and down with the avatar's
+    /// hover height — the reference's `HoverHeightAffectsCamera`. Off, the
+    /// view stays where it is while the avatar is raised.
+    pub hover_affects_camera: bool,
 }
 
 impl Default for CameraTuning {
@@ -188,6 +192,7 @@ impl Default for CameraTuning {
             wheel_zoom_disabled: false,
             mouselook_sensitivity_rad_per_px: AIM_SENSITIVITY,
             invert_mouse_y: false,
+            hover_affects_camera: false,
         }
     }
 }
@@ -384,6 +389,18 @@ fn third_person_focus(head: Option<Vec3>, anchor: Vec3, facing: Vec3) -> Vec3 {
                 ),
             )
         }
+    }
+}
+
+/// `focus` as if the avatar had no hover height: lowered by the `hover` it is
+/// drawn raised by, unless the user has the camera follow it (`follows`). The
+/// reference takes it out of the camera's base
+/// (`LLAgentCamera::getAvatarRootPosition`).
+fn without_hover(focus: Vec3, hover: f32, follows: bool) -> Vec3 {
+    if follows {
+        focus
+    } else {
+        vadd(focus, Vec3::new(0.0, -hover, 0.0))
     }
 }
 
@@ -1677,6 +1694,13 @@ impl OwnAvatar<'_, '_> {
         )
     }
 
+    /// How far the own avatar is drawn raised by its hover height, metres.
+    fn hover(&self) -> f32 {
+        self.identity
+            .agent_id
+            .map_or(0.0, |agent| self.avatars.hover_offset(agent))
+    }
+
     /// The own avatar's head-joint world position — see [`own_avatar_head`].
     fn head(&self) -> Option<Vec3> {
         own_avatar_head(
@@ -1967,7 +1991,11 @@ pub(crate) fn position_camera(
                     // An RLV focus offset moves the point looked at from where
                     // the default offset puts it.
                     let focus = vadd(
-                        third_person_focus(head, anchor, facing),
+                        without_hover(
+                            third_person_focus(head, anchor, facing),
+                            own.hover(),
+                            state.tuning.hover_affects_camera,
+                        ),
                         focus_shift(facing, focus_offset),
                     );
                     // The user's `CameraOffsetScale` multiplies the orbit distance
@@ -2009,8 +2037,9 @@ pub(crate) fn position_camera(
                 let head = third_person_focus(own.head(), anchor, facing);
                 let scale = eye_offset_scale.unwrap_or(state.tuning.offset_scale);
                 let (azimuth, elevation, distance) = origin_orbit(&rig, eye_offset);
+                let rest = without_hover(head, own.hover(), state.tuning.hover_affects_camera);
                 let origin = third_person_eye(
-                    vadd(head, focus_shift(facing, focus_offset)),
+                    vadd(rest, focus_shift(facing, focus_offset)),
                     facing,
                     azimuth,
                     elevation,
@@ -2422,6 +2451,17 @@ mod tests {
     };
     use bevy::math::Vec3;
     use sl_viewer_world_api::{CAMERA_OFFSET, CameraRig};
+
+    /// A raised avatar leaves the view where it was, unless the user has the
+    /// camera follow its hover height.
+    #[test]
+    fn the_hover_height_moves_the_view_only_when_asked() {
+        let raised = Vec3::new(1.0, 2.5, 3.0);
+        assert!(
+            super::without_hover(raised, 0.5, false).abs_diff_eq(Vec3::new(1.0, 2.0, 3.0), 1e-6)
+        );
+        assert!(super::without_hover(raised, 0.5, true).abs_diff_eq(raised, 1e-6));
+    }
 
     /// Every resource the plugin's own systems read is registered by the plugin.
     ///

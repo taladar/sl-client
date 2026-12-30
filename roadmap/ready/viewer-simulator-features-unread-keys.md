@@ -24,7 +24,6 @@ viewer reads five of them. The reference viewer acts on these as well
 - `PhysicsShapeTypes` — gates the build tool's physics-shape choice.
 - `AnimatedObjects`, `MaxAgentAttachments` — the animesh triangle limit, and
   the attachment limits on a grid whose login names no benefits (OpenSim).
-- `AvatarHoverHeightEnabled` — gates the hover-height control.
 - `BakesOnMeshEnabled`, `PBRTerrainEnabled`, `PBRTerrainTransformsEnabled`,
   `PBRMaterialSwatchEnabled`, `GLTFEnabled`, `DynamicPathfindingEnabled` —
   each gates the feature it names. Second Life sends `GLTFEnabled` as

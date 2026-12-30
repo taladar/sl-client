@@ -126,6 +126,27 @@ pub enum CameraRequest {
     Look(CameraLook),
 }
 
+/// Set the own avatar's hover height, metres up, as if the user had moved its
+/// slider — RLV's `@adjustheight`. `sl_viewer_world_avatar::hover` holds it to
+/// the range and stores it.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct SetHoverHeight(pub f32);
+
+/// Whether the region the agent is in lets avatars set a hover height
+/// (`SimulatorFeatures`' `AvatarHoverHeightEnabled`): `None` until a region has
+/// said. Kept by `sl_viewer_world_avatar::hover`; a teleport keeps the last
+/// region's answer until the next one's arrives.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HoverHeightSupport(pub Option<bool>);
+
+impl HoverHeightSupport {
+    /// Whether the controls that set a hover height do anything here.
+    #[must_use]
+    pub fn enabled(self) -> bool {
+        self.0 == Some(true)
+    }
+}
+
 /// What [`CameraRequest::Look`] looks at, and from where.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CameraLook {

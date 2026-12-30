@@ -95,6 +95,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::avatars::register_settings,
     crate::stop_animations::register_settings,
     crate::skeleton_reset::register_settings,
+    crate::hover::register_settings,
     crate::hover_text::register_settings,
     crate::hover_tooltip::register_settings,
     crate::avatar_align::register_settings,
@@ -412,6 +413,7 @@ pub(crate) use sl_viewer_spacenav as spacenav;
 mod stand_stop_button;
 mod status_bar;
 pub(crate) use sl_viewer_places::teleport_progress;
+pub(crate) use sl_viewer_world_avatar::hover;
 pub(crate) use sl_viewer_world_avatar::skeleton_reset;
 pub(crate) use sl_viewer_world_avatar::stop_animations;
 pub(crate) use sl_viewer_world_scene::tonemap;

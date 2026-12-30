@@ -151,7 +151,7 @@ fn fly_group_and_height_options() -> Result<(), TestError> {
         return Err("a scaled height did not parse".into());
     };
     assert!((scaled.hover_height(1.0) - 0.15).abs() < 1e-5);
-    assert!((scaled.hover_height(-10.0) - 2.0).abs() < 1e-5, "clamped");
+    assert!((scaled.hover_height(-10.0) - 3.0).abs() < 1e-5, "clamped");
     assert_eq!(parse("@adjustheight=force")?, Err(RlvOutcome::FailedOption));
     Ok(())
 }

@@ -58,6 +58,7 @@ pub mod hand_pose;
 #[cfg(test)]
 mod headless_gpu;
 pub mod hover;
+pub mod hover_floater;
 pub mod ik;
 mod keyframe_constraints;
 pub mod locomotion;
