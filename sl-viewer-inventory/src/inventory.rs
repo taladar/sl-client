@@ -553,6 +553,12 @@ impl InventoryModel {
         &self.wearables
     }
 
+    /// State the legacy worn-wearables set, for a test's inventory.
+    #[cfg(test)]
+    pub(crate) fn set_worn(&mut self, wearables: Vec<Wearable>) {
+        self.wearables = wearables;
+    }
+
     /// The Current Outfit Folder's fetched contents (empty when unknown or not
     /// yet fetched) — the modern worn set, whose links mark items as worn.
     pub(crate) fn cof_items(&self) -> &[ItemInfo] {

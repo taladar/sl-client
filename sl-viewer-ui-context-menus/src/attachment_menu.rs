@@ -279,7 +279,7 @@ static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-attachment-edit-outfit",
                 action: "edit-outfit",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
         PieEntry {

@@ -3,11 +3,12 @@
 //! the timeout.
 
 use super::*;
+use crate::outfits::tests as outfit;
 use core::time::Duration;
 use pretty_assertions::assert_eq;
 use sl_client_bevy::{
-    AssetType, FolderInfo, InventoryFolder, InventoryItem, InventoryKey, Permissions5, SaleInfo,
-    Wearable, WearableType,
+    AssetType, FolderInfo, FolderState, InventoryFolder, InventoryItem, InventoryKey, Permissions5,
+    SaleInfo, Wearable, WearableType,
 };
 
 /// A boxed error so a test can use `?` rather than `unwrap`.
@@ -527,4 +528,175 @@ fn an_unanswered_wear_is_given_up() {
         .advance_by(Duration::from_secs_f32(OUTFIT_WEAR_TIMEOUT_SECS + 1.0));
     app.update();
     assert!(app.world().resource::<PendingOutfitWear>().0.is_none());
+}
+
+/// Ask `app` to do `mode` with the outfit folder `id` and run a frame.
+fn wear_folder(app: &mut App, id: u128, mode: OutfitWearMode) {
+    app.world_mut().write_message(WearOutfitFolder {
+        folder: key(id),
+        mode,
+    });
+    app.update();
+}
+
+/// The model of the outfits' fixtures, worn as the Current Outfit Folder says.
+fn dressed() -> InventoryModel {
+    let mut model = outfit::inventory();
+    model.set_worn(vec![
+        Wearable {
+            wearable_type: WearableType::Shape,
+            item_id: item_key(outfit::SHAPE),
+            asset_id: None,
+        },
+        Wearable {
+            wearable_type: WearableType::Shirt,
+            item_id: item_key(outfit::RED_SHIRT),
+            asset_id: None,
+        },
+        Wearable {
+            wearable_type: WearableType::Shirt,
+            item_id: item_key(outfit::BLUE_SHIRT),
+            asset_id: None,
+        },
+    ]);
+    model
+}
+
+/// The folders `commands` link into the Current Outfit Folder.
+fn linked_folders(commands: &[Command]) -> Vec<InventoryFolderKey> {
+    use sl_client_bevy::InventoryItemOrFolderKey;
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::LinkInventoryItem(link) => match link.linked_id {
+                InventoryItemOrFolderKey::Folder(folder) => Some(folder),
+                InventoryItemOrFolderKey::Item(_) => None,
+            },
+            _other => None,
+        })
+        .collect()
+}
+
+/// A saved outfit is worn by the items its links name, never the links, and
+/// becomes the outfit the Current Outfit Folder names.
+#[test]
+fn a_saved_outfit_wears_the_items_its_links_name() -> Result<(), TestError> {
+    let mut app = app(dressed());
+    wear_folder(&mut app, outfit::OFFICE, OutfitWearMode::Replace);
+    let commands = sent(&mut app);
+    assert_eq!(
+        worn_set(&commands).ok_or("no SetWearing")?,
+        vec![
+            (WearableType::Shirt, item_key(outfit::RED_SHIRT)),
+            (WearableType::Shape, item_key(outfit::SHAPE)),
+        ],
+        "the red shirt, and the shape the outfit lacks"
+    );
+    assert_eq!(linked_folders(&commands), vec![key(outfit::OFFICE)]);
+    Ok(())
+}
+
+/// Adding an outfit stacks its clothing on what is worn and leaves the outfit
+/// named as it was.
+#[test]
+fn an_added_outfit_stacks_its_clothing() -> Result<(), TestError> {
+    let mut model = dressed();
+    let green = 0x7;
+    let mut originals = outfit::originals();
+    let shirt = outfit::wearable(green, "Green shirt", WearableType::Shirt);
+    originals.push(shirt.clone());
+    model.set_items(key(outfit::CLOTHING), &originals);
+    model.set_items(
+        key(outfit::OFFICE),
+        &[outfit::link(0x30, outfit::OFFICE, &shirt, "@400")],
+    );
+    let mut app = app(model);
+    wear_folder(&mut app, outfit::OFFICE, OutfitWearMode::Add);
+    let commands = sent(&mut app);
+    assert_eq!(
+        worn_set(&commands).ok_or("no SetWearing")?,
+        vec![
+            (WearableType::Shape, item_key(outfit::SHAPE)),
+            (WearableType::Shirt, item_key(outfit::RED_SHIRT)),
+            (WearableType::Shirt, item_key(outfit::BLUE_SHIRT)),
+            (WearableType::Shirt, item_key(green)),
+        ]
+    );
+    assert!(
+        !commands
+            .iter()
+            .any(|command| matches!(command, Command::RemoveInventoryItems(_))),
+        "nothing worn is unlinked: {commands:?}"
+    );
+    let layer = commands.iter().find_map(|command| match command {
+        Command::LinkInventoryItem(link) => Some(link.description.as_str()),
+        _other => None,
+    });
+    assert_eq!(layer, Some("@402"), "on top of the two shirts");
+    assert_eq!(linked_folders(&commands), Vec::new());
+    Ok(())
+}
+
+/// Removing an outfit takes its clothing off and leaves its body parts on.
+#[test]
+fn a_removed_outfit_leaves_the_body_parts() -> Result<(), TestError> {
+    let mut app = app(dressed());
+    wear_folder(&mut app, outfit::SUMMER, OutfitWearMode::Remove);
+    assert_eq!(
+        worn_set(&sent(&mut app)).ok_or("no SetWearing")?,
+        vec![(WearableType::Shape, item_key(outfit::SHAPE))]
+    );
+    Ok(())
+}
+
+/// An outfit whose items are not at hand asks for the rest of the inventory
+/// once and is worn when they arrive.
+#[test]
+fn an_outfit_waits_for_what_its_links_name() -> Result<(), TestError> {
+    let mut model = dressed();
+    let coat = outfit::wearable(0x8, "Coat", WearableType::Jacket);
+    model.merge_folders(
+        &[folder(
+            0x130,
+            Some(outfit::ROOT),
+            "Coats",
+            FolderType::None,
+            false,
+        )],
+        false,
+    );
+    model.set_items(
+        key(outfit::OFFICE),
+        &[outfit::link(0x30, outfit::OFFICE, &coat, "@800")],
+    );
+    let mut app = app(model);
+    let asks = |commands: &[Command]| {
+        commands
+            .iter()
+            .filter(|command| {
+                matches!(
+                    command,
+                    Command::QueryInventoryFolder { folder, .. } if *folder == key(0x130)
+                )
+            })
+            .count()
+    };
+    wear_folder(&mut app, outfit::OFFICE, OutfitWearMode::Replace);
+    app.update();
+    let commands = sent(&mut app);
+    assert_eq!(asks(&commands), 1, "{commands:?}");
+    assert_eq!(worn_set(&commands), None, "worn without the coat");
+
+    {
+        let mut model = app.world_mut().resource_mut::<InventoryModel>();
+        model.set_folder_state(key(0x130), FolderState::Loaded { version: 1 });
+        model.set_items(key(0x130), &[coat]);
+    }
+    app.update();
+    let worn = worn_set(&sent(&mut app)).ok_or("no SetWearing")?;
+    assert!(
+        worn.contains(&(WearableType::Jacket, item_key(0x8))),
+        "{worn:?}"
+    );
+    Ok(())
 }

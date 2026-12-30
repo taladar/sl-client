@@ -2036,6 +2036,68 @@ ao-track-add-name = Add a new independent animation track to this state.
 ao-previous-name = Switch to previous animation of the current state.
 ao-next-name = Switch to next animation of the current state.
 
+## The Appearance window (viewer-outfit-editor, floater_my_appearance.xml).
+appearance-title = Appearance
+appearance-tab-outfits = Outfits
+appearance-tab-wearing = Wearing
+appearance-tab-add-more = Add More
+appearance-filter-placeholder = Filter outfits and items
+appearance-col-name = Name
+# Where a saved outfit is worn, unchanged.
+appearance-status-worn = Now wearing: { $name }
+appearance-status-unsaved = Now wearing: { $name } (unsaved changes)
+appearance-status-none = Now wearing no saved outfit
+# After the name of an item or an outfit in the lists.
+appearance-worn = (worn)
+# After the name of a clothing type nothing is worn of.
+appearance-slot-empty = nothing worn
+appearance-attachments = Attachments
+appearance-clothing = Clothing
+appearance-body-parts = Body Parts
+appearance-add-all = All
+appearance-add-objects = Objects
+appearance-type-shape = Shape
+appearance-type-skin = Skin
+appearance-type-hair = Hair
+appearance-type-eyes = Eyes
+appearance-type-shirt = Shirt
+appearance-type-pants = Pants
+appearance-type-shoes = Shoes
+appearance-type-socks = Socks
+appearance-type-jacket = Jacket
+appearance-type-gloves = Gloves
+appearance-type-undershirt = Undershirt
+appearance-type-underpants = Underpants
+appearance-type-skirt = Skirt
+appearance-type-alpha = Alpha
+appearance-type-tattoo = Tattoo
+appearance-type-physics = Physics
+appearance-type-universal = Universal
+appearance-wear = Wear
+appearance-take-off = Take Off
+appearance-save = Save
+appearance-save-as = Save As
+appearance-undo = Undo Changes
+appearance-options = Options
+# The name Save As proposes when no saved outfit is worn.
+appearance-new-outfit = New Outfit
+appearance-menu-replace = Wear - Replace Current Outfit
+appearance-menu-add = Wear - Add to Current Outfit
+appearance-menu-remove = Take Off - Remove from Current Outfit
+appearance-menu-rename = Rename Outfit
+appearance-menu-overwrite = Save to this Outfit
+appearance-menu-delete = Delete Outfit
+appearance-menu-wear = Wear
+appearance-menu-take-off = Take Off
+appearance-menu-edit = Edit
+appearance-menu-show-original = Show Original
+appearance-menu-expand-all = Expand all folders
+appearance-menu-collapse-all = Collapse all folders
+appearance-menu-sort-name = Sort by Name
+appearance-menu-sort-newest = Sort by Most Recent
+appearance-menu-whole-outfit = Show entire outfit in search
+appearance-menu-copy-list = Copy outfit list to clipboard
+
 ## The Gestures window (viewer-gesture-management-ui, floater_gesture.xml).
 gestures-title = Gestures
 gestures-col-active = {""}
@@ -5911,6 +5973,8 @@ rlv-strings-restore = Restore default
 menu-bar-avatar = Avatar
 menu-bar-preferences = Preferences…
 menu-bar-inventory = Inventory
+menu-bar-now-wearing = Now Wearing...
+menu-bar-outfits = Outfits
 menu-bar-experiences = Experiences
 menu-bar-buy-currency = Buy L$
 menu-bar-money-tracker = Money Tracker
@@ -6664,6 +6728,8 @@ setting-desc-PauseAO = Hold the Animation Overrider off while it stays switched 
 setting-desc-UseFullAOInterface = Show the Animation Overrider window with its full editing interface rather than the small one
 setting-desc-LockAOFolders = Protect the #AO folder in the inventory from being changed by hand
 setting-desc-FSCurrentAOState = The Animation Overrider set last playing and each state's current animation, restored at login
+setting-desc-OutfitListFilterFullList = Show an outfit whole in the Appearance window when the filter matches any of it; switched off, only the matching items are shown
+setting-desc-FSOutfitListSortOrder = How the Appearance window sorts the outfits, as bits: 1 puts the favorites first (not used yet), 2 sorts newest first instead of by name
 setting-desc-FSShowOnlyActiveGestures = List only the active gestures in the Gestures window
 setting-desc-EnableGestureSounds = Play the sounds other residents' gestures trigger
 setting-desc-MarketplaceListingsLogging = Log the Marketplace listings service and offer Get (Refresh) listing on a listing folder

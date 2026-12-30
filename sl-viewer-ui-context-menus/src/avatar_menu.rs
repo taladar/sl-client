@@ -697,7 +697,7 @@ static SELF_APPEARANCE_PIE: PieMenuDef = PieMenuDef {
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-edit-outfit",
                 action: "edit-outfit",
-                when: Some(UNIMPLEMENTED),
+                when: None,
             }),
         },
         PieEntry {
@@ -866,6 +866,7 @@ impl Plugin for AvatarMenuPlugin {
             .add_message::<sl_viewer_intents::RequestModeration>()
             .add_message::<sl_viewer_intents::OpenPay>()
             .add_message::<sl_viewer_intents::OpenAvatarTextures>()
+            .add_message::<sl_viewer_intents::OpenAppearance>()
             .add_message::<sl_viewer_intents::DumpAppearanceXml>()
             .add_message::<sl_viewer_world_view::avatar_align::AlignAvatar>()
             .add_systems(
@@ -968,6 +969,8 @@ struct AvatarMenuOut<'w> {
     pays: MessageWriter<'w, crate::intents::OpenPay>,
     /// The Avatar Textures window.
     textures: MessageWriter<'w, crate::intents::OpenAvatarTextures>,
+    /// The Appearance window, on what is worn.
+    appearance: MessageWriter<'w, crate::intents::OpenAppearance>,
     /// An appearance dump.
     dumps: MessageWriter<'w, crate::intents::DumpAppearanceXml>,
     /// A skeleton reset (the Reset sub-pie's first two slices).
@@ -1361,6 +1364,7 @@ fn handle_avatar_menu_actions(
         mut aliases,
         mut pays,
         mut textures,
+        mut appearance,
         mut dumps,
         mut resets,
         mut lod_resets,
@@ -1452,6 +1456,12 @@ fn handle_avatar_menu_actions(
             // `sl-viewer-avatar-debug`. Only the avatar pies carry them.
             "textures" if action.element == AVATAR_MENU_ELEMENT => {
                 textures.write(crate::intents::OpenAvatarTextures { agent });
+            }
+            // `Avatar.EditOutfit`, on the own avatar's and attachments' pies.
+            "edit-outfit" => {
+                appearance.write(crate::intents::OpenAppearance {
+                    page: crate::intents::AppearancePage::Wearing,
+                });
             }
             "dump-xml" if action.element == AVATAR_MENU_ELEMENT => {
                 dumps.write(crate::intents::DumpAppearanceXml { agent });

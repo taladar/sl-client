@@ -43,9 +43,10 @@ extend-exclude = [
 [default]
 # The conformance records stamp a git-describe hash (e.g. "a843ba4-dirty") in
 # `behavior_describe`; arbitrary hex can spell a "typo" (…ba… → by/be), so
-# ignore that field's quoted value.
+# ignore that field's quoted value. The viewer's recorded baselines stamp the
+# same hash in `blessed_describe`.
 extend-ignore-re = [
-  'behavior_describe = "[^"]*"',
+  '(behavior|blessed)_describe = "[^"]*"',
   # Baked-texture ids quoted verbatim from viewer logs. The tag word is
   # `ba4e` plus the slot (`ba4e0008` = head), and the tokenizer splits the
   # digits off, leaving a bare "ba" the identifier allow-list below cannot

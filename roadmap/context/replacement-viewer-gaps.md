@@ -21,7 +21,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | Tier 0, session boundary | `viewer-login-screen`, `viewer-login-tos`, `viewer-disconnect-screen` | nothing: **next tier** |
 | 1.1 Money | nothing yet | all |
 | 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings`, `viewer-gesture-management-ui`, `viewer-animation-overrider` | — |
-| 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`) | the outfit editor, favourites, hover height |
+| 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`), `viewer-outfit-editor` | layer re-ordering, favourites, hover height |
 | 1.4 Landmarks | nothing yet | all |
 | 1.5 Reading and hearing | notecards, streaming audio, media on a prim | `viewer-video-playback` (in progress), `viewer-media-playback-policies` |
 | 1.6 Files in and out | the open-file dialog | upload, save dialogs, the other portals |
@@ -206,11 +206,11 @@ The recovery verbs sit in the same place: `viewer-stop-all-animations`
 Health ▸ Force Appearance Update, the universal "I am a cloud" fix) and
 Refresh Attachments of `viewer-avatar-debug-tools` are all done.
 
-### 1.3 Outfits — you can dress, but you cannot keep what you put on
+### 1.3 Outfits — you can dress, and keep what you put on
 
-Wearing works; *composing* does not. `viewer-outfit-editor` is the Edit
-Outfit surface — the current outfit by category, add / take off per row,
-Save and Save As into My Outfits — and it unblocks
+Wearing and composing both work. `viewer-outfit-editor` (done 2026-12-30) is
+the Appearance window — the saved outfits, the current one by category, add /
+take off per row, Save and Save As into My Outfits — and it unblocked
 `viewer-outfit-layer-reorder`. `viewer-wearable-favorites` is the quick
 jewellery box over the same machinery, and `viewer-hover-height` (plus its
 ingest half `viewer-agent-hover-height-ingest`) is the slider every mesh-body

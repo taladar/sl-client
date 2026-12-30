@@ -2,7 +2,7 @@
 id: viewer-outfit-layer-reorder
 title: Clothing layer re-ordering UI (and token read-back)
 topic: viewer
-status: blocked
+status: ready
 origin: user request (2026-07-22); follow-up to the COF
   layer-ordering tokens
 blocked_by: [viewer-outfit-editor]

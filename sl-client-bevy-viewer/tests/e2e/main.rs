@@ -40,6 +40,7 @@ mod login;
 mod login_screen;
 mod movement;
 mod objects;
+mod outfits;
 mod parcel_media;
 mod particles;
 mod pilot;

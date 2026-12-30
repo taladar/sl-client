@@ -544,6 +544,9 @@ impl Plugin for ViewerEditPlugins {
         app.add_plugins(crate::money_tracker::MoneyTrackerPlugin);
         // Buying land: the covenant, the helper's preflight and the ParcelBuy.
         app.add_plugins(crate::buy_land::BuyLandPlugin);
+        // The Appearance window (viewer-outfit-editor): the saved outfits,
+        // what is worn and what can be added to it.
+        app.add_plugins(crate::outfit_floater::AppearanceFloaterPlugin);
         // The gesture runtime (viewer-gesture-runtime): the active gestures,
         // their chat triggers and their steps played on the grid.
         app.add_plugins(sl_viewer_gestures::GesturesPlugin);

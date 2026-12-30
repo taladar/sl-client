@@ -129,6 +129,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::buy_currency::register_settings,
     crate::money_tracker::register_settings,
     crate::marketplace::register_settings,
+    crate::outfit_floater::register_settings,
     crate::gestures::register_settings,
     crate::chat_commands::register_settings,
     crate::ao::register_settings,
@@ -272,6 +273,7 @@ pub(crate) use sl_viewer_inventory::inventory_filters;
 pub(crate) use sl_viewer_inventory::inventory_gallery;
 pub(crate) use sl_viewer_inventory::inventory_properties;
 pub(crate) use sl_viewer_inventory::marketplace;
+pub(crate) use sl_viewer_inventory::outfit_floater;
 pub(crate) use sl_viewer_inventory::settings_index;
 pub(crate) use sl_viewer_media::media_diagnostics;
 pub(crate) use sl_viewer_media::media_engine;

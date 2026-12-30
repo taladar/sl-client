@@ -13,10 +13,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | --- | --- |
 | ideas | 136 |
 | ready | 231 |
-| blocked | 32 |
+| blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1804 |
+| done | 1805 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2270** |
@@ -635,8 +635,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-os-slurl-handler-linux`](ready/viewer-os-slurl-handler-linux.md) —
   Register as the SLURL / hop URI handler (Linux) (blocked by
   `viewer-ui-widget-scaffold` (done))
-- [`viewer-outfit-editor`](ready/viewer-outfit-editor.md) — Outfit editor — edit
-  the current outfit, save to My Outfits
+- [`viewer-outfit-layer-reorder`](ready/viewer-outfit-layer-reorder.md) —
+  Clothing layer re-ordering UI (and token read-back) (blocked by
+  `viewer-outfit-editor` (done))
 - [`viewer-parcel-ban-duration`](ready/viewer-parcel-ban-duration.md) — Parcel
   ban duration picker
 - [`viewer-parcel-ban-lines-on-refusal`](ready/viewer-parcel-ban-lines-on-refusal.md)
@@ -880,7 +881,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-sl-mfa-challenge`](ready/gridspec-sl-mfa-challenge.md) — Record
   Second Life's MFA challenge and whether a remembered mfa_hash gets past it
 
-## blocked (32)
+## blocked (31)
 
 ### viewer
 
@@ -912,9 +913,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-fs-bridge-protocol`)
 - [`viewer-nearby-voice-moderation`](blocked/viewer-nearby-voice-moderation.md)
   — Moderate nearby (spatial) voice (blocked by `viewer-voice-audio`)
-- [`viewer-outfit-layer-reorder`](blocked/viewer-outfit-layer-reorder.md) —
-  Clothing layer re-ordering UI (and token read-back) (blocked by
-  `viewer-outfit-editor`)
 - [`viewer-p31-10`](blocked/viewer-p31-10-voice-lip-sync.md) — Voice lip-sync
   (blocked by `viewer-voice-audio`)
 - [`viewer-pathfinding-navmesh-view`](blocked/viewer-pathfinding-navmesh-view.md)
@@ -1021,7 +1019,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1804)
+## done (1805)
 
 ### protocol
 
@@ -2550,6 +2548,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   resolved)
 - [`viewer-outfit-change-during-bake-is-lost`](done/viewer-outfit-change-during-bake-is-lost.md)
   — An outfit change during the server bake handshake is lost
+- [`viewer-outfit-editor`](done/viewer-outfit-editor.md) — Outfit editor — edit
+  the current outfit, save to My Outfits
 - [`viewer-outline-swallows-thin-hollow-prim`](done/viewer-outline-swallows-thin-hollow-prim.md)
   — The selection outline fills a thin-walled hollow prim white instead of
   outlining it

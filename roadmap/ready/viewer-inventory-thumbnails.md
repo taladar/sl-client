@@ -50,3 +50,12 @@ an uploader; an image up to 256 pixels wide is taken whatever its shape, a
 wider one refused; the grid sets the thumbnail on the item itself. **Still
 open here**: the inventory model carries no thumbnail (neither the client's
 nor the fake grid's), so nothing reads one back yet.
+
+## From the outfit editor (2026-12-30)
+
+[[viewer-outfit-editor]] built the Appearance window with the outfits as a
+list only. What needs thumbnails moved here: the **outfit gallery**
+(`lloutfitgallery.cpp`), its "Sort images to top"
+(`menu_outfit_gallery_sort.xml`), and an outfit's "Image…" entry. A save
+already leaves an outfit's own texture item, the older form of its picture,
+alone.

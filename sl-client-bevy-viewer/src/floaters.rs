@@ -426,6 +426,18 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::outfit_floater::APPEARANCE_FLOATER_ID,
+        summary: "Appearance: the saved outfits, what is worn by category and what can be \
+                  added, under one filter, with the outfit worn on top and Wear, Take Off, \
+                  Save, Save As, Undo and Options.",
+        spec: crate::outfit_floater::appearance_floater_spec,
+        content: crate::outfit_floater::spawn_appearance_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_my_appearance.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: crate::gestures::floater::GESTURES_FLOATER_ID,
         summary: "Gestures: the active gestures and the rest of the Gestures folder — the \
                   active mark, name, chat trigger and key — under the filter, with Show \

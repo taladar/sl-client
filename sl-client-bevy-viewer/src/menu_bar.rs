@@ -416,6 +416,9 @@ static AVATAR_MENU: MenuDef = MenuDef {
                 .accel("Ctrl+I")
                 .checked_when(INVENTORY_OPEN),
         ),
+        // The Appearance window on what is worn and on the saved outfits.
+        MenuItemDef::Command(MenuCommand::new("menu-bar-now-wearing", "now-wearing")),
+        MenuItemDef::Command(MenuCommand::new("menu-bar-outfits", "outfits")),
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-experiences", "toggle-experiences")
                 .checked_when(EXPERIENCES_OPEN),
@@ -1226,6 +1229,7 @@ impl Plugin for TopMenuBarPlugin {
             .add_message::<sl_viewer_world_avatar::force_default_params::ForceOwnParamsToDefault>()
             .add_message::<sl_viewer_world_avatar::animation_info::ToggleAnimationInfo>()
             .add_message::<crate::intents::OpenAvatarTextures>()
+            .add_message::<crate::intents::OpenAppearance>()
             .add_message::<crate::avatar_debug::textures::DumpLocalTextures>()
             .add_message::<sl_viewer_inventory::wear_outfit_by_name::WearOutfitByName>()
             .add_message::<crate::avatar_align::AlignAvatar>()
@@ -1353,6 +1357,8 @@ struct AvatarDebugMenuOut<'w> {
     textures: MessageWriter<'w, crate::intents::OpenAvatarTextures>,
     /// Dump Local Textures.
     dump_local: MessageWriter<'w, crate::avatar_debug::textures::DumpLocalTextures>,
+    /// Now Wearing and Outfits.
+    appearance: MessageWriter<'w, crate::intents::OpenAppearance>,
     /// Test Male / Test Female.
     wear_outfit: MessageWriter<'w, sl_viewer_inventory::wear_outfit_by_name::WearOutfitByName>,
     /// Reset skeleton (and animations).
@@ -1456,6 +1462,16 @@ fn handle_avatar_debug_menu_actions(
             "dump-local-textures" => {
                 out.dump_local
                     .write(crate::avatar_debug::textures::DumpLocalTextures);
+            }
+            "now-wearing" => {
+                out.appearance.write(crate::intents::OpenAppearance {
+                    page: crate::intents::AppearancePage::Wearing,
+                });
+            }
+            "outfits" => {
+                out.appearance.write(crate::intents::OpenAppearance {
+                    page: crate::intents::AppearancePage::Outfits,
+                });
             }
             // `handle_test_male` / `handle_test_female`.
             "test-male" | "test-female" => {
@@ -2484,6 +2500,8 @@ mod tests {
             ("menu-bar-avatar".to_owned(), "buy-currency"),
             ("menu-bar-avatar".to_owned(), "toggle-preferences"),
             ("menu-bar-avatar".to_owned(), "toggle-inventory"),
+            ("menu-bar-avatar".to_owned(), "now-wearing"),
+            ("menu-bar-avatar".to_owned(), "outfits"),
             ("menu-bar-avatar".to_owned(), "toggle-experiences"),
             (
                 "menu-bar-avatar > menu-bar-movement".to_owned(),

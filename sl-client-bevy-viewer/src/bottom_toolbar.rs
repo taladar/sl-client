@@ -180,6 +180,9 @@ enum ToolbarTarget {
     /// The Conversations floater ([`crate::conversations`]) — nearby chat, IMs,
     /// group chats and conferences.
     Conversations,
+    /// The Appearance window ([`crate::outfit_floater`]) — the outfits, what is
+    /// worn and what can be added.
+    Appearance,
     /// The minimap floater ([`crate::minimap`]).
     Minimap,
     /// The avatar radar floater ([`crate::radar`]).
@@ -223,6 +226,7 @@ impl ToolbarTarget {
         match self {
             Self::Inventory => Some(INVENTORY_FLOATER_ID),
             Self::Conversations => Some(CONVERSATIONS_FLOATER_ID),
+            Self::Appearance => Some(crate::outfit_floater::APPEARANCE_FLOATER_ID),
             Self::Minimap => Some(MINIMAP_FLOATER_ID),
             Self::Radar => Some(crate::radar::RADAR_FLOATER_ID),
             Self::WorldMap => Some(WORLD_MAP_FLOATER_ID),
@@ -277,7 +281,7 @@ static TOOLBAR_BUTTONS: &[ToolbarButtonDef] = &[
     ToolbarButtonDef {
         action: "toggle-appearance",
         label_key: "bottom-toolbar-appearance",
-        target: ToolbarTarget::Unlanded,
+        target: ToolbarTarget::Appearance,
     },
     ToolbarButtonDef {
         action: "toggle-map",
@@ -992,6 +996,7 @@ mod tests {
                 "toggle-nearby-chat",
                 "toggle-conversations",
                 "toggle-inventory",
+                "toggle-appearance",
                 "toggle-map",
                 "toggle-minimap",
                 "toggle-radar",

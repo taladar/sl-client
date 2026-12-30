@@ -832,3 +832,22 @@ pub struct DumpAppearanceXml {
     /// Whose appearance.
     pub agent: AgentKey,
 }
+
+/// A page of the Appearance window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppearancePage {
+    /// The saved outfits (*My Outfits*).
+    #[default]
+    Outfits,
+    /// What is worn now (*Now Wearing*, and the outfit editor's list).
+    Wearing,
+}
+
+/// A request to open the Appearance window on a page: the avatar pies' *Edit
+/// Outfit*, the Avatar menu, and the wear of a Library outfit, which opens it
+/// on the copy just put on.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenAppearance {
+    /// The page to show.
+    pub page: AppearancePage,
+}
