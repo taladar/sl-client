@@ -24,10 +24,7 @@ open the Build Tools floater in Create-tool mode (`edit_create.rs`,
 (`edit_wearable.rs`, [[viewer-appearance-editor-bodyparts]] done);
 avatar-self **Take Off ▸ Clothes ▸** — the seven declared layer slices
 (`takeoff-*`) → the existing take-off path (`inventory_actions.rs`
-`take_off_set`, [[viewer-inventory-worn-actions]] done); the
-avatar-self **Detach All** (`detach-all`) → detach-all, which exists
-at the API level ([[idiomatic-p3-03]]) and is the same surface
-[[viewer-remove-all-attachments]] wires from the menu bar;
+`take_off_set`, [[viewer-inventory-worn-actions]] done);
 attachment-self **Show in Inventory** (`show-in-inventory`) → the
 show-in-main action ([[viewer-inventory-show-in-main-from-worn-recent]]
 done); avatar-other / attachment-other **Zoom In** (`zoom-in`) → the
@@ -39,8 +36,9 @@ third-person focus-on-target camera (`camera.rs` `FocusTarget::Point`,
 The object and land pie **Create** (`build`) slices are wired (`when: None`,
 dispatched to the Build Tools in Create mode) and are no longer part of this
 task. Still on `UNIMPLEMENTED`: `groups`, `edit-shape` (avatar-self and
-attachment-self), the seven `takeoff-*` slices, `detach-all`,
-`show-in-inventory` and `zoom-in` (avatar-other and attachment-other).
+attachment-self), the seven `takeoff-*` slices, `show-in-inventory` and
+`zoom-in` (avatar-other and attachment-other). The avatar-self **Detach All**
+was wired by [[viewer-remove-all-attachments]].
 
 All addresses stay put per the pinned per-menu address tables; the
 committed `*_keeps_every_address` tests' enable assertions must be

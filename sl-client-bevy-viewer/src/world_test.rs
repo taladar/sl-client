@@ -6699,6 +6699,78 @@ mod pie_dispatch_tests {
         Ok(())
     }
 
+    /// **Take Off's Detach entries take off what is on the own avatar**: the
+    /// self pie opens with the entries of the points something is worn on
+    /// enabled, one point's Detach takes everything on that point, and Detach
+    /// All everything, each in one command. Somebody else's attachments are
+    /// left alone.
+    #[test]
+    fn the_self_pie_detaches_a_point_and_everything() -> Result<(), TestError> {
+        use crate::avatar_menu::{OpenAvatarMenu, SELF_STANDING};
+        use crate::pie_menu::OpenPieMenu;
+
+        /// Every batch of attachments a detach was sent for.
+        fn detached(app: &mut App) -> Vec<Vec<ScopedObjectId>> {
+            drain_commands(app)
+                .into_iter()
+                .filter_map(|command| match command {
+                    Command::DetachObjects { local_ids } => Some(local_ids),
+                    _other => None,
+                })
+                .collect()
+        }
+
+        let own = AgentKey::from(Uuid::from_u128(0xA));
+        let other = AgentKey::from(Uuid::from_u128(0xB));
+        let mut app = world_app();
+        app.add_plugins(sl_viewer_inventory::detach_attachments::DetachAttachmentsPlugin);
+        record_effects(&mut app);
+        sl_viewer_testkit::record::<OpenPieMenu>(&mut app);
+        app.world_mut().resource_mut::<SlIdentity>().agent_id = Some(own);
+        seed_avatar(&mut app, own, 2, FIXTURE_AT);
+        seed_avatar(&mut app, other, 3, FIXTURE_AT);
+        settle(&mut app, 3);
+        let beside = Vector {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let chest = seed_attachment(&mut app, 2, 10, 1, beside.clone());
+        let chest_too = seed_attachment(&mut app, 2, 11, 1, beside.clone());
+        let skull = seed_attachment(&mut app, 2, 12, 2, beside.clone());
+        let _theirs = seed_attachment(&mut app, 3, 13, 5, beside);
+        settle(&mut app, 5);
+
+        app.world_mut().write_message(OpenAvatarMenu {
+            agent: own,
+            at: Vec2::new(100.0, 100.0),
+        });
+        settle(&mut app, 3);
+        let opened = sl_viewer_testkit::drain::<OpenPieMenu>(&mut app);
+        assert_eq!(
+            opened
+                .iter()
+                .map(|pie| pie.conditions.clone())
+                .collect::<Vec<_>>(),
+            vec![vec![
+                SELF_STANDING,
+                "detach-all",
+                "detach-point-1",
+                "detach-point-2"
+            ]]
+        );
+        let _opening = drain_commands(&mut app);
+
+        commit(&mut app, AVATAR_MENU_ELEMENT, "detach-point-1");
+        assert_eq!(detached(&mut app), vec![vec![chest, chest_too]]);
+        commit(&mut app, AVATAR_MENU_ELEMENT, "detach-all");
+        assert_eq!(detached(&mut app), vec![vec![chest, chest_too, skull]]);
+        // A point with nothing on it sends nothing.
+        commit(&mut app, AVATAR_MENU_ELEMENT, "detach-point-5");
+        assert_eq!(detached(&mut app), Vec::<Vec<ScopedObjectId>>::new());
+        Ok(())
+    }
+
     /// **The Sit/Stand action is a toggle** (the reference's `toggle_sit`):
     /// standing, it sits on the ground; sitting — on the ground or on an
     /// object — it stands up. One command a press, and the tracked ground sit

@@ -3,11 +3,13 @@
 //! raises.
 
 use super::{ImRecipient, OpenImSessions, RlvBlocked, RlvGate, RlvNotice, RlvRefusals};
+use crate::AvatarState;
 use crate::rlv::{RlvSession, rlv_string};
+use crate::rlv_inventory::RlvInventoryMirror;
 use bevy::ecs::system::{RunSystemError, RunSystemOnce as _};
 use bevy::prelude::*;
 use pretty_assertions::assert_eq;
-use sl_client_bevy::{AgentKey, ChatChannel, ChatType, Command, Uuid};
+use sl_client_bevy::{AgentKey, ChatChannel, ChatType, Command, SlIdentity, Uuid};
 use sl_rlv::{RlvCommand, parse_chat_line};
 use std::collections::HashSet;
 
@@ -117,6 +119,51 @@ fn an_outfit_replace_is_refused_by_any_point_or_layer_lock() -> Result<(), TestE
             .run_system_once(|gate: RlvGate| gate.allows_outfit_replace())
             .ran()?;
         assert_eq!(answer, allowed, "{line}");
+    }
+    Ok(())
+}
+
+/// The attachments held on are the agent's own on a locked point, a temporary
+/// one too, and none with nothing locked.
+#[test]
+fn a_point_lock_holds_on_what_is_worn_there() -> Result<(), TestError> {
+    let own = AgentKey::from(Uuid::from_u128(0xa1));
+    let other = AgentKey::from(Uuid::from_u128(0xa2));
+    for (line, held) in [
+        ("", vec![]),
+        ("@fly=n", vec![]),
+        ("@remattach:chest=n", vec![13_u128, 14]),
+        ("@remattach=n", vec![13, 14, 15]),
+    ] {
+        let mut objects = crate::object_graph::tests::Fixture::new();
+        let mut avatars = AvatarState::default();
+        for (local, agent) in [(1, own), (2, other)] {
+            let avatar = objects.track(local, local, None);
+            avatars.by_scoped.insert(avatar, agent);
+        }
+        // Two on the chest, one of them from inventory, one on the skull, and
+        // somebody else's on their chest.
+        let from_inventory = objects.track(13, 1, Some(1));
+        if let Some(mut tracked) = objects.state.tracked_mut(&from_inventory) {
+            tracked.attachment_item = Some(Uuid::from_u128(0x17e));
+        }
+        let _temporary = objects.track(14, 1, Some(1));
+        let _on_the_skull = objects.track(15, 1, Some(2));
+        let _theirs = objects.track(16, 2, Some(1));
+
+        let mut world = world_holding(line)?;
+        world.insert_resource(objects.state);
+        world.insert_resource(avatars);
+        world.insert_resource(RlvInventoryMirror::default());
+        world.insert_resource(SlIdentity {
+            agent_id: Some(own),
+            ..SlIdentity::default()
+        });
+        let answer = world
+            .run_system_once(|gate: RlvGate| gate.attachments_held_on())
+            .ran()?;
+        let expected: HashSet<Uuid> = held.into_iter().map(Uuid::from_u128).collect();
+        assert_eq!(answer, expected, "{line}");
     }
     Ok(())
 }

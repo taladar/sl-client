@@ -1283,13 +1283,21 @@ impl ObjectState {
     /// what `canAttachMoreObjects` holds against the attachment limit.
     #[must_use]
     pub fn attachment_count_of(&self, avatars: &AvatarState, wearer: AgentKey) -> usize {
-        self.objects
-            .values()
-            .filter(|tracked| {
-                tracked.attachment_point.is_some()
-                    && avatars.agent_of(tracked.parent) == Some(wearer)
-            })
-            .count()
+        self.attachments_worn_by(avatars, wearer).count()
+    }
+
+    /// Every attachment root on `wearer`'s avatar, HUDs and temporary
+    /// attachments included, in no particular order: the objects the
+    /// reference's `LLVOAvatar::mAttachmentPoints` hold between them.
+    pub fn attachments_worn_by<'state>(
+        &'state self,
+        avatars: &'state AvatarState,
+        wearer: AgentKey,
+    ) -> impl Iterator<Item = (ScopedObjectId, &'state TrackedObject)> + 'state {
+        self.objects.iter().filter_map(move |(scoped, tracked)| {
+            (tracked.attachment_point.is_some() && avatars.agent_of(tracked.parent) == Some(wearer))
+                .then_some((*scoped, tracked))
+        })
     }
 
     /// The raw attachment-point id tracked object `scoped` is worn on — its own,
@@ -1655,7 +1663,7 @@ pub fn fixture_object(pcode: u8) -> sl_client_bevy::Object {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::{
         INITIAL_TREE_TIER, ObjectPickSummary, ObjectState, ShapeFingerprint, TrackedObject,
         fixture_object,
@@ -1684,16 +1692,16 @@ mod tests {
 
     /// A synthetic object table: one spawned entity per tracked object, so the
     /// entity-returning queries have distinct handles to report.
-    struct Fixture {
+    pub(crate) struct Fixture {
         /// The world the fixture entities are spawned in.
         world: World,
         /// The object table under test.
-        state: ObjectState,
+        pub(crate) state: ObjectState,
     }
 
     impl Fixture {
         /// An empty table.
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self {
                 world: World::new(),
                 state: ObjectState::default(),
@@ -1703,7 +1711,7 @@ mod tests {
         /// Track the object with region-local id `local` hanging off `parent`
         /// (its own id when it is a linkset root), worn on `attachment_point`
         /// when it is an attachment. Returns its scoped id.
-        fn track(
+        pub(crate) fn track(
             &mut self,
             local: u32,
             parent: u32,
@@ -1912,6 +1920,16 @@ mod tests {
             .inventory_attachments_worn_by(&avatars, me)
             .collect();
         assert_eq!(worn, vec![(Uuid::from_u128(0x17E), my_avatar)]);
+
+        // Every attachment root on the avatar counts the temporary one too.
+        let mut roots: Vec<ScopedObjectId> = fixture
+            .state
+            .attachments_worn_by(&avatars, me)
+            .map(|(scoped, _tracked)| scoped)
+            .collect();
+        roots.sort_unstable_by_key(|scoped| scoped.id().0);
+        assert_eq!(roots, vec![mine, temp]);
+        assert_eq!(fixture.state.attachment_count_of(&avatars, me), 2);
     }
 
     /// The root comes first and its children follow in region-local id order —

@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 137 |
-| ready | 229 |
+| ready | 228 |
 | blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1807 |
+| done | 1808 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2271** |
@@ -329,7 +329,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (229)
+## ready (228)
 
 ### viewer
 
@@ -731,8 +731,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-region-tracker`](ready/viewer-region-tracker.md) — Region tracker —
   watch regions, notify on status (blocked by `viewer-ui-widget-scaffold`
   (done), `viewer-ui-notification-host` (done))
-- [`viewer-remove-all-attachments`](ready/viewer-remove-all-attachments.md) —
-  Detach All + per-attachment-point detach submenus
 - [`viewer-render-animation-coverage`](ready/viewer-render-animation-coverage.md)
   — Render-scene coverage — the animated avatar paths, which need their decode
   split from their transport (blocked by `viewer-render-scene-coverage` (done))
@@ -1016,7 +1014,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1807)
+## done (1808)
 
 ### protocol
 
@@ -3086,6 +3084,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — top scripts / top colliders
 - [`viewer-remote-parcel-id-uncorrelated`](done/viewer-remote-parcel-id-uncorrelated.md)
   — A resolved parcel id names no question, so two askers cannot be told apart
+- [`viewer-remove-all-attachments`](done/viewer-remove-all-attachments.md) —
+  Detach All + per-attachment-point detach submenus
 - [`viewer-remove-attachment-message-is-a-no-op`](done/viewer-remove-attachment-message-is-a-no-op.md)
   — '`Command::RemoveAttachment` sends a message no grid handles'
 - [`viewer-render-context-matrix`](done/viewer-render-context-matrix.md) —

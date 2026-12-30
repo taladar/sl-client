@@ -44,6 +44,7 @@ pub(crate) use sl_viewer_ui_widgets::ui_tab;
 pub(crate) use sl_viewer_ui_widgets::ui_text_input;
 pub(crate) use sl_viewer_world_api as world_api;
 
+pub mod detach_attachments;
 pub mod inventory;
 pub mod inventory_actions;
 pub mod inventory_drag;

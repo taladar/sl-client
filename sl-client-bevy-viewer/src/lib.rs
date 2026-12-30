@@ -412,6 +412,7 @@ pub(crate) use sl_viewer_platform::sound_cache;
 pub(crate) use sl_viewer_spacenav as spacenav;
 mod stand_stop_button;
 mod status_bar;
+mod take_off_menu;
 pub(crate) use sl_viewer_places::teleport_progress;
 pub(crate) use sl_viewer_world_avatar::hover;
 pub(crate) use sl_viewer_world_avatar::skeleton_reset;

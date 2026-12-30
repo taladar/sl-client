@@ -26,7 +26,11 @@ Add the reference entries whose backing feature already exists:
   ([[viewer-inventory-outfit-tab]] done).
 - Avatar ▸ Take off ▸ Clothes (13 wearable types + all,
   `Edit.TakeOff`) → `inventory_actions.rs` take-off
-  ([[viewer-inventory-worn-actions]] done).
+  ([[viewer-inventory-worn-actions]] done). The Take Off submenu is there
+  (`take_off_menu.rs`, [[viewer-remove-all-attachments]]); Clothes comes first
+  in it.
+- Avatar ▸ Remove selected attachments, below Take Off → an
+  `ObjectDetach` of the selected own attachments.
 - Avatar ▸ Movement ▸ Sit Down / Stand Up (`Self.SitDown` /
   `Self.StandUp`) → `avatar_menu.rs` + `stand_stop_button.rs`
   ([[viewer-sit-target-and-stand-button]] done); Fly / Stop flying

@@ -51,6 +51,7 @@ pub(crate) use sl_viewer_world_view::input_action;
 
 pub mod attachment_menu;
 pub mod avatar_menu;
+pub(crate) mod detach_pie;
 pub mod land_menu;
 pub mod left_click_actions;
 pub(crate) mod menu_params;

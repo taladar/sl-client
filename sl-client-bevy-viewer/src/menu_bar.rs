@@ -59,6 +59,7 @@ use crate::world_api::rlv::{
     can_change_environment, rlv_flag,
 };
 use crate::world_api::rlv_gate::RlvGate;
+use sl_viewer_inventory::detach_attachments::DetachAttachments;
 use sl_viewer_world_avatar::resync_animations::ResyncAnimations;
 use sl_viewer_world_avatar::stop_animations::StopOwnAnimations;
 
@@ -419,6 +420,7 @@ static AVATAR_MENU: MenuDef = MenuDef {
         // The Appearance window on what is worn and on the saved outfits.
         MenuItemDef::Command(MenuCommand::new("menu-bar-now-wearing", "now-wearing")),
         MenuItemDef::Command(MenuCommand::new("menu-bar-outfits", "outfits")),
+        MenuItemDef::Submenu(&crate::take_off_menu::TAKE_OFF_MENU),
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-experiences", "toggle-experiences")
                 .checked_when(EXPERIENCES_OPEN),
@@ -1223,6 +1225,7 @@ impl Plugin for TopMenuBarPlugin {
             // fold does not mount either.
             .add_message::<sl_viewer_world_avatar::rebake::RebakeOwnAvatar>()
             .add_message::<sl_viewer_inventory::refresh_attachments::RefreshAttachments>()
+            .add_message::<DetachAttachments>()
             .add_message::<crate::avatar_debug::grab_baked::GrabBakedTexture>()
             .add_message::<crate::intents::DumpAppearanceXml>()
             .add_message::<sl_viewer_world_avatar::animation_speed::AnimationSpeedRequest>()
@@ -1327,6 +1330,8 @@ struct TopMenuFacts<'w> {
     parcel: Option<Res<'w, sl_client_bevy::SlAgentParcel>>,
     /// Whether it sits on the ground, likewise.
     ground_sit: Res<'w, crate::world_api::SelfGroundSit>,
+    /// The attachments on the own avatar, for Take Off's entries.
+    worn: Option<Res<'w, sl_viewer_inventory::detach_attachments::WornRoots>>,
     /// What Advanced ▸ Avatar's entries are gated and ticked on.
     avatar_debug: AvatarDebugMenuFacts<'w>,
 }
@@ -1340,6 +1345,8 @@ struct AvatarDebugMenuOut<'w> {
     rebake: MessageWriter<'w, sl_viewer_world_avatar::rebake::RebakeOwnAvatar>,
     /// Refresh Attachments.
     refresh: MessageWriter<'w, sl_viewer_inventory::refresh_attachments::RefreshAttachments>,
+    /// Take Off's Detach All and per-point Detach.
+    detach: MessageWriter<'w, DetachAttachments>,
     /// Grab Baked Texture.
     grab: MessageWriter<'w, crate::avatar_debug::grab_baked::GrabBakedTexture>,
     /// Appearance To XML.
@@ -1393,6 +1400,10 @@ fn handle_avatar_debug_menu_actions(
         if let Some(bake) = grab {
             out.grab
                 .write(crate::avatar_debug::grab_baked::GrabBakedTexture(bake));
+            continue;
+        }
+        if let Some(detach) = DetachAttachments::of_action(action.action) {
+            out.detach.write(detach);
             continue;
         }
         match action.action {
@@ -1630,6 +1641,7 @@ fn update_top_menu_conditions(
         camera_mode,
         parcel,
         ground_sit,
+        worn,
         avatar_debug,
     } = facts;
     // A floater's open state, resolved by stable id — not through its module's
@@ -1739,6 +1751,9 @@ fn update_top_menu_conditions(
     }
     if rlv.allows(|rlv| rlv.can_stand()) {
         wanted.push(CAN_STAND_UP);
+    }
+    if let Some(worn) = &worn {
+        wanted.extend(worn.conditions());
     }
     if settings
         .store()
@@ -2415,6 +2430,7 @@ fn is_rlv_setting(action: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
+    use sl_viewer_inventory::detach_attachments::DETACH_POINTS;
     use sl_viewer_ui_widgets::menu::action_paths;
     use sl_viewer_ui_widgets::menu_accel::{Accelerator, accelerators};
 
@@ -2496,12 +2512,59 @@ mod tests {
     /// inconvenience.
     #[test]
     fn the_menu_bar_action_table_is_pinned() {
-        let expected: Vec<(String, &'static str)> = vec![
+        let mut expected: Vec<(String, &'static str)> = vec![
             ("menu-bar-avatar".to_owned(), "buy-currency"),
             ("menu-bar-avatar".to_owned(), "toggle-preferences"),
             ("menu-bar-avatar".to_owned(), "toggle-inventory"),
             ("menu-bar-avatar".to_owned(), "now-wearing"),
             ("menu-bar-avatar".to_owned(), "outfits"),
+        ];
+        // Take Off: each submenu's attachment points, by wire id.
+        let take_off: [(&str, &[usize]); 8] = [
+            ("menu-bar-detach-hud", &[31, 32, 33, 34, 35, 36, 37, 38]),
+            (
+                "menu-bar-detach > menu-bar-detach-right-arm",
+                &[4, 18, 19, 6],
+            ),
+            (
+                "menu-bar-detach > menu-bar-detach-head",
+                &[14, 16, 2, 15, 13, 17, 11, 12],
+            ),
+            (
+                "menu-bar-detach > menu-bar-detach-left-arm",
+                &[3, 20, 21, 5],
+            ),
+            (
+                "menu-bar-detach > menu-bar-detach-left-leg",
+                &[25, 26, 27, 7],
+            ),
+            (
+                "menu-bar-detach > menu-bar-detach-torso",
+                &[40, 30, 1, 29, 39, 28, 10, 9],
+            ),
+            (
+                "menu-bar-detach > menu-bar-detach-right-leg",
+                &[22, 23, 24, 8],
+            ),
+            (
+                "menu-bar-detach > menu-bar-detach-enhanced-skeleton",
+                &[41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55],
+            ),
+        ];
+        for (submenu, points) in take_off {
+            expected.extend(points.iter().filter_map(|point| {
+                let action = DETACH_POINTS.get(point.checked_sub(1)?)?;
+                Some((
+                    format!("menu-bar-avatar > menu-bar-take-off > {submenu}"),
+                    *action,
+                ))
+            }));
+        }
+        expected.extend([
+            (
+                "menu-bar-avatar > menu-bar-take-off".to_owned(),
+                "detach-all",
+            ),
             ("menu-bar-avatar".to_owned(), "toggle-experiences"),
             (
                 "menu-bar-avatar > menu-bar-movement".to_owned(),
@@ -2819,7 +2882,7 @@ mod tests {
             ("menu-bar-advanced".to_owned(), "toggle-script-errors"),
             ("menu-bar-advanced".to_owned(), "toggle-debug-settings"),
             ("menu-bar-advanced".to_owned(), "toggle-collect-diagnostics"),
-        ];
+        ]);
         assert_eq!(
             table(),
             expected,

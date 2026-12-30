@@ -68,11 +68,7 @@ pub(crate) mod test {
         },
         Wearing {
             label: "Worn On A HUD",
-            slices: &[
-                "pie-object-more",
-                "pie-object-attach-hud",
-                "pie-object-center-2",
-            ],
+            slices: ON_THE_HUD,
             point: Some(31),
         },
     ];
@@ -322,6 +318,88 @@ pub(crate) mod test {
         for wearing in &WEARINGS {
             wear_one(stage, alpha, wearing).await?;
         }
+        Ok(())
+    }
+
+    /// The object pie's slices that wear a prim on the HUD's Center 2.
+    const ON_THE_HUD: &[&str] = &[
+        "pie-object-more",
+        "pie-object-attach-hud",
+        "pie-object-center-2",
+    ];
+
+    /// Rez a prim, name it `label`, and wear it by its pie's `slices`; its id.
+    async fn put_on(
+        stage: &Stage,
+        alpha: &Viewer,
+        label: &str,
+        slices: &[&str],
+    ) -> Result<sl_proto::Uuid, BodyError> {
+        let (build, _spot) = rez_a_prim(stage, alpha).await?;
+        let prim_id = the_selected_prim(alpha).await?;
+        let _name = name_it(stage, alpha, &build, label).await?;
+        let _worn = wear_by_its_pie(alpha, &build, prim_id, slices).await?;
+        Ok(prim_id)
+    }
+
+    /// Wait until the prim `prim_id` has left the avatar.
+    async fn taken_off(alpha: &Viewer, prim_id: sl_proto::Uuid) -> Result<(), BodyError> {
+        let off = alpha
+            .world()
+            .locator(WorldLocator::full_id(prim_id))
+            .timeout(SETTLE);
+        let _detached = alpha
+            .expect_world(&off)
+            .timeout(SETTLE)
+            .to_be_detached()
+            .await?;
+        Ok(())
+    }
+
+    /// **Take Off's Detach entries**: the menu bar's HUD ▸ Center 2 takes off
+    /// the HUD there and leaves what is on the skull on, the own avatar's pie
+    /// takes that off by its point, and Detach All takes off both.
+    #[sl_e2e::stage_test]
+    fn take_off_detaches_a_point_and_everything() -> Result<(), TestError> {
+        StageBuilder::new("take_off_detach")
+            .viewer_binary(VIEWER)
+            .viewer("Alpha")
+            .needs(Need::Content("the stock scene's unnamed box, to rez on"))
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                arrived(alpha).await?;
+                let take_off = ["menu-bar-avatar", "menu-bar-take-off"];
+                let skull = put_on(stage, alpha, "First On The Skull", ON_THE_SKULL).await?;
+                let hud = put_on(stage, alpha, "First On The HUD", ON_THE_HUD).await?;
+
+                let mut path = take_off.to_vec();
+                path.extend(["menu-bar-detach-hud", "menu-bar-detach-center-2"]);
+                let _picked = alpha.menu_path(&path).await?;
+                taken_off(alpha, hud).await?;
+                let _still_on = worn(alpha, skull).await?;
+
+                pie(
+                    alpha,
+                    &alpha.world().me().timeout(WAIT),
+                    &[
+                        "pie-avatar-take-off",
+                        "pie-avatar-detach",
+                        "pie-object-head",
+                        "pie-object-skull",
+                    ],
+                )
+                .await?;
+                taken_off(alpha, skull).await?;
+
+                let skull = put_on(stage, alpha, "Second On The Skull", ON_THE_SKULL).await?;
+                let hud = put_on(stage, alpha, "Second On The HUD", ON_THE_HUD).await?;
+                let mut path = take_off.to_vec();
+                path.push("menu-bar-detach-all");
+                let _picked = alpha.menu_path(&path).await?;
+                taken_off(alpha, skull).await?;
+                taken_off(alpha, hud).await?;
+                Ok(())
+            })?;
         Ok(())
     }
 

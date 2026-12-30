@@ -61,9 +61,8 @@
 //!   sub-pie's label is not optional). Where the reference's first level is itself
 //!   named `More >` (the "other" avatar pie's south slice), we keep the slice in
 //!   its reference position but populate it from the reference's *own* first level
-//!   of that overflow, and stop there — the deep debug tails (per-attachment-point
-//!   detach lists, impostor display modes, the nested clothing overflow) are left
-//!   for later rather than reproduced as dozens of dead slices.
+//!   of that overflow, and stop there — the deep debug tails (impostor
+//!   display modes, the nested clothing overflow) are left for later rather than reproduced as dozens of dead slices.
 //!
 //! # How a pick reaches here
 //!
@@ -116,6 +115,7 @@ use crate::world_api::SelfGroundSit;
 use crate::world_api::pointer_over_blocking_ui;
 use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::targeted_ray_cast::TargetedRayCast;
+use sl_viewer_inventory::detach_attachments::{DETACH_ALL, DetachAttachments};
 use sl_viewer_map::moderation::{COND_MODERATE_LAND, action_named};
 
 /// The `element` both avatar pies attribute their [`UiAction`]s to.
@@ -598,9 +598,8 @@ static SELF_CLOTHES_PIE: PieMenuDef = PieMenuDef {
 
 /// The self "Take Off >" sub-pie (reference slot 2 / north).
 ///
-/// The reference's `HUD >` and `Detach >` sub-pies are per-attachment runtime
-/// lists (which HUDs / attachments you are actually wearing); until that data is
-/// wired they are single disabled leaves rather than empty sub-pies.
+/// Its `HUD >` and `Detach >` sub-pies list the attachment points
+/// ([`crate::detach_pie`]).
 static SELF_TAKEOFF_PIE: PieMenuDef = PieMenuDef {
     label_key: "pie-avatar-take-off",
     entries: &[
@@ -610,26 +609,18 @@ static SELF_TAKEOFF_PIE: PieMenuDef = PieMenuDef {
         },
         PieEntry {
             at: Compass::NorthEast,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-avatar-detach-hud",
-                action: "detach-hud",
-                when: Some(UNIMPLEMENTED),
-            }),
+            content: PieContent::SubPie(&crate::detach_pie::DETACH_HUD_PIE),
         },
         PieEntry {
             at: Compass::North,
-            content: PieContent::Action(PieAction {
-                label_key: "pie-avatar-detach",
-                action: "detach-attachment",
-                when: Some(UNIMPLEMENTED),
-            }),
+            content: PieContent::SubPie(&crate::detach_pie::DETACH_PIE),
         },
         PieEntry {
             at: Compass::NorthWest,
             content: PieContent::Action(PieAction {
                 label_key: "pie-avatar-detach-all",
-                action: "detach-all",
-                when: Some(UNIMPLEMENTED),
+                action: DETACH_ALL,
+                when: Some(DETACH_ALL),
             }),
         },
     ],
@@ -874,6 +865,7 @@ impl Plugin for AvatarMenuPlugin {
             .add_message::<sl_viewer_intents::DumpAppearanceXml>()
             .init_resource::<crate::world_api::HoverHeightSupport>()
             .add_message::<sl_viewer_world_avatar::hover_floater::OpenHoverHeight>()
+            .add_message::<DetachAttachments>()
             .add_message::<sl_viewer_world_view::avatar_align::AlignAvatar>()
             .add_systems(
                 Update,
@@ -989,6 +981,8 @@ struct AvatarMenuOut<'w> {
     turns: MessageWriter<'w, sl_viewer_world_view::avatar_align::AlignAvatar>,
     /// A Freeze or an Eject.
     moderations: MessageWriter<'w, crate::intents::RequestModeration>,
+    /// Detach All or one point's Detach.
+    detaches: MessageWriter<'w, DetachAttachments>,
 }
 
 /// Rewrite the pick inspector each frame with what a pick at the cursor would
@@ -1279,7 +1273,11 @@ pub fn resolve_right_click_pick(
 /// conditions, and stash the target for the action handler.
 fn open_avatar_menu(
     mut requests: MessageReader<OpenAvatarMenu>,
-    (facts, avatars): (MenuConditionFacts, Res<AvatarState>),
+    (facts, avatars, worn): (
+        MenuConditionFacts,
+        Res<AvatarState>,
+        Option<Res<sl_viewer_inventory::detach_attachments::WornRoots>>,
+    ),
     exceptions: Res<crate::avatar_render_settings::AvatarRenderSettings>,
     rlv: RlvGate,
     mut target: ResMut<AvatarMenuTarget>,
@@ -1311,6 +1309,7 @@ fn open_avatar_menu(
                 sit_stand_condition(sitting, &rlv)
                     .into_iter()
                     .chain(hover.enabled().then_some(HOVER_HEIGHT_TAKEN))
+                    .chain(worn.iter().flat_map(|worn| worn.conditions()))
                     .collect(),
             )
         } else {
@@ -1383,6 +1382,7 @@ fn handle_avatar_menu_actions(
         mut lod_resets,
         mut turns,
         mut moderations,
+        mut detaches,
     } = out;
     for action in actions.read() {
         if action.element != AVATAR_MENU_ELEMENT && action.element != ATTACHMENT_MENU_ELEMENT {
@@ -1406,6 +1406,14 @@ fn handle_avatar_menu_actions(
                     DerenderKind::Resident,
                     action.action == "derender-blacklist",
                 ));
+            }
+            continue;
+        }
+        // Take Off's Detach All and per-point Detach, on the own avatar's pie
+        // alone.
+        if let Some(detach) = DetachAttachments::of_action(action.action) {
+            if action.element == AVATAR_MENU_ELEMENT {
+                detaches.write(detach);
             }
             continue;
         }
@@ -1633,8 +1641,8 @@ fn clear_ground_sit_on_move(
 #[cfg(test)]
 mod tests {
     use super::{
-        AVATAR_OTHER_PIE, AVATAR_SELF_PIE, SELF_SITTING, SELF_STANDING, TARGET_NAME_SHOWN,
-        TARGET_NOT_FRIEND, TARGET_PAYABLE, UNIMPLEMENTED,
+        AVATAR_OTHER_PIE, AVATAR_SELF_PIE, DETACH_ALL, SELF_SITTING, SELF_STANDING,
+        TARGET_NAME_SHOWN, TARGET_NOT_FRIEND, TARGET_PAYABLE, UNIMPLEMENTED,
     };
     use crate::pie_menu::{
         Compass, PieAddress, PieConditions, PieContent, PieMenuDef, ResolvedSlot, SlotOutcome,
@@ -1773,7 +1781,109 @@ mod tests {
     /// **The self-avatar pie's address table, pinned.** As above, for the self pie.
     #[test]
     fn self_avatar_pie_keeps_every_address() {
-        let expected: Vec<(&str, Vec<Compass>)> = vec![
+        // The points of each sub-pie of Take Off ▸ Detach, and of Detach HUD.
+        let hud = [
+            ("detach-point-31", Compass::East),
+            ("detach-point-32", Compass::NorthEast),
+            ("detach-point-33", Compass::North),
+            ("detach-point-34", Compass::NorthWest),
+            ("detach-point-35", Compass::West),
+            ("detach-point-36", Compass::SouthWest),
+            ("detach-point-37", Compass::South),
+            ("detach-point-38", Compass::SouthEast),
+        ];
+        let skeleton_first = [
+            ("detach-point-46", Compass::East),
+            ("detach-point-53", Compass::NorthEast),
+            ("detach-point-43", Compass::North),
+            ("detach-point-44", Compass::NorthWest),
+            ("detach-point-45", Compass::West),
+            ("detach-point-54", Compass::SouthWest),
+        ];
+        let skeleton_more = [
+            ("detach-point-49", Compass::East),
+            ("detach-point-51", Compass::NorthEast),
+            ("detach-point-52", Compass::North),
+            ("detach-point-50", Compass::NorthWest),
+            ("detach-point-48", Compass::West),
+            ("detach-point-41", Compass::SouthWest),
+            ("detach-point-47", Compass::South),
+            ("detach-point-42", Compass::SouthEast),
+        ];
+        let right_arm = [
+            ("detach-point-4", Compass::East),
+            ("detach-point-18", Compass::NorthEast),
+            ("detach-point-19", Compass::North),
+            ("detach-point-6", Compass::NorthWest),
+        ];
+        let head = [
+            ("detach-point-14", Compass::East),
+            ("detach-point-16", Compass::NorthEast),
+            ("detach-point-2", Compass::North),
+            ("detach-point-15", Compass::NorthWest),
+            ("detach-point-13", Compass::West),
+            ("detach-point-17", Compass::SouthWest),
+            ("detach-point-11", Compass::South),
+            ("detach-point-12", Compass::SouthEast),
+        ];
+        let left_arm = [
+            ("detach-point-3", Compass::East),
+            ("detach-point-20", Compass::NorthEast),
+            ("detach-point-21", Compass::North),
+            ("detach-point-5", Compass::NorthWest),
+        ];
+        let left_leg = [
+            ("detach-point-25", Compass::East),
+            ("detach-point-26", Compass::NorthEast),
+            ("detach-point-27", Compass::North),
+            ("detach-point-7", Compass::NorthWest),
+        ];
+        let torso = [
+            ("detach-point-40", Compass::East),
+            ("detach-point-30", Compass::NorthEast),
+            ("detach-point-1", Compass::North),
+            ("detach-point-29", Compass::NorthWest),
+            ("detach-point-39", Compass::West),
+            ("detach-point-28", Compass::SouthWest),
+            ("detach-point-10", Compass::South),
+            ("detach-point-9", Compass::SouthEast),
+        ];
+        let right_leg = [
+            ("detach-point-22", Compass::East),
+            ("detach-point-23", Compass::NorthEast),
+            ("detach-point-24", Compass::North),
+            ("detach-point-8", Compass::NorthWest),
+        ];
+        // The sub-pies in declaration order, by the slices that open them.
+        let detach_rows: Vec<(&str, Vec<Compass>)> = [
+            (vec![Compass::NorthEast], &hud[..]),
+            (vec![Compass::North, Compass::East], &skeleton_first[..]),
+            (
+                vec![Compass::North, Compass::East, Compass::South],
+                &skeleton_more[..],
+            ),
+            (
+                vec![Compass::North, Compass::East],
+                &[("detach-point-55", Compass::SouthEast)][..],
+            ),
+            (vec![Compass::North, Compass::NorthEast], &right_arm[..]),
+            (vec![Compass::North, Compass::North], &head[..]),
+            (vec![Compass::North, Compass::NorthWest], &left_arm[..]),
+            (vec![Compass::North, Compass::SouthWest], &left_leg[..]),
+            (vec![Compass::North, Compass::South], &torso[..]),
+            (vec![Compass::North, Compass::SouthEast], &right_leg[..]),
+        ]
+        .into_iter()
+        .flat_map(|(opened_by, points)| {
+            points.iter().map(move |&(action, at)| {
+                let mut path = vec![Compass::North];
+                path.extend(opened_by.iter().copied());
+                path.push(at);
+                (action, path)
+            })
+        })
+        .collect();
+        let mut expected: Vec<(&str, Vec<Compass>)> = vec![
             ("profile", vec![Compass::East]),
             ("groups", vec![Compass::NorthEast]),
             (
@@ -1804,8 +1914,9 @@ mod tests {
                 "takeoff-skirt",
                 vec![Compass::North, Compass::East, Compass::SouthEast],
             ),
-            ("detach-hud", vec![Compass::North, Compass::NorthEast]),
-            ("detach-attachment", vec![Compass::North, Compass::North]),
+        ];
+        expected.extend(detach_rows);
+        expected.extend([
             ("detach-all", vec![Compass::North, Compass::NorthWest]),
             ("sit-ground", vec![Compass::NorthWest]),
             ("stand", vec![Compass::West]),
@@ -1829,7 +1940,7 @@ mod tests {
             ("dump-xml", vec![Compass::SouthEast, Compass::West]),
             ("hover-height", vec![Compass::SouthEast, Compass::SouthWest]),
             ("textures", vec![Compass::SouthEast, Compass::South]),
-        ];
+        ]);
         assert_eq!(
             address_pairs(&AVATAR_SELF_PIE),
             expected,
@@ -1927,6 +2038,30 @@ mod tests {
         let anonymous = resolve_slots(&AVATAR_OTHER_PIE, &PieConditions::default());
         assert!(!slot_at(&anonymous, Compass::SouthEast)?.enabled, "IM");
         assert!(!slot_at(&anonymous, Compass::East)?.enabled, "Profile");
+        Ok(())
+    }
+
+    /// A point's Detach is live only while something on it can come off, and
+    /// Detach All only while anything can.
+    #[test]
+    fn detach_follows_what_can_come_off() -> Result<(), TestError> {
+        let skull = |conditions: &PieConditions| -> Result<(bool, bool), TestError> {
+            let hud = resolve_slots(&crate::detach_pie::DETACH_HUD_PIE, conditions);
+            let take_off = resolve_slots(&super::SELF_TAKEOFF_PIE, conditions);
+            Ok((
+                slot_at(&hud, Compass::North)?.enabled,
+                slot_at(&take_off, Compass::NorthWest)?.enabled,
+            ))
+        };
+        assert_eq!(skull(&PieConditions::default())?, (false, false));
+        assert_eq!(
+            skull(&PieConditions::new([DETACH_ALL, "detach-point-2"]))?,
+            (false, true)
+        );
+        assert_eq!(
+            skull(&PieConditions::new([DETACH_ALL, "detach-point-33"]))?,
+            (true, true)
+        );
         Ok(())
     }
 

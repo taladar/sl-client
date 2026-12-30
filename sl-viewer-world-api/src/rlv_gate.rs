@@ -678,6 +678,35 @@ impl RlvGate<'_, '_> {
             .is_none_or(|slot| !locks.is_wearable_locked(slot, item, None, &worn))
     }
 
+    /// The attachments of the agent's a lock holds on, by their root object
+    /// (`isLockedAttachment` of each worn one): what a detach of several has
+    /// to leave on. Empty with nothing restricted.
+    #[must_use]
+    pub fn attachments_held_on(&self) -> HashSet<Uuid> {
+        if self.is_unrestricted() {
+            return HashSet::new();
+        }
+        let (Some(session), Some(outfit), Some(inventory)) = (
+            self.session.as_ref(),
+            self.view.own_outfit(),
+            self.view.inventory.as_deref(),
+        ) else {
+            return HashSet::new();
+        };
+        let shared = self
+            .view
+            .mirror
+            .as_ref()
+            .map_or_else(|| rlv_shared_settings(None), |mirror| mirror.shared.clone());
+        let worn = RlvWornInventory::new(inventory, &outfit, &shared);
+        let locks = session.state().locks();
+        outfit
+            .attachments()
+            .filter(|attachment| locks.is_attachment_locked(attachment, None, &worn))
+            .map(|attachment| attachment.root)
+            .collect()
+    }
+
     /// [`RlvWorldView::global_from_local`].
     #[must_use]
     pub fn global_from_local(&self, local: Vector) -> [f64; 3] {

@@ -1059,20 +1059,15 @@ fn sync_worn_attachments(
     mut commands: MessageWriter<SlCommand>,
 ) {
     let AttachmentSyncContext {
-        objects,
+        roots,
         avatars,
         identity,
         model,
     } = context;
-    let current: HashMap<InventoryKey, ScopedObjectId> = identity
-        .agent_id
-        .map(|agent| {
-            objects
-                .inventory_attachments_worn_by(&avatars, agent)
-                .map(|(item, avatar)| (InventoryKey::from(item), avatar))
-                .collect()
-        })
-        .unwrap_or_default();
+    let current: HashMap<InventoryKey, ScopedObjectId> = roots
+        .iter()
+        .filter_map(|worn| Some((worn.item?, worn.avatar)))
+        .collect();
     let items: HashSet<InventoryKey> = current.keys().copied().collect();
     // Written only on a real change: the inventory view rebuilds on this
     // resource's change tick.
@@ -1171,12 +1166,13 @@ fn sync_worn_attachments(
 }
 
 /// The read-only sources [`sync_worn_attachments`] observes, bundled as one
-/// [`SystemParam`](bevy::ecs::system::SystemParam): the scene's objects and
-/// avatars, which avatar is ours, and the inventory whose COF it maintains.
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the attachments on our
+/// avatar, the avatars, which one is ours, and the inventory whose COF it
+/// maintains.
 #[derive(bevy::ecs::system::SystemParam)]
 struct AttachmentSyncContext<'w> {
-    /// The scene's objects.
-    objects: Res<'w, crate::world_api::ObjectState>,
+    /// The attachments on our avatar, as of this frame's objects.
+    roots: Res<'w, crate::detach_attachments::WornRoots>,
     /// The avatars, which say whose avatar an attachment hangs off.
     avatars: Res<'w, crate::world_api::AvatarState>,
     /// Our own agent.
@@ -4243,7 +4239,7 @@ impl Plugin for InventoryActionsPlugin {
                 (
                     // First: every menu and hotkey below reads the worn set as
                     // of this frame's objects.
-                    sync_worn_attachments,
+                    sync_worn_attachments.after(crate::detach_attachments::track_worn_roots),
                     ingest_region_grid_kind,
                     ingest_active_gestures,
                     // Ahead of the dispatchers: a create pressed on the same
@@ -4261,6 +4257,7 @@ impl Plugin for InventoryActionsPlugin {
             )
             .add_plugins((
                 crate::marketplace::MarketplacePlugin,
+                crate::detach_attachments::DetachAttachmentsPlugin,
                 crate::refresh_attachments::RefreshAttachmentsPlugin,
                 crate::wear_outfit_by_name::WearOutfitByNamePlugin,
             ));

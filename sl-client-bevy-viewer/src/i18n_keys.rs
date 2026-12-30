@@ -189,11 +189,13 @@ mod test {
     }
 
     /// The declaration spellings whose next argument is a Fluent key: a menu or
-    /// pie label, a line-menu command, the object pie's attachment-point slice,
-    /// and the two menu-bar helpers that take a label ahead of a setting name.
+    /// pie label, a line-menu command, an attachment point's Attach slice or
+    /// Detach entry, and the two menu-bar helpers that take a label ahead of a
+    /// setting name.
     const KEY_BEARING_CALLS: &[&str] = &[
         "label_key:",
         "attach_point(",
+        "detach_point(",
         "MenuCommand::new(",
         "rlv_toggle(",
         "rlv_master_toggle(",
