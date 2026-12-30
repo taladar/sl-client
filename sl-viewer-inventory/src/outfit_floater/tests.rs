@@ -188,3 +188,71 @@ fn a_delete_spares_the_outfit_worn() {
             .collect();
     assert_eq!(moved, vec![(folder_key(OFFICE), folder_key(TRASH))]);
 }
+
+/// A press on a layer's arrow swaps it with the next layer and reads the
+/// folder back, which is how the list and the bake see the new order.
+#[test]
+fn an_arrow_moves_the_layer() -> Result<(), TestError> {
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::pointer::{Location, PointerId};
+
+    let mut app = app();
+    app.add_message::<MoveLayer>()
+        .add_systems(Update, move_layers.before(record));
+    let red_shirt = crate::outfits::tests::item_key(0x42);
+    let row = app
+        .world_mut()
+        .spawn(BoundRow(Some(AppearanceRowKey::Item(red_shirt))))
+        .id();
+    let mut commands = app.world_mut().commands();
+    let cell = commands.spawn_empty().id();
+    spawn_layer_arrows(&mut commands, cell, row);
+    app.world_mut().flush();
+    let mut arrows = app.world_mut().query::<(Entity, &LayerArrow)>();
+    let outward = arrows
+        .iter(app.world())
+        .find(|(_entity, arrow)| arrow.direction == LayerMove::Outward)
+        .map(|(entity, _arrow)| entity)
+        .ok_or("no outward arrow")?;
+    app.world_mut().trigger(PointerPress {
+        entity: outward,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::None {
+                    width: 800,
+                    height: 600,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        count: 1,
+    });
+    app.update();
+    let commands = sent(&mut app);
+    let tokens: Vec<(InventoryKey, &str)> = commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::UpdateInventoryItem { item, .. } => {
+                Some((item.item_id, item.description.as_str()))
+            }
+            _other => None,
+        })
+        .collect();
+    assert_eq!(
+        tokens,
+        vec![
+            (crate::outfits::tests::item_key(0x43), "@400"),
+            (red_shirt, "@401"),
+        ]
+    );
+    let reread = matches!(
+        commands.last(),
+        Some(Command::QueryInventoryFolder { folder, .. }) if *folder == folder_key(COF)
+    );
+    assert!(reread, "{commands:?}");
+    Ok(())
+}

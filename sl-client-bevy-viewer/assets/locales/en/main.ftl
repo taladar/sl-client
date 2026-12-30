@@ -2081,6 +2081,9 @@ appearance-undo = Undo Changes
 appearance-options = Options
 # The name Save As proposes when no saved outfit is worn.
 appearance-new-outfit = New Outfit
+# The arrows of a clothing layer; the outermost layer is on top of the list.
+appearance-move-out = Move this layer up, further from the body
+appearance-move-in = Move this layer down, closer to the body
 appearance-menu-replace = Wear - Replace Current Outfit
 appearance-menu-add = Wear - Add to Current Outfit
 appearance-menu-remove = Take Off - Remove from Current Outfit

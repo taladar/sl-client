@@ -242,3 +242,24 @@ fn the_copied_list_is_names_only() {
     );
     assert_eq!(original(BLUE_SHIRT).folder_id, folder_key(CLOTHING));
 }
+
+/// Only a worn clothing layer can move, and only past another of its slot,
+/// whether or not a filter hides that one.
+#[test]
+fn a_layer_moves_only_past_another() {
+    let model = inventory();
+    let movable = |rows: &[AppearanceRow]| -> Vec<(String, bool, bool)> {
+        rows.iter()
+            .filter(|row| row.can_move_out || row.can_move_in)
+            .map(|row| (row.name.clone(), row.can_move_out, row.can_move_in))
+            .collect()
+    };
+    let blue = ("Blue shirt".to_owned(), false, true);
+    let red = ("Red shirt".to_owned(), true, false);
+    let rows = with_context("", &[], |_cx| {}, |cx| wearing_rows(&model, cx));
+    assert_eq!(movable(&rows), [blue, red.clone()]);
+    let filtered = with_context("red", &[], |_cx| {}, |cx| wearing_rows(&model, cx));
+    assert_eq!(movable(&filtered), [red]);
+    let saved = with_context("", &[SUMMER], |_cx| {}, |cx| outfit_rows(&model, cx));
+    assert_eq!(movable(&saved), []);
+}

@@ -4809,7 +4809,8 @@ mod tests {
     /// Two layers of one slot are baked in the order of their Current Outfit
     /// Folder links' tokens on OpenSim, whose answer to
     /// `AgentWearablesRequest` holds them in the other order
-    /// (`book/src/gridspec/appearance.md` § Layer order).
+    /// (`book/src/gridspec/appearance.md` § Layer order), and again once this
+    /// viewer swaps the tokens.
     #[test]
     fn opensims_outfit_is_layered_in_the_folders_order() -> Result<(), TestError> {
         let mut harness =
@@ -4857,15 +4858,48 @@ mod tests {
             }))
             .ok_or("the fixture has no outfit folder or no clothing")?;
         harness.command(sl_client_bevy::Command::RequestWearables);
+        let layers = |harness: &ViewerHarness| -> Option<Vec<sl_proto::InventoryKey>> {
+            Some(
+                harness
+                    .world()
+                    .get_resource::<sl_viewer_world_avatar::bake_inputs::OwnBakeInputs>()?
+                    .worn_wearable_assets()
+                    .filter(|(_item, asset)| asset.wearable_type == slot)
+                    .map(|(item, _asset)| item)
+                    .collect(),
+            )
+        };
         harness.run_until("the layers in the folder's order", |harness| {
-            let layers: Vec<sl_proto::InventoryKey> = harness
-                .world()
-                .get_resource::<sl_viewer_world_avatar::bake_inputs::OwnBakeInputs>()?
-                .worn_wearable_assets()
-                .filter(|(_item, asset)| asset.wearable_type == slot)
-                .map(|(item, _asset)| item)
-                .collect();
-            (layers == [lower, upper]).then_some(())
+            (layers(harness)? == [lower, upper]).then_some(())
+        })?;
+        // The Appearance window's move: the two links' tokens swapped, which
+        // the grid answers nothing to, and the folder read back.
+        let mut links = harness.grid(agent.with_sim(|sim| {
+            sim.agent_inventory()
+                .items()
+                .filter(|item| {
+                    item.item_type == 24 && [upper.uuid(), lower.uuid()].contains(&item.asset_id)
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        }));
+        let folder = links.first().ok_or("the links are gone")?.folder_id;
+        if let [first, second] = links.as_mut_slice() {
+            std::mem::swap(&mut first.description, &mut second.description);
+        }
+        for link in links {
+            harness.command(sl_client_bevy::Command::UpdateInventoryItem {
+                item: Box::new(link),
+                transaction_id: sl_proto::TransactionId::from(sl_proto::Uuid::nil()),
+            });
+        }
+        harness.command(sl_client_bevy::Command::QueryInventoryFolder {
+            folder,
+            before: None,
+            limit: 100,
+        });
+        harness.run_until("the layers in their new order", |harness| {
+            (layers(harness)? == [upper, lower]).then_some(())
         })?;
         harness.logout()
     }

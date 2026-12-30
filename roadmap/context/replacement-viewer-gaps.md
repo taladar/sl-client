@@ -210,8 +210,9 @@ Refresh Attachments of `viewer-avatar-debug-tools` are all done.
 
 Wearing and composing both work. `viewer-outfit-editor` (done 2026-12-30) is
 the Appearance window — the saved outfits, the current one by category, add /
-take off per row, Save and Save As into My Outfits — and it unblocked
-`viewer-outfit-layer-reorder`. `viewer-wearable-favorites` is the quick
+take off per row, Save and Save As into My Outfits — with arrows to re-order
+clothing layers (`viewer-outfit-layer-reorder`, done the same day).
+`viewer-wearable-favorites` is the quick
 jewellery box over the same machinery, and `viewer-hover-height` (plus its
 ingest half `viewer-agent-hover-height-ingest`) is the slider every mesh-body
 user reaches for within a minute of arriving.

@@ -457,3 +457,70 @@ fn a_new_outfit_links_everything_worn() {
             .to_vec()
     );
 }
+
+/// The links' new descriptions when the worn link `id` moves `direction`.
+fn moved(links: &[ItemInfo], id: u128, direction: LayerMove) -> Vec<(InventoryKey, String)> {
+    let mut model = inventory();
+    model.set_items(folder_key(COF), links);
+    described(&move_layer_commands(
+        &cof_links_with_slots(&model),
+        item_key(id),
+        direction,
+    ))
+}
+
+/// A layer swaps its token with its neighbour's, and stays where it is at the
+/// end of its slot.
+#[test]
+fn a_layer_moves_past_its_neighbour() {
+    let links = worn_summer();
+    let swapped = vec![
+        (item_key(0x43), "@400".to_owned()),
+        (item_key(0x42), "@401".to_owned()),
+    ];
+    assert_eq!(moved(&links, 0x42, LayerMove::Outward), swapped);
+    assert_eq!(moved(&links, 0x43, LayerMove::Inward), swapped);
+    assert_eq!(moved(&links, 0x42, LayerMove::Inward), vec![]);
+    assert_eq!(moved(&links, 0x43, LayerMove::Outward), vec![]);
+}
+
+/// What is no clothing layer of the Current Outfit Folder does not move: a
+/// body part, an attachment, the outfit's own link, or the original item.
+#[test]
+fn only_a_worn_layer_moves() {
+    let links = worn_summer();
+    for id in [0x41, 0x44, 0x40, RED_SHIRT] {
+        assert_eq!(moved(&links, id, LayerMove::Outward), vec![], "{id:#x}");
+        assert_eq!(moved(&links, id, LayerMove::Inward), vec![], "{id:#x}");
+    }
+}
+
+/// A move numbers the whole slot afresh, so layers without a token, or with
+/// gaps between them, end up in the order they were shown in.
+#[test]
+fn a_move_numbers_the_slot_afresh() {
+    let green = wearable(0x7, "Green shirt", WearableType::Shirt);
+    let links = vec![
+        link(0x42, COF, &original(RED_SHIRT), "@405"),
+        link(0x43, COF, &original(BLUE_SHIRT), ""),
+        link(0x45, COF, &green, "@400"),
+    ];
+    let mut model = inventory();
+    let mut all = originals();
+    all.push(green);
+    model.set_items(folder_key(CLOTHING), &all);
+    model.set_items(folder_key(COF), &links);
+    // Shown from the body out: green, red, blue. The blue one moves inward.
+    let commands = move_layer_commands(
+        &cof_links_with_slots(&model),
+        item_key(0x43),
+        LayerMove::Inward,
+    );
+    assert_eq!(
+        described(&commands),
+        vec![
+            (item_key(0x43), "@401".to_owned()),
+            (item_key(0x42), "@402".to_owned()),
+        ]
+    );
+}

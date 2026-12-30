@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 136 |
-| ready | 231 |
+| ideas | 137 |
+| ready | 230 |
 | blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1805 |
+| done | 1806 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2270** |
+| **total** | **2271** |
 
-## ideas (136)
+## ideas (137)
 
 ### protocol
 
@@ -124,6 +124,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Consume the remaining OpenSimExtras region features
 - [`viewer-opensim-region-settings-panel`](ideas/viewer-opensim-region-settings-panel.md)
   — OpenSim OpenRegionSettings tab in the Region / Estate floater
+- [`viewer-outfit-layer-drag-reorder`](ideas/viewer-outfit-layer-drag-reorder.md)
+  — Drag a clothing layer to its place in the stack
 - [`viewer-parcel-ban-line-display`](ideas/viewer-parcel-ban-line-display.md) —
   Region-wide parcel ban-line / access display
 - [`viewer-people-groups-list-options`](ideas/viewer-people-groups-list-options.md)
@@ -327,7 +329,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (231)
+## ready (230)
 
 ### viewer
 
@@ -635,9 +637,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-os-slurl-handler-linux`](ready/viewer-os-slurl-handler-linux.md) —
   Register as the SLURL / hop URI handler (Linux) (blocked by
   `viewer-ui-widget-scaffold` (done))
-- [`viewer-outfit-layer-reorder`](ready/viewer-outfit-layer-reorder.md) —
-  Clothing layer re-ordering UI (and token read-back) (blocked by
-  `viewer-outfit-editor` (done))
 - [`viewer-parcel-ban-duration`](ready/viewer-parcel-ban-duration.md) — Parcel
   ban duration picker
 - [`viewer-parcel-ban-lines-on-refusal`](ready/viewer-parcel-ban-lines-on-refusal.md)
@@ -1019,7 +1018,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1805)
+## done (1806)
 
 ### protocol
 
@@ -2550,6 +2549,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — An outfit change during the server bake handshake is lost
 - [`viewer-outfit-editor`](done/viewer-outfit-editor.md) — Outfit editor — edit
   the current outfit, save to My Outfits
+- [`viewer-outfit-layer-reorder`](done/viewer-outfit-layer-reorder.md) —
+  Clothing layer re-ordering UI (and token read-back) (blocked by
+  `viewer-outfit-editor` (done))
 - [`viewer-outline-swallows-thin-hollow-prim`](done/viewer-outline-swallows-thin-hollow-prim.md)
   — The selection outline fills a thin-walled hollow prim white instead of
   outlining it

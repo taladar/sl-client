@@ -33,11 +33,11 @@ use bevy::prelude::*;
 
 use bevy::tasks::{IoTaskPool, Task, block_on, poll_once};
 use sl_client_bevy::{
-    AssetCacheLimits, AssetKey, AssetStore, AssetType, BakeRegion, BevyAssetFetcher, BlobFetcher,
-    CAP_UPDATE_AVATAR_APPEARANCE, CAP_VIEWER_ASSET, Command, FolderType, GateStats,
-    InventoryFolderKey, InventoryItem, InventoryKey, Layer, SlCapabilities, SlCommand, SlEvent,
-    SlSessionEvent, StoreStats, TextureKey, Uuid, VisualParams, Wearable, WearableAsset,
-    WearableType, assemble_layers, avatar_texture,
+    ASSET_CODE_LINK, AssetCacheLimits, AssetKey, AssetStore, AssetType, BakeRegion,
+    BevyAssetFetcher, BlobFetcher, CAP_UPDATE_AVATAR_APPEARANCE, CAP_VIEWER_ASSET, Command,
+    FolderType, GateStats, InventoryFolderKey, InventoryItem, InventoryKey, ItemInfo, Layer,
+    SlCapabilities, SlCommand, SlEvent, SlSessionEvent, StoreStats, TextureKey, Uuid, VisualParams,
+    Wearable, WearableAsset, WearableType, assemble_layers, avatar_texture,
 };
 use sl_viewer_world_api::DecodedTextures;
 
@@ -574,6 +574,38 @@ struct CofOutfit {
     delivered: bool,
 }
 
+/// An item link as the layer order reads it, from whichever form of the item
+/// an event carries.
+#[derive(Debug, Clone, Copy)]
+struct LayerLink<'item> {
+    /// The folder the link is in.
+    folder: InventoryFolderKey,
+    /// The item it names.
+    target: InventoryKey,
+    /// Its description, which holds the order token.
+    description: &'item str,
+}
+
+impl<'item> LayerLink<'item> {
+    /// The link the grid's `item` is, if it is one.
+    fn of_item(item: &'item InventoryItem) -> Option<Self> {
+        (item.item_type == AT_LINK).then(|| Self {
+            folder: item.folder_id,
+            target: InventoryKey::from(item.asset_id),
+            description: &item.description,
+        })
+    }
+
+    /// The link the session's snapshot `info` is, if it is one.
+    fn of_info(info: &'item ItemInfo) -> Option<Self> {
+        (info.asset_type == AssetType::Other(ASSET_CODE_LINK)).then(|| Self {
+            folder: info.folder_id,
+            target: InventoryKey::from(info.asset_id),
+            description: &info.description,
+        })
+    }
+}
+
 impl CofOutfit {
     /// Takes a listing of the folder: its item links. Returns the targets not
     /// yet resolved, to fetch; nothing when the links are unchanged.
@@ -607,17 +639,16 @@ impl CofOutfit {
         )
     }
 
-    /// Notes the layer order each link among `items` that is in the folder
-    /// states for its target.
-    fn note_tokens<'item>(&mut self, items: impl IntoIterator<Item = &'item InventoryItem>) {
-        for item in items {
-            if item.item_type != AT_LINK || Some(item.folder_id) != self.folder {
+    /// Notes the layer order each of `links` that is in the folder states for
+    /// its target.
+    fn note_tokens<'item>(&mut self, links: impl IntoIterator<Item = LayerLink<'item>>) {
+        for link in links {
+            if Some(link.folder) != self.folder {
                 continue;
             }
-            let target = InventoryKey::from(item.asset_id);
-            let _previous = match order_token(&item.description) {
-                Some(token) => self.tokens.insert(target, token),
-                None => self.tokens.remove(&target),
+            let _previous = match order_token(link.description) {
+                Some(token) => self.tokens.insert(link.target, token),
+                None => self.tokens.remove(&link.target),
             };
         }
     }
@@ -734,15 +765,15 @@ fn take_outfit(
     }
 }
 
-/// Notes the layer order the links among `items` state, on a grid that states
+/// Notes the layer order `links` state, on a grid that states
 /// the outfit itself, and where that moves a layer of the worn outfit puts the
 /// layers in the new order. The assets are in hand or on their way whatever the
 /// order, so a settled pipeline only goes back to assembling them.
 fn take_layer_order<'item>(
     state: &mut OwnBakeInputs,
-    items: impl IntoIterator<Item = &'item InventoryItem>,
+    links: impl IntoIterator<Item = LayerLink<'item>>,
 ) {
-    state.cof.note_tokens(items);
+    state.cof.note_tokens(links);
     let mut ordered = state.wearables.clone();
     state.cof.order(&mut ordered);
     if ordered == state.wearables {
@@ -835,14 +866,21 @@ pub fn drive_wearable_requests(
                 state.cof.note_items(items);
             }
             // On a grid that states the outfit itself, the folder's links only
-            // order it: as listed, as pushed, and as one is made for a layer
-            // just put on.
+            // order it: as listed, as pushed, as one is made for a layer just
+            // put on, and as the session's own copy has them. The last is how
+            // a token this viewer rewrote is seen, since the grid answers
+            // nothing to that: whoever changes the folder reads it back.
             SlSessionEvent::InventoryDescendents { items, .. }
             | SlSessionEvent::InventoryBulkUpdate { items, .. } => {
-                take_layer_order(&mut state, items);
+                take_layer_order(&mut state, items.iter().filter_map(LayerLink::of_item));
             }
             SlSessionEvent::InventoryItemCreated { item, .. } if !state.cof.active => {
-                take_layer_order(&mut state, [item]);
+                take_layer_order(&mut state, LayerLink::of_item(item));
+            }
+            SlSessionEvent::InventoryFolderPage { folder, items, .. }
+                if !state.cof.active && state.cof.folder == Some(*folder) =>
+            {
+                take_layer_order(&mut state, items.iter().filter_map(LayerLink::of_info));
             }
             _other => {}
         }
@@ -1325,7 +1363,9 @@ mod tests {
     /// Worn assets by item: what the appearance editor seeds from and previews
     /// into.
     mod by_item {
-        use super::super::{BakeInputStage, OwnBakeInputs, file_worn_asset, take_layer_order};
+        use super::super::{
+            BakeInputStage, LayerLink, OwnBakeInputs, file_worn_asset, take_layer_order,
+        };
         use super::link;
         use pretty_assertions::assert_eq;
         use sl_client_bevy::{
@@ -1390,7 +1430,7 @@ mod tests {
                 );
             }
             let links = [link(0x21, 1, "@401"), link(0x22, 2, "@400")];
-            take_layer_order(&mut inputs, &links);
+            take_layer_order(&mut inputs, links.iter().filter_map(LayerLink::of_item));
             assert_eq!(order_of(&inputs), vec![key(2), key(1)]);
             assert_eq!(
                 inputs
@@ -1401,7 +1441,7 @@ mod tests {
             );
             assert_eq!(inputs.stage, BakeInputStage::FetchingTextures);
             inputs.stage = BakeInputStage::Ready;
-            take_layer_order(&mut inputs, &links);
+            take_layer_order(&mut inputs, links.iter().filter_map(LayerLink::of_item));
             assert_eq!(inputs.stage, BakeInputStage::Ready, "nothing moved");
         }
 
@@ -1419,12 +1459,13 @@ mod tests {
                 ..OwnBakeInputs::default()
             };
             let tokened = [link(0x22, 2, "@400")];
-            take_layer_order(&mut inputs, &tokened);
+            take_layer_order(&mut inputs, tokened.iter().filter_map(LayerLink::of_item));
             assert_eq!(order_of(&inputs), vec![key(3), key(1), key(2)], "no folder");
             inputs.cof.folder = Some(InventoryFolderKey::from(Uuid::nil()));
-            take_layer_order(&mut inputs, &[link(0x21, 1, ""), link(0x22, 2, "")]);
+            let plain = [link(0x21, 1, ""), link(0x22, 2, "")];
+            take_layer_order(&mut inputs, plain.iter().filter_map(LayerLink::of_item));
             assert_eq!(order_of(&inputs), vec![key(3), key(1), key(2)], "no token");
-            take_layer_order(&mut inputs, &tokened);
+            take_layer_order(&mut inputs, tokened.iter().filter_map(LayerLink::of_item));
             assert_eq!(order_of(&inputs), vec![key(2), key(1), key(3)]);
         }
 

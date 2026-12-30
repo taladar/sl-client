@@ -16,6 +16,8 @@
 //! - `is_outfit_dirty` says whether what is worn still is the saved outfit
 //!   (`updateIsDirty`), `save_commands` writes it back
 //!   (`updateBaseOutfit`), and `base_link_commands` names another one.
+//! - `move_layer_commands` moves a clothing layer within its slot
+//!   (`moveWearable`).
 //!
 //! Differences from the reference, on purpose: the dirty check compares what
 //! the links name and how the clothing is layered, not the links' names and
@@ -242,6 +244,72 @@ pub(crate) fn is_outfit_dirty(model: &InventoryModel) -> bool {
         && is_loaded(model, cof)
         && signature(model, model.cof_items())
             != signature(model, model.loaded_items_of(base.folder_id))
+}
+
+// ---------------------------------------------------------------------------
+// Layers.
+// ---------------------------------------------------------------------------
+
+/// The links among `links` that are layers of `slot`, from the innermost layer
+/// to the outermost: by their tokens, one without a token last, and otherwise
+/// as listed.
+pub(crate) fn slot_layers(links: &[CofLink], slot: WearableType) -> Vec<&ItemInfo> {
+    let mut layers: Vec<&ItemInfo> = links
+        .iter()
+        .filter(|(link, link_slot)| is_item_link(link) && *link_slot == Some(slot))
+        .map(|(link, _slot)| link)
+        .collect();
+    layers.sort_by_key(|link| {
+        parse_order_token(&link.description).map_or(u32::MAX, |(_code, layer)| layer)
+    });
+    layers
+}
+
+/// Which way a clothing layer moves in its slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LayerMove {
+    /// Further from the body: over the layer above it.
+    Outward,
+    /// Closer to the body: under the layer below it.
+    Inward,
+}
+
+/// The commands that swap the clothing layer the Current Outfit Folder link
+/// `link` stands for with its neighbour (`LLAppearanceMgr::moveWearable`): the
+/// slot's layers are numbered afresh in the new order, and only the links whose
+/// token changes are written. None for a link that is no clothing layer or is
+/// at that end already.
+pub(crate) fn move_layer_commands(
+    links: &[CofLink],
+    link: InventoryKey,
+    direction: LayerMove,
+) -> Vec<Command> {
+    let Some(slot) = links
+        .iter()
+        .find(|(known, _slot)| known.item_id == link)
+        .and_then(|(_link, slot)| *slot)
+    else {
+        return Vec::new();
+    };
+    let mut layers = slot_layers(links, slot);
+    let Some(from) = layers.iter().position(|layer| layer.item_id == link) else {
+        return Vec::new();
+    };
+    let to = match direction {
+        LayerMove::Outward => from.checked_add(1),
+        LayerMove::Inward => from.checked_sub(1),
+    };
+    let Some(to) = to.filter(|to| *to < layers.len()) else {
+        return Vec::new();
+    };
+    layers.swap(from, to);
+    (0_u32..)
+        .zip(layers)
+        .filter_map(|(layer, link)| {
+            let wanted = cof_order_description(slot, layer);
+            (link.description != wanted).then(|| describe_link(link, &wanted))
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------

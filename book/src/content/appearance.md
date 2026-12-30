@@ -27,7 +27,11 @@ clothing link's description its layer's order token — and answers
 folder; the viewer here does. On OpenSim it takes the outfit from the answer,
 and from the folder only the order of the layers within a slot, so the bake it
 composites there stacks them as Second Life's would; where no link carries a
-token, the answer's own order stands. Where each grid keeps the outfit, and
+token, the answer's own order stands. Moving a layer is nothing but rewriting
+its slot's tokens (`Command::UpdateInventoryItem` on the links): Second Life's
+reply steps the folder's version, which asks for a new bake, while OpenSim
+answers nothing, so a viewer that composites there has to follow its own
+change. Where each grid keeps the outfit, and
 what each answers every way of changing it, is measured in the *Grid behaviour*
 part's [appearance chapter](../gridspec/appearance.md#outfits).
 

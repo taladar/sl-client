@@ -9,7 +9,8 @@
 //!   an outfit; its menu replaces the current outfit with it, adds it, takes
 //!   it off, renames it, saves what is worn into it or deletes it.
 //! - **Wearing**: the Current Outfit Folder by category — attachments,
-//!   clothing per layer and body parts.
+//!   clothing per layer and body parts. The arrows of a clothing layer with
+//!   others of its type move it over or under the next one.
 //! - **Add More**: the inventory's wearables and objects, by type.
 //!
 //! A double click on an item takes a worn one off and wears any other; on an
@@ -33,8 +34,8 @@ use bevy::prelude::*;
 use bevy::text::EditableText;
 use bevy_flair::style::components::ClassList;
 use sl_client_bevy::{
-    Command, FolderType, InventoryFolderKey, InventoryType, ItemInfo, Permissions, SlCommand,
-    SlEvent, SlIdentity, SlSessionEvent, Uuid,
+    Command, FolderType, InventoryFolderKey, InventoryKey, InventoryType, ItemInfo, Permissions,
+    SlCommand, SlEvent, SlIdentity, SlSessionEvent, Uuid,
 };
 use sl_settings::{Scope, SettingValue};
 use sl_viewer_notifications::{NotificationResponse, OkCancel, ShowNotification, TemplateRef};
@@ -68,8 +69,8 @@ use crate::outfit_rows::{
     outfit_folders, outfit_rows, wearing_rows,
 };
 use crate::outfits::{
-    OutfitWearer, add_to_outfit, base_link_commands, base_outfit, can_take_off, is_outfit_dirty,
-    links_resolve, remove_from_outfit, save_commands,
+    LayerMove, OutfitWearer, add_to_outfit, base_link_commands, base_outfit, can_take_off,
+    is_outfit_dirty, links_resolve, move_layer_commands, remove_from_outfit, save_commands,
 };
 use crate::settings::ViewerSettings;
 use crate::skin_palette::SkinPalette;
@@ -122,18 +123,35 @@ const DELETE_OUTFITS: TemplateRef<OkCancel> = TemplateRef::new("DeleteOutfits");
 /// The question before one outfit is deleted.
 const DELETE_OUTFIT: TemplateRef<OkCancel> = TemplateRef::new("DeleteOutfitsWithName");
 
-/// The list: one column, whatever the tab.
+/// Column index of the name.
+const COL_NAME: usize = 0;
+/// Column index of a clothing layer's arrows.
+const COL_LAYER: usize = 1;
+
+/// The list: the name, and the arrows a clothing layer moves by.
 static APPEARANCE_TABLE: TableSpec = TableSpec {
     element: APPEARANCE_ELEMENT,
     selection: TableSelectionMode::Multi,
-    columns: &[TableColumn {
-        header_key: "appearance-col-name",
-        token: "name",
-        kind: TableColumnKind::Text,
-        width: TableColumnWidth::Flex(1.0),
-        align: TableAlign::Start,
-        sortable: false,
-    }],
+    columns: &[
+        TableColumn {
+            header_key: "appearance-col-name",
+            token: "name",
+            kind: TableColumnKind::Text,
+            width: TableColumnWidth::Flex(1.0),
+            align: TableAlign::Start,
+            sortable: false,
+        },
+        TableColumn {
+            header_key: "",
+            token: "layer",
+            kind: TableColumnKind::Custom,
+            // Two arrows from the start, and room after them for the scrollbar,
+            // which lies over the rows' end.
+            width: TableColumnWidth::Fixed { default: 66.0 },
+            align: TableAlign::Start,
+            sortable: false,
+        },
+    ],
     default_sort: &[],
     builtin_sort: false,
     row_height: 18.0,
@@ -425,6 +443,25 @@ impl AppearanceButton {
 #[derive(Component, Debug, Clone, Copy, Default)]
 struct BoundRow(Option<AppearanceRowKey>);
 
+/// An arrow of a pooled table row, shown while the row is a clothing layer
+/// that can move its way.
+#[derive(Component, Debug, Clone, Copy)]
+struct LayerArrow {
+    /// The table row it is in.
+    row: Entity,
+    /// The way it moves the layer.
+    direction: LayerMove,
+}
+
+/// A press on a clothing layer's arrow.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+struct MoveLayer {
+    /// The layer's link in the Current Outfit Folder.
+    link: InventoryKey,
+    /// The way it moves.
+    direction: LayerMove,
+}
+
 // ---------------------------------------------------------------------------
 // Plugin.
 // ---------------------------------------------------------------------------
@@ -458,6 +495,7 @@ impl Plugin for AppearanceFloaterPlugin {
             .add_message::<SlEvent>()
             .add_message::<ShowNotification>()
             .add_message::<NotificationResponse>()
+            .add_message::<MoveLayer>()
             .add_systems(
                 Startup,
                 spawn_appearance_floater.after(UiScaffoldSystems::SpawnRoot),
@@ -494,7 +532,7 @@ impl Plugin for AppearanceFloaterPlugin {
                 )
                     .chain(),
             )
-            .add_systems(Update, copy_outfit_list);
+            .add_systems(Update, (copy_outfit_list, move_layers));
     }
 }
 
@@ -1105,11 +1143,41 @@ fn populate_rows(
         if child_of.parent() != ui.viewport {
             continue;
         }
-        let _cells = spawn_table_row(&mut commands, row_entity, ui.table, &APPEARANCE_TABLE);
+        let cells = spawn_table_row(&mut commands, row_entity, ui.table, &APPEARANCE_TABLE);
+        if let Some(cell) = cells.cell(COL_LAYER) {
+            spawn_layer_arrows(&mut commands, cell, row_entity);
+        }
         commands
             .entity(row_entity)
             .insert(BoundRow(None))
             .observe(on_row_press);
+    }
+}
+
+/// The arrows of a pooled row (`panel_clothing_list_item.xml`'s `btn_move_up`
+/// and `btn_move_down`), hidden until the row shows a layer that can move.
+fn spawn_layer_arrows(commands: &mut Commands, cell: Entity, row: Entity) {
+    for (direction, glyph, name) in [
+        (LayerMove::Outward, "\u{25b2}", "appearance-move-out"),
+        (LayerMove::Inward, "\u{25bc}", "appearance-move-in"),
+    ] {
+        let spawned = ui_spawn::spawn_button(
+            commands,
+            cell,
+            ButtonSpec::flat(UiLabel::literal(glyph), format!("{name}:button"))
+                .name_key(name)
+                .padding(3.0, 0.0)
+                .compact()
+                .colors(ACTION_BACKGROUND, ACTION_BACKGROUND)
+                .label_color(LABEL_COLOR)
+                .font_size(FONT_SIZE - 3.0)
+                .label_class(TEXT_CLASS)
+                .no_wrap(),
+        );
+        commands
+            .entity(spawned.button)
+            .insert((LayerArrow { row, direction }, Visibility::Hidden))
+            .observe(on_layer_arrow);
     }
 }
 
@@ -1141,6 +1209,8 @@ struct RowCells<'w, 's> {
             Option<&'static mut ClassList>,
         ),
     >,
+    /// The layers' arrows.
+    arrows: Query<'w, 's, (&'static LayerArrow, &'static mut Visibility)>,
 }
 
 /// Bind each pooled row to what it now shows.
@@ -1167,9 +1237,23 @@ fn bind_rows(
             Some(AppearanceRowKey::Heading(_) | AppearanceRowKey::Empty(_)) => DIM_LABEL_COLOR,
             _other => LABEL_COLOR,
         };
-        if let Some(cell) = row_cells.cell(0) {
+        if let Some(cell) = row_cells.cell(COL_NAME) {
             let text = data.map_or("", |data| data.text.as_str());
             set_table_cell(&mut cells.texts, cell, text, color);
+        }
+        for (arrow, mut visibility) in &mut cells.arrows {
+            if arrow.row != row_entity {
+                continue;
+            }
+            let shown = data.is_some_and(|data| match arrow.direction {
+                LayerMove::Outward => data.can_move_out,
+                LayerMove::Inward => data.can_move_in,
+            });
+            visibility.set_if_neq(if shown {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
         }
         if let (Some(index), Ok(mut classes)) = (row.index, cells.classes.get_mut(row_entity)) {
             set_state_class(
@@ -1344,6 +1428,47 @@ fn on_row_press(
             }
         }
         PointerButton::Middle => {}
+    }
+}
+
+/// A press on a layer's arrow: ask for the move, and leave the row alone.
+fn on_layer_arrow(
+    mut press: On<PointerPress>,
+    arrows: Query<&LayerArrow>,
+    rows: Query<&BoundRow>,
+    moves: Option<ResMut<Messages<MoveLayer>>>,
+) {
+    if press.button != PointerButton::Primary {
+        return;
+    }
+    let Ok(arrow) = arrows.get(press.entity) else {
+        return;
+    };
+    press.propagate(false);
+    if let Ok(BoundRow(Some(AppearanceRowKey::Item(link)))) = rows.get(arrow.row)
+        && let Some(mut moves) = moves
+    {
+        moves.write(MoveLayer {
+            link: *link,
+            direction: arrow.direction,
+        });
+    }
+}
+
+/// Move the clothing layers whose arrows were pressed, by rewriting the order
+/// tokens of their slot's links. The bake follows the folder: the grid's on a
+/// new version of it, this viewer's own on the reread of it.
+fn move_layers(
+    mut moves: MessageReader<MoveLayer>,
+    model: Res<InventoryModel>,
+    mut commands: MessageWriter<SlCommand>,
+) {
+    for MoveLayer { link, direction } in moves.read() {
+        write_cof_commands(
+            &model,
+            move_layer_commands(&cof_links_with_slots(&model), *link, *direction),
+            &mut commands,
+        );
     }
 }
 

@@ -13,10 +13,9 @@ use sl_client_bevy::{
 
 use crate::inventory::{InventoryModel, item_glyph};
 use crate::inventory_actions::{
-    CofLink, cof_links_with_slots, is_attachment_item, is_outfit_item, is_worn, parse_order_token,
-    wearable_type_of,
+    CofLink, cof_links_with_slots, is_attachment_item, is_outfit_item, is_worn, wearable_type_of,
 };
-use crate::outfits::{base_outfit, clothing_slot, is_item_link, link_targets};
+use crate::outfits::{base_outfit, clothing_slot, is_item_link, link_targets, slot_layers};
 
 /// The indent of an item below its outfit or heading: two em spaces.
 const INDENT: &str = "\u{2003}\u{2003}";
@@ -91,6 +90,12 @@ pub(crate) struct AppearanceRow {
     pub(crate) target: Option<InventoryKey>,
     /// Whether it is worn: the item, or the outfit put on last.
     pub(crate) worn: bool,
+    /// Whether it is a worn clothing layer with another over it, so that it
+    /// can move outward.
+    pub(crate) can_move_out: bool,
+    /// Whether it is a worn clothing layer with another under it, so that it
+    /// can move inward.
+    pub(crate) can_move_in: bool,
 }
 
 /// What the lists are built from beside the inventory.
@@ -159,6 +164,8 @@ impl RowContext<'_> {
             text: format!("{INDENT}{glyph} {}{suffix}", shown.name),
             target: target.map(|target| target.item_id),
             worn,
+            can_move_out: false,
+            can_move_in: false,
         }
     }
 }
@@ -254,6 +261,8 @@ pub(crate) fn outfit_rows(model: &InventoryModel, cx: &RowContext<'_>) -> Vec<Ap
             text: format!("{arrow} {}{suffix}", outfit.name),
             target: None,
             worn,
+            can_move_out: false,
+            can_move_in: false,
         });
         rows.extend(items);
     }
@@ -295,17 +304,17 @@ pub(crate) fn wearing_rows(model: &InventoryModel, cx: &RowContext<'_>) -> Vec<A
     let mut clothing = Vec::new();
     let mut worn_layers = 0_usize;
     for slot in SLOTS.into_iter().filter(|slot| !slot.is_body_part()) {
-        let mut layers: Vec<&ItemInfo> = links
-            .iter()
-            .filter(|(_link, link_slot)| *link_slot == Some(slot))
-            .map(|(link, _slot)| link)
-            .collect();
-        layers.sort_by_key(|link| {
-            Reverse(parse_order_token(&link.description).map_or(u32::MAX, |(_code, layer)| layer))
-        });
+        let layers = slot_layers(&links, slot);
+        let innermost = layers.first().map(|link| link.item_id);
+        let outermost = layers.last().map(|link| link.item_id);
         let rows: Vec<AppearanceRow> = layers
             .into_iter()
-            .map(row_of)
+            .rev()
+            .map(|link| AppearanceRow {
+                can_move_out: outermost != Some(link.item_id),
+                can_move_in: innermost != Some(link.item_id),
+                ..row_of(link)
+            })
             .filter(|row| cx.matches(&row.name))
             .collect();
         worn_layers = worn_layers.saturating_add(rows.len());
@@ -320,6 +329,8 @@ pub(crate) fn wearing_rows(model: &InventoryModel, cx: &RowContext<'_>) -> Vec<A
                 ),
                 target: None,
                 worn: false,
+                can_move_out: false,
+                can_move_in: false,
             });
         }
         clothing.extend(rows);
@@ -337,6 +348,8 @@ pub(crate) fn wearing_rows(model: &InventoryModel, cx: &RowContext<'_>) -> Vec<A
             text: format!("{} ({count})", (cx.text)(key)),
             target: None,
             worn: false,
+            can_move_out: false,
+            can_move_in: false,
         });
         out.extend(rows);
     }
