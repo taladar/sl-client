@@ -134,7 +134,9 @@ AIS3 too, which agreed every time).
 viewer never asks it to: its `AISAPI` has no move, and every move it makes —
 `changeCategoryParent`, `changeItemParent` — ends in `updateParentOnServer`,
 the UDP `MoveInventoryFolder` / `MoveInventoryItem`. Its AIS3 updates send a
-`parent_id` only unchanged. Our client used to send moves to AIS3 on Second
+`parent_id` only unchanged. Ours leave it out: a UDP move sent right after an
+update may arrive first, and the update naming the old folder would then be
+refused whole. Our client used to send moves to AIS3 on Second
 Life, so every move and every delete-to-Trash there silently did nothing on
 the grid; since this census both runtimes send the UDP messages on every
 grid, the `Ais3MoveFolder` / `Ais3MoveItem` commands are gone, and

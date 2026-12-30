@@ -8,7 +8,9 @@
 //! ([`crate::inventory_properties`] forwards its Landmark previews here), and
 //! by a click on a landmark **embedded in a notecard** — which is shown, with
 //! its Teleport button, but not editable, since it is not an item of the
-//! agent's inventory.
+//! agent's inventory. A place of the teleport history (`OpenPlaceInfo`) has a
+//! window as well, without the rows only an item has; its chain starts at the
+//! second step below, as the history knows the region.
 //!
 //! # Data flow
 //!
@@ -40,7 +42,7 @@ use bevy::text::EditableText;
 use sl_client_bevy::{
     AgentKey, AssetKey, AssetType, Command, GroupKey, InventoryKey, ItemInfo, Maturity, OwnerKey,
     ParcelDetails, ParcelKey, RegionCoordinates, RegionHandle, RegionName, SlCommand, SlEvent,
-    SlIdentity, SlSessionEvent, TextureKey, Uuid,
+    SlIdentity, SlSessionEvent, TextureKey, Uuid, Vector,
 };
 
 use crate::clipboard::copy_to_clipboard;
@@ -50,13 +52,15 @@ use crate::floater::{
 };
 use crate::i18n::{Translated, Translator};
 use crate::intents::NotecardSource;
-use crate::intents::OpenWorldMap;
+use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
 use crate::inventory::OpenAboutLandmark;
 use crate::inventory_properties::{
     LandmarkAsset, format_unix_date, parse_landmark, send_item_update,
 };
+use crate::landmark_place::place_slurl;
 use crate::name_revisions::NameRevisions;
 use crate::social::GroupsModel;
+use crate::teleport_history::HistoryEntry;
 use crate::ui::{column, row};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{self, ButtonSpec, LabeledRowSpec, UiLabel};
@@ -89,6 +93,10 @@ const RESOLVE_TIMEOUT_SECONDS: f64 = 10.0;
 // ---------------------------------------------------------------------------
 // Messages.
 // ---------------------------------------------------------------------------
+
+/// Open a window on a place of the teleport history.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub(crate) struct OpenPlaceInfo(pub(crate) HistoryEntry);
 
 // ---------------------------------------------------------------------------
 // Resources.
@@ -151,8 +159,11 @@ struct AboutLandmarkUi {
 struct AboutLandmarkState {
     /// The item shown (as last received / edited).
     item: Option<ItemInfo>,
-    /// The parsed landmark asset, once fetched.
+    /// The place shown: the parsed landmark asset, once fetched, or a place of
+    /// the history, whose region id is nil.
     landmark: Option<LandmarkAsset>,
+    /// The region of a place of the history, zero for a landmark.
+    region_handle: RegionHandle,
     /// The landmark asset awaited from `FetchAsset`.
     pending_asset: Option<Uuid>,
     /// Whether a `RemoteParcelRequest` reply is awaited.
@@ -186,25 +197,28 @@ impl Plugin for AboutLandmarkPlugin {
         if !app.is_plugin_added::<UiTexturePlugin>() {
             app.add_plugins(UiTexturePlugin);
         }
-        app.add_message::<OpenAboutLandmark>().add_systems(
-            Update,
-            (
-                // After the manager's command pass — see `FloaterSystems`:
-                // the inventory row that opens a landmark also raises the
-                // window it sits in, and the later raise wins.
-                open_about_landmark.after(FloaterSystems::Commands),
+        app.add_message::<OpenAboutLandmark>()
+            .add_message::<OpenPlaceInfo>()
+            .add_message::<BeginTeleportFlow>()
+            .add_systems(
+                Update,
                 (
-                    ingest_landmark_asset,
-                    ingest_parcel_replies,
-                    expire_resolve,
-                    refresh_names,
-                    commit_landmark_edits,
+                    // After the manager's command pass — see `FloaterSystems`:
+                    // the inventory row that opens a landmark also raises the
+                    // window it sits in, and the later raise wins.
+                    open_about_landmark.after(FloaterSystems::Commands),
+                    (
+                        ingest_landmark_asset,
+                        ingest_parcel_replies,
+                        expire_resolve,
+                        refresh_names,
+                        commit_landmark_edits,
+                    )
+                        .chain()
+                        .run_if(any_with_component::<AboutLandmarkState>),
                 )
-                    .chain()
-                    .run_if(any_with_component::<AboutLandmarkState>),
-            )
-                .chain(),
-        );
+                    .chain(),
+            );
     }
 }
 
@@ -248,6 +262,17 @@ fn landmark_key(item: InventoryKey, notecard: Option<NotecardSource>) -> Floater
     }
 }
 
+/// The [`FloaterKey`] of the window showing a place of the history: one window
+/// per place, to the metre.
+fn place_key(place: &HistoryEntry) -> FloaterKey {
+    FloaterKey::subject(&format!(
+        "place/{}/{}/{}",
+        place.grid.0,
+        place.grid.1,
+        place.position_text()
+    ))
+}
+
 // ---------------------------------------------------------------------------
 // Open: rebuild the content column on an item.
 // ---------------------------------------------------------------------------
@@ -263,6 +288,18 @@ struct LandmarkNames<'w> {
     avatars: Res<'w, AvatarState>,
     /// The translator, for the rendered labels.
     translator: Translator<'w>,
+    /// The clock a place's questions are timed by.
+    time: Res<'w, Time>,
+}
+
+/// What opens a window, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam).
+#[derive(Debug, bevy::ecs::system::SystemParam)]
+struct PlaceOpens<'w, 's> {
+    /// The landmarks to show.
+    landmarks: MessageReader<'w, 's, OpenAboutLandmark>,
+    /// The places of the history to show.
+    places: MessageReader<'w, 's, OpenPlaceInfo>,
 }
 
 /// The content nodes a landmark window is rebuilt through, bundled as one
@@ -276,15 +313,34 @@ struct LandmarkContent<'w, 's> {
     texts: Query<'w, 's, &'static mut Text>,
 }
 
-/// The landmark a window shows, and whether it is an item of the agent's own
-/// inventory (rather than one read out of a notecard) — which is what decides
-/// whether its title and notes are editable.
-#[derive(Debug, Clone, Copy)]
-struct LandmarkSubject<'a> {
-    /// The landmark item.
-    item: &'a ItemInfo,
-    /// Whether it is in the agent's inventory.
-    in_inventory: bool,
+/// What a window shows.
+#[derive(Debug, Clone)]
+enum AboutSubject {
+    /// A landmark, and whether it is an item of the agent's own inventory
+    /// (rather than one read out of a notecard) — which is what decides
+    /// whether its title and notes are editable.
+    Landmark(Box<ItemInfo>, bool),
+    /// A place of the teleport history.
+    Place(HistoryEntry),
+}
+
+impl AboutSubject {
+    /// Its name, the window's title.
+    fn name(&self) -> &str {
+        match self {
+            Self::Landmark(item, _in_inventory) => &item.name,
+            Self::Place(place) => &place.title,
+        }
+    }
+}
+
+/// Where a window's Teleport button goes.
+#[derive(Debug, Clone)]
+enum TeleportAim {
+    /// The landmark of this asset.
+    Landmark(Uuid),
+    /// A place of the teleport history.
+    Place(HistoryEntry),
 }
 
 /// The name sources one landmark's content is rendered from, borrowed as one
@@ -297,6 +353,8 @@ struct LandmarkRefs<'a, 't> {
     avatars: &'a AvatarState,
     /// The translator, for the rendered labels.
     translator: &'a Translator<'t>,
+    /// Now, in the clock's seconds.
+    now: f64,
 }
 
 /// The same for a parcel reply's repaint: the avatar and group rosters the owner
@@ -328,7 +386,7 @@ struct LandmarkReplyNames<'w> {
 /// content down, spawn the row skeleton seeded with the item-side values and
 /// "(loading)" placeholders, and start the landmark asset fetch.
 fn open_about_landmark(
-    mut opens: MessageReader<OpenAboutLandmark>,
+    mut opens: PlaceOpens,
     mut floaters: KeyedFloaters,
     mut windows: Query<(&mut AboutLandmarkState, &mut AboutLandmarkUi)>,
     names: LandmarkNames,
@@ -340,20 +398,33 @@ fn open_about_landmark(
         identity,
         avatars,
         translator,
+        time,
     } = names;
+    let refs = LandmarkRefs {
+        identity: &identity,
+        avatars: &avatars,
+        translator: &translator,
+        now: time.elapsed_secs_f64(),
+    };
     let LandmarkContent {
         children,
         mut texts,
     } = content;
-    for open in opens.read().cloned() {
-        let item = open.item;
+    let landmarks = opens.landmarks.read().cloned().map(|open| {
         // Only a landmark in the agent's own inventory has a title and notes
         // the agent may edit; one read out of a notecard is shown, not owned.
         let in_inventory = open.notecard.is_none();
-        let opened = floaters.open(
-            about_landmark_floater_spec(),
-            landmark_key(item.item_id, open.notecard),
-        );
+        (
+            landmark_key(open.item.item_id, open.notecard),
+            AboutSubject::Landmark(Box::new(open.item), in_inventory),
+        )
+    });
+    let places = opens
+        .places
+        .read()
+        .map(|open| (place_key(&open.0), AboutSubject::Place(open.0.clone())));
+    for (key, subject) in landmarks.chain(places) {
+        let opened = floaters.open(about_landmark_floater_spec(), key);
         match opened {
             KeyedFloaterOpen::Spawned(handle) => {
                 commands
@@ -363,15 +434,8 @@ fn open_about_landmark(
                     &mut commands,
                     handle.content,
                     handle.title_text,
-                    LandmarkSubject {
-                        item: &item,
-                        in_inventory,
-                    },
-                    LandmarkRefs {
-                        identity: &identity,
-                        avatars: &avatars,
-                        translator: &translator,
-                    },
+                    &subject,
+                    refs,
                     &mut texts,
                     &mut sl_commands,
                 );
@@ -391,15 +455,8 @@ fn open_about_landmark(
                     &mut commands,
                     ui.content,
                     ui.title_text,
-                    LandmarkSubject {
-                        item: &item,
-                        in_inventory,
-                    },
-                    LandmarkRefs {
-                        identity: &identity,
-                        avatars: &avatars,
-                        translator: &translator,
-                    },
+                    &subject,
+                    refs,
                     &mut texts,
                     &mut sl_commands,
                 );
@@ -417,66 +474,96 @@ fn fill_landmark_content(
     commands: &mut Commands,
     content: Entity,
     title_text: Entity,
-    subject: LandmarkSubject<'_>,
+    subject: &AboutSubject,
     refs: LandmarkRefs<'_, '_>,
     texts: &mut Query<&mut Text>,
     sl_commands: &mut MessageWriter<SlCommand>,
 ) -> (AboutLandmarkState, AboutLandmarkUi) {
-    let LandmarkSubject { item, in_inventory } = subject;
     let LandmarkRefs {
         identity,
         avatars,
         translator,
+        now,
     } = refs;
     // The window's title is the landmark's own name.
     if let Ok(mut text) = texts.get_mut(title_text) {
-        item.name.clone_into(&mut text.0);
+        subject.name().clone_into(&mut text.0);
     }
-    let editable = in_inventory
-        && matches!(item.owner, OwnerKey::Agent(agent) if Some(agent) == identity.agent_id);
+    let editable = matches!(
+        subject,
+        AboutSubject::Landmark(item, true)
+            if matches!(item.owner, OwnerKey::Agent(agent) if Some(agent) == identity.agent_id)
+    );
     let loading = translator.get("about-landmark-loading");
     // Every destination row reads "(loading)" until its resolve step lands.
     let seed = LandmarkSeed {
-        name: item.name.clone(),
-        notes: item.description.clone(),
+        name: subject.name().to_owned(),
+        item: match subject {
+            AboutSubject::Landmark(item, _in_inventory) => Some(ItemSeed {
+                notes: item.description.clone(),
+                creator: avatars.label_text(item.creator_id),
+                acquired: format_unix_date(i64::from(item.creation_date)),
+            }),
+            AboutSubject::Place(_) => None,
+        },
         snapshot: loading.clone(),
-        region: loading.clone(),
+        region: match subject {
+            AboutSubject::Landmark(..) => loading.clone(),
+            AboutSubject::Place(place) => format!("{} ({})", place.region, place.position_text()),
+        },
         parcel: loading.clone(),
         description: String::new(),
         maturity: loading.clone(),
         owner: loading.clone(),
         traffic: loading.clone(),
         area: loading.clone(),
-        creator: avatars.label_text(item.creator_id),
-        acquired: format_unix_date(i64::from(item.creation_date)),
         slurl: loading,
     };
-    let nodes = spawn_landmark_content(
-        commands,
-        content,
-        ABOUT_FONT_SIZE,
-        item.asset_id,
-        editable,
-        seed,
-    );
-    if avatars.name_of(item.creator_id).is_none() {
-        sl_commands.write(SlCommand(Command::RequestAvatarNames(vec![
-            item.creator_id,
-        ])));
-    }
-
-    // The window's state starts fresh for this landmark, and the chain starts
-    // with the asset fetch.
-    let state = AboutLandmarkState {
-        item: Some(item.clone()),
-        pending_asset: Some(item.asset_id),
-        ..AboutLandmarkState::default()
+    let aim = match subject {
+        AboutSubject::Landmark(item, _in_inventory) => TeleportAim::Landmark(item.asset_id),
+        AboutSubject::Place(place) => TeleportAim::Place(place.clone()),
     };
-    sl_commands.write(SlCommand(Command::FetchAsset {
-        asset_id: AssetKey::from(item.asset_id),
-        asset_type: AssetType::Landmark,
-        byte_range: None,
-    }));
+    let nodes = spawn_landmark_content(commands, content, ABOUT_FONT_SIZE, aim, editable, seed);
+
+    // The window's state starts fresh for this subject, and the chain starts
+    // with the asset fetch, or for a place with its parcel.
+    let state = match subject {
+        AboutSubject::Landmark(item, _in_inventory) => {
+            if avatars.name_of(item.creator_id).is_none() {
+                sl_commands.write(SlCommand(Command::RequestAvatarNames(vec![
+                    item.creator_id,
+                ])));
+            }
+            sl_commands.write(SlCommand(Command::FetchAsset {
+                asset_id: AssetKey::from(item.asset_id),
+                asset_type: AssetType::Landmark,
+                byte_range: None,
+            }));
+            AboutLandmarkState {
+                item: Some((**item).clone()),
+                pending_asset: Some(item.asset_id),
+                ..AboutLandmarkState::default()
+            }
+        }
+        AboutSubject::Place(place) => {
+            let [x, y, z] = place.position;
+            sl_commands.write(SlCommand(Command::RequestRemoteParcelId {
+                location: place.local(),
+                region_id: Uuid::nil(),
+                region_handle: place.region_handle(),
+            }));
+            AboutLandmarkState {
+                landmark: Some(LandmarkAsset {
+                    region_id: Uuid::nil(),
+                    position: (x, y, z),
+                }),
+                region_handle: place.region_handle(),
+                awaiting_remote: true,
+                deadline: Some(now + RESOLVE_TIMEOUT_SECONDS),
+                ..AboutLandmarkState::default()
+            }
+        }
+    };
 
     (
         state,
@@ -492,7 +579,7 @@ fn fill_landmark_content(
             owner_text: Some(nodes.owner_text),
             traffic_text: Some(nodes.traffic_text),
             area_text: Some(nodes.area_text),
-            creator_text: Some(nodes.creator_text),
+            creator_text: nodes.creator_text,
             slurl_text: Some(nodes.slurl_text),
             name_field: nodes.name_field,
             notes_field: nodes.notes_field,
@@ -506,8 +593,8 @@ fn fill_landmark_content(
 struct LandmarkSeed {
     /// The item's name (the title row, or its editor's initial text).
     name: String,
-    /// The item's description (the notes row, or its editor's initial text).
-    notes: String,
+    /// What only an item has, or `None` for a place of the history.
+    item: Option<ItemSeed>,
     /// The snapshot box's placeholder label.
     snapshot: String,
     /// The region line.
@@ -524,12 +611,19 @@ struct LandmarkSeed {
     traffic: String,
     /// The area.
     area: String,
+    /// The SLURL.
+    slurl: String,
+}
+
+/// The rows only a landmark item has.
+#[derive(Debug)]
+struct ItemSeed {
+    /// The item's description (the notes row, or its editor's initial text).
+    notes: String,
     /// The item's creator.
     creator: String,
     /// The item's acquired date.
     acquired: String,
-    /// The SLURL.
-    slurl: String,
 }
 
 /// The nodes [`spawn_landmark_content`] built that the async updates write
@@ -554,8 +648,8 @@ struct LandmarkNodes {
     traffic_text: Entity,
     /// The area value node.
     area_text: Entity,
-    /// The item creator's value node.
-    creator_text: Entity,
+    /// The item creator's value node (`None` for a place without an item).
+    creator_text: Option<Entity>,
     /// The SLURL value node.
     slurl_text: Entity,
     /// The item title editor (`None` when the item is not editable).
@@ -565,8 +659,7 @@ struct LandmarkNodes {
 }
 
 /// Spawn a landmark window's rows under `content` at `font_size`, each value
-/// showing its `seed` text, the Teleport button aimed at the landmark asset
-/// `asset_id`: the snapshot box, the title / notes (editors when
+/// showing its `seed` text, the Teleport button aimed at `aim`: the snapshot box, the title / notes (editors when
 /// `editable`), the destination rows, the item-side rows, the SLURL and the
 /// Teleport / Show on Map / Copy SLURL row. Shared by the live window and its
 /// specimen.
@@ -574,7 +667,7 @@ fn spawn_landmark_content(
     commands: &mut Commands,
     content: Entity,
     font_size: f32,
-    asset_id: Uuid,
+    aim: TeleportAim,
     editable: bool,
     seed: LandmarkSeed,
 ) -> LandmarkNodes {
@@ -625,13 +718,18 @@ fn spawn_landmark_content(
     if !editable {
         spawn_value(commands, name_row, seed.name, LABEL_COLOR, font_size);
     }
-    let notes_row = spawn_labeled_row(commands, content, "about-landmark-notes", font_size);
-    let notes_field = editable.then(|| {
-        crate::ui_text_input::spawn_text_input(
+    let notes_field = seed.item.as_ref().and_then(|item| {
+        let notes_row = spawn_labeled_row(commands, content, "about-landmark-notes", font_size);
+        if !editable {
+            let notes = item.notes.clone();
+            spawn_value(commands, notes_row, notes, LABEL_COLOR, font_size);
+            return None;
+        }
+        Some(crate::ui_text_input::spawn_text_input(
             commands,
             notes_row,
             &crate::ui_text_input::TextInputSpec {
-                initial: seed.notes.clone(),
+                initial: item.notes.clone(),
                 font_size,
                 width_glyphs: 24.0,
                 tab_index: 2,
@@ -641,11 +739,8 @@ fn spawn_landmark_content(
                     crate::ui_text_input::TextInputKind::Line,
                 )
             },
-        )
+        ))
     });
-    if !editable {
-        spawn_value(commands, notes_row, seed.notes, LABEL_COLOR, font_size);
-    }
 
     // The destination rows.
     let region_row = spawn_labeled_row(commands, content, "about-landmark-region", font_size);
@@ -687,28 +782,32 @@ fn spawn_landmark_content(
     let area_text = spawn_value(commands, area_row, seed.area, LABEL_COLOR, font_size);
 
     // Item-side rows: creator and acquired date.
-    let creator_row = spawn_labeled_row(commands, content, "about-landmark-creator", font_size);
-    let creator_text = spawn_value(
-        commands,
-        creator_row,
-        seed.creator,
-        DIM_LABEL_COLOR,
-        font_size,
-    );
-    let acquired_row = spawn_labeled_row(commands, content, "about-landmark-acquired", font_size);
-    spawn_value(
-        commands,
-        acquired_row,
-        seed.acquired,
-        DIM_LABEL_COLOR,
-        font_size,
-    );
+    let creator_text = seed.item.map(|item| {
+        let creator_row = spawn_labeled_row(commands, content, "about-landmark-creator", font_size);
+        let creator_text = spawn_value(
+            commands,
+            creator_row,
+            item.creator,
+            DIM_LABEL_COLOR,
+            font_size,
+        );
+        let acquired_row =
+            spawn_labeled_row(commands, content, "about-landmark-acquired", font_size);
+        spawn_value(
+            commands,
+            acquired_row,
+            item.acquired,
+            DIM_LABEL_COLOR,
+            font_size,
+        );
+        creator_text
+    });
 
     // SLURL row: fills once the region name resolves.
     let slurl_row = spawn_labeled_row(commands, content, "about-landmark-slurl", font_size);
     let slurl_text = spawn_value(commands, slurl_row, seed.slurl, DIM_LABEL_COLOR, font_size);
 
-    // Buttons: Teleport (works off the asset id alone) and Copy SLURL (a
+    // Buttons: Teleport (needs none of the resolve) and Copy SLURL (a
     // no-op until the SLURL resolves — the row above shows the state).
     let buttons = commands
         .spawn((
@@ -722,12 +821,23 @@ fn spawn_landmark_content(
     commands.entity(teleport).observe(
         move |press: On<PointerPress>,
               mut commands: MessageWriter<SlCommand>,
+              mut begin: MessageWriter<BeginTeleportFlow>,
               rlv: RlvGate,
               mut world: Commands| {
-            if press.button == PointerButton::Primary && rlv.check_landmark_teleport(&mut world) {
-                commands.write(SlCommand(Command::TeleportViaLandmark {
-                    landmark: Some(AssetKey::from(asset_id)),
-                }));
+            if press.button != PointerButton::Primary {
+                return;
+            }
+            match &aim {
+                TeleportAim::Landmark(asset_id) => {
+                    if rlv.check_landmark_teleport(&mut world) {
+                        commands.write(SlCommand(Command::TeleportViaLandmark {
+                            landmark: Some(AssetKey::from(*asset_id)),
+                        }));
+                    }
+                }
+                TeleportAim::Place(place) => {
+                    teleport_to_place(place, &rlv, &mut commands, &mut begin, &mut world);
+                }
             }
         },
     );
@@ -805,6 +915,32 @@ fn spawn_landmark_content(
     }
 }
 
+/// Teleport to a place of the history, unless RLV forbids it.
+pub(crate) fn teleport_to_place(
+    place: &HistoryEntry,
+    rlv: &RlvGate,
+    commands: &mut MessageWriter<SlCommand>,
+    begin: &mut MessageWriter<BeginTeleportFlow>,
+    world: &mut Commands,
+) {
+    if rlv.check_teleport_to(place.region_handle(), &place.local(), world) {
+        issue_teleport(
+            commands,
+            begin,
+            TeleportTarget {
+                region_handle: place.region_handle(),
+                position: place.local(),
+                look_at: Vector {
+                    x: 1.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            },
+            Some(place.title.clone()),
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Gallery specimen.
 // ---------------------------------------------------------------------------
@@ -813,7 +949,7 @@ fn spawn_landmark_content(
 /// built by the same `spawn_landmark_content` the viewer's window is, for a
 /// landmark the agent owns (so the title / notes are the editors) whose parcel
 /// has resolved. The values are written with the live `region_line`,
-/// `landmark_slurl`, `maturity_key` and [`format_unix_date`], the way
+/// `place_slurl`, `maturity_key` and [`format_unix_date`], the way
 /// `apply_details` paints a reply.
 pub fn spawn_about_landmark_specimen(
     commands: &mut Commands,
@@ -826,13 +962,18 @@ pub fn spawn_about_landmark_specimen(
     // nothing, which is what a specimen's button should do.
     commands.queue(crate::clipboard::init_private_clipboard);
     commands.init_resource::<Messages<OpenWorldMap>>();
+    commands.init_resource::<Messages<BeginTeleportFlow>>();
     // A transformed sample may not be a valid region name; the region line
     // then shows its id fallback, and the SLURL stays blank, as live.
     let region = RegionName::try_new(cx.text("Sample Region")).ok();
     let position = (128.0, 96.0, 23.0);
     let seed = LandmarkSeed {
         name: cx.text("Sample Beach House"),
-        notes: cx.text("Sunset view, rez zone by the pier"),
+        item: Some(ItemSeed {
+            notes: cx.text("Sunset view, rez zone by the pier"),
+            creator: cx.text("Example Creator"),
+            acquired: format_unix_date(1_700_000_000),
+        }),
         snapshot: String::new(),
         region: region_line(region.as_ref(), Uuid::nil(), position),
         parcel: cx.text("Test Parcel"),
@@ -841,14 +982,13 @@ pub fn spawn_about_landmark_specimen(
         owner: cx.text("Sample Resident"),
         traffic: format!("{:.0}", 1234.0_f32),
         area: 4096.to_string(),
-        creator: cx.text("Example Creator"),
-        acquired: format_unix_date(1_700_000_000),
         slurl: region
             .as_ref()
-            .map(|name| landmark_slurl(name, position))
+            .map(|name| place_slurl(name, position))
             .unwrap_or_default(),
     };
-    let nodes = spawn_landmark_content(commands, parent, cx.font_size, Uuid::nil(), true, seed);
+    let aim = TeleportAim::Landmark(Uuid::nil());
+    let nodes = spawn_landmark_content(commands, parent, cx.font_size, aim, true, seed);
     commands
         .entity(nodes.maturity_text)
         .insert(Translated::new(maturity_key(Maturity::Mature)));
@@ -949,7 +1089,7 @@ fn ingest_parcel_replies(
                 parcel_id,
                 location,
                 region_id,
-                region_handle: _,
+                region_handle,
             } => {
                 let mut asked = false;
                 for (_window, mut state, _ui) in &mut windows {
@@ -961,6 +1101,7 @@ fn ingest_parcel_replies(
                     };
                     let (x, y, z) = landmark.position;
                     if landmark.region_id != *region_id
+                        || state.region_handle != *region_handle
                         || RegionCoordinates::new(x, y, z) != *location
                     {
                         continue;
@@ -1064,7 +1205,7 @@ fn apply_details(
     // The SLURL uses the landmark's own saved position (the reference
     // behaviour), not the parcel anchor.
     if let Some(name) = details.sim_name.as_ref() {
-        let slurl = landmark_slurl(name, position);
+        let slurl = place_slurl(name, position);
         set_node_text(texts, ui.slurl_text, &slurl);
         state.slurl = Some(slurl);
     }
@@ -1308,50 +1449,9 @@ fn region_line(
     }
 }
 
-/// The landmark's maps-URL SLURL, from the resolved region name and the
-/// landmark's own saved position. Coordinates clamp to the classic 256 m
-/// SLURL grid (a var-region position past 255 m clamps — the standard SLURL
-/// form cannot express it).
-fn landmark_slurl(sim_name: &RegionName, position: (f32, f32, f32)) -> String {
-    let (x, y, z) = position;
-    sl_types::map::Location::new(
-        sim_name.clone(),
-        local_coord_u8(x),
-        local_coord_u8(y),
-        local_coord_u16(z),
-    )
-    .as_maps_url()
-}
-
-/// Clamp a region-local x / y coordinate to the SLURL's `u8` range.
-const fn local_coord_u8(value: f32) -> u8 {
-    let clamped = value.round().clamp(0.0, 255.0);
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to [0, 255] just above"
-    )]
-    let out = clamped as u8;
-    out
-}
-
-/// Clamp an altitude to the SLURL's `u16` range.
-const fn local_coord_u16(value: f32) -> u16 {
-    let clamped = value.round().clamp(0.0, 4095.0);
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to [0, 4095] just above"
-    )]
-    let out = clamped as u16;
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{landmark_slurl, maturity_key, parcel_owner_label, region_line};
+    use super::{maturity_key, parcel_owner_label, region_line};
     use crate::social::GroupsModel;
     use crate::world_api::{AvatarState, NameAlias};
     use pretty_assertions::assert_eq;
@@ -1444,22 +1544,6 @@ mod tests {
             parcel_owner_label(&details, &avatars, &GroupsModel::default()),
             format!("({})", GroupKey::from(owner))
         );
-    }
-
-    /// The SLURL uses the maps-URL form, escapes the region name and clamps
-    /// out-of-range coordinates.
-    #[test]
-    fn slurls_format_and_clamp() -> Result<(), sl_types::map::RegionNameError> {
-        let name = RegionName::try_new("Da Boom")?;
-        assert_eq!(
-            landmark_slurl(&name, (128.4, 64.6, 22.0)),
-            "https://maps.secondlife.com/secondlife/Da%20Boom/128/65/22"
-        );
-        assert_eq!(
-            landmark_slurl(&name, (999.0, -3.0, 9999.0)),
-            "https://maps.secondlife.com/secondlife/Da%20Boom/255/0/4095"
-        );
-        Ok(())
     }
 
     /// The region line shows the name once known and the raw id before.
@@ -1761,6 +1845,52 @@ mod tests {
                 1,
                 "the same parcel was asked about once per window"
             );
+            Ok(())
+        }
+
+        /// A place of the history has no item: its window asks for the parcel
+        /// by the region's handle at once, and takes that answer only.
+        #[test]
+        fn a_place_starts_at_its_parcel() -> Result<(), TestError> {
+            let place = crate::teleport_history::HistoryEntry {
+                title: "Beach".to_owned(),
+                region: "Sample Region".to_owned(),
+                grid: (1000, 1000),
+                position: [128.0, 128.0, 25.0],
+                visited: 0,
+                id: 0,
+            };
+            let mut app = landmark_app();
+            app.world_mut()
+                .write_message(super::super::OpenPlaceInfo(place.clone()));
+            app.update();
+            assert_eq!(resolves_sent(&app), 1);
+            let window = windows(&mut app).first().ok_or("no window")?.0;
+            let parcel = |app: &App| {
+                app.world()
+                    .get::<AboutLandmarkState>(window)
+                    .and_then(|state| state.parcel_id)
+            };
+            let answer = |region_handle| {
+                SlEvent(SlSessionEvent::RemoteParcelId {
+                    parcel_id: ParcelKey::from(Uuid::from_u128(0xC4)),
+                    location: place.local(),
+                    region_id: Uuid::nil(),
+                    region_handle,
+                })
+            };
+            app.world_mut()
+                .write_message(answer(RegionHandle::from_grid(1, 1)));
+            app.update();
+            assert_eq!(parcel(&app), None);
+            app.world_mut().write_message(answer(place.region_handle()));
+            app.update();
+            assert_eq!(parcel(&app), Some(ParcelKey::from(Uuid::from_u128(0xC4))));
+            // Opened again, it is the same window.
+            app.world_mut()
+                .write_message(super::super::OpenPlaceInfo(place));
+            app.update();
+            assert_eq!(windows(&mut app).len(), 1);
             Ok(())
         }
 

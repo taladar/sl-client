@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 137 |
-| ready | 227 |
+| ready | 226 |
 | blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1809 |
+| done | 1810 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2271** |
@@ -329,7 +329,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (227)
+## ready (226)
 
 ### viewer
 
@@ -696,9 +696,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-snapshot-floater` (done), `viewer-secret-store` (done))
 - [`viewer-pie-wire-ready-placeholders`](ready/viewer-pie-wire-ready-placeholders.md)
   — Wire the pie placeholder slices whose features already exist
-- [`viewer-places-landmarks`](ready/viewer-places-landmarks.md) — Places floater
-  — landmarks, create landmark, teleport history (blocked by
-  `viewer-ui-widget-scaffold` (done), `viewer-inventory-folder-tree` (done))
 - [`viewer-pose-stand`](ready/viewer-pose-stand.md) — Pose Stand floater
 - [`viewer-poser`](ready/viewer-poser.md) — Poser — manual joint posing (incl.
   pose stand) (blocked by `viewer-ui-widget-scaffold` (done))
@@ -1011,7 +1008,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1809)
+## done (1810)
 
 ### protocol
 
@@ -2919,6 +2916,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A pie label's width alternates by a pixel, every frame, forever
 - [`viewer-pillows-inside-out-geometry`](done/viewer-pillows-inside-out-geometry.md)
   — Pillows on the aditi test region render wrong — possibly inside out
+- [`viewer-places-landmarks`](done/viewer-places-landmarks.md) — Places floater
+  — landmarks, create landmark, teleport history (blocked by
+  `viewer-ui-widget-scaffold` (done), `viewer-inventory-folder-tree` (done))
 - [`viewer-plugin-groups`](done/viewer-plugin-groups.md) — One plugin-group
   definition shared by the viewer, the readback rig and the headless harnesses
 - [`viewer-preferences-alerts-tab`](done/viewer-preferences-alerts-tab.md) —

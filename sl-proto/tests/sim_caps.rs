@@ -3551,6 +3551,50 @@ mod test {
         Ok(())
     }
 
+    /// An item's update still applies when a UDP move sent after it arrives
+    /// first: its body does not name the folder the item was in, which AIS3
+    /// would refuse the whole update for.
+    #[test]
+    fn an_item_update_survives_a_move_that_overtakes_it() -> Result<(), TestError> {
+        let mut caps = new_caps()?;
+        let mut sim = new_sim();
+        seed_inventory(&mut sim);
+        let cap_path = granted_cap_path(&caps, "InventoryAPIv3")?;
+        let hat = item_key(AGENT_HAT);
+        let held = sim
+            .agent_inventory()
+            .item(hat)
+            .cloned()
+            .ok_or("the hat is seeded")?;
+        let mut item = held.clone();
+        "Fedora".clone_into(&mut item.name);
+        let body = sl_proto::ais_item_update_body(
+            &item,
+            sl_proto::TransactionId::from(uuid::Uuid::nil()),
+        )?;
+        // The move, already carried out.
+        sim.agent_inventory_mut().insert_item(InventoryItem {
+            folder_id: folder_key(AGENT_ROOT),
+            ..held
+        });
+        let (status, _) = respond_ais(
+            &mut caps,
+            &mut sim,
+            "PATCH",
+            &cap_path,
+            &ais_item_url(hat),
+            &body,
+        )?;
+        assert_eq!(status, 200);
+        assert_eq!(
+            sim.agent_inventory()
+                .item(hat)
+                .map(|item| (item.name.clone(), item.folder_id)),
+            Some(("Fedora".to_owned(), folder_key(AGENT_ROOT)))
+        );
+        Ok(())
+    }
+
     /// The AIS3 item verbs: update answers the new item state at the top
     /// level and names it in `_updated_items`, a move is refused with Second
     /// Life's `400`, delete removes it and reports it in

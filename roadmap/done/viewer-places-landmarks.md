@@ -2,7 +2,7 @@
 id: viewer-places-landmarks
 title: Places floater — landmarks, create landmark, teleport history
 topic: viewer
-status: ready
+status: done
 origin: Vintage-parity coverage audit (2026-07-22)
 blocked_by: [viewer-ui-widget-scaffold, viewer-inventory-folder-tree]
 refs: [viewer-about-landmark-floater, viewer-world-map-floater, viewer-slurl-parse-dispatch]
@@ -73,3 +73,49 @@ the notification catalogue already renders. "Create landmark" is a
 Landmarks folder; the grid writes the body (Second Life to two decimals, no
 handle). Measured shapes: `book/src/gridspec/teleport.md` § Home and
 landmarks.
+
+## Done (2026-12-30)
+
+- **The Places window** (World ▸ Places) has the tabs Favorites, Landmarks and
+  Teleport History over one list, with a filter. A double click teleports,
+  after the reference's question. A landmark's menu and the buttons below the
+  list have teleport, show on map, About Landmark, Copy SLurl, Create Pick,
+  rename, Move to Folder and delete.
+- **Landmark This Place** makes the landmark at once and opens the Create
+  Landmark window for its name, notes and folder, a new one included. A spot
+  that has a landmark, or a parcel that allows none, is refused with the
+  reference's notice.
+- **Teleport history**: noted at login and after each teleport, kept per avatar
+  in `teleport_history.json`, listed by day. Entries can be revisited, shown on
+  the map, forgotten one by one or all at once. The time zone and the position
+  and date columns are settings (`FSTPHistoryTZ`,
+  `FSTeleportHistoryShowPosition`, `FSTeleportHistoryShowDate`). Nothing is
+  noted while RLV hides the location.
+- **World menu**: Teleport History (Alt+H), Places, Landmark This Place, Set
+  Home to Here and Teleport Home (Ctrl+Shift+H), each greyed where the region
+  or RLV does not allow it.
+- **Create Pick** opens the own profile on its Picks tab with the new pick
+  selected.
+- **Deliberate differences**: one window for the reference's Places panel and
+  its separate history floater; a Move to Folder submenu; delete, and Cancel in
+  the Create Landmark window, move the landmark to the Trash without a
+  question, as OpenSim deletes only from there; with ten picks already there,
+  Create Pick opens the full list rather than being greyed.
+- **Bugs found on the way**: on Second Life an item's rename or other update
+  was lost when it was moved right after, because the update names the item's
+  old folder and AIS3 refuses that once the move has gone through; the update
+  no longer names a folder. A window without a close button could not be closed
+  by its own feature either (`FloaterOp::CloseNow`). `#Firestorm` could be made
+  twice at login: a page of the root asked for before the folder was made, and
+  read in the same frame but later, removed it from the inventory again. Whoever
+  takes a new folder in now runs after the inventory's own reading
+  (`InventoryIngest`).
+- A new landmark that is both named and filed in another folder is moved first
+  and named once the grid says that it has moved, or after five seconds without
+  a word (`LateSaves`). Sent together, the word of the move could arrive last
+  and put the old name back into the inventory shown.
+- **Elsewhere**: the toolbar buttons wait for the command registry
+  ([[viewer-toolbar-customization]]).
+- **Tests**: unit tests of the rows, the menus, the history and its file, the
+  making of landmarks and picks, and the menu entries; an end-to-end test on
+  both fake grid flavours. Not checked on a live grid.

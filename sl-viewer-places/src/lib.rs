@@ -11,7 +11,11 @@
 //! [`top_objects`]: which of the region's objects cost it the most, and the
 //! estate actions over them.
 //!
-//! All three are read-mostly views over parcel and region state the world
+//! [`places_floater`] lists the places kept: the landmarks and the
+//! [`teleport_history`]. [`create_landmark`] makes a landmark of where the agent
+//! stands, and [`landmark_place`] finds out where one points.
+//!
+//! The first three are read-mostly views over parcel and region state the world
 //! layer already holds, plus the wire calls that change it.
 //!
 //! [`teleport_progress`] is the other half of "a place": getting to one. It is
@@ -50,8 +54,10 @@ pub(crate) use sl_viewer_ui_core::ui_text;
 pub(crate) use sl_viewer_ui_core::virtual_list;
 pub(crate) use sl_viewer_ui_sounds::ui_sounds;
 pub(crate) use sl_viewer_ui_widgets::floater;
+pub(crate) use sl_viewer_ui_widgets::menu;
 pub(crate) use sl_viewer_ui_widgets::ui_checkbox;
 pub(crate) use sl_viewer_ui_widgets::ui_combo;
+pub(crate) use sl_viewer_ui_widgets::ui_search;
 pub(crate) use sl_viewer_ui_widgets::ui_spinner;
 pub(crate) use sl_viewer_ui_widgets::ui_tab;
 pub(crate) use sl_viewer_ui_widgets::ui_table;
@@ -61,12 +67,17 @@ pub(crate) use sl_viewer_world_api as world_api;
 pub mod about_land;
 pub mod about_landmark;
 pub mod about_region;
+pub mod create_landmark;
 mod edit_fields;
+pub mod landmark_place;
+mod landmark_rows;
 mod name_revisions;
+pub mod places_floater;
 pub mod region_terrain_actions;
 pub mod sell_land;
 pub mod slurl_dispatch;
 mod specimen;
 pub mod telehub;
+pub mod teleport_history;
 pub mod teleport_progress;
 pub mod top_objects;

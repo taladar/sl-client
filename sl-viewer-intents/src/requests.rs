@@ -12,9 +12,9 @@
 
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AgentKey, ChatSessionKind, Command, ExperienceKey, ExperienceProperties, GroupKey, ImSessionId,
-    MuteFlags, MuteType, RegionCoordinates, RegionHandle, RegionLocalParcelId, SlCommand,
-    TextureKey, Uuid, Vector,
+    AgentKey, ChatSessionKind, Command, ExperienceKey, ExperienceProperties, GlobalCoordinates,
+    GroupKey, ImSessionId, InventoryFolderKey, MuteFlags, MuteType, ParcelKey, RegionCoordinates,
+    RegionHandle, RegionLocalParcelId, SlCommand, TextureKey, Uuid, Vector,
 };
 
 /// A request to block a target: the single **guarded** entry point every Block
@@ -850,4 +850,48 @@ pub enum AppearancePage {
 pub struct OpenAppearance {
     /// The page to show.
     pub page: AppearancePage,
+}
+
+/// A page of the Places window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlacesPage {
+    /// The Favorites bar's landmarks.
+    Favorites,
+    /// The Landmarks folder.
+    #[default]
+    Landmarks,
+    /// Where the agent has been.
+    History,
+}
+
+/// A request to open the Places window on a page: World ▸ *Teleport History*.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenPlaces {
+    /// The page to show.
+    pub page: PlacesPage,
+}
+
+/// A request to make a landmark where the agent stands, and open the window
+/// that names and files it: World ▸ *Landmark This Place* and the Places
+/// window's own button.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CreateLandmarkHere {
+    /// The folder to make it in, or `None` for the Landmarks folder.
+    pub folder: Option<InventoryFolderKey>,
+}
+
+/// A request to make a pick of a place other than the one the agent is at, and
+/// open the own profile's Picks tab on it. Read by the profile window.
+#[derive(Message, Debug, Clone, PartialEq)]
+pub struct CreatePick {
+    /// The pick's name.
+    pub name: String,
+    /// Its description.
+    pub description: String,
+    /// The parcel it is of.
+    pub parcel_id: ParcelKey,
+    /// The parcel's picture.
+    pub snapshot_id: Option<TextureKey>,
+    /// The place, in global metres.
+    pub position: GlobalCoordinates,
 }

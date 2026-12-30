@@ -1373,6 +1373,72 @@ about-landmark-unavailable = (parcel details unavailable)
 about-landmark-unreadable = (unreadable landmark)
 about-landmark-parcel-unnamed = (no name)
 
+## The Places window (viewer-places-landmarks, floater_places.xml).
+
+places-title = Places
+places-tab-favorites = Favorites
+places-tab-landmarks = Landmarks
+places-tab-history = Teleport History
+places-filter-placeholder = Filter My Places
+places-col-name = Name
+places-col-position = Position
+places-col-date = Date
+places-teleport = Teleport
+places-show-on-map = Map
+places-about = Profile
+# Spoken names of the glyph buttons.
+places-add-name = Add a landmark or a folder
+places-delete-name = Delete the selected places
+places-options-name = Places options
+places-no-match = No matching places found.
+places-empty-favorites = Move landmarks to the Favorites folder to see them here.
+places-empty-landmarks = You have no landmarks yet.
+places-empty-history = You have not teleported anywhere yet.
+places-folder-landmarks = Landmarks
+places-folder-favorites = Favorites
+places-history-today = Today
+places-history-yesterday = Yesterday
+places-history-two-days = 2 days ago
+places-history-three-days = 3 days ago
+places-history-four-days = 4 days ago
+places-history-five-days = 5 days ago
+places-history-six-days = 6 days and older
+places-history-month = 1 month and older
+places-history-six-months = 6 months and older
+places-menu-teleport = Teleport
+places-menu-about = About Landmark
+places-menu-view = View
+places-menu-show-on-map = Show on Map
+places-menu-copy-slurl = Copy SLurl
+places-menu-create-pick = Create Pick
+places-menu-rename = Rename
+places-menu-move = Move to Folder
+places-menu-delete = Delete
+places-menu-forget = Remove from History
+places-menu-landmark-here = Landmark This Place
+places-menu-new-folder = New Folder
+places-menu-expand-all = Expand all folders
+places-menu-collapse-all = Collapse all folders
+places-menu-sort-date = Sort by Date
+places-menu-zone = Time Zone
+places-menu-zone-utc = UTC
+places-menu-zone-slt = Second Life Time
+places-menu-zone-local = Local Time
+places-menu-show-position = Show Position
+places-menu-show-date = Show Date
+places-menu-clear-history = Clear Teleport History
+
+## The Create Landmark window (viewer-places-landmarks,
+## floater_create_landmark.xml).
+
+create-landmark-title = Create Landmark
+create-landmark-name = Name:
+create-landmark-folder = Landmark location:
+create-landmark-notes = My notes:
+create-landmark-new-folder = Create new folder
+create-landmark-ok = OK
+create-landmark-cancel = Cancel
+
 ## The notecard viewer & editor floater (viewer-notecard-editor).
 
 notecard-save = Save
@@ -6130,6 +6196,11 @@ menu-bar-phototools = Phototools…
 menu-bar-360-snapshot = 360° Snapshot…
 menu-bar-world = World
 menu-bar-resync-animations = Resync Animations
+menu-bar-teleport-history = Teleport History…
+menu-bar-places = Places…
+menu-bar-landmark-here = Landmark This Place…
+menu-bar-set-home = Set Home to Here
+menu-bar-teleport-home = Teleport Home
 menu-bar-mini-map = Mini-Map
 menu-bar-radar = Radar
 menu-bar-world-map = World Map
@@ -6850,6 +6921,10 @@ setting-desc-OutfitListFilterFullList = Show an outfit whole in the Appearance w
 setting-desc-FSOutfitListSortOrder = How the Appearance window sorts the outfits, as bits: 1 puts the favorites first (not used yet), 2 sorts newest first instead of by name
 setting-desc-FSWearableFavoritesSortOrder = How the Favorite Wearables window sorts: 0 by name, 1 newest first, 2 by type and clothing layer, 3 by type and name
 setting-desc-LockWearableFavoritesFolders = Protect the #Wearable Favorites folder in the inventory from being changed by hand
+setting-desc-LandmarksSortedByDate = List the landmarks in the Places window newest first; switched off, by name
+setting-desc-FSTPHistoryTZ = The time zone of the teleport history: utc, slt for Second Life Time, or local
+setting-desc-FSTeleportHistoryShowPosition = Show the position in the region in the teleport history
+setting-desc-FSTeleportHistoryShowDate = Show the date and time in the teleport history
 setting-desc-FSShowOnlyActiveGestures = List only the active gestures in the Gestures window
 setting-desc-EnableGestureSounds = Play the sounds other residents' gestures trigger
 setting-desc-MarketplaceListingsLogging = Log the Marketplace listings service and offer Get (Refresh) listing on a listing folder

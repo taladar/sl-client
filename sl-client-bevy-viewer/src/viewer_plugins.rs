@@ -760,6 +760,15 @@ impl Plugin for ViewerUiPlugins {
             // `#RLV` prefetch, and the outfit changes a forced wear asks for.
             .add_plugins(sl_viewer_inventory::rlv_outfit::RlvOutfitPlugin)
             .add_plugins(AboutLandmarkPlugin)
+            // The Places window (viewer-places-landmarks): the landmarks and the
+            // teleport history, with the Create Landmark window, the lookup of
+            // where a landmark leads, and what notes each teleport.
+            .add_plugins((
+                crate::teleport_history::TeleportHistoryPlugin,
+                crate::landmark_place::LandmarkPlacePlugin,
+                crate::create_landmark::CreateLandmarkPlugin,
+                crate::places_floater::PlacesPlugin,
+            ))
             .add_plugins(AvatarPickerPlugin)
             // The group picker (viewer-region-estate-group-picker): the chooser behind
             // every set-group control — About Land's group, the build tool's, and the

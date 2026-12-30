@@ -15,7 +15,7 @@ use sl_client_bevy::{
     SlEvent, SlSessionEvent, Uuid,
 };
 
-use crate::inventory::{InventoryModel, query_folder_page};
+use crate::inventory::{InventoryIngest, InventoryModel, query_folder_page};
 use crate::outfits::is_loaded;
 
 /// The folder in the inventory root that holds Firestorm's folders
@@ -46,7 +46,12 @@ impl Plugin for FirestormFolderPlugin {
         app.init_resource::<FirestormFolders>()
             .add_message::<SlEvent>()
             .add_message::<SlCommand>()
-            .add_systems(Update, note_created_folders.in_set(FirestormFolderSet));
+            .add_systems(
+                Update,
+                note_created_folders
+                    .in_set(FirestormFolderSet)
+                    .after(InventoryIngest),
+            );
     }
 }
 
@@ -148,8 +153,10 @@ fn note_created_folders(
 }
 
 /// Put `folder`, which the grid has just made, into the inventory, without
-/// waiting for the next answer that lists it.
-pub(crate) fn merge_created_folder(model: &mut InventoryModel, folder: &InventoryFolder) {
+/// waiting for the next answer that lists it. Called from a system that runs
+/// after [`InventoryIngest`]: a page of the parent asked for before the folder
+/// was made may arrive in the same frame, and would remove it again.
+pub fn merge_created_folder(model: &mut InventoryModel, folder: &InventoryFolder) {
     if model.folder_info(folder.folder_id).is_some() {
         return;
     }

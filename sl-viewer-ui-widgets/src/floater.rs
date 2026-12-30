@@ -796,8 +796,10 @@ pub enum FloaterOp {
     /// [`FloaterCloseGuard`] is left standing and answers with
     /// [`FloaterCloseRequested`] instead; see the guard for why.
     Close,
-    /// Close it whatever its guard says — what a feature writes once the person
-    /// has answered its confirmation, and what the manager itself uses where
+    /// Close it whatever its guard says, and also where it is not
+    /// [`closable`](FloaterCaps::closable) — what a feature writes once the
+    /// person has answered its confirmation or pressed the button of its own
+    /// that ends the window, and what the manager itself uses where
     /// there is nobody left to ask (the owner sweep, `close_owned_floaters`).
     CloseNow,
     /// Toggle minimize / restore.
@@ -2140,7 +2142,9 @@ fn apply_floater_commands(
                 stack.active.0 = Some(command.floater);
             }
             FloaterOp::Close | FloaterOp::CloseNow => {
-                if !floater.caps.closable {
+                // Not the person's to close, but still its feature's: a window
+                // without an X ends by its own buttons.
+                if command.op == FloaterOp::Close && !floater.caps.closable {
                     continue;
                 }
                 // A window holding work closing would lose asks first — and
@@ -5234,6 +5238,27 @@ mod tests {
                 !lit(&app, upper_bar),
                 "the window behind is still wearing the active highlight"
             );
+            Ok(())
+        }
+
+        /// **A window without a close button ends only by its feature's word.**
+        #[test]
+        fn an_unclosable_window_closes_only_for_its_feature() -> Result<(), TestError> {
+            let mut app = two_floater_app();
+            let root = window(&mut app, "lower").ok_or("no window")?;
+            for (op, shown) in [(FloaterOp::Close, true), (FloaterOp::CloseNow, false)] {
+                app.world_mut()
+                    .resource_mut::<Messages<FloaterCommand>>()
+                    .write(FloaterCommand { floater: root, op });
+                settle(&mut app);
+                assert_eq!(
+                    app.world()
+                        .get::<super::UiPanelShown>(root)
+                        .map(|panel| panel.0),
+                    Some(shown),
+                    "{op:?}"
+                );
+            }
             Ok(())
         }
 

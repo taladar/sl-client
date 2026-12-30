@@ -214,6 +214,12 @@ const ROW_FONT_SIZE: f32 = 14.0;
 /// table cells' and tab strips' default.
 const FALLBACK_ELLIPSIS: &str = "\u{2026}";
 
+/// The system that folds the inventory's events into [`InventoryModel`].
+/// Whoever puts a folder just made into the model runs after it, because a
+/// complete page of the parent removes the subfolders it does not list.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct InventoryIngest;
+
 /// The plugin that owns the inventory window.
 #[derive(Debug)]
 pub struct InventoryPlugin;
@@ -247,7 +253,7 @@ impl Plugin for InventoryPlugin {
                 Update,
                 (
                     refresh_inventory_on_show,
-                    ingest_inventory,
+                    ingest_inventory.in_set(InventoryIngest),
                     crate::inventory_actions::follow_created_folders.after(ingest_inventory),
                     drain_skeleton_merge,
                     bridge_tab_selection,
@@ -651,7 +657,8 @@ impl InventoryModel {
     /// the set a folder Copy prefetches so the eventual paste has contents to
     /// copy. A folder is enqueued once: this walk has no depth to bound, and a
     /// repeat would otherwise grow the queue forever.
-    pub(crate) fn subtree_folders(&self, folder: InventoryFolderKey) -> Vec<InventoryFolderKey> {
+    #[must_use]
+    pub fn subtree_folders(&self, folder: InventoryFolderKey) -> Vec<InventoryFolderKey> {
         let mut out = vec![folder];
         let mut seen: HashSet<InventoryFolderKey> = HashSet::from([folder]);
         let mut cursor = 0;
@@ -964,7 +971,8 @@ impl InventoryModel {
 
     /// Whether a folder's contents still need requesting (never asked, and not
     /// already held).
-    pub(crate) fn needs_fetch(&self, folder: InventoryFolderKey) -> bool {
+    #[must_use]
+    pub fn needs_fetch(&self, folder: InventoryFolderKey) -> bool {
         !self.requested.contains(&folder) && !self.items.contains_key(&folder)
     }
 
@@ -2993,7 +3001,7 @@ fn refresh_after_removal(
 
 /// Mark a folder requested and query its page (which auto-schedules the session's
 /// own fetch when the folder is not yet loaded).
-pub(crate) fn request_folder(
+pub fn request_folder(
     model: &mut InventoryModel,
     folder: InventoryFolderKey,
     commands: &mut MessageWriter<SlCommand>,
@@ -4668,6 +4676,29 @@ pub struct OpenAboutLandmark {
     pub notecard: Option<crate::intents::NotecardSource>,
 }
 
+/// What to do with a landmark's place once it is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LandmarkAction {
+    /// Centre the world map on it.
+    ShowOnMap,
+    /// Copy its SLurl to the clipboard.
+    CopySlurl,
+    /// Make a pick of it and open the own profile's Picks tab there.
+    CreatePick,
+}
+
+/// Do something that needs a landmark's **place**, which its item does not
+/// say: the landmark asset names a region id and a position, and the region's
+/// name and grid position come from the parcel there. The places layer looks
+/// those up and then acts.
+#[derive(Message, Debug, Clone)]
+pub struct LandmarkRequest {
+    /// The landmark item.
+    pub item: ItemInfo,
+    /// What to do with its place.
+    pub action: LandmarkAction,
+}
+
 /// Open the appearance editor on a worn wearable (the inventory context menu's
 /// **Edit**).
 #[derive(Message, Debug, Clone)]
@@ -5755,6 +5786,92 @@ mod tests {
         cursor
             .read(messages)
             .any(|command| matches!(command.0, sl_client_bevy::Command::QueryInventoryFolders))
+    }
+
+    /// A folder made for `#Firestorm` stays known, and is not made again, when a
+    /// page of the root asked for before it was made arrives in the same frame.
+    #[test]
+    fn an_older_page_does_not_undo_a_folder_just_made() -> Result<(), Box<dyn core::error::Error>> {
+        use crate::firestorm_folder::{
+            FirestormFolderSet, FirestormFolders, ROOT_FIRESTORM_FOLDER, add_firestorm_folders,
+            child_named,
+        };
+        use crate::outfits::tests::{folder, folder_key};
+        use bevy::prelude::*;
+        let root = folder_key(0x100);
+        let mut model = InventoryModel::default();
+        model.merge_folders(
+            &[folder(
+                0x100,
+                None,
+                "My Inventory",
+                FolderType::RootInventory,
+            )],
+            false,
+        );
+        let mut app = App::new();
+        // Before the ingest, which is the order the edge has to turn around.
+        add_firestorm_folders(&mut app);
+        app.insert_resource(model)
+            .init_resource::<super::PendingSkeletonMerge>()
+            .add_systems(
+                Update,
+                (
+                    super::ingest_inventory.in_set(super::InventoryIngest),
+                    (|model: Res<InventoryModel>,
+                      mut folders: ResMut<FirestormFolders>,
+                      mut commands: MessageWriter<SlCommand>| {
+                        let _found = folders.find_or_create(&model, "#One", &mut commands);
+                    })
+                    .after(FirestormFolderSet),
+                ),
+            );
+        let made = |app: &mut App| -> Vec<(sl_client_bevy::InventoryFolderKey, String)> {
+            app.world_mut()
+                .resource_mut::<Messages<SlCommand>>()
+                .drain()
+                .filter_map(|command| match command.0 {
+                    sl_client_bevy::Command::CreateInventoryFolder {
+                        folder_id, name, ..
+                    } => Some((folder_id, name)),
+                    _other => None,
+                })
+                .collect()
+        };
+        app.update();
+        let (requested, _name) = made(&mut app).pop().ok_or("no folder was asked for")?;
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::InventoryFolderPage {
+                folder: root,
+                state: Some(FolderState::Loaded { version: 1 }),
+                folders: Vec::new().into(),
+                items: Vec::new().into(),
+                prev: None,
+            }));
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::InventoryFolderCreated {
+                requested,
+                folder: sl_client_bevy::InventoryFolder {
+                    folder_id: requested,
+                    parent_id: Some(root),
+                    name: ROOT_FIRESTORM_FOLDER.to_owned(),
+                    folder_type: -1,
+                    version: 1,
+                },
+            }));
+        app.update();
+        app.update();
+        assert_eq!(
+            child_named(
+                app.world().resource::<InventoryModel>(),
+                root,
+                ROOT_FIRESTORM_FOLDER
+            ),
+            Some(requested)
+        );
+        let next: Vec<String> = made(&mut app).into_iter().map(|(_id, name)| name).collect();
+        assert_eq!(next, vec!["#One".to_owned()]);
+        Ok(())
     }
 
     /// A query typed into the search field asks for every folder the window

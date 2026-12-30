@@ -46,6 +46,8 @@
 //! pick/classified **images** are shown but not editable (needs a texture
 //! picker); a save keeps the existing image ids.
 
+mod pick_creation;
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash as _, Hasher as _};
 
@@ -520,15 +522,19 @@ impl Plugin for AvatarProfilePlugin {
             app.add_plugins(UiTexturePlugin);
         }
         app.init_resource::<ProfileGroupClick>()
+            .init_resource::<pick_creation::PickCreation>()
+            .add_message::<crate::intents::CreatePick>()
             .add_message::<OpenAvatarProfile>()
             .add_message::<crate::intents::OpenPay>()
             .add_systems(
                 Update,
                 (
+                    pick_creation::request_pick,
                     // After the manager's command pass: the click that opens a
                     // profile often raises the window it landed in as well, and
                     // the later raise wins (`FloaterSystems`).
                     open_profile.after(FloaterSystems::Commands),
+                    pick_creation::turn_to_picks,
                     // The per-window systems cost nothing while no profile is
                     // open — which, unlike a singleton window that merely
                     // hides, is most of a session. `ingest_profile_events` in
@@ -536,6 +542,7 @@ impl Plugin for AvatarProfilePlugin {
                     // and there is no point doing that for nobody.
                     (
                         ingest_profile_events,
+                        pick_creation::make_pick,
                         track_list_selection,
                         rebuild_profile_tabs,
                         update_profile_web_status,
@@ -551,6 +558,9 @@ impl Plugin for AvatarProfilePlugin {
 /// The profile floater's stable [`crate::floater::Floater::id`] — the **kind**;
 /// which resident an instance shows is its [`FloaterKey`].
 const PROFILE_FLOATER_ID: &str = "avatar-profile";
+
+/// The tab strip's element id.
+const PROFILE_TABS_ELEMENT: &str = "profile-tabs";
 
 /// The [`FloaterKey`] of the window showing `agent`'s profile.
 ///
@@ -630,7 +640,7 @@ fn spawn_profile_tabs(commands: &mut Commands, content: Entity, font_size: f32) 
         commands,
         content,
         &TabSpec {
-            element: "profile-tabs",
+            element: PROFILE_TABS_ELEMENT,
             placement: TabPlacement::BlockStart,
             labels: &labels,
             active: 0,

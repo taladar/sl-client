@@ -34,8 +34,14 @@
 //! its own data sources, split out to its own `viewer-ui-status-bar` task as the
 //! menu-bar roadmap note anticipated.
 
+mod travel;
+
 use bevy::prelude::*;
 
+use self::travel::{
+    CAN_GO_HOME, CAN_LANDMARK_HERE, CAN_SET_HOME, PLACES_OPEN, TravelMenuFacts,
+    handle_travel_menu_actions,
+};
 use crate::avatar_menu::{SELF_SITTING, SELF_STANDING, self_sitting, sit_down, stand_up};
 use crate::floater::toggle_floater;
 use crate::menu::{
@@ -719,6 +725,14 @@ static WORLD_MENU: MenuDef = MenuDef {
             MenuCommand::new("menu-bar-resync-animations", "resync-animations").accel("Ctrl+S"),
         ),
         MenuItemDef::Separator,
+        // The Places window (viewer-places-landmarks): the first entry opens it
+        // at the Teleport History tab, on the reference's own `alt|H`.
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-teleport-history", "teleport-history").accel("Alt+H"),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-places", "toggle-places").checked_when(PLACES_OPEN),
+        ),
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-mini-map", "toggle-minimap").checked_when(MINIMAP_OPEN),
         ),
@@ -744,6 +758,20 @@ static WORLD_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-land-owners", "toggle-land-owners")
                 .checked_when(LAND_OWNERS_ON),
+        ),
+        MenuItemDef::Separator,
+        // Landmarks and home (viewer-places-landmarks).
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-landmark-here", "landmark-here")
+                .enabled_when(CAN_LANDMARK_HERE),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-set-home", "set-home").enabled_when(CAN_SET_HOME),
+        ),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-teleport-home", "teleport-home")
+                .accel("Ctrl+Shift+H")
+                .enabled_when(CAN_GO_HOME),
         ),
         MenuItemDef::Separator,
         // The About Land floater (viewer-parcel-options-general) on the agent's
@@ -1244,6 +1272,9 @@ impl Plugin for TopMenuBarPlugin {
             .add_message::<crate::avatar_debug::textures::DumpLocalTextures>()
             .add_message::<sl_viewer_inventory::wear_outfit_by_name::WearOutfitByName>()
             .add_message::<crate::avatar_align::AlignAvatar>()
+            // And what World's entries about places write.
+            .add_message::<crate::intents::OpenPlaces>()
+            .add_message::<crate::intents::CreateLandmarkHere>()
             .add_systems(
                 Startup,
                 spawn_top_menu_bar.after(UiScaffoldSystems::SpawnRoot),
@@ -1254,6 +1285,7 @@ impl Plugin for TopMenuBarPlugin {
                     update_top_menu_conditions,
                     handle_top_menu_actions,
                     handle_avatar_debug_menu_actions,
+                    handle_travel_menu_actions,
                 ),
             );
     }
@@ -1632,6 +1664,7 @@ struct TopMenuOut<'w> {
 fn update_top_menu_conditions(
     floaters: Query<(Entity, &crate::floater::Floater)>,
     facts: TopMenuFacts,
+    travel: TravelMenuFacts,
     panels: Query<&UiPanelShown>,
     mut bars: Query<&mut MenuConditions, With<TopMenuBar>>,
     rlv: RlvGate,
@@ -1684,7 +1717,7 @@ fn update_top_menu_conditions(
     let rlv_behaviours_open = open(crate::rlv_behaviours::BEHAVIOURS_FLOATER_ID);
     let rlv_locks_open = open(crate::rlv_locks::LOCKS_FLOATER_ID);
     let rlv_strings_open = open(crate::rlv_strings::STRINGS_FLOATER_ID);
-    let mut wanted: Vec<&'static str> = Vec::new();
+    let mut wanted: Vec<&'static str> = travel.conditions(&rlv);
     if preferences_open {
         wanted.push(PREFERENCES_OPEN);
     }
@@ -2663,11 +2696,16 @@ mod tests {
             ("menu-bar-comm".to_owned(), "open-block-list"),
             ("menu-bar-comm".to_owned(), "toggle-gestures"),
             ("menu-bar-world".to_owned(), "resync-animations"),
+            ("menu-bar-world".to_owned(), "teleport-history"),
+            ("menu-bar-world".to_owned(), "toggle-places"),
             ("menu-bar-world".to_owned(), "toggle-minimap"),
             ("menu-bar-world".to_owned(), "toggle-radar"),
             ("menu-bar-world".to_owned(), "toggle-world-map"),
             ("menu-bar-world".to_owned(), "toggle-property-lines"),
             ("menu-bar-world".to_owned(), "toggle-land-owners"),
+            ("menu-bar-world".to_owned(), "landmark-here"),
+            ("menu-bar-world".to_owned(), "set-home"),
+            ("menu-bar-world".to_owned(), "teleport-home"),
             ("menu-bar-world".to_owned(), "about-land"),
             ("menu-bar-world".to_owned(), "place-profile"),
             ("menu-bar-world".to_owned(), "about-region"),
@@ -2997,7 +3035,11 @@ mod tests {
                 "toggle-gestures",
                 // World ▸ Resync Animations, on the reference's `control|S`.
                 "resync-animations",
+                // World ▸ Teleport History, on the reference's `alt|H`.
+                "teleport-history",
                 "toggle-world-map",
+                // World ▸ Teleport Home, on the reference's `control|shift|H`.
+                "teleport-home",
                 // World ▸ Photo and Video ▸ Phototools, on the reference's own
                 // `alt|P`.
                 "toggle-phototools",

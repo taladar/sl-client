@@ -594,6 +594,7 @@ pub(crate) fn world_app_with_ui_and_inventory() -> Result<App, Box<dyn core::err
     app.add_message::<crate::inventory::OpenWearableEditor>();
     app.add_message::<crate::inventory::OpenMaterialEditor>();
     app.add_message::<crate::inventory::OpenAboutLandmark>();
+    app.add_message::<crate::inventory::LandmarkRequest>();
     app.add_message::<crate::intents::OpenSettingsEditor>();
     // The drop-into-a-notecard branch's output; the editor that answers it is
     // another floater this fold leaves out.

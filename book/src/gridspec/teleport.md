@@ -483,8 +483,7 @@ region, and what either grid does with the other start-location slots.
   and reads its answer into `Event::HomeLocationAnswered`; a region that
   withholds it is asked over UDP. The viewer shows the keyed alerts beside it
   from its notification catalogue (`HomeLocationLimits`,
-  `ListValidHomeLocations`, `HomePositionSet`); it has no Set Home entry yet
-  (the roadmap's `viewer-places-landmarks`).
+  `ListValidHomeLocations`, `HomePositionSet`); World ▸ Set Home to Here asks.
 - **Both failure transports end the teleport.** The event-queue
   `TeleportFailed` was not handled before this was measured: a refused
   teleport on Second Life ran into the session's own thirty-second timeout.

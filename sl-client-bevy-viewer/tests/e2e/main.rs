@@ -45,6 +45,7 @@ mod outfits;
 mod parcel_media;
 mod particles;
 mod pilot;
+mod places;
 mod preferences;
 mod prim_media;
 mod relog;

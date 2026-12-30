@@ -22,7 +22,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | 1.1 Money | nothing yet | all |
 | 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings`, `viewer-gesture-management-ui`, `viewer-animation-overrider` | — |
 | 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`), `viewer-outfit-editor`, layer re-ordering, hover height, `viewer-wearable-favorites` | — |
-| 1.4 Landmarks | nothing yet | all |
+| 1.4 Landmarks | `viewer-places-landmarks` | the map's tracking, the SLURL handler, click-to-walk |
 | 1.5 Reading and hearing | notecards, streaming audio, media on a prim | `viewer-video-playback` (in progress), `viewer-media-playback-policies` |
 | 1.6 Files in and out | the open-file dialog | upload, save dialogs, the other portals |
 | Tier 2, creators | nothing yet | all |
@@ -232,11 +232,11 @@ reference's full-id-keyed object list.
 
 ### 1.4 Landmarks and navigation
 
-`viewer-places-landmarks` is the navigation hub: My Landmarks with
-teleport-on-double-click, "Landmark This Place", and teleport history. A
-viewer where the map works but landmarks do not makes every trip a manual
-search. `viewer-world-map-tracking-teleport` hands the map's tracking to the
-in-world beam and its double-click to the teleport flow;
+`viewer-places-landmarks` (done 2026-12-30) is the navigation hub: My Landmarks
+with teleport-on-double-click, "Landmark This Place", and teleport history.
+Without it every trip was a manual search on the map.
+`viewer-world-map-tracking-teleport` hands the map's tracking to the in-world
+beam and its double-click to the teleport flow;
 `viewer-os-slurl-handler-linux` makes a SLURL clicked in a browser or chat
 app actually land in the viewer; `viewer-autopilot-click-to-walk` is
 click-to-go. `viewer-navigation-favorites-bars` (deferred) is the location

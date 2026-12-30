@@ -91,6 +91,28 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::places_floater::PLACES_FLOATER_ID,
+        summary: "Places: the favorite landmarks, the Landmarks folder and the teleport history \
+                  on three tabs, under one filter, with Teleport, Map and Profile.",
+        spec: crate::places_floater::places_floater_spec,
+        content: crate::places_floater::spawn_places_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_places.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
+        id: crate::create_landmark::CREATE_LANDMARK_FLOATER_ID,
+        summary: "Create Landmark: the name, notes and folder of a landmark just made, with \
+                  Create new folder, OK and Cancel.",
+        spec: crate::create_landmark::create_landmark_floater_spec,
+        content: crate::create_landmark::spawn_create_landmark_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_create_landmark.xml",
+            can_minimize: false,
+        },
+    },
+    FloaterElement {
         id: "about-region",
         summary: "Region / Estate: the region's Region / Debug / Terrain / Estate / Covenant tabs \
                   — the estate-owner surface behind the region the agent is in.",

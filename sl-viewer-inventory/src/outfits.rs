@@ -44,7 +44,8 @@ use crate::inventory_actions::{
 };
 
 /// Whether `item` is a link to an item (`AT_LINK`), not to a folder.
-pub(crate) fn is_item_link(item: &ItemInfo) -> bool {
+#[must_use]
+pub fn is_item_link(item: &ItemInfo) -> bool {
     item.asset_type == AssetType::Other(ASSET_CODE_LINK)
 }
 

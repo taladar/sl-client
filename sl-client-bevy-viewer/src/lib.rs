@@ -47,6 +47,9 @@ pub(crate) use sl_viewer_people::add_friend;
 pub(crate) use sl_viewer_places::about_land;
 pub(crate) use sl_viewer_places::about_landmark;
 pub(crate) use sl_viewer_places::about_region;
+pub(crate) use sl_viewer_places::create_landmark;
+pub(crate) use sl_viewer_places::landmark_place;
+pub(crate) use sl_viewer_places::places_floater;
 pub(crate) use sl_viewer_places::region_terrain_actions;
 pub(crate) use sl_viewer_places::sell_land;
 pub(crate) use sl_viewer_places::telehub;
@@ -132,6 +135,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::marketplace::register_settings,
     crate::outfit_floater::register_settings,
     crate::favorites_floater::register_settings,
+    crate::places_floater::register_settings,
     crate::gestures::register_settings,
     crate::chat_commands::register_settings,
     crate::ao::register_settings,
@@ -415,6 +419,7 @@ pub(crate) use sl_viewer_spacenav as spacenav;
 mod stand_stop_button;
 mod status_bar;
 mod take_off_menu;
+pub(crate) use sl_viewer_places::teleport_history;
 pub(crate) use sl_viewer_places::teleport_progress;
 pub(crate) use sl_viewer_world_avatar::hover;
 pub(crate) use sl_viewer_world_avatar::skeleton_reset;

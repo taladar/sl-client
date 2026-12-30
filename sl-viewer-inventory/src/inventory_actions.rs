@@ -697,9 +697,7 @@ pub(crate) static INVENTORY_ITEM_MENU: MenuDef = MenuDef {
             MenuCommand::new("menu-inv-about-landmark", "about-landmark").visible_when(IS_LANDMARK),
         ),
         MenuItemDef::Command(
-            MenuCommand::new("menu-inv-show-on-map", "show-on-map")
-                .visible_when(IS_LANDMARK)
-                .enabled_when(UNIMPLEMENTED),
+            MenuCommand::new("menu-inv-show-on-map", "show-on-map").visible_when(IS_LANDMARK),
         ),
         // Sound.
         MenuItemDef::Command(
@@ -2611,6 +2609,8 @@ struct InventoryMenuOut<'w, 's> {
     material_editor: MessageWriter<'w, crate::inventory::OpenMaterialEditor>,
     /// The landmark's About Land floater.
     landmark_opens: MessageWriter<'w, crate::inventory::OpenAboutLandmark>,
+    /// A landmark's Show on Map, which has to look its place up first.
+    landmark_requests: MessageWriter<'w, crate::inventory::LandmarkRequest>,
     /// A gesture's Play.
     gesture_plays: MessageWriter<'w, crate::intents::PlayGesture>,
     /// The whole-folder outfit wears.
@@ -2735,6 +2735,7 @@ fn handle_inventory_menu_actions(
         mut wearable_editor,
         mut material_editor,
         mut landmark_opens,
+        mut landmark_requests,
         mut gesture_plays,
         mut outfit_wears,
         mut ao_cleanups,
@@ -2818,6 +2819,16 @@ fn handle_inventory_menu_actions(
                     landmark_opens.write(crate::inventory::OpenAboutLandmark {
                         item: item.clone(),
                         notecard: None,
+                    });
+                }
+            }
+            "show-on-map" => {
+                if let MenuTarget::Item(item) = &menu_target
+                    && item.inv_type == InventoryType::Landmark
+                {
+                    landmark_requests.write(crate::inventory::LandmarkRequest {
+                        item: item.clone(),
+                        action: crate::inventory::LandmarkAction::ShowOnMap,
                     });
                 }
             }

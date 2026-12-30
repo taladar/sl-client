@@ -665,6 +665,9 @@ pub mod group_powers {
     /// Terraform group land even where the parcel forbids it (the reference's
     /// `GP_LAND_ALLOW_EDIT_LAND`, "Bypass Edit Land Restriction").
     pub const LAND_ALLOW_EDIT_LAND: u64 = 1 << 23;
+    /// Create landmarks on group land even where the parcel forbids it (the
+    /// reference's `GP_LAND_ALLOW_LANDMARK`, "Bypass Landmark Restriction").
+    pub const LAND_ALLOW_LANDMARK: u64 = 1 << 26;
     /// Manage the ban list of group land (the reference's
     /// `GP_LAND_MANAGE_BANNED`).
     pub const LAND_MANAGE_BANNED: u64 = 1 << 30;

@@ -1593,6 +1593,7 @@ mod tests {
             .add_message::<crate::intents::OpenNotecard>()
             .add_message::<crate::intents::OpenScript>()
             .add_message::<crate::inventory::OpenAboutLandmark>()
+            .add_message::<crate::inventory::LandmarkRequest>()
             .add_message::<crate::intents::OpenSettingsEditor>()
             .add_message::<crate::intents::OpenGesture>()
             .init_resource::<crate::world_api::DecodedTextures>()

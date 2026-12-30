@@ -1329,7 +1329,7 @@ FSWearableFavoritesNewFolder	appearance-wearables	ported	viewer-wearable-favorit
 FSWearableFavoritesRenameFolder	appearance-wearables	ported	viewer-wearable-favorites
 FSWearableFavoritesDeleteFolder	appearance-wearables	ported	viewer-wearable-favorites
 FSWearableFavoritesFolderInvalidName	appearance-wearables	ported	viewer-wearable-favorites
-AgentComplexityWithVisibilityappearance-wearables	ported	protocol-avatar-render-info
+AgentComplexityWithVisibility	appearance-wearables	ported	protocol-avatar-render-info
 PrimfeedLoginRequestFailed	snapshot-social	ported	viewer-notification-catalogue-snapshot-social
 PrimfeedAuthorizationFailed	snapshot-social	ported	viewer-notification-catalogue-snapshot-social
 PrimfeedAuthorizationAlreadyInProgress	snapshot-social	ported	viewer-notification-catalogue-snapshot-social

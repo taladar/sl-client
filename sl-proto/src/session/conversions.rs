@@ -8055,6 +8055,10 @@ pub(crate) fn inventory_folder_to_llsd(folder: &InventoryFolder) -> Llsd {
 /// and, for an item whose asset a transaction replaces, the transaction as
 /// `hash_id`.
 ///
+/// Unlike the reference's, it leaves the `parent_id` out: AIS3 refuses the
+/// whole update where that is not the folder the item is in, and a move goes
+/// over UDP, which may overtake an update sent just before it.
+///
 /// # Errors
 ///
 /// Returns [`WireError::ValueOutOfRange`](sl_wire::WireError::ValueOutOfRange)
@@ -8066,6 +8070,7 @@ pub fn ais_item_update_body(
     let mut llsd = inventory_item_to_llsd(item)?;
     if let Llsd::Map(map) = &mut llsd {
         let _asset = map.remove("asset_id");
+        let _parent = map.remove("parent_id");
         if !transaction_id.get().is_nil() {
             let _previous = map.insert("hash_id".to_owned(), Llsd::Uuid(transaction_id.get()));
         }
