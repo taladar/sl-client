@@ -10,6 +10,7 @@ use sl_client_bevy::{
     AgentKey, FolderInfo, ItemInfo, OwnerKey, Permissions5, PlayingAnimation, SaleInfo,
 };
 use sl_settings::{Scope, SettingsStore};
+use sl_viewer_inventory::firestorm_folder::ROOT_FIRESTORM_FOLDER;
 
 use super::*;
 use crate::set::ANIM_WALK;

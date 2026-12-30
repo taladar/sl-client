@@ -66,4 +66,5 @@ mod top_objects;
 mod two_avatars;
 mod validation;
 mod wear;
+mod wearable_favorites;
 mod windows;

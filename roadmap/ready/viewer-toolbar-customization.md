@@ -32,4 +32,5 @@ Builds on: the bottom toolbar (`bottom_toolbar.rs`) and the settings store.
 Commands waiting for the registry: `resync_animations` (the reference's
 toybox button for World ▸ Resync Animations, which
 [[viewer-resync-animations]] wired as a menu entry only; the menu action is
-`resync-animations`).
+`resync-animations`) and `wearable_favorites` (Avatar ▸ Favorite Wearables of
+[[viewer-wearable-favorites]], the menu action `toggle-wearable-favorites`).

@@ -333,6 +333,9 @@ pub struct InventoryModel {
     /// whether its subtree is locked against the inventory's own changes
     /// (`LockAOFolders`, the reference's `isLockedFolder`).
     ao_folder: Option<(InventoryFolderKey, bool)>,
+    /// The wearable favorites' folder ([`crate::favorites_floater`]), and
+    /// whether its subtree is locked likewise (`LockWearableFavoritesFolders`).
+    favorites_folder: Option<(InventoryFolderKey, bool)>,
 }
 
 /// A Recent-tab entry: enough to draw the row, resolved from the pushed item.
@@ -362,11 +365,26 @@ impl InventoryModel {
         self.ao_folder = folder;
     }
 
-    /// Whether `folder` is the locked `#AO` folder or sits below it.
+    /// The wearable favorites' folder and whether it is locked.
+    #[must_use]
+    pub const fn favorites_folder(&self) -> Option<(InventoryFolderKey, bool)> {
+        self.favorites_folder
+    }
+
+    /// Name the wearable favorites' folder, and lock its subtree or not, as
+    /// [`Self::set_ao_folder`] does.
+    pub const fn set_favorites_folder(&mut self, folder: Option<(InventoryFolderKey, bool)>) {
+        self.favorites_folder = folder;
+    }
+
+    /// Whether `folder` is a locked folder (`#AO` or the wearable favorites')
+    /// or sits below one.
     #[must_use]
     pub fn is_locked(&self, folder: InventoryFolderKey) -> bool {
-        self.ao_folder
-            .is_some_and(|(ao, locked)| locked && self.is_within(folder, ao))
+        [self.ao_folder, self.favorites_folder]
+            .into_iter()
+            .flatten()
+            .any(|(top, locked)| locked && self.is_within(folder, top))
     }
 
     /// The child folders of `parent`, or an empty slice when it has none.

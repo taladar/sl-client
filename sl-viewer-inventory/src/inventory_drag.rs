@@ -1814,6 +1814,10 @@ mod tests {
         assert!(!model.is_locked(root));
         model.set_ao_folder(Some((ao, false)));
         assert!(!model.is_locked(set));
+        // The wearable favorites' folder locks beside it.
+        model.set_favorites_folder(Some((set, true)));
+        assert!(model.is_locked(set));
+        assert!(!model.is_locked(ao));
     }
 
     /// Own rows move; Library items copy; illegal destinations reject.

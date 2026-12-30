@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 137 |
-| ready | 228 |
+| ready | 227 |
 | blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1808 |
+| done | 1809 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2271** |
@@ -329,7 +329,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
 
-## ready (228)
+## ready (227)
 
 ### viewer
 
@@ -850,9 +850,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-voice-audio`](ready/viewer-voice-audio.md) — Voice audio transport
   (WebRTC — no Vivox) (blocked by `viewer-ui-widget-scaffold` (done),
   `viewer-audio-backend` (done))
-- [`viewer-wearable-favorites`](ready/viewer-wearable-favorites.md) — Wearable
-  favorites floater (blocked by `viewer-ui-widget-scaffold` (done),
-  `viewer-ui-virtualized-list` (done))
 - [`viewer-world-map-script-destination`](ready/viewer-world-map-script-destination.md)
   — Script-requested map destination (llMapDestination) (blocked by
   `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done))
@@ -1014,7 +1011,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1808)
+## done (1809)
 
 ### protocol
 
@@ -3627,6 +3624,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-water-wave-phase-jumps-far-from-origin`](done/viewer-water-wave-phase-jumps-far-from-origin.md)
   — The sea's ripple phase jumps instead of scrolling, worse the further from
   the origin
+- [`viewer-wearable-favorites`](done/viewer-wearable-favorites.md) — Wearable
+  favorites floater (blocked by `viewer-ui-widget-scaffold` (done),
+  `viewer-ui-virtualized-list` (done))
 - [`viewer-web-openid-auth`](done/viewer-web-openid-auth.md) — Second Life
   website auto-login (OpenID cookie) in the in-viewer browser
 - [`viewer-widget-any-mouse-button-activates`](done/viewer-widget-any-mouse-button-activates.md)

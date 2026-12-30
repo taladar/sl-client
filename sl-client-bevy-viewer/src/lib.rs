@@ -131,6 +131,7 @@ pub const REGISTRARS: &[fn(&mut crate::settings::ViewerSettings)] = &[
     crate::money_tracker::register_settings,
     crate::marketplace::register_settings,
     crate::outfit_floater::register_settings,
+    crate::favorites_floater::register_settings,
     crate::gestures::register_settings,
     crate::chat_commands::register_settings,
     crate::ao::register_settings,
@@ -267,6 +268,7 @@ pub(crate) use sl_viewer_world_view::hud_pick;
 // module is aliased under its old name so every `crate::<module>::…` path in
 // the viewer still resolves.
 pub(crate) use sl_viewer_chat::local_chat_input;
+pub(crate) use sl_viewer_inventory::favorites_floater;
 pub(crate) use sl_viewer_inventory::inventory;
 pub(crate) use sl_viewer_inventory::inventory_actions;
 pub(crate) use sl_viewer_inventory::inventory_drag;

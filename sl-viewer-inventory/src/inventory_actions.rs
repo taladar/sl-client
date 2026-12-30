@@ -206,6 +206,11 @@ pub(crate) const WORN: &str = "worn";
 /// item on (`enable_detach`, `RlvWearableLocks::canRemove`).
 pub(crate) const REMOVABLE: &str = "removable";
 
+/// The target is one of the agent's own wearables or objects outside the Trash,
+/// and there is a favorites folder to link it into — shows Add to Wearable
+/// Favorites ([`crate::favorites_floater`]).
+pub(crate) const CAN_ADD_FAVORITE: &str = "can-add-favorite";
+
 /// The target wearable / attachment is not currently worn — enables Wear / Add.
 pub(crate) const NOT_WORN: &str = "not-worn";
 
@@ -801,6 +806,12 @@ pub(crate) static INVENTORY_ITEM_MENU: MenuDef = MenuDef {
                 .visible_when(IS_OBJECT)
                 .enabled_when(REMOVABLE),
         ),
+        // Either: the wearable favorites, which the reference only takes from
+        // a drag.
+        MenuItemDef::Command(
+            MenuCommand::new("menu-inv-add-favorite", "add-favorite")
+                .visible_when(CAN_ADD_FAVORITE),
+        ),
         // Settings.
         MenuItemDef::Command(
             MenuCommand::new("menu-inv-edit", "edit-settings").visible_when(IS_SETTINGS),
@@ -1365,9 +1376,12 @@ pub(crate) struct ItemMenuFacts {
     /// The row is shown on a flat membership tab (Worn / Recent) — offers the
     /// "Show in Main view" jump back to its place in the folder tree.
     pub(crate) in_membership_tab: bool,
-    /// The item sits in the locked folder (`LockAOFolders`), which nothing
-    /// may rename, cut, paste into or delete.
+    /// The item sits in a locked folder (`LockAOFolders`,
+    /// `LockWearableFavoritesFolders`), which nothing may rename, cut, paste
+    /// into or delete.
     pub(crate) locked: bool,
+    /// The wearable favorites' folder is known.
+    pub(crate) has_favorites: bool,
 }
 
 /// Whether an **item** row may be deleted — moved to the Trash.
@@ -1413,6 +1427,7 @@ pub(crate) fn item_delete_facts(model: &InventoryModel, item: &ItemInfo) -> Item
         in_library: model.is_library(item.folder_id),
         in_trash: within_trash(model, item.folder_id),
         locked: model.is_locked(item.folder_id),
+        has_favorites: model.favorites_folder().is_some(),
         ..ItemMenuFacts::default()
     }
 }
@@ -1531,6 +1546,9 @@ pub(crate) fn item_conditions(item: &ItemInfo, facts: ItemMenuFacts) -> Vec<&'st
         && !crate::inventory_drag::is_link(item)
     {
         held.push(CAN_RESTORE_TO_WORLD);
+    }
+    if facts.has_favorites && is_outfit_item(item) && !facts.in_trash && !facts.in_library {
+        held.push(CAN_ADD_FAVORITE);
     }
     if item.inv_type == InventoryType::Gesture {
         held.push(if facts.gesture_active {
@@ -3259,6 +3277,15 @@ fn handle_inventory_menu_actions(
                     },
                     &mut commands,
                 );
+            }
+            "add-favorite" => {
+                if let Some((folder, _locked)) = model.favorites_folder() {
+                    let items = targets.iter().filter_map(|target_row| match target_row {
+                        MenuTarget::Item(item) => Some(item),
+                        MenuTarget::Folder(_) => None,
+                    });
+                    crate::favorites_floater::add_favorites(&model, folder, items, &mut commands);
+                }
             }
             "touch" => {
                 // The reference's `handle_attachment_touch`: a touch aimed from
@@ -5037,6 +5064,7 @@ mod tests {
             ("menu-inv-restore-to-last-position", "restore-to-world"),
             ("menu-inv-touch", "touch"),
             ("menu-inv-detach-from-yourself", "detach"),
+            ("menu-inv-add-favorite", "add-favorite"),
             ("menu-inv-edit", "edit-settings"),
             ("menu-inv-apply-only-to-myself", "settings-apply-local"),
             ("menu-inv-apply-to-parcel", "settings-apply-parcel"),
@@ -5763,6 +5791,39 @@ mod tests {
         );
         assert_eq!(attach_point_of("attach"), None);
         assert_eq!(attach_point_of("attach-point-x"), None);
+    }
+
+    /// Add to Wearable Favorites is offered for the agent's own wearables and
+    /// objects, once there is a folder for them.
+    #[test]
+    fn a_favorite_is_an_own_wearable_or_object() {
+        use super::CAN_ADD_FAVORITE;
+        let offered = |inv_type, facts| {
+            item_conditions(&item(1, inv_type, AssetType::Object, 0), facts)
+                .contains(&CAN_ADD_FAVORITE)
+        };
+        let known = ItemMenuFacts {
+            has_favorites: true,
+            ..ItemMenuFacts::default()
+        };
+        assert!(offered(InventoryType::Object, known));
+        assert!(offered(InventoryType::Wearable, known));
+        assert!(!offered(InventoryType::Notecard, known));
+        assert!(!offered(InventoryType::Object, ItemMenuFacts::default()));
+        assert!(!offered(
+            InventoryType::Object,
+            ItemMenuFacts {
+                in_library: true,
+                ..known
+            }
+        ));
+        assert!(!offered(
+            InventoryType::Object,
+            ItemMenuFacts {
+                in_trash: true,
+                ..known
+            }
+        ));
     }
 
     /// A Library item exposes no mutation capabilities, but stays copyable —

@@ -413,7 +413,7 @@ fn describe_link(link: &ItemInfo, description: &str) -> Command {
 }
 
 /// The command that links the item `target` into `folder`.
-fn item_link(
+pub(crate) fn item_link(
     folder: InventoryFolderKey,
     target: InventoryKey,
     inv_type: InventoryType,

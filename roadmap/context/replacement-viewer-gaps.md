@@ -21,7 +21,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | Tier 0, session boundary | `viewer-login-screen`, `viewer-login-tos`, `viewer-disconnect-screen` | nothing: **next tier** |
 | 1.1 Money | nothing yet | all |
 | 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings`, `viewer-gesture-management-ui`, `viewer-animation-overrider` | — |
-| 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`), `viewer-outfit-editor`, layer re-ordering, hover height | favourites |
+| 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`), `viewer-outfit-editor`, layer re-ordering, hover height, `viewer-wearable-favorites` | — |
 | 1.4 Landmarks | nothing yet | all |
 | 1.5 Reading and hearing | notecards, streaming audio, media on a prim | `viewer-video-playback` (in progress), `viewer-media-playback-policies` |
 | 1.6 Files in and out | the open-file dialog | upload, save dialogs, the other portals |
@@ -215,7 +215,7 @@ clothing layers (`viewer-outfit-layer-reorder`, done the same day).
 `viewer-hover-height` (done 2026-12-30, after its ingest half
 `viewer-agent-hover-height-ingest`) is the slider every mesh-body user reaches
 for within a minute of arriving. `viewer-wearable-favorites`, the quick
-jewellery box over the same machinery, is still open.
+jewellery box over the same machinery, was done the same day.
 
 What those build on became trustworthy on 2026-09-27
 (`viewer-inventory-worn-before-attach-confirmed`). An attachment is worn now

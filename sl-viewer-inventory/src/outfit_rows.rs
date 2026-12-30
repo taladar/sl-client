@@ -122,26 +122,6 @@ impl RowContext<'_> {
         filter.is_empty() || name.to_lowercase().contains(&filter)
     }
 
-    /// Whether `item`, resolved to `target` when it is a link, is worn.
-    fn is_worn(&self, model: &InventoryModel, item: &ItemInfo, target: Option<&ItemInfo>) -> bool {
-        target.map_or_else(
-            || {
-                model
-                    .cof_items()
-                    .iter()
-                    .any(|link| is_item_link(item) && link.asset_id == item.asset_id)
-            },
-            |target| {
-                is_worn(
-                    target,
-                    model.worn_wearables(),
-                    model.cof_items(),
-                    self.worn_attachments,
-                )
-            },
-        )
-    }
-
     /// The row of `item`, which names `target`; `mark` adds the worn mark.
     fn item_row(
         &self,
@@ -151,7 +131,7 @@ impl RowContext<'_> {
         mark: bool,
     ) -> AppearanceRow {
         let shown = target.unwrap_or(item);
-        let worn = self.is_worn(model, item, target);
+        let worn = is_item_worn(model, item, target, self.worn_attachments);
         let glyph = item_glyph(shown.inv_type, shown.flags);
         let suffix = if worn && mark {
             format!(" {}", (self.text)("appearance-worn"))
@@ -168,6 +148,31 @@ impl RowContext<'_> {
             can_move_in: false,
         }
     }
+}
+
+/// Whether `item`, resolved to `target` when it is a link, is worn.
+pub(crate) fn is_item_worn(
+    model: &InventoryModel,
+    item: &ItemInfo,
+    target: Option<&ItemInfo>,
+    worn_attachments: &HashSet<InventoryKey>,
+) -> bool {
+    target.map_or_else(
+        || {
+            model
+                .cof_items()
+                .iter()
+                .any(|link| is_item_link(item) && link.asset_id == item.asset_id)
+        },
+        |target| {
+            is_worn(
+                target,
+                model.worn_wearables(),
+                model.cof_items(),
+                worn_attachments,
+            )
+        },
+    )
 }
 
 /// The saved outfits: every outfit folder under My Outfits, at any depth, or

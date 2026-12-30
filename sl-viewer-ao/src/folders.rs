@@ -16,11 +16,7 @@ use std::fmt::Write as _;
 
 use crate::set::{AoSet, StateData, Track};
 
-/// The folder in the inventory root that holds Firestorm's folders
-/// (`ROOT_FIRESTORM_FOLDER`).
-pub const ROOT_FIRESTORM_FOLDER: &str = "#Firestorm";
-
-/// The folder in it that holds the sets (`ROOT_AO_FOLDER`).
+/// The folder in `#Firestorm` that holds the sets (`ROOT_AO_FOLDER`).
 pub const ROOT_AO_FOLDER: &str = "#AO";
 
 /// A folder name's parts (`LLStringUtil::getTokens(name, ":")`, which drops

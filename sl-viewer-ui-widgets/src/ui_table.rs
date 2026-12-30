@@ -2085,6 +2085,10 @@ impl Plugin for TableWidgetPlugin {
 /// table's [`TableSelectionMode`] and the held modifier keys, bumping the table's
 /// selection revision. A no-op for a [`TableSelectionMode::None`] table (so a
 /// consumer with its own row observer is unaffected) and for a parked row.
+///
+/// A secondary press selects the row alone where it is not selected yet, so the
+/// menu it opens acts on the row under it, and keeps a selection it lands in
+/// (`LLFlatListView::onItemRightMouseClick`).
 fn select_table_row_on_press(
     press: On<PointerPress>,
     rows: Query<(&VirtualRow, &TableRow)>,
@@ -2092,7 +2096,7 @@ fn select_table_row_on_press(
     disabled: DisabledQuery,
     mut tables: Query<&mut TableState>,
 ) {
-    if press.button != PointerButton::Primary {
+    if press.button == PointerButton::Middle {
         return;
     }
     let Ok((row, row_ref)) = rows.get(press.entity) else {
@@ -2109,6 +2113,12 @@ fn select_table_row_on_press(
         return;
     };
     if state.selection_mode() == TableSelectionMode::None {
+        return;
+    }
+    if press.button == PointerButton::Secondary {
+        if !state.is_selected(index) {
+            state.apply_click(index, false, false);
+        }
         return;
     }
     let ctrl = keyboard.pressed(KeyCode::ControlLeft) || keyboard.pressed(KeyCode::ControlRight);
@@ -2721,10 +2731,15 @@ mod tests {
     /// Trigger a primary press on `entity` and settle a frame — the observer call
     /// a real click makes, without a picking backend to aim one.
     fn press(app: &mut App, entity: Entity) {
+        press_with(app, entity, PointerButton::Primary);
+    }
+
+    /// [`press`] with any button.
+    fn press_with(app: &mut App, entity: Entity, button: PointerButton) {
         let event = PointerPress {
             entity,
             pointer: Pointer::new(PointerId::Mouse, location()),
-            button: PointerButton::Primary,
+            button,
             hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
             count: 1,
         };
@@ -2834,6 +2849,36 @@ mod tests {
         press(&mut app, pooled);
         assert_eq!(selected(&app, handle.root), vec![4], "the click selects");
         Ok(())
+    }
+
+    /// A secondary press, which opens a row's menu, selects a row that is not
+    /// selected and keeps a selection it lands in.
+    #[test]
+    fn a_secondary_press_selects_an_unselected_row() {
+        let mut app = table_app();
+        let handle = table(&mut app);
+        let first = row(&mut app, &handle, 0, 4);
+        let second = row(&mut app, &handle, 1, 5);
+        let third = row(&mut app, &handle, 2, 6);
+
+        press_with(&mut app, first, PointerButton::Secondary);
+        assert_eq!(selected(&app, handle.root), vec![4]);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ControlLeft);
+        press(&mut app, second);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::ControlLeft);
+        assert_eq!(selected(&app, handle.root), vec![4, 5]);
+        press_with(&mut app, second, PointerButton::Secondary);
+        assert_eq!(selected(&app, handle.root), vec![4, 5], "it is kept");
+
+        press_with(&mut app, third, PointerButton::Secondary);
+        assert_eq!(selected(&app, handle.root), vec![6]);
+        press_with(&mut app, first, PointerButton::Middle);
+        assert_eq!(selected(&app, handle.root), vec![6]);
     }
 
     /// A table wearing [`InteractionDisabled`](bevy::ui::InteractionDisabled)

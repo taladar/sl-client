@@ -547,6 +547,9 @@ impl Plugin for ViewerEditPlugins {
         // The Appearance window (viewer-outfit-editor): the saved outfits,
         // what is worn and what can be added to it.
         app.add_plugins(crate::outfit_floater::AppearanceFloaterPlugin);
+        // The Favorite Wearables window (viewer-wearable-favorites) and the
+        // inventory folder it keeps.
+        app.add_plugins(crate::favorites_floater::WearableFavoritesPlugin);
         // The gesture runtime (viewer-gesture-runtime): the active gestures,
         // their chat triggers and their steps played on the grid.
         app.add_plugins(sl_viewer_gestures::GesturesPlugin);

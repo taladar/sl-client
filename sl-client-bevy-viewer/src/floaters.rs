@@ -438,6 +438,18 @@ pub const FLOATERS: &[FloaterElement] = &[
         },
     },
     FloaterElement {
+        id: crate::favorites_floater::FAVORITES_FLOATER_ID,
+        summary: "Favorite Wearables: hand-picked clothing, body parts and objects to put on \
+                  and take off by a double click, in folders of their own, with a filter and \
+                  what is worn marked.",
+        spec: crate::favorites_floater::favorites_floater_spec,
+        content: crate::favorites_floater::spawn_favorites_specimen,
+        reference: ReferenceFloater::Xui {
+            file: "floater_fs_wearable_favorites.xml",
+            can_minimize: true,
+        },
+    },
+    FloaterElement {
         id: crate::gestures::floater::GESTURES_FLOATER_ID,
         summary: "Gestures: the active gestures and the rest of the Gestures folder — the \
                   active mark, name, chat trigger and key — under the filter, with Show \

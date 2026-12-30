@@ -34,6 +34,9 @@ use sl_client_bevy::{
     SlSessionEvent, Uuid,
 };
 use sl_settings::SettingValue;
+use sl_viewer_inventory::firestorm_folder::{
+    FirestormFolderSet, FirestormFolders, add_firestorm_folders,
+};
 use sl_viewer_inventory::inventory::{InventoryModel, query_folder_page};
 use sl_viewer_inventory::inventory_actions::CleanupBrokenLinks;
 use sl_viewer_inventory::inventory_properties::send_item_update;
@@ -46,7 +49,7 @@ use sl_viewer_world_api::{
 
 use crate::edit::{self, NewAnimation};
 use crate::engine::{AoAction, AoContext, AoEngine};
-use crate::folders::{ROOT_AO_FOLDER, ROOT_FIRESTORM_FOLDER, group_folder_name};
+use crate::folders::{ROOT_AO_FOLDER, group_folder_name};
 use crate::import::parse_notecard;
 use crate::ops::{AoOp, AoOps};
 use crate::set::AoState;
@@ -71,12 +74,8 @@ const LINK_ASSET: AssetType = AssetType::Other(24);
 pub struct AoRuntime {
     /// The overrider.
     pub engine: AoEngine,
-    /// `#Firestorm`, once found or made.
-    firestorm_folder: Option<InventoryFolderKey>,
     /// `#AO`, once found or made.
     ao_folder: Option<InventoryFolderKey>,
-    /// A root folder asked for and not made yet, by its asked-for key.
-    creating_root: Option<InventoryFolderKey>,
     /// Whether a complete read has happened (`mUpdatedSignal`).
     loaded: bool,
     /// The folders asked for, and when.
@@ -137,6 +136,7 @@ impl AoRuntime {
 
 /// Add the runtime to `app`.
 pub(crate) fn build(app: &mut App) {
+    add_firestorm_folders(app);
     app.init_resource::<AoRuntime>()
         .init_resource::<OwnMotionOverrides>()
         .add_message::<AoRequest>()
@@ -156,6 +156,7 @@ pub(crate) fn build(app: &mut App) {
                 save_state,
             )
                 .chain()
+                .after(FirestormFolderSet)
                 .in_set(OwnMotionOverrideSet),
         );
 }
@@ -231,23 +232,6 @@ impl InventoryView for ModelView<'_> {
     }
 }
 
-/// A direct subfolder of `parent` named `name`.
-fn child_named(
-    model: &InventoryModel,
-    parent: InventoryFolderKey,
-    name: &str,
-) -> Option<InventoryFolderKey> {
-    model
-        .child_folders_of(parent)
-        .iter()
-        .copied()
-        .find(|child| {
-            model
-                .folder_info(*child)
-                .is_some_and(|info| info.name == name)
-        })
-}
-
 // ---------------------------------------------------------------------------
 // Finding the folders
 // ---------------------------------------------------------------------------
@@ -259,22 +243,20 @@ fn locate_folders(
     model: Option<ResMut<InventoryModel>>,
     settings: Option<Res<ViewerSettings>>,
     mut events: MessageReader<SlEvent>,
+    mut folders: ResMut<FirestormFolders>,
     mut runtime: ResMut<AoRuntime>,
     mut commands: MessageWriter<SlCommand>,
 ) {
     let runtime = runtime.as_mut();
     for event in events.read() {
         if let SlSessionEvent::InventoryFolderCreated { requested, folder } = &event.0 {
-            if runtime.creating_root == Some(*requested) {
-                runtime.creating_root = None;
-            }
             let _waited = runtime.ops.folder_created(*requested, folder.folder_id);
         }
     }
     let Some(mut model) = model else {
         return;
     };
-    find_folders(runtime, &model, &mut commands);
+    runtime.ao_folder = folders.find_or_create(&model, ROOT_AO_FOLDER, &mut commands);
     let lock = setting_on(settings.as_deref(), SETTING_LOCK_FOLDERS, true);
     let wanted = runtime.ao_folder.map(|folder| (folder, lock));
     // Written only when it changes, so the model is not marked changed
@@ -282,60 +264,6 @@ fn locate_folders(
     if model.ao_folder() != wanted {
         model.set_ao_folder(wanted);
     }
-}
-
-/// The search half of [`locate_folders`].
-fn find_folders(
-    runtime: &mut AoRuntime,
-    model: &InventoryModel,
-    commands: &mut MessageWriter<SlCommand>,
-) {
-    let Some(root) = model.agent_root() else {
-        return;
-    };
-    let view = ModelView {
-        model,
-        animations: HashMap::new(),
-    };
-    if runtime.creating_root.is_some() || !view.is_loaded(root) {
-        return;
-    }
-    let Some(firestorm) = child_named(model, root, ROOT_FIRESTORM_FOLDER) else {
-        runtime.firestorm_folder = None;
-        runtime.ao_folder = None;
-        create_root_folder(runtime, root, ROOT_FIRESTORM_FOLDER, commands);
-        return;
-    };
-    runtime.firestorm_folder = Some(firestorm);
-    if !view.is_loaded(firestorm) {
-        ask_for(runtime, firestorm, 0.0, commands);
-        return;
-    }
-    match child_named(model, firestorm, ROOT_AO_FOLDER) {
-        Some(ao) => runtime.ao_folder = Some(ao),
-        None => {
-            runtime.ao_folder = None;
-            create_root_folder(runtime, firestorm, ROOT_AO_FOLDER, commands);
-        }
-    }
-}
-
-/// Ask for `name` in `parent`.
-fn create_root_folder(
-    runtime: &mut AoRuntime,
-    parent: InventoryFolderKey,
-    name: &str,
-    commands: &mut MessageWriter<SlCommand>,
-) {
-    let folder = InventoryFolderKey::from(Uuid::new_v4());
-    runtime.creating_root = Some(folder);
-    commands.write(SlCommand(Command::CreateInventoryFolder {
-        folder_id: folder,
-        parent_id: parent,
-        folder_type: FolderType::None,
-        name: name.to_owned(),
-    }));
-    commands.write(SlCommand(Command::QueryInventoryFolders));
 }
 
 /// Ask for a folder's contents unless asked for lately.

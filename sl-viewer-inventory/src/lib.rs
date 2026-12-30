@@ -45,6 +45,9 @@ pub(crate) use sl_viewer_ui_widgets::ui_text_input;
 pub(crate) use sl_viewer_world_api as world_api;
 
 pub mod detach_attachments;
+pub(crate) mod favorites;
+pub mod favorites_floater;
+pub mod firestorm_folder;
 pub mod inventory;
 pub mod inventory_actions;
 pub mod inventory_drag;

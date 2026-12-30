@@ -2115,6 +2115,31 @@ appearance-menu-sort-newest = Sort by Most Recent
 appearance-menu-whole-outfit = Show entire outfit in search
 appearance-menu-copy-list = Copy outfit list to clipboard
 
+## The Favorite Wearables window (viewer-wearable-favorites,
+## floater_fs_wearable_favorites.xml).
+favorites-title = Favorite Wearables
+favorites-all = All Favorites
+favorites-col-name = Name
+favorites-worn = (worn)
+favorites-filter-placeholder = Filter Wearables
+favorites-empty = Drag wearable items here to add to list.
+favorites-no-match = No matching items found.
+# Spoken names of the glyph buttons, from the reference's tooltips.
+favorites-new-folder-name = Create new favorites folder
+favorites-rename-folder-name = Rename selected favorites folder
+favorites-delete-folder-name = Delete selected favorites folder
+favorites-options-name = Wearable favorites options
+favorites-remove-name = Remove wearable from favorites list
+favorites-menu-wear = Wear
+favorites-menu-take-off = Take Off
+favorites-menu-edit = Edit
+favorites-menu-show-original = Show Original
+favorites-menu-assign = Assign to Folder
+favorites-menu-remove = Remove from Favorites
+favorites-menu-sort-name = Sort by Name
+favorites-menu-sort-newest = Sort by Most Recent
+favorites-menu-sort-type = Sort by Type
+
 ## The Gestures window (viewer-gesture-management-ui, floater_gesture.xml).
 gestures-title = Gestures
 gestures-col-active = {""}
@@ -2953,6 +2978,12 @@ notification-rename-outfit = New outfit name:
 notification-rename-outfit-default = [NAME]
 notification-confirm-overwrite-outfit = This will replace the items in the selected outfit with the items you are wearing now.
 notification-delete-outfits = Delete the selected outfit?
+notification-fs-wearable-favorites-new-folder = Enter a name for the new Favorite Wearables folder:
+notification-fs-wearable-favorites-new-folder-default = New Folder
+notification-fs-wearable-favorites-rename-folder = Enter a new name for Favorite Wearables folder [FOLDER_NAME]:
+notification-fs-wearable-favorites-rename-folder-default = [FOLDER_NAME]
+notification-fs-wearable-favorites-delete-folder = Delete Favorite Wearables folder "[FOLDER_NAME]"? This removes the folder and its favorite links only. Original inventory items are not deleted.
+notification-fs-wearable-favorites-folder-invalid-name = Could not create Favorite Wearables folder "[FOLDER_NAME]". Folder names cannot contain / or \.
 notification-delete-outfits-with-name = Delete outfit "[NAME]"?
 notification-cant-delete-required-clothing = Some item(s) you wish to delete are required clothing layers (skin, shape, hair, eyes). You must replace those layers before deleting them.
 notification-my-outfits-paste-failed = One or more items can't be used inside "Outfits"
@@ -6059,6 +6090,7 @@ menu-bar-detach-tongue = Tongue
 menu-bar-detach-groin = Groin
 menu-bar-detach-left-hind-foot = Left Hind Foot
 menu-bar-detach-right-hind-foot = Right Hind Foot
+menu-bar-favorite-wearables = Favorite Wearables
 menu-bar-experiences = Experiences
 menu-bar-buy-currency = Buy L$
 menu-bar-money-tracker = Money Tracker
@@ -6347,6 +6379,7 @@ menu-inv-edit = Edit
 menu-inv-touch = Touch
 menu-inv-restore-to-last-position = Restore to Last Position
 menu-inv-detach-from-yourself = Detach From Yourself
+menu-inv-add-favorite = Add to Wearable Favorites
 menu-inv-apply-only-to-myself = Apply Only To Myself
 menu-inv-apply-to-parcel = Apply To Parcel
 
@@ -6815,6 +6848,8 @@ setting-desc-LockAOFolders = Protect the #AO folder in the inventory from being 
 setting-desc-FSCurrentAOState = The Animation Overrider set last playing and each state's current animation, restored at login
 setting-desc-OutfitListFilterFullList = Show an outfit whole in the Appearance window when the filter matches any of it; switched off, only the matching items are shown
 setting-desc-FSOutfitListSortOrder = How the Appearance window sorts the outfits, as bits: 1 puts the favorites first (not used yet), 2 sorts newest first instead of by name
+setting-desc-FSWearableFavoritesSortOrder = How the Favorite Wearables window sorts: 0 by name, 1 newest first, 2 by type and clothing layer, 3 by type and name
+setting-desc-LockWearableFavoritesFolders = Protect the #Wearable Favorites folder in the inventory from being changed by hand
 setting-desc-FSShowOnlyActiveGestures = List only the active gestures in the Gestures window
 setting-desc-EnableGestureSounds = Play the sounds other residents' gestures trigger
 setting-desc-MarketplaceListingsLogging = Log the Marketplace listings service and offer Get (Refresh) listing on a listing folder

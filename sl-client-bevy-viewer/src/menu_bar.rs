@@ -142,6 +142,10 @@ const AVATAR_ALIGN_OPEN: &str = "avatar-align-open";
 /// check mark on the Avatar ▸ Money Tracker entry.
 const MONEY_TRACKER_OPEN: &str = "money-tracker-open";
 
+/// The condition key that holds while the Favorite Wearables window is open —
+/// drives the check mark on the Avatar ▸ Favorite Wearables entry.
+const WEARABLE_FAVORITES_OPEN: &str = "wearable-favorites-open";
+
 /// The condition key that holds while the Gestures window is open — drives the
 /// check mark on the Comm ▸ Gestures entry.
 const GESTURES_OPEN: &str = "gestures-open";
@@ -421,6 +425,10 @@ static AVATAR_MENU: MenuDef = MenuDef {
         MenuItemDef::Command(MenuCommand::new("menu-bar-now-wearing", "now-wearing")),
         MenuItemDef::Command(MenuCommand::new("menu-bar-outfits", "outfits")),
         MenuItemDef::Submenu(&crate::take_off_menu::TAKE_OFF_MENU),
+        MenuItemDef::Command(
+            MenuCommand::new("menu-bar-favorite-wearables", "toggle-wearable-favorites")
+                .checked_when(WEARABLE_FAVORITES_OPEN),
+        ),
         MenuItemDef::Command(
             MenuCommand::new("menu-bar-experiences", "toggle-experiences")
                 .checked_when(EXPERIENCES_OPEN),
@@ -1667,6 +1675,7 @@ fn update_top_menu_conditions(
     let avatar_align_open = open(crate::avatar_align::compass::COMPASS_FLOATER_ID)
         || open(crate::avatar_align::compass::COMPASS_MINI_FLOATER_ID);
     let money_tracker_open = open(crate::money_tracker::MONEY_TRACKER_FLOATER_ID);
+    let wearable_favorites_open = open(crate::favorites_floater::FAVORITES_FLOATER_ID);
     let gestures_open = open(crate::gestures::floater::GESTURES_FLOATER_ID);
     let phototools_open = open(crate::phototools::PHOTOTOOLS_FLOATER_ID);
     let render_settings_open = open(crate::avatar_render_floater::RENDER_SETTINGS_FLOATER_ID);
@@ -1723,6 +1732,9 @@ fn update_top_menu_conditions(
     }
     if money_tracker_open {
         wanted.push(MONEY_TRACKER_OPEN);
+    }
+    if wearable_favorites_open {
+        wanted.push(WEARABLE_FAVORITES_OPEN);
     }
     if gestures_open {
         wanted.push(GESTURES_OPEN);
@@ -2115,6 +2127,13 @@ fn handle_top_menu_actions(
                     parcel: crate::intents::BuyLandParcel::AgentParcel,
                     for_group: false,
                 });
+            }
+            "toggle-wearable-favorites" => {
+                toggle_floater(
+                    &floaters,
+                    &mut panels,
+                    crate::favorites_floater::FAVORITES_FLOATER_ID,
+                );
             }
             "toggle-money-tracker" => {
                 toggle_floater(
@@ -2565,6 +2584,7 @@ mod tests {
                 "menu-bar-avatar > menu-bar-take-off".to_owned(),
                 "detach-all",
             ),
+            ("menu-bar-avatar".to_owned(), "toggle-wearable-favorites"),
             ("menu-bar-avatar".to_owned(), "toggle-experiences"),
             (
                 "menu-bar-avatar > menu-bar-movement".to_owned(),
