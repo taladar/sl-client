@@ -23,6 +23,7 @@
 // Lower crates re-aliased under their original module names, so these
 // modules keep addressing them as `crate::coords` and `crate::settings`.
 pub(crate) use sl_viewer_intents as intents;
+pub(crate) use sl_viewer_inventory as inventory;
 pub(crate) use sl_viewer_kit::coords;
 pub(crate) use sl_viewer_kit::minimap_math;
 pub(crate) use sl_viewer_platform::clipboard;
@@ -39,6 +40,7 @@ pub(crate) use sl_viewer_ui_core::ui_text;
 pub(crate) use sl_viewer_ui_widgets::floater;
 pub(crate) use sl_viewer_ui_widgets::menu;
 pub(crate) use sl_viewer_ui_widgets::ui_checkbox;
+pub(crate) use sl_viewer_ui_widgets::ui_combo;
 pub(crate) use sl_viewer_ui_widgets::ui_search;
 pub(crate) use sl_viewer_ui_widgets::ui_spinner;
 pub(crate) use sl_viewer_ui_widgets::ui_text_input;
@@ -47,6 +49,7 @@ pub(crate) use sl_viewer_world_scene::water;
 
 pub mod minimap;
 pub mod moderation;
+pub mod track_friend;
 pub mod world_map;
 pub mod world_map_math;
 pub mod world_map_tiles;

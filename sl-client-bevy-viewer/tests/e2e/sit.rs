@@ -451,9 +451,6 @@ pub(crate) mod test {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let _closed = alpha
-            .menu_path(&["menu-bar-world", "menu-bar-world-map"])
-            .await?;
         objects::arrived(alpha).await
     }
 

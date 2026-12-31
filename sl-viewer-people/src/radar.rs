@@ -2579,7 +2579,7 @@ fn handle_radar_actions(
                 }
             }
             "stop-tracking" => {
-                tracking.target = None;
+                tracking.stop();
             }
             "face-towards" => {
                 if let Some(agent) = first {

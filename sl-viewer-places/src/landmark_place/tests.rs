@@ -125,7 +125,58 @@ fn the_map_shows_the_spot() -> Result<(), TestError> {
         .map(|map| (map.east, map.north))
         .collect();
     assert_eq!(shown, vec![(256_010.0, 256_064.0)]);
+    assert_eq!(tracked(&app), Some(("Beach".to_owned(), true)));
     Ok(())
+}
+
+/// The tracked place's name, and whether it is the tests' landmark.
+fn tracked(app: &App) -> Option<(String, bool)> {
+    let place = app.world().resource::<MapTracking>().place()?;
+    Some((place.name.clone(), place.landmark == Some(sought())))
+}
+
+/// The landmark [`ask`] asks about, as the map tracks it.
+fn sought() -> TrackedLandmark {
+    let item = landmark(0x10, LANDMARKS, "Beach");
+    TrackedLandmark {
+        item: item.item_id,
+        asset: AssetKey::from(item.asset_id),
+    }
+}
+
+/// A landmark picked on the map is tracked once found, unless the user turned
+/// to something else meanwhile.
+#[test]
+fn a_sought_landmark_is_tracked() -> Result<(), TestError> {
+    let mut app = app();
+    ask(&mut app, LandmarkAction::Track)?;
+    assert_eq!(tracked(&app), None);
+    app.world_mut()
+        .resource_mut::<MapTracking>()
+        .seek_landmark(sought());
+    ask(&mut app, LandmarkAction::Track)?;
+    assert_eq!(tracked(&app), Some(("Beach".to_owned(), true)));
+    Ok(())
+}
+
+/// A sought landmark whose place does not come is given up and told.
+#[test]
+fn a_landmark_that_is_nowhere_is_given_up() {
+    let mut app = app();
+    app.world_mut()
+        .resource_mut::<MapTracking>()
+        .seek_landmark(sought());
+    app.world_mut().write_message(LandmarkRequest {
+        item: landmark(0x10, LANDMARKS, "Beach"),
+        action: LandmarkAction::Track,
+    });
+    app.update();
+    app.world_mut()
+        .resource_mut::<Time>()
+        .advance_by(core::time::Duration::from_secs(16));
+    app.update();
+    assert_eq!(app.world().resource::<MapTracking>().seeking(), None);
+    assert_eq!(written::<ShowNotification>(&app).len(), 1);
 }
 
 /// The SLurl goes to the clipboard, and is told.

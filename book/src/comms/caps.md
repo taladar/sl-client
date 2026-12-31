@@ -632,7 +632,9 @@ clients re-fetch).
   location against the parcel-cover store (`SimParcel` rectangles,
   first-hit-wins): the request targets this region iff its non-nil region
   id or non-zero region handle matches the session's. A hit answers the
-  parcel id (`build_remote_parcel_response`); a miss answers a `200`
+  parcel id (`build_remote_parcel_response`); a location in another region
+  the driver named (`SimSession::set_other_regions`) answers an id that
+  encodes the place (`FakeParcelId`); a miss answers a `200`
   empty map — the "could not resolve" signal the client's `Ok(None)` fold
   reports as a decode failure rather than a typed event. (OpenSim instead
   synthesizes an id from handle + location so every lookup "succeeds";

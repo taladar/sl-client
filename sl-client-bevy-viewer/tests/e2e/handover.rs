@@ -153,8 +153,8 @@ pub(crate) mod test {
             .collect())
     }
 
-    /// Asks for a teleport to `region` through the world map's search,
-    /// leaving the map open.
+    /// Asks for a teleport to `region` through the world map's search, which
+    /// closes the map.
     pub(crate) async fn ask_teleport(alpha: &Viewer, region: &str) -> Result<(), BodyError> {
         let _opened = alpha
             .menu_path(&["menu-bar-world", "menu-bar-world-map"])
@@ -288,9 +288,6 @@ pub(crate) mod test {
                 .to_equal(json!(hop.to))
                 .await?,
         )?;
-        let _closed = alpha
-            .menu_path(&["menu-bar-world", "menu-bar-world-map"])
-            .await?;
         tokio::time::sleep(SETTLE).await;
         let settled = alpha.agent().await?;
         let (Some(arrival_heading), Some(settled_heading)) = (arrived.heading, settled.heading)

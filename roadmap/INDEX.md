@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 138 |
-| ready | 226 |
+| ready | 225 |
 | blocked | 31 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1811 |
+| bugs | 8 |
+| done | 1812 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2273** |
+| **total** | **2274** |
 
 ## ideas (138)
 
@@ -331,7 +331,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
   — Measure OpenSim again on 0.9.3.1 and .NET 8
 
-## ready (226)
+## ready (225)
 
 ### viewer
 
@@ -852,10 +852,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-world-map-script-destination`](ready/viewer-world-map-script-destination.md)
   — Script-requested map destination (llMapDestination) (blocked by
   `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done))
-- [`viewer-world-map-tracking-teleport`](ready/viewer-world-map-tracking-teleport.md)
-  — World-map floater — tracking & teleport hand-off (blocked by
-  `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done),
-  `viewer-teleport-flow-progress` (done))
 - [`viewer-world-text-in-the-overlay-pass`](ready/viewer-world-text-in-the-overlay-pass.md)
   — Name tags and hover text belong in the overlay pass, not the world pass
 
@@ -987,7 +983,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
@@ -1002,6 +998,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
+- [`viewer-world-map-surface-does-not-fill-window`](bugs/viewer-world-map-surface-does-not-fill-window.md)
+  — The world map leaves bars above and below it in a tall window
 
 ### test
 
@@ -1010,7 +1008,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1811)
+## done (1812)
 
 ### protocol
 
@@ -3655,6 +3653,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-world-map-search-end-and-empty-cells`](done/viewer-world-map-search-end-and-empty-cells.md)
   — World map — say when a search found nothing, and when a clicked cell is
   empty
+- [`viewer-world-map-tracking-teleport`](done/viewer-world-map-tracking-teleport.md)
+  — World-map floater — tracking & teleport hand-off (blocked by
+  `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done),
+  `viewer-teleport-flow-progress` (done))
 - [`viewer-world-pie-menu-reactions`](done/viewer-world-pie-menu-reactions.md) —
   Right-click reactions per world target class (blocked by
   `viewer-world-test-harness` (done))

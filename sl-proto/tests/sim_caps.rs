@@ -4605,8 +4605,9 @@ mod test {
     }
 
     /// The `RemoteParcelRequest` lookup resolves a covered location by region
-    /// id and by region handle; a foreign region or an uncovered location
-    /// answers the empty "could not resolve" map (no client event).
+    /// id and by region handle, and one in another region of the grid; an
+    /// unknown region or an uncovered location answers the empty "could not
+    /// resolve" map (no client event).
     ///
     /// The fold goes through [`stamp_remote_parcel_request`] rather than
     /// [`fold_into_client`], because that is what a runtime delivers: the grid's
@@ -4657,7 +4658,32 @@ mod test {
             }]
         );
 
-        // A foreign region and an uncovered location both answer `{}`; the
+        // Another region of the grid answers an id that names the place.
+        let elsewhere = RegionHandle::from_grid(1010, 1000);
+        sim.set_other_regions(vec![(uuid::Uuid::from_u128(0x2e6), elsewhere)]);
+        let asked = RemoteParcelRequest {
+            location: RegionCoordinates::new(64.5, 100.0, 21.0),
+            region_id: uuid::Uuid::from_u128(0x2e6),
+            region_handle: RegionHandle(0),
+        };
+        let events = resolve_remote_parcel(&mut caps, &mut sim, &mut client, &path, asked, now)?;
+        let place = sl_proto::FakeParcelId {
+            region_handle: elsewhere,
+            x: 64,
+            y: 100,
+            z: 0,
+        };
+        assert_eq!(
+            events,
+            vec![Event::RemoteParcelId {
+                parcel_id: ParcelKey::from(place.to_uuid()),
+                location: asked.location,
+                region_id: asked.region_id,
+                region_handle: asked.region_handle,
+            }]
+        );
+
+        // An unknown region and an uncovered location both answer `{}`; the
         // client's fold treats that as a failed resolve and surfaces no
         // typed event — the question is known, there is simply no answer.
         for asked in [

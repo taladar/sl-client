@@ -663,7 +663,10 @@ mod test {
                 );
                 // A search that matches nothing says so once the grid has
                 // ended it. Last, since OpenSim answers it with a modal
-                // alert as well.
+                // alert as well. The teleport closed the map.
+                let _reopened = alpha
+                    .menu_path(&["menu-bar-world", "menu-bar-world-map"])
+                    .await?;
                 let _typed = map
                     .test_id("worldmap:search")
                     .role(Role::Textbox)

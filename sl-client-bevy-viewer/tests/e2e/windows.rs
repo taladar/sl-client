@@ -478,9 +478,6 @@ mod test {
             .timeout(TELEPORT)
             .to_equal(json!(region))
             .await?;
-        let _closed = alpha
-            .menu_path(&["menu-bar-world", "menu-bar-world-map"])
-            .await?;
         Ok(())
     }
 

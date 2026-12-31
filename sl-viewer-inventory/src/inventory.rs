@@ -4679,8 +4679,11 @@ pub struct OpenAboutLandmark {
 /// What to do with a landmark's place once it is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LandmarkAction {
-    /// Centre the world map on it.
+    /// Centre the world map on it and track it.
     ShowOnMap,
+    /// Track it, if it is still sought (`MapTracking::seek_landmark`): what
+    /// the world map asks of a landmark picked from its own list.
+    Track,
     /// Copy its SLurl to the clipboard.
     CopySlurl,
     /// Make a pick of it and open the own profile's Picks tab there.

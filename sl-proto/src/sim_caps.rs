@@ -4579,7 +4579,7 @@ impl SimCaps {
     /// Serves one `RemoteParcelRequest` POST: resolves the requested region +
     /// location against the parcel-cover store
     /// ([`SimSession::resolve_remote_parcel`]). A hit answers the parcel id;
-    /// a miss (foreign region or uncovered location) answers a `200` empty
+    /// a miss (unknown region or uncovered location) answers a `200` empty
     /// map — the "could not resolve" signal. Wrong method → `405`, malformed
     /// body → `400`.
     fn dispatch_remote_parcel(sim: &SimSession, request: &CapsRequest<'_>) -> CapsResponse {

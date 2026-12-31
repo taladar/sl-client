@@ -1704,6 +1704,15 @@ worldmap-button-find = Find
 worldmap-results-none-found = None found.
 worldmap-button-teleport = Teleport
 worldmap-button-copy-slurl = Copy SLURL
+worldmap-button-show-selection = Show Selection
+worldmap-button-clear = Clear
+# The first entry of the map's list of friends to track, chosen while none is.
+worldmap-friends-none = My Friends Online
+# What a screen reader calls that list.
+worldmap-friends-name = Friend to track
+# The first entry of the map's list of landmarks to track.
+worldmap-landmarks-none = My Landmarks
+worldmap-landmarks-name = Landmark to track
 worldmap-layer-people = People
 worldmap-layer-infohubs = Telehubs
 worldmap-layer-land-sale = Land for Sale
@@ -5449,6 +5458,7 @@ preferences-row-worldmap-infohubs = Show infohubs on the world map
 preferences-row-worldmap-land-sale = Show land for sale on the world map
 preferences-row-worldmap-events = Show events on the world map
 preferences-row-worldmap-region-names = Show region names on the world map
+preferences-row-worldmap-keep-open = Do not close the map when teleporting
 # The graphics tab (viewer-preferences-graphics-tab): quality tier, draw
 # distance, LOD factor, shadows, reflections / mirrors, glow, tone mapping
 # and the vsync / frame-rate cap.
@@ -7174,6 +7184,7 @@ setting-desc-WorldMapShowLandForSale = Show land-for-sale markers on the world m
 setting-desc-WorldMapShowMatureEvents = Show Moderate event markers on the world map
 setting-desc-WorldMapShowPeople = Show avatar markers on the world map
 setting-desc-WorldMapShowRegionNames = Show region names on the world map (region-detail zoom)
+setting-desc-FSDoNotHideMapOnTeleport = Keep the world map open when teleporting
 setting-desc-audio-bus-mute = Whether this audio bus is muted (mute retains the volume level)
 setting-desc-audio-bus-volume = Linear volume (0-1) for this audio bus
 setting-desc-blocked_recvim = Shown in place of the original message when an incoming IM is blocked

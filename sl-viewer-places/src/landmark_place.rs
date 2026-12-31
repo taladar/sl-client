@@ -4,7 +4,7 @@
 //! and a position there; the region's name and its position on the grid come
 //! from the parcel at that spot, which takes two more questions. This module
 //! asks them for the actions that need the answer ([`LandmarkRequest`]: show on
-//! the map, copy the SLurl, make a pick) and for a pick of a place in the
+//! the map, track, copy the SLurl, make a pick) and for a pick of a place in the
 //! teleport history (`PickPlace`), which knows its region but not its parcel.
 //! A place that cannot be found is told by `LandmarkLocationUnknown`.
 //!
@@ -16,11 +16,13 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use sl_client_bevy::{
-    AssetKey, AssetType, Command, FolderType, GlobalCoordinates, InventoryFolderKey, ItemInfo,
-    ParcelDetails, ParcelKey, RegionCoordinates, RegionHandle, RegionName, SlCommand, SlEvent,
-    SlSessionEvent, Uuid,
+    AssetKey, AssetType, Command, GlobalCoordinates, InventoryFolderKey, ItemInfo, ParcelDetails,
+    ParcelKey, RegionCoordinates, RegionHandle, RegionName, SlCommand, SlEvent, SlSessionEvent,
+    Uuid,
 };
+use sl_viewer_inventory::landmarks::{landmark_home_folders, own_landmarks};
 use sl_viewer_notifications::ShowNotification;
+use sl_viewer_social::map_tracking::{MapTracking, TrackedLandmark, TrackedPlace};
 
 use crate::clipboard::copy_to_clipboard;
 use crate::create_landmark::LandmarkCreation;
@@ -133,17 +135,6 @@ fn is_of(body: &LandmarkAsset, region: Uuid, position: (f32, f32, f32)) -> bool 
     body.region_id == region && rounded(body.position) == rounded(position)
 }
 
-/// The agent's own landmarks outside the Trash, as far as they are at hand.
-pub(crate) fn own_landmarks(model: &InventoryModel) -> Vec<&ItemInfo> {
-    let trash = model.folder_by_type(FolderType::Trash);
-    model
-        .all_loaded_items()
-        .filter(|item| item.asset_type == AssetType::Landmark && !item.asset_id.is_nil())
-        .filter(|item| !model.is_library(item.folder_id))
-        .filter(|item| !trash.is_some_and(|trash| model.is_within(item.folder_id, trash)))
-        .collect()
-}
-
 /// The landmark there is already of `position` in `region`, as far as the
 /// bodies are known.
 pub(crate) fn landmark_at<'model>(
@@ -157,16 +148,6 @@ pub(crate) fn landmark_at<'model>(
             .get(item.asset_id)
             .is_some_and(|body| is_of(&body, region, position))
     })
-}
-
-/// The folders landmarks are kept in: the Landmarks folder and the Favorites
-/// bar's, and everything below them.
-pub(crate) fn landmark_home_folders(model: &InventoryModel) -> Vec<InventoryFolderKey> {
-    [FolderType::Landmark, FolderType::Favorite]
-        .into_iter()
-        .filter_map(|folder_type| model.folder_by_type(folder_type))
-        .flat_map(|folder| model.subtree_folders(folder))
-        .collect()
 }
 
 /// Whether every landmark kept where landmarks are kept is known, body and
@@ -312,6 +293,8 @@ struct Lookup {
     name: String,
     /// Its description, likewise.
     description: String,
+    /// The landmark itself; `None` for a place in the teleport history.
+    landmark: Option<TrackedLandmark>,
     /// When it is given up.
     deadline: f64,
 }
@@ -379,6 +362,8 @@ struct LookupOut<'w> {
     notify: MessageWriter<'w, ShowNotification>,
     /// The clipboard, absent on a headless host.
     clipboard: Option<ResMut<'w, Clipboard>>,
+    /// What the maps and the beacon track.
+    tracking: ResMut<'w, MapTracking>,
 }
 
 impl LookupOut<'_> {
@@ -388,15 +373,47 @@ impl LookupOut<'_> {
             .write(ShowNotification::new("LandmarkLocationUnknown"));
     }
 
+    /// Say that the place `lookup` is about cannot be found, and seek the
+    /// landmark no longer.
+    fn give_up(&mut self, lookup: &Lookup) {
+        if lookup.action == LandmarkAction::Track
+            && let Some(landmark) = lookup.landmark
+        {
+            // Something else tracked meanwhile makes the answer moot.
+            if self.tracking.seeking() != Some(landmark) {
+                return;
+            }
+            self.tracking.give_up_landmark(landmark.item);
+        }
+        self.unknown();
+    }
+
+    /// Track the place of `lookup` at `global`, under its name.
+    fn track(&mut self, lookup: &Lookup, global: &GlobalCoordinates, up: f32) {
+        self.tracking.track_place(TrackedPlace {
+            east: global.x(),
+            north: global.y(),
+            up,
+            name: lookup.name.clone(),
+            landmark: lookup.landmark,
+        });
+    }
+
     /// Do what `lookup` was for, at `position` in the parcel `details`.
     fn finish(&mut self, lookup: &Lookup, details: &ParcelDetails, position: &RegionCoordinates) {
         let global = on_grid(details, position);
         match lookup.action {
             LandmarkAction::ShowOnMap => {
+                self.track(lookup, &global, position.z());
                 self.map.write(OpenWorldMap {
                     east: global.x(),
                     north: global.y(),
                 });
+            }
+            LandmarkAction::Track => {
+                if lookup.landmark.is_some() && self.tracking.seeking() == lookup.landmark {
+                    self.track(lookup, &global, position.z());
+                }
             }
             LandmarkAction::CopySlurl => match details.sim_name.as_ref() {
                 Some(region) => self.copy_slurl(&place_slurl(
@@ -457,6 +474,10 @@ fn start_lookups(
             action: request.action,
             name: request.item.name.clone(),
             description: request.item.description.clone(),
+            landmark: Some(TrackedLandmark {
+                item: request.item.item_id,
+                asset: AssetKey::from(asset),
+            }),
             deadline,
         });
     }
@@ -468,6 +489,7 @@ fn start_lookups(
             action: LandmarkAction::CreatePick,
             name: place.name.clone(),
             description: String::new(),
+            landmark: None,
             deadline,
         });
     }
@@ -501,7 +523,7 @@ fn advance_lookups(
                     false
                 }
                 Advance::Fails => {
-                    out.unknown();
+                    out.give_up(lookup);
                     false
                 }
             });
@@ -510,7 +532,7 @@ fn advance_lookups(
         let waits = now < lookup.deadline;
         if !waits {
             info!("landmark place: no answer to {:?}", lookup.stage);
-            out.unknown();
+            out.give_up(lookup);
         }
         waits
     });
@@ -611,6 +633,7 @@ impl Plugin for LandmarkPlacePlugin {
             .init_resource::<LandmarkCreation>()
             .init_resource::<Lookups>()
             .init_resource::<InventoryModel>()
+            .init_resource::<MapTracking>()
             .add_message::<SlEvent>()
             .add_message::<SlCommand>()
             .add_message::<LandmarkRequest>()

@@ -33,6 +33,11 @@ impl FriendEntry {
             online,
         }
     }
+
+    /// Whether the friend is online and grants the map right.
+    const fn is_mappable(&self) -> bool {
+        self.online && self.rights_received.can_see_on_map()
+    }
 }
 
 /// The pure friends model: the buddy cache keyed by friend id, the resolved name
@@ -199,6 +204,26 @@ impl FriendsModel {
         self.friends
             .get(&FriendKey::from(agent.uuid()))
             .is_some_and(|entry| entry.online)
+    }
+
+    /// Whether `agent` is a friend who is online and lets this agent see them
+    /// on the map — the reference's `LLCollectMappableBuddies`. Both grids say
+    /// where a friend is on these terms only.
+    #[must_use]
+    pub fn is_mappable(&self, agent: AgentKey) -> bool {
+        self.friends
+            .get(&FriendKey::from(agent.uuid()))
+            .is_some_and(FriendEntry::is_mappable)
+    }
+
+    /// The friends [`Self::is_mappable`] holds for, as `(agent, display
+    /// label)` pairs in name order — the world map's friend list.
+    #[must_use]
+    pub fn mappable(&self) -> Vec<(AgentKey, String)> {
+        self.roster()
+            .into_iter()
+            .filter(|(agent, _label)| self.is_mappable(*agent))
+            .collect()
     }
 
     /// The whole roster as `(agent, display label)` pairs, name order — the

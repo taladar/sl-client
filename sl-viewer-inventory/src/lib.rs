@@ -54,6 +54,7 @@ pub mod inventory_drag;
 pub mod inventory_filters;
 pub mod inventory_gallery;
 pub mod inventory_properties;
+pub mod landmarks;
 pub mod marketplace;
 pub mod outfit_floater;
 pub mod outfit_rows;

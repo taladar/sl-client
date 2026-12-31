@@ -116,9 +116,9 @@ the estate owner, who also put the parcel up for sale and took it off again.
 
 | behaviour | Second Life | OpenSim | fake grid |
 | --- | --- | --- | --- |
-| `RemoteParcelRequest` for a location | a parcel id | a parcel id that encodes the region handle and the position (`Util.BuildFakeParcelID`) | the parcel's fixture id, both flavours |
+| `RemoteParcelRequest` for a location | a parcel id | a parcel id that encodes the region handle and the position (`Util.BuildFakeParcelID`) | the parcel's fixture id, both flavours; for another region an id that encodes the place, as OpenSim's |
 | `ParcelInfoReply` transport | UDP | UDP | UDP |
-| a listing for a parcel in another region | answered | answered through the grid's land service (from source) | only the region's own parcels |
+| a listing for a parcel in another region | answered | answered through the grid's land service (from source) | answered |
 | `ParcelDwellReply` | answered, 0 | answered, 0 on a region nobody visits | answered with the fixture's dwell |
 | the listing's `Dwell` | 0 for every parcel sampled, busy places included | the dwell module's value | the fixture's dwell |
 | `ActualArea` | the parcel's area | the parcel's area | the parcel's area |

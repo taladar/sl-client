@@ -32,6 +32,7 @@ use bevy_flair::style::components::ClassList;
 
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::i18n::Translated;
+use sl_viewer_ui_core::scrollbar::{ScrollTarget, ensure_scrollbar_widget, spawn_scrollbar};
 use sl_viewer_ui_core::semantic::{Expanded, Role, Semantic, sync_expanded};
 use sl_viewer_ui_core::skin::COMBO_OPTION_CLASS;
 use sl_viewer_ui_core::skin_palette::SkinPalette;
@@ -262,11 +263,15 @@ impl Plugin for ComboWidgetPlugin {
         // So the widget crate stands alone in its own tests; idempotent, and
         // the viewer's scaffold installs the same thing.
         sl_viewer_ui_core::ui::install_ui_pointer_claim(app);
+        // A long list's bar stays hidden without it.
+        ensure_scrollbar_widget(app);
         app.add_message::<ComboChanged>()
             .add_message::<SetComboOptions>()
             .add_systems(
                 Update,
-                (apply_set_combo_options, apply_combo_selection).chain(),
+                (apply_set_combo_options, apply_combo_selection)
+                    .chain()
+                    .in_set(ComboSystems::Apply),
             )
             .add_systems(PostUpdate, mark_open_combos)
             .add_systems(
@@ -529,6 +534,11 @@ fn build_combo_popover(
             ChildOf(anchor),
         ))
         .id();
+    let rows = if options.labels.len() > LONG_LIST_ROWS {
+        spawn_long_list(commands, popup)
+    } else {
+        popup
+    };
     for (index, label) in options.labels.iter().enumerate() {
         let state = states.map_or(ComboRow::Selectable, |states| states.get(index));
         // Every row keeps its address and consumes its own press, whatever it
@@ -540,6 +550,8 @@ fn build_combo_popover(
                 Node {
                     width: Val::Percent(100.0),
                     padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
+                    // A long list scrolls instead of squeezing its rows.
+                    flex_shrink: 0.0,
                     ..Default::default()
                 },
                 ClassList::new_with_classes([OPTION_CLASS]),
@@ -549,7 +561,7 @@ fn build_combo_popover(
                 },
                 Pickable::default(),
                 Name::new(format!("combo-option:{index}")),
-                ChildOf(popup),
+                ChildOf(rows),
             ))
             .observe(select_combo_option)
             .id();
@@ -593,6 +605,102 @@ fn build_combo_popover(
             commands.entity(text).insert(Text::new(label.clone()));
         }
     }
+}
+
+/// The most rows a list shows without scrolling. A longer one — the user's
+/// landmarks — would run off the screen.
+const LONG_LIST_ROWS: usize = 20;
+
+/// How much of the window's height a scrolling list takes, in per cent: less
+/// than half, so that it fits above or below its combo wherever that is.
+const LONG_LIST_HEIGHT: f32 = 40.0;
+
+/// Make the open list `popup` a scrolling one: a column for its rows, which is
+/// returned, and a scrollbar beside it.
+fn spawn_long_list(commands: &mut Commands, popup: Entity) -> Entity {
+    commands
+        .entity(popup)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_direction = FlexDirection::Row;
+            node.align_items = AlignItems::Stretch;
+            node.max_height = Val::Vh(LONG_LIST_HEIGHT);
+        });
+    // A press on the bar is not one on the combo, which would close the list.
+    commands.entity(popup).observe(keep_list_open);
+    let rows = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.0,
+                min_height: Val::Px(0.0),
+                overflow: Overflow::scroll_y(),
+                ..Default::default()
+            },
+            ScrollPosition::default(),
+            Pickable::default(),
+            Name::new("combo-rows"),
+            ChildOf(popup),
+        ))
+        .observe(scroll_long_list)
+        .id();
+    spawn_scrollbar(
+        commands,
+        popup,
+        ScrollTarget::Container(rows),
+        Node::default(),
+        "combo-scrollbar",
+    );
+    rows
+}
+
+/// A press inside an open list that no row took: it is the list's, and leaves
+/// it open.
+fn keep_list_open(
+    mut press: On<PointerPress>,
+    mut claim: ResMut<sl_viewer_ui_core::ui::UiPointerClaim>,
+) {
+    press.propagate(false);
+    claim.claim();
+}
+
+/// The wheel over a long list scrolls it, and nothing under it.
+fn scroll_long_list(
+    mut event: On<PointerScroll>,
+    mut lists: Query<(&mut ScrollPosition, &ComputedNode)>,
+) {
+    /// Logical pixels one wheel notch scrolls.
+    const LINE_SCROLL_PIXELS: f32 = 24.0;
+    if let Ok((mut position, node)) = lists.get_mut(event.entity) {
+        let most = (node.content_size.y - node.size.y).max(0.0) * node.inverse_scale_factor;
+        position.0.y = (position.0.y - event.y * LINE_SCROLL_PIXELS).clamp(0.0, most);
+    }
+    event.propagate(false);
+}
+
+/// Whether a combo's list is open, for a consumer whose rows stand for things
+/// that come and go: while it is, [`SetComboOptions`] is held back, and a pick
+/// is of the rows the list was opened with.
+#[derive(Debug, bevy::ecs::system::SystemParam)]
+pub struct OpenCombos<'w, 's> {
+    /// The open lists.
+    popovers: Query<'w, 's, &'static ComboPopover>,
+}
+
+impl OpenCombos<'_, '_> {
+    /// Whether the list of `combo` is open.
+    #[must_use]
+    pub fn is_open(&self, combo: Entity) -> bool {
+        self.popovers.iter().any(|popover| popover.combo == combo)
+    }
+}
+
+/// The widget's own systems, for a consumer to order itself against.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ComboSystems {
+    /// Takes in [`SetComboOptions`] and selection writes. A sender ordered
+    /// before it has its rows shown in the same frame.
+    Apply,
 }
 
 /// Pick a popover option: move the combo's selection, emit [`ComboChanged`], and
@@ -1028,14 +1136,18 @@ mod tests {
         /// (the selection reconcile, the change message, the root dismiss
         /// observer) and a [`ComboChanged`] recorder.
         fn combo_app(active: usize) -> App {
+            let labels = OPTIONS.iter().map(|label| (*label).to_owned()).collect();
+            labelled_combo_app(labels, active)
+        }
+
+        /// [`combo_app`] with the options `labels`.
+        fn labelled_combo_app(labels: Vec<String>, active: usize) -> App {
             let mut app = InteractionTest::new().build();
             app.add_plugins(ComboWidgetPlugin);
             record::<ComboChanged>(&mut app);
             app.add_systems(
                 Startup,
                 (move |mut commands: Commands, root: Res<UiRoot>| {
-                    let labels: Vec<String> =
-                        OPTIONS.iter().map(|label| (*label).to_owned()).collect();
                     spawn_combo(
                         &mut commands,
                         root.0,
@@ -1111,6 +1223,43 @@ mod tests {
             interact::click_node(&mut app, ANCHOR)?;
             settle(&mut app);
             assert!(!is_open(&mut app), "the second click closes the list");
+            Ok(())
+        }
+
+        /// A list of more rows than fit keeps to a part of the window and
+        /// scrolls; its bar does not close it, and its rows can be picked.
+        #[test]
+        fn a_long_list_scrolls() -> Result<(), TestError> {
+            let labels = (0..200).map(|row| format!("Row {row}")).collect();
+            let mut app = labelled_combo_app(labels, 0);
+            interact::click_node(&mut app, ANCHOR)?;
+            settle(&mut app);
+            let rows = find_by_name(&mut app, "combo-rows").ok_or("the list does not scroll")?;
+            let node = app
+                .world()
+                .get::<ComputedNode>(rows)
+                .ok_or("the rows never laid out")?;
+            assert!(
+                node.size.y > 0.0 && node.content_size.y > node.size.y * 2.0,
+                "{} of {} shown",
+                node.size.y,
+                node.content_size.y
+            );
+            interact::click_node(&mut app, "combo-scrollbar:track")?;
+            settle(&mut app);
+            assert!(is_open(&mut app), "the bar closed the list");
+            let scrolled = app
+                .world()
+                .get::<ScrollPosition>(rows)
+                .map_or(0.0, |position| position.0.y);
+            assert!(scrolled > 0.0, "the bar did not scroll the list");
+            app.world_mut()
+                .entity_mut(rows)
+                .insert(ScrollPosition::default());
+            settle(&mut app);
+            interact::click_node(&mut app, "combo-option:3")?;
+            settle(&mut app);
+            assert_eq!((selected(&mut app), is_open(&mut app)), (Some(3), false));
             Ok(())
         }
 

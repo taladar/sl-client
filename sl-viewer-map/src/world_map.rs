@@ -30,6 +30,11 @@
 //! there (`viewer-world-map-tracking-teleport`) through the shared
 //! [`issue_teleport`] backend, so the map, minimap, and in-world double-click all
 //! drive the same teleport + progress path.
+//!
+//! A friend or a landmark is tracked from the two combos over the search field
+//! (the `track` module), an event or a parcel for sale by a click on its marker.
+
+mod track;
 
 use std::collections::{HashMap, HashSet};
 
@@ -58,13 +63,16 @@ use crate::floater::{
 };
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
+use crate::inventory::inventory::{InventoryModel, LandmarkRequest};
 use crate::menu::{MenuCommand, MenuDef, MenuItemDef, OpenContextMenu};
 use crate::minimap::{moved_visibly, place_tooltip, set_shown};
 use crate::minimap_math::{self, REGION_WIDTH_METRES, Rgba, Surface};
 use crate::settings::{AccountContext, ViewerSettings};
-use crate::social::{MapTracking, TrackTarget};
+use crate::social::{MapTracking, TrackTarget, TrackedPlace};
+use crate::track_friend::TrackFriendPlugin;
 use crate::ui::{UiPanelShown, UiRoot, UiScaffoldSystems, column};
 use crate::ui_checkbox::{CheckboxSpec, spawn_checkbox};
+use crate::ui_combo::{ComboChanged, ComboSystems, SetComboOptions};
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
 use crate::ui_search::{SearchFieldSpec, spawn_search_field};
@@ -84,6 +92,7 @@ use sl_viewer_ui_core::scrollbar::{ScrollTarget, spawn_scrollbar};
 use sl_viewer_ui_core::semantic::LabelledBy;
 use sl_viewer_ui_core::skin::{self, LIST_ROW_CLASS, SELECTED_CLASS, text_role};
 use sl_viewer_ui_core::skin_palette::SkinPalette;
+use sl_viewer_ui_widgets::ui_tab::TabViewport;
 
 /// The `element` tag the world map attributes its [`UiAction`]s to.
 pub(crate) const WORLD_MAP_ELEMENT: &str = "worldmap";
@@ -112,7 +121,8 @@ const SETTING_SCALE: &str = "WorldMapScale";
 // defaults and descriptions stay here. The unshared toggles below keep their
 // names here, private to this module.
 pub use sl_viewer_settings::keys::world_map::{
-    SETTING_EVENTS, SETTING_INFOHUBS, SETTING_LAND_SALE, SETTING_PEOPLE, SETTING_REGION_NAMES,
+    SETTING_EVENTS, SETTING_INFOHUBS, SETTING_KEEP_OPEN, SETTING_LAND_SALE, SETTING_PEOPLE,
+    SETTING_REGION_NAMES,
 };
 
 /// Layer toggle: Moderate event markers.
@@ -172,6 +182,12 @@ pub fn register_settings(settings: &mut ViewerSettings) {
         SettingValue::Bool(true),
         "setting-desc-WorldMapShowRegionNames",
     );
+    settings.register_in(
+        WORLD_MAP_SECTION,
+        SETTING_KEEP_OPEN,
+        SettingValue::Bool(false),
+        "setting-desc-FSDoNotHideMapOnTeleport",
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +219,10 @@ pub(crate) struct WorldMapUi {
     field_y: Entity,
     /// The selected location's altitude (Z) input field.
     field_z: Entity,
+    /// The combo of friends to track.
+    friends_combo: Entity,
+    /// The combo of landmarks to track.
+    landmarks_combo: Entity,
     /// The pooled region-name label nodes (wrapper, text), grown on demand.
     labels: Vec<(Entity, Entity)>,
 }
@@ -272,6 +292,8 @@ struct CellCheck {
 struct MarkerInfo {
     /// The marker's surface position, in image pixels.
     view: Vec2,
+    /// The item's own spot, in global metres (east, north).
+    spot: (f64, f64),
     /// The item's kind.
     kind: MapItemType,
     /// The item's name.
@@ -423,6 +445,14 @@ struct WorldMapState {
     selected_local: (u8, u8, u16),
     /// Click-selected local coordinates waiting to be pushed into the fields.
     pending_local: Option<(u8, u8)>,
+    /// The altitude of a tracked place waiting to be pushed into the Z field.
+    pending_height: Option<u16>,
+    /// Where what is tracked is, in global metres (east, north), once known.
+    tracked: Option<(f64, f64)>,
+    /// The cell and the region-local spot of what is tracked, as last selected.
+    followed: Option<((u32, u32), (u8, u8))>,
+    /// Centre the map on what is tracked once its place is known.
+    show_tracked: bool,
     /// The cursor position at the last primary press (click-vs-drag test).
     press_cursor: Option<Vec2>,
     /// The time and cursor of the last single click, for double-click detection.
@@ -460,6 +490,10 @@ impl Default for WorldMapState {
             selected: None,
             selected_local: (128, 128, 0),
             pending_local: None,
+            pending_height: None,
+            tracked: None,
+            followed: None,
+            show_tracked: false,
             press_cursor: None,
             last_click: None,
             cell_check: None,
@@ -514,7 +548,12 @@ impl Plugin for WorldMapPlugin {
         app.init_resource::<WorldMapState>()
             .init_resource::<WorldMapModel>()
             .init_resource::<WorldMapTiles>()
+            .init_resource::<InventoryModel>()
             .add_message::<OpenWorldMap>()
+            .add_message::<LandmarkRequest>()
+            .add_message::<ComboChanged>()
+            .add_message::<SetComboOptions>()
+            .add_plugins(TrackFriendPlugin)
             .add_systems(Startup, spawn_world_map.after(UiScaffoldSystems::SpawnRoot))
             .add_systems(
                 Update,
@@ -522,6 +561,14 @@ impl Plugin for WorldMapPlugin {
                     handle_open_world_map,
                     ingest_world_map_events,
                     resolve_world_map_cell_check,
+                    (
+                        track::pick_tracked,
+                        track::follow_tracked,
+                        track::fetch_landmark_folders,
+                        track::fill_track_lists.before(ComboSystems::Apply),
+                        track::close_on_teleport,
+                    )
+                        .chain(),
                     drive_world_map_view,
                     drive_world_map_location,
                     request_world_map_data,
@@ -549,6 +596,9 @@ const MIN_SIZE: Vec2 = Vec2::new(360.0, 260.0);
 
 /// The side panel (search) width, in logical pixels.
 const SIDE_WIDTH: f32 = 190.0;
+
+/// The least height of the search results, in logical px.
+const RESULTS_LEAST_HEIGHT: f32 = 64.0;
 
 /// The tooltip / results font size.
 const PANEL_FONT_SIZE: f32 = 12.0;
@@ -639,6 +689,8 @@ fn build_world_map_content(
         field_x: parts.field_x,
         field_y: parts.field_y,
         field_z: parts.field_z,
+        friends_combo: parts.friends_combo,
+        landmarks_combo: parts.landmarks_combo,
         labels: Vec::new(),
     });
 }
@@ -664,6 +716,10 @@ struct WorldMapParts {
     field_y: Entity,
     /// The selected location's altitude (Z) input field.
     field_z: Entity,
+    /// The combo of friends to track.
+    friends_combo: Entity,
+    /// The combo of landmarks to track.
+    landmarks_combo: Entity,
 }
 
 /// Build the world map's content into `content`: the map surface showing
@@ -735,18 +791,45 @@ fn spawn_world_map_content(
         ))
         .id();
 
-    // The side panel: the search field and the result rows.
+    // The side panel: the lists of what to track, the search field and the
+    // result rows, the selected location and the filters. A large font, long
+    // translations or a low window make it taller than the window, and then
+    // the panel scrolls, by a bar of its own beside it.
+    let side_frame = commands
+        .spawn((
+            Node {
+                flex_shrink: 0.0,
+                min_height: Val::Px(0.0),
+                ..default()
+            },
+            Name::new("worldmap-side-frame"),
+            ChildOf(content_row),
+        ))
+        .id();
     let side = commands
         .spawn((
             Node {
                 width: Val::Px(SIDE_WIDTH),
                 flex_shrink: 0.0,
+                min_height: Val::Px(0.0),
+                overflow: Overflow::scroll_y(),
                 ..column(Val::Px(6.0))
             },
+            ScrollPosition::default(),
+            TabViewport { vertical: true },
             Name::new("worldmap-side"),
-            ChildOf(content_row),
+            ChildOf(side_frame),
         ))
+        .observe(on_side_scroll)
         .id();
+    spawn_scrollbar(
+        commands,
+        side_frame,
+        ScrollTarget::Container(side),
+        Node::default(),
+        "worldmap-side-scrollbar",
+    );
+    let (friends_combo, landmarks_combo) = track::spawn_track_combos(commands, side, font_size);
     // The field and its Find button: the reference's `location` editor and
     // `DoSearch` button, a search running on either (never as it is typed).
     let search_row = commands
@@ -782,13 +865,14 @@ fn spawn_world_map_content(
         font_size,
     );
     // The results and their scrollbar share a row that takes the side
-    // panel's spare height.
+    // panel's spare height, and never less than a few rows of it.
     let results_row = commands
         .spawn((
             Node {
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
-                min_height: Val::Px(0.0),
+                flex_basis: Val::Px(0.0),
+                min_height: Val::Px(RESULTS_LEAST_HEIGHT),
                 flex_direction: FlexDirection::Row,
                 ..default()
             },
@@ -809,7 +893,7 @@ fn spawn_world_map_content(
             Name::new("worldmap-results"),
             ChildOf(results_row),
         ))
-        .observe(on_results_scroll)
+        .observe(on_side_scroll)
         .id();
     spawn_scrollbar(
         commands,
@@ -914,20 +998,14 @@ fn spawn_world_map_content(
             ChildOf(side),
         ))
         .id();
-    spawn_panel_button(
-        commands,
-        buttons_row,
-        "worldmap-button-teleport",
-        "teleport-selected",
-        font_size,
-    );
-    spawn_panel_button(
-        commands,
-        buttons_row,
-        "worldmap-button-copy-slurl",
-        "copy-slurl",
-        font_size,
-    );
+    for (label_key, action) in [
+        ("worldmap-button-teleport", "teleport-selected"),
+        ("worldmap-button-copy-slurl", "copy-slurl"),
+        ("worldmap-button-show-selection", "show-selection"),
+        ("worldmap-button-clear", "clear"),
+    ] {
+        spawn_panel_button(commands, buttons_row, label_key, action, font_size);
+    }
 
     // The layer-filter checkboxes (the reference's info-display toggles).
     let filters = commands
@@ -999,6 +1077,8 @@ fn spawn_world_map_content(
         field_x,
         field_y,
         field_z,
+        friends_combo,
+        landmarks_combo,
     }
 }
 
@@ -1677,16 +1757,21 @@ fn drive_world_map_location(
             });
         }
     }
-    if let Some((x, y)) = state.pending_local.take() {
-        for (entity, value) in [(ui.field_x, x), (ui.field_y, y)] {
-            if let Ok(mut editable) = fields.get_mut(entity) {
-                set_editor_text(
-                    &mut editable,
-                    &value.to_string(),
-                    &mut font_cx,
-                    &mut layout_cx,
-                );
-            }
+    let (x, y) = state.pending_local.take().unzip();
+    for (entity, value) in [
+        (ui.field_x, x.map(u16::from)),
+        (ui.field_y, y.map(u16::from)),
+        (ui.field_z, state.pending_height.take()),
+    ] {
+        if let Some(value) = value
+            && let Ok(mut editable) = fields.get_mut(entity)
+        {
+            set_editor_text(
+                &mut editable,
+                &value.to_string(),
+                &mut font_cx,
+                &mut layout_cx,
+            );
         }
     }
     let parse = |entity: Entity, fields: &Query<&mut EditableText>, max: u32| -> Option<u32> {
@@ -2058,7 +2143,6 @@ fn spawn_world_map_compose(
     mut tiles: ResMut<WorldMapTiles>,
     model: Res<WorldMapModel>,
     choice: MapLayerChoice,
-    tracking: Res<MapTracking>,
     panels: Query<&UiPanelShown>,
 ) {
     let MapLayerChoice { settings, ceiling } = choice;
@@ -2075,10 +2159,7 @@ fn spawn_world_map_compose(
     // Gather this frame's markers (they are hit-test data and stamp input).
     let markers = gather_markers(&state.view, &model, store, highest);
 
-    let tracked = tracking.target.and_then(|target| match target {
-        TrackTarget::Location { east, north, .. } => Some((east, north)),
-        TrackTarget::Avatar(_) => None,
-    });
+    let tracked = state.tracked;
     // The world map shares the minimap's beacon token: it is the same beacon,
     // set from the same places, and two maps disagreeing about its colour would
     // be a skinning bug rather than a feature.
@@ -2455,6 +2536,7 @@ fn gather_markers(
             }
             markers.push(MarkerInfo {
                 view: position,
+                spot: (item.position.x(), item.position.y()),
                 kind,
                 name: item.name.clone(),
                 extra: item.extra,
@@ -2657,6 +2739,66 @@ fn spawn_region_label(commands: &mut Commands, surface: Entity) -> (Entity, Enti
 /// The marker hover pick radius, in surface pixels.
 const MARKER_PICK_RADIUS: f32 = 8.0;
 
+/// The marker under `cursor`: the nearest one of a kind `wanted` takes, within
+/// [`MARKER_PICK_RADIUS`].
+fn marker_at(
+    markers: &[MarkerInfo],
+    cursor: Vec2,
+    wanted: impl Fn(MapItemType) -> bool,
+) -> Option<&MarkerInfo> {
+    markers
+        .iter()
+        .filter(|marker| wanted(marker.kind) && marker.view.distance(cursor) <= MARKER_PICK_RADIUS)
+        .min_by(|a, b| a.view.distance(cursor).total_cmp(&b.view.distance(cursor)))
+}
+
+/// Whether a click on a marker of `kind` tracks the item it stands for: the
+/// events and the land for sale, the items `LLWorldMapView::checkItemHit`
+/// tests a click against.
+const fn click_tracks(kind: MapItemType) -> bool {
+    matches!(
+        kind,
+        MapItemType::PgEvent
+            | MapItemType::MatureEvent
+            | MapItemType::AdultEvent
+            | MapItemType::LandForSale
+            | MapItemType::AdultLandForSale
+    )
+}
+
+/// The cell a global spot is in, and its whole metres within that region.
+fn cell_and_local((east, north): (f64, f64)) -> ((u32, u32), (u8, u8)) {
+    let grid_x = world_map_math::grid_index(east);
+    let grid_y = world_map_math::grid_index(north);
+    let local = |value: f64, corner: u32| -> u8 {
+        let offset = value - f64::from(corner) * f64::from(REGION_WIDTH_METRES);
+        let clamped = offset.clamp(0.0, 255.0);
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "clamped to [0, 255] just above"
+        )]
+        let out = clamped as u8;
+        out
+    };
+    (
+        (grid_x, grid_y),
+        (local(east, grid_x), local(north, grid_y)),
+    )
+}
+
+/// Centre the map on `spot`, zooming in where the map is too far out to show
+/// a region.
+const fn show_spot(state: &mut WorldMapState, spot: (f64, f64)) {
+    state.center = spot;
+    state.centered = true;
+    if state.scale < world_map_math::WORLD_MAP_SCALE_FAR {
+        state.scale = world_map_math::WORLD_MAP_SCALE_MEDIUM;
+        state.scale_save_timer = Some(0.0);
+    }
+}
+
 /// Update the hover tooltip: the marker under the cursor, otherwise the region
 /// under the cursor (name, rating, agent count).
 fn update_world_map_hover(
@@ -2681,12 +2823,7 @@ fn update_world_map_hover(
     let shown = panels.get(ui.root).is_ok_and(|shown| shown.0);
     let mut lines: Vec<String> = Vec::new();
     if shown && let (Some(cursor), Some(cursor_node)) = (state.cursor, state.cursor_node) {
-        if let Some(marker) = state
-            .markers
-            .iter()
-            .filter(|marker| marker.view.distance(cursor) <= MARKER_PICK_RADIUS)
-            .min_by(|a, b| a.view.distance(cursor).total_cmp(&b.view.distance(cursor)))
-        {
+        if let Some(marker) = marker_at(&state.markers, cursor, |_kind| true) {
             marker_tooltip_lines(&translator, marker, &mut lines);
         } else {
             let (east, north) = state.view.global_from_view(cursor);
@@ -2852,23 +2989,14 @@ fn on_world_map_click(
     if cursor.distance(pressed) > CLICK_SLOP {
         return;
     }
-    let (east, north) = state.view.global_from_view(cursor);
-    let grid_x = world_map_math::grid_index(east);
-    let grid_y = world_map_math::grid_index(north);
-    let local = |value: f64, corner: u32| -> u8 {
-        let offset = value - f64::from(corner) * f64::from(REGION_WIDTH_METRES);
-        let clamped = offset.clamp(0.0, 255.0);
-        #[expect(
-            clippy::as_conversions,
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "clamped to [0, 255] just above"
-        )]
-        let out = clamped as u8;
-        out
-    };
-    let local_x = local(east, grid_x);
-    let local_y = local(north, grid_y);
+    // An event or a parcel for sale is taken for the place it marks.
+    let item = marker_at(&state.markers, cursor, click_tracks)
+        .map(|marker| (marker.spot, marker.name.clone()));
+    let (east, north) = item.as_ref().map_or_else(
+        || state.view.global_from_view(cursor),
+        |(spot, _name)| *spot,
+    );
+    let ((grid_x, grid_y), (local_x, local_y)) = cell_and_local((east, north));
     // A single click selects the region (feeding the X/Y/Z fields) and places the
     // shared tracking beacon at the clicked spot — the reference's world-map click
     // → `LLTracker::trackLocation`, the easiest way to set an in-world beacon. A
@@ -2883,12 +3011,12 @@ fn on_world_map_click(
     state.last_click = if double { None } else { Some((now, cursor)) };
 
     let cell = (grid_x, grid_y);
-    if !model.regions.contains_key(&cell) {
+    if item.is_none() && !model.regions.contains_key(&cell) {
         // No region known there: ask the grid about the one cell, as the
         // reference does, and act once it answers
         // ([`resolve_world_map_cell_check`]). The beacon goes meanwhile, as the
         // reference's `LLTracker::stopTracking` takes it.
-        tracking.target = None;
+        tracking.stop();
         match state.cell_check.as_mut() {
             // The second click of a double-click on a cell still being asked
             // about: go there once it is known to be a region.
@@ -2922,11 +3050,19 @@ fn on_world_map_click(
     // stays put across clicks, so a click adopts the height the user set, and
     // [`drive_world_map_location`] keeps the beacon's `up` in step as the field is
     // edited afterwards.
-    tracking.target = Some(TrackTarget::Location {
-        east,
-        north,
-        up: f32::from(state.selected_local.2),
-    });
+    let up = f32::from(state.selected_local.2);
+    if let Some((_spot, name)) = item {
+        tracking.track_place(TrackedPlace {
+            east,
+            north,
+            up,
+            name,
+            landmark: None,
+        });
+    } else {
+        tracking.stop();
+        tracking.target = Some(TrackTarget::Location { east, north, up });
+    }
     if double {
         // Teleport to the clicked point, aimed from the agent toward it.
         let look_at = map_look_at(state.agent, east, north);
@@ -3260,16 +3396,23 @@ fn search_results<'model>(
         .collect()
 }
 
-/// A wheel over the result list scrolls it (`bevy_ui` clips an
-/// `Overflow::scroll` node but does not itself move it — the app owns the
-/// wheel, as in [`crate::gallery`]).
-fn on_results_scroll(mut event: On<PointerScroll>, mut positions: Query<&mut ScrollPosition>) {
+/// A wheel over the result list or the side panel scrolls it (`bevy_ui` clips
+/// an `Overflow::scroll` node but does not itself move it — the app owns the
+/// wheel, as in [`crate::gallery`]). A list with nothing to scroll leaves the
+/// wheel to the panel around it.
+fn on_side_scroll(
+    mut event: On<PointerScroll>,
+    mut lists: Query<(&mut ScrollPosition, &ComputedNode)>,
+) {
     /// Logical pixels one wheel notch scrolls.
     const LINE_SCROLL_PIXELS: f32 = 24.0;
-    if let Ok(mut position) = positions.get_mut(event.entity) {
-        position.0.y = (position.0.y - event.y * LINE_SCROLL_PIXELS).max(0.0);
+    if let Ok((mut position, node)) = lists.get_mut(event.entity) {
+        let most = (node.content_size.y - node.size.y).max(0.0) * node.inverse_scale_factor;
+        if most > 0.0 {
+            position.0.y = (position.0.y - event.y * LINE_SCROLL_PIXELS).clamp(0.0, most);
+            event.propagate(false);
+        }
     }
-    event.propagate(false);
 }
 
 /// A click on a search result recentres the map on that region (zooming in to
@@ -3280,6 +3423,7 @@ fn on_result_click(
     click: On<PointerClick>,
     rows: Query<&WorldMapResultRow>,
     state: Option<ResMut<WorldMapState>>,
+    tracking: Option<ResMut<MapTracking>>,
 ) {
     let Some(mut state) = state else {
         return;
@@ -3290,15 +3434,21 @@ fn on_result_click(
     let Ok(row) = rows.get(click.entity) else {
         return;
     };
-    let region_width = f64::from(REGION_WIDTH_METRES);
-    state.center = (
-        (f64::from(row.grid_x) + 0.5) * region_width,
-        (f64::from(row.grid_y) + 0.5) * region_width,
-    );
-    if state.scale < world_map_math::WORLD_MAP_SCALE_FAR {
-        state.scale = world_map_math::WORLD_MAP_SCALE_MEDIUM;
-        state.scale_save_timer = Some(0.0);
+    // An avatar tracked, or a landmark about to be, would take the selection
+    // back.
+    if let Some(mut tracking) = tracking
+        && (tracking.seeking().is_some() || matches!(tracking.target, Some(TrackTarget::Avatar(_))))
+    {
+        tracking.stop();
     }
+    let region_width = f64::from(REGION_WIDTH_METRES);
+    show_spot(
+        &mut state,
+        (
+            (f64::from(row.grid_x) + 0.5) * region_width,
+            (f64::from(row.grid_y) + 0.5) * region_width,
+        ),
+    );
     state.selected = Some((row.grid_x, row.grid_y));
     state.pending_local = Some((128, 128));
     state.cell_check = None;
@@ -3437,7 +3587,7 @@ fn handle_world_map_actions(
     mut state: ResMut<WorldMapState>,
     mut settings: ResMut<ViewerSettings>,
     model: Res<WorldMapModel>,
-    mut clipboard: ResMut<Clipboard>,
+    (mut clipboard, mut tracking): (ResMut<Clipboard>, ResMut<MapTracking>),
     (mut commands, mut begin): (MessageWriter<SlCommand>, MessageWriter<BeginTeleportFlow>),
     mut rlv: RlvRefusals,
 ) {
@@ -3452,7 +3602,33 @@ fn handle_world_map_actions(
                 }
             }
             "find" => state.search.commit = true,
+            "show-selection" => {
+                if let Some(spot) = state.tracked.or_else(|| selection_global(&state)) {
+                    show_spot(&mut state, spot);
+                }
+            }
+            "clear" => {
+                tracking.stop();
+                state.selected = None;
+                state.cell_check = None;
+                state.tracked = None;
+                if let Some(agent) = state.agent {
+                    state.center = agent;
+                }
+            }
             "teleport-selected" => {
+                if let Some(landmark) = track::selected_landmark(&state, &tracking) {
+                    let RlvRefusals {
+                        gate,
+                        commands: world,
+                    } = &mut rlv;
+                    if gate.check_landmark_teleport(world) {
+                        commands.write(SlCommand(Command::TeleportViaLandmark {
+                            landmark: Some(landmark.asset),
+                        }));
+                    }
+                    continue;
+                }
                 // A spot the grid has not confirmed as a region is no place
                 // to go: the readout says it is loading, or invalid.
                 if let Some((grid_x, grid_y)) = state.selected
@@ -3854,6 +4030,8 @@ mod tests {
         "find",
         "teleport-selected",
         "copy-slurl",
+        "show-selection",
+        "clear",
         "zoom-close",
         "zoom-medium",
         "zoom-far",
@@ -4234,6 +4412,8 @@ mod tests {
             field_x: Entity::PLACEHOLDER,
             field_y: Entity::PLACEHOLDER,
             field_z: Entity::PLACEHOLDER,
+            friends_combo: Entity::PLACEHOLDER,
+            landmarks_combo: Entity::PLACEHOLDER,
             labels: Vec::new(),
         });
         (app, field)
@@ -4412,6 +4592,8 @@ mod tests {
             field_x: bevy::prelude::Entity::PLACEHOLDER,
             field_y: bevy::prelude::Entity::PLACEHOLDER,
             field_z: bevy::prelude::Entity::PLACEHOLDER,
+            friends_combo: bevy::prelude::Entity::PLACEHOLDER,
+            landmarks_combo: bevy::prelude::Entity::PLACEHOLDER,
             labels: Vec::new(),
         });
 
@@ -4497,6 +4679,8 @@ mod tests {
             field_x: bevy::prelude::Entity::PLACEHOLDER,
             field_y: bevy::prelude::Entity::PLACEHOLDER,
             field_z: bevy::prelude::Entity::PLACEHOLDER,
+            friends_combo: bevy::prelude::Entity::PLACEHOLDER,
+            landmarks_combo: bevy::prelude::Entity::PLACEHOLDER,
             labels: Vec::new(),
         });
         let placed = |app: &App| {

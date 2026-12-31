@@ -30,6 +30,7 @@ sl-settings = { path = "../sl-settings", version = "0.1.0" }
 sl-terrain = { path = "../sl-terrain", version = "0.1.0" }
 sl-types = { workspace = true }
 sl-viewer-intents = { workspace = true }
+sl-viewer-inventory = { workspace = true }
 sl-viewer-kit = { workspace = true }
 sl-viewer-platform = { workspace = true }
 sl-viewer-settings = { workspace = true }

@@ -69,6 +69,7 @@ use crate::settings::ViewerSettings;
 use crate::skin_colors;
 use crate::social::MuteModel;
 use crate::social::{FriendsModel, MapTracking, TrackTarget};
+use crate::track_friend::tracked_position;
 use crate::ui::{UiPanelShown, UiRoot, UiScaffoldSystems};
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
@@ -547,9 +548,8 @@ struct CompositeStamp {
     layers: (u64, u32, u32, (i64, i64), (i64, i64)),
     /// The dots (agent and rounded position) that went in.
     dots: Vec<(AgentKey, i32, i32)>,
-    /// The tracking target that went in (quantised location, or the tracked
-    /// avatar's id).
-    tracking: Option<(i64, i64, u128)>,
+    /// Where the tracking target that went in is, in 1/4 m steps.
+    tracking: Option<(i64, i64)>,
     /// The visibility toggles that pick layers (objects, lines, rings).
     toggles: (bool, bool, bool),
     /// The avatar-mark revision the dot colours were taken at.
@@ -1103,7 +1103,7 @@ pub(crate) fn clear_reached_location_track(
     };
     if location_reached(agent_east, agent_north, east, north) {
         debug!("reached tracked location; clearing the map beacon");
-        tracking.target = None;
+        tracking.stop();
     }
 }
 
@@ -2130,6 +2130,7 @@ fn composite_minimap(
     }
 
     let palette = DotPalette::from_settings(Some(&settings));
+    let tracked = tracked_position(&tracking, &avatars, &transforms, origin);
 
     let stamp = CompositeStamp {
         camera: (
@@ -2172,12 +2173,7 @@ fn composite_minimap(
                 )
             })
             .collect(),
-        tracking: tracking.target.map(|target| match target {
-            TrackTarget::Location { east, north, .. } => {
-                (quantise(east, 4.0), quantise(north, 4.0), 0)
-            }
-            TrackTarget::Avatar(agent) => (0, 0, agent.uuid().as_u128()),
-        }),
+        tracking: tracked.map(|(east, north, _up)| (quantise(east, 4.0), quantise(north, 4.0))),
         toggles: (show_objects, show_lines, rings_on),
         marks: marks.revision(),
         classifications: (
@@ -2264,21 +2260,11 @@ fn composite_minimap(
         })
         .collect();
 
-    let tracking_view = tracking.target.and_then(|target| match target {
-        TrackTarget::Location { east, north, .. } => Some(state.view.view_from_rel(
+    let tracking_view = tracked.map(|(east, north, _up)| {
+        state.view.view_from_rel(
             narrow(east - state.camera.0),
             narrow(north - state.camera.1),
-        )),
-        TrackTarget::Avatar(agent) => avatars
-            .root_entity_of(agent)
-            .and_then(|entity| transforms.get(entity).ok())
-            .map(|transform| {
-                let (east, north, _up) = global_from_bevy(origin, transform.translation());
-                state.view.view_from_rel(
-                    narrow(east - state.camera.0),
-                    narrow(north - state.camera.1),
-                )
-            }),
+        )
     });
 
     let job = CompositeJob {
@@ -3717,7 +3703,7 @@ fn handle_minimap_actions(
                 }
             }
             "stop-tracking" => {
-                tracking.target = None;
+                tracking.stop();
             }
             "mark-clear" => {
                 marks.clear(&state.menu.agents);

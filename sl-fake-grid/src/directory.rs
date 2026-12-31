@@ -1298,6 +1298,26 @@ const fn is_search(event: &ServerEvent) -> bool {
     )
 }
 
+/// The listing of the parcel at the place `parcel_id` names: the id the
+/// `RemoteParcelRequest` capability gives for a location in a region other
+/// than the asker's. It is answered under that same id.
+fn listing_at_place(core: &GridCore, parcel_id: ParcelKey) -> Option<ParcelDetails> {
+    let place = sl_wire::FakeParcelId::parse(parcel_id.uuid())?;
+    let region = core
+        .regions()
+        .find(|region| region.handle() == place.region_handle)?;
+    let identity = region.script_identity(core);
+    let world = region.world.lock();
+    let parcel = world.parcel_at(f32::from(place.x), f32::from(place.y))?;
+    let listing = world.listing_by_local_id(parcel.local_id)?;
+    let details = listing.details(parcel, &identity, core.parcel_policy.adult_listing_bits);
+    drop(world);
+    Some(ParcelDetails {
+        parcel_id,
+        ..details
+    })
+}
+
 /// Answers one search; any other event is not this responder's.
 async fn answer(core: &GridCore, shared: &SharedSim, agent: AgentKey, event: &ServerEvent) {
     if !is_search(event) {
@@ -1423,9 +1443,13 @@ async fn answer(core: &GridCore, shared: &SharedSim, agent: AgentKey, event: &Se
                 // or listed in the rest of it, is answered here.
                 ServerEvent::RequestParcelInfo { parcel_id } => {
                     let local = here.lock().listing_by_parcel_id(*parcel_id).is_some();
-                    if let Some(parcel) = index.parcel(*parcel_id).filter(|_| !local) {
+                    let details = index
+                        .parcel(*parcel_id)
+                        .map(|parcel| parcel.details.clone())
+                        .or_else(|| listing_at_place(core, *parcel_id));
+                    if let Some(details) = details.filter(|_| !local) {
                         warn_on(
-                            sim.send_parcel_info_reply(&parcel.details, now),
+                            sim.send_parcel_info_reply(&details, now),
                             "a parcel listing",
                         );
                     }

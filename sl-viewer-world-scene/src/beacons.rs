@@ -721,11 +721,22 @@ fn resolve_beacon(
     let (position, kind, name) = match tracking.target? {
         TrackTarget::Location { east, north, up } => {
             let position = location_to_bevy(east, north, up, origin)?;
-            (position, BeaconKind::Location, location_label(east, north))
+            let name = tracking
+                .place()
+                .map_or_else(|| location_label(east, north), |place| place.name.clone());
+            (position, BeaconKind::Location, name)
         }
         TrackTarget::Avatar(agent) => {
-            let entity = avatars.root_entity_of(agent)?;
-            let position = globals.get(entity).ok()?.translation();
+            // In view, the avatar itself; elsewhere, where the grid says a
+            // friend is.
+            let position = avatars
+                .root_entity_of(agent)
+                .and_then(|entity| globals.get(entity).ok())
+                .map(GlobalTransform::translation)
+                .or_else(|| {
+                    let found = tracking.found(agent)?;
+                    location_to_bevy(found.east, found.north, found.up, origin)
+                })?;
             let kind = if friends.is_some_and(|model| model.is_friend(agent)) {
                 BeaconKind::Friend
             } else {
@@ -733,6 +744,7 @@ fn resolve_beacon(
             };
             let name = avatars
                 .shown_name_of(agent)
+                .or_else(|| friends?.shown_name_of(agent))
                 .map_or_else(|| avatar_fallback_label(agent), str::to_owned);
             (position, kind, name)
         }
@@ -986,7 +998,7 @@ fn ensure_overlay(
 /// beacon — the arrow doubles as the stop-tracking button.
 fn on_beacon_arrow_click(mut click: On<PointerClick>, mut tracking: ResMut<MapTracking>) {
     if click.button == PointerButton::Primary {
-        tracking.target = None;
+        tracking.stop();
         click.propagate(false);
     }
 }

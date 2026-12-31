@@ -587,14 +587,14 @@ const fn round_to_i32(value: f32) -> i32 {
 
 /// Truncates a non-negative range value toward zero into a `u16`, matching
 /// OpenSim's `(int)((zmax - zmin) + 1.0f)`. The caller clamps the input into
-/// `[1, u16::MAX]`, so the cast neither overflows nor loses sign.
+/// `[0, u16::MAX]`, so the cast neither overflows nor loses sign.
 #[expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "input is clamped to [1, u16::MAX]; toward-zero truncation matches the C (int) cast"
+    reason = "input is clamped to [0, u16::MAX]; toward-zero truncation matches the C (int) cast"
 )]
-const fn floor_to_u16(value: f32) -> u16 {
+pub(crate) const fn floor_to_u16(value: f32) -> u16 {
     value as u16
 }
 

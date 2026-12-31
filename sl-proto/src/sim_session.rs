@@ -4872,18 +4872,42 @@ impl SimSession {
         self.stores.parcels = parcels;
     }
 
+    /// Names the grid's other regions, by id and handle, so that a
+    /// `RemoteParcelRequest` for a location in one of them resolves: a live
+    /// simulator asks the grid about a region that is not its own.
+    pub fn set_other_regions(&mut self, regions: Vec<(Uuid, RegionHandle)>) {
+        self.stores.other_regions = regions;
+    }
+
     /// Resolves a `RemoteParcelRequest` against the parcel-cover store: the
     /// request targets this region iff its non-nil region id matches
     /// [`SimSession::set_region_id`]'s or its non-zero region handle matches
     /// the session's; a hit is the first stored rectangle containing the
-    /// requested location. A miss answers `None` (the handler replies with an
-    /// empty map, the "could not resolve" signal).
+    /// requested location. A location in another region of the grid
+    /// ([`SimSession::set_other_regions`]) answers an id that names the place
+    /// itself ([`FakeParcelId`](sl_wire::FakeParcelId)), as OpenSim does: this
+    /// simulator does not know the other's parcels. A miss answers `None` (the
+    /// handler replies with an empty map, the "could not resolve" signal).
     pub(crate) fn resolve_remote_parcel(&self, request: &RemoteParcelRequest) -> Option<ParcelKey> {
-        let by_id = !request.region_id.is_nil() && request.region_id == self.region_id;
-        let by_handle =
-            request.region_handle.get() != 0 && request.region_handle == self.region_handle;
-        if !by_id && !by_handle {
-            return None;
+        let is = |id: Uuid, handle: RegionHandle| {
+            (!request.region_id.is_nil() && request.region_id == id)
+                || (request.region_handle.get() != 0 && request.region_handle == handle)
+        };
+        if !is(self.region_id, self.region_handle) {
+            let (_id, region_handle) = self
+                .stores
+                .other_regions
+                .iter()
+                .find(|(id, handle)| is(*id, *handle))?;
+            let metres =
+                |value: f32| crate::terrain::floor_to_u16(value.clamp(0.0, f32::from(u16::MAX)));
+            let place = sl_wire::FakeParcelId {
+                region_handle: *region_handle,
+                x: metres(request.location.x()),
+                y: metres(request.location.y()),
+                z: 0,
+            };
+            return Some(ParcelKey::from(place.to_uuid()));
         }
         self.stores
             .parcel_at(request.location.x(), request.location.y())

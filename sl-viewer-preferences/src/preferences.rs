@@ -1829,6 +1829,13 @@ fn build_world_ui_tab(commands: &mut Commands, panel: Entity, font_size: f32) {
         SettingBinding::global(crate::world_map::SETTING_REGION_NAMES),
         font_size,
     );
+    spawn_pref_checkbox(
+        commands,
+        panel,
+        "preferences-row-worldmap-keep-open",
+        SettingBinding::global(crate::world_map::SETTING_KEEP_OPEN),
+        font_size,
+    );
 }
 
 // ---------------------------------------------------------------------------

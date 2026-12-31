@@ -1574,6 +1574,28 @@ pub(crate) const CONTRACTS: &[ElementContract] = &[
     ElementContract {
         element: "worldmap",
         nodes: &[
+            // The lists of friends and landmarks: a pick is a `ComboChanged`,
+            // and opening one is no action.
+            NodeContract::inert("worldmap-friends:combo"),
+            NodeContract::inert("worldmap-landmarks:combo"),
+            NodeContract::new(
+                "worldmap-button:clear",
+                &[
+                    Row::emits(Gesture::PrimaryClick, &["clear"]),
+                    Row::emits(Gesture::DoubleClick, &["clear", "clear"]),
+                    Row::emits(Gesture::Enter, &["clear"]),
+                    Row::emits(Gesture::Space, &["clear"]),
+                ],
+            ),
+            NodeContract::new(
+                "worldmap-button:show-selection",
+                &[
+                    Row::emits(Gesture::PrimaryClick, &["show-selection"]),
+                    Row::emits(Gesture::DoubleClick, &["show-selection", "show-selection"]),
+                    Row::emits(Gesture::Enter, &["show-selection"]),
+                    Row::emits(Gesture::Space, &["show-selection"]),
+                ],
+            ),
             NodeContract::new(
                 "worldmap-button:copy-slurl",
                 &[

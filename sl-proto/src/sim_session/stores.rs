@@ -25,8 +25,9 @@
 use super::{
     AgentPreferences, AttachmentResourcesReport, DisplayName, EnvironmentSettings,
     EnvironmentUpdate, KeptMessage, Llsd, ObjectCost, ObjectPermMasks, ObjectPhysicsData,
-    ParcelScriptResources, ResourceSummary, SelectedResourceCost, SimExperiences, SimInventoryTree,
-    SimParcel, SimVoice, SimulatorFeatures, Wearable, behaviour::ParcelEnvironments,
+    ParcelScriptResources, RegionHandle, ResourceSummary, SelectedResourceCost, SimExperiences,
+    SimInventoryTree, SimParcel, SimVoice, SimulatorFeatures, Wearable,
+    behaviour::ParcelEnvironments,
 };
 use sl_types::key::{AgentKey, ObjectKey, ParcelKey};
 use std::collections::BTreeMap;
@@ -134,6 +135,10 @@ pub(super) struct ServingStores {
     /// ([`SimSession::add_parcel`](super::SimSession::add_parcel)); the first
     /// containing rectangle wins.
     pub(super) parcels: Vec<SimParcel>,
+    /// The grid's other regions, by id and handle, a location in which the
+    /// `RemoteParcelRequest` capability resolves too
+    /// ([`SimSession::set_other_regions`](super::SimSession::set_other_regions)).
+    pub(super) other_regions: Vec<(Uuid, RegionHandle)>,
     /// The agent's scripted-attachment report the `AttachmentResources`
     /// capability serves
     /// ([`SimSession::set_attachment_resources`](super::SimSession::set_attachment_resources)).
@@ -183,6 +188,7 @@ impl Default for ServingStores {
             object_physics: BTreeMap::new(),
             selection_costs: BTreeMap::new(),
             parcels: Vec::new(),
+            other_regions: Vec::new(),
             attachment_resources: AttachmentResourcesReport::nothing_scripted(),
             land_resource_summary: ResourceSummary::default(),
             land_resource_details: Vec::new(),

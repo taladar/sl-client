@@ -1077,6 +1077,13 @@ impl GridCore {
         );
         sim.set_secure_session_id(ids.secure_session_id);
         sim.set_region_id(region.region_id);
+        sim.set_other_regions(
+            self.regions
+                .iter()
+                .filter(|other| other.region_id != region.region_id)
+                .map(|other| (other.region_id, other.handle()))
+                .collect(),
+        );
         sim.set_update_completion_names_item(self.update_completion_item.names_item());
         sim.set_money_balance(self.ledger.lock().balance(account.agent_id));
         sim.set_parcel_dialect(self.parcel_policy.wire_types);

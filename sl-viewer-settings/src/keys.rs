@@ -591,6 +591,10 @@ pub mod world_map {
 
     /// Whether region-name labels draw in the detail regime.
     pub const SETTING_REGION_NAMES: &str = "WorldMapShowRegionNames";
+
+    /// Whether the map stays open when the agent teleports (the reference's
+    /// name).
+    pub const SETTING_KEEP_OPEN: &str = "FSDoNotHideMapOnTeleport";
 }
 
 /// Keys owned by `sl-viewer-media`'s `web_auth`, drawn on the preferences
