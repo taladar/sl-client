@@ -111,19 +111,27 @@ slow-timeout = { period = "300s" }
 # holds the ordinary ones, and every test claims those unless it names
 # another type. `account:opensim-object-free` holds the one that must own
 # nothing (the parcel-object-owners census), for a viewer that rezzes
-# nothing; `account:opensim-estate-owner` the estate owner, which the land
+# nothing (also the estate owner's access-list test); `account:opensim-estate-owner` the estate owner, which the land
 # and estate owner's tests log in as (the land and the estate are its); `account:opensim-god` the grid
-# god, which only the estate owner's access-list test claims, as a second
-# avatar to put on the lists. The whole ordinary pool is enough to run
-# alone, since every test claims from it.
+# god, which only the estate owner's kick and send-home tests claim, as the
+# avatar sent away. The whole ordinary pool is enough to run alone among the
+# tests that claim nothing else.
 [profile.live-opensim]
 inherits = "live"
 
-# The second avatar of the access lists, the kick and the send-home is the
-# grid god, whose key sorts after the estate owner's, so the estate owner
-# stays the stage's first viewer.
+# The second avatar of the access lists is the one that owns nothing: OpenSim
+# refuses to ban an administrator, and the ordinary pool's keys come before
+# the estate owner's. This one's, like the grid god's below, sorts after it,
+# so the estate owner stays the stage's first viewer.
 [[profile.live-opensim.overrides]]
-filter = "binary(e2e) & test(/^estate_owner::test::a_live_estate_owner_(adds_and_removes_a_resident_on_the_access_lists|kicks_a_resident|sends_a_resident_home)::/)"
+filter = "binary(e2e) & test(/^estate_owner::test::a_live_estate_owner_adds_and_removes_a_resident_on_the_access_lists::/)"
+test-group = "live-e2e-accounts"
+# tombi: lint.rules.key-not-allowed.disabled = true
+ration-claims = ["account:opensim-estate-owner", "account:opensim-object-free"]
+
+# The second avatar of the kick and the send-home is the grid god.
+[[profile.live-opensim.overrides]]
+filter = "binary(e2e) & test(/^estate_owner::test::a_live_estate_owner_(kicks_a_resident|sends_a_resident_home)::/)"
 test-group = "live-e2e-accounts"
 # tombi: lint.rules.key-not-allowed.disabled = true
 ration-claims = ["account:opensim-estate-owner", "account:opensim-god"]

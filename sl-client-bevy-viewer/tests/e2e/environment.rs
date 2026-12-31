@@ -978,14 +978,21 @@ mod test {
 
             let trackball = window.test_id("personal-lighting-sun:trackball");
             let _aimed = trackball.click().await?;
-            // The trackball's centre is the zenith.
-            let overhead = sky_until(alpha, "the sun overhead", |sky| {
-                sky.sun[1] > 80.0_f32.to_radians()
+            // The trackball's centre is the zenith, or straight below at
+            // night: a click keeps the side of the horizon the sun is on,
+            // which on a live grid depends on the time.
+            let centred = sky_until(alpha, "the sun overhead or straight below", |sky| {
+                sky.sun[1].abs() > 80.0_f32.to_radians()
             })
             .await?;
-            alpha.press("ArrowDown").await?;
-            let _lowered = sky_until(alpha, "the sun nudged down", |sky| {
-                sky.sun[1] < overhead.sun[1] - 0.01
+            let key = if centred.sun[1] > 0.0 {
+                "ArrowDown"
+            } else {
+                "ArrowUp"
+            };
+            alpha.press(key).await?;
+            let _nudged = sky_until(alpha, "the sun nudged toward the horizon", |sky| {
+                sky.sun[1].abs() < centred.sun[1].abs() - 0.01
             })
             .await?;
 

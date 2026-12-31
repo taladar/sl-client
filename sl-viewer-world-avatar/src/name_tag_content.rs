@@ -1004,6 +1004,9 @@ pub struct NameTagFacts<'w> {
     listed_attachments: Res<'w, crate::name_tag_rez::ListedAttachments>,
     /// The decoded textures, for whether an avatar's bakes have arrived.
     decoded: Option<Res<'w, sl_viewer_world_api::DecodedTextures>>,
+    /// The own avatar's bakes this viewer composited itself, which no
+    /// appearance names.
+    own_bake: Option<Res<'w, crate::avatars::OwnLocalBake>>,
     /// What RLV's `@shownames` and `@shownametags` hide.
     rlv: Option<Res<'w, sl_viewer_world_api::rlv::RlvDisplayRules>>,
     /// What each avatar said and typed lately, for its chat bubble.
@@ -1192,6 +1195,13 @@ pub fn compose_name_tags(
                     agent,
                     &facts.avatars,
                     facts.decoded.as_deref(),
+                    |slot| {
+                        is_self
+                            && facts
+                                .own_bake
+                                .as_ref()
+                                .is_some_and(|own_bake| own_bake.has_region(slot))
+                    },
                     measured.map_or(0, |cost| cost.attachments),
                     facts.listed_attachments.listed(agent),
                 ),

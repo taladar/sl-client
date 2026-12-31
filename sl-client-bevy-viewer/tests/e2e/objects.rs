@@ -2751,7 +2751,8 @@ pub(crate) mod test {
                 let words = if stage.on_grid() == Grid::Aditi {
                     "Math Error"
                 } else {
-                    "ivision by Zero"
+                    // Of OpenSim 0.9.3.1; before, "Division by Zero".
+                    "divided by zero"
                 };
                 let window = alpha.ui().window("script-errors");
                 let _opened = alpha.expect(&window).timeout(WAIT).to_be_visible().await?;

@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 137 |
+| ideas | 138 |
 | ready | 226 |
 | blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1810 |
+| done | 1811 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2271** |
+| **total** | **2273** |
 
-## ideas (137)
+## ideas (138)
 
 ### protocol
 
@@ -328,6 +328,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   behaviour on Second Life for a script saved into an experience
 - [`gridspec-lsl-opensim-function-set`](ideas/gridspec-lsl-opensim-function-set.md)
   — Measure which library functions OpenSim's engines compile
+- [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
+  — Measure OpenSim again on 0.9.3.1 and .NET 8
 
 ## ready (226)
 
@@ -1008,7 +1010,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1810)
+## done (1811)
 
 ### protocol
 
@@ -2557,6 +2559,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — Own avatar bake not refreshed when worn layers change at runtime
 - [`viewer-own-motion-timed-stops`](done/viewer-own-motion-timed-stops.md) — The
   own avatar's animations never told the simulator they had finished
+- [`viewer-own-tag-loading-with-client-side-bake`](done/viewer-own-tag-loading-with-client-side-bake.md)
+  — The own name tag says Loading... for good after a client-side bake
 - [`viewer-p0-1`](done/viewer-p0-1-create-the-crate-skeletons.md) — Create the
   crate skeletons
 - [`viewer-p0-2`](done/viewer-p0-2-register-the-members.md) — Register the

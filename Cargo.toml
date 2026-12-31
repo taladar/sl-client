@@ -144,7 +144,7 @@ reqwest = { version = "0.13.6", default-features = false }
 roxmltree = { version = "0.21.3" }
 rustyline = { version = "19.0.0" }
 serde = { version = "1.0.230" }
-serde_json = { version = "1.0.157" }
+serde_json = { version = "1.0.158" }
 sha1 = { version = "0.11.0" }
 sha2 = { version = "0.11.3" }
 sl-account-dirs = { path = "sl-account-dirs", version = "0.1.0" }
@@ -172,7 +172,7 @@ sl-secret-store = { path = "sl-secret-store", version = "0.1.0" }
 sl-settings = { path = "sl-settings", version = "0.1.0" }
 sl-test-assets = { path = "sl-test-assets", version = "0.1.0" }
 sl-test-meshes = { path = "sl-test-meshes", version = "0.1.0" }
-sl-types = { version = "0.13.4" }
+sl-types = { version = "0.13.5" }
 sl-viewer-ao = { path = "sl-viewer-ao", version = "0.1.0" }
 sl-viewer-asset-editors = { path = "sl-viewer-asset-editors", version = "0.1.0" }
 sl-viewer-audio = { path = "sl-viewer-audio", version = "0.1.0" }
@@ -217,7 +217,7 @@ sl-viewer-world-objects = { path = "sl-viewer-world-objects", version = "0.1.0" 
 sl-viewer-world-scene = { path = "sl-viewer-world-scene", version = "0.1.0" }
 sl-viewer-world-view = { path = "sl-viewer-world-view", version = "0.1.0" }
 sl-wire = { path = "sl-wire", version = "0.1.0" }
-thiserror = { version = "2.0.27" }
+thiserror = { version = "2.0.28" }
 time = { version = "0.3.55" }
 tokio = { version = "1.55.1" }
 toml = { version = "1.2.3" }
@@ -225,7 +225,7 @@ tracing = { version = "0.1.45" }
 tracing-appender = { version = "0.2.6" }
 tracing-subscriber = { version = "0.3.24" }
 url = { version = "2.5.9" }
-uuid = { version = "1.30.0" }
+uuid = { version = "1.30.1" }
 wgpu-types = { version = "30" }
 # The window system behind `bevy_winit`, for what Bevy's `Window` does not
 # expose (the viewer's attention request). Must be the line `bevy_winit` uses
@@ -485,8 +485,9 @@ unescaped_backticks = "deny"
 # crates.io `accesskit` / `accesskit_consumer` rather than its repository
 # siblings, since each platform adapter pins its own `accesskit_consumer` and a
 # whole-repository patch would split the graph. Drop it once Bevy moves to an
-# `accesskit_unix` that resolves a release carrying #788.
-accesskit_atspi_common = { git = "https://github.com/taladar/accesskit.git", rev = "aefa73678e82912517fb885b52694d7af5462860" }
+# `accesskit_unix` that resolves a release carrying #788. It also asks for the
+# newest zbus 5 and zvariant 5.
+accesskit_atspi_common = { git = "https://github.com/taladar/accesskit.git", rev = "5ff6f7cd5bee8c26a5d22a6ab43d8f621a56926b" }
 # Fork of Bevy 0.20.1 (github.com/taladar/bevy) carrying these changes vs the
 # v0.20.1 tag, and otherwise the verbatim release:
 #
@@ -642,35 +643,42 @@ accesskit_atspi_common = { git = "https://github.com/taladar/accesskit.git", rev
 # - a `bevy_text` `Clone` on `FontCx`: its fontique collection shares the
 #   system font scan between clones, so a test that builds many apps clones one
 #   prototype instead of letting each app's `FontCx::default()` rescan
-#   fontconfig (a third or more of a `ui_contract` sweep's time).
+#   fontconfig (a third or more of a `ui_contract` sweep's time);
+# - two unsoundness fixes in `bevy_ecs` backported from upstream: the
+#   `EntityEquivalentIndexSet` (#25940) and `EntityEquivalentIndexMap` (#26107)
+#   wrappers;
+# - upstream's dependency updates since the release, backported so that the graph
+#   carries no outdated copies: hashbrown 0.17.1, syn 3 (with encase 0.13),
+#   lz4_flex 0.14, zstd 0.14, rodio 0.23, sysinfo 0.40, itertools 0.15,
+#   notify-debouncer-full 0.8 and heapless 0.9.4 (an advisory).
 #
 # Every bevy_* crate is patched to the same fork, not just bevy_pbr: in the
 # monorepo the crates are workspace members that depend on each other by path,
 # so leaving the siblings on crates.io would give the graph two copies of e.g.
 # bevy_render that do not unify. To bump Bevy: re-cut the branch off the new tag
 # and re-apply these commits.
-bevy = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_a11y = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_android = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_animation = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_animation_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_anti_alias = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_app = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_asset = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_asset_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_audio = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_camera = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_clipboard = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_color = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_core_pipeline = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_derive = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_dev_tools = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_diagnostic = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_ecs = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_ecs_macro_logic = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_ecs_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_encase_derive = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_feathers = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
+bevy = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_a11y = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_android = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_animation = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_animation_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_anti_alias = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_app = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_asset = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_asset_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_audio = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_camera = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_clipboard = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_color = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_core_pipeline = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_derive = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_dev_tools = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_diagnostic = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_ecs = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_ecs_macro_logic = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_ecs_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_encase_derive = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_feathers = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
 # bevy_flair 0.9.0 + these fixes (1-3 submitted upstream); drop the patch once a
 # release carries them. All flair crates come from the same fork so the graph
 # never mixes registry and fork copies.
@@ -695,60 +703,63 @@ bevy_feathers = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdf
 #     tab's pulse) flagged `Node`, `TextFont` and `TextLayout` changed on every
 #     frame it ran, and `bevy_ui` re-laid-out and re-measured for a colour.
 #     A component is now touched only when one of its own properties changed.
-bevy_flair = { git = "https://github.com/taladar/bevy_flair.git", rev = "8d195f7251b52ae733f8700b7312deada0ecc0b3" }
-bevy_flair_core = { git = "https://github.com/taladar/bevy_flair.git", rev = "8d195f7251b52ae733f8700b7312deada0ecc0b3" }
-bevy_flair_core_macros = { git = "https://github.com/taladar/bevy_flair.git", rev = "8d195f7251b52ae733f8700b7312deada0ecc0b3" }
-bevy_flair_css_parser = { git = "https://github.com/taladar/bevy_flair.git", rev = "8d195f7251b52ae733f8700b7312deada0ecc0b3" }
-bevy_flair_style = { git = "https://github.com/taladar/bevy_flair.git", rev = "8d195f7251b52ae733f8700b7312deada0ecc0b3" }
-bevy_gilrs = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_gizmos = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_gizmos_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_gizmos_render = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_gltf = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_image = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_input = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_input_focus = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_internal = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_light = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_log = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_macro_utils = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_material = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_material_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_math = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_mesh = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_pbr = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_picking = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_platform = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_post_process = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_ptr = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_reflect = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_reflect_derive = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_render = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_render_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_scene = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_scene_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_shader = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_sprite = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_sprite_render = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_state = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_state_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_tasks = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_text = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_time = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_transform = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_ui = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_ui_render = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_ui_widgets = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_utils = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_window = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_winit = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_world_serialization = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-fontique = { git = "https://github.com/taladar/parley.git", rev = "97ac1fd3753d06b520a0b024e1e5d4d3995b3a4a" }
-parley = { git = "https://github.com/taladar/parley.git", rev = "97ac1fd3753d06b520a0b024e1e5d4d3995b3a4a" }
+#  6. its derive macros use syn 3, as the Bevy fork's `bevy_macro_utils` does.
+bevy_flair = { git = "https://github.com/taladar/bevy_flair.git", rev = "8b4b84b5a73eda7e3a17a23ef21eaed5fbf182c4" }
+bevy_flair_core = { git = "https://github.com/taladar/bevy_flair.git", rev = "8b4b84b5a73eda7e3a17a23ef21eaed5fbf182c4" }
+bevy_flair_core_macros = { git = "https://github.com/taladar/bevy_flair.git", rev = "8b4b84b5a73eda7e3a17a23ef21eaed5fbf182c4" }
+bevy_flair_css_parser = { git = "https://github.com/taladar/bevy_flair.git", rev = "8b4b84b5a73eda7e3a17a23ef21eaed5fbf182c4" }
+bevy_flair_style = { git = "https://github.com/taladar/bevy_flair.git", rev = "8b4b84b5a73eda7e3a17a23ef21eaed5fbf182c4" }
+bevy_gilrs = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_gizmos = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_gizmos_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_gizmos_render = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_gltf = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_image = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_input = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_input_focus = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_internal = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_light = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_log = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_macro_utils = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_material = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_material_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_math = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_mesh = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_pbr = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_picking = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_platform = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_post_process = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_ptr = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_reflect = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_reflect_derive = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_render = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_render_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_scene = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_scene_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_shader = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_sprite = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_sprite_render = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_state = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_state_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_tasks = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_text = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_time = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_transform = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_ui = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_ui_render = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_ui_widgets = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_utils = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_window = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_winit = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_world_serialization = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+fontique = { git = "https://github.com/taladar/parley.git", rev = "bc36880f2c188005bf7dfbc904e2b14090f1a283" }
+parley = { git = "https://github.com/taladar/parley.git", rev = "bc36880f2c188005bf7dfbc904e2b14090f1a283" }
 
-naga = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-# Fork of wgpu 30.0.2 (github.com/taladar/wgpu) carrying ONE change vs the
-# v30.0.2 tag: a fast path in `wgpu-core`'s texture memory-init registration
+naga = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+# Fork of wgpu 30.0.2 (github.com/taladar/wgpu) carrying two changes vs the
+# v30.0.2 tag. One is upstream's fix for a crash of old Vulkan drivers given a
+# descriptor pool with `poolSizeCount == 0` (#10985). The other is
+# a fast path in `wgpu-core`'s texture memory-init registration
 # (`register_init_action`) that short-circuits when a texture is fully
 # initialized and no discards are outstanding, skipping the per-mip
 # `check_action` walk + allocation. That bookkeeping runs once per texture use
@@ -761,14 +772,14 @@ naga = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa
 # crates are workspace members that depend on each other by path, so leaving
 # siblings on crates.io would give the graph two non-unifying copies (same reason
 # the bevy fork covers every bevy_* crate). NOT for upstream submission.
-wgpu = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-wgpu-core = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-wgpu-core-deps-apple = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-wgpu-core-deps-wasm = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-wgpu-core-deps-windows-linux-android = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-wgpu-hal = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-wgpu-naga-bridge = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
-wgpu-types = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e08a52aa2f69d34c8c769ad0b2552" }
+wgpu = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+wgpu-core = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+wgpu-core-deps-apple = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+wgpu-core-deps-wasm = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+wgpu-core-deps-windows-linux-android = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+wgpu-hal = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+wgpu-naga-bridge = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
+wgpu-types = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
 
 # Fork of taffy 0.14.0 (github.com/taladar/taffy), the version `bevy_ui` 0.20
 # pins, carrying ONE fix: a column flex container with an indefinite width and a
@@ -781,14 +792,14 @@ wgpu-types = { git = "https://github.com/taladar/wgpu.git", rev = "cdd7e48da75e0
 # root node is such a grid item, of the implicit viewport node.
 #
 # Not for upstream submission. Drop when `bevy_ui` moves to a taffy carrying it.
-taffy = { git = "https://github.com/taladar/taffy.git", rev = "a77d92a0ae2300e5762f57718a103e5447dae92e" }
+taffy = { git = "https://github.com/taladar/taffy.git", rev = "1b7b3436d4af920f89ec1dfda34d409cafdb73a4" }
 # Part of the Bevy fork above (new crates in 0.20). `bevy_curve` too: bevy_flair
 # depends on it from crates.io, and an unpatched copy beside the fork's documents
 # into the same `doc/bevy_curve/` directory, where the two raced and failed
 # `cargo doc`.
-bevy_curve = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_extract = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
-bevy_extract_macros = { git = "https://github.com/taladar/bevy.git", rev = "14e79cdcdfe31c5f0a103144537ec7b16736ca03" }
+bevy_curve = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_extract = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
+bevy_extract_macros = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
 
 [profile.dev]
 # Light optimization for our own crates. Bevy's baseline advice leaves these at

@@ -30,11 +30,13 @@ Chapters are added by the roadmap's `gridspec-*` tasks; see
 
 ## The local OpenSim is patched
 
-The OpenSim measured here is OpenSim 0.9.2.1 ("Yeti Dev") run as a standalone
-over SQLite, with Groups V2 and Offline Message Module V2 on MariaDB. It
-carries local fixes that a stock build lacks. Where a fix changes what a
-viewer sees, a stock OpenSim shows the fault below, and it is the grid's
-fault, not the viewer's:
+The OpenSim measured here is OpenSim 0.9.2.1 ("Yeti Dev") under Mono, run as a
+standalone over SQLite, with Groups V2 and Offline Message Module V2 on MariaDB.
+On 2026-12-31 the local grid moved to 0.9.3.1 (upstream `master`) on .NET 8;
+what was measured before that date is 0.9.2.1's behaviour and has not been
+measured again. Both carry local fixes that a stock build lacks. Where a fix
+changes what a viewer sees, a stock OpenSim shows the fault below, and it is the
+grid's fault, not the viewer's:
 
 | fix | on a stock OpenSim |
 | --- | --- |

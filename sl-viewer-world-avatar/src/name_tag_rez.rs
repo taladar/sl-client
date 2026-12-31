@@ -109,10 +109,16 @@ pub(crate) fn rez_status(facts: &RezFacts) -> RezStatus {
 
 /// Gather `agent`'s rez facts from the avatar model and the decoded textures,
 /// with the attachment counts the caller already has.
+///
+/// `composited` says whether this viewer has composited the bake of a slot
+/// itself, which only the own avatar's can be: OpenSim sends a new appearance
+/// to the others alone, so the bakes this viewer made and published never come
+/// back in one. The reference counts the own avatar's local textures likewise.
 pub(crate) fn rez_facts(
     agent: AgentKey,
     avatars: &AvatarState,
     decoded: Option<&DecodedTextures>,
+    composited: impl Fn(usize) -> bool,
     attachments_worn: usize,
     attachments_listed: Option<usize>,
 ) -> RezFacts {
@@ -123,6 +129,7 @@ pub(crate) fn rez_facts(
     let essential_bakes_defined = ESSENTIAL_BAKES.iter().all(|slot| {
         bakes.is_some_and(|bakes| bakes.contains_key(slot))
             || invisible.is_some_and(|invisible| invisible.contains(slot))
+            || composited(*slot)
     });
     // Each visible bake's decoded discard level, `None` while undecoded.
     let decoded_levels = || {
@@ -200,8 +207,24 @@ pub fn ingest_listed_attachments(
 
 #[cfg(test)]
 mod tests {
-    use super::{RezFacts, RezStatus, rez_status};
+    use super::{ESSENTIAL_BAKES, RezFacts, RezStatus, rez_facts, rez_status};
     use pretty_assertions::assert_eq;
+    use sl_client_bevy::{AgentKey, Uuid, avatar_texture};
+    use sl_viewer_world_api::AvatarState;
+
+    /// Bakes this viewer composited itself count as defined, though no
+    /// appearance names them; one essential region short is still a cloud.
+    #[test]
+    fn a_composited_bake_is_defined() {
+        let agent = AgentKey::from(Uuid::from_u128(0x0a));
+        let avatars = AvatarState::default();
+        let defined = |composited: &dyn Fn(usize) -> bool| {
+            rez_facts(agent, &avatars, None, composited, 0, None).essential_bakes_defined
+        };
+        assert!(!defined(&|_slot| false));
+        assert!(defined(&|slot| ESSENTIAL_BAKES.contains(&slot)));
+        assert!(!defined(&|slot| slot != avatar_texture::HEAD_BAKED));
+    }
 
     /// Facts of a fully rezzed avatar.
     fn full() -> RezFacts {

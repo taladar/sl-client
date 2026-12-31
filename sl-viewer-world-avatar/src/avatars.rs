@@ -3179,6 +3179,13 @@ impl OwnLocalBake {
         self.regions.len()
     }
 
+    /// Whether the composite covers the region of baked slot `slot`. The own
+    /// name tag's rez state counts it as a defined bake, for the same reason
+    /// [`region_count`](Self::region_count) exists.
+    pub(crate) fn has_region(&self, slot: usize) -> bool {
+        self.regions.contains_key(&slot)
+    }
+
     /// Force the client-side bake to re-composite on the next
     /// `apply_own_local_bake` — the appearance editor calls this after a live
     /// texture / tint edit changes the worn bake inputs.

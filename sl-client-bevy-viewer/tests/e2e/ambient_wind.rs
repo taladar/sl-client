@@ -11,7 +11,7 @@ mod test {
 
     use serde_json::json;
     use sl_automation_proto::{Probe, WindReadout};
-    use sl_e2e::{BodyError, Stage, StageBuilder};
+    use sl_e2e::{BodyError, Need, Stage, StageBuilder};
     use sl_viewer_driver::Viewer;
 
     /// A failed stage, or a test that could not set one up.
@@ -54,6 +54,8 @@ mod test {
         StageBuilder::new("ambient_wind")
             .viewer_binary(VIEWER)
             .viewer("Alpha")
+            // A live grid's wind changes, and may be still.
+            .needs(Need::Content("the stock region's steady east wind"))
             .run(async |stage: &Stage| {
                 let alpha = &stage.viewer("Alpha")?;
                 let _placed = alpha

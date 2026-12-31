@@ -36,7 +36,8 @@
 //!   grid's `economy` helper as every region's `currency-base-uri`, which the
 //!   reference announces as a third-party portal on each login. Here the
 //!   grid's `get_grid_info` is read (off the main thread) and only a helper
-//!   other than its `economy` entry raises the notice.
+//!   other than its `economy` entry, or than the login address where it has
+//!   none, raises the notice.
 //! - **No `secondlife:///app/buycurrencyhtml/…` links.** The packs page's
 //!   close and open-legacy links are not routed; the window's own close
 //!   button and the load-failure fallback cover both.
@@ -434,8 +435,8 @@ pub struct BuyCurrencyRouting {
     override_to_judge: Option<String>,
 }
 
-/// The grid's own helper as its `get_grid_info` named it: none when it names
-/// none or could not be asked.
+/// The grid's own helper ([`own_helper`]): none when the login address is not
+/// known or the grid could not be asked at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct GridHelper(Option<String>);
 
@@ -459,6 +460,14 @@ pub fn helper_override_is_new(last: Option<&str>, named: Option<&str>) -> bool {
 #[must_use]
 pub fn helper_is_foreign(named: &str, grid: Option<&str>) -> bool {
     grid.is_none_or(|grid| named.trim_end_matches('/') != grid.trim_end_matches('/'))
+}
+
+/// The grid's own helper: the one its `get_grid_info` names, or else its own
+/// server, the login address. A standalone OpenSim with no `economy` set names
+/// none there, while its money module still announces the server itself as
+/// every region's helper.
+fn own_helper(economy: Option<String>, login_uri: &str) -> String {
+    economy.unwrap_or_else(|| login_uri.to_owned())
 }
 
 /// What an open window is for: a shortfall to meet, or a plain purchase.
@@ -753,14 +762,15 @@ fn judge_helper_override(
     let spawned = std::thread::Builder::new()
         .name("currency-helper-grid-info".to_owned())
         .spawn(move || {
-            let grid = match sl_client_bevy::grids::fetch_grid_info(&login_uri) {
+            let economy = match sl_client_bevy::grids::fetch_grid_info(&login_uri) {
                 Ok(info) => info.helper_uri().map(String::from),
                 Err(error) => {
                     warn!("buy L$: the grid's info could not be read: {error}");
                     None
                 }
             };
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(GridHelper(grid));
+            let own = own_helper(economy, login_uri.as_str());
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(GridHelper(Some(own)));
         });
     if let Err(error) = spawned {
         warn!("buy L$: could not start the grid-info read: {error}");
@@ -1905,6 +1915,19 @@ mod tests {
         assert!(!helper_is_foreign("http://127.0.0.1:9000", grid));
         assert!(helper_is_foreign("https://money.example/", grid));
         assert!(helper_is_foreign("https://money.example/", None));
+    }
+
+    /// A grid that names no helper of its own is its own helper, so a region
+    /// naming the grid's server is not announced and one naming another is.
+    #[test]
+    fn a_grid_naming_no_helper_is_its_own() {
+        let login = "http://127.0.0.1:9000/";
+        let own = own_helper(None, login);
+        assert!(!helper_is_foreign("http://127.0.0.1:9000/", Some(&own)));
+        assert!(helper_is_foreign("https://money.example/", Some(&own)));
+        let named = own_helper(Some("https://money.example/".to_owned()), login);
+        assert!(!helper_is_foreign("https://money.example/", Some(&named)));
+        assert!(helper_is_foreign(login, Some(&named)));
     }
 
     /// OpenSim always gets the legacy window; Second Life the packs page only

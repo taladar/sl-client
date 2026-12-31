@@ -130,6 +130,9 @@ exceptions = [
   # Boost license; allow it only for those crates rather than project-wide.
   { allow = ["BSL-1.0"], crate = "error-code" },
   { allow = ["BSL-1.0"], crate = "clipboard-win" },
+  # `xxhash-rust` (also BSL-1.0) comes in through `notify`, the file watcher of
+  # `bevy_asset`.
+  { allow = ["BSL-1.0"], crate = "xxhash-rust" },
   # The bzip2 licence (BSD-style permissive); libbz2-rs-sys is a build-time
   # dependency of the CEF binary downloader (download-cef -> cef-dll-sys).
   { allow = ["bzip2-1.0.6"], crate = "libbz2-rs-sys" },

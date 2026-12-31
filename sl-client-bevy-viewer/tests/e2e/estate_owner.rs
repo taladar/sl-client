@@ -1015,10 +1015,11 @@ pub(crate) mod test {
         Ok(())
     }
 
-    /// **The access lists, on the local OpenSim.** Beta is the grid god,
-    /// which nextest's `live-opensim` profile claims beside the estate owner:
-    /// no other test claims it, and its key sorts after the estate owner's,
-    /// so Alpha stays the owner.
+    /// **The access lists, on the local OpenSim.** Beta is the
+    /// resident that owns nothing, which nextest's `live-opensim` profile
+    /// claims beside the estate owner: OpenSim refuses to ban an
+    /// administrator. Its key sorts after the estate owner's, so Alpha stays
+    /// the owner.
     #[sl_e2e::stage_test]
     fn a_live_estate_owner_adds_and_removes_a_resident_on_the_access_lists() -> Result<(), TestError>
     {
@@ -1051,8 +1052,8 @@ pub(crate) mod test {
         Ok(())
     }
 
-    /// **The kick, on the local OpenSim**, of the grid god as Beta (see the
-    /// access lists).
+    /// **The kick, on the local OpenSim**, of the grid god as Beta, which few
+    /// other tests claim.
     #[sl_e2e::stage_test]
     fn a_live_estate_owner_kicks_a_resident() -> Result<(), TestError> {
         live("estate_owner_kick_live")
