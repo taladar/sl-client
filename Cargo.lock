@@ -4048,7 +4048,7 @@ dependencies = [
 [[package]]
 name = "fontique"
 version = "0.11.1"
-source = "git+https://github.com/taladar/parley.git?rev=bc36880f2c188005bf7dfbc904e2b14090f1a283#bc36880f2c188005bf7dfbc904e2b14090f1a283"
+source = "git+https://github.com/taladar/parley.git?rev=a0093013523e0e8edb9a28e26cbe64574e2305ae#a0093013523e0e8edb9a28e26cbe64574e2305ae"
 dependencies = [
  "hashbrown 0.17.2",
  "linebender_resource_handle",
@@ -7316,12 +7316,12 @@ dependencies = [
 [[package]]
 name = "parlance"
 version = "0.1.0"
-source = "git+https://github.com/taladar/parley.git?rev=bc36880f2c188005bf7dfbc904e2b14090f1a283#bc36880f2c188005bf7dfbc904e2b14090f1a283"
+source = "git+https://github.com/taladar/parley.git?rev=a0093013523e0e8edb9a28e26cbe64574e2305ae#a0093013523e0e8edb9a28e26cbe64574e2305ae"
 
 [[package]]
 name = "parley"
 version = "0.11.1"
-source = "git+https://github.com/taladar/parley.git?rev=bc36880f2c188005bf7dfbc904e2b14090f1a283#bc36880f2c188005bf7dfbc904e2b14090f1a283"
+source = "git+https://github.com/taladar/parley.git?rev=a0093013523e0e8edb9a28e26cbe64574e2305ae#a0093013523e0e8edb9a28e26cbe64574e2305ae"
 dependencies = [
  "fontique",
  "harfrust",
@@ -7338,7 +7338,7 @@ dependencies = [
 [[package]]
 name = "parley_data"
 version = "0.11.1"
-source = "git+https://github.com/taladar/parley.git?rev=bc36880f2c188005bf7dfbc904e2b14090f1a283#bc36880f2c188005bf7dfbc904e2b14090f1a283"
+source = "git+https://github.com/taladar/parley.git?rev=a0093013523e0e8edb9a28e26cbe64574e2305ae#a0093013523e0e8edb9a28e26cbe64574e2305ae"
 dependencies = [
  "icu_properties",
 ]

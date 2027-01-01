@@ -312,14 +312,10 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # List of URLs for allowed Git repositories
 #
 # Our fork of parley, which the workspace `Cargo.toml` `[patch.crates-io]`es in
-# by revision: `bevy_text` 0.19 pins parley 0.9.0, which is missing three fixes
-# we need for colour emoji and grapheme-correct editing (see the patch block for
-# the details). This also covers `fontique` and `parlance`, which live in the
-# same upstream workspace and so resolve from the same git source.
-#
-# **Temporary.** Remove this entry together with the `[patch.crates-io]` block
-# once `bevy_text` moves to parley >= 0.10 and our two submitted fixes land — see
-# roadmap/deferred/viewer-ui-text-parley-pr-*.
+# by revision, for colour emoji, editing by grapheme and the rich-text editor
+# (see the patch block for the details). This also covers `fontique` and
+# `parlance`, which live in the same upstream workspace and so resolve from the
+# same git source.
 #
 # Our fork of bevy_flair, patched in the same way: 0.8.0 plus the
 # recalculate_style-on-Reset fix (debug-build panic / release-build silent

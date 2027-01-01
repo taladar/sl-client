@@ -20,10 +20,9 @@
 //!   selection API is already expressed logically (`move_left` / `move_right` map
 //!   to *leading* / *trailing* under the run's direction), so an RTL field needs
 //!   nothing here.
-//! - **Grapheme-correct editing** — backspace deletes one grapheme cluster (the
-//!   patched parley of the workspace `Cargo.toml`). Caret *motion* still steps one
-//!   codepoint, a pre-existing upstream limitation tracked by
-//!   [[viewer-ui-text-caret-grapheme-motion]] — nothing here depends on it.
+//! - **Editing by grapheme** — the caret never stands inside a grapheme, and
+//!   delete takes a whole one; backspace takes the marks of some scripts one by
+//!   one (our parley fork, see the workspace `Cargo.toml`).
 //! - **IME** — `bevy_ui_widgets`' `EditableTextInputPlugin` (in `DefaultPlugins`)
 //!   transports `Ime::Preedit` / `Ime::Commit`, drives `Window::ime_enabled` and
 //!   the candidate-window position, and excludes the preedit from

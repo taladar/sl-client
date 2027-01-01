@@ -11,9 +11,8 @@
 //! 1. **Bidi** — mixed Arabic / Hebrew + Latin lays out in visual order, and the
 //!    caret and selection geometry split correctly across runs (parley's
 //!    Unicode Bidirectional Algorithm, exercised through `EditableText`).
-//! 2. **Grapheme editing** — backspace over an emoji ZWJ family or a
-//!    regional-indicator flag deletes exactly one grapheme cluster (parley's
-//!    `backdelete`).
+//! 2. **Grapheme editing** — an emoji ZWJ family or a regional-indicator flag is
+//!    one step for the caret and one backspace (our fork of parley).
 //! 3. **IME** — a live CJK IME shows preedit and places its candidate window
 //!    (`EditableTextInputPlugin` transports `Ime::Preedit` / `Ime::Commit`, and
 //!    drives `Window::ime_enabled` / `Window::ime_position`).
@@ -30,7 +29,8 @@
 //! [`crate::ui_font`] registers and binds as the `Emoji` generic.
 //!
 //! The editing half of those requirements is pinned by this module's tests
-//! (`backspace_deletes_exactly_one_grapheme`,
+//! (`backspace_deletes_graphemes_or_marks_by_script`,
+//! `the_caret_never_stands_inside_a_grapheme`,
 //! `caret_moves_in_visual_order_across_a_bidi_boundary`). The half a test cannot
 //! see — what the text looks like, and how the host IME behaves — has its proof
 //! surface in the UI gallery: the `F4` text panel of `sl-viewer-gallery`'s
@@ -137,50 +137,88 @@ mod tests {
         presses
     }
 
-    /// Requirement 2 (grapheme editing): one backspace deletes exactly one
-    /// **grapheme cluster** — the unit a reader perceives as a character.
+    /// Requirement 2 (grapheme editing): one backspace deletes a whole emoji
+    /// sequence, and a whole letter with its marks in the scripts whose readers
+    /// take the two for one letter. In the others the marks are typed one by one
+    /// and come off one by one.
     ///
-    /// This was the text foundation's one failing hard requirement. `parley` 0.9
-    /// deleted one *codepoint* except for a hard line break or a single emoji
-    /// cluster, so a ZWJ family took seven presses and even `e` + a combining
-    /// acute took two. Fixed in `parley` itself rather than worked around here
-    /// (`viewer-ui-text-grapheme-backdelete`); we build against a patched fork
-    /// until the fix lands upstream and `bevy_text` moves to it — see the
-    /// `[patch.crates-io]` block in the workspace `Cargo.toml`.
-    ///
-    /// The last three cases are deliberately not emoji: they were equally broken,
-    /// which is why the fix is grapheme segmentation rather than a better emoji
-    /// check. This test therefore also guards against the patch silently
-    /// vanishing.
+    /// Plain `parley` does neither; this also guards against the patch in the
+    /// workspace `Cargo.toml` silently vanishing.
     #[test]
-    fn backspace_deletes_exactly_one_grapheme() {
-        for (name, text) in [
+    fn backspace_deletes_graphemes_or_marks_by_script() {
+        for (name, text, presses) in [
+            (
+                "ZWJ family",
+                "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}",
+                1,
+            ),
+            ("regional-indicator flag", "\u{1F1EF}\u{1F1F5}", 1),
+            ("heart + VS16", "\u{2764}\u{FE0F}", 1),
+            ("standalone emoji", "\u{1F389}", 1),
+            ("waving hand + skin tone", "\u{1F44B}\u{1F3FD}", 1),
+            ("keycap", "1\u{FE0F}\u{20E3}", 1),
+            ("e + combining acute", "e\u{301}", 1),
+            ("Hangul jamo syllable", "\u{1100}\u{1161}\u{11A8}", 1),
+            ("Devanagari ka + vowel sign", "\u{915}\u{93F}", 2),
+            ("Thai ko kai + sara am", "\u{E01}\u{E33}", 2),
+            ("Arabic beh + shadda + fatha", "\u{628}\u{651}\u{64E}", 3),
+            ("two ASCII characters", "ab", 2),
+        ] {
+            assert_eq!(
+                backspaces_to_clear(text),
+                presses,
+                "{name}: wrong number of backspaces. If this fails, check the parley \
+                 `[patch.crates-io]` in the workspace `Cargo.toml`."
+            );
+        }
+    }
+
+    /// Requirement 2 for the caret: neither the arrow keys nor a click put it
+    /// inside a grapheme.
+    #[test]
+    fn the_caret_never_stands_inside_a_grapheme() {
+        for (name, grapheme) in [
             (
                 "ZWJ family",
                 "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}",
             ),
             ("regional-indicator flag", "\u{1F1EF}\u{1F1F5}"),
             ("heart + VS16", "\u{2764}\u{FE0F}"),
-            ("standalone emoji", "\u{1F389}"),
-            ("waving hand + skin tone", "\u{1F44B}\u{1F3FD}"),
             ("e + combining acute", "e\u{301}"),
             ("Hangul jamo syllable", "\u{1100}\u{1161}\u{11A8}"),
+            ("Devanagari ka + vowel sign", "\u{915}\u{93F}"),
         ] {
-            assert_eq!(
-                backspaces_to_clear(text),
-                1,
-                "{name}: backspace deleted less than one grapheme. If this fails, check the \
-                 parley `[patch.crates-io]` in the workspace `Cargo.toml` — unpatched parley \
-                 0.9 deletes one codepoint, so this case takes several presses."
-            );
+            let text = ["a", grapheme, "b"].concat();
+            let after = grapheme.len().saturating_add(1);
+            let stops = [0, 1, after, text.len()];
+            let mut font_cx = FontCx::default();
+            let mut layout_cx = LayoutCx::default();
+            let mut editable = EditableText::new(&text);
+            let mut driver = editable.editor.driver(&mut font_cx, &mut layout_cx);
+            driver.refresh_layout();
+            driver.move_to_text_start();
+            let mut right = vec![driver.editor.raw_selection().focus().index()];
+            for _step in 0..3 {
+                driver.move_right();
+                right.push(driver.editor.raw_selection().focus().index());
+            }
+            assert_eq!(right, stops, "{name}: rightwards");
+            let mut left = vec![driver.editor.raw_selection().focus().index()];
+            for _step in 0..3 {
+                driver.move_left();
+                left.push(driver.editor.raw_selection().focus().index());
+            }
+            left.reverse();
+            assert_eq!(left, stops, "{name}: leftwards");
+            for x in 0..200_u8 {
+                driver.move_to_point(f32::from(x), 5.0);
+                let caret = driver.editor.raw_selection().focus().index();
+                assert!(
+                    stops.contains(&caret),
+                    "{name}: a click at {x} put the caret at byte {caret}, inside it"
+                );
+            }
         }
-        // Separate graphemes must still take one press each, or the fix would be
-        // over-deleting rather than correct.
-        assert_eq!(
-            backspaces_to_clear("ab"),
-            2,
-            "two ASCII characters: backspace over-deleted, taking more than one grapheme"
-        );
     }
 
     /// Requirement 1 (bidi), headless: in a Latin+Hebrew line the caret must move

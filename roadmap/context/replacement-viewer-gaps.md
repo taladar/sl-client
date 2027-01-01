@@ -81,8 +81,9 @@ excluded on purpose:
   `viewer-ui-baseline-*`) — how we know something is right.
 - **The grid side** (`server-*`, the LSL engine tranches) — `sl-fake-grid`
   is a test target; nobody logs into it to live there.
-- **Upstream work** (the four `viewer-ui-text-parley-*` items) — filed
-  against `linebender/parley`; nothing of ours waits on them.
+- **The parley fork** (`viewer-ui-text-renderability-axis`,
+  `viewer-parley-0-14-port`) — a safety net and an upgrade that waits for
+  Bevy 0.21; nothing of ours waits on them.
 
 ## The skin
 

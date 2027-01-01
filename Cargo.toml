@@ -446,7 +446,7 @@ missing_crate_level_docs = "warn"
 private_intra_doc_links = "deny"
 unescaped_backticks = "deny"
 
-# Temporarily build against a fork of parley, pinned by revision.
+# Build against our fork of parley, pinned by revision.
 #
 # `bevy_text` 0.20 pins `parley 0.11`, and the fixes and the one feature we need
 # are not in it. A `[patch]` must resolve to a semver-compatible version, so the
@@ -455,8 +455,13 @@ unescaped_backticks = "deny"
 # 1. (upstream since 0.10.0, linebender/parley#685: no longer carried);
 # 2. honouring the emoji presentation selector (VS16) in font selection, so `❤️`
 #    is not stolen by a text font that has a dingbat for `U+2764`;
-# 3. deleting one grapheme cluster in `backdelete`/`delete` rather than one
-#    codepoint, so a ZWJ family no longer takes seven backspaces;
+# 3. the caret stays out of graphemes, by the arrow keys, a click or a byte
+#    index: a layout cluster is one `char`, so it used to stop inside an emoji
+#    sequence, a letter with its marks and a CRLF. `delete` takes a whole
+#    grapheme; `backdelete` does for emoji, CRLF, Latin, Greek, Cyrillic, kana
+#    and Hangul, and takes one code point elsewhere (Arabic, Hebrew, Thai, the
+#    Indic scripts), where marks are typed one by one. With it a fix for the
+#    analysis data of right-to-left ligatures, which was one character off;
 # 4. `PlainEditor::set_inline_boxes` / `set_range_styles` — the two things a
 #    *rich* editor needs that the plain one keeps to itself: boxes laid out in
 #    the flow of the text (a notecard's embedded inventory items) and style
@@ -471,9 +476,9 @@ unescaped_backticks = "deny"
 #    Edits now also move the range styles and inline boxes with the text, which
 #    is what lets the relayout an edit forces reuse everything after it.
 #
-# 2 and 3 are submitted upstream (see roadmap/deferred/viewer-ui-text-parley-pr-*).
-# **Drop this patch** and return to a plain crates.io parley once `bevy_text`
-# moves to a parley release carrying them and an equivalent of 4 and 5.
+# The fork stays ours; nothing of it is submitted upstream any more. Parley 0.14,
+# which Bevy 0.21 will use, has the caret half of 3 and the whole-grapheme
+# `delete`, but not the rest: see roadmap/deferred/viewer-parley-0-14-port.md.
 #
 # Pinned to a rev rather than a branch so the build is reproducible; `fontique`
 # comes from the same workspace and must be patched alongside parley, or the two
@@ -754,8 +759,8 @@ bevy_utils = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76
 bevy_window = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
 bevy_winit = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
 bevy_world_serialization = { git = "https://github.com/taladar/bevy.git", rev = "f335b0717be76d95b9fc2edc3cfa68df1528a50e" }
-fontique = { git = "https://github.com/taladar/parley.git", rev = "bc36880f2c188005bf7dfbc904e2b14090f1a283" }
-parley = { git = "https://github.com/taladar/parley.git", rev = "bc36880f2c188005bf7dfbc904e2b14090f1a283" }
+fontique = { git = "https://github.com/taladar/parley.git", rev = "a0093013523e0e8edb9a28e26cbe64574e2305ae" }
+parley = { git = "https://github.com/taladar/parley.git", rev = "a0093013523e0e8edb9a28e26cbe64574e2305ae" }
 
 naga = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a82d5f9d3472bb7842f7e7df3078" }
 # Fork of wgpu 30.0.2 (github.com/taladar/wgpu) carrying two changes vs the

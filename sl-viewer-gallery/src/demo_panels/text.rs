@@ -5,7 +5,7 @@
 //!
 //! Click the editor, or tab to it, and type. The machinery it exercises lives in
 //! `sl_viewer_ui_core::ui_text` and `ui_font`, whose headless tests pin the
-//! editing half (`backspace_deletes_exactly_one_grapheme`,
+//! editing half (`backspace_deletes_graphemes_or_marks_by_script`,
 //! `caret_moves_in_visual_order_across_a_bidi_boundary`); this panel is for the
 //! half a test cannot see — what the text looks like, and how the host IME
 //! behaves.
@@ -47,7 +47,8 @@ const PANEL_MARGIN: f32 = 90.0;
 
 /// The one-line instruction shown above the editor.
 const TITLE: &str = "Text foundation demo (F4) - click to focus, then type / use your IME. \
-     Each emoji/grapheme cluster should take ONE backspace; the VS16 heart should be colour, \
+     Each emoji/grapheme should be ONE caret step and ONE backspace (the last, Devanagari, \
+     two backspaces); the VS16 heart should be colour, \
      the VS15 one monochrome.";
 
 /// The multilingual + colour-emoji sample prefilled into the editor. It is
@@ -58,8 +59,9 @@ const TITLE: &str = "Text foundation demo (F4) - click to focus, then type / use
 /// single graphemes made of several codepoints), and a grapheme line whose
 /// clusters are *not* emoji.
 ///
-/// Every cluster on the last two lines should take exactly **one** backspace,
-/// and `\u{2764}\u{FE0F}` should render in **colour** — both behaviours come
+/// Every cluster on the last two lines should be **one** step for the caret and
+/// take **one** backspace, except that the Devanagari one takes two: its vowel
+/// sign comes off by itself. And `\u{2764}\u{FE0F}` should render in **colour** — both behaviours come
 /// from the patched `parley` (see the workspace `Cargo.toml`).
 const SAMPLE: &str = concat!(
     // Bidi: Latin + Hebrew "shalom" + Arabic "marhaba" + Latin.

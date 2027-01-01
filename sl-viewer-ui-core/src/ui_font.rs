@@ -57,27 +57,10 @@
 //!
 //! # Known-broken: `❤️` renders monochrome
 //!
-//! A codepoint carrying the emoji-presentation selector (`U+FE0F`, VS16) still
-//! renders as its monochrome text glyph. This is **not** fixable from here, and
-//! the cause is worth recording because it is not the obvious one:
-//! `parley`'s cluster mapper requires *every* char in a cluster to be in the
-//! font's `cmap` to count the font a `Complete` match
-//! (`analysis/cluster.rs`), and `U+FE0F` is `General_Category = Mn`, so it is
-//! excluded neither by the control-character filter in `map_len` nor by
-//! `contributes_to_shaping`. Noto's `CBDT` build has no `FE0F` in its `cmap`
-//! (nor does `Inter`), so for the cluster `[U+2764, U+FE0F]` the emoji font maps
-//! 1 of 2 → ratio `0.5` → **rejected**; `DejaVu Sans` maps both → `1.0` → wins.
-//! The selector that *requests* emoji presentation is what disqualifies the
-//! emoji font. Reordering font selection cannot help: the emoji font is rejected
-//! even when it is the sole requested family.
-//!
-//! The fix is upstream in `parley` (exclude default-ignorables such as VS16 from
-//! the mapping ratio, and use the `is_variation_selector` flag it already tracks
-//! but leaves behind `#[allow(dead_code, reason = "To be used in more complete
-//! emoji checking, in select_font")]`). Tracked by
-//! `viewer-ui-text-emoji-presentation`, together with the related
-//! `viewer-ui-text-grapheme-backdelete` — both are the same
-//! `cluster.is_emoji` / VS16 handling in `parley`.
+//! A codepoint carrying the emoji-presentation selector (`U+FE0F`, VS16)
+//! renders in colour although `Inter` has a monochrome glyph for it: our fork
+//! of `parley` offers the emoji family first to a cluster that asks for it
+//! (`viewer-ui-text-emoji-presentation`).
 //!
 //! # Three layers of defence
 //!
@@ -591,17 +574,15 @@ mod tests {
     /// per UTS #51 — even though `Inter` covers `U+2764` with a monochrome
     /// dingbat and is the primary family.
     ///
-    /// Two `parley` defects had to be fixed for this to hold, both absent from
-    /// the `0.9.0` that `bevy_text` 0.19 pins, so this fails loudly if the
-    /// `[patch.crates-io]` in the workspace `Cargo.toml` is dropped before
-    /// `bevy_text` moves to a parley that has them:
+    /// Two `parley` defects had to be fixed for this to hold. The second fix is
+    /// only in our fork, so this fails loudly if the `[patch.crates-io]` in the
+    /// workspace `Cargo.toml` is dropped:
     ///
     /// 1. a variation selector was required to be in the font's `cmap` for the
     ///    font to count as a complete match — no emoji font maps `U+FE0F`, so the
     ///    emoji font was rejected outright (fixed upstream in 0.10.0);
     /// 2. the emoji family was appended *after* the requested families, so a text
-    ///    font covering `U+2764` won regardless (submitted upstream —
-    ///    `roadmap/deferred/viewer-ui-text-parley-pr-vs16.md`).
+    ///    font covering `U+2764` won regardless (still so in parley 0.14).
     ///
     /// The `❤` and `5` cases are the other half of the contract: without a
     /// selector nothing is requested, so the text font must still win. They would

@@ -11,17 +11,17 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 
 | Status | Tasks |
 | --- | --- |
-| ideas | 138 |
+| ideas | 139 |
 | ready | 223 |
 | blocked | 31 |
-| in-progress | 4 |
+| in-progress | 0 |
 | bugs | 7 |
-| done | 1816 |
-| deferred | 32 |
-| wont-do | 24 |
-| **total** | **2275** |
+| done | 1818 |
+| deferred | 33 |
+| wont-do | 25 |
+| **total** | **2276** |
 
-## ideas (138)
+## ideas (139)
 
 ### protocol
 
@@ -203,6 +203,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   scheme & size adjustment
 - [`viewer-ui-sound-customization`](ideas/viewer-ui-sound-customization.md) —
   User-customizable UI event sounds
+- [`viewer-ui-text-renderability-axis`](ideas/viewer-ui-text-renderability-axis.md)
+  — Skip emoji fonts that swash cannot paint (our parley fork)
 - [`viewer-upload-model`](ideas/viewer-upload-model.md) — Model / mesh upload
   wizard
 - [`viewer-window-attention-flash`](ideas/viewer-window-attention-flash.md) —
@@ -964,19 +966,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
-## in-progress (4)
-
-### viewer
-
-- [`viewer-ui-text-caret-grapheme-motion`](in-progress/viewer-ui-text-caret-grapheme-motion.md)
-  — Upstream issue — parley caret motion steps one codepoint, not one grapheme
-- [`viewer-ui-text-parley-pr-backdelete`](in-progress/viewer-ui-text-parley-pr-backdelete.md)
-  — Upstream PR — parley: grapheme-correct backdelete / delete
-- [`viewer-ui-text-parley-pr-vs16`](in-progress/viewer-ui-text-parley-pr-vs16.md)
-  — Upstream PR — parley: honour the emoji presentation selector (VS16)
-- [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
-  — Upstream issue — font selection cannot see glyph-format renderability
-
 ## bugs (7)
 
 ### viewer
@@ -1000,7 +989,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1816)
+## done (1818)
 
 ### protocol
 
@@ -3539,6 +3528,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-test-harness`](done/viewer-ui-test-harness.md) — UI test harness —
   headless layout assertions + an isolated gallery (blocked by
   `viewer-ui-widget-scaffold` (done))
+- [`viewer-ui-text-caret-grapheme-motion`](done/viewer-ui-text-caret-grapheme-motion.md)
+  — The caret steps over whole graphemes (our parley fork)
 - [`viewer-ui-text-emoji-presentation`](done/viewer-ui-text-emoji-presentation.md)
   — Honour emoji-presentation (VS16) over a text font's own glyph
 - [`viewer-ui-text-font-family-selection`](done/viewer-ui-text-font-family-selection.md)
@@ -3553,6 +3544,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-input-widget`](done/viewer-ui-text-input-widget.md) —
   Reusable text-input widget (EditableText + IME preedit) (blocked by
   `viewer-ui-widget-scaffold` (done))
+- [`viewer-ui-text-parley-pr-backdelete`](done/viewer-ui-text-parley-pr-backdelete.md)
+  — Backspace takes marks one by one where they are typed so (our parley fork)
 - [`viewer-ui-texture-picker`](done/viewer-ui-texture-picker.md) — Texture
   picker floater — choose a texture from inventory (blocked by
   `viewer-ui-widget-scaffold` (done))
@@ -5145,7 +5138,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-world-map`](done/gridspec-world-map.md) — World map blocks, items,
   layers and tiles on each grid
 
-## deferred (32)
+## deferred (33)
 
 ### protocol
 
@@ -5199,6 +5192,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-os-native-integration-windows`](deferred/viewer-os-native-integration-windows.md)
   — Windows native OS integration (file dialogs, OpenURI, notifications)
   (blocked by `viewer-os-portals-linux`)
+- [`viewer-parley-0-14-port`](deferred/viewer-parley-0-14-port.md) — Port our
+  parley fork to 0.14 when Bevy 0.21 is out
 - [`viewer-perf-gpu-particle-sim`](deferred/viewer-perf-gpu-particle-sim.md) —
   GPU compute particle simulation (+ raising the particle cap)
 - [`viewer-perf-media-upload-budget`](deferred/viewer-perf-media-upload-budget.md)
@@ -5236,7 +5231,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`server-lsl-lso-memory`](deferred/server-lsl-lso-memory.md) — Run an
   LSO-targeted script in LSO's 16 KB, as Second Life does
 
-## wont-do (24)
+## wont-do (25)
 
 ### protocol
 
@@ -5285,6 +5280,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   reset
 - [`viewer-ui-radial-menu-concentric-rings`](wont-do/viewer-ui-radial-menu-concentric-rings.md)
   — Concentric-ring pie menu (angle picks direction, distance picks ring)
+- [`viewer-ui-text-parley-pr-vs16`](wont-do/viewer-ui-text-parley-pr-vs16.md) —
+  Upstream PR — parley: honour the emoji presentation selector (VS16)
 - [`viewer-voice-morphing`](wont-do/viewer-voice-morphing.md) — Voice morphing
   (Vivox voice fonts)
 
