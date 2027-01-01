@@ -120,7 +120,7 @@ publish = false
 accesskit = { version = "0.24.1" }
 arc-swap = { version = "1.9.5" }
 async-lock = { version = "3.5.0" }
-async-trait = { version = "0.1.95" }
+async-trait = { version = "0.1.96" }
 base64 = { version = "0.23.1" }
 bytes = { version = "1.12.2" }
 clap = { version = "4.6.10" }
@@ -174,7 +174,7 @@ sl-secret-store = { path = "sl-secret-store", version = "0.1.0" }
 sl-settings = { path = "sl-settings", version = "0.1.0" }
 sl-test-assets = { path = "sl-test-assets", version = "0.1.0" }
 sl-test-meshes = { path = "sl-test-meshes", version = "0.1.0" }
-sl-types = { version = "0.13.5" }
+sl-types = { version = "0.13.6" }
 sl-viewer-ao = { path = "sl-viewer-ao", version = "0.1.0" }
 sl-viewer-asset-editors = { path = "sl-viewer-asset-editors", version = "0.1.0" }
 sl-viewer-audio = { path = "sl-viewer-audio", version = "0.1.0" }
@@ -219,7 +219,7 @@ sl-viewer-world-objects = { path = "sl-viewer-world-objects", version = "0.1.0" 
 sl-viewer-world-scene = { path = "sl-viewer-world-scene", version = "0.1.0" }
 sl-viewer-world-view = { path = "sl-viewer-world-view", version = "0.1.0" }
 sl-wire = { path = "sl-wire", version = "0.1.0" }
-thiserror = { version = "2.0.28" }
+thiserror = { version = "2.0.30" }
 time = { version = "0.3.55" }
 tokio = { version = "1.55.1" }
 toml = { version = "1.2.3" }

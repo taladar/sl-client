@@ -2277,7 +2277,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 === LICENSE Apache-2.0 === Apache License 2.0 ===
-used-by: ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, accesskit_winit 0.33.2, audio-codec-algorithms 0.8.1, aws-lc-sys 0.48.0, blake3 1.8.9, gl_generator 0.14.0, khronos_api 3.1.0, owned_ttf_parser 0.25.3, parry3d 0.31.1, ryu 1.0.23, spirv 0.4.0+sdk-1.4.341.0, sync_wrapper 1.0.3
+used-by: ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, accesskit_winit 0.33.2, audio-codec-algorithms 0.8.1, aws-lc-sys 0.48.0, blake3 1.8.9, gl_generator 0.14.0, khronos_api 3.1.0, owned_ttf_parser 0.25.3, parry3d 0.31.1, ryu 1.0.24, spirv 0.4.0+sdk-1.4.341.0, sync_wrapper 1.0.3
 
 Apache License
 Version 2.0, January 2004
@@ -4229,7 +4229,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 === LICENSE MIT === MIT License ===
-used-by: backtrace 0.3.77, cc 1.16.0, cfg-if 1.0.5, cmake 0.1.58, filetime 0.2.30, find-msvc-tools 0.1.18, jobserver 0.1.36, js-sys 0.3.109, openssl-probe 0.2.2, openssl-src 400.1.1+4.1.1, openssl-sys 0.9.119, pkg-config 0.3.34, rustc-demangle 0.1.28, scoped-tls 1.0.1, socket2 0.6.7, tikv-jemalloc-sys 0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72, tikv-jemallocator 0.8.0, wasm-bindgen-futures 0.4.82, wasm-bindgen-macro-support 0.2.132, wasm-bindgen-macro 0.2.132, wasm-bindgen-shared 0.2.132, wasm-bindgen 0.2.132, web-sys 0.3.109
+used-by: backtrace 0.3.77, cc 1.17.0, cfg-if 1.0.5, cmake 0.1.58, filetime 0.2.30, find-msvc-tools 0.1.19, jobserver 0.1.36, js-sys 0.3.109, openssl-probe 0.2.2, openssl-src 400.1.1+4.1.1, openssl-sys 0.9.119, pkg-config 0.3.34, rustc-demangle 0.1.28, scoped-tls 1.0.1, socket2 0.6.7, tikv-jemalloc-sys 0.8.0+5.4.0-1-g27ab18cd0c6e61b78bd38b900d106509f257fd72, tikv-jemallocator 0.8.0, wasm-bindgen-futures 0.4.82, wasm-bindgen-macro-support 0.2.132, wasm-bindgen-macro 0.2.132, wasm-bindgen-shared 0.2.132, wasm-bindgen 0.2.132, web-sys 0.3.109
 
 Copyright (c) 2014 Alex Crichton
 
@@ -6595,7 +6595,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 === LICENSE MIT === MIT License ===
-used-by: smallvec 1.16.7
+used-by: smallvec 1.16.8
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -7447,7 +7447,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 === LICENSE MIT === MIT License ===
-used-by: downcast-rs 1.2.1, downcast-rs 2.0.2
+used-by: downcast-rs 1.2.1, downcast-rs 2.0.3
 
 Copyright (c) 2020 Ashish Myles and contributors
 
@@ -8430,7 +8430,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 === LICENSE MIT === MIT License ===
-used-by: zbus 5.19.3, zbus_macros 5.19.3, zbus_names 4.3.5, zbus_xml 5.2.1, zvariant 5.15.2, zvariant_derive 5.15.1
+used-by: zbus 5.19.3, zbus_macros 5.19.3, zbus_names 4.3.5, zbus_xml 5.2.1, zvariant 5.15.3, zvariant_derive 5.15.1
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 
@@ -9296,7 +9296,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 === LICENSE MIT === MIT License ===
-used-by: lru 0.19.3
+used-by: lru 0.19.4
 
 MIT License
 
@@ -10730,7 +10730,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 === LICENSE MIT === MIT License ===
-used-by: accesskit_atspi_common 0.19.1, bevy_scene_macros 0.20.1, bevy_flair_core 0.9.0, bevy_flair_core_macros 0.9.0, bevy_flair_css_parser 0.9.0, bevy_flair_style 0.9.0, accesskit 0.24.1, accesskit_consumer 0.38.0, accesskit_ios 0.1.2, accesskit_macos 0.26.3, accesskit_unix 0.22.1, accesskit_windows 0.34.0, block2 0.5.1, block2 0.6.2, byteorder_slice 3.0.0, cef-dll-sys 158.1.1+158.0.7, cef 158.1.1+158.0.7, constgebra 0.1.4, dasp_sample 0.11.0, derive-into-owned 0.2.0, dispatch2 0.3.1, dispatch 0.2.0, download-cef 3.0.1, dpi 0.1.2, etherparse 0.21.2, firewheel-core 0.15.0, firewheel-cpal 0.15.0, firewheel-graph 0.15.0, firewheel-macros 0.15.1, firewheel-nodes 0.15.0, firewheel-symphonium 0.15.0, fluent-langneg 0.13.1, gilrs-core 0.6.8, gilrs 0.11.2, http-serde 2.1.1, intl_pluralrules 7.0.2, jni-macros 0.22.5, jni-sys-macros 0.4.1, jni 0.22.5, keyed_priority_queue 0.4.2, kinded 0.5.1, kinded_macros 0.5.1, lerp 0.5.0, lewton 0.10.2, libm 0.2.16, md5 0.8.1, meshopt 0.7.0, mlua-sys 0.14.0, mutants 0.0.3, ndk-context 0.1.1, ndk-sys 0.6.0+11769913, ndk 0.9.0, nutype 0.8.1, nutype_macros 0.8.1, objc-sys 0.3.5, objc2-app-kit 0.2.2, objc2-app-kit 0.3.2, objc2-audio-toolbox 0.3.2, objc2-avf-audio 0.3.2, objc2-core-audio-types 0.3.2, objc2-core-audio 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, objc2-io-kit 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-ui-kit 0.2.2, objc2-uniform-type-identifiers 0.3.2, objc2 0.5.3, objc2 0.6.5, profiling-procmacros 1.0.18, profiling 1.0.18, r-efi 5.3.0, r-efi 7.2.0, rstar 0.13.1, rustls-platform-verifier-android 0.2.0, simd_helpers 0.1.1, sl-map-apis 0.13.9, sl-types 0.13.5, stats_alloc 0.1.10, type-map 0.5.1, uniform-cubic-splines 0.5.2, uuid-rng-internal 1.30.1, wesl-core 0.1.0, wesl-macros 0.6.0, wesl 0.6.0, wgsl-parse 0.6.0, wgsl-types 0.6.0, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.100.0, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows 0.62.2, windows_aarch64_gnullvm 0.52.6, windows_aarch64_gnullvm 0.53.1, windows_aarch64_msvc 0.52.6, windows_aarch64_msvc 0.53.1, windows_i686_gnu 0.52.6, windows_i686_gnu 0.53.1, windows_i686_gnullvm 0.52.6, windows_i686_gnullvm 0.53.1, windows_i686_msvc 0.52.6, windows_i686_msvc 0.53.1, windows_x86_64_gnu 0.52.6, windows_x86_64_gnu 0.53.1, windows_x86_64_gnullvm 0.52.6, windows_x86_64_gnullvm 0.53.1, windows_x86_64_msvc 0.52.6, windows_x86_64_msvc 0.53.1
+used-by: accesskit_atspi_common 0.19.1, bevy_scene_macros 0.20.1, bevy_flair_core 0.9.0, bevy_flair_core_macros 0.9.0, bevy_flair_css_parser 0.9.0, bevy_flair_style 0.9.0, accesskit 0.24.1, accesskit_consumer 0.38.0, accesskit_ios 0.1.2, accesskit_macos 0.26.3, accesskit_unix 0.22.1, accesskit_windows 0.34.0, block2 0.5.1, block2 0.6.2, byteorder_slice 3.0.0, cef-dll-sys 158.1.1+158.0.7, cef 158.1.1+158.0.7, constgebra 0.1.4, dasp_sample 0.11.0, derive-into-owned 0.2.0, dispatch2 0.3.1, dispatch 0.2.0, download-cef 3.0.1, dpi 0.1.2, etherparse 0.21.2, firewheel-core 0.15.0, firewheel-cpal 0.15.0, firewheel-graph 0.15.0, firewheel-macros 0.15.1, firewheel-nodes 0.15.0, firewheel-symphonium 0.15.0, fluent-langneg 0.13.1, gilrs-core 0.6.8, gilrs 0.11.2, http-serde 2.1.1, intl_pluralrules 7.0.2, jni-macros 0.22.5, jni-sys-macros 0.4.1, jni 0.22.5, keyed_priority_queue 0.4.2, kinded 0.5.1, kinded_macros 0.5.1, lerp 0.5.0, lewton 0.10.2, libm 0.2.16, md5 0.8.1, meshopt 0.7.0, mlua-sys 0.14.0, mutants 0.0.3, ndk-context 0.1.1, ndk-sys 0.6.0+11769913, ndk 0.9.0, nutype 0.8.1, nutype_macros 0.8.1, objc-sys 0.3.5, objc2-app-kit 0.2.2, objc2-app-kit 0.3.2, objc2-audio-toolbox 0.3.2, objc2-avf-audio 0.3.2, objc2-core-audio-types 0.3.2, objc2-core-audio 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-services 0.3.2, objc2-core-text 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, objc2-io-kit 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-ui-kit 0.2.2, objc2-uniform-type-identifiers 0.3.2, objc2 0.5.3, objc2 0.6.5, profiling-procmacros 1.0.18, profiling 1.0.18, r-efi 5.3.0, r-efi 7.2.0, rstar 0.13.1, rustls-platform-verifier-android 0.2.0, simd_helpers 0.1.1, sl-map-apis 0.13.10, sl-types 0.13.6, stats_alloc 0.1.10, type-map 0.5.1, uniform-cubic-splines 0.5.2, uuid-rng-internal 1.30.1, wesl-core 0.1.0, wesl-macros 0.6.0, wesl 0.6.0, wgsl-parse 0.6.0, wgsl-types 0.6.0, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.100.0, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.101.0, windows-result 0.101.0, windows-result 0.4.1, windows-strings 0.101.0, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.60.2, windows-sys 0.61.2, windows-targets 0.52.6, windows-targets 0.53.5, windows-threading 0.2.1, windows 0.62.2, windows_aarch64_gnullvm 0.52.6, windows_aarch64_gnullvm 0.53.1, windows_aarch64_msvc 0.52.6, windows_aarch64_msvc 0.53.1, windows_i686_gnu 0.52.6, windows_i686_gnu 0.53.1, windows_i686_gnullvm 0.52.6, windows_i686_gnullvm 0.53.1, windows_i686_msvc 0.52.6, windows_i686_msvc 0.53.1, windows_x86_64_gnu 0.52.6, windows_x86_64_gnu 0.53.1, windows_x86_64_gnullvm 0.52.6, windows_x86_64_gnullvm 0.53.1, windows_x86_64_msvc 0.52.6, windows_x86_64_msvc 0.53.1
 
 MIT License
 
@@ -11104,7 +11104,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 === LICENSE MIT === MIT License ===
-used-by: adler2 2.0.1, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.7.0, async-lock 3.5.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, async-trait 0.1.95, atomic-waker 1.1.2, blocking 1.7.0, camino 1.2.6, cargo-platform 0.3.5, cargo_metadata 0.23.1, concurrent-queue 2.5.0, ctrlc 3.5.4, displaydoc 0.2.7, dtoa 1.0.11, endi 1.1.1, erased-serde 0.4.12, evdev 0.13.2, event-listener-strategy 0.5.4, event-listener 5.4.2, fastrand 2.5.0, fs-err 3.3.3, futures-lite 2.7.0, glam 0.33.12, glamx 0.3.1, gstreamer-app-sys 0.25.4, gstreamer-app 0.25.2, gstreamer-base-sys 0.25.4, gstreamer-base 0.25.4, gstreamer-sys 0.25.4, gstreamer-video-sys 0.25.4, gstreamer-video 0.25.4, gstreamer 0.25.4, hermit-abi 0.5.3, hexasphere 19.0.0, home 0.5.12, inventory 0.3.29, itoa 1.0.19, khronos-egl 6.0.0, lazy_static 1.5.1, lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-util 1.0.7, lexical-write-float 1.0.6, lexical-write-integer 1.0.6, lexical 7.0.5, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, lsp-server 0.10.0, num_enum 0.7.7, num_enum_derive 0.7.7, once_cell 1.21.4, option-operations 0.6.1, ordered-stream 0.2.1, parking 2.2.1, paste 1.0.15, pastey 0.1.1, pastey 0.2.4, pin-project-internal 1.2.0, pin-project-lite 0.2.19, pin-project 1.2.0, piper 0.2.5, polling 3.12.0, portable-atomic-util 0.2.8, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.113, quote 1.0.47, ratelimit 2.0.0, rustc-hash 1.1.0, rustix 0.38.44, rustix 1.1.7, rustversion 1.0.23, semver 1.0.28, send_wrapper 0.6.0, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.158, serde_repr 0.1.21, serde_yaml 0.9.34+deprecated, servo_arc 0.4.3, simd_cesu8 1.2.1, smol_str 0.2.2, syn 1.0.109, syn 2.0.119, syn 3.0.14, system-deps 9.0.1, thiserror-impl 1.0.69, thiserror-impl 2.0.28, thiserror 1.0.69, thiserror 2.0.28, typeid 1.0.3, unic-langid-impl 0.9.6, unic-langid-macros-impl 0.9.6, unic-langid-macros 0.9.6, unic-langid 0.9.6, unicode-ident 1.0.27, unsafe-libyaml 0.2.11, unsynn 0.3.0, utf8-zero 0.8.1, wasi 0.11.1+wasi-snapshot-preview1, wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1, x11-dl 2.21.0, zbus-lockstep-macros 0.5.2, zbus-lockstep 0.5.2, zmij 1.0.23, zvariant_utils 4.2.1
+used-by: adler2 2.0.1, anyhow 1.0.106, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.7.0, async-lock 3.5.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, async-trait 0.1.96, atomic-waker 1.1.2, blocking 1.7.0, camino 1.2.6, cargo-platform 0.3.5, cargo_metadata 0.23.1, concurrent-queue 2.5.0, ctrlc 3.5.4, displaydoc 0.2.7, dtoa 1.0.11, endi 1.1.1, erased-serde 0.4.12, evdev 0.13.2, event-listener-strategy 0.5.4, event-listener 5.4.2, fastrand 2.5.0, fs-err 3.3.3, futures-lite 2.7.0, glam 0.33.12, glamx 0.3.1, gstreamer-app-sys 0.25.4, gstreamer-app 0.25.2, gstreamer-base-sys 0.25.4, gstreamer-base 0.25.4, gstreamer-sys 0.25.4, gstreamer-video-sys 0.25.4, gstreamer-video 0.25.4, gstreamer 0.25.4, hermit-abi 0.5.3, hexasphere 19.0.0, home 0.5.12, inventory 0.3.29, itoa 1.0.19, khronos-egl 6.0.0, lazy_static 1.5.1, lexical-core 1.0.6, lexical-parse-float 1.0.6, lexical-parse-integer 1.0.6, lexical-util 1.0.7, lexical-write-float 1.0.6, lexical-write-integer 1.0.6, lexical 7.0.5, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, lsp-server 0.10.0, num_enum 0.7.7, num_enum_derive 0.7.7, once_cell 1.21.4, option-operations 0.6.1, ordered-stream 0.2.1, parking 2.2.1, paste 1.0.15, pastey 0.1.1, pastey 0.2.4, pin-project-internal 1.2.0, pin-project-lite 0.2.19, pin-project 1.2.0, piper 0.2.5, polling 3.12.0, portable-atomic-util 0.2.8, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.113, quote 1.0.47, ratelimit 2.0.0, rustc-hash 1.1.0, rustix 0.38.44, rustix 1.1.7, rustversion 1.0.23, semver 1.0.28, send_wrapper 0.6.0, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.158, serde_repr 0.1.21, serde_yaml 0.9.34+deprecated, servo_arc 0.4.3, simd_cesu8 1.2.1, smol_str 0.2.2, syn 1.0.109, syn 2.0.119, syn 3.0.15, system-deps 9.0.1, thiserror-impl 1.0.69, thiserror-impl 2.0.30, thiserror 1.0.69, thiserror 2.0.30, typeid 1.0.3, unic-langid-impl 0.9.6, unic-langid-macros-impl 0.9.6, unic-langid-macros 0.9.6, unic-langid 0.9.6, unicode-ident 1.0.27, unsafe-libyaml 0.2.11, unsynn 0.3.0, utf8-zero 0.8.1, wasi 0.11.1+wasi-snapshot-preview1, wasip2 1.0.4+wasi-0.2.12, wit-bindgen 0.57.1, x11-dl 2.21.0, zbus-lockstep-macros 0.5.2, zbus-lockstep 0.5.2, zmij 1.0.23, zvariant_utils 4.2.2
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -11499,7 +11499,7 @@ SOFTWARE.
 
 
 === LICENSE MIT === MIT License ===
-used-by: aho-corasick 1.1.5, byteorder-lite 0.1.0, byteorder 1.5.1, jiff-core 1.1.1, jiff-tzdb-platform 1.0.0, jiff-tzdb 1.0.0, jiff 1.1.1, memchr 2.8.4, walkdir 2.5.1
+used-by: aho-corasick 1.1.5, byteorder-lite 0.1.0, byteorder 1.5.1, jiff-core 1.1.2, jiff-tzdb-platform 1.0.0, jiff-tzdb 1.0.1, jiff 1.2.0, memchr 2.8.4, walkdir 2.5.1
 
 The MIT License (MIT)
 
