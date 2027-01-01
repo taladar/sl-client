@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 139 |
-| ready | 223 |
+| ready | 224 |
 | blocked | 31 |
 | in-progress | 0 |
 | bugs | 7 |
 | done | 1818 |
 | deferred | 33 |
 | wont-do | 25 |
-| **total** | **2276** |
+| **total** | **2277** |
 
 ## ideas (139)
 
@@ -333,7 +333,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
   — Measure OpenSim again on 0.9.3.1 and .NET 8
 
-## ready (223)
+## ready (224)
 
 ### viewer
 
@@ -835,6 +835,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-styling-interaction-tests`](ready/viewer-ui-styling-interaction-tests.md)
   — bevy_flair state styling under synthetic hover and focus (blocked by
   `viewer-ui-interaction-harness` (done))
+- [`viewer-ui-text-complex-script-segmentation`](ready/viewer-ui-text-complex-script-segmentation.md)
+  — Word and line breaks by dictionary for Thai, Lao, Khmer, Burmese and CJK
 - [`viewer-url-context-menus`](ready/viewer-url-context-menus.md) — Right-click
   context menus on linkified text and names
 - [`viewer-usb-route-map-display`](ready/viewer-usb-route-map-display.md) — USB
