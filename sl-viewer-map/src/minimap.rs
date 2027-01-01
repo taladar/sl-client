@@ -391,6 +391,8 @@ struct MinimapState {
     agent: Option<(f64, f64, f32)>,
     /// The composited image size, in pixels.
     surface_px: UVec2,
+    /// Image pixels per logical pixel of the surface node.
+    px_per_logical: f32,
     /// The cursor position over the surface, in image pixels.
     cursor: Option<Vec2>,
     /// The cursor position over the surface, in logical node pixels (for
@@ -494,6 +496,7 @@ impl Default for MinimapState {
             origin: None,
             agent: None,
             surface_px: UVec2::new(64, 64),
+            px_per_logical: 1.0,
             cursor: None,
             cursor_node: None,
             object_layer: Arc::new(LayerRaster::default()),
@@ -795,10 +798,6 @@ const COMPASS_FONT_SIZE: f32 = 12.0;
 /// The tooltip font size.
 const TOOLTIP_FONT_SIZE: f32 = 12.0;
 
-/// The largest composited image side, in pixels (the reference caps its layer
-/// rasters at 512 too; a larger widget upscales).
-const MAX_SURFACE_PX: u32 = 512;
-
 /// The minimap floater's [`FloaterSpec`] — shared with the `FLOATERS` registry,
 /// so the swept window is the one the viewer spawns.
 ///
@@ -888,7 +887,8 @@ fn spawn_minimap_content(
                 min_height: Val::Px(MIN_SIZE),
                 ..default()
             },
-            ImageNode::new(image),
+            // The image follows the node's size, never the other way round.
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
             RelativeCursorPosition::default(),
             Pickable {
                 should_block_lower: true,
@@ -1359,12 +1359,11 @@ fn drive_minimap_view(
     // Surface sizing: match the composited image to the laid-out node, capped.
     if let Ok(node) = computed.get(ui.surface) {
         let size = node.size();
-        let width = surface_dimension(size.x);
-        let height = surface_dimension(size.y);
-        if width >= 16 && height >= 16 && UVec2::new(width, height) != state.surface_px {
-            state.surface_px = UVec2::new(width, height);
+        let image_px = minimap_math::surface_image_size(size);
+        if image_px.min_element() >= 16 && image_px != state.surface_px {
+            state.surface_px = image_px;
             if images
-                .insert(ui.image.id(), blank_surface(width, height))
+                .insert(ui.image.id(), blank_surface(image_px.x, image_px.y))
                 .is_err()
             {
                 warn!("minimap: could not resize the surface image");
@@ -1375,6 +1374,7 @@ fn drive_minimap_view(
         }
         // The cursor, in image pixels and in logical node pixels.
         let logical = vec2_scale(size, node.inverse_scale_factor());
+        state.px_per_logical = minimap_math::surface_px_per_logical(state.surface_px, logical);
         state.cursor = None;
         state.cursor_node = None;
         if let Ok(relative) = cursors.get(ui.surface)
@@ -1453,19 +1453,6 @@ const DEFAULT_OPACITY: f32 = 0.66;
 /// (floored so the map never vanishes entirely).
 const fn surface_tint(opacity: f32) -> Color {
     Color::srgba(1.0, 1.0, 1.0, opacity.clamp(0.05, 1.0))
-}
-
-/// A laid-out node dimension as a surface pixel count, capped.
-fn surface_dimension(value: f32) -> u32 {
-    let clamped = value.clamp(0.0, 4096.0);
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to [0, 4096] just above"
-    )]
-    let out = (clamped.round() as u32).min(MAX_SURFACE_PX);
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -3076,8 +3063,10 @@ fn on_minimap_drag(
     state.dragging = true;
     state.centering = false;
     // Screen y grows downward; the pan's frame has +y toward the top edge.
-    state.pan.x += drag.delta.x;
-    state.pan.y -= drag.delta.y;
+    // The pan is in image pixels, the drag in logical ones.
+    let travel = vec2_scale(drag.delta, state.px_per_logical);
+    state.pan.x += travel.x;
+    state.pan.y -= travel.y;
 }
 
 /// The end of a drag re-enables auto-centring. Inert on a specimen (see
@@ -3881,7 +3870,7 @@ pub fn spawn_minimap_specimen(commands: &mut Commands, parent: Entity, _cx: Elem
     let parts = spawn_minimap_content(commands, parent, SPECIMEN_SURFACE);
     commands.entity(parts.surface).insert(ImageNode {
         color: surface_tint(DEFAULT_OPACITY),
-        ..ImageNode::new(SPECIMEN_SURFACE)
+        ..ImageNode::new(SPECIMEN_SURFACE).with_mode(NodeImageMode::Stretch)
     });
 
     // The compass labels: the live placement, at an estimated label size,

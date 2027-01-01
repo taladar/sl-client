@@ -417,6 +417,8 @@ struct WorldMapState {
     view: WorldMapView,
     /// The composited image size, in pixels.
     surface_px: UVec2,
+    /// Image pixels per logical pixel of the surface node.
+    px_per_logical: f32,
     /// The cursor position over the surface, in image pixels.
     cursor: Option<Vec2>,
     /// The cursor position over the surface, in logical node pixels.
@@ -477,6 +479,7 @@ impl Default for WorldMapState {
                 size: Vec2::new(64.0, 64.0),
             },
             surface_px: UVec2::new(64, 64),
+            px_per_logical: 1.0,
             cursor: None,
             cursor_node: None,
             agent: None,
@@ -605,10 +608,6 @@ const PANEL_FONT_SIZE: f32 = 12.0;
 
 /// The region-name label font size.
 const LABEL_FONT_SIZE: f32 = 11.0;
-
-/// The largest composited image side, in pixels (matches the minimap's cap; a
-/// larger widget upscales).
-const MAX_SURFACE_PX: u32 = 512;
 
 /// The most search-result rows shown.
 const MAX_RESULTS: usize = 30;
@@ -755,7 +754,8 @@ fn spawn_world_map_content(
                 min_height: Val::Px(64.0),
                 ..default()
             },
-            ImageNode::new(image),
+            // The image follows the node's size, never the other way round.
+            ImageNode::new(image).with_mode(NodeImageMode::Stretch),
             RelativeCursorPosition::default(),
             Pickable {
                 should_block_lower: true,
@@ -1657,12 +1657,11 @@ fn drive_world_map_view(
     // Surface sizing: match the composited image to the laid-out node, capped.
     if let Ok(node) = computed.get(ui.surface) {
         let size = node.size();
-        let width = surface_dimension(size.x);
-        let height = surface_dimension(size.y);
-        if width >= 16 && height >= 16 && UVec2::new(width, height) != state.surface_px {
-            state.surface_px = UVec2::new(width, height);
+        let image_px = minimap_math::surface_image_size(size);
+        if image_px.min_element() >= 16 && image_px != state.surface_px {
+            state.surface_px = image_px;
             if images
-                .insert(ui.image.id(), blank_surface(width, height))
+                .insert(ui.image.id(), blank_surface(image_px.x, image_px.y))
                 .is_err()
             {
                 warn!("world map: could not resize the surface image");
@@ -1670,6 +1669,7 @@ fn drive_world_map_view(
             state.last_stamp = None;
         }
         let logical = vec2_scale(size, node.inverse_scale_factor());
+        state.px_per_logical = minimap_math::surface_px_per_logical(state.surface_px, logical);
         state.cursor = None;
         state.cursor_node = None;
         if let Ok(relative) = cursors.get(ui.surface)
@@ -1706,19 +1706,6 @@ fn origin_global(origin: Option<RegionHandle>) -> (f64, f64) {
     };
     let (east, north) = origin.global_coordinates();
     (f64::from(east), f64::from(north))
-}
-
-/// A laid-out node dimension as a surface pixel count, capped.
-fn surface_dimension(value: f32) -> u32 {
-    let clamped = value.clamp(0.0, 4096.0);
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to [0, 4096] just above"
-    )]
-    let out = (clamped.round() as u32).min(MAX_SURFACE_PX);
-    out
 }
 
 /// Keep the selected-location block in step: push a click-selected position
@@ -3114,8 +3101,10 @@ fn on_world_map_drag(drag: On<PointerDrag>, state: Option<ResMut<WorldMapState>>
     if ppm <= 0.0 {
         return;
     }
-    state.center.0 -= f64::from(drag.delta.x) / ppm;
-    state.center.1 += f64::from(drag.delta.y) / ppm;
+    // The view is in image pixels, the drag in logical ones.
+    let travel = vec2_scale(drag.delta, state.px_per_logical);
+    state.center.0 -= f64::from(travel.x) / ppm;
+    state.center.1 += f64::from(travel.y) / ppm;
 }
 
 /// A scroll wheel over the surface zooms toward the cursor.
@@ -3856,25 +3845,24 @@ pub fn spawn_world_map_element(commands: &mut Commands, parent: Entity, cx: Elem
 /// default scale, sized like the surface of the floater at its default size.
 fn specimen_view() -> WorldMapView {
     let region_width = f64::from(REGION_WIDTH_METRES);
-    let width = surface_dimension(DEFAULT_SIZE.x - SIDE_WIDTH - 6.0);
-    let height = surface_dimension(DEFAULT_SIZE.y);
+    let image_px = minimap_math::surface_image_size(Vec2::new(
+        DEFAULT_SIZE.x - SIDE_WIDTH - 6.0,
+        DEFAULT_SIZE.y,
+    ));
     WorldMapView {
         center_east: (f64::from(SPECIMEN_GRID.0) + 0.5) * region_width,
         center_north: (f64::from(SPECIMEN_GRID.1) + 0.5) * region_width,
         scale: world_map_math::WORLD_MAP_SCALE_DEFAULT,
         size: Vec2::new(
-            minimap_math::u32_to_f32(width),
-            minimap_math::u32_to_f32(height),
+            minimap_math::u32_to_f32(image_px.x),
+            minimap_math::u32_to_f32(image_px.y),
         ),
     }
 }
 
 /// A view's surface size, in whole pixels.
 fn view_px(view: &WorldMapView) -> UVec2 {
-    UVec2::new(
-        surface_dimension(view.size.x),
-        surface_dimension(view.size.y),
-    )
+    minimap_math::surface_image_size(view.size)
 }
 
 /// The specimen's region records and item layers, as the map-block and
@@ -4545,6 +4533,90 @@ mod tests {
         };
     }
 
+    /// A world map of nothing but its window and its surface.
+    fn ui_of(root: bevy::prelude::Entity, surface: bevy::prelude::Entity) -> super::WorldMapUi {
+        use bevy::prelude::{Entity, Handle};
+        super::WorldMapUi {
+            root,
+            surface,
+            image: Handle::default(),
+            tooltip: Entity::PLACEHOLDER,
+            tooltip_text: Entity::PLACEHOLDER,
+            search_field: Entity::PLACEHOLDER,
+            results: Entity::PLACEHOLDER,
+            location_text: Entity::PLACEHOLDER,
+            field_x: Entity::PLACEHOLDER,
+            field_y: Entity::PLACEHOLDER,
+            field_z: Entity::PLACEHOLDER,
+            friends_combo: Entity::PLACEHOLDER,
+            landmarks_combo: Entity::PLACEHOLDER,
+            labels: Vec::new(),
+        }
+    }
+
+    /// The cursor near the top edge of a map taller than the largest image
+    /// stands on the spot drawn there: the image is enlarged by one factor in
+    /// both directions, so the spot is as far from the centre as that says.
+    #[test]
+    fn a_cursor_near_the_edge_of_a_tall_world_map_is_on_the_spot_drawn_there() {
+        use bevy::prelude::{Assets, Image, UVec2, Update, Vec2};
+        let mut app = App::new();
+        let center = (1000.5 * 256.0, 1000.5 * 256.0);
+        // 128 px a region, so 2 m an image pixel.
+        let state = super::WorldMapState {
+            center,
+            centered: true,
+            scale: 128.0,
+            scale_loaded: true,
+            ..super::WorldMapState::default()
+        };
+        app.insert_resource(state)
+            .insert_resource(crate::settings::ViewerSettings::from_store_for_test(
+                sl_settings::SettingsStore::new(),
+            ))
+            .init_resource::<bevy::prelude::Time>()
+            .init_resource::<sl_client_bevy::SlIdentity>()
+            .init_resource::<super::AvatarState>()
+            .init_resource::<crate::world_api::TerrainState>()
+            .init_resource::<Assets<Image>>()
+            .add_systems(Update, super::drive_world_map_view);
+        let world = app.world_mut();
+        let root = world.spawn(crate::ui::UiPanelShown(true)).id();
+        // The cursor 100 px right of the centre and 10 px under the top edge.
+        let surface = world
+            .spawn((
+                bevy::ui::ComputedNode {
+                    size: Vec2::new(400.0, 590.0),
+                    inverse_scale_factor: 1.0,
+                    ..bevy::ui::ComputedNode::default()
+                },
+                bevy::ui::RelativeCursorPosition {
+                    cursor_over: true,
+                    normalized: Some(Vec2::new(0.25, 10.0 / 590.0 - 0.5)),
+                },
+            ))
+            .id();
+        world.insert_resource(ui_of(root, surface));
+        app.update();
+
+        let state = app.world().resource::<super::WorldMapState>();
+        assert_eq!(state.surface_px, UVec2::new(347, 512));
+        let under_cursor = state
+            .cursor
+            .map(|cursor| state.view.global_from_view(cursor));
+        let metres_per_px = 2.0 * 512.0 / 590.0;
+        let (east, north) = (
+            center.0 + 100.0 * metres_per_px,
+            center.1 + 285.0 * metres_per_px,
+        );
+        // Within a metre: the image's width is rounded to whole pixels.
+        assert!(
+            under_cursor
+                .is_some_and(|spot| (spot.0 - east).abs() < 1.0 && (spot.1 - north).abs() < 1.0),
+            "{under_cursor:?}, not ({east}, {north})"
+        );
+    }
+
     /// A still world map rewrites none of its region labels: a `Node` written
     /// every frame trips the UI layout gate into a full relayout on every frame
     /// the map is open. A pan still moves the label.
@@ -4580,22 +4652,7 @@ mod tests {
                 ..bevy::ui::ComputedNode::default()
             })
             .id();
-        world.insert_resource(super::WorldMapUi {
-            root,
-            surface,
-            image: bevy::prelude::Handle::default(),
-            tooltip: bevy::prelude::Entity::PLACEHOLDER,
-            tooltip_text: bevy::prelude::Entity::PLACEHOLDER,
-            search_field: bevy::prelude::Entity::PLACEHOLDER,
-            results: bevy::prelude::Entity::PLACEHOLDER,
-            location_text: bevy::prelude::Entity::PLACEHOLDER,
-            field_x: bevy::prelude::Entity::PLACEHOLDER,
-            field_y: bevy::prelude::Entity::PLACEHOLDER,
-            field_z: bevy::prelude::Entity::PLACEHOLDER,
-            friends_combo: bevy::prelude::Entity::PLACEHOLDER,
-            landmarks_combo: bevy::prelude::Entity::PLACEHOLDER,
-            labels: Vec::new(),
-        });
+        world.insert_resource(ui_of(root, surface));
 
         // The first frame grows the pool; the second places and names it.
         app.update();
@@ -4668,20 +4725,9 @@ mod tests {
         let tooltip = world.spawn((Node::default(), Visibility::Hidden)).id();
         let tooltip_text = world.spawn(Text::default()).id();
         world.insert_resource(super::WorldMapUi {
-            root,
-            surface: bevy::prelude::Entity::PLACEHOLDER,
-            image: bevy::prelude::Handle::default(),
             tooltip,
             tooltip_text,
-            search_field: bevy::prelude::Entity::PLACEHOLDER,
-            results: bevy::prelude::Entity::PLACEHOLDER,
-            location_text: bevy::prelude::Entity::PLACEHOLDER,
-            field_x: bevy::prelude::Entity::PLACEHOLDER,
-            field_y: bevy::prelude::Entity::PLACEHOLDER,
-            field_z: bevy::prelude::Entity::PLACEHOLDER,
-            friends_combo: bevy::prelude::Entity::PLACEHOLDER,
-            landmarks_combo: bevy::prelude::Entity::PLACEHOLDER,
-            labels: Vec::new(),
+            ..ui_of(root, bevy::prelude::Entity::PLACEHOLDER)
         });
         let placed = |app: &App| {
             let node = app.world().get::<Node>(tooltip)?;

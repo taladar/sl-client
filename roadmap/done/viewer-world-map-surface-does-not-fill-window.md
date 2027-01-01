@@ -2,7 +2,7 @@
 id: viewer-world-map-surface-does-not-fill-window
 title: The world map leaves bars above and below it in a tall window
 topic: viewer
-status: bugs
+status: done
 origin: a screenshot taken for viewer-world-map-tracking-teleport (2026-12-31)
 refs: [viewer-world-map-floater, viewer-world-map-tracking-teleport]
 ---
@@ -32,3 +32,19 @@ so the further it is from the middle. That is not measured yet.
 Scale both sides by one factor where the cap applies, so that the image keeps
 the node's aspect, and test that a click near the top edge selects the spot
 drawn there. The minimap has the same cap; check it as well.
+
+## Done (2027-01-01)
+
+- Both maps size their image by `surface_image_size`
+  (`sl-viewer-kit/src/minimap_math.rs`): where the longer side is over the cap,
+  both are scaled by one factor. The image is stretched over the node, so it
+  leaves no bar and has no say in the layout.
+- A drag moved the view by logical pixels where the view counts image pixels, so
+  the map ran ahead of or behind the cursor wherever the two differ: above the
+  cap, and on a display scale other than 1. Both maps now convert it
+  (`surface_px_per_logical`).
+
+A unit test checks that the cursor near the top edge of a tall map is on the
+spot drawn there, and the end-to-end test
+`the_world_map_is_drawn_up_to_its_edge_and_follows_a_drag` that a spot dragged
+to 20 px under the top edge is drawn there.

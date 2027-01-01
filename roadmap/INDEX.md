@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 225 |
 | blocked | 31 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1812 |
+| bugs | 7 |
+| done | 1813 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2274** |
@@ -983,7 +983,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -998,8 +998,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
-- [`viewer-world-map-surface-does-not-fill-window`](bugs/viewer-world-map-surface-does-not-fill-window.md)
-  — The world map leaves bars above and below it in a tall window
 
 ### test
 
@@ -1008,7 +1006,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1812)
+## done (1813)
 
 ### protocol
 
@@ -3653,6 +3651,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-world-map-search-end-and-empty-cells`](done/viewer-world-map-search-end-and-empty-cells.md)
   — World map — say when a search found nothing, and when a clicked cell is
   empty
+- [`viewer-world-map-surface-does-not-fill-window`](done/viewer-world-map-surface-does-not-fill-window.md)
+  — The world map leaves bars above and below it in a tall window
 - [`viewer-world-map-tracking-teleport`](done/viewer-world-map-tracking-teleport.md)
   — World-map floater — tracking & teleport hand-off (blocked by
   `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done),

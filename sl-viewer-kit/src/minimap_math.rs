@@ -19,7 +19,7 @@
 //!   reference's `LLImageRaw`, so the layer-painting loops port verbatim; the
 //!   compositor flips while sampling.
 
-use bevy::math::Vec2;
+use bevy::math::{UVec2, Vec2};
 
 /// The width of a (classic) region in metres — the unit [`MapView::scale`] is
 /// expressed against.
@@ -196,6 +196,56 @@ pub fn auto_center_step(pan: Vec2, dt: f32) -> Vec2 {
     } else {
         eased
     }
+}
+
+// ---------------------------------------------------------------------------
+// Surface sizing.
+// ---------------------------------------------------------------------------
+
+/// The largest composited map image side, in pixels (the reference caps its
+/// layer rasters at 512 too; a larger widget upscales).
+const MAX_SURFACE_PX: f32 = 512.0;
+
+/// The size of the image composited for a map node laid out at `node` physical
+/// pixels: the node's own, or, where its longer side is over the cap, both
+/// sides scaled down by one factor, so that the image keeps the node's shape.
+#[must_use]
+pub fn surface_image_size(node: Vec2) -> UVec2 {
+    let longest = node.max_element();
+    let factor = if longest > MAX_SURFACE_PX {
+        MAX_SURFACE_PX / longest
+    } else {
+        1.0
+    };
+    UVec2::new(surface_side(node.x * factor), surface_side(node.y * factor))
+}
+
+/// One image side in whole pixels, within the cap.
+const fn surface_side(value: f32) -> u32 {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0.0..=512.0 and rounded before the cast"
+    )]
+    let out = value.clamp(0.0, MAX_SURFACE_PX).round() as u32;
+    out
+}
+
+/// Image pixels per logical pixel of the node showing the image: what turns a
+/// pointer's travel over a map into travel over its image. Read off the longer
+/// side, which rounding moves the least.
+#[must_use]
+pub fn surface_px_per_logical(image: UVec2, node_logical: Vec2) -> f32 {
+    let (pixels, logical) = if node_logical.x >= node_logical.y {
+        (image.x, node_logical.x)
+    } else {
+        (image.y, node_logical.y)
+    };
+    if logical <= 0.0 {
+        return 1.0;
+    }
+    u32_to_f32(pixels) / logical
 }
 
 // ---------------------------------------------------------------------------
@@ -1331,9 +1381,10 @@ mod tests {
         compass_label_offset, dot_radius, draw_avatar_glyph, draw_tracking, height_glyph,
         layer_raster_size, layer_texels_per_metre, minor_directions_visible, object_map_color,
         object_map_radius, object_on_map, render_object_point, render_parcel_region, render_point,
-        rescale_pan, rotation_for_camera, wheel_scale, zoom_to_cursor_pan,
+        rescale_pan, rotation_for_camera, surface_image_size, surface_px_per_logical, wheel_scale,
+        zoom_to_cursor_pan,
     };
-    use bevy::math::Vec2;
+    use bevy::math::{UVec2, Vec2};
     use pretty_assertions::{assert_eq, assert_ne};
 
     /// A default 200×200 north-up view at the default scale.
@@ -1449,6 +1500,44 @@ mod tests {
         assert!(stepped.x < 100.0);
         assert!(stepped.x > 0.0);
         assert_eq!(auto_center_step(Vec2::new(0.4, 0.4), 0.016), Vec2::ZERO);
+    }
+
+    /// A node within the cap gets an image of its own size, and a larger one
+    /// gets one of its own shape, whichever side is over the cap.
+    #[test]
+    fn a_surface_image_keeps_the_shape_of_its_node() {
+        for (node, image) in [
+            (Vec2::new(200.0, 300.0), UVec2::new(200, 300)),
+            (Vec2::new(512.0, 512.0), UVec2::new(512, 512)),
+            // The world map at its default size: 400 by 512 before.
+            (Vec2::new(400.0, 590.0), UVec2::new(347, 512)),
+            (Vec2::new(1024.0, 256.0), UVec2::new(512, 128)),
+            // Both sides over the cap: a square before.
+            (Vec2::new(1000.0, 2000.0), UVec2::new(256, 512)),
+            (Vec2::new(8192.0, 4096.0), UVec2::new(512, 256)),
+            (Vec2::ZERO, UVec2::ZERO),
+        ] {
+            assert_eq!(surface_image_size(node), image, "the image of {node}");
+        }
+    }
+
+    /// Pointer travel is scaled by the cap and by the display's scale factor.
+    #[test]
+    fn surface_px_per_logical_follows_the_cap_and_the_display_scale() {
+        for (physical, display_scale, expected) in [
+            (Vec2::new(200.0, 300.0), 1.0, 1.0),
+            (Vec2::new(300.0, 450.0), 1.5, 1.5),
+            (Vec2::new(512.0, 1024.0), 1.0, 0.5),
+            (Vec2::new(1024.0, 512.0), 2.0, 1.0),
+        ] {
+            let logical = Vec2::new(physical.x / display_scale, physical.y / display_scale);
+            let ratio = surface_px_per_logical(surface_image_size(physical), logical);
+            assert!(
+                (ratio - expected).abs() < 1.0e-5,
+                "{physical} at {display_scale}: {ratio}, not {expected}"
+            );
+        }
+        assert!((surface_px_per_logical(UVec2::new(64, 64), Vec2::ZERO) - 1.0).abs() < 1.0e-5);
     }
 
     #[test]

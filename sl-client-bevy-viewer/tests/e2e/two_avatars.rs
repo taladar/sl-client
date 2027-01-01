@@ -2007,6 +2007,92 @@ pub(crate) mod test {
         Ok(())
     }
 
+    /// **The world map fills its window**: the spot clicked in the middle of
+    /// the map wears the crimson mark there, and a drag that takes it to just
+    /// under the map's top edge has it drawn exactly that much higher. The
+    /// window is taller than the largest image the map is composited at, and
+    /// used to show that image unscaled between two bars, where this spot was
+    /// not drawn at all.
+    #[sl_e2e::stage_test]
+    fn the_world_map_is_drawn_up_to_its_edge_and_follows_a_drag() -> Result<(), TestError> {
+        /// How far under the top edge the drag leaves the mark, in pixels.
+        const UNDER_EDGE: f32 = 20.0;
+        /// Half the side of the box a mark is looked for in: its radius and a
+        /// few pixels to spare.
+        const MARK_REACH: f32 = 12.0;
+
+        /// Wait until the map's only crimson is a mark `below_top` pixels
+        /// under its top edge, in the middle of its width.
+        async fn mark_is_at(
+            alpha: &Viewer,
+            surface: &UiLocator,
+            path: &Path,
+            below_top: f32,
+        ) -> Result<(), BodyError> {
+            let mut last = (0, 0);
+            tokio::time::timeout(WAIT, async {
+                loop {
+                    let shot = alpha.screenshot(path, None).await?;
+                    let map = surface.node().await?.bounds;
+                    let around = sl_automation_proto::Bounds {
+                        x: map.x + map.width / 2.0 - MARK_REACH,
+                        y: map.y + below_top - MARK_REACH,
+                        width: 2.0 * MARK_REACH,
+                        height: 2.0 * MARK_REACH,
+                    };
+                    last = (
+                        pixels_of(&shot.path, around, track_mark)?,
+                        pixels_of(&shot.path, map, track_mark)?,
+                    );
+                    if last.0 > 0 && last.0 == last.1 {
+                        return Ok::<_, BodyError>(());
+                    }
+                }
+            })
+            .await
+            .map_err(|_elapsed| {
+                format!(
+                    "the mark never showed {below_top} px under the map's top edge: {} crimson \
+                     pixels there, {} on the whole map",
+                    last.0, last.1
+                )
+            })?
+        }
+
+        stage("world_map_fills_its_window", &["Alpha"])
+            .region(catalogue()?)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let _opened = alpha
+                    .menu_path(&["menu-bar-world", "menu-bar-world-map"])
+                    .await?;
+                let surface = alpha.ui().window("worldmap").test_id("worldmap-surface");
+                let artifacts = stage.artifacts("Alpha")?;
+                let _clicked = surface.click().await?;
+                let height = surface.node().await?.bounds.height;
+                assert!(
+                    height > 512.0,
+                    "a map {height} px high does not reach the cap this is about"
+                );
+                mark_is_at(
+                    alpha,
+                    &surface,
+                    &artifacts.join("world-map-clicked.png"),
+                    height / 2.0,
+                )
+                .await?;
+                let _dragged = surface.drag_by(0.0, UNDER_EDGE - height / 2.0).await?;
+                mark_is_at(
+                    alpha,
+                    &surface,
+                    &artifacts.join("world-map-dragged.png"),
+                    UNDER_EDGE,
+                )
+                .await
+            })?;
+        Ok(())
+    }
+
     // ---- About Land -------------------------------------------------------
 
     /// The parcel's name after the owner renames it.
