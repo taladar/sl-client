@@ -457,7 +457,9 @@ says the surface it sent, `surface=none` or
 with `pos` in the region). It keeps the probe's owner-say lines from its prims,
 and every `DEBUG_CHANNEL` message they send as a `# debug-channel:` note
 (`# debug-channel by=other:` for what the other avatar is sent; an owner-say
-line that is not a probe line as `# owner-say:`), until `end` or three minutes
+line that is not a probe line as `# owner-say:`), and every place a script
+points an avatar at (`# map-destination`, with `flags=none` where the message
+has no options block), until `end` or three minutes
 (the header's `deadline`, if it has one), then derezzes the prims to the Trash,
 one `DeRezObject` for each region's circuit they stand in, since a prim that
 crossed a border (`events/changed-crossing`) is the neighbour's to derez —
@@ -671,7 +673,7 @@ the reading. The grid tasks (`gridspec-lsl-events`, `-time-timers`,
 | — the faulted script | stopped: `llGetScriptState` 0, a link message goes nowhere, and `llSetScriptState(…, TRUE)` does not start it again | reported running, yet answers nothing, restarted or not | runs on: answers in the state it faulted in, globals intact |
 | — unbounded recursion | `Stack-Heap Collision` | a `StackOverflowException` the engine catches (logged; no message) | the simulator process aborts — `skip-on` |
 | `avatar/*`, 2026-10-24: permissions, sitting, controls, camera and animations | read in [Grid Behaviour → LSL scripts](../gridspec/lsl.md#animations-sitting-controls-and-camera) | | |
-| `comms/*`, 2026-10-24: listens, object chat, dialogs, text boxes, instant messages, the owner elsewhere, link messages | read in [Grid Behaviour → LSL scripts](../gridspec/lsl.md#chat-listens-dialogs-and-link-messages) | | |
+| `comms/*`, 2026-10-24: listens, object chat, dialogs, text boxes, instant messages, the owner elsewhere, link messages; 2027-01-01: places a script points at | read in [Grid Behaviour → LSL scripts](../gridspec/lsl.md#chat-listens-dialogs-and-link-messages) | | |
 | `data/*`, 2026-10-26: what `llList2Json`, `llJson2List`, `llJsonGetValue`, `llJsonValueType` and `llJsonSetValue` make of lists and JSON, how the string functions treat a sentinel, the linkset data store and the `linkset_data` event | read in [Grid Behaviour → LSL scripts](../gridspec/lsl.md#lljson-and-the-linkset-data-store) | | |
 | `detection/*`, 2026-10-25: sensors, raycasts, where a touch landed | read in [Grid Behaviour → LSL scripts](../gridspec/lsl.md#sensors-raycasts-and-touches) | | |
 | `events/*`, 2026-10-25: the order across types, merging, collisions, attaching and re-rezzing, what else a state change keeps | read in [Grid Behaviour → LSL scripts](../gridspec/lsl.md#events) | | |

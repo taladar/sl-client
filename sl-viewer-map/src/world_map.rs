@@ -34,6 +34,11 @@
 //! A friend or a landmark is tracked from the two combos over the search field
 //! (the `track` module), an event or a parcel for sale by a click on its marker.
 
+//!
+//! A script's `llMapDestination` tracks a place too, and opens the map there
+//! (the `script_destination` module).
+
+mod script_destination;
 mod track;
 
 use std::collections::{HashMap, HashSet};
@@ -59,8 +64,8 @@ use sl_types::map::RegionName;
 
 use crate::clipboard::copy_to_clipboard;
 use crate::floater::{
-    DeferredFloaterContent, Floater, FloaterCaps, FloaterHandle, FloaterSpec, show_floater,
-    spawn_floater,
+    DeferredFloaterContent, Floater, FloaterCaps, FloaterCommand, FloaterHandle, FloaterSpec,
+    show_floater, spawn_floater,
 };
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
@@ -123,7 +128,7 @@ const SETTING_SCALE: &str = "WorldMapScale";
 // names here, private to this module.
 pub use sl_viewer_settings::keys::world_map::{
     SETTING_EVENTS, SETTING_INFOHUBS, SETTING_KEEP_OPEN, SETTING_LAND_SALE, SETTING_PEOPLE,
-    SETTING_REGION_NAMES,
+    SETTING_REGION_NAMES, SETTING_SCRIPTS_SHOW,
 };
 
 /// Layer toggle: Moderate event markers.
@@ -188,6 +193,12 @@ pub fn register_settings(settings: &mut ViewerSettings) {
         SETTING_KEEP_OPEN,
         SettingValue::Bool(false),
         "setting-desc-FSDoNotHideMapOnTeleport",
+    );
+    settings.register_in(
+        WORLD_MAP_SECTION,
+        SETTING_SCRIPTS_SHOW,
+        SettingValue::Bool(true),
+        "setting-desc-ScriptsCanShowUI",
     );
 }
 
@@ -398,6 +409,21 @@ struct MapSearch {
     none_found: bool,
     /// The result rows must be rebuilt.
     dirty: bool,
+    /// A text waiting to be put into the search field.
+    fill: Option<String>,
+}
+
+impl MapSearch {
+    /// Turn to a search for `name` that somebody else sent: the field and the
+    /// result rows are about it from now on.
+    fn take_over(&mut self, name: &str) {
+        name.clone_into(&mut self.query);
+        self.fill = Some(name.to_owned());
+        self.sent = Some(name.to_owned());
+        self.ended.clear();
+        self.commit = false;
+        self.dirty = true;
+    }
 }
 
 /// The world-map floater's live view / interaction state.
@@ -553,7 +579,9 @@ impl Plugin for WorldMapPlugin {
             .init_resource::<WorldMapModel>()
             .init_resource::<WorldMapTiles>()
             .init_resource::<InventoryModel>()
+            .init_resource::<script_destination::ScriptDestination>()
             .add_message::<OpenWorldMap>()
+            .add_message::<FloaterCommand>()
             .add_message::<LandmarkRequest>()
             .add_message::<ComboChanged>()
             .add_message::<SetComboOptions>()
@@ -566,6 +594,7 @@ impl Plugin for WorldMapPlugin {
                     ingest_world_map_events,
                     resolve_world_map_cell_check,
                     (
+                        script_destination::follow_script_destinations,
                         track::pick_tracked,
                         track::follow_tracked,
                         track::fetch_landmark_folders,
@@ -1547,12 +1576,17 @@ struct WorldMapData<'w> {
 type ResultLines = Or<(With<WorldMapResultRow>, With<WorldMapResultsNote>)>;
 
 /// The search box's widgets, bundled as one
-/// [`SystemParam`](bevy::ecs::system::SystemParam): the query field, the panel's
-/// show / hide switch, and the result rows a fresh search despawns.
-#[derive(Debug, bevy::ecs::system::SystemParam)]
+/// [`SystemParam`](bevy::ecs::system::SystemParam): the query field with what
+/// writing it takes, the panel's show / hide switch, and the result rows a
+/// fresh search despawns.
+#[derive(bevy::ecs::system::SystemParam)]
 struct WorldMapSearchWidgets<'w, 's> {
     /// The search query field.
-    fields: Query<'w, 's, &'static EditableText>,
+    fields: Query<'w, 's, &'static mut EditableText>,
+    /// Parley's font context, for a programmatic field rewrite.
+    font_cx: ResMut<'w, FontCx>,
+    /// Parley's layout context, likewise.
+    layout_cx: ResMut<'w, LayoutCx>,
     /// Whether the panel is shown; a hidden map searches nothing.
     panels: Query<'w, 's, &'static UiPanelShown>,
     /// The result rows (and the "none found" line) a fresh search despawns.
@@ -3231,7 +3265,9 @@ fn drive_world_map_search(
     mut sl_commands: MessageWriter<SlCommand>,
 ) {
     let WorldMapSearchWidgets {
-        fields,
+        mut fields,
+        mut font_cx,
+        mut layout_cx,
         panels,
         rows,
     } = search;
@@ -3240,6 +3276,11 @@ fn drive_world_map_search(
     };
     if !panels.get(ui.root).is_ok_and(|shown| shown.0) {
         return;
+    }
+    if let Some(text) = state.search.fill.take()
+        && let Ok(mut field) = fields.get_mut(ui.search_field)
+    {
+        set_editor_text(&mut field, &text, &mut font_cx, &mut layout_cx);
     }
     // Mirror the field text; emptying the field (its clear button, `Escape`)
     // drops the search and its rows.
@@ -4369,6 +4410,8 @@ mod tests {
             .init_resource::<super::WorldMapState>()
             .init_resource::<super::WorldMapModel>()
             .init_resource::<crate::social::MapTracking>()
+            .init_resource::<bevy::text::FontCx>()
+            .init_resource::<bevy::text::LayoutCx>()
             .init_resource::<Sent>()
             .add_systems(
                 Update,

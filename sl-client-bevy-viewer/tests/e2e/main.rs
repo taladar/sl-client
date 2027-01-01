@@ -39,6 +39,7 @@ mod land_owner;
 mod live_checks;
 mod login;
 mod login_screen;
+mod map_destination;
 mod map_tracking;
 mod movement;
 mod objects;

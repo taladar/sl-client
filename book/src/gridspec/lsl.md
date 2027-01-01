@@ -253,7 +253,43 @@ holds two scripts; `LINK_ROOT` is the link number 1.
 | `LINK_ALL_OTHERS`, `LINK_ALL_CHILDREN`, link 2 | nobody | the same | no scripts |
 | a 3000-character string and a key that is no key (`"not a key"`) | both arrive whole | the same | no scripts |
 
+### Places a script points at
+
+Measured on 2027-01-01 by the probes `comms/map-destination`,
+`comms/map-beacon` and `comms/map-rate`, on the same grids; YEngine and
+XEngine agree. `llMapDestination` and `llMapBeacon` both become a
+`ScriptTeleportRequest`, which teleports nobody: it names a region and a
+place in it for the viewer's map and beacon. Neither grid checks that the
+region exists.
+
+| behaviour | Second Life | OpenSim | fake grid |
+| --- | --- | --- | --- |
+| who is sent it | the avatar whose touch the script handles; outside a touch, for an object not worn, nobody | the same | the same |
+| a second call in the same touch | **dropped**, 25 s later too, though it sleeps its second; the next touch sends again | sent | each flavour as its grid |
+| the flags of `llMapDestination` | 3 (show the map, focus it) | **no `Options` block** | each flavour as its grid |
+| the flags of `llMapBeacon` with no options | 0 | 0 | not run yet (`server-lsl-lib-remaining-functions`) |
+| … with `BEACON_MAP, FALSE, TRUE` | 2 (focus alone) | **0** | not run yet |
+| … with `BEACON_MAP, TRUE, FALSE` | 1 | 1 | not run yet |
+| … with `BEACON_MAP, TRUE, TRUE` | 3 | **no `Options` block** | not run yet |
+| the look-at | as the script gave it | **zero** | each flavour as its grid |
+| the region's name | as given, in its case; an empty one is sent empty | the same | the same |
+| the place in the region | as given, with fractions, outside the region too | the same | the same |
+| its height | brought into 0 to 4096 m | as given, 5000 and -30 | each flavour as its grid |
+
+So a request without an `Options` block asks for the map to be shown and
+focused, as the reference viewer reads it.
+
 ### What the viewer does with it
+
+A place a script points at is tracked like one clicked on the map: the
+map, the minimap and the in-world beacon point to it. The map opens there
+if the flags ask for it, and comes to the front if they ask for the focus
+too. A region the map has not heard of is searched for by name in the
+map's own search field, and tracked once the grid answers; the newest
+request replaces an older one, and one still waiting is dropped when the
+user tracks something else meanwhile. With `ScriptsCanShowUI` off the
+requests are ignored. `e2e_map_destination` holds the viewer to that on
+both fake flavours.
 
 The dialog card shows a dialog as both grids put it, the empty list's one
 button included under either spelling, and replies with the pressed

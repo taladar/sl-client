@@ -2037,6 +2037,7 @@ impl Instance {
         // An event with no detected block clears the last one: a `timer`
         // after a touch reads nothing (aditi, 2026-09-28).
         self.data.detected = detected.unwrap_or_default();
+        self.data.pointed = false;
         let body = BodyRef::Handler {
             state: self.state,
             index: handler,
@@ -2058,6 +2059,7 @@ impl Instance {
         let is_started = started.is_some();
         if is_started {
             self.data.detected.clear();
+            self.data.pointed = false;
         }
         self.activity = started;
         is_started

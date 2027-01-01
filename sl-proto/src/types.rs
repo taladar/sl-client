@@ -573,8 +573,8 @@ pub use script::{
     FollowCamPropertyValue, LoadUrlRequest, MuteEntry, MuteFlags, MuteType, PermissionRole,
     ScriptCompileError, ScriptControl, ScriptControlAction, ScriptControlsInfo, ScriptDialog,
     ScriptGrantInfo, ScriptLanguage, ScriptPermissionRequest, ScriptPermissionState,
-    ScriptPermissionStatus, ScriptPermissions, ScriptTarget, ScriptTeleportRequest,
-    ScriptUploadLocation,
+    ScriptPermissionStatus, ScriptPermissions, ScriptTarget, ScriptTeleportFlags,
+    ScriptTeleportRequest, ScriptUploadLocation,
 };
 pub use server_error::{FeatureDisabled, Kick, ServerError};
 pub use session::{

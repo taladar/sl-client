@@ -99,12 +99,12 @@ use crate::types::{
     RegionStats, RegionTerrainUpdate, RegionWind, Reliability, RestoreItem, RezAttachment,
     RezObjectParams, RezScriptParams, SaleType, ScriptControl, ScriptControlAction,
     ScriptControlsInfo, ScriptGrantInfo, ScriptLanguage, ScriptPermissionState,
-    ScriptPermissionStatus, ScriptPermissions, ScriptTeleportRequest, ServerError, SimStatId,
-    SimWideDeleteFlags, SimulatorTime, SoundFlags, SoundPreload, StartLocationSlot, SurfaceInfo,
-    TaskInventoryKey, TaskInventoryReply, TelehubInfo, TeleportFlags, TerrainLayerBatch,
-    TerrainLayerType, TerrainPatch, TerrainPatchHeader, Texture, TextureEntry, Throttle,
-    TransferStatus, Transmit, UpdateGroupInfoParams, UserInfo, ViewerEffect, ViewerEffectData,
-    ViewerEffectType, Wearable, WearableType, XferListing,
+    ScriptPermissionStatus, ScriptPermissions, ScriptTeleportFlags, ScriptTeleportRequest,
+    ServerError, SimStatId, SimWideDeleteFlags, SimulatorTime, SoundFlags, SoundPreload,
+    StartLocationSlot, SurfaceInfo, TaskInventoryKey, TaskInventoryReply, TelehubInfo,
+    TeleportFlags, TerrainLayerBatch, TerrainLayerType, TerrainPatch, TerrainPatchHeader, Texture,
+    TextureEntry, Throttle, TransferStatus, Transmit, UpdateGroupInfoParams, UserInfo,
+    ViewerEffect, ViewerEffectData, ViewerEffectType, Wearable, WearableType, XferListing,
 };
 use sl_types::chat::ChatChannel;
 use sl_types::key::{
@@ -6714,7 +6714,10 @@ impl Session {
                             data.sim_position.z,
                         ),
                         look_at: Direction::new(data.look_at.x, data.look_at.y, data.look_at.z),
-                        flags: request.options.first().map_or(0, |option| option.flags),
+                        flags: request
+                            .options
+                            .first()
+                            .map(|option| ScriptTeleportFlags(option.flags)),
                     })));
             }
             AnyMessage::AgentDataUpdate(update) => {

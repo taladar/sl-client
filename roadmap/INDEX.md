@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 138 |
-| ready | 224 |
+| ready | 223 |
 | blocked | 31 |
 | in-progress | 4 |
 | bugs | 7 |
-| done | 1815 |
+| done | 1816 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2275** |
@@ -331,7 +331,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
   — Measure OpenSim again on 0.9.3.1 and .NET 8
 
-## ready (224)
+## ready (223)
 
 ### viewer
 
@@ -846,9 +846,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-voice-audio`](ready/viewer-voice-audio.md) — Voice audio transport
   (WebRTC — no Vivox) (blocked by `viewer-ui-widget-scaffold` (done),
   `viewer-audio-backend` (done))
-- [`viewer-world-map-script-destination`](ready/viewer-world-map-script-destination.md)
-  — Script-requested map destination (llMapDestination) (blocked by
-  `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done))
 - [`viewer-world-text-in-the-overlay-pass`](ready/viewer-world-text-in-the-overlay-pass.md)
   — Name tags and hover text belong in the overlay pass, not the world pass
 
@@ -1003,7 +1000,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1815)
+## done (1816)
 
 ### protocol
 
@@ -3648,6 +3645,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   (done))
 - [`viewer-world-map-markers`](done/viewer-world-map-markers.md) — World-map
   floater — MapItem marker layers (blocked by `viewer-world-map-floater` (done))
+- [`viewer-world-map-script-destination`](done/viewer-world-map-script-destination.md)
+  — Script-requested map destination (llMapDestination) (blocked by
+  `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done))
 - [`viewer-world-map-search`](done/viewer-world-map-search.md) — World-map
   floater — region-name search (blocked by `viewer-world-map-floater` (done))
 - [`viewer-world-map-search-end-and-empty-cells`](done/viewer-world-map-search-end-and-empty-cells.md)

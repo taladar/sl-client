@@ -189,7 +189,7 @@ pub(super) fn follow_tracked(
 }
 
 /// An altitude as the Z field holds it.
-const fn height_field(up: f32) -> u16 {
+pub(super) const fn height_field(up: f32) -> u16 {
     let clamped = up.round().clamp(0.0, 4095.0);
     #[expect(
         clippy::as_conversions,

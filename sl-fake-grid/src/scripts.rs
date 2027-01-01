@@ -106,8 +106,8 @@ use sl_lsl_runtime::vm::{
 use sl_proto::{
     AssetKey, AssetSource as _, AssetType, ChatSource, ChatType, ExperiencePermission,
     InventoryType, LoadUrlRequest, Object, RegionLocalObjectId, ScriptDialog, ScriptLanguage,
-    ScriptPermissionRequest, ScriptTeleportRequest, ServerEvent, SimSession, TaskInventoryItem,
-    prim_flags,
+    ScriptPermissionRequest, ScriptTeleportFlags, ScriptTeleportRequest, ServerEvent, SimSession,
+    TaskInventoryItem, prim_flags,
 };
 use sl_types::chat::{ChatChannel, ChatVolume};
 use sl_types::key::{AgentKey, ExperienceKey, InventoryKey, ObjectKey, OwnerKey, TextureKey};
@@ -2437,14 +2437,26 @@ impl Host for RegionHost<'_> {
                 .ok()
                 .flatten();
         let (at, look) = (&destination.position, &destination.look_at);
+        // OpenSim drops the look-at, and leaves the flags out where they ask
+        // for what a viewer does without them; Second Life brings the height
+        // to one a region has (`comms/map-destination`).
+        let (up, look_at, flags) = if self.world.script_instances.flavour().is_opensim() {
+            (at.z, Direction::new(0.0, 0.0, 0.0), None)
+        } else {
+            (
+                at.z.clamp(0.0, 4096.0),
+                Direction::new(look.x, look.y, look.z),
+                Some(ScriptTeleportFlags::UNSTATED),
+            )
+        };
         self.deliveries.push(Delivery::MapDestination {
             agent,
             destination: Box::new(ScriptTeleportRequest {
                 object_name: origin.name,
                 region_name,
-                position: RegionCoordinates::new(at.x, at.y, at.z),
-                look_at: Direction::new(look.x, look.y, look.z),
-                flags: 0,
+                position: RegionCoordinates::new(at.x, at.y, up),
+                look_at,
+                flags,
             }),
         });
     }

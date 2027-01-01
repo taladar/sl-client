@@ -1576,8 +1576,9 @@ pub enum Event {
     /// A scripted object asked to open a URL (`LoadURL`, i.e. `llLoadURL`). There
     /// is no protocol reply; the client decides whether to open it.
     LoadUrl(Box<LoadUrlRequest>),
-    /// A scripted object asked to teleport the agent (`ScriptTeleportRequest`,
-    /// i.e. `llMapDestination`). The client may initiate the teleport itself.
+    /// A scripted object pointed the agent at a place (`ScriptTeleportRequest`,
+    /// i.e. `llMapDestination`), for the client to track and show on its world
+    /// map. Nobody is teleported.
     ScriptTeleport(Box<ScriptTeleportRequest>),
     /// A scripted object took or released some of the agent's movement controls
     /// (`ScriptControlChange`, i.e. `llTakeControls`/`llReleaseControls`), after

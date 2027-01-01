@@ -1,0 +1,45 @@
+grid: opensim-yengine
+date: 2027-01-01
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Default Region
+engine: YEngine
+settings: OpenSimDefaults.ini: [YEngine] MinTimerInterval=0.1; [XEngine] MinTimerInterval unset (LSL_Api default 0.5); ScriptDelayFactor=1.0, SensorMaxRange=96, SensorMaxResults=16, UseLlCastRayV3=false (defaults) on both; [YEngine] ScriptHeapSize=1024 KiB, ScriptStackSize=2048 KiB (defaults); OpenSim.ini [Network] OutboundDisallowForUserScriptsExcept=127.0.0.1:9000 (the simulator itself), [ScriptsHttpRequestModule] and llHTTPRequest limits at their defaults; osslDefaultEnable.ini stock but Allow_osTeleportObject=true (stock: estate owner and managers)
+
+# chat type=say from="Object" length=14 text="Script running"
+PROBE comms/map-rate rec=start region="Default Region" channel="OpenSim" version="OpenSim 0.9.3.1 Nessie Dev 7b17447 (X64/Unix/DotNet)"
+PROBE comms/map-rate rec=waiting drive=touch
+# chat by=other type=say from="Object" length=14 text="Script running"
+# touch surface=none
+PROBE comms/map-rate rec=point call=1 waited=0.000000
+# map-destination object="Object" region="Default Region" at=1,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=1 seconds=1.002000
+PROBE comms/map-rate rec=point call=2 waited=2.001000
+# map-destination object="Object" region="Default Region" at=2,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=2 seconds=1.000000
+PROBE comms/map-rate rec=point call=3 waited=4.000000
+# map-destination object="Object" region="Default Region" at=3,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=3 seconds=1.000000
+PROBE comms/map-rate rec=point call=4 waited=6.000000
+# map-destination object="Object" region="Default Region" at=4,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=4 seconds=1.000000
+PROBE comms/map-rate rec=point call=5 waited=8.000000
+# map-destination object="Object" region="Default Region" at=5,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=5 seconds=1.000000
+PROBE comms/map-rate rec=point call=6 waited=10.000000
+# map-destination object="Object" region="Default Region" at=6,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=6 seconds=1.000000
+PROBE comms/map-rate rec=point call=7 waited=15.000000
+# map-destination object="Object" region="Default Region" at=7,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=7 seconds=1.000000
+PROBE comms/map-rate rec=point call=8 waited=20.000000
+# map-destination object="Object" region="Default Region" at=8,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=8 seconds=1.000000
+PROBE comms/map-rate rec=point call=9 waited=25.000000
+# map-destination object="Object" region="Default Region" at=9,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=9 seconds=1.000000
+PROBE comms/map-rate rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-rate rec=point call=10 waited=2.202000
+# map-destination object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=none
+PROBE comms/map-rate rec=slept call=10 seconds=1.000000
+PROBE comms/map-rate rec=end

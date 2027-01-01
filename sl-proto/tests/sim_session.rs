@@ -58,8 +58,8 @@ mod test {
     };
     use sl_proto::{
         Direction, LoadUrlRequest, MoneyPayee, MoneyTransactionType, MoneyTransferOrder,
-        ObjectGrabMoved, ObjectGrabbed, ObjectReleased, ScriptTeleportRequest, SurfaceInfo,
-        TransactionFlags,
+        ObjectGrabMoved, ObjectGrabbed, ObjectReleased, ScriptTeleportFlags, ScriptTeleportRequest,
+        SurfaceInfo, TransactionFlags,
     };
     use sl_proto::{
         FlatPatches, LayerEncoding, LayerPacking, TerrainLayerBatch, TerrainStream, WindFeed,
@@ -8876,13 +8876,20 @@ mod test {
             assert_eq!(received, request);
         }
 
-        for region_name in [region("Default Region"), None] {
+        for (region_name, flags) in [
+            (region("Default Region"), None),
+            (None, Some(ScriptTeleportFlags(0))),
+            (
+                region("Default Region"),
+                Some(ScriptTeleportFlags(ScriptTeleportFlags::SHOW_MAP)),
+            ),
+        ] {
             let request = ScriptTeleportRequest {
                 object_name: "Signpost".to_owned(),
                 region_name,
                 position: RegionCoordinates::new(128.0, 64.5, 22.0),
                 look_at: Direction::new(0.0, 1.0, 0.0),
-                flags: 0,
+                flags,
             };
             sim.send_script_teleport_request(&request, now)?;
             pump(&mut client, &mut sim, now)?;

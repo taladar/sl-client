@@ -1,0 +1,44 @@
+grid: opensim-xengine
+date: 2027-01-01
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Default Region
+engine: XEngine
+settings: OpenSimDefaults.ini: [YEngine] MinTimerInterval=0.1; [XEngine] MinTimerInterval unset (LSL_Api default 0.5); ScriptDelayFactor=1.0, SensorMaxRange=96, SensorMaxResults=16, UseLlCastRayV3=false (defaults) on both; [YEngine] ScriptHeapSize=1024 KiB, ScriptStackSize=2048 KiB (defaults); OpenSim.ini [Network] OutboundDisallowForUserScriptsExcept=127.0.0.1:9000 (the simulator itself), [ScriptsHttpRequestModule] and llHTTPRequest limits at their defaults; osslDefaultEnable.ini stock but Allow_osTeleportObject=true (stock: estate owner and managers)
+
+# chat type=say from="Object" length=14 text="Script running"
+PROBE comms/map-destination rec=start region="Default Region" channel="OpenSim" version="OpenSim 0.9.3.1 Nessie Dev 7b17447 (X64/Unix/DotNet)"
+PROBE comms/map-destination rec=point how=untouched region="Default Region" at="<128.000000, 128.000000, 30.000000>" look="<0.000000, 0.000000, 0.000000>"
+PROBE comms/map-destination rec=waiting drive=touch
+# chat by=other type=say from="Object" length=14 text="Script running"
+# touch surface=none
+PROBE comms/map-destination rec=point how=here region="Default Region" at="<10.000000, 20.000000, 30.000000>" look="<1.000000, 0.000000, 0.000000>"
+# map-destination object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=none
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=other-case region="DEFAULT REGION" at="<10.000000, 20.000000, 30.000000>" look="<0.000000, 0.000000, 0.000000>"
+# map-destination object="Object" region="DEFAULT REGION" at=10,20,30 look=0,0,0 flags=none
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=no-such region="No Such Region Here" at="<10.000000, 20.000000, 30.000000>" look="<0.000000, 0.000000, 0.000000>"
+# map-destination object="Object" region="No Such Region Here" at=10,20,30 look=0,0,0 flags=none
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=unnamed region="" at="<10.000000, 20.000000, 30.000000>" look="<0.000000, 0.000000, 0.000000>"
+# map-destination object="Object" region=none at=10,20,30 look=0,0,0 flags=none
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=fractions region="Default Region" at="<10.250000, 20.750000, 30.500000>" look="<0.000000, 0.000000, 0.000000>"
+# map-destination object="Object" region="Default Region" at=10.25,20.75,30.5 look=0,0,0 flags=none
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=outside region="Default Region" at="<300.000000, -20.000000, 5000.000000>" look="<0.000000, 0.000000, 0.000000>"
+# map-destination object="Object" region="Default Region" at=300,-20,5000 look=0,0,0 flags=none
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=below region="Default Region" at="<10.000000, 20.000000, -30.000000>" look="<0.000000, 0.000000, 0.000000>"
+# map-destination object="Object" region="Default Region" at=10,20,-30 look=0,0,0 flags=none
+PROBE comms/map-destination rec=waiting drive=touch by=other
+# touch by=other active_group=none surface=none
+PROBE comms/map-destination rec=point how=other-avatar region="Default Region" at="<10.000000, 20.000000, 30.000000>" look="<0.000000, 0.000000, 0.000000>"
+PROBE comms/map-destination rec=end
+# map-destination by=other object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=none

@@ -62,8 +62,9 @@ use sl_client_tokio::{
     FolderType, GroupKey, InstantMessage, InventoryFolder, InventoryFolderKey, InventoryKey,
     InventoryType, LindenAmount, MoneyBalance, MoneyPayee, MoneyTransactionType, Object, ObjectKey,
     OwnerKey, PrimShape, RegionHandle, RegionLocalObjectId, Rotation, ScopedObjectId, ScriptDialog,
-    ScriptPermissionRequest, ScriptPermissions, ScriptTarget, ScriptUploadLocation, SimStatId,
-    SurfaceInfo, TaskInventoryItem, TaskInventoryKey, TransactionId, Uuid, Vector,
+    ScriptPermissionRequest, ScriptPermissions, ScriptTarget, ScriptTeleportRequest,
+    ScriptUploadLocation, SimStatId, SurfaceInfo, TaskInventoryItem, TaskInventoryKey,
+    TransactionId, Uuid, Vector,
 };
 use sl_lsl_runtime::probe::{
     Action, By, COMPILE_ERROR_NOTE, Drive, Fetch, Line, PREFIX, ResultFile, Stat, Stimulus, Target,
@@ -605,6 +606,30 @@ impl Transcript {
         }
     }
 
+    /// Notes a place a script pointed the avatar `by` names at
+    /// (`llMapDestination`, `llMapBeacon`), as the grid sent it. The message
+    /// names its object but has no key of it, so this is any object's.
+    fn map_destination(&mut self, by: &str, request: &ScriptTeleportRequest) {
+        let (at, look) = (&request.position, &request.look_at);
+        self.body.push(format!(
+            "# map-destination{by} object={} region={} at={},{},{} look={},{},{} flags={}",
+            quote(&self.cast.scrub(&request.object_name)),
+            request
+                .region_name
+                .as_ref()
+                .map_or_else(|| "none".to_owned(), |name| quote(name.as_ref())),
+            at.x(),
+            at.y(),
+            at.z(),
+            look.x(),
+            look.y(),
+            look.z(),
+            request
+                .flags
+                .map_or_else(|| "none".to_owned(), |flags| flags.0.to_string()),
+        ));
+    }
+
     /// Notes a dialog from one of the probe's prims, put to the avatar `by`
     /// names, and keeps it for the reply.
     fn dialog(&mut self, by: &str, dialog: &ScriptDialog) {
@@ -769,6 +794,7 @@ impl Transcript {
             Event::ScriptDialog(dialog) if self.is_probe(prims, dialog.object_id) => {
                 self.dialog(BY, dialog);
             }
+            Event::ScriptTeleport(request) => self.map_destination(BY, request),
             Event::InstantMessageReceived(im) => self.instant_message(BY, prims, im),
             Event::MoneyBalance(balance) => self.money(BY, prims, balance),
             Event::ChatReceived(chat) => match chat.source {
@@ -840,6 +866,10 @@ impl Transcript {
             }
             Event::ScriptDialog(dialog) if self.is_probe(prims, dialog.object_id) => {
                 self.dialog("", dialog);
+                return None;
+            }
+            Event::ScriptTeleport(request) => {
+                self.map_destination("", request);
                 return None;
             }
             Event::InstantMessageReceived(im) => {

@@ -213,9 +213,33 @@ pub struct LoadUrlRequest {
     pub url: url::Url,
 }
 
-/// A scripted-object request to teleport the agent (`llMapDestination` /
-/// `ScriptTeleportRequest`). There is no direct reply; the client may initiate a
-/// teleport to the named region/position.
+/// What a [`ScriptTeleportRequest`] asks the viewer to do with its world map:
+/// the `BEACON_SHOW_MAP` and `BEACON_FOCUS_MAP` bits of the reference viewer's
+/// `indra_constants.h`, which are `llMapBeacon`'s two options too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScriptTeleportFlags(pub u32);
+
+impl ScriptTeleportFlags {
+    /// Open the world map at the destination.
+    pub const SHOW_MAP: u32 = 1;
+    /// Give the opened map the keyboard focus.
+    pub const FOCUS_MAP: u32 = 2;
+
+    /// What a request without an options block means: open the map and focus it
+    /// (`process_script_teleport_request`).
+    pub const UNSTATED: Self = Self(Self::SHOW_MAP | Self::FOCUS_MAP);
+
+    /// Whether all of the bits in `mask` are set.
+    #[must_use]
+    pub const fn contains(self, mask: u32) -> bool {
+        self.0 & mask == mask
+    }
+}
+
+/// A scripted object's request to point the agent at a place
+/// (`llMapDestination`, `llMapBeacon`; `ScriptTeleportRequest`). Despite the
+/// message's name nobody is teleported: a viewer tracks the place, and opens
+/// its world map there if [`asked`](Self::asked) says so. There is no reply.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScriptTeleportRequest {
     /// The requesting object's name.
@@ -227,10 +251,19 @@ pub struct ScriptTeleportRequest {
     pub position: RegionCoordinates,
     /// The look-at direction on arrival.
     pub look_at: Direction,
-    /// The request's option flags (`Options.Flags`). Reserved by the protocol;
-    /// usually zero. The wire message carries a variable list of option blocks —
-    /// this is the first block's flags (the only one a simulator sends).
-    pub flags: u32,
+    /// The flags of the request's first options block (`Options.Flags`), or
+    /// `None` if it has none, which is not the same as no flag set: see
+    /// [`asked`](Self::asked).
+    pub flags: Option<ScriptTeleportFlags>,
+}
+
+impl ScriptTeleportRequest {
+    /// What is asked of the world map, with the default where the request does
+    /// not say.
+    #[must_use]
+    pub fn asked(&self) -> ScriptTeleportFlags {
+        self.flags.unwrap_or(ScriptTeleportFlags::UNSTATED)
+    }
 }
 
 /// A structured, localizable alert (`AlertInfo`): a message *key* the client

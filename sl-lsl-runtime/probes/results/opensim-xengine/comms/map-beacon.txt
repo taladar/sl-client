@@ -1,0 +1,31 @@
+grid: opensim-xengine
+date: 2027-01-01
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Default Region
+engine: XEngine
+settings: OpenSimDefaults.ini: [YEngine] MinTimerInterval=0.1; [XEngine] MinTimerInterval unset (LSL_Api default 0.5); ScriptDelayFactor=1.0, SensorMaxRange=96, SensorMaxResults=16, UseLlCastRayV3=false (defaults) on both; [YEngine] ScriptHeapSize=1024 KiB, ScriptStackSize=2048 KiB (defaults); OpenSim.ini [Network] OutboundDisallowForUserScriptsExcept=127.0.0.1:9000 (the simulator itself), [ScriptsHttpRequestModule] and llHTTPRequest limits at their defaults; osslDefaultEnable.ini stock but Allow_osTeleportObject=true (stock: estate owner and managers)
+
+# chat type=say from="Object" length=14 text="Script running"
+PROBE comms/map-beacon rec=start region="Default Region" channel="OpenSim" version="OpenSim 0.9.3.1 Nessie Dev 7b17447 (X64/Unix/DotNet)"
+PROBE comms/map-beacon rec=waiting drive=touch
+# chat by=other type=say from="Object" length=14 text="Script running"
+# touch surface=none
+PROBE comms/map-beacon rec=point options=""
+# map-destination object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=0
+PROBE comms/map-beacon rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-beacon rec=point options="1, 0, 0"
+# map-destination object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=0
+PROBE comms/map-beacon rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-beacon rec=point options="1, 0, 1"
+# map-destination object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=0
+PROBE comms/map-beacon rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-beacon rec=point options="1, 1, 0"
+# map-destination object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=1
+PROBE comms/map-beacon rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-beacon rec=point options="1, 1, 1"
+# map-destination object="Object" region="Default Region" at=10,20,30 look=0,0,0 flags=none
+PROBE comms/map-beacon rec=end

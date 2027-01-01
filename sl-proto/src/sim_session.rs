@@ -6345,8 +6345,8 @@ impl SimSession {
 
     /// Sends a `ScriptTeleportRequest` opening the agent's world map at a
     /// place (`llMapDestination`): the object's name, the region, the position
-    /// and the look-at, with the request's flags as its one options block.
-    /// Surfaces on the client as
+    /// and the look-at, with the request's flags, if it states any, as its one
+    /// options block. Surfaces on the client as
     /// [`Event::ScriptTeleport`](crate::Event::ScriptTeleport); nothing
     /// answers it — the agent teleports from the map or not. A request with no
     /// region names none (an empty name). Sent reliably.
@@ -6380,9 +6380,11 @@ impl SimSession {
                     z: look_at.z(),
                 },
             },
-            options: vec![ScriptTeleportRequestOptionsBlock {
-                flags: request.flags,
-            }],
+            options: request
+                .flags
+                .map(|flags| ScriptTeleportRequestOptionsBlock { flags: flags.0 })
+                .into_iter()
+                .collect(),
         });
         self.send(&message, Reliability::Reliable, now)?;
         Ok(())

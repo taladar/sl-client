@@ -577,7 +577,9 @@ pub fn ll_load_url(
 /// `llMapDestination`: open a world map at `position` in the region
 /// `region`, for the avatar whose touch the script is handling or, outside a
 /// touch, the one wearing the object; otherwise nothing — which OpenSim
-/// returns before its sleep.
+/// returns before its sleep. On Second Life only the first call in a touch
+/// does anything, however long the script waits before the next
+/// (`comms/map-rate`).
 ///
 /// # Errors
 ///
@@ -589,8 +591,9 @@ pub fn ll_map_destination(
     look_at: Vector,
 ) -> Result<(), CallError> {
     let caller = ctx.caller();
-    let agent = match ctx.detected(0) {
-        Some(detected) => Some(detected.key.clone()),
+    let agent = match ctx.detected(0).map(|detected| detected.key.clone()) {
+        Some(_toucher) if !ctx.may_point() => return Ok(()),
+        Some(toucher) => Some(toucher),
         None => ctx.host().worn_by(caller),
     };
     if let Some(agent) = agent {

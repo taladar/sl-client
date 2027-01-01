@@ -1110,6 +1110,44 @@ fn map_destination_goes_to_the_toucher_or_the_wearer_and_otherwise_nowhere() -> 
     Ok(())
 }
 
+/// `comms/map-rate`: on Second Life a touch points its avatar at the first
+/// place alone, and the next touch at another; on OpenSim at every one.
+#[test]
+fn a_touch_points_at_one_place_on_second_life() -> Result<(), String> {
+    for flavour in [EngineFlavour::SecondLife, EngineFlavour::YEngine] {
+        let mut engine = engine_as(flavour);
+        let mut host = Recorder::default();
+        let source = "integer call; \
+                      point() { ++call; \
+                      llMapDestination((string)call, ZERO_VECTOR, ZERO_VECTOR); } \
+                      default { touch_start(integer n) { point(); llSleep(5.0); point(); } }";
+        let _none = engine.add(A, program_for(source, flavour)?);
+        let _reports = run(&mut engine, &mut host, 5);
+        for _touch in 0..2 {
+            let touch = Detected {
+                key: OTHER.to_owned(),
+                ..Detected::blank()
+            };
+            let _posted = engine
+                .post_detected(A, named("touch_start")?, vec![touch])
+                .map_err(|error| error.to_string())?;
+            let _reports = run(&mut engine, &mut host, 500);
+        }
+        let places: Vec<&str> = host
+            .destinations
+            .iter()
+            .map(|(_, to)| to.region.as_str())
+            .collect();
+        let expected = if flavour.is_opensim() {
+            vec!["1", "2", "3", "4"]
+        } else {
+            vec!["1", "3"]
+        };
+        assert_eq!(places, expected, "{flavour:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn load_url_checks_the_url_on_opensim_only() -> Result<(), String> {
     for flavour in [EngineFlavour::SecondLife, EngineFlavour::YEngine] {

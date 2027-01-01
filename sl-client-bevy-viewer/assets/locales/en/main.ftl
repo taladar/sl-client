@@ -5468,6 +5468,7 @@ preferences-row-worldmap-land-sale = Show land for sale on the world map
 preferences-row-worldmap-events = Show events on the world map
 preferences-row-worldmap-region-names = Show region names on the world map
 preferences-row-worldmap-keep-open = Do not close the map when teleporting
+preferences-row-worldmap-scripts-show = Allow scripts to show places on the map (llMapDestination)
 # The graphics tab (viewer-preferences-graphics-tab): quality tier, draw
 # distance, LOD factor, shadows, reflections / mirrors, glow, tone mapping
 # and the vsync / frame-rate cap.
@@ -7194,6 +7195,7 @@ setting-desc-WorldMapShowMatureEvents = Show Moderate event markers on the world
 setting-desc-WorldMapShowPeople = Show avatar markers on the world map
 setting-desc-WorldMapShowRegionNames = Show region names on the world map (region-detail zoom)
 setting-desc-FSDoNotHideMapOnTeleport = Keep the world map open when teleporting
+setting-desc-ScriptsCanShowUI = Let scripts track a place and open the world map there (llMapDestination)
 setting-desc-audio-bus-mute = Whether this audio bus is muted (mute retains the volume level)
 setting-desc-audio-bus-volume = Linear volume (0-1) for this audio bus
 setting-desc-blocked_recvim = Shown in place of the original message when an incoming IM is blocked

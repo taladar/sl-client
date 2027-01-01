@@ -595,6 +595,10 @@ pub mod world_map {
     /// Whether the map stays open when the agent teleports (the reference's
     /// name).
     pub const SETTING_KEEP_OPEN: &str = "FSDoNotHideMapOnTeleport";
+
+    /// Whether a script may point at a place and open the map there (the
+    /// reference's name).
+    pub const SETTING_SCRIPTS_SHOW: &str = "ScriptsCanShowUI";
 }
 
 /// Keys owned by `sl-viewer-media`'s `web_auth`, drawn on the preferences

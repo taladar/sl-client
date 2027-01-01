@@ -59,6 +59,8 @@ mod test {
         Sat(sl_types::lsl::Vector, sl_types::lsl::Rotation),
         /// An object the client already had was sent again.
         Updated(Box<sl_client_tokio::Object>),
+        /// A script pointed the agent at a place.
+        Pointed(Box<sl_proto::ScriptTeleportRequest>),
         /// An alert's text.
         Alert(String),
         /// A balance reply.
@@ -240,6 +242,7 @@ mod test {
                         ..
                     } => Seen::Sat(sit_position, sit_rotation),
                     Event::ScriptPermissionRequest(question) => Seen::Question(question),
+                    Event::ScriptTeleport(request) => Seen::Pointed(request),
                     Event::AlertMessage { message, .. } => Seen::Alert(message),
                     Event::MoneyBalance(balance) => Seen::Money(Box::new(balance)),
                     Event::ParcelProperties(parcel) => {
@@ -2473,6 +2476,65 @@ default
     #[tokio::test]
     async fn a_held_touch_on_opensim() -> Result<(), TestError> {
         a_held_touch(ImitatedGrid::OpenSim).await
+    }
+
+    /// What `llMapDestination` sends whoever touches the prim
+    /// (`comms/map-destination`, `comms/map-rate`): Second Life states the
+    /// flags, keeps the look-at, brings the height into 0 to 4096 m and sends
+    /// the first place of a touch alone; OpenSim leaves the flags out and the
+    /// look-at zero, and sends every place as it is.
+    #[tokio::test]
+    async fn a_touch_points_the_toucher_at_a_place() -> Result<(), TestError> {
+        const POINTING_SOURCE: &str = "default { touch_start(integer n) { \
+            llMapDestination(\"far region\", <300.0, 20.5, -30.0>, <1.0, 0.0, 0.0>); \
+            llMapDestination(\"Second\", <1.0, 2.0, 3.0>, ZERO_VECTOR); \
+            llSay(0, \"pointed\"); } }";
+        for imitated in [ImitatedGrid::SecondLife, ImitatedGrid::OpenSim] {
+            let region = region_of(&[ScriptedBox {
+                local_id: TOUCHED,
+                source: POINTING_SOURCE.to_owned(),
+                experience: None,
+            }])?;
+            let mut scene = scene_of(imitated, region).await?;
+            scene.tick(2).await?;
+            scene.press(TOUCHED).await?;
+            scene.release(TOUCHED).await?;
+            // Two calls of a second each.
+            scene.tick(150).await?;
+            let mut places = Vec::new();
+            while let Some(place) = scene
+                .next("a place, or the script's last word", |seen| match seen {
+                    Seen::Pointed(request) => Some(Some(request)),
+                    Seen::Chat(_, message) if message == "pointed" => Some(None),
+                    _other => None,
+                })
+                .await?
+            {
+                places.push((
+                    place.region_name.map(|name| name.to_string()),
+                    (place.position.x(), place.position.y(), place.position.z()),
+                    (place.look_at.x(), place.look_at.y(), place.look_at.z()),
+                    place.flags.map(|flags| flags.0),
+                ));
+            }
+            let far = Some("far region".to_owned());
+            let expected = if imitated == ImitatedGrid::SecondLife {
+                vec![(far, (300.0, 20.5, 0.0), (1.0, 0.0, 0.0), Some(3))]
+            } else {
+                vec![
+                    (far, (300.0, 20.5, -30.0), (0.0, 0.0, 0.0), None),
+                    (
+                        Some("Second".to_owned()),
+                        (1.0, 2.0, 3.0),
+                        (0.0, 0.0, 0.0),
+                        None,
+                    ),
+                ]
+            };
+            assert_eq!(places, expected, "on {imitated:?}");
+            scene.stop();
+        }
+        Ok(())
     }
 
     /// A prim whose script has a `money` handler and no touch handler is

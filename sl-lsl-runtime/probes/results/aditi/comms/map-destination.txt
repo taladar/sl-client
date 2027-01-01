@@ -1,0 +1,44 @@
+grid: aditi
+date: 2027-01-01
+runner: sl-conformance lsl-probes (rezzed, uploaded and read by our client)
+region: Mauve
+engine: Mono
+settings: Linden Lab's; a resident cannot set them
+
+# animations avatar=other playing=""
+PROBE comms/map-destination rec=start region="Mauve" channel="Luau" version="2026-12-10.48634407012"
+PROBE comms/map-destination rec=point how=untouched region="Mauve" at="<128.00000, 128.00000, 30.00000>" look="<0.00000, 0.00000, 0.00000>"
+PROBE comms/map-destination rec=waiting drive=touch
+# animations avatar=owner playing=""
+# touch surface=none
+PROBE comms/map-destination rec=point how=here region="Mauve" at="<10.00000, 20.00000, 30.00000>" look="<1.00000, 0.00000, 0.00000>"
+# map-destination object="Object" region="Mauve" at=10,20,30 look=1,0,0 flags=3
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=other-case region="MAUVE" at="<10.00000, 20.00000, 30.00000>" look="<0.00000, 0.00000, 0.00000>"
+# map-destination object="Object" region="MAUVE" at=10,20,30 look=0,0,0 flags=3
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=no-such region="No Such Region Here" at="<10.00000, 20.00000, 30.00000>" look="<0.00000, 0.00000, 0.00000>"
+# map-destination object="Object" region="No Such Region Here" at=10,20,30 look=0,0,0 flags=3
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=unnamed region="" at="<10.00000, 20.00000, 30.00000>" look="<0.00000, 0.00000, 0.00000>"
+# map-destination object="Object" region=none at=10,20,30 look=0,0,0 flags=3
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=fractions region="Mauve" at="<10.25000, 20.75000, 30.50000>" look="<0.00000, 0.00000, 0.00000>"
+# map-destination object="Object" region="Mauve" at=10.25,20.75,30.5 look=0,0,0 flags=3
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=outside region="Mauve" at="<300.00000, -20.00000, 5000.00000>" look="<0.00000, 0.00000, 0.00000>"
+# map-destination object="Object" region="Mauve" at=300,-20,4096 look=0,0,0 flags=3
+PROBE comms/map-destination rec=waiting drive=touch
+# touch surface=none
+PROBE comms/map-destination rec=point how=below region="Mauve" at="<10.00000, 20.00000, -30.00000>" look="<0.00000, 0.00000, 0.00000>"
+# map-destination object="Object" region="Mauve" at=10,20,0 look=0,0,0 flags=3
+PROBE comms/map-destination rec=waiting drive=touch by=other
+# touch by=other active_group=none surface=none
+PROBE comms/map-destination rec=point how=other-avatar region="Mauve" at="<10.00000, 20.00000, 30.00000>" look="<0.00000, 0.00000, 0.00000>"
+PROBE comms/map-destination rec=end
+# map-destination by=other object="Object" region="Mauve" at=10,20,30 look=0,0,0 flags=3

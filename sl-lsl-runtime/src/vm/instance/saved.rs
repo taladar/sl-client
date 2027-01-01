@@ -151,6 +151,7 @@ pub(crate) fn restore(
         },
         data: ScriptData {
             detected: saved.detected.clone(),
+            pointed: false,
             timer: saved.timer.map(|timer| Timer {
                 interval: timer.interval,
                 next: crate::vm::context::region_time(now, step).saturating_add(timer.next),

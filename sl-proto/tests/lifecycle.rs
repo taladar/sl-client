@@ -20155,6 +20155,8 @@ mod test {
         Ok(())
     }
 
+    /// The flags of a script's map request are those of its options block, and
+    /// a request without one asks for the map to be opened and focused.
     #[test]
     fn script_teleport_request_surfaces_options_flags() -> Result<(), TestError> {
         let now = Instant::now();
@@ -20162,31 +20164,37 @@ mod test {
         drain(&mut session)?;
         drain_events(&mut session);
 
-        let msg = AnyMessage::ScriptTeleportRequest(ScriptTeleportRequest {
-            data: ScriptTeleportRequestDataBlock {
-                object_name: b"Beacon\0".to_vec(),
-                sim_name: b"Foo\0".to_vec(),
-                sim_position: Vector {
-                    x: 128.0,
-                    y: 64.0,
-                    z: 30.0,
+        for (sequence, sent, asked) in [(5, Some(7), 7), (6, Some(0), 0), (7, None, 3)] {
+            let msg = AnyMessage::ScriptTeleportRequest(ScriptTeleportRequest {
+                data: ScriptTeleportRequestDataBlock {
+                    object_name: b"Beacon\0".to_vec(),
+                    sim_name: b"Foo\0".to_vec(),
+                    sim_position: Vector {
+                        x: 128.0,
+                        y: 64.0,
+                        z: 30.0,
+                    },
+                    look_at: zero_vec(),
                 },
-                look_at: zero_vec(),
-            },
-            options: vec![ScriptTeleportRequestOptionsBlock { flags: 7 }],
-        });
-        session.handle_datagram(sim_addr(), &server_message(&msg, 5, true)?, now)?;
-        let events = drain_events(&mut session);
-        let request = events
-            .iter()
-            .find_map(|e| match e {
-                Event::ScriptTeleport(request) => Some(request.clone()),
-                _ => None,
-            })
-            .ok_or("expected a ScriptTeleport event")?;
-        assert_eq!(request.region_name, region_name("Foo"));
-        assert_eq!(request.object_name, "Beacon");
-        assert_eq!(request.flags, 7);
+                options: sent
+                    .map(|flags| ScriptTeleportRequestOptionsBlock { flags })
+                    .into_iter()
+                    .collect(),
+            });
+            session.handle_datagram(sim_addr(), &server_message(&msg, sequence, true)?, now)?;
+            let events = drain_events(&mut session);
+            let request = events
+                .iter()
+                .find_map(|e| match e {
+                    Event::ScriptTeleport(request) => Some(request.clone()),
+                    _ => None,
+                })
+                .ok_or("expected a ScriptTeleport event")?;
+            assert_eq!(request.region_name, region_name("Foo"));
+            assert_eq!(request.object_name, "Beacon");
+            assert_eq!(request.flags.map(|flags| flags.0), sent);
+            assert_eq!(request.asked().0, asked);
+        }
         Ok(())
     }
 

@@ -185,6 +185,11 @@ fn timer_floor(flavour: EngineFlavour) -> f64 {
 pub(crate) struct ScriptData {
     /// The detected block `llDetected*` reads.
     pub(crate) detected: Vec<Detected>,
+    /// The event being handled has pointed its avatar at a place
+    /// (`llMapDestination`), which Second Life lets each touch do once
+    /// (`comms/map-rate`). Not part of a saved state: a script restored in
+    /// the middle of the touch may point once more.
+    pub(crate) pointed: bool,
     /// The repeating timer, if one is set.
     pub(crate) timer: Option<Timer>,
     /// The timer was just stopped on a flavour whose stop also takes a
@@ -544,6 +549,14 @@ impl<'host> ScriptCtx<'host> {
     #[must_use]
     pub fn detected(&self, index: i32) -> Option<&Detected> {
         self.data.detected.get(usize::try_from(index).ok()?)
+    }
+
+    /// Whether the event being handled may point its avatar at a place now:
+    /// always on OpenSim, and once in each event on Second Life, counting
+    /// this time.
+    pub(crate) const fn may_point(&mut self) -> bool {
+        let again = core::mem::replace(&mut self.data.pointed, true);
+        self.flavour().is_opensim() || !again
     }
 
     /// Start, restart or stop the script's repeating timer: the first
