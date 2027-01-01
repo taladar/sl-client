@@ -2,7 +2,7 @@
 id: viewer-os-slurl-handler-linux
 title: Register as the SLURL / hop URI handler (Linux)
 topic: viewer
-status: ready
+status: done
 origin: raised during viewer-i18n-fluent-scaffold (2026-07)
 blocked_by: [viewer-ui-widget-scaffold]
 ---
@@ -52,6 +52,35 @@ Security note: an inbound `/app/` command can be hostile (a malicious page
 firing a teleport or a purchase). Gate the dangerous commands behind the same
 confirmation the reference viewer's "trusted browser" / `secondlife:///app`
 throttle uses — this is a real attack surface, not a convenience.
+
+## Done (2027-01-01)
+
+- **Registration** (`sl-viewer-platform/src/slurl_registration.rs`): the General
+  tab of the preferences says which program opens the links and has a button
+  that makes it this viewer. It writes the entry for the running binary and
+  sets the default with `xdg-mime`. Only when asked, where the reference takes
+  the links on every start.
+- **Hand-off** (`sl-viewer-platform/src/slurl_handoff.rs`): `OpenSlurl(s)` on
+  the session bus; only the `transport` module is Linux's. A viewer with a
+  window takes links, a headless or capture run and a test do not.
+- **Start location** (`sl-client-bevy-viewer/src/incoming_slurls.rs`): a URL as
+  the one argument. A location is where the login starts, or is filled into the
+  login screen; any other link waits for the arrival.
+- **Trust** (`slurl_dispatch.rs`): a URL from outside, or one a page opens
+  without a click, gets what the reference gives an untrusted browser: one
+  command in five seconds, and none that acts on a resident or an object.
+  Deliberate difference: a teleport link asks its usual question, where the
+  reference refuses it.
+- A link that names its grid now works on that grid, and says so on any other;
+  both were dropped without a word before, in the viewer's own text too.
+
+Checked by hand on a private session bus: one viewer handing a link to another,
+and the desktop entry with `desktop-file-validate` and `xdg-mime`. Not checked:
+the button itself in a real window, and a browser's click on a live grid.
+
+Open: a viewer whose window is out of sight follows a link only once it is
+shown, as it runs no frames until then
+([[viewer-hidden-window-freezes-the-viewer]]).
 
 Reference (Firestorm, read-only): `LLURLDispatcher`, `LLCommandDispatcher` /
 the `/app/` handlers (`LLCommandHandler`), `register_secondlifeprotocol.sh`, and

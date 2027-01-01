@@ -1107,6 +1107,8 @@ pub(crate) const CONTRACTS: &[ElementContract] = &[
             NodeContract::inert("preferences:button:preferences-cancel"),
             NodeContract::inert("preferences:button:preferences-ok"),
             NodeContract::inert("preferences:button:preferences-ui-scale-reset"),
+            // Asks the desktop, which a specimen never reaches.
+            NodeContract::inert("preferences:button:preferences-slurl-handler-register"),
             // The double-click speed's reset: it clears the stored override,
             // which the specimen's throwaway store has none of.
             NodeContract::inert("preferences:button:preferences-reset-default"),

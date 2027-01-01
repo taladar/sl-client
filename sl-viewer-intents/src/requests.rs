@@ -632,6 +632,31 @@ pub struct OpenConversation {
 pub struct DispatchSlurl {
     /// The raw URL string to parse and act on.
     pub url: String,
+    /// Who asks for it, which decides what it may do.
+    pub origin: SlurlOrigin,
+}
+
+/// Who asks for a [`DispatchSlurl`] — the reference's `trusted_browser` flag
+/// and navigation type, as one question: did the agent do this in the viewer?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlurlOrigin {
+    /// The agent: a button or command of the viewer, or a link they clicked in
+    /// a page it shows.
+    Agent,
+    /// A page the viewer shows, of its own accord.
+    Page,
+    /// Another program on this computer, which may be passing on what a web
+    /// page told it to open.
+    System,
+}
+
+impl SlurlOrigin {
+    /// Whether the agent asked for it in the viewer, so that it may do what
+    /// they could do there.
+    #[must_use]
+    pub const fn is_trusted(self) -> bool {
+        matches!(self, Self::Agent)
+    }
 }
 
 /// Open a page in a web browser window.

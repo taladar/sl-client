@@ -503,17 +503,25 @@ pub struct PopupRequest {
     /// The window the page named, so a second link to the same name lands in
     /// the same window — or `None` for a fresh one (no name, or `_blank`).
     pub target: Option<String>,
+    /// Whether the user's own click or key in the page asked for it, rather
+    /// than the page by itself.
+    pub clicked: bool,
 }
 
 impl PopupRequest {
     /// A request for `url` in the window the page called `target_frame` —
     /// the engine's raw name, where empty and `_blank` both mean "a new
-    /// window" and are folded into `None`.
+    /// window" and are folded into `None` — which the user `clicked` for, or
+    /// not.
     #[must_use]
-    pub fn new(url: String, target_frame: &str) -> Self {
+    pub fn new(url: String, target_frame: &str, clicked: bool) -> Self {
         let target = (!target_frame.is_empty() && !target_frame.eq_ignore_ascii_case("_blank"))
             .then(|| target_frame.to_owned());
-        Self { url, target }
+        Self {
+            url,
+            target,
+            clicked,
+        }
     }
 }
 

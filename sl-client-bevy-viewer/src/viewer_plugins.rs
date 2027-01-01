@@ -1160,6 +1160,12 @@ impl Plugin for ViewerShellPlugins {
         // every "… from disk": the settings editors' Import today, the uploaders
         // when they land.
         app.add_plugins(crate::file_dialog::FileDialogPlugin);
+        // The Second Life links other programs hand this viewer, and making it
+        // the desktop's program for them (viewer-os-slurl-handler-linux).
+        app.add_plugins((
+            crate::incoming_slurls::IncomingSlurlsPlugin,
+            sl_viewer_platform::slurl_registration::SlurlRegistrationPlugin,
+        ));
         if self.audio_device {
             app.add_plugins(crate::audio::AudioPlugin);
         }

@@ -26,6 +26,10 @@
 //! - **Start location** is read at the *next* login
 //!   ([`resolve_start_location`]); the `--start` CLI flag overrides it for one
 //!   run.
+//! - **Second Life links in other programs** is no setting but the desktop's
+//!   own ([`sl_viewer_platform::slurl_registration`]): a line saying which
+//!   program opens them, and a button that makes it this viewer at once,
+//!   whatever **Cancel** does after. The reference claims them on every start.
 //! - **UI scale** drives Bevy's [`UiScale`] live; its row carries a live
 //!   percentage readout and a reset-to-100% button.
 //! - **Double-click speed** is the app's one double-click window
@@ -54,12 +58,13 @@ use bevy::ui_widgets::{Activate, SliderRange, SliderStep};
 use sl_client_bevy::{Command, Maturity, SlCommand, SlEvent, SlSessionEvent, StartLocation};
 use sl_settings::{Scope, SettingValue};
 
-use crate::i18n::Translator;
+use crate::i18n::{TransArgs, Translator};
 use crate::notifications::ShowNotification;
 use crate::preferences::{spawn_pref_combo, spawn_pref_section, spawn_pref_slider};
 use crate::settings::ViewerSettings;
 use crate::settings_binding::SettingBinding;
 use crate::world_api::{MaturityCeiling, SETTING_AFK_TIMEOUT, SETTING_PREFERRED_MATURITY};
+use sl_viewer_platform::slurl_registration::{SlurlHandlerRequest, SlurlHandlerStatus};
 use sl_viewer_ui_core::double_click::{
     DOUBLE_CLICK_INTERVAL_MAX, DOUBLE_CLICK_INTERVAL_MIN, SETTING_DOUBLE_CLICK_INTERVAL,
     apply_double_click_interval,
@@ -187,6 +192,31 @@ pub(crate) fn build_general_tab(commands: &mut Commands, panel: Entity, font_siz
         ],
         font_size,
     );
+
+    spawn_pref_section(
+        commands,
+        panel,
+        "preferences-section-slurl-handler",
+        font_size,
+    );
+    commands.spawn((
+        Text::default(),
+        crate::ui_font::UiFont::Sans.at(font_size),
+        TextColor(crate::preferences::LABEL_COLOR),
+        SlurlHandlerReadout,
+        Pickable::IGNORE,
+        Name::new("preferences:slurl-handler-readout"),
+        ChildOf(panel),
+    ));
+    let register_row = commands.spawn((Node::default(), ChildOf(panel))).id();
+    let register = crate::preferences::spawn_footer_button(
+        commands,
+        register_row,
+        "preferences-slurl-handler-register",
+        0,
+        font_size,
+    );
+    commands.entity(register).observe(register_slurl_handler);
 
     spawn_pref_section(commands, panel, "preferences-section-interface", font_size);
     let ui_scale_row = spawn_pref_slider(
@@ -548,6 +578,78 @@ fn show_ui_scale(readouts: &mut Query<&mut Text, With<UiScaleReadout>>, value: f
     }
 }
 
+/// Marks the line saying which program opens the desktop's Second Life links.
+#[derive(Component)]
+struct SlurlHandlerReadout;
+
+/// Observer: have this viewer open the desktop's Second Life links.
+fn register_slurl_handler(
+    _activate: On<Activate>,
+    requests: Option<ResMut<Messages<SlurlHandlerRequest>>>,
+) {
+    if let Some(mut requests) = requests {
+        requests.write(SlurlHandlerRequest::Register);
+    }
+}
+
+/// Ask which program opens the desktop's Second Life links once the tab is
+/// there to say so.
+fn ask_for_the_slurl_handler(
+    added: Query<(), Added<SlurlHandlerReadout>>,
+    mut requests: MessageWriter<SlurlHandlerRequest>,
+) {
+    if !added.is_empty() {
+        requests.write(SlurlHandlerRequest::Ask);
+    }
+}
+
+/// What the line says for `status`.
+fn slurl_handler_text(status: &SlurlHandlerStatus, translator: &Translator) -> String {
+    match status {
+        SlurlHandlerStatus::Unknown | SlurlHandlerStatus::Working => {
+            translator.get("preferences-slurl-handler-working")
+        }
+        SlurlHandlerStatus::Ours => translator.get("preferences-slurl-handler-ours"),
+        SlurlHandlerStatus::Nobody => translator.get("preferences-slurl-handler-nobody"),
+        SlurlHandlerStatus::Other(program) => translator.format(
+            "preferences-slurl-handler-other",
+            &TransArgs::new().text("program", program),
+        ),
+        SlurlHandlerStatus::Failed(message) => translator.format(
+            "preferences-slurl-handler-failed",
+            &TransArgs::new().text("message", message),
+        ),
+    }
+}
+
+/// Keep the line in step with what is known, and with the language.
+fn update_slurl_handler_readout(
+    status: Res<SlurlHandlerStatus>,
+    translator: Translator,
+    mut readouts: Query<&mut Text, With<SlurlHandlerReadout>>,
+) {
+    if readouts.is_empty() {
+        return;
+    }
+    let wanted = slurl_handler_text(&status, &translator);
+    for mut text in &mut readouts {
+        if text.0 != wanted {
+            wanted.clone_into(&mut text.0);
+        }
+    }
+}
+
+/// One-shot for the preferences specimen: say that this viewer opens the
+/// links.
+fn show_sample_slurl_handler(
+    translator: Translator,
+    mut readouts: Query<&mut Text, With<SlurlHandlerReadout>>,
+) {
+    for mut text in &mut readouts {
+        text.0 = slurl_handler_text(&SlurlHandlerStatus::Ours, &translator);
+    }
+}
+
 /// One-shot for the preferences specimen: show `value` in the UI-scale
 /// readouts, as [`update_ui_scale_readout`] does for the stored factor.
 fn show_sample_ui_scale(In(value): In<f32>, mut readouts: Query<&mut Text, With<UiScaleReadout>>) {
@@ -556,9 +658,11 @@ fn show_sample_ui_scale(In(value): In<f32>, mut readouts: Query<&mut Text, With<
 
 /// What this tab's runtime adds to the preferences specimen once its content
 /// exists: the UI-scale readout at the default 100 %, the value a store would
-/// hand [`update_ui_scale_readout`] on a fresh install.
+/// hand [`update_ui_scale_readout`] on a fresh install, and the line about the
+/// desktop's Second Life links.
 pub(crate) fn compose_general_specimen(commands: &mut Commands) {
     commands.run_system_cached_with(show_sample_ui_scale, 1.0);
+    commands.run_system_cached(show_sample_slurl_handler);
 }
 
 /// A UI scale pinned for this run, overriding the persisted `UiScale`
@@ -892,9 +996,13 @@ impl Plugin for PreferencesGeneralPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MaturitySync>()
             .init_resource::<MaturityCeiling>()
+            .init_resource::<SlurlHandlerStatus>()
+            .add_message::<SlurlHandlerRequest>()
             .add_systems(
                 Update,
                 (
+                    ask_for_the_slurl_handler,
+                    update_slurl_handler_readout,
                     apply_ui_scale,
                     update_ui_scale_readout,
                     apply_double_click_interval,

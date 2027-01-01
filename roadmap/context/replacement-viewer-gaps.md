@@ -22,7 +22,7 @@ work on is first. Update this table whenever a gap closes or opens.
 | 1.1 Money | nothing yet | all |
 | 1.2 Gestures, AO | `viewer-gesture-runtime`, `viewer-input-gesture-bindings`, `viewer-gesture-management-ui`, `viewer-animation-overrider` | — |
 | 1.3 Outfits | the worn state (`viewer-inventory-worn-before-attach-confirmed`), `viewer-outfit-editor`, layer re-ordering, hover height, `viewer-wearable-favorites` | — |
-| 1.4 Landmarks | `viewer-places-landmarks`, `viewer-world-map-tracking-teleport` | the SLURL handler, click-to-walk |
+| 1.4 Landmarks | `viewer-places-landmarks`, `viewer-world-map-tracking-teleport`, `viewer-os-slurl-handler-linux` | click-to-walk |
 | 1.5 Reading and hearing | notecards, streaming audio, media on a prim | `viewer-video-playback` (in progress), `viewer-media-playback-policies` |
 | 1.6 Files in and out | the open-file dialog | upload, save dialogs, the other portals |
 | Tier 2, creators | nothing yet | all |
@@ -238,8 +238,8 @@ Without it every trip was a manual search on the map.
 `viewer-world-map-tracking-teleport` (done 2026-12-31) lets the map track a
 friend, a landmark or an event, which the in-world beam then points at, and
 closes the map on a teleport;
-`viewer-os-slurl-handler-linux` makes a SLURL clicked in a browser or chat
-app actually land in the viewer; `viewer-autopilot-click-to-walk` is
+`viewer-os-slurl-handler-linux` (done 2027-01-01) makes a SLURL clicked in a
+browser or chat app land in the viewer; `viewer-autopilot-click-to-walk` is
 click-to-go. `viewer-navigation-favorites-bars` (deferred) is the location
 bar and favourites bar the default skin has and Vintage does without.
 

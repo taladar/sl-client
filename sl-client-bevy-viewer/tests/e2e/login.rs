@@ -9,6 +9,8 @@
 //!   the list, sends `home` and no benefits. Both name the Library's owner,
 //!   which is who the viewer fetches the Library's contents as — so the test
 //!   opens the Library and waits for its item.
+//! - **A clicked link.** A viewer started with a SLURL logs in at the place it
+//!   names.
 //! - **A second factor.** An account behind MFA is answered with a challenge
 //!   first; the viewer answers it with the token and logs in.
 //! - **Terms of service and a critical message.** A grid that holds the login
@@ -74,6 +76,34 @@ pub(crate) mod test {
             .timeout(WAIT)
             .to_be_present()
             .await?;
+        Ok(())
+    }
+
+    /// Check that `alpha` stands within a metre of `x`, `y` in its region,
+    /// once its avatar is there.
+    pub(crate) async fn stands_at(alpha: &Viewer, x: f32, y: f32) -> Result<(), BodyError> {
+        let _placed = alpha
+            .expect_state(Probe::Agent)
+            .at("/position")
+            .timeout(WAIT)
+            .to_be_present()
+            .await?;
+        let position = alpha.agent().await?.position;
+        let [at_x, at_y, _height] = position.ok_or("Alpha's position went away")?;
+        assert!(
+            (at_x - x).abs() < 1.0 && (at_y - y).abs() < 1.0,
+            "Alpha stands at {position:?} rather than {x}, {y}"
+        );
+        Ok(())
+    }
+
+    /// **A clicked link**: a viewer started with credentials and a location to
+    /// open logs in there.
+    #[sl_e2e::stage_test]
+    fn a_login_with_a_clicked_link_starts_there() -> Result<(), TestError> {
+        stage("login_slurl", ImitatedGrid::SecondLife)
+            .slurl("secondlife://Fake%20Region/40/50/30")
+            .run(async |stage: &Stage| stands_at(&stage.viewer("Alpha")?, 40.0, 50.0).await)?;
         Ok(())
     }
 

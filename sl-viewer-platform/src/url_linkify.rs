@@ -432,6 +432,103 @@ fn span_contains(text: &str, start: usize, end: usize, needle: char) -> bool {
 }
 
 // ---------------------------------------------------------------------------
+// One SLURL on its own: a command line, the desktop, a start-region field.
+// ---------------------------------------------------------------------------
+
+/// The URL schemes that are only ever a Second Life link.
+const SLURL_SCHEMES: &[&str] = &["secondlife://", "hop://", "x-grid-location-info://"];
+
+/// Whether `text` is a Second Life URL as a whole: one of the Second Life
+/// schemes, or a `maps.secondlife.com` / `slurl.com` map link. Says nothing
+/// about whether the viewer can act on it ([`parse_slurl`]).
+#[must_use]
+pub fn is_slurl(text: &str) -> bool {
+    let text = text.trim();
+    let lower = text.to_ascii_lowercase();
+    if text.chars().any(char::is_control) {
+        return false;
+    }
+    SLURL_SCHEMES.iter().any(|scheme| {
+        lower
+            .strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty())
+    }) || matches!(
+        parse_slurl(text),
+        Some(LinkMatch {
+            target: LinkTarget::Location {
+                kind: LocationKind::MapUrl,
+                ..
+            },
+            ..
+        })
+    )
+}
+
+/// Parse `text` as one Second Life URL, or `None` when it is none the viewer
+/// knows.
+///
+/// Beside everything [`linkify`] finds in running text, this takes the forms
+/// the reference `LLSLURL` takes but that would be too eager there: a region
+/// without coordinates (`secondlife://Ahern`, `hop://grid.example/Sandbox`),
+/// the empty-grid location (`secondlife:///secondlife/Ahern/1/2/3`), and a
+/// region name with its spaces unescaped.
+#[must_use]
+pub fn parse_slurl(text: &str) -> Option<LinkMatch> {
+    let text = text.trim().replace(' ', "%20");
+    let text = match text.strip_prefix_ci("secondlife:///secondlife/") {
+        Some(rest) => format!("secondlife://{rest}"),
+        None => text,
+    };
+    if let Some((range, link)) = find_first(&text)
+        && range.start == 0
+    {
+        return (!matches!(link.target, LinkTarget::Web { .. })).then_some(link);
+    }
+    let bare = |grid: Grid, region: &str| {
+        let region = region.trim_end_matches('/');
+        (!region.is_empty() && !region.contains(['/', '?', '#']))
+            .then(|| location_link(&text, LocationKind::Slurl, grid, region))
+    };
+    if let Some(region) = text.strip_prefix_ci("secondlife://") {
+        return bare(None, region);
+    }
+    let (grid, region) = text.strip_prefix_ci("hop://")?.split_once('/')?;
+    bare(Some(grid_of(grid)?), region)
+}
+
+/// Whether the grid a link names (`link_grid`) is the one at `current`, a
+/// login URI's `host[:port]`.
+///
+/// Links name Second Life's two grids by nickname or by any of their hosts
+/// (`secondlife://Aditi/…`, `util.agni.lindenlab.com`), so each is one grid
+/// here; any other grid is its host and port, a web port left out.
+#[must_use]
+pub fn is_same_grid(link_grid: &str, current: &str) -> bool {
+    canonical_grid(link_grid) == canonical_grid(current)
+}
+
+/// The one name `grid` is compared by ([`is_same_grid`]).
+fn canonical_grid(grid: &str) -> String {
+    let lower = unescape_url(grid).to_ascii_lowercase();
+    let host = lower
+        .strip_suffix(":80")
+        .or_else(|| lower.strip_suffix(":443"))
+        .unwrap_or(&lower);
+    for (nick, domain) in [
+        ("agni", ".agni.lindenlab.com"),
+        ("aditi", ".aditi.lindenlab.com"),
+    ] {
+        if host == nick || host.ends_with(domain) {
+            return nick.to_owned();
+        }
+    }
+    if matches!(host, "secondlife.com" | "www.secondlife.com") {
+        return "agni".to_owned();
+    }
+    host.to_owned()
+}
+
+// ---------------------------------------------------------------------------
 // The registry: one entry per recognised link kind, most-specific first.
 // ---------------------------------------------------------------------------
 
@@ -1029,9 +1126,9 @@ impl StripPrefixCi for str {
 #[cfg(test)]
 mod tests {
     use super::{
-        AgentNameStyle, LinkIcon, LinkLabel, LinkMatch, LinkTarget, LocationKind, TextRun, linkify,
-        location_label, parse_location_path, query_param, split_app, trim_trailing_punctuation,
-        unescape_url,
+        AgentNameStyle, LinkIcon, LinkLabel, LinkMatch, LinkTarget, LocationKind, TextRun,
+        is_same_grid, is_slurl, linkify, location_label, parse_location_path, parse_slurl,
+        query_param, split_app, trim_trailing_punctuation, unescape_url,
     };
     /// A boxed error so tests use `?` rather than disallowed `unwrap`/`expect`.
     type TestError = Box<dyn core::error::Error>;
@@ -1443,6 +1540,102 @@ mod tests {
         assert_eq!(query_param("a=1&b=2", "missing"), None);
         assert_eq!(unescape_url("a+b%2Fc"), "a b/c");
         assert_eq!(unescape_url("50%discount"), "50%discount");
+    }
+
+    /// The region, coordinates and grid [`parse_slurl`] reads out of `text`.
+    fn location(text: &str) -> Option<(String, [Option<i32>; 3], Option<String>)> {
+        match parse_slurl(text)?.target {
+            LinkTarget::Location {
+                region,
+                coords,
+                grid,
+                ..
+            } => Some((region, [coords.x, coords.y, coords.z], grid)),
+            _other => None,
+        }
+    }
+
+    /// One SLURL on its own takes the forms running text does not: no
+    /// coordinates, the empty-grid location, unescaped spaces.
+    #[test]
+    fn a_slurl_on_its_own_takes_the_bare_forms() {
+        let full = [Some(1), Some(2), Some(3)];
+        for (text, region, coords, grid) in [
+            ("secondlife://Ahern/1/2/3", "Ahern", full, None),
+            ("secondlife://Ahern", "Ahern", [None; 3], None),
+            ("secondlife://Ahern/", "Ahern", [None; 3], None),
+            ("SecondLife://Da Boom/1/2/3", "Da Boom", full, None),
+            (
+                "secondlife:///secondlife/Da%20Boom/1/2/3",
+                "Da Boom",
+                full,
+                None,
+            ),
+            (
+                "secondlife://Aditi/secondlife/Ahern/1/2/3",
+                "Ahern",
+                full,
+                Some("Aditi"),
+            ),
+            (
+                "hop://grid.example:8002/Sandbox",
+                "Sandbox",
+                [None; 3],
+                Some("grid.example:8002"),
+            ),
+            (
+                "https://maps.secondlife.com/secondlife/Ahern/1/2/3",
+                "Ahern",
+                full,
+                None,
+            ),
+        ] {
+            assert_eq!(
+                location(text),
+                Some((region.to_owned(), coords, grid.map(str::to_owned))),
+                "{text}"
+            );
+            assert!(is_slurl(text), "{text}");
+        }
+    }
+
+    /// A web page is no SLURL, even one with a SLURL inside it; an app command
+    /// the viewer does not know is one it cannot parse.
+    #[test]
+    fn only_a_second_life_url_is_a_slurl() {
+        for text in [
+            "https://example.com/",
+            "https://example.com/?next=https://maps.secondlife.com/secondlife/Ahern/1/2/3",
+            "--headless",
+            "/home/user/config.toml",
+            "secondlife://",
+            "secondlife://Ahern/1\n/2",
+            "",
+        ] {
+            assert!(!is_slurl(text), "{text:?}");
+        }
+        assert_eq!(parse_slurl("https://example.com/"), None);
+        assert!(is_slurl("secondlife:///app/login"));
+        assert_eq!(parse_slurl("secondlife:///app/login"), None);
+    }
+
+    /// Second Life's two grids answer to their nickname and to any of their
+    /// hosts; any other grid is its host and port.
+    #[test]
+    fn a_grid_is_the_same_under_each_of_its_names() {
+        for (link, current, same) in [
+            ("Agni", "login.agni.lindenlab.com", true),
+            ("util.agni.lindenlab.com", "login.agni.lindenlab.com", true),
+            ("secondlife.com", "login.agni.lindenlab.com", true),
+            ("Aditi", "login.aditi.lindenlab.com", true),
+            ("Aditi", "login.agni.lindenlab.com", false),
+            ("Grid.Example:80", "grid.example", true),
+            ("127.0.0.1:9000", "127.0.0.1:9000", true),
+            ("127.0.0.1:9000", "127.0.0.1:9100", false),
+            ("agni.lindenlab.com.evil.example", "agni", false),
+        ] {
+            assert_eq!(is_same_grid(link, current), same, "{link} at {current}");
+        }
     }
 
     #[test]

@@ -5304,6 +5304,15 @@ preferences-section-start-location = Start location
 preferences-row-start-location = Log in to
 preferences-start-last = My last location
 preferences-start-home = My home
+# Which program the desktop opens secondlife:// and hop:// links with. $program
+# is another program's desktop entry, $message what went wrong.
+preferences-section-slurl-handler = Second Life links in other programs
+preferences-slurl-handler-register = Open with this viewer
+preferences-slurl-handler-working = Asking the desktop…
+preferences-slurl-handler-ours = They open with this viewer.
+preferences-slurl-handler-nobody = No program opens them.
+preferences-slurl-handler-other = They open with { $program }.
+preferences-slurl-handler-failed = The desktop could not be asked or changed: { $message }
 preferences-section-interface = Interface
 preferences-row-ui-scale = UI size
 preferences-ui-scale-reset = Reset
@@ -7388,6 +7397,13 @@ login-notice-no-avatar = Enter your username, as "First Last" or a single name.
 login-notice-no-password = Enter your password.
 login-notice-no-region = Enter the region to start in.
 login-notice-bad-region = That start region cannot be used: { $message }
+# The start region is a link that names another grid than the chosen one
+# ($message).
+login-notice-region-grid = That region is on { $message }. Choose that grid to start there.
+# A link the desktop handed over names the region $message, filled in as the
+# start; or a place on the grid $message, which is not in the list.
+login-notice-slurl = Log in to go to { $message }.
+login-notice-slurl-grid = The link leads to { $message }, a grid that is not in the list. Add it, then open the link again.
 login-notice-no-token = Enter the code from your authenticator.
 login-notice-token = { $message }
 login-notice-refused = The grid refused the login: { $message }

@@ -40,7 +40,7 @@ use crate::media_engine::{MediaEngine, MediaEngineSystems, MediaSurfaceId, Media
 use crate::media_ime::{MediaIme, MediaImePlugin, MediaImeSystems};
 use crate::media_keys::{current_modifiers, is_printable_text, vk_for_key_code};
 use sl_cef::{KeyInput, MouseButton as MediaMouseButton, PopupRequest, SurfaceConfig};
-use sl_viewer_intents::{DispatchSlurl, OpenWebBrowser, WebTarget};
+use sl_viewer_intents::{DispatchSlurl, OpenWebBrowser, SlurlOrigin, WebTarget};
 use sl_viewer_platform::system_browser::{ExternalUrl, open_in_system_browser};
 use sl_viewer_platform::url_linkify::{LinkTarget, TextRun, linkify};
 // Re-exported: they are part of this widget's public API
@@ -246,8 +246,8 @@ fn describe_browser_views(
 /// Where a page's popup goes ([`popup_route`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PopupRoute {
-    /// A SLURL: to the SLURL dispatcher, as a clicked link.
-    Slurl(String),
+    /// A SLURL: to the SLURL dispatcher, as a clicked link if it was one.
+    Slurl(String, SlurlOrigin),
     /// `target="_external"`: to the system browser.
     External(String),
     /// Anything else: to a web browser window.
@@ -267,7 +267,12 @@ fn popup_route(popup: PopupRequest) -> PopupRoute {
         Some(TextRun::Link(link)) if !matches!(link.target, LinkTarget::Web { .. })
     );
     if slurl {
-        return PopupRoute::Slurl(popup.url);
+        let origin = if popup.clicked {
+            SlurlOrigin::Agent
+        } else {
+            SlurlOrigin::Page
+        };
+        return PopupRoute::Slurl(popup.url, origin);
     }
     let target = match popup.target.as_deref() {
         Some("_external") => return PopupRoute::External(popup.url),
@@ -301,8 +306,8 @@ fn route_browser_popups(
             continue;
         };
         match popup_route(popup) {
-            PopupRoute::Slurl(url) => {
-                slurls.write(DispatchSlurl { url });
+            PopupRoute::Slurl(url, origin) => {
+                slurls.write(DispatchSlurl { url, origin });
             }
             PopupRoute::External(url) => match ExternalUrl::parse(&url) {
                 Ok(url) => open_in_system_browser(&url),
@@ -756,8 +761,8 @@ pub fn spawn_browser_specimen(
 #[cfg(test)]
 mod tests {
     use super::{
-        BrowserViewSpec, OpenWebBrowser, PopupRequest, PopupRoute, SurfaceTrust, ValidatedMediaUrl,
-        WebTarget, popup_route, spawn_browser_view,
+        BrowserViewSpec, OpenWebBrowser, PopupRequest, PopupRoute, SlurlOrigin, SurfaceTrust,
+        ValidatedMediaUrl, WebTarget, popup_route, spawn_browser_view,
     };
     use bevy::camera::NormalizedRenderTarget;
     use bevy::input_focus::InputFocus;
@@ -862,7 +867,7 @@ mod tests {
 
     /// The route a popup to `url` with the page's `target` takes.
     fn route(url: &str, target: &str) -> PopupRoute {
-        popup_route(PopupRequest::new(url.to_owned(), target))
+        popup_route(PopupRequest::new(url.to_owned(), target, true))
     }
 
     /// A web link opens a browser window: a new one for no target, `_blank`
@@ -908,8 +913,13 @@ mod tests {
         ] {
             assert_eq!(
                 route(url, "stagewin"),
-                PopupRoute::Slurl(url.to_owned()),
+                PopupRoute::Slurl(url.to_owned(), SlurlOrigin::Agent),
                 "{url}"
+            );
+            assert_eq!(
+                popup_route(PopupRequest::new(url.to_owned(), "", false)),
+                PopupRoute::Slurl(url.to_owned(), SlurlOrigin::Page),
+                "{url}, which the page opened by itself"
             );
         }
     }

@@ -163,6 +163,9 @@ struct ViewerSetup {
     /// `None` for the viewer's default. Set to [`FAKE_SEARCH_ANSWER_TIMEOUT`]
     /// on the fake grid, never on a live one.
     search_answer_timeout: Option<Duration>,
+    /// The Second Life URL each viewer is started to open, as the desktop
+    /// starts one for a clicked link ([`StageBuilder::slurl`]).
+    slurl: Option<String>,
     /// Whether each viewer process runs under the Vulkan validation layer,
     /// its findings failing the run ([`StageBuilder::vulkan_validation`]).
     vulkan_validation: bool,
@@ -331,6 +334,16 @@ impl StageBuilder {
     pub fn held_login(mut self, label: impl Into<String>) -> Self {
         self.held_logins.push(label.into());
         self
+    }
+
+    /// Start every viewer to open the Second Life URL `url`, as the desktop
+    /// does for a clicked link. One that logs in with credentials starts there
+    /// rather than at the stage's start position. The stage skips a live grid,
+    /// whose regions it does not know.
+    #[must_use]
+    pub fn slurl(mut self, url: impl Into<String>) -> Self {
+        self.setup.slurl = Some(url.into());
+        self.dictates("it names a place to start at")
     }
 
     /// Let every viewer start the web (CEF) engine, which a stage viewer
@@ -1879,14 +1892,19 @@ impl Stage {
                 avatar_key,
                 "--login-uri".to_owned(),
                 login_uri,
-                "--start".to_owned(),
-                self.start.to_wire_string(),
             ]
+        };
+        // Where to start, or the URL that says it instead.
+        let start_args = match &self.setup.slurl {
+            Some(_url) => Vec::new(),
+            None if on_screen => Vec::new(),
+            None => vec!["--start".to_owned(), self.start.to_wire_string()],
         };
         let mesa = share_system_caches(&dir, &self.system_cache)?;
         let mut launch = Launch::in_dir(label.clone(), &binary, &dir)
             .env("MESA_SHADER_CACHE_DIR", mesa.display().to_string())
             .args(credentials_args)
+            .args(start_args)
             .args([
                 "--headless".to_owned(),
                 // As the in-process viewers' `render_thread`.
@@ -1947,6 +1965,10 @@ impl Stage {
                     asset_base(&viewer.dir).display().to_string(),
                 )
                 .args(["--watch-skins".to_owned()]);
+        }
+        if let Some(url) = &self.setup.slurl {
+            // Last, and as the desktop entry gives it.
+            launch = launch.args(["--".to_owned(), url.clone()]);
         }
         if session > 0 {
             launch.log = dir.root.join(format!("viewer.{session}.log"));
@@ -2702,6 +2724,7 @@ fn in_process_viewer(
     };
     options.storage = Storage::Directories(ViewerPaths::under(state));
     options.secrets = secrets;
+    options.slurl.clone_from(&setup.slurl);
     options.content.task_inventory_reply_grace = setup.task_inventory_reply_grace;
     options.content.logout_timeout = setup.logout_timeout;
     options.content.search_answer_timeout = setup.search_answer_timeout;

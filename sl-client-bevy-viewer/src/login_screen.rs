@@ -32,6 +32,14 @@
 //!
 //! The last grid and avatar name are remembered in the global settings.
 //!
+//! # A link to start at
+//!
+//! A location the desktop handed over (`crate::incoming_slurls`), when the
+//! viewer started or while the page is up, is filled in as the start region,
+//! with its coordinates, and its grid is chosen if the link names one. The
+//! region field takes the same by hand: a region, `Region/x/y/z`, or a whole
+//! SLURL.
+//!
 //! # Typing to log in
 //!
 //! The panel can be worked from the keyboard alone, as the reference's can.
@@ -67,12 +75,13 @@ use bevy::ui_widgets::Activate;
 use sl_account_dirs::{avatar_dir_name, grid_dir_name};
 use sl_client_bevy::grids::{GridInfo, fetch_grid_info};
 use sl_client_bevy::{
-    LoginParams, LoginRequest, LoginServer, SessionDisconnectReason, SlEvent, SlLogin,
-    SlLoginAgreement, SlLoginRejected, SlMfaChallenge, SlSessionEvent, SlSessionStatus,
+    LoginParams, LoginRequest, LoginServer, RegionCoordinates, SessionDisconnectReason, SlEvent,
+    SlLogin, SlLoginAgreement, SlLoginRejected, SlMfaChallenge, SlSessionEvent, SlSessionStatus,
     StartLocation,
 };
 use sl_secret_store::{Secret, SecretKey};
 use sl_settings::{Scope, SettingValue};
+use sl_viewer_platform::url_linkify::{is_same_grid, is_slurl, parse_slurl};
 use url::Url;
 
 use crate::floater::{ActiveFloater, Floater, FloaterCommand, FloaterOp, toggle_floater};
@@ -85,6 +94,7 @@ use crate::secrets::{SecretAnswer, SecretOp, SecretOutcome, SecretRequest};
 use crate::settings::ViewerSettings;
 use crate::settings_binding::SettingBinding;
 use crate::skin_palette::SkinPalette;
+use crate::slurl_dispatch::{ParkedSlurl, start_of};
 use crate::ui::{ScreenChrome, UiPanelShown, UiRoot, UiScaffoldSystems, column};
 use crate::ui_checkbox::{CheckboxSpec, spawn_checkbox};
 use crate::ui_combo::{ComboSelection, ComboSpec, SetComboOptions, spawn_combo};
@@ -376,6 +386,7 @@ impl Plugin for LoginScreenPlugin {
                     add_grid,
                     remove_grid,
                     follow_the_login,
+                    take_the_parked_slurl,
                     ask_for_the_saved_password,
                     take_the_saved_password,
                     keep_the_password,
@@ -444,8 +455,21 @@ fn stored_string(settings: &ViewerSettings, name: &str) -> String {
 fn start_choice(stored: &str) -> (usize, String) {
     match stored.parse::<StartLocation>() {
         Ok(StartLocation::Home) => (1, String::new()),
-        Ok(StartLocation::Region { region, .. }) => (START_REGION, region),
+        Ok(StartLocation::Region { region, position }) => {
+            (START_REGION, region_text(&region, &position))
+        }
         Ok(StartLocation::Last) | Err(_) => (0, String::new()),
+    }
+}
+
+/// A start region as the region field shows it: `Region/x/y/z`, or the name
+/// alone for the place a name alone means.
+fn region_text(region: &str, position: &RegionCoordinates) -> String {
+    let whole = [position.x(), position.y(), position.z()].map(|axis| format!("{axis:.0}"));
+    if whole == ["128", "128", "0"] {
+        region.to_owned()
+    } else {
+        format!("{region}/{}", whole.join("/"))
     }
 }
 
@@ -872,18 +896,31 @@ fn split_avatar_name(name: &str) -> Option<(String, String)> {
     Some((first.to_owned(), last.to_owned()))
 }
 
-/// What the panel's start location says, or the notice that says what is
-/// missing.
-fn chosen_start(choice: usize, region: &str) -> Result<StartLocation, Notice> {
+/// What the panel's start location says for a login to the grid `grid` (its
+/// host and port), or the notice that says what is missing. The region is a
+/// name, `Region/x/y/z`, or a whole SLURL.
+fn chosen_start(choice: usize, region: &str, grid: &str) -> Result<StartLocation, Notice> {
     match choice {
         0 => Ok(StartLocation::Last),
         1 => Ok(StartLocation::Home),
         _ if region.is_empty() => Err(Notice::Key("login-notice-no-region")),
-        _ => format!("uri:{region}&128&128&0").parse().map_err(
-            |error: sl_client_bevy::StartLocationParseError| {
-                Notice::Message("login-notice-bad-region", error.to_string())
-            },
-        ),
+        _ => {
+            let link = if is_slurl(region) {
+                parse_slurl(region)
+            } else {
+                parse_slurl(&format!("secondlife://{region}"))
+            };
+            let (link_grid, start) = link
+                .as_ref()
+                .and_then(start_of)
+                .ok_or_else(|| Notice::Message("login-notice-bad-region", region.to_owned()))?;
+            match link_grid {
+                Some(named) if !is_same_grid(named, grid) => {
+                    Err(Notice::Message("login-notice-region-grid", named.clone()))
+                }
+                _ => Ok(start),
+            }
+        }
     }
 }
 
@@ -945,7 +982,11 @@ fn connect(
         state.notice = Notice::Key("login-notice-no-password");
         return;
     }
-    let start = match chosen_start(combo(ui.start), &field_text(&input.fields, ui.start_region)) {
+    let start = match chosen_start(
+        combo(ui.start),
+        &field_text(&input.fields, ui.start_region),
+        &grid_dir_name(&grid.login_uri),
+    ) {
         Ok(start) => start,
         Err(notice) => {
             state.notice = notice;
@@ -1163,15 +1204,73 @@ fn add_grid(
         layout_cx,
     } = &mut text;
     if let Ok(mut field) = fields.get_mut(ui.grid_uri) {
-        clear_field(&mut field, font_cx, layout_cx);
+        set_field(&mut field, "", font_cx, layout_cx);
     }
 }
 
-/// Empty a field the way a programmatic edit must
+/// Fill the panel in with a location the desktop handed over, while no login
+/// is under way: its region, and its grid if it names one. One on a grid that
+/// is not listed is only said to be, as there is nothing to log in to. Any
+/// other link stays parked until the agent has arrived.
+fn take_the_parked_slurl(
+    (ui, status, session): (
+        Res<LoginPanelUi>,
+        Res<SlSessionStatus>,
+        Res<crate::session::ViewerSession>,
+    ),
+    grids: Res<GridList>,
+    mut combos: Query<&mut ComboSelection>,
+    mut text: FieldEdit,
+    mut parked: ResMut<ParkedSlurl>,
+    mut state: ResMut<LoginPanelState>,
+) {
+    if status.is_live() || session.agent_in_world() {
+        return;
+    }
+    let Some(link) = parked.0.as_deref().and_then(parse_slurl) else {
+        return;
+    };
+    let Some((grid, StartLocation::Region { region, position })) = start_of(&link) else {
+        return;
+    };
+    parked.0 = None;
+    if let Some(grid) = grid {
+        let Some(index) = grids
+            .grids()
+            .iter()
+            .position(|listed| is_same_grid(grid, &grid_dir_name(&listed.login_uri)))
+        else {
+            state.notice = Notice::Message("login-notice-slurl-grid", grid.clone());
+            return;
+        };
+        if let Ok(mut choice) = combos.get_mut(ui.grid) {
+            choice.active = index;
+        }
+    }
+    if let Ok(mut choice) = combos.get_mut(ui.start) {
+        choice.active = START_REGION;
+    }
+    let FieldEdit {
+        fields,
+        font_cx,
+        layout_cx,
+    } = &mut text;
+    if let Ok(mut field) = fields.get_mut(ui.start_region) {
+        set_field(
+            &mut field,
+            &region_text(&region, &position),
+            font_cx,
+            layout_cx,
+        );
+    }
+    state.notice = Notice::Message("login-notice-slurl", region);
+}
+
+/// Set a field's text the way a programmatic edit must
 /// ([`crate::web_floater`]'s idiom): set the text, then lay it out again with
 /// the caret at its end.
-fn clear_field(field: &mut EditableText, font_cx: &mut FontCx, layout_cx: &mut LayoutCx) {
-    field.editor.set_text("");
+fn set_field(field: &mut EditableText, text: &str, font_cx: &mut FontCx, layout_cx: &mut LayoutCx) {
+    field.editor.set_text(text);
     let mut driver = field.editor.driver(font_cx, layout_cx);
     driver.refresh_layout();
     driver.move_to_text_end();
@@ -1771,7 +1870,7 @@ mod tests {
         Notice, START_REGION, chosen_start, password_first, split_avatar_name, start_choice,
     };
     use pretty_assertions::assert_eq;
-    use sl_client_bevy::StartLocation;
+    use sl_client_bevy::{RegionCoordinates, StartLocation};
 
     /// A name is `First Last`, a username alone, or `first.last`.
     #[test]
@@ -1801,16 +1900,45 @@ mod tests {
     /// start needs a region.
     #[test]
     fn the_start_combo_names_a_start_location() {
-        assert_eq!(chosen_start(0, ""), Ok(StartLocation::Last));
-        assert_eq!(chosen_start(1, "ignored"), Ok(StartLocation::Home));
+        let grid = "127.0.0.1:9000";
+        assert_eq!(chosen_start(0, "", grid), Ok(StartLocation::Last));
+        assert_eq!(chosen_start(1, "ignored", grid), Ok(StartLocation::Home));
         assert_eq!(
-            chosen_start(START_REGION, ""),
+            chosen_start(START_REGION, "", grid),
             Err(Notice::Key("login-notice-no-region"))
         );
-        assert!(matches!(
-            chosen_start(START_REGION, "Default Region"),
-            Ok(StartLocation::Region { region, .. }) if region == "Default Region"
-        ));
+        let at = |x: f32, y: f32, z: f32| {
+            Ok(StartLocation::region(
+                "Default Region",
+                RegionCoordinates::new(x, y, z),
+            ))
+        };
+        let typed = |region: &str| chosen_start(START_REGION, region, grid);
+        assert_eq!(typed("Default Region"), at(128.0, 128.0, 0.0));
+        assert_eq!(typed("Default Region/10/20/30"), at(10.0, 20.0, 30.0));
+        assert_eq!(
+            typed("hop://127.0.0.1:9000/Default%20Region/10/20/30"),
+            at(10.0, 20.0, 30.0)
+        );
+        assert_eq!(
+            typed("hop://grid.example:8002/Default%20Region"),
+            Err(Notice::Message(
+                "login-notice-region-grid",
+                "grid.example:8002".to_owned()
+            ))
+        );
+        let command = "secondlife:///app/login";
+        assert_eq!(
+            typed(command),
+            Err(Notice::Message(
+                "login-notice-bad-region",
+                command.to_owned()
+            ))
+        );
+        assert_eq!(
+            start_choice("uri:Default Region&10&20&30"),
+            (START_REGION, "Default Region/10/20/30".to_owned())
+        );
         assert_eq!(start_choice("home"), (1, String::new()));
         assert_eq!(
             start_choice("uri:Default Region&128&128&0"),

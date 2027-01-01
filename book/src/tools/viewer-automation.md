@@ -310,6 +310,8 @@ What a test may say about its stage:
   password) in an in-memory store, never the keychain. In process the store
   outlives each session; a process viewer's (`--secret-store memory`) ends
   with its process;
+- `slurl(url)` — every viewer is started to open that Second Life URL, as the
+  desktop starts one for a clicked link, and logs in there;
 - `held_login(label)` — that viewer logs in with its credentials, but the
   grid holds the login (its terms, a critical message) for the body to answer
   in the viewer's windows, so the stage does not wait for it: the body

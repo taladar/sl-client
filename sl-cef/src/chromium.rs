@@ -405,7 +405,7 @@ wrap_life_span_handler! {
             target_url: Option<&CefString>,
             target_frame_name: Option<&CefString>,
             _target_disposition: WindowOpenDisposition,
-            _user_gesture: c_int,
+            user_gesture: c_int,
             _popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
             _client: Option<&mut Option<Client>>,
@@ -422,7 +422,8 @@ wrap_life_span_handler! {
                     target,
                     "CEF surface asked for a popup"
                 );
-                shared.status.popup_request = Some(PopupRequest::new(url.to_string(), &target));
+                shared.status.popup_request =
+                    Some(PopupRequest::new(url.to_string(), &target, user_gesture != 0));
                 shared.touch_status();
             }
             1

@@ -32,8 +32,9 @@ Cocoa equivalents to wire:
   ([[viewer-os-slurl-handler-linux]]): declare the `secondlife` / `hop` schemes
   in `Info.plist` (`CFBundleURLTypes`) and handle the
   `kInternetEventClass`/`kAEGetURL` Apple Event, which is also the macOS
-  single-instance transport (the already-running app receives the URL event)
-  behind the shared `IncomingSlurl` command.
+  single-instance transport (the already-running app receives the URL event):
+  `mod transport` of `sl-viewer-platform/src/slurl_handoff.rs`, and the
+  registration in `slurl_registration.rs` beside it.
 
 **Prefer a cross-platform crate if one fits:** `rfd` provides native macOS file
 dialogs behind the same API as the Linux portal path, so if the Linux task

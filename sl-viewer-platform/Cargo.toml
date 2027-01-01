@@ -49,8 +49,22 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 
+# The session bus: handing a Second Life URL to the viewer already running
+# (`slurl_handoff`). The same features the keychain and the screen-reader tree
+# build it with already, so this adds no second copy and no runtime.
+[target.'cfg(target_os = "linux")'.dependencies]
+enumflags2 = { version = "0.7.12" }
+zbus = { version = "5.19.3", default-features = false, features = [
+  "async-io",
+  "blocking-api",
+] }
+
 [dev-dependencies]
 pretty_assertions = { workspace = true }
+
+# The hand-off test speaks to itself over a socket pair rather than a bus.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+zbus = { version = "5.19.3", default-features = false, features = ["p2p"] }
 
 [lints]
 workspace = true

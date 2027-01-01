@@ -10,7 +10,7 @@ use sl_client_bevy::{
 use sl_viewer_gestures::GestureChatStep;
 use sl_viewer_intents::{
     BeginTeleportFlow, ClearNearbyChat, DispatchSlurl, LocalChatNotice, NearbyChatNotice,
-    PlayMusicUrl, PlayParcelMediaUrl, TeleportTarget, issue_teleport,
+    PlayMusicUrl, PlayParcelMediaUrl, SlurlOrigin, TeleportTarget, issue_teleport,
 };
 use sl_viewer_kit::coords::bevy_to_sl_vec;
 use sl_viewer_settings::ViewerSettings;
@@ -636,6 +636,7 @@ pub(crate) fn run_chat_commands(
                             "secondlife:///app/teleport/{}/{x}/{y}/{z}",
                             escape_region(region)
                         ),
+                        origin: SlurlOrigin::Agent,
                     });
                 }
             }

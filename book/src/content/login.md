@@ -144,6 +144,37 @@ to send. The pre-login menu carries the reference's chords: `Ctrl+P` for
 Preferences and `Ctrl+Q` to exit. Like every menu chord they yield to a focused
 text field, and `Ctrl+W` closes the front window as it does everywhere.
 
+## A link to start at
+
+The viewer takes a Second Life URL as its one argument, which is how the
+desktop opens a clicked `secondlife://` or `hop://` link with it. A location
+(`secondlife://Region/128/128/24`, or its `maps.secondlife.com` form) is where
+to log in: the credentials login starts there, and the login screen fills it in
+as the start region, with its grid if the link names one that is listed. Any
+other link (`secondlife:///app/…`) waits until the avatar has arrived. The
+screen's region field takes `Region/x/y/z` or a whole SLURL by hand, too.
+
+With a viewer already running, a second one must not log in. The process the
+desktop started offers the URL to the running viewer and ends. On Linux that is
+a call of `OpenSlurl(s)` on the session bus name `net.taladar.SlClientViewer`,
+which a viewer with a window owns; the reference does the same with `GoSLURL`.
+A headless or capture run takes no part in this. A viewer started with both
+`--credentials` and a URL logs in itself, since it was told who is to go there,
+but takes the links that come while it runs.
+
+The links go to whichever program the desktop has registered for them. The
+viewer registers itself only when asked, with **Open with this viewer** on the
+General tab of the preferences: it writes a `.desktop` file for its own binary
+and makes that the default with `xdg-mime`.
+
+Any web page can open such a link, so it is not trusted. A location is shown on
+the map, a teleport asks first, and a link that opens a window is followed at
+most once in five seconds. One that acts on somebody, such as an instant
+message, a teleport offer, a friendship request, a block or a payment, is
+refused, and so is every link to an object's own action. This is what the
+reference allows an untrusted browser, but that it refuses a teleport link
+outright.
+
 ## A remembered password
 
 The password never goes into the viewer's settings. When the login screen's

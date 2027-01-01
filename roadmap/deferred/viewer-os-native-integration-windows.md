@@ -33,8 +33,9 @@ Windows equivalents to wire:
 - **SLURL handler registration** — the inbound counterpart
   ([[viewer-os-slurl-handler-linux]]): register the `secondlife` / `hop` URL
   protocols under `HKCR` (a `URL Protocol` key with a `shell\open\command`), and
-  supply the Windows single-instance transport (a named pipe / `WM_COPYDATA`)
-  behind the shared `IncomingSlurl` command.
+  supply the Windows single-instance transport (a named pipe / `WM_COPYDATA`):
+  `mod transport` of `sl-viewer-platform/src/slurl_handoff.rs`, and the
+  registration in `slurl_registration.rs` beside it.
 
 **Prefer a cross-platform crate if one fits:** `rfd` already provides native
 Windows file dialogs behind the same API it uses for the Linux portal, so if the

@@ -391,6 +391,12 @@ pub struct ViewerAppOptions {
     /// login screen. A replay run carries a placeholder the offline plugin
     /// never uses.
     pub login: ViewerLogin,
+    /// A Second Life URL to open: where to log in, if it is a location on the
+    /// login's grid, else opened on arrival (`crate::incoming_slurls`).
+    pub slurl: Option<String>,
+    /// The Second Life URLs other processes hand this viewer while it runs, or
+    /// `None` for a viewer that takes none.
+    pub slurl_inbox: Option<sl_viewer_platform::slurl_handoff::SlurlInbox>,
     /// What the session is fed beside the login.
     pub content: SessionContent,
     /// The unattended capture harness, if this is a capture run.
@@ -461,6 +467,8 @@ impl ViewerAppOptions {
     pub fn with_login(login: ViewerLogin) -> Self {
         Self {
             login,
+            slurl: None,
+            slurl_inbox: None,
             content: SessionContent {
                 viewer_assets: default_viewer_assets(),
                 fetch_server_chat_history: true,
@@ -553,6 +561,8 @@ impl ViewerAppBuilder {
     fn assemble(options: ViewerAppOptions) -> Result<App, Error> {
         let ViewerAppOptions {
             login,
+            slurl,
+            slurl_inbox,
             content,
             capture,
             camera,
@@ -614,7 +624,7 @@ impl ViewerAppBuilder {
         // settings account-scope loader (`AccountContext` + `load_account_settings`).
         // A viewer on its login screen derives all of this when its user logs in
         // (`crate::login_screen`); one started with credentials, now.
-        let (params, second_factor, form) = match login {
+        let (mut params, second_factor, form) = match login {
             ViewerLogin::Now {
                 params,
                 second_factor,
@@ -625,6 +635,11 @@ impl ViewerAppBuilder {
                 Some(crate::login_screen::LoginForm { channel, version }),
             ),
         };
+        let parked_slurl = slurl.and_then(|url| match &mut params {
+            Some(params) => crate::incoming_slurls::start_there(params, url),
+            // The login screen's, if it is a location.
+            None => Some(url),
+        });
         let scope = params
             .as_ref()
             .map(|params| crate::login_flow::LoginScope::of(params, &paths));
@@ -649,6 +664,10 @@ impl ViewerAppBuilder {
         // (`ViewerPaths::of`), and a store built without it keeps nothing on
         // disk.
         app.insert_resource(paths.clone());
+        app.insert_resource(crate::slurl_dispatch::ParkedSlurl(parked_slurl));
+        if let Some(inbox) = slurl_inbox {
+            app.insert_resource(crate::incoming_slurls::IncomingSlurls(inbox));
+        }
         app.insert_resource(crate::secrets::ViewerSecrets(secrets));
         if private_clipboard {
             crate::clipboard::use_private_clipboard(&mut app);
@@ -834,6 +853,10 @@ impl ViewerAppBuilder {
             // desktop: nobody could answer it there. Whoever drives the viewer
             // answers it instead (`AnswerFileDialog`).
             app.insert_resource(crate::file_dialog::FileDialogBackend::Answered);
+            // Nor does it become the desktop's program for Second Life links.
+            app.insert_resource(
+                sl_viewer_platform::slurl_registration::SlurlHandlerBackend::Untouched,
+            );
         }
         // The one part of Bevy's audio the viewer uses: the `AudioSource` asset
         // and its loader, which a skin's UI sound files load as (the clips are

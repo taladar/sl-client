@@ -59,6 +59,7 @@ use sl_client_bevy::{
 use sl_viewer_notifications::{
     LogInAgainViewQuit, NotificationResponse, OkCancel, ShowNotification, TemplateRef,
 };
+use sl_viewer_platform::url_linkify::is_slurl;
 use sl_viewer_world_scene::tonemap::WorldGreyedOut;
 
 use crate::assembly::{LoginOutcome, ViewerPaths};
@@ -105,9 +106,14 @@ pub fn start_again(again: &LogInAgain) -> std::io::Result<Child> {
 }
 
 /// The arguments the viewer is started again with: this run's own, without
-/// the program name.
+/// the program name and without a Second Life URL it was started to open
+/// (`crate::incoming_slurls`), which has been opened.
 fn again_arguments(arguments: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
-    arguments.into_iter().skip(1).collect()
+    arguments
+        .into_iter()
+        .skip(1)
+        .filter(|argument| argument != "--" && !argument.to_str().is_some_and(is_slurl))
+        .collect()
 }
 
 /// Shows a session the grid ended after arrival; see the [module
@@ -438,7 +444,7 @@ mod tests {
     }
 
     /// The viewer starts again with this run's arguments, without the program
-    /// name its own start supplies.
+    /// name its own start supplies and the URL it was started to open.
     #[test]
     fn the_viewer_starts_again_with_its_own_arguments() {
         let run = [
@@ -447,6 +453,8 @@ mod tests {
             "c.toml",
             "--grid",
             "aditi",
+            "--",
+            "secondlife://Ahern/128/128/24",
         ]
         .map(OsString::from);
         assert_eq!(

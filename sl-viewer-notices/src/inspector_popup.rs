@@ -53,11 +53,11 @@ use sl_client_bevy::{
 };
 
 use crate::i18n::Translator;
-use crate::intents::DispatchSlurl;
 use crate::intents::OpenAvatarProfile;
 use crate::intents::RequestBlock;
 use crate::intents::RequestFriendship;
 use crate::intents::{ConversationKey, OpenConversation};
+use crate::intents::{DispatchSlurl, SlurlOrigin};
 use crate::linkified_text::LinkActivated;
 use crate::skin_palette::SkinPalette;
 use crate::ui::{UiRoot, column, row};
@@ -514,7 +514,10 @@ fn open_object_inspector(
                     move |_activate: On<Activate>,
                           mut dispatch: MessageWriter<DispatchSlurl>,
                           mut close: MessageWriter<CloseInspector>| {
-                        dispatch.write(DispatchSlurl { url: url.clone() });
+                        dispatch.write(DispatchSlurl {
+                            url: url.clone(),
+                            origin: SlurlOrigin::Agent,
+                        });
                         close.write(CloseInspector);
                     },
                 );

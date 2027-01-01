@@ -21,6 +21,8 @@
 //!   opens and Log In is greyed until there is a name and a password; `Enter`
 //!   logs in, a refused password comes back selected, so one `Backspace`
 //!   clears it, and the next `Enter` gets in.
+//! - **A clicked link.** A viewer the desktop started with a SLURL has its
+//!   region and coordinates filled in as the start, and logs in there.
 //! - **A remembered password.** With Remember password ticked, the login that
 //!   arrives keeps its password in the stage's in-memory secret store; the
 //!   next session fills the field from it, and Log In alone gets in.
@@ -290,6 +292,31 @@ mod test {
                 let _typed = token.fill("314159").await?;
                 let _sent = alpha.ui().test_id("login-submit-token").click().await?;
                 arrives(stage, alpha).await
+            })?;
+        Ok(())
+    }
+
+    /// **A clicked link**: a viewer started to open a location has it filled in
+    /// as the start region, coordinates included, and logs in there.
+    #[sl_e2e::stage_test]
+    fn a_clicked_link_is_where_the_screen_logs_in() -> Result<(), TestError> {
+        stage("login_screen_slurl")
+            .slurl("secondlife://Fake%20Region/40/50/30")
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let _filled = alpha
+                    .expect(&alpha.ui().test_id("login-start-region:field"))
+                    .timeout(WAIT)
+                    .to_have_text("Fake Region/40/50/30")
+                    .await?;
+                let _said = alpha
+                    .expect(&alpha.ui().test_id("login-notice"))
+                    .to_contain_text("Fake Region")
+                    .await?;
+                add_the_grid(stage, alpha).await?;
+                log_in(stage, alpha, &stage.login_details("Alpha")?.password).await?;
+                arrives(stage, alpha).await?;
+                crate::login::test::stands_at(alpha, 40.0, 50.0).await
             })?;
         Ok(())
     }

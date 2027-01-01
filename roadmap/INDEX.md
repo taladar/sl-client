@@ -12,14 +12,14 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 138 |
-| ready | 225 |
+| ready | 224 |
 | blocked | 31 |
 | in-progress | 4 |
-| bugs | 7 |
-| done | 1813 |
+| bugs | 8 |
+| done | 1814 |
 | deferred | 32 |
 | wont-do | 24 |
-| **total** | **2274** |
+| **total** | **2275** |
 
 ## ideas (138)
 
@@ -331,7 +331,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
   — Measure OpenSim again on 0.9.3.1 and .NET 8
 
-## ready (225)
+## ready (224)
 
 ### viewer
 
@@ -633,9 +633,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   culling
 - [`viewer-os-portals-linux`](ready/viewer-os-portals-linux.md) — Linux
   desktop-portal integration (FileChooser, OpenURI, …) (blocked by
-  `viewer-ui-widget-scaffold` (done))
-- [`viewer-os-slurl-handler-linux`](ready/viewer-os-slurl-handler-linux.md) —
-  Register as the SLURL / hop URI handler (Linux) (blocked by
   `viewer-ui-widget-scaffold` (done))
 - [`viewer-parcel-ban-duration`](ready/viewer-parcel-ban-duration.md) — Parcel
   ban duration picker
@@ -983,10 +980,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
+- [`viewer-hidden-window-freezes-the-viewer`](bugs/viewer-hidden-window-freezes-the-viewer.md)
+  — A viewer whose window is out of sight stands still
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1006,7 +1005,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1813)
+## done (1814)
 
 ### protocol
 
@@ -2535,6 +2534,9 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-opensim-trash-folder-not-resolved`](done/viewer-opensim-trash-folder-not-resolved.md)
   — OpenSim — object-pie Delete does nothing (Trash system folder never
   resolved)
+- [`viewer-os-slurl-handler-linux`](done/viewer-os-slurl-handler-linux.md) —
+  Register as the SLURL / hop URI handler (Linux) (blocked by
+  `viewer-ui-widget-scaffold` (done))
 - [`viewer-outfit-change-during-bake-is-lost`](done/viewer-outfit-change-during-bake-is-lost.md)
   — An outfit change during the server bake handshake is lost
 - [`viewer-outfit-editor`](done/viewer-outfit-editor.md) — Outfit editor — edit

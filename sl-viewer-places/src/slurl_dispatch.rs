@@ -19,11 +19,32 @@
 //!   profile: the [`crate::linkified_text`] widget emits [`LinkActivated`], which
 //!   `dispatch_link_activations` routes (skipping plain web links, which the
 //!   widget opens itself — the reference internal/external browser split).
-//! - **external / command-line** — the OS `secondlife://` protocol handler
-//!   launches the viewer with the SLURL as an argument (the reference
-//!   `secondlife:` registration). `capture_startup_slurl` stashes it and
-//!   `apply_startup_slurl` dispatches it once the agent is in-region. Any other
-//!   caller can raise [`DispatchSlurl`] with a raw string to the same effect.
+//! - **raw strings** — whoever holds a URL rather than a parsed link raises
+//!   [`DispatchSlurl`]: a page the viewer shows, the `mapto` chat command, and
+//!   the desktop, whose click on a `secondlife://` link reaches the viewer as
+//!   an argument or over the session bus
+//!   ([`sl_viewer_platform::slurl_handoff`]).
+//!
+//! What the desktop hands over before the agent is anywhere is parked in
+//! [`ParkedSlurl`] and dispatched on arrival, unless the login takes it first:
+//! a location is where to log in ([`start_of`]).
+//!
+//! # What an untrusted URL may do
+//!
+//! A URL the agent did not ask for in the viewer ([`SlurlOrigin`]) may come
+//! from any web page, so it gets what the reference's `LLCommandHandler` gives
+//! an untrusted browser. A location is shown. A command that only opens
+//! something runs once in five seconds (`UNTRUSTED_PERIOD`), and the rest are
+//! dropped (`ThrottledSLURL`). One that does something to another resident or
+//! an object is refused (`BlockedSLURL`). Each is said once a session. The one
+//! difference: the reference refuses an untrusted `app/teleport` too, while
+//! here it asks the same question it asks of a clicked one.
+//!
+//! # Links to another grid
+//!
+//! A link may name its grid. One naming the grid the agent is on is an
+//! ordinary link; one naming another cannot be followed from here and says so
+//! (`CantTeleportToGrid`).
 //!
 //! # Location handlers (region name → destination)
 //!
@@ -64,10 +85,10 @@ use bevy::prelude::*;
 
 use sl_client_bevy::{
     AgentKey, Command, MuteType, RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlIdentity,
-    SlSessionEvent, Vector,
+    SlSessionEvent, StartLocation, Vector,
 };
+use sl_viewer_settings::AccountContext;
 
-use crate::intents::DispatchSlurl;
 use crate::intents::OpenAvatarProfile;
 use crate::intents::OpenGroupProfile;
 use crate::intents::OpenWebBrowser;
@@ -75,13 +96,17 @@ use crate::intents::OpenWorldMap;
 use crate::intents::RequestFriendship;
 use crate::intents::{BeginTeleportFlow, TeleportTarget, issue_teleport};
 use crate::intents::{ConversationKey, OpenConversation};
+use crate::intents::{DispatchSlurl, SlurlOrigin};
 use crate::intents::{RequestBlock, RequestUnblock};
 use crate::linkified_text::LinkActivated;
 use crate::notifications::{NotificationResponse, OkCancel, ShowNotification, TemplateRef};
 use crate::world_api::AvatarState;
 use crate::world_api::rlv_gate::RlvGate;
 use sl_viewer_platform::system_browser::{ExternalUrl, open_in_system_browser};
-use sl_viewer_platform::url_linkify::{LinkTarget, LocationCoords, LocationKind, TextRun, linkify};
+use sl_viewer_platform::url_linkify::{
+    Grid, LinkMatch, LinkTarget, LocationCoords, LocationKind, TextRun, is_same_grid, linkify,
+    parse_slurl,
+};
 
 /// The catalogue template the teleport-SLURL confirmation raises (the reference
 /// `TeleportViaSLAPP` alert). Answered "Teleport" resolves the region and jumps;
@@ -111,17 +136,132 @@ const MAX_ALTITUDE: i32 = 8192;
 /// One region-edge length, in metres — the grid-index → global-metre scale.
 const REGION_SIZE_METERS: f64 = 256.0;
 
+/// How long after one untrusted command the next is dropped, in seconds — the
+/// reference's `THROTTLE_PERIOD`.
+const UNTRUSTED_PERIOD: f64 = 5.0;
+
 // ---------------------------------------------------------------------------
-// Public entry: a raw SLURL string from an external source.
+// A URL from outside, before the agent is in a region.
 // ---------------------------------------------------------------------------
 
-/// The command-line SLURL captured at startup (the reference `secondlife:`
-/// protocol argument), held until the agent is in-region and it can be
-/// dispatched. `None` when the viewer was launched without one.
+/// The URL the desktop handed this viewer, by its command line or from another
+/// process, while the agent was in no region yet. Dispatched on arrival. Only
+/// the newest is kept: a second click is a second thought.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParkedSlurl(pub Option<String>);
+
+/// Where `link` says to log in, with the grid it names, if it is a location: a
+/// SLURL or a map link. The `app/` links are commands, which need an agent
+/// that is already somewhere.
+///
+/// The coordinates are not held to a standard region's size, as an OpenSim
+/// region may be larger; the grid places an arrival it cannot grant.
+#[must_use]
+pub fn start_of(link: &LinkMatch) -> Option<(&Grid, StartLocation)> {
+    let LinkTarget::Location {
+        kind: LocationKind::Slurl | LocationKind::MapUrl,
+        grid,
+        region,
+        coords,
+    } = &link.target
+    else {
+        return None;
+    };
+    let axis = |coord: Option<i32>, default: i32| region_local(coord, default, MAX_ALTITUDE);
+    (!region.is_empty()).then(|| {
+        (
+            grid,
+            StartLocation::region(
+                region.clone(),
+                RegionCoordinates::new(
+                    axis(coords.x, DEFAULT_HORIZONTAL),
+                    axis(coords.y, DEFAULT_HORIZONTAL),
+                    axis(coords.z, 0),
+                ),
+            ),
+        )
+    })
+}
+
+// ---------------------------------------------------------------------------
+// What an untrusted URL may do.
+// ---------------------------------------------------------------------------
+
+/// What is allowed of a link the agent did not click in the viewer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Untrusted {
+    /// Always: it only shows a place.
+    Allowed,
+    /// Once in [`UNTRUSTED_PERIOD`]: it opens something.
+    Throttled,
+    /// Never: it does something to somebody or something.
+    Blocked,
+}
+
+/// What an untrusted link to `target` may do: the access classes the
+/// reference's command handlers register with, and `LLAgentHandler`'s own list
+/// of verbs.
+fn untrusted_access(target: &LinkTarget) -> Untrusted {
+    match target {
+        LinkTarget::Location {
+            kind: LocationKind::Slurl | LocationKind::MapUrl,
+            ..
+        } => Untrusted::Allowed,
+        LinkTarget::Agent { action, .. } if acts_on_agent(action) => Untrusted::Blocked,
+        LinkTarget::ObjectAction { .. } | LinkTarget::Web { .. } => Untrusted::Blocked,
+        LinkTarget::Location { .. }
+        | LinkTarget::Agent { .. }
+        | LinkTarget::Group { .. }
+        | LinkTarget::Parcel { .. }
+        | LinkTarget::Object { .. }
+        | LinkTarget::Experience { .. } => Untrusted::Throttled,
+    }
+}
+
+/// Whether the agent link verb `action` does more than show a profile.
+fn acts_on_agent(action: &str) -> bool {
+    [
+        "im",
+        "offerteleport",
+        "requestfriend",
+        "mute",
+        "unmute",
+        "pay",
+    ]
+    .iter()
+    .any(|verb| action.eq_ignore_ascii_case(verb))
+}
+
+/// The untrusted commands of this session.
 #[derive(Resource, Debug, Default)]
-struct StartupSlurl {
-    /// The captured URL, cleared once dispatched so it fires exactly once.
-    url: Option<String>,
+struct UntrustedSlurls {
+    /// When the last one ran, in seconds.
+    last: Option<f64>,
+    /// Whether the user has been told that one was blocked.
+    told_blocked: bool,
+    /// Whether the user has been told that one was throttled.
+    told_throttled: bool,
+}
+
+impl UntrustedSlurls {
+    /// Whether an untrusted link to `target` may be followed at `now`; if not,
+    /// the notification to raise, the first time only.
+    fn admit(&mut self, target: &LinkTarget, now: f64) -> Result<(), Option<&'static str>> {
+        match untrusted_access(target) {
+            Untrusted::Allowed => Ok(()),
+            Untrusted::Blocked => {
+                Err((!core::mem::replace(&mut self.told_blocked, true)).then_some("BlockedSLURL"))
+            }
+            Untrusted::Throttled => {
+                if self.last.is_some_and(|last| now < last + UNTRUSTED_PERIOD) {
+                    return Err((!core::mem::replace(&mut self.told_throttled, true))
+                        .then_some("ThrottledSLURL"));
+                }
+                self.last = Some(now);
+                Ok(())
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -182,20 +322,20 @@ struct PendingLocations {
 // ---------------------------------------------------------------------------
 
 /// Wires the SLURL dispatcher: the routing systems, the async region / parcel
-/// resolvers, the teleport-confirmation reader, and the startup-SLURL capture.
+/// resolvers, the teleport-confirmation reader, and the parked URL.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SlurlDispatchPlugin;
 
 impl Plugin for SlurlDispatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<DispatchSlurl>()
-            .init_resource::<StartupSlurl>()
+            .init_resource::<ParkedSlurl>()
+            .init_resource::<UntrustedSlurls>()
             .init_resource::<PendingLocations>()
-            .add_systems(Startup, capture_startup_slurl)
             .add_systems(
                 Update,
                 (
-                    apply_startup_slurl,
+                    dispatch_parked_slurl.before(dispatch_external_slurls),
                     dispatch_link_activations,
                     dispatch_external_slurls,
                     handle_teleport_confirmations,
@@ -236,8 +376,49 @@ struct DispatchOut<'w> {
     browsers: MessageWriter<'w, OpenWebBrowser>,
 }
 
+/// What routing a link reads, beside the link.
+#[derive(SystemParam)]
+struct RouteFacts<'w> {
+    /// The names of the residents around.
+    avatars: Res<'w, AvatarState>,
+    /// The clock the pending resolutions time out on.
+    time: Res<'w, Time>,
+    /// The login, which says which grid this is.
+    account: Option<Res<'w, AccountContext>>,
+}
+
+impl RouteFacts<'_> {
+    /// The current grid's host, or empty before a login.
+    fn grid(&self) -> &str {
+        self.account
+            .as_ref()
+            .map_or("", |account| account.grid.as_str())
+    }
+
+    /// The grid `link_grid` names, unless it is this one.
+    fn other_grid<'link>(&self, link_grid: &'link Grid) -> Option<&'link str> {
+        link_grid
+            .as_deref()
+            .filter(|link_grid| !is_same_grid(link_grid, self.grid()))
+    }
+}
+
+/// The grid a link names, if its kind can name one.
+const fn grid_of_target(target: &LinkTarget) -> Option<&Grid> {
+    match target {
+        LinkTarget::Web { .. } => None,
+        LinkTarget::Agent { grid, .. }
+        | LinkTarget::Group { grid, .. }
+        | LinkTarget::Parcel { grid, .. }
+        | LinkTarget::Object { grid, .. }
+        | LinkTarget::ObjectAction { grid, .. }
+        | LinkTarget::Experience { grid, .. }
+        | LinkTarget::Location { grid, .. } => Some(grid),
+    }
+}
+
 /// Route a parsed [`LinkTarget`] to its handler. `allow_web` opens plain web
-/// links here (the external / command-line path); it is `false` for an in-app
+/// links here (a raw string the agent asked for); it is `false` for an in-app
 /// click, where [`crate::linkified_text`] has already opened the web link itself.
 /// `url` is the canonical link URL, used for a web open and for logging.
 fn route_target(
@@ -245,47 +426,41 @@ fn route_target(
     url: &str,
     out: &mut DispatchOut,
     pending: &mut PendingLocations,
-    avatars: &AvatarState,
-    now: f64,
+    facts: &RouteFacts,
     allow_web: bool,
 ) {
+    let now = facts.time.elapsed_secs_f64();
+    if let Some(grid) = grid_of_target(target).and_then(|grid| facts.other_grid(grid)) {
+        info!("slurl: {url} is on the grid {grid}, not on this one");
+        out.notifications.write(
+            ShowNotification::new("CantTeleportToGrid")
+                .arg("SLURL", url)
+                .arg("GRID", grid)
+                .arg("CURRENT_GRID", facts.grid()),
+        );
+        return;
+    }
     match target {
         LinkTarget::Web { trusted } => {
             if allow_web {
                 open_web(url, *trusted, out);
             }
         }
-        LinkTarget::Agent { key, action, grid } => {
-            if grid.is_some() {
-                debug!("slurl: ignoring cross-grid agent link {url}");
-                return;
-            }
-            route_agent(*key, action, out, avatars);
+        LinkTarget::Agent { key, action, .. } => {
+            route_agent(*key, action, out, &facts.avatars);
         }
-        LinkTarget::Group { key, grid } => {
-            if grid.is_some() {
-                debug!("slurl: ignoring cross-grid group link {url}");
-                return;
-            }
+        LinkTarget::Group { key, .. } => {
             out.group_profiles.write(OpenGroupProfile { group: *key });
         }
-        LinkTarget::Parcel { key, grid } => {
-            if grid.is_some() {
-                debug!("slurl: ignoring cross-grid parcel link {url}");
-                return;
-            }
+        LinkTarget::Parcel { key, .. } => {
             request_parcel(*key, out, pending, now);
         }
         LinkTarget::Location {
             kind,
-            grid,
             region,
             coords,
+            ..
         } => {
-            if grid.is_some() {
-                debug!("slurl: ignoring cross-grid location link {url}");
-                return;
-            }
             route_location(*kind, region, *coords, out, pending, now);
         }
         // The inspector popups own the object targets ([[viewer-inspector-popups]]);
@@ -295,8 +470,15 @@ fn route_target(
         }
         LinkTarget::Experience { .. } => {
             info!("slurl: experience profiles are not yet supported ({url})");
+            say_unsupported(out);
         }
     }
+}
+
+/// Tell the user that the viewer does not know what the link asks for.
+fn say_unsupported(out: &mut DispatchOut) {
+    out.notifications
+        .write(ShowNotification::new("UnsupportedCommandSLURL"));
 }
 
 /// Route an `app/agent/<id>/<verb>` link, mirroring the reference `LLAgentHandler`
@@ -343,6 +525,7 @@ fn route_agent(agent: AgentKey, action: &str, out: &mut DispatchOut, avatars: &A
             // Avatar pay is not wired yet (the pie-menu Pay slice is a
             // placeholder too); do not silently no-op the click misleadingly.
             info!("slurl: avatar pay is not yet supported");
+            say_unsupported(out);
         }
         // about / mention / completename / displayname / username / anything
         // else: open the full profile.
@@ -449,49 +632,88 @@ fn dispatch_link_activations(
     mut activated: MessageReader<LinkActivated>,
     mut out: DispatchOut,
     mut pending: ResMut<PendingLocations>,
-    avatars: Res<AvatarState>,
-    time: Res<Time>,
+    facts: RouteFacts,
 ) {
-    let now = time.elapsed_secs_f64();
     for event in activated.read() {
         route_target(
             &event.target,
             &event.url,
             &mut out,
             &mut pending,
-            &avatars,
-            now,
+            &facts,
             false,
         );
     }
 }
 
-/// Route every external / command-line SLURL ([`DispatchSlurl`]): parse the raw
-/// string and route its first recognised link (web links included, since no
-/// widget opened them).
+/// Route every raw SLURL ([`DispatchSlurl`]): parse the string and route its
+/// link. One the agent asked for may be a web link, since no widget opened it;
+/// any other passes [`UntrustedSlurls`] first. What the desktop hands over
+/// before the agent is in a region is parked.
 fn dispatch_external_slurls(
     mut requests: MessageReader<DispatchSlurl>,
     mut out: DispatchOut,
-    mut pending: ResMut<PendingLocations>,
-    avatars: Res<AvatarState>,
-    time: Res<Time>,
+    mut links: MessageWriter<LinkActivated>,
+    (mut pending, mut untrusted, mut parked): (
+        ResMut<PendingLocations>,
+        ResMut<UntrustedSlurls>,
+        ResMut<ParkedSlurl>,
+    ),
+    facts: RouteFacts,
+    identity: Option<Res<SlIdentity>>,
 ) {
-    let now = time.elapsed_secs_f64();
+    let now = facts.time.elapsed_secs_f64();
+    let in_region = is_in_region(identity.as_deref());
     for request in requests.read() {
-        let Some(link) = first_link(&request.url) else {
+        if request.origin == SlurlOrigin::System && !in_region {
+            info!("slurl: keeping {} until the agent is there", request.url);
+            parked.0 = Some(request.url.clone());
+            continue;
+        }
+        let trusted = request.origin.is_trusted();
+        let link = if trusted {
+            first_link(&request.url)
+        } else {
+            parse_slurl(&request.url)
+        };
+        let Some(link) = link else {
             info!("slurl: no recognised link in {}", request.url);
+            say_unsupported(&mut out);
             continue;
         };
+        if !trusted && let Err(notice) = untrusted.admit(&link.target, now) {
+            info!("slurl: {} refused, as it is not trusted", link.url);
+            if let Some(notice) = notice {
+                out.notifications.write(ShowNotification::new(notice));
+            }
+            continue;
+        }
+        if matches!(
+            link.target,
+            LinkTarget::Object { .. } | LinkTarget::ObjectAction { .. }
+        ) && grid_of_target(&link.target).is_none_or(|grid| facts.other_grid(grid).is_none())
+        {
+            // The inspector's, which reads the clicked links.
+            links.write(LinkActivated {
+                target: link.target,
+                url: link.url,
+            });
+            continue;
+        }
         route_target(
             &link.target,
             &link.url,
             &mut out,
             &mut pending,
-            &avatars,
-            now,
-            true,
+            &facts,
+            trusted,
         );
     }
+}
+
+/// Whether the agent is in a region, where a location can be resolved.
+fn is_in_region(identity: Option<&SlIdentity>) -> bool {
+    identity.is_some_and(|identity| identity.region_handle.is_some())
 }
 
 /// The teleport confirmation's answer: on "Teleport" resolve the parked
@@ -692,46 +914,25 @@ fn drive_parcel_resolves(
 }
 
 // ---------------------------------------------------------------------------
-// Startup SLURL (the `secondlife://` OS protocol / command line).
+// The parked URL.
 // ---------------------------------------------------------------------------
 
-/// Capture a `secondlife://` / `hop://` / `x-grid-location-info://` / map-URL
-/// SLURL passed on the command line (the OS protocol handler launches the viewer
-/// with it), to dispatch once the agent is in-region.
-fn capture_startup_slurl(mut startup: ResMut<StartupSlurl>) {
-    startup.url = std::env::args().skip(1).find(|arg| is_slurl_arg(arg));
-    if let Some(url) = startup.url.as_ref() {
-        info!("slurl: captured startup URL {url}");
-    }
-}
-
-/// Whether a command-line argument looks like a dispatchable SLURL / map URL.
-fn is_slurl_arg(arg: &str) -> bool {
-    let lower = arg.to_ascii_lowercase();
-    lower.starts_with("secondlife://")
-        || lower.starts_with("hop://")
-        || lower.starts_with("x-grid-location-info://")
-        || lower.contains("maps.secondlife.com/secondlife/")
-        || lower.contains("slurl.com/secondlife/")
-}
-
-/// Dispatch the captured startup SLURL once the agent is in-region (so a location
-/// can resolve), then clear it so it fires exactly once.
-fn apply_startup_slurl(
+/// Dispatch the parked URL once the agent is in a region (so a location can
+/// resolve), then clear it so it fires exactly once.
+fn dispatch_parked_slurl(
     identity: Option<Res<SlIdentity>>,
-    mut startup: ResMut<StartupSlurl>,
+    mut parked: ResMut<ParkedSlurl>,
     mut requests: MessageWriter<DispatchSlurl>,
 ) {
-    if startup.url.is_none() {
+    if parked.0.is_none() || !is_in_region(identity.as_deref()) {
         return;
     }
-    let in_region = identity.is_some_and(|identity| identity.region_handle.is_some());
-    if !in_region {
-        return;
-    }
-    if let Some(url) = startup.url.take() {
-        info!("slurl: dispatching startup URL {url}");
-        requests.write(DispatchSlurl { url });
+    if let Some(url) = parked.0.take() {
+        info!("slurl: dispatching the parked URL {url}");
+        requests.write(DispatchSlurl {
+            url,
+            origin: SlurlOrigin::System,
+        });
     }
 }
 
@@ -779,10 +980,259 @@ fn location_label(region: &str, coords: LocationCoords) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_HORIZONTAL, MAX_ALTITUDE, MAX_HORIZONTAL, first_link, global_axis, is_slurl_arg,
-        region_local,
+        DEFAULT_HORIZONTAL, MAX_ALTITUDE, MAX_HORIZONTAL, ParkedSlurl, PendingLocations,
+        SlurlDispatchPlugin, TELEPORT_VIA_SLAPP_TEMPLATE, UNTRUSTED_PERIOD, UntrustedSlurls,
+        first_link, global_axis, region_local, start_of,
     };
-    use sl_viewer_platform::url_linkify::{LinkTarget, LocationKind};
+    use crate::intents::{
+        BeginTeleportFlow, DispatchSlurl, OpenAvatarProfile, OpenConversation, OpenGroupProfile,
+        OpenWebBrowser, OpenWorldMap, RequestBlock, RequestFriendship, RequestUnblock, SlurlOrigin,
+    };
+    use crate::linkified_text::LinkActivated;
+    use crate::notifications::{NotificationResponse, ShowNotification};
+    use crate::world_api::AvatarState;
+    use bevy::prelude::*;
+    use pretty_assertions::assert_eq;
+    use sl_client_bevy::{
+        RegionCoordinates, RegionHandle, SlCommand, SlEvent, SlIdentity, StartLocation,
+    };
+    use sl_viewer_platform::url_linkify::{LinkTarget, LocationKind, parse_slurl};
+    use sl_viewer_settings::AccountContext;
+
+    /// A resident, group and object id.
+    const ID: &str = "0e346d8b-4433-4d66-a6b0-fd37083abc4c";
+
+    /// An app with the dispatcher in it, logged in to the grid at
+    /// `127.0.0.1:9000` and, when `in_region`, arrived.
+    fn app(in_region: bool) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, SlurlDispatchPlugin))
+            .add_message::<BeginTeleportFlow>()
+            .add_message::<LinkActivated>()
+            .add_message::<NotificationResponse>()
+            .add_message::<OpenAvatarProfile>()
+            .add_message::<OpenConversation>()
+            .add_message::<OpenGroupProfile>()
+            .add_message::<OpenWebBrowser>()
+            .add_message::<OpenWorldMap>()
+            .add_message::<RequestBlock>()
+            .add_message::<RequestFriendship>()
+            .add_message::<RequestUnblock>()
+            .add_message::<ShowNotification>()
+            .add_message::<SlCommand>()
+            .add_message::<SlEvent>()
+            .init_resource::<AvatarState>()
+            .insert_resource(AccountContext {
+                accounts_base: None,
+                grid: "127.0.0.1:9000".to_owned(),
+                avatar: "avatar.one".to_owned(),
+            })
+            .insert_resource(SlIdentity::default());
+        if in_region {
+            arrive(&mut app);
+        }
+        app
+    }
+
+    /// Put the agent in a region.
+    fn arrive(app: &mut App) {
+        app.world_mut().resource_mut::<SlIdentity>().region_handle =
+            Some(RegionHandle::from_grid(1000, 1000));
+    }
+
+    /// Dispatch `url` from `origin`, and answer the notifications it raised.
+    fn dispatch(app: &mut App, url: &str, origin: SlurlOrigin) -> Vec<&'static str> {
+        app.world_mut().write_message(DispatchSlurl {
+            url: url.to_owned(),
+            origin,
+        });
+        app.update();
+        taken::<ShowNotification>(app)
+            .into_iter()
+            .map(|shown| shown.template)
+            .collect()
+    }
+
+    /// Every message of a kind written so far.
+    fn taken<M: Message>(app: &mut App) -> Vec<M> {
+        app.world_mut()
+            .resource_mut::<Messages<M>>()
+            .drain()
+            .collect()
+    }
+
+    /// A URL from outside may not do anything to anybody, which is said once;
+    /// the same link does it when the agent asked.
+    #[test]
+    fn an_untrusted_link_that_acts_is_blocked() {
+        for origin in [SlurlOrigin::System, SlurlOrigin::Page] {
+            let mut app = app(true);
+            let offer = format!("secondlife:///app/agent/{ID}/offerteleport");
+            assert_eq!(dispatch(&mut app, &offer, origin), ["BlockedSLURL"]);
+            for verb in ["im", "mute", "unmute", "requestfriend", "pay", "MUTE"] {
+                let url = format!("secondlife:///app/agent/{ID}/{verb}");
+                assert_eq!(dispatch(&mut app, &url, origin), Vec::<&str>::new());
+            }
+            let touch = format!("secondlife:///app/object/{ID}/inspect");
+            assert_eq!(dispatch(&mut app, &touch, origin), Vec::<&str>::new());
+            assert_eq!(taken::<SlCommand>(&mut app).len(), 0);
+            assert_eq!(taken::<RequestBlock>(&mut app).len(), 0);
+            assert_eq!(taken::<OpenConversation>(&mut app).len(), 0);
+            assert_eq!(taken::<LinkActivated>(&mut app).len(), 0);
+
+            dispatch(&mut app, &offer, SlurlOrigin::Agent);
+            assert_eq!(taken::<SlCommand>(&mut app).len(), 1);
+        }
+    }
+
+    /// One command from outside runs, and the next within the period is
+    /// dropped and said so once; a location is no command.
+    #[test]
+    fn untrusted_commands_are_throttled() -> Result<(), Box<dyn core::error::Error>> {
+        let mut app = app(true);
+        let about = format!("secondlife:///app/agent/{ID}/about");
+        let none = Vec::<&str>::new();
+        assert_eq!(dispatch(&mut app, &about, SlurlOrigin::System), none);
+        assert_eq!(
+            dispatch(&mut app, &about, SlurlOrigin::System),
+            ["ThrottledSLURL"]
+        );
+        assert_eq!(dispatch(&mut app, &about, SlurlOrigin::System), none);
+        assert_eq!(taken::<OpenAvatarProfile>(&mut app).len(), 1);
+        dispatch(&mut app, "secondlife://Ahern/1/2/3", SlurlOrigin::System);
+        assert_eq!(
+            app.world().resource::<PendingLocations>().locations.len(),
+            1
+        );
+
+        let profile = parse_slurl(&about).ok_or("a link")?.target;
+        let mut untrusted = UntrustedSlurls::default();
+        assert_eq!(untrusted.admit(&profile, 10.0), Ok(()));
+        assert_eq!(
+            untrusted.admit(&profile, 10.0 + UNTRUSTED_PERIOD / 2.0),
+            Err(Some("ThrottledSLURL"))
+        );
+        assert_eq!(untrusted.admit(&profile, 10.0 + UNTRUSTED_PERIOD), Ok(()));
+        Ok(())
+    }
+
+    /// A teleport link from outside asks first, as a clicked one does.
+    #[test]
+    fn an_untrusted_teleport_asks() {
+        let mut app = app(true);
+        assert_eq!(
+            dispatch(
+                &mut app,
+                "secondlife:///app/teleport/Ahern/1/2/3",
+                SlurlOrigin::System
+            ),
+            [TELEPORT_VIA_SLAPP_TEMPLATE.name()]
+        );
+        assert_eq!(taken::<SlCommand>(&mut app).len(), 0);
+    }
+
+    /// A link naming this grid is an ordinary one; one naming another says
+    /// that it is elsewhere.
+    #[test]
+    fn a_link_to_another_grid_says_so() {
+        let mut app = app(true);
+        let none = Vec::<&str>::new();
+        for origin in [SlurlOrigin::Agent, SlurlOrigin::System] {
+            assert_eq!(
+                dispatch(&mut app, "hop://127.0.0.1:9000/Ahern/1/2/3", origin),
+                none
+            );
+            assert_eq!(
+                dispatch(&mut app, "hop://grid.example:8002/Ahern/1/2/3", origin),
+                ["CantTeleportToGrid"]
+            );
+        }
+        assert_eq!(
+            app.world().resource::<PendingLocations>().locations.len(),
+            2
+        );
+    }
+
+    /// An object announcing itself goes to the inspector, and a command the
+    /// viewer does not know is said to be one.
+    #[test]
+    fn objects_go_to_the_inspector_and_the_unknown_is_said() {
+        let mut app = app(true);
+        let object = format!("secondlife:///app/objectim/{ID}?name=Box");
+        let none = Vec::<&str>::new();
+        assert_eq!(dispatch(&mut app, &object, SlurlOrigin::System), none);
+        assert_eq!(taken::<LinkActivated>(&mut app).len(), 1);
+        assert_eq!(
+            dispatch(&mut app, "secondlife:///app/login", SlurlOrigin::System),
+            ["UnsupportedCommandSLURL"]
+        );
+        // A page's address is no link the desktop may have the viewer open.
+        assert_eq!(
+            dispatch(&mut app, "https://example.com/", SlurlOrigin::System),
+            ["UnsupportedCommandSLURL"]
+        );
+        assert_eq!(taken::<OpenWebBrowser>(&mut app).len(), 0);
+    }
+
+    /// What the desktop hands over before the agent is anywhere waits, the
+    /// newest alone, and is dispatched once on arrival.
+    #[test]
+    fn a_url_waits_for_the_agent_to_arrive() {
+        let mut app = app(false);
+        for region in ["Ahern", "Morris"] {
+            dispatch(
+                &mut app,
+                &format!("secondlife://{region}/1/2/3"),
+                SlurlOrigin::System,
+            );
+        }
+        assert_eq!(
+            *app.world().resource::<ParkedSlurl>(),
+            ParkedSlurl(Some("secondlife://Morris/1/2/3".to_owned()))
+        );
+        assert_eq!(
+            app.world().resource::<PendingLocations>().locations.len(),
+            0
+        );
+        arrive(&mut app);
+        app.update();
+        app.update();
+        let regions: Vec<&str> = app
+            .world()
+            .resource::<PendingLocations>()
+            .locations
+            .iter()
+            .map(|location| location.region.as_str())
+            .collect();
+        assert_eq!(regions, ["Morris"]);
+        assert_eq!(*app.world().resource::<ParkedSlurl>(), ParkedSlurl(None));
+    }
+
+    /// A location is somewhere to log in, its missing coordinates filled in
+    /// and its grid named; an app link is not, a teleport one included.
+    #[test]
+    fn a_location_is_where_to_log_in() -> Result<(), Box<dyn core::error::Error>> {
+        let start = |url: &str| -> Result<_, Box<dyn core::error::Error>> {
+            let link = parse_slurl(url).ok_or("a link")?;
+            Ok(start_of(&link).map(|(grid, start)| (grid.clone(), start)))
+        };
+        let at = |region: &str, x: f32, y: f32, z: f32| {
+            StartLocation::region(region, RegionCoordinates::new(x, y, z))
+        };
+        assert_eq!(
+            start("secondlife://Da%20Boom/10/20/30")?,
+            Some((None, at("Da Boom", 10.0, 20.0, 30.0)))
+        );
+        assert_eq!(
+            start("hop://grid.example:8002/Sandbox/500")?,
+            Some((
+                Some("grid.example:8002".to_owned()),
+                at("Sandbox", 500.0, 128.0, 0.0)
+            ))
+        );
+        assert_eq!(start("secondlife:///app/teleport/Ahern/1/2/3")?, None);
+        Ok(())
+    }
 
     /// A region-local coordinate defaults an omitted axis and clamps an
     /// out-of-range one, staying within the region / altitude bounds.
@@ -826,19 +1276,6 @@ mod tests {
             global_axis(1000, Some(200), DEFAULT_HORIZONTAL, MAX_HORIZONTAL),
             256_200.0
         ));
-    }
-
-    /// The startup-argument sniff accepts the SLURL / map-URL schemes and rejects
-    /// an ordinary flag or file argument.
-    #[test]
-    fn startup_argument_sniff() {
-        assert!(is_slurl_arg("secondlife://Ahern/128/128/24"));
-        assert!(is_slurl_arg("hop://grid.example.org:8002/Sandbox/10/20"));
-        assert!(is_slurl_arg(
-            "http://maps.secondlife.com/secondlife/Ahern/128/128/24"
-        ));
-        assert!(!is_slurl_arg("--windowed"));
-        assert!(!is_slurl_arg("/home/user/config.toml"));
     }
 
     /// The external-source parser pulls the first recognised link out of a raw

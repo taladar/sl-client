@@ -292,6 +292,7 @@ pub(crate) use sl_viewer_ui_context_menus::land_menu;
 pub(crate) use sl_viewer_ui_core::i18n;
 #[cfg(test)]
 mod i18n_keys;
+mod incoming_slurls;
 pub(crate) use sl_viewer_ui_widgets::menu;
 pub(crate) use sl_viewer_world_objects::material_preview;
 pub(crate) use sl_viewer_world_scene::lights;
@@ -564,6 +565,17 @@ enum SecretStoreChoice {
     reason = "CLI switches are independent flags by nature; clap derives the parser from them"
 )]
 struct Options {
+    /// A Second Life URL to open: what the desktop starts the viewer with when
+    /// a `secondlife://` or `hop://` link is clicked. A viewer with a window
+    /// that is already running takes it over, unless this one is given
+    /// `--credentials`. Otherwise a location is where to log in, and any other
+    /// link is opened on arrival.
+    #[clap(
+        value_name = "URL",
+        value_parser = incoming_slurls::slurl_argument,
+        conflicts_with_all = ["start", "replay"]
+    )]
+    slurl: Option<String>,
     /// The TOML credentials file to log in from, skipping the login screen —
     /// the road every test, harness and headless run takes. Without it the
     /// viewer starts on its login screen.
@@ -1117,6 +1129,13 @@ fn fixed_camera_start(options: &Options) -> Option<CameraStart> {
     })
 }
 
+/// Whether this run is a viewer the user looks at, which exchanges Second Life
+/// links with the desktop (`incoming_slurls`), rather than a headless or a
+/// capture run.
+const fn on_the_desktop(options: &Options) -> bool {
+    !options.headless && options.screenshot_dir.is_none()
+}
+
 /// Run the viewer end-to-end: logged straight in from `--credentials`, or on
 /// its login screen without them.
 ///
@@ -1133,6 +1152,14 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
     // dies abruptly when signalled, as it always did.
     if let Err(error) = crate::session::install_termination_handler() {
         warn!("could not install the SIGTERM/SIGINT handler: {error}");
+    }
+    // Before the settings are read, as another process owns them then.
+    if on_the_desktop(options)
+        && options.credentials.is_none()
+        && let Some(url) = &options.slurl
+        && incoming_slurls::handed_over(url)
+    {
+        return Ok(());
     }
     let automation = cli_automation(options)?;
 
@@ -1183,6 +1210,10 @@ fn run_viewer(options: &Options) -> Result<(), Error> {
     let mut app_options = cli_app_options(options, login);
     app_options.storage = Storage::Directories(paths);
     app_options.automation = automation;
+    app_options.slurl.clone_from(&options.slurl);
+    if on_the_desktop(options) {
+        app_options.slurl_inbox = incoming_slurls::listen();
+    }
     app_options.content.fetch_server_chat_history = !options.no_group_chat_history;
     app_options.content.task_inventory_reply_grace = options
         .task_inventory_reply_grace
@@ -1786,6 +1817,54 @@ mod automation_socket_option_tests {
         let options = Options::try_parse_from(["sl-client-bevy-viewer", "--automation-socket"])
             .map_err(|error| error.to_string())?;
         assert_eq!(options.automation_socket, Some(None));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod slurl_option_tests {
+    use clap::Parser as _;
+    use pretty_assertions::assert_eq;
+
+    use super::{Options, on_the_desktop};
+
+    /// The options a command line gives.
+    fn options(arguments: &[&str]) -> Result<Options, String> {
+        Options::try_parse_from(
+            core::iter::once("sl-client-bevy-viewer").chain(arguments.iter().copied()),
+        )
+        .map_err(|error| error.to_string())
+    }
+
+    /// The desktop entry's command line gives the URL, and only a Second Life
+    /// URL is taken.
+    #[test]
+    fn the_command_line_of_the_desktop_entry_gives_the_url() -> Result<(), String> {
+        let url = "secondlife://Ahern/128/128/24";
+        assert_eq!(options(&["--", url])?.slurl.as_deref(), Some(url));
+        assert_eq!(options(&[])?.slurl, None);
+        // The entry separates the URL with `--`, so none is ever an option.
+        for refused in ["https://example.com/", "--headless"] {
+            assert!(options(&["--", refused]).is_err_and(|error| error.contains("URL")));
+        }
+        Ok(())
+    }
+
+    /// Two places to start at are one too many.
+    #[test]
+    fn a_url_and_a_start_location_conflict() {
+        assert!(
+            options(&["--start", "home", "secondlife://Ahern/128/128/24"])
+                .is_err_and(|error| error.contains("cannot be used with"))
+        );
+    }
+
+    /// A headless run and a capture leave the desktop's links alone.
+    #[test]
+    fn only_a_window_exchanges_links_with_the_desktop() -> Result<(), String> {
+        assert!(on_the_desktop(&options(&[])?));
+        assert!(!on_the_desktop(&options(&["--headless"])?));
+        assert!(!on_the_desktop(&options(&["--screenshot-dir", "shots"])?));
         Ok(())
     }
 }
