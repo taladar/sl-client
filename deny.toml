@@ -335,6 +335,7 @@ allow-git = [
   "https://github.com/taladar/bevy.git",
   "https://github.com/taladar/wgpu.git",
   "https://github.com/taladar/taffy.git",
+  "https://github.com/taladar/winit.git",
 ]
 
 [sources.allow-org]

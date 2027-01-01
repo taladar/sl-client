@@ -25,8 +25,35 @@ pub(crate) struct WindowAttentionPlugin;
 
 impl Plugin for WindowAttentionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Last, apply_window_attention);
+        app.add_systems(First, read_first_focus)
+            .add_systems(Last, apply_window_attention);
     }
+}
+
+/// Correct the focus of a window that opened without it. Bevy takes a new
+/// window for focused until an event says otherwise, and none comes for one the
+/// desktop opened in the background, so the viewer would think itself looked at
+/// until the user's first visit, and never ask for attention. Done once, when
+/// the platform window is there; the events tell every change after that.
+fn read_first_focus(
+    mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
+    mut done: Local<bool>,
+    _main_thread: NonSendMarker,
+) {
+    if *done {
+        return;
+    }
+    let Ok((entity, mut window)) = windows.single_mut() else {
+        return;
+    };
+    WINIT_WINDOWS.with_borrow(|winit_windows| {
+        if let Some(winit_window) = winit_windows.get_window(entity) {
+            *done = true;
+            if window.focused && !winit_window.has_focus() {
+                window.focused = false;
+            }
+        }
+    });
 }
 
 /// Ask for, extend and end the desktop's attention. A request while one is

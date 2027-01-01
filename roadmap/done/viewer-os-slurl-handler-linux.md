@@ -78,9 +78,9 @@ Checked by hand on a private session bus: one viewer handing a link to another,
 and the desktop entry with `desktop-file-validate` and `xdg-mime`. Not checked:
 the button itself in a real window, and a browser's click on a live grid.
 
-Open: a viewer whose window is out of sight follows a link only once it is
-shown, as it runs no frames until then
-([[viewer-hidden-window-freezes-the-viewer]]).
+A viewer whose window was out of sight followed a link only once it was shown,
+as it ran no frames until then; fixed by
+[[viewer-hidden-window-freezes-the-viewer]].
 
 Reference (Firestorm, read-only): `LLURLDispatcher`, `LLCommandDispatcher` /
 the `/app/` handlers (`LLCommandHandler`), `register_secondlifeprotocol.sh`, and

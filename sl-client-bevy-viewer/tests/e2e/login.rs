@@ -10,7 +10,7 @@
 //!   which is who the viewer fetches the Library's contents as — so the test
 //!   opens the Library and waits for its item.
 //! - **A clicked link.** A viewer started with a SLURL logs in at the place it
-//!   names.
+//!   names; one started with a map link opens the map there after the arrival.
 //! - **A second factor.** An account behind MFA is answered with a challenge
 //!   first; the viewer answers it with the token and logs in.
 //! - **Terms of service and a critical message.** A grid that holds the login
@@ -104,6 +104,24 @@ pub(crate) mod test {
         stage("login_slurl", ImitatedGrid::SecondLife)
             .slurl("secondlife://Fake%20Region/40/50/30")
             .run(async |stage: &Stage| stands_at(&stage.viewer("Alpha")?, 40.0, 50.0).await)?;
+        Ok(())
+    }
+
+    /// **A clicked map link**: a viewer started with a link that is no place to
+    /// log in at opens it after the arrival. The map was never open before.
+    #[sl_e2e::stage_test]
+    fn a_clicked_map_link_opens_the_map_after_the_login() -> Result<(), TestError> {
+        stage("login_map_link", ImitatedGrid::SecondLife)
+            .slurl("secondlife:///app/worldmap/Fake%20Region/40/50/30")
+            .run(async |stage: &Stage| {
+                let alpha = stage.viewer("Alpha")?;
+                let _shown = alpha
+                    .expect(&alpha.ui().window("worldmap"))
+                    .timeout(WAIT)
+                    .to_be_visible()
+                    .await?;
+                Ok(())
+            })?;
         Ok(())
     }
 

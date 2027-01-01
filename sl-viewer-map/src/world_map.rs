@@ -59,7 +59,8 @@ use sl_types::map::RegionName;
 
 use crate::clipboard::copy_to_clipboard;
 use crate::floater::{
-    DeferredFloaterContent, FloaterCaps, FloaterHandle, FloaterSpec, spawn_floater,
+    DeferredFloaterContent, Floater, FloaterCaps, FloaterHandle, FloaterSpec, show_floater,
+    spawn_floater,
 };
 use crate::i18n::{TransArgs, Translated, Translator};
 use crate::intents::{BeginTeleportFlow, OpenWorldMap, TeleportTarget, issue_teleport};
@@ -1219,24 +1220,19 @@ fn gate_world_map_checkboxes(
 }
 
 /// Open the floater centred on a requested global position (the minimap's
-/// double-click "world map" hand-off).
+/// double-click "world map" hand-off, a link, a Show on Map). The window is
+/// found by its id, as its content, and with it [`WorldMapUi`], is built only
+/// on the first opening, which this may be.
 fn handle_open_world_map(
     mut requests: MessageReader<OpenWorldMap>,
-    ui: Option<Res<WorldMapUi>>,
     mut state: ResMut<WorldMapState>,
+    floaters: Query<(Entity, &Floater)>,
     mut panels: Query<&mut UiPanelShown>,
 ) {
-    let Some(ui) = ui else {
-        return;
-    };
     for request in requests.read() {
         state.center = (request.east, request.north);
         state.centered = true;
-        if let Ok(mut shown) = panels.get_mut(ui.root)
-            && !shown.0
-        {
-            shown.0 = true;
-        }
+        show_floater(&floaters, &mut panels, WORLD_MAP_FLOATER_ID);
     }
 }
 
@@ -4552,6 +4548,33 @@ mod tests {
             landmarks_combo: Entity::PLACEHOLDER,
             labels: Vec::new(),
         }
+    }
+
+    /// A request for a place opens the map there also where it was never open
+    /// before, so that its content is not built yet.
+    #[test]
+    fn a_request_opens_a_map_that_was_never_open() {
+        let mut app = App::new();
+        app.add_message::<super::OpenWorldMap>()
+            .init_resource::<super::WorldMapState>()
+            .add_systems(bevy::prelude::Update, super::handle_open_world_map);
+        let world = app.world_mut();
+        let root = world.spawn_empty().id();
+        let map =
+            super::spawn_floater(&mut world.commands(), root, super::world_map_floater_spec()).root;
+        world.flush();
+        let (east, north) = (1000.5 * 256.0, 1000.25 * 256.0);
+        world.write_message(super::OpenWorldMap { east, north });
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world
+                .get::<crate::ui::UiPanelShown>(map)
+                .map(|shown| shown.0),
+            Some(true)
+        );
+        let state = world.resource::<super::WorldMapState>();
+        assert_eq!((state.center, state.centered), ((east, north), true));
     }
 
     /// The cursor near the top edge of a map taller than the largest image

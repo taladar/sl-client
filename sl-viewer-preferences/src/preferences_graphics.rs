@@ -36,6 +36,11 @@
 //!   schedule in [`Last`] (the `bevy_framepace` mechanism — with pipelined
 //!   rendering it costs up to one frame of latency, fine for a
 //!   thermals / battery cap).
+//! - **On Wayland** vsync is `Mailbox` and a pace of the monitor's refresh
+//!   rate instead: a presentation that waits for the display waits for good
+//!   while the window is out of sight, and the whole viewer with it — session,
+//!   messages, even a request to quit. `Mailbox` does not tear either.
+//! - **Out of sight** the viewer runs at `HIDDEN_FRAME_RATE`.
 //! - **Mirror resolution** is restart-scoped (it sizes GPU targets at
 //!   [`crate::probes`]' rig setup), so its row is marked with the shell's
 //!   `require_restart`: the shared note, and the generic restart notice on OK.
@@ -49,7 +54,10 @@
 use bevy::light::{CascadeShadowConfig, DirectionalLightShadowMap};
 use bevy::prelude::*;
 use bevy::ui_widgets::{SliderRange, SliderStep};
-use bevy::window::{PresentMode, PrimaryWindow};
+use bevy::window::{
+    Monitor, OnMonitor, PresentMode, PrimaryWindow, RawHandleWrapper, WindowOccluded,
+};
+use raw_window_handle::RawWindowHandle;
 use sl_settings::{Scope, SettingValue};
 use sl_viewer_settings::env_pins::{EnvPinnedSettings, PinKind};
 use sl_viewer_world_api::SETTING_RENDER_RESOLUTION_DIVISOR;
@@ -121,6 +129,12 @@ const DEFAULT_FPS_LIMIT: u32 = 60;
 pub(crate) const FPS_LIMIT_MIN: f32 = 15.0;
 /// The highest selectable frame-rate cap.
 pub(crate) const FPS_LIMIT_MAX: f32 = 240.0;
+/// The frame rate, in frames per second, while the window is out of sight:
+/// enough for the session, the messages and a link handed over, and little work
+/// for a picture nobody sees.
+const HIDDEN_FRAME_RATE: f64 = 10.0;
+/// The refresh rate taken for a monitor that does not tell its own, in hertz.
+const FALLBACK_REFRESH_RATE: f64 = 60.0;
 /// The frame-rate-cap slider step.
 pub(crate) const FPS_LIMIT_STEP: f32 = 5.0;
 
@@ -853,10 +867,11 @@ pub(crate) fn record_env_pins(pins: &mut EnvPinnedSettings, overrides: &RenderOv
 /// makes Bevy reconfigure the wgpu surface, which the launch frame should
 /// not pay for nothing. `AutoNoVsync` falls back `Immediate` → `Mailbox` →
 /// `Fifo`, so it degrades gracefully where unsupported (e.g. Wayland has no
-/// `Immediate`).
+/// `Immediate`). On Wayland vsync is `Mailbox`, which [`limit_framerate`] paces
+/// (see the module doc).
 fn apply_vsync(
     settings: Option<Res<ViewerSettings>>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut windows: Query<(&mut Window, Option<&RawHandleWrapper>), With<PrimaryWindow>>,
 ) {
     let Some(settings) = settings else {
         return;
@@ -865,69 +880,130 @@ fn apply_vsync(
         .store()
         .get_bool(SETTING_VSYNC)
         .unwrap_or(DEFAULT_VSYNC);
-    for mut window in &mut windows {
-        let satisfied = if want_vsync {
-            matches!(
-                window.present_mode,
-                PresentMode::AutoVsync | PresentMode::Fifo | PresentMode::FifoRelaxed
-            )
-        } else {
-            matches!(
-                window.present_mode,
-                PresentMode::AutoNoVsync | PresentMode::Immediate | PresentMode::Mailbox
-            )
-        };
-        if !satisfied {
-            window.present_mode = if want_vsync {
-                PresentMode::AutoVsync
-            } else {
-                PresentMode::AutoNoVsync
-            };
+    for (mut window, handle) in &mut windows {
+        if let Some(mode) = new_present_mode(window.present_mode, want_vsync, on_wayland(handle)) {
+            window.present_mode = mode;
         }
     }
 }
 
-/// How long [`limit_framerate`] should sleep: the frame budget (`1 / limit`
-/// seconds) minus the time since the last frame boundary, `None` when the
-/// cap is off, no boundary exists yet, or the frame already ran over budget.
+/// Whether a window is a Wayland surface. One with no platform window behind
+/// it (an off-screen run, a test) is not.
+fn on_wayland(handle: Option<&RawHandleWrapper>) -> bool {
+    handle.is_some_and(|handle| matches!(handle.get_window_handle(), RawWindowHandle::Wayland(_)))
+}
+
+/// The present mode to change `current` to, `None` where it does already what
+/// the vsync setting asks for on this window system.
+fn new_present_mode(current: PresentMode, vsync: bool, wayland: bool) -> Option<PresentMode> {
+    let (satisfied, wanted) = match (vsync, wayland) {
+        (true, true) => (
+            matches!(current, PresentMode::Mailbox),
+            PresentMode::Mailbox,
+        ),
+        (true, false) => (
+            matches!(
+                current,
+                PresentMode::AutoVsync | PresentMode::Fifo | PresentMode::FifoRelaxed
+            ),
+            PresentMode::AutoVsync,
+        ),
+        (false, true) => (
+            matches!(current, PresentMode::AutoNoVsync | PresentMode::Immediate),
+            PresentMode::AutoNoVsync,
+        ),
+        (false, false) => (
+            matches!(
+                current,
+                PresentMode::AutoNoVsync | PresentMode::Immediate | PresentMode::Mailbox
+            ),
+            PresentMode::AutoNoVsync,
+        ),
+    };
+    (!satisfied).then_some(wanted)
+}
+
+/// The frame rate to hold, in frames per second: the lowest of the user's cap,
+/// the monitor's refresh rate where the viewer paces itself by it, and
+/// [`HIDDEN_FRAME_RATE`] while the window is out of sight. `None` is as fast as
+/// it goes.
+fn frame_rate(cap: Option<u32>, refresh: Option<f64>, hidden: bool) -> Option<f64> {
+    [
+        cap.map(f64::from),
+        refresh,
+        hidden.then_some(HIDDEN_FRAME_RATE),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|rate| *rate > 0.0)
+    .reduce(f64::min)
+}
+
+/// How long [`limit_framerate`] should sleep: the frame budget (`1 / rate`
+/// seconds) minus the time since the last frame boundary, `None` when there is
+/// no rate to hold, no boundary exists yet, or the frame already ran over
+/// budget.
 fn frame_sleep(
     now: std::time::Instant,
     last: Option<std::time::Instant>,
-    enabled: bool,
-    limit: u32,
+    rate: Option<f64>,
 ) -> Option<std::time::Duration> {
-    if !enabled || limit == 0 {
-        return None;
-    }
-    let budget = std::time::Duration::from_secs_f64(1.0 / f64::from(limit));
+    let budget = std::time::Duration::from_secs_f64(1.0 / rate?);
     let elapsed = now.duration_since(last?);
     budget
         .checked_sub(elapsed)
         .filter(|remaining| !remaining.is_zero())
 }
 
-/// Cap the frame rate ([`SETTING_LIMIT_FRAMERATE`] / [`SETTING_FPS_LIMIT`])
-/// by sleeping the tail of the main schedule — the `bevy_framepace`
-/// mechanism. Runs in [`Last`]; the tracked frame boundary advances by the
-/// budget (not the wake-up time), so the pace stays steady.
+/// What [`limit_framerate`] reads of the window: how it presents, on which
+/// window system, and on which monitor.
+type PacedWindow = (
+    &'static Window,
+    Option<&'static RawHandleWrapper>,
+    Option<&'static OnMonitor>,
+);
+
+/// Hold the [`frame_rate`] ([`SETTING_LIMIT_FRAMERATE`] / [`SETTING_FPS_LIMIT`],
+/// vsync on Wayland, a window out of sight) by sleeping the tail of the main
+/// schedule — the `bevy_framepace` mechanism. Runs in [`Last`]; the tracked
+/// frame boundary advances by the budget (not the wake-up time), so the pace
+/// stays steady.
 fn limit_framerate(
     settings: Option<Res<ViewerSettings>>,
+    windows: Query<PacedWindow, With<PrimaryWindow>>,
+    monitors: Query<&Monitor>,
+    mut occlusions: MessageReader<WindowOccluded>,
+    mut hidden: Local<bool>,
     mut last_boundary: Local<Option<std::time::Instant>>,
 ) {
     let now = std::time::Instant::now();
-    let (enabled, limit) = settings.as_ref().map_or((false, 0), |settings| {
-        (
-            settings
-                .store()
-                .get_bool(SETTING_LIMIT_FRAMERATE)
-                .unwrap_or(DEFAULT_LIMIT_FRAMERATE),
-            settings
-                .store()
-                .get_u32(SETTING_FPS_LIMIT)
-                .unwrap_or(DEFAULT_FPS_LIMIT),
-        )
+    for occlusion in occlusions.read() {
+        if windows.contains(occlusion.window) {
+            *hidden = occlusion.occluded;
+        }
+    }
+    let cap = settings.as_ref().and_then(|settings| {
+        let store = settings.store();
+        store
+            .get_bool(SETTING_LIMIT_FRAMERATE)
+            .unwrap_or(DEFAULT_LIMIT_FRAMERATE)
+            .then(|| {
+                store
+                    .get_u32(SETTING_FPS_LIMIT)
+                    .unwrap_or(DEFAULT_FPS_LIMIT)
+            })
     });
-    match frame_sleep(now, *last_boundary, enabled, limit) {
+    let refresh = windows.single().ok().and_then(|(window, handle, on)| {
+        (on_wayland(handle) && window.present_mode == PresentMode::Mailbox).then(|| {
+            on.and_then(|on| monitors.get(on.0).ok())
+                .and_then(|monitor| monitor.refresh_rate_millihertz)
+                .filter(|millihertz| *millihertz > 0)
+                .map_or(FALLBACK_REFRESH_RATE, |millihertz| {
+                    f64::from(millihertz) / 1000.0
+                })
+        })
+    });
+    match frame_sleep(now, *last_boundary, frame_rate(cap, refresh, *hidden)) {
         Some(remaining) => {
             std::thread::sleep(remaining);
             *last_boundary = now.checked_add(remaining);
@@ -1006,17 +1082,18 @@ pub struct PreferencesGraphicsPlugin;
 
 impl Plugin for PreferencesGraphicsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                apply_shadow_detail,
-                apply_shadow_map_size,
-                apply_shadow_cascades,
-                apply_vsync,
-                apply_quality_tier,
-            ),
-        )
-        .add_systems(Last, limit_framerate);
+        app.add_message::<WindowOccluded>()
+            .add_systems(
+                Update,
+                (
+                    apply_shadow_detail,
+                    apply_shadow_map_size,
+                    apply_shadow_cascades,
+                    apply_vsync,
+                    apply_quality_tier,
+                ),
+            )
+            .add_systems(Last, limit_framerate);
     }
 }
 
@@ -1024,18 +1101,19 @@ impl Plugin for PreferencesGraphicsPlugin {
 mod tests {
     use bevy::light::DirectionalLightShadowMap;
     use bevy::prelude::*;
-    use bevy::window::{PresentMode, PrimaryWindow};
+    use bevy::window::{PresentMode, PrimaryWindow, WindowOccluded};
     use pretty_assertions::assert_eq;
     use sl_settings::{Scope, SettingValue, SettingsStore};
     use std::time::{Duration, Instant};
 
     use super::{
         DEFAULT_FPS_LIMIT, DEFAULT_RENDER_QUALITY, DEFAULT_SHADOW_CASCADES, DEFAULT_SHADOW_DETAIL,
-        DEFAULT_SHADOW_MAP_SIZE, DEFAULT_VSYNC, QUALITY_OPTION_KEYS, QUALITY_TIERS,
-        QualityTierControl, SETTING_FPS_LIMIT, SETTING_LIMIT_FRAMERATE, SETTING_RENDER_QUALITY,
-        SETTING_SHADOW_CASCADES, SETTING_SHADOW_DETAIL, SETTING_SHADOW_MAP_SIZE, SETTING_VSYNC,
-        apply_quality_tier, apply_shadow_detail, apply_shadow_map_size, apply_vsync, frame_sleep,
-        resolution_divisor_options, shadow_map_size_for,
+        DEFAULT_SHADOW_MAP_SIZE, DEFAULT_VSYNC, HIDDEN_FRAME_RATE, QUALITY_OPTION_KEYS,
+        QUALITY_TIERS, QualityTierControl, SETTING_FPS_LIMIT, SETTING_LIMIT_FRAMERATE,
+        SETTING_RENDER_QUALITY, SETTING_SHADOW_CASCADES, SETTING_SHADOW_DETAIL,
+        SETTING_SHADOW_MAP_SIZE, SETTING_VSYNC, apply_quality_tier, apply_shadow_detail,
+        apply_shadow_map_size, apply_vsync, frame_rate, frame_sleep, limit_framerate,
+        new_present_mode, resolution_divisor_options, shadow_map_size_for,
     };
     use crate::settings::ViewerSettings;
     use crate::sky::SceneSun;
@@ -1119,16 +1197,85 @@ mod tests {
     fn frame_sleep_cases() {
         let now = Instant::now();
         let budget_60 = Duration::from_secs_f64(1.0 / 60.0);
-        // Disabled or zero limit: never sleeps.
-        assert_eq!(frame_sleep(now, Some(now), false, 60), None);
-        assert_eq!(frame_sleep(now, Some(now), true, 0), None);
+        // No rate to hold: never sleeps.
+        assert_eq!(frame_sleep(now, Some(now), None), None);
         // No boundary yet (first frame): no sleep.
-        assert_eq!(frame_sleep(now, None, true, 60), None);
+        assert_eq!(frame_sleep(now, None, Some(60.0)), None);
         // Frame ran over budget: no sleep.
         let long_ago = now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
-        assert_eq!(frame_sleep(now, Some(long_ago), true, 60), None);
+        assert_eq!(frame_sleep(now, Some(long_ago), Some(60.0)), None);
         // Instant frame: sleeps the whole budget.
-        assert_eq!(frame_sleep(now, Some(now), true, 60), Some(budget_60));
+        assert_eq!(frame_sleep(now, Some(now), Some(60.0)), Some(budget_60));
+    }
+
+    /// The lowest rate that applies is held, and a cap of zero is none.
+    #[test]
+    fn the_lowest_frame_rate_is_held() {
+        assert_eq!(frame_rate(None, None, false), None);
+        assert_eq!(frame_rate(Some(0), None, false), None);
+        assert_eq!(frame_rate(Some(30), None, false), Some(30.0));
+        assert_eq!(frame_rate(Some(240), Some(59.95), false), Some(59.95));
+        assert_eq!(frame_rate(Some(30), Some(59.95), false), Some(30.0));
+        assert_eq!(
+            frame_rate(Some(30), Some(59.95), true),
+            Some(HIDDEN_FRAME_RATE)
+        );
+        assert_eq!(frame_rate(None, None, true), Some(HIDDEN_FRAME_RATE));
+    }
+
+    /// No mode that waits for the display is kept or chosen on Wayland, where
+    /// it would wait for good while the window is out of sight.
+    #[test]
+    fn a_wayland_window_never_waits_for_the_display() {
+        for current in [
+            PresentMode::Fifo,
+            PresentMode::FifoRelaxed,
+            PresentMode::AutoVsync,
+            PresentMode::AutoNoVsync,
+        ] {
+            assert_eq!(
+                new_present_mode(current, true, true),
+                Some(PresentMode::Mailbox)
+            );
+        }
+        assert_eq!(new_present_mode(PresentMode::Mailbox, true, true), None);
+        for current in [PresentMode::Fifo, PresentMode::Mailbox] {
+            assert_eq!(
+                new_present_mode(current, false, true),
+                Some(PresentMode::AutoNoVsync)
+            );
+        }
+    }
+
+    /// Only the viewer's own window slows the viewer down, and only while it
+    /// is out of sight.
+    #[test]
+    fn a_hidden_window_slows_the_frames() {
+        let mut app = graphics_app();
+        app.add_message::<WindowOccluded>()
+            .add_systems(Last, limit_framerate);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let other = app.world_mut().spawn(Window::default()).id();
+        let mut three_frames = |occlusion: Option<(Entity, bool)>| {
+            if let Some((window, occluded)) = occlusion {
+                app.world_mut()
+                    .write_message(WindowOccluded { window, occluded });
+            }
+            let start = Instant::now();
+            for _ in 0..3 {
+                app.update();
+            }
+            start.elapsed()
+        };
+        // Two whole budgets at the least, whatever the first frame had left.
+        let slow = Duration::from_millis(190);
+        assert!(three_frames(None) < slow);
+        assert!(three_frames(Some((other, true))) < slow);
+        assert!(three_frames(Some((window, true))) >= slow);
+        assert!(three_frames(Some((window, false))) < slow);
     }
 
     #[test]

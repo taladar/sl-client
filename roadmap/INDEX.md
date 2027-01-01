@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 224 |
 | blocked | 31 |
 | in-progress | 4 |
-| bugs | 8 |
-| done | 1814 |
+| bugs | 7 |
+| done | 1815 |
 | deferred | 32 |
 | wont-do | 24 |
 | **total** | **2275** |
@@ -980,12 +980,10 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-ui-text-renderability-axis`](in-progress/viewer-ui-text-renderability-axis.md)
   — Upstream issue — font selection cannot see glyph-format renderability
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
-- [`viewer-hidden-window-freezes-the-viewer`](bugs/viewer-hidden-window-freezes-the-viewer.md)
-  — A viewer whose window is out of sight stands still
 - [`viewer-live-opensim-world-renders-white`](bugs/viewer-live-opensim-world-renders-white.md)
   — The world renders all white at times on the live OpenSim grid
 - [`viewer-mesh-hair-not-rendering`](bugs/viewer-mesh-hair-not-rendering.md) —
@@ -1005,7 +1003,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1814)
+## done (1815)
 
 ### protocol
 
@@ -2110,6 +2108,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-hero-probe-rig-reuse-carries-state`](done/viewer-hero-probe-rig-reuse-carries-state.md)
   — A mirror's pooled hero probe rig carries something of its last mirror's
   surroundings
+- [`viewer-hidden-window-freezes-the-viewer`](done/viewer-hidden-window-freezes-the-viewer.md)
+  — A viewer whose window is out of sight stands still
 - [`viewer-horizon-thin-line-flashes`](done/viewer-horizon-thin-line-flashes.md)
   — Flashes along a thin line near the horizon
 - [`viewer-hover-height`](done/viewer-hover-height.md) — Avatar hover-height

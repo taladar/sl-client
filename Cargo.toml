@@ -139,6 +139,8 @@ num_cpus = { version = "1.17.0" }
 parking_lot = { version = "0.13.0" }
 pollster = { version = "1.0.3" }
 pretty_assertions = { version = "1.4.1" }
+# The handle types of Bevy's `RawHandleWrapper`, which Bevy does not re-export.
+raw-window-handle = { version = "0.6.2", default-features = false }
 regex = { version = "1.13.2" }
 reqwest = { version = "0.13.6", default-features = false }
 roxmltree = { version = "0.21.3" }
@@ -793,6 +795,15 @@ wgpu-types = { git = "https://github.com/taladar/wgpu.git", rev = "df7b1abf2908a
 #
 # Not for upstream submission. Drop when `bevy_ui` moves to a taffy carrying it.
 taffy = { git = "https://github.com/taladar/taffy.git", rev = "1b7b3436d4af920f89ec1dfda34d409cafdb73a4" }
+# Fork of winit 0.30.13 (github.com/taladar/winit), the version `bevy_winit` 0.20
+# resolves, carrying ONE change: on Wayland `WindowEvent::Occluded` follows the
+# `suspended` state of `xdg_toplevel`, which winit reads and drops. The viewer
+# draws slowly while its window is out of sight, and nothing else says so
+# (roadmap `viewer-hidden-window-freezes-the-viewer`). Its `dpi` is the
+# released one rather than its repository sibling.
+#
+# Not for upstream submission. Drop when Bevy moves to a winit that reports it.
+winit = { git = "https://github.com/taladar/winit.git", rev = "6153fbf60869b8ef114f07722c70e24a62bd1ec8" }
 # Part of the Bevy fork above (new crates in 0.20). `bevy_curve` too: bevy_flair
 # depends on it from crates.io, and an unpatched copy beside the fork's documents
 # into the same `doc/bevy_curve/` directory, where the two raced and failed
