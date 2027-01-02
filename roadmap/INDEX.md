@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 221 |
 | blocked | 31 |
 | in-progress | 0 |
-| bugs | 7 |
+| bugs | 8 |
 | done | 1821 |
 | deferred | 33 |
 | wont-do | 25 |
-| **total** | **2277** |
+| **total** | **2278** |
 
 ## ideas (139)
 
@@ -962,7 +962,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
-## bugs (7)
+## bugs (8)
 
 ### viewer
 
@@ -977,6 +977,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
+- [`viewer-world-map-tracked-friend-stuck-at-selection`](bugs/viewer-world-map-tracked-friend-stuck-at-selection.md)
+  — A friend tracked on the world map once stayed at the agent's own region
 
 ### test
 
