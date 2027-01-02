@@ -19,7 +19,7 @@ use sl_client_bevy_viewer::assembly::{
 };
 use sl_fake_grid::fixtures::scenarios;
 use sl_fake_grid::{AccountConfig, FakeAgent, FakeGrid, FakeGridBuilder, RegionConfig};
-use sl_proto::{AgentKey, RegionCoordinates};
+use sl_proto::{AgentKey, Maturity, RegionCoordinates};
 use sl_repl::{ADITI_ACCOUNT_POOL, LoginCooldown, RationGrant};
 use sl_secret_store::{MemoryStore, SecretStore};
 use sl_viewer_automation::{BuildError, InProcessHost, ViewerHandle};
@@ -126,6 +126,9 @@ pub struct StageBuilder {
     /// The labels whose accounts must pass a second factor on the fake grid,
     /// each with the one-time token that satisfies it.
     mfa_tokens: Vec<(String, String)>,
+    /// The labels whose accounts may not see every maturity rating on the
+    /// fake grid, each with the highest it may.
+    maturity_ceilings: Vec<(String, Maturity)>,
     /// The labels whose viewers start on their login screen.
     login_screens: Vec<String>,
     /// The labels whose credentials login the grid holds for the body to
@@ -212,6 +215,7 @@ impl core::fmt::Debug for StageBuilder {
             .field("needs", &self.needs)
             .field("on", &self.on)
             .field("estate_managers", &self.estate_managers)
+            .field("maturity_ceilings", &self.maturity_ceilings)
             .field("login_screens", &self.login_screens)
             .field("held_logins", &self.held_logins)
             .field("setup", &self.setup)
@@ -242,6 +246,7 @@ impl StageBuilder {
             on: None,
             estate_managers: Vec::new(),
             mfa_tokens: Vec::new(),
+            maturity_ceilings: Vec::new(),
             login_screens: Vec::new(),
             held_logins: Vec::new(),
             setup: ViewerSetup::default(),
@@ -300,6 +305,14 @@ impl StageBuilder {
     pub fn estate_manager(mut self, label: impl Into<String>) -> Self {
         self.estate_managers.push(label.into());
         self.dictates("it makes an account an estate manager")
+    }
+
+    /// Viewer `label`'s account may see no region rated above `ceiling`, as
+    /// one whose owner's age is not verified. The stage skips a live grid.
+    #[must_use]
+    pub fn maturity_ceiling(mut self, label: impl Into<String>, ceiling: Maturity) -> Self {
+        self.maturity_ceilings.push((label.into(), ceiling));
+        self.dictates("it limits the maturity ratings of an account")
     }
 
     /// Viewer `label`'s account must pass a second factor on the fake grid:
@@ -1003,6 +1016,13 @@ async fn start_fake_grid(builder: &StageBuilder) -> Result<(FakeGrid, String), S
         let mut account = AccountConfig::new(FIRST_NAME, label, PASSWORD);
         if let Some((_owner, token)) = builder.mfa_tokens.iter().find(|(owner, _)| owner == label) {
             account = account.second_factor(token.clone());
+        }
+        if let Some((_owner, ceiling)) = builder
+            .maturity_ceilings
+            .iter()
+            .find(|(owner, _)| owner == label)
+        {
+            account = account.maturity_ceiling(*ceiling);
         }
         grid = grid.account(if builder.estate_managers.contains(label) {
             account.estate_manager()

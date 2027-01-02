@@ -738,8 +738,9 @@ mod test {
     /// The refusal is Second Life's whole shape: a start and two progress
     /// lines over UDP, then a `TeleportFailed` over the **event queue** whose
     /// reason is a sentence and whose alert is the key `RegionTPAccessBlocked`.
-    /// The progress display ends on the notification catalogue's text for that
-    /// key with the key itself beneath it, and the agent is where it was. On
+    /// The progress display gives way to the question whether to change the
+    /// preference, with the agent where it was; agreeing sends the preference
+    /// and, once the grid has it, the same teleport, which arrives. On
     /// the OpenSim flavour nothing narrates the teleport and nothing checks the
     /// preference: the agent arrives.
     #[sl_e2e::stage_test(each_fake_flavour)]
@@ -780,32 +781,29 @@ mod test {
                 ask_the_map_for(alpha, RATED).await?;
                 match flavour {
                     ImitatedGrid::SecondLife => {
-                        let _failed = alpha
-                            .expect_state(Probe::Agent)
-                            .at("/teleport/state")
+                        let _asked = alpha
+                            .expect_notification()
                             .timeout(TELEPORT)
-                            .to_equal(json!("failed"))
+                            .to_show("TeleportEntryAccessBlocked_ChangeAndReTeleport")
                             .await?;
                         let readout = alpha.agent().await?;
-                        let teleport = readout.teleport.ok_or("no teleport readout")?;
-                        let TeleportState::Failed { reason, detail } = teleport.state else {
-                            return Err(format!("the teleport is {:?}", teleport.state).into());
-                        };
-                        assert!(
-                            reason.contains("maturity rating"),
-                            "the refusal reads as the catalogue's text: {reason:?}"
-                        );
-                        assert!(
-                            detail
-                                .as_deref()
-                                .is_some_and(|detail| detail.contains("RegionTPAccessBlocked")),
-                            "the key the grid sent stays on the page: {detail:?}"
+                        assert_eq!(
+                            readout.teleport.ok_or("no teleport readout")?.state,
+                            TeleportState::Idle,
+                            "the question stands in for the progress display"
                         );
                         assert_eq!(
                             readout.region.and_then(|region| region.name).as_deref(),
                             Some(HOME),
                             "a refused teleport leaves the agent where it was"
                         );
+                        let _agreed = alpha.ui().test_id("toast-button:OK").click().await?;
+                        let _arrived = alpha
+                            .expect_state(Probe::Agent)
+                            .at("/region/name")
+                            .timeout(TELEPORT)
+                            .to_equal(json!(RATED))
+                            .await?;
                     }
                     ImitatedGrid::OpenSim => {
                         let _arrived = alpha

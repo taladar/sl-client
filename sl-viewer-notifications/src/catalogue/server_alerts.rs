@@ -3,9 +3,10 @@
 //!
 //! The maturity / access-blocked family: the simulator blocks an entry, a
 //! land claim or a land buy whose maturity rating exceeds the agent's
-//! preference. The reference's `_Change` / `_AdultsOnlyContent` variants are
-//! deferred (they carry a "change my preference and retry" callback that
-//! needs the maturity-preference plumbing); this ports the plain refusals.
+//! preference. These are the plain refusals, for an alert that does not name
+//! the rating; one that does is answered with the `_Change`,
+//! `_AdultsOnlyContent` and `_PreferencesOutOfSync` variants of the other
+//! families (`sl_viewer_places`' maturity refusals).
 //!
 //! One family of [the catalogue](crate::NOTIFICATIONS), joined into it
 //! in source order by `catalogue`.

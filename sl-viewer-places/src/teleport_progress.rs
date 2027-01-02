@@ -49,11 +49,13 @@ use sl_client_bevy::{Command, SlCommand, SlEvent, SlSessionEvent, TeleportFlags}
 use crate::i18n::Translator;
 
 use crate::intents::{BeginTeleportFlow, TeleportTarget, issue_teleport};
+use crate::maturity_refusal::{MaturityRefusalPlugin, RefusedTeleport, TeleportRefusedForMaturity};
 use crate::skin_palette::SkinPalette;
 use crate::ui::{UiRoot, UiScaffoldSystems, column, row};
 use crate::ui_font::UiFont;
 use crate::ui_spawn::{ButtonKind, ButtonSpec, UiLabel, spawn_button as spawn_ui_button};
 use crate::ui_text::set_text;
+use crate::world_api::MaturityRefusal;
 use crate::world_api::rlv::RlvTeleportCancelLock;
 use crate::world_api::rlv_gate::RlvGate;
 
@@ -284,7 +286,8 @@ impl Plugin for TeleportProgressPlugin {
     /// Wire the resource, message, spawn, and the per-frame ingest / watchdog /
     /// render systems.
     fn build(&self, app: &mut App) {
-        app.init_resource::<TeleportFlow>()
+        app.add_plugins(MaturityRefusalPlugin)
+            .init_resource::<TeleportFlow>()
             .init_resource::<RlvTeleportCancelLock>()
             .add_message::<BeginTeleportFlow>()
             .add_systems(Startup, spawn_overlay.after(UiScaffoldSystems::SpawnRoot))
@@ -509,6 +512,7 @@ fn ingest_events(
     mut flow: ResMut<TeleportFlow>,
     mut ui_sound: MessageWriter<crate::ui_sounds::PlayUiSound>,
     mut rlv_lock: ResMut<RlvTeleportCancelLock>,
+    mut maturity: MessageWriter<TeleportRefusedForMaturity>,
 ) {
     let now = time.elapsed_secs_f64();
     for event in events.read() {
@@ -571,6 +575,21 @@ fn ingest_events(
             }
             SlSessionEvent::TeleportFailed { reason, alert_info } => {
                 rlv_lock.release();
+                // A destination rated above the agent's preference is a
+                // question, with a remedy the overlay's Retry is not.
+                if let Some(refusal) = alert_info.as_ref().and_then(MaturityRefusal::from_alert) {
+                    let entry = flow.entry.take();
+                    maturity.write(TeleportRefusedForMaturity {
+                        refusal,
+                        teleport: entry.and_then(|entry| {
+                            Some(RefusedTeleport {
+                                target: entry.retry?,
+                                destination: entry.destination,
+                            })
+                        }),
+                    });
+                    continue;
+                }
                 // The key and its parameters stay on the page under the text
                 // they resolved to: when a teleport fails, what the simulator
                 // actually said is the detail worth having.
@@ -919,6 +938,7 @@ mod tests {
             .init_resource::<RlvTeleportCancelLock>()
             .add_message::<SlEvent>()
             .add_message::<PlayUiSound>()
+            .add_message::<crate::maturity_refusal::TeleportRefusedForMaturity>()
             .add_systems(Update, ingest_events);
         let start = || {
             SlEvent(SlSessionEvent::TeleportStarted {
@@ -959,6 +979,65 @@ mod tests {
             .map(offers_cancel);
         assert_eq!(free, Some(true), "the next teleport may be cancelled");
         Ok(())
+    }
+
+    /// A teleport refused for its destination's rating closes the display and
+    /// is handed over with where it went, to be asked about.
+    #[test]
+    fn a_teleport_refused_for_its_rating_is_handed_over() {
+        use super::{RlvTeleportCancelLock, TeleportTarget, ingest_events};
+        use crate::maturity_refusal::TeleportRefusedForMaturity;
+        use sl_client_bevy::{
+            AlertInfo, Maturity, RegionCoordinates, RegionHandle, SlEvent, SlSessionEvent, Vector,
+        };
+
+        let mut app = App::new();
+        crate::i18n::install_untranslated(&mut app);
+        app.init_resource::<Time>()
+            .init_resource::<TeleportFlow>()
+            .init_resource::<RlvTeleportCancelLock>()
+            .add_message::<SlEvent>()
+            .add_message::<crate::ui_sounds::PlayUiSound>()
+            .add_message::<TeleportRefusedForMaturity>()
+            .add_systems(Update, ingest_events);
+        let region_handle = RegionHandle::from_grid(1000, 1000);
+        app.world_mut().resource_mut::<TeleportFlow>().begin(
+            0.0,
+            Some("Rated".to_owned()),
+            Some(TeleportTarget {
+                region_handle,
+                position: RegionCoordinates::new(128.0, 128.0, 25.0),
+                look_at: Vector {
+                    x: 1.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            }),
+        );
+        app.world_mut()
+            .write_message(SlEvent(SlSessionEvent::TeleportFailed {
+                reason: "no".to_owned(),
+                alert_info: Some(AlertInfo {
+                    message: "RegionTPAccessBlocked".to_owned(),
+                    extra_params: "<? LLSD/XML ?>\n<llsd><map><key>_region_access</key>\
+                                   <integer>21</integer></map></llsd>\n"
+                        .to_owned(),
+                }),
+            }));
+        app.update();
+        assert!(app.world().resource::<TeleportFlow>().entry.is_none());
+        let handed: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<TeleportRefusedForMaturity>>()
+            .drain()
+            .map(|refused| {
+                (
+                    refused.refusal.rating,
+                    refused.teleport.map(|again| again.target.region_handle),
+                )
+            })
+            .collect();
+        assert_eq!(handed, [(Maturity::Mature, Some(region_handle))]);
     }
 
     /// A pending entry begun at time 0, for the state-transition assertions.

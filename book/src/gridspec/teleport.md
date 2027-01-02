@@ -276,9 +276,12 @@ southern borders — and on the local OpenSim's two-by-two block, by:
 - `neighbour-child-circuits`, the neighbours as an arrival is told of them;
 - `draw-distance`, the draw distance stepped to 100 m, 32 m and 512 m;
 - `region-crossing`, a walk over the nearest border a neighbour shares and
-  back again — on foot on OpenSim, by flight on aditi (below).
+  back again — on foot on OpenSim, by flight on aditi (below);
+- `region-entry-refused`, a push at the border of a region rated above the
+  agent's maturity preference (aditi and both fake flavours, 2027-01-02),
+  from the one region of aditi's Blake Sea rated General.
 
-The three cases hold aditi, OpenSim and both fake flavours to these answers,
+The cases hold aditi, OpenSim and both fake flavours to these answers,
 except where a row says the fake grid does not model it.
 
 ### Which neighbours, and when
@@ -328,6 +331,7 @@ dropped the circuit as silent 45 s later.
 | a neighbour retired after a crossing | none in the 25 s watched; the block is too small for a crossing to leave one behind | none | as above, unmeasured |
 | request to arrival | 0.2 s | 0.1 s over loopback | milliseconds |
 | a teleport event on the way | none | none | none |
+| a region rated above the agent's maturity preference | not entered (`region-entry-refused`, 2027-01-02): the avatar is held at the border, at `x` 255.0 to 255.5 flying east, and stays in the region it was in, whose neighbours stay announced. That region sends an `AlertMessage` with the sentence a refused teleport gives as its reason (above), keyed `RegionEntryAccessBlocked`, its parameters the same `_region_access` map, and naming no agent; and sends it again every ten seconds while the avatar pushes on | entered: its source has no such check | each flavour's; `FakeGrid::cross_agent` ends in `Error::EntryRefused`, and the alert is sent once per crossing asked for |
 
 Neither grid tells the crossing agent's own viewer that its avatar has left
 the region it walked out of; the client is left holding two copies of one
@@ -494,6 +498,19 @@ region, and what either grid does with the other start-location slots.
   kept beneath it; OpenSim's sentence is shown as it came. A progress key
   reads as the reference's text for it, and a line that is no key is shown as
   it came.
+- **A refusal for a maturity rating is a question.** At a border, and for a
+  claim or a purchase of land, the viewer chooses as the reference does: an
+  account that may not see the rating is told so, one whose preference excludes
+  it is offered the change, and one whose preference includes it is told that
+  the grid does not know; OK then sends the preference again. A repeated alert
+  does not ask again while the question is open, and a question the user muted
+  is a tip. A refused teleport closes the progress display and asks the same;
+  where its target is known, the teleport is sent again once the grid has
+  confirmed the preference. That is soon enough: on aditi a refused teleport
+  went through when sent again a quarter of a second after the raised
+  preference, just confirmed (2027-01-02). The reference has a dialog of its own
+  for `RegionTPAccessBlocked`; the viewer uses the notification of the older
+  `TeleportEntryAccessBlocked`, which asks the same.
 - A `TeleportStart` flagged `DISABLE_CANCEL` hides the display's Cancel
   button. Second Life's `TPCancelled` answer to a cancel closes the display
   rather than reopening it as a failure; a teleport OpenSim completes after a
@@ -508,9 +525,10 @@ region, and what either grid does with the other start-location slots.
   region, the landing position, the facing and the rating.
 - The viewer's offer card shows the destination's rating when the offer
   states one. Pressing Teleport on an offer rated above the user's preference
-  is answered by the grid's refusal, shown as any refusal is; the reference
-  asks first whether to raise the preference, which this viewer does not do
-  yet (the roadmap's `viewer-teleport-offer-maturity-prompt`).
+  is answered by the grid's refusal, after which the viewer offers to change the
+  preference but cannot take the offer again; the reference asks first, which
+  this viewer does not do yet (the roadmap's
+  `viewer-teleport-offer-maturity-prompt`).
 - A teleport request raises a card of its own — it raised nothing before this
   was measured. Offer Teleport answers with an offer to the requester;
   Decline sends nothing, there being nothing to send.
@@ -549,5 +567,6 @@ region, and what either grid does with the other start-location slots.
 - The viewer's border-crossing check (the scene stays where it was, and stays
   drawn) runs against both fake flavours.
 - `e2e_pilot` drives one request — an agent set to General asking the world
-  map for a Moderate region — against both fake flavours: refused with the
-  catalogue's text on the one, carried out on the other.
+  map for a Moderate region — against both fake flavours: refused on the one,
+  and carried out once the offered change of preference is taken; carried out
+  at once on the other. `e2e_windows` does the same at a border.

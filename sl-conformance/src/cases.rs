@@ -136,6 +136,7 @@ pub mod profile_edit_roundtrip;
 pub mod profiles;
 pub mod region_arrival;
 pub mod region_crossing;
+pub mod region_entry_refused;
 pub mod region_info;
 pub mod script_compile;
 pub mod script_dialog;

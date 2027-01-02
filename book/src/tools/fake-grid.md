@@ -2098,7 +2098,10 @@ finishes. The Second Life flavour also refuses a location teleport into
 a region rated above the agent's stored maturity preference
 (`RegionTPAccessBlocked`) — and a lure there too, with the failure alone
 — and answers a `TeleportCancel` that arrives before the finish with
-`TPCancelled`; the OpenSim flavour does neither. A same-region request
+`TPCancelled`; the OpenSim flavour does neither. A crossing into such a
+region (`cross_agent`, `cross_vehicle`) is refused there too, with
+`Error::EntryRefused` for the caller and `RegionEntryAccessBlocked` for the
+agent, which stays where it is. A same-region request
 finishes as a `TeleportLocal`, flagged `WITHIN_REGION` and facing the
 region's origin on Second Life's flavour. On that flavour a teleport (but a
 lure) into a parcel with a landing point, owned by somebody else, lands on the

@@ -63,7 +63,10 @@ use crate::notifications::ShowNotification;
 use crate::preferences::{spawn_pref_combo, spawn_pref_section, spawn_pref_slider};
 use crate::settings::ViewerSettings;
 use crate::settings_binding::SettingBinding;
-use crate::world_api::{MaturityCeiling, SETTING_AFK_TIMEOUT, SETTING_PREFERRED_MATURITY};
+use crate::world_api::{
+    MaturityCeiling, MaturityPreferenceSettled, SETTING_AFK_TIMEOUT, SETTING_PREFERRED_MATURITY,
+    SetMaturityPreference,
+};
 use sl_viewer_platform::slurl_registration::{SlurlHandlerRequest, SlurlHandlerStatus};
 use sl_viewer_ui_core::double_click::{
     DOUBLE_CLICK_INTERVAL_MAX, DOUBLE_CLICK_INTERVAL_MIN, SETTING_DOUBLE_CLICK_INTERVAL,
@@ -731,6 +734,10 @@ struct MaturitySync {
     pending_server: Option<String>,
     /// The change currently awaiting the grid's echo.
     in_flight: Option<MaturityAttempt>,
+    /// A [`SetMaturityPreference`] not yet sent.
+    asked: Option<Maturity>,
+    /// The [`SetMaturityPreference`] whose answer is awaited.
+    answering: Option<Maturity>,
 }
 
 /// One in-flight maturity change.
@@ -819,19 +826,38 @@ fn ingest_maturity_events(
     }
 }
 
+/// Who the preference is talked about with, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam).
+#[derive(bevy::ecs::system::SystemParam)]
+struct MaturityExchange<'w, 's> {
+    /// The changes other parts of the viewer ask for.
+    requests: MessageReader<'w, 's, SetMaturityPreference>,
+    /// What became of them.
+    settled: MessageWriter<'w, MaturityPreferenceSettled>,
+    /// The grid.
+    sl: MessageWriter<'w, SlCommand>,
+}
+
 /// The store-facing half of the maturity flow, gated on the account scope
 /// being loaded (so every write persists): adopt a server-reported value, time
 /// out an unanswered send, and send a user change (refusing one above the
-/// ceiling by reverting).
+/// ceiling by reverting). A change another part of the viewer asked for
+/// ([`SetMaturityPreference`]) is sent the same way, and answered once it is
+/// confirmed or given up.
 fn drive_maturity_setting(
     mut sync: ResMut<MaturitySync>,
     ceiling: Res<MaturityCeiling>,
     settings: Option<ResMut<ViewerSettings>>,
-    mut sl: MessageWriter<SlCommand>,
+    exchange: MaturityExchange,
     mut show: MessageWriter<ShowNotification>,
     translator: Translator,
     time: Res<Time>,
 ) {
+    let MaturityExchange {
+        mut requests,
+        mut settled,
+        mut sl,
+    } = exchange;
     let Some(mut settings) = settings else {
         return;
     };
@@ -867,6 +893,11 @@ fn drive_maturity_setting(
         }
     }
 
+    // A change that was asked for replaces one still waiting to be sent.
+    if let Some(SetMaturityPreference(rating)) = requests.read().last() {
+        sync.asked = Some(*rating);
+    }
+
     // Send a user change once nothing is in flight.
     if sync.in_flight.is_some() {
         return;
@@ -874,6 +905,32 @@ fn drive_maturity_setting(
     let Some(last) = sync.last_confirmed.clone() else {
         return;
     };
+    // What was in flight for an asker has ended, one way or the other.
+    if let Some(asked) = sync.answering.take() {
+        settled.write(MaturityPreferenceSettled {
+            asked,
+            stored: Maturity::from_login_access(Some(&last)),
+        });
+    }
+    if let Some(asked) = sync.asked.take() {
+        let wanted = maturity_short(asked).to_owned();
+        sync.answering = Some(asked);
+        if maturity_within_ceiling(&wanted, ceiling.0) {
+            settings.set_account(
+                SETTING_PREFERRED_MATURITY,
+                SettingValue::String(wanted.clone()),
+            );
+            // Sent even when the grid is thought to have it: the asker knows
+            // of a refusal that says otherwise.
+            sl.write(set_maturity_command(&wanted));
+            sync.in_flight = Some(MaturityAttempt {
+                value: wanted,
+                sent_at: time.elapsed_secs_f64(),
+                attempts: 1,
+            });
+        }
+        return;
+    }
     let Ok(wanted) = settings
         .store()
         .get_str(SETTING_PREFERRED_MATURITY)
@@ -998,6 +1055,8 @@ impl Plugin for PreferencesGeneralPlugin {
             .init_resource::<MaturityCeiling>()
             .init_resource::<SlurlHandlerStatus>()
             .add_message::<SlurlHandlerRequest>()
+            .add_message::<SetMaturityPreference>()
+            .add_message::<MaturityPreferenceSettled>()
             .add_systems(
                 Update,
                 (
@@ -1024,9 +1083,10 @@ mod tests {
     use sl_settings::{SettingValue, SettingsStore};
 
     use super::{
-        MaturityCeiling, MaturitySync, SETTING_PREFERRED_MATURITY, SETTING_UI_SCALE,
-        UiScaleOverride, apply_ui_scale, drive_maturity_setting, ingest_maturity_events,
-        maturity_rank, maturity_short, maturity_within_ceiling, resolve_start_location,
+        MaturityCeiling, MaturityPreferenceSettled, MaturitySync, SETTING_PREFERRED_MATURITY,
+        SETTING_UI_SCALE, SetMaturityPreference, UiScaleOverride, apply_ui_scale,
+        drive_maturity_setting, ingest_maturity_events, maturity_rank, maturity_short,
+        maturity_within_ceiling, resolve_start_location,
     };
     use crate::notifications::ShowNotification;
     use crate::settings::ViewerSettings;
@@ -1091,6 +1151,8 @@ mod tests {
             .add_message::<SlEvent>()
             .add_message::<SlCommand>()
             .add_message::<ShowNotification>()
+            .add_message::<SetMaturityPreference>()
+            .add_message::<MaturityPreferenceSettled>()
             .insert_resource(settings)
             .init_resource::<MaturitySync>()
             .init_resource::<MaturityCeiling>()
@@ -1281,6 +1343,104 @@ mod tests {
         assert_eq!(drain_notifications(&mut app), Vec::<&str>::new());
         // Confirmed: nothing further is sent.
         assert_eq!(drain_commands(&mut app).len(), 0);
+    }
+
+    /// Drain and return the answers to [`SetMaturityPreference`].
+    fn drain_settled(app: &mut App) -> Vec<MaturityPreferenceSettled> {
+        app.world_mut()
+            .resource_mut::<Messages<MaturityPreferenceSettled>>()
+            .drain()
+            .collect()
+    }
+
+    /// A change another part of the viewer asks for is stored and sent, and
+    /// answered only once the grid has echoed it.
+    #[test]
+    fn an_asked_change_is_answered_after_the_echo() {
+        let mut app = maturity_app();
+        app.world_mut()
+            .write_message(account_event(Maturity::Pg, Maturity::Adult));
+        app.update();
+        drain_commands(&mut app);
+
+        app.world_mut()
+            .write_message(SetMaturityPreference(Maturity::Mature));
+        app.update();
+        assert!(matches!(
+            drain_commands(&mut app).as_slice(),
+            [Command::SetMaturityPreference(Maturity::Mature)]
+        ));
+        assert_eq!(stored_maturity(&app), "M");
+        assert_eq!(drain_settled(&mut app), vec![], "the grid has not answered");
+
+        app.world_mut().write_message(prefs_event("M"));
+        app.update();
+        assert_eq!(
+            drain_settled(&mut app),
+            vec![MaturityPreferenceSettled {
+                asked: Maturity::Mature,
+                stored: Maturity::Mature,
+            }]
+        );
+        app.update();
+        assert_eq!(drain_commands(&mut app).len(), 0, "sent once");
+        assert_eq!(drain_settled(&mut app), vec![], "answered once");
+    }
+
+    /// Asking for the preference the viewer already holds sends it all the
+    /// same: the asker was just told by the grid that it has another.
+    #[test]
+    fn an_asked_change_is_sent_though_the_viewer_holds_it_already() {
+        let mut app = maturity_app();
+        app.world_mut()
+            .write_message(account_event(Maturity::Adult, Maturity::Adult));
+        app.update();
+        drain_commands(&mut app);
+        app.world_mut()
+            .write_message(SetMaturityPreference(Maturity::Adult));
+        app.update();
+        assert!(matches!(
+            drain_commands(&mut app).as_slice(),
+            [Command::SetMaturityPreference(Maturity::Adult)]
+        ));
+    }
+
+    /// A change the grid will not take, and one above the account's ceiling,
+    /// are answered with the rating the grid kept.
+    #[test]
+    fn an_asked_change_that_fails_is_answered_with_what_is_stored() {
+        let mut app = maturity_app();
+        app.world_mut()
+            .write_message(account_event(Maturity::Pg, Maturity::Mature));
+        app.update();
+        app.world_mut()
+            .write_message(SetMaturityPreference(Maturity::Mature));
+        app.update();
+        for _attempt in 1..=3 {
+            app.world_mut().write_message(prefs_event("PG"));
+            app.update();
+        }
+        assert_eq!(
+            drain_settled(&mut app),
+            vec![MaturityPreferenceSettled {
+                asked: Maturity::Mature,
+                stored: Maturity::Pg,
+            }]
+        );
+        drain_commands(&mut app);
+
+        app.world_mut()
+            .write_message(SetMaturityPreference(Maturity::Adult));
+        app.update();
+        app.update();
+        assert_eq!(drain_commands(&mut app).len(), 0, "nothing was sent");
+        assert_eq!(
+            drain_settled(&mut app),
+            vec![MaturityPreferenceSettled {
+                asked: Maturity::Adult,
+                stored: Maturity::Pg,
+            }]
+        );
     }
 
     /// Persistently mismatching echoes retry up to the limit, then roll the

@@ -58,6 +58,13 @@ pub enum Error {
         /// The region the crossing asked for.
         to: String,
     },
+    /// A crossing named a region rated above the agent's maturity preference,
+    /// on a grid that checks; the agent was told and stays where it was.
+    #[error("{region:?} is rated above the agent's maturity preference")]
+    EntryRefused {
+        /// The region the crossing asked for.
+        region: String,
+    },
     /// The client never completed its movement into the region across the
     /// border; the agent stays the root agent of the region it was in.
     #[error("the client did not arrive across the border in time")]

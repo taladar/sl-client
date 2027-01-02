@@ -237,6 +237,15 @@ fn live_default_region_telehub(world: &mut sl_fake_grid::world::SceneFixtures) {
 /// stands next to.
 pub const EAST_REGION: &str = "Fake Region East";
 
+/// The name of the region east of [`EAST_REGION`], rated Moderate: a border an
+/// agent whose maturity preference is General is kept at on a grid that checks
+/// (`region-entry-refused`). Two regions from [`START_REGION`], so that it is
+/// nobody's neighbour there.
+pub const RATED_REGION: &str = "Fake Region Rated";
+
+/// How many regions east of [`START_REGION`] [`RATED_REGION`] lies.
+const RATED_REGION_OFFSET: u32 = 2;
+
 /// The name of a region far from [`START_REGION`], rated Moderate: somewhere a
 /// teleport is a distant one, and somewhere an agent whose maturity preference
 /// is General is not let into on a grid that checks (`teleport-access-refused`).
@@ -344,6 +353,7 @@ pub const OFFLINE_CASES: &[&str] = &[
     "teleport-access-refused",
     "teleport-lure-unknown",
     "region-crossing",
+    "region-entry-refused",
     "neighbour-child-circuits",
     "draw-distance",
     "avatar-appearance-npc",
@@ -712,7 +722,16 @@ impl FakeGridHarness {
                 )
                 .into_region(closed),
             )
-            .region(two_west);
+            .region(two_west)
+            .region(sl_fake_grid::RegionConfig {
+                name: RATED_REGION.to_owned(),
+                heartbeat,
+                grid_x: sl_fake_grid::RegionConfig::default()
+                    .grid_x
+                    .saturating_add(RATED_REGION_OFFSET),
+                maturity: sl_client_tokio::Maturity::Mature,
+                ..sl_fake_grid::RegionConfig::default()
+            });
         if imitates == sl_fake_grid::ImitatedGrid::SecondLife {
             let (_tertiary, sandbox_founder, _sandbox_founder_id) = ACCOUNTS[2];
             let group = GroupKey::from(Uuid::from_u128(SANDBOX_GROUP));

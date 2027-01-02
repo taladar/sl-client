@@ -73,6 +73,7 @@ use crate::ui::{LogicalInset, LogicalRect, UiRoot, UiScaffoldSystems, column, ro
 use crate::ui_element::{ElementCx, UiAction};
 use crate::ui_font::UiFont;
 use crate::ui_text_input::{TextInputKind, TextInputSpec, spawn_text_input};
+use crate::world_api::{MaturityRefusal, RefusedForMaturity};
 use sl_viewer_ui_core::glyph;
 use sl_viewer_ui_core::semantic::{Role, Semantic};
 use sl_viewer_ui_core::skin::{BUTTON_CLASS, TEXT_CLASS as SK_TEXT_CLASS, role_class};
@@ -2129,6 +2130,16 @@ pub fn ingest_alert_messages(
                 {
                     continue;
                 }
+                // A place refused for its maturity rating is asked about by
+                // `sl_viewer_places`, which offers what helps. A teleport's
+                // refusal comes with its failure, never here.
+                if alert_info
+                    .iter()
+                    .filter_map(MaturityRefusal::from_alert)
+                    .any(|refusal| refusal.refused != RefusedForMaturity::Teleport)
+                {
+                    continue;
+                }
                 // A keyed alert whose key is in the catalogue raises that template
                 // with the parameters substituted; otherwise the plain string is a
                 // generic system message.
@@ -2678,6 +2689,46 @@ mod tests {
             ignore_key: Some("k-ignore"),
             form: TEST_FORM,
             input: None,
+        }
+    }
+
+    /// A refusal that names a maturity rating is left to the questions of
+    /// `sl_viewer_places`; one that names none is raised as it came.
+    #[test]
+    fn a_refusal_that_names_a_rating_is_left_to_the_questions() {
+        use crate::notifications::ShowNotification;
+        use bevy::prelude::{App, Messages, Update};
+        use sl_client_bevy::{AlertInfo, SlEvent, SlSessionEvent};
+
+        for (extra_params, expected) in [
+            (
+                "<? LLSD/XML ?>\n<llsd><map><key>_region_access</key>\
+                 <integer>21</integer></map></llsd>\n",
+                Vec::new(),
+            ),
+            ("", vec!["RegionEntryAccessBlocked"]),
+        ] {
+            let mut app = App::new();
+            app.add_message::<SlEvent>()
+                .add_message::<ShowNotification>()
+                .add_systems(Update, super::ingest_alert_messages);
+            app.world_mut()
+                .write_message(SlEvent(SlSessionEvent::AlertMessage {
+                    message: "no".to_owned(),
+                    alert_info: vec![AlertInfo {
+                        message: "RegionEntryAccessBlocked".to_owned(),
+                        extra_params: extra_params.to_owned(),
+                    }],
+                    agents: Vec::new(),
+                }));
+            app.update();
+            let raised: Vec<_> = app
+                .world_mut()
+                .resource_mut::<Messages<ShowNotification>>()
+                .drain()
+                .map(|show| show.template)
+                .collect();
+            assert_eq!(raised, expected, "{extra_params:?}");
         }
     }
 

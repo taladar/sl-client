@@ -36,18 +36,23 @@
 //!   children that have dropped out of view
 //!   (`neighbours::retire_distant_children`).
 //!
+//! A neighbour rated above the agent's maturity preference is not crossed into
+//! on a grid that checks: the region the agent is in sends an alert and keeps
+//! it.
+//!
 //! The departing avatar's object is deliberately **not** killed on the source
 //! circuit — see `SimSession::make_child_agent` for why.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use sl_proto::{CrossedRegionInfo, ServerEvent};
+use sl_proto::{AlertInfo, CrossedRegionInfo, Maturity, ServerEvent};
 use sl_types::lsl::Vector;
 use sl_types::map::RegionCoordinates;
 
 use crate::driver::SharedSim;
 use crate::error::Error;
+use crate::imitates::{MATURITY_ENTRY_REFUSAL_ALERT, MATURITY_REFUSAL_REASON, TeleportPolicy};
 use crate::neighbours;
 use crate::runtime::{CrossingNotice, GridCore, SessionRole};
 
@@ -68,6 +73,8 @@ pub const CROSSING_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(15);
 /// [`Error::NotRootAgent`] when the source's agent is not actually here,
 /// [`Error::UnknownRegion`] for a bad region index, [`Error::NotAdjacent`] when
 /// the destination does not border the source's region,
+/// [`Error::EntryRefused`] when it is rated above the agent's maturity
+/// preference on a grid that checks,
 /// [`Error::UnknownAccount`] for a session no account owns,
 /// [`Error::CrossingTimedOut`] when the client never arrived, and socket errors
 /// binding a destination that has to be opened on the spot.
@@ -105,6 +112,7 @@ pub(crate) async fn cross_session(
             to: dest_name,
         });
     }
+    check_rating(core, source, region_index).await?;
     let account = core
         .account_by_agent(agent_id)
         .cloned()
@@ -247,6 +255,51 @@ pub(crate) async fn cross_session(
         region_name: dest_name,
     }));
     Ok(destination)
+}
+
+/// Keeps the agent of `source` out of the region at `region_index` when that is
+/// rated above the agent's maturity preference and the grid checks
+/// ([`NeighbourViewPolicy::refuses_entry_above_preference`](crate::imitates::NeighbourViewPolicy::refuses_entry_above_preference)):
+/// the region the agent is in tells it why, and nothing else happens.
+///
+/// # Errors
+///
+/// [`Error::EntryRefused`] when the agent is kept out,
+/// [`Error::UnknownRegion`] for a bad region index, and the alert's send.
+pub(crate) async fn check_rating(
+    core: &Arc<GridCore>,
+    source: &SharedSim,
+    region_index: usize,
+) -> Result<(), Error> {
+    if !core.neighbour_policy.refuses_entry_above_preference {
+        return Ok(());
+    }
+    let region = core.region(region_index).ok_or(Error::UnknownRegion {
+        region: region_index.to_string(),
+    })?;
+    let rating = region.config.maturity;
+    source
+        .with_sim(|sim| {
+            let stored = sim.agent_preferences().max_access_pref.clone();
+            let preference = Maturity::from_login_access(stored.as_deref());
+            // An agent that has stated no preference is not refused for one.
+            if matches!(preference, Maturity::Unknown) || rating.permitted_by(preference) {
+                return Ok(());
+            }
+            sim.send_alert_message(
+                MATURITY_REFUSAL_REASON,
+                &[AlertInfo {
+                    message: MATURITY_ENTRY_REFUSAL_ALERT.to_owned(),
+                    extra_params: TeleportPolicy::maturity_refusal_params(rating.to_sim_access()),
+                }],
+                &[],
+                source.now(),
+            )?;
+            Err(Error::EntryRefused {
+                region: region.config.name.clone(),
+            })
+        })
+        .await
 }
 
 /// Waits for the destination's `AgentArrived`, or gives up after `timeout` —

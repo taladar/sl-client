@@ -3399,7 +3399,9 @@ impl FakeGrid {
     /// [`Error::UnknownRegion`] for a region the grid does not serve,
     /// [`Error::NotAdjacent`] when it is not a neighbour of the one the agent
     /// is in, [`Error::NotRootAgent`] when the agent has not arrived in its
-    /// current region, [`Error::CrossingTimedOut`] when the client never
+    /// current region, [`Error::EntryRefused`] when the region is rated above
+    /// the agent's maturity preference on a grid that checks (the agent is
+    /// told why), [`Error::CrossingTimedOut`] when the client never
     /// completed its movement across the border, and socket errors binding a
     /// destination that had not been announced.
     pub async fn cross_agent(
@@ -3444,6 +3446,9 @@ impl FakeGrid {
         ridden: RiddenCrossing,
     ) -> Result<FakeAgent, Error> {
         let region = crate::neighbours::region_index(&self.core, region_name)?;
+        // Before the vehicle is handed over, which for some grids is before
+        // its rider is.
+        crate::crossing::check_rating(&self.core, &agent.shared, region).await?;
         let RiddenCrossing {
             vehicle,
             riders,

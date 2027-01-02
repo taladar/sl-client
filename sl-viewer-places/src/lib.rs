@@ -71,6 +71,7 @@ pub mod create_landmark;
 mod edit_fields;
 pub mod landmark_place;
 mod landmark_rows;
+mod maturity_refusal;
 mod name_revisions;
 pub mod places_floater;
 pub mod region_terrain_actions;

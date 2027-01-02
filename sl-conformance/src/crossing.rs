@@ -16,7 +16,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use sl_client_tokio::{
-    AgentKey, CircuitId, Command, ControlFlags, Event, NeighborInfo, NeighborRetirement,
+    AgentKey, AlertInfo, CircuitId, Command, ControlFlags, Event, NeighborInfo, NeighborRetirement,
     RegionHandle, Rotation, ScopedObjectId, Vector,
 };
 
@@ -459,6 +459,9 @@ pub struct Trace {
     pub announced: Vec<(NeighborInfo, f64)>,
     /// Neighbours retired during or after the crossing.
     pub retired: Vec<Retired>,
+    /// The keyed alerts sent meanwhile, with the seconds to each: how a grid
+    /// says why it lets the agent no further.
+    pub alerts: Vec<(f64, AlertInfo)>,
 }
 
 impl Trace {
@@ -688,6 +691,11 @@ fn note_crossing_event(
         | Event::TeleportFailed { .. }
         | Event::TeleportLocal { .. } => {
             let _first = trace.teleport.get_or_insert_with(|| format!("{event:?}"));
+        }
+        Event::AlertMessage { alert_info, .. } => {
+            trace
+                .alerts
+                .extend(alert_info.iter().map(|alert| (now, alert.clone())));
         }
         Event::NeighborDiscovered(info) => trace.announced.push((info.clone(), now)),
         Event::NeighborRetired {

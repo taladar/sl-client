@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 139 |
-| ready | 224 |
+| ready | 223 |
 | blocked | 31 |
 | in-progress | 0 |
 | bugs | 7 |
-| done | 1818 |
+| done | 1819 |
 | deferred | 33 |
 | wont-do | 25 |
 | **total** | **2277** |
@@ -333,7 +333,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
   — Measure OpenSim again on 0.9.3.1 and .NET 8
 
-## ready (224)
+## ready (223)
 
 ### viewer
 
@@ -717,8 +717,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   Verify the shoe lift live on a shod avatar
 - [`viewer-region-debug-console`](ready/viewer-region-debug-console.md) — Region
   (sim) debug console (blocked by `viewer-ui-widget-scaffold` (done))
-- [`viewer-region-entry-maturity-gate`](ready/viewer-region-entry-maturity-gate.md)
-  — Eight ported notifications for a refused entry, and nothing raises one
 - [`viewer-region-estate-object-return`](ready/viewer-region-estate-object-return.md)
   — Region Debug tab — estate-wide object return by resident
 - [`viewer-region-restart-schedule`](ready/viewer-region-restart-schedule.md) —
@@ -991,7 +989,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1818)
+## done (1819)
 
 ### protocol
 
@@ -3038,6 +3036,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   list of residents you just dealt with, and its tab
 - [`viewer-refused-capability-silent-drops`](done/viewer-refused-capability-silent-drops.md)
   — Commands for a capability the grid refuses are dropped without a word
+- [`viewer-region-entry-maturity-gate`](done/viewer-region-entry-maturity-gate.md)
+  — Eight ported notifications for a refused entry, and nothing raises one
 - [`viewer-region-environment-panel`](done/viewer-region-environment-panel.md) —
   Region / parcel environment settings panel (blocked by
   `viewer-region-options-general` (done), `viewer-environment-my-environments`

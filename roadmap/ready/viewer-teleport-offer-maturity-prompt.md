@@ -15,9 +15,10 @@ A Second Life teleport offer states its destination's rating
 `book/src/gridspec/teleport.md`, *Offers and requests*), and the offer card
 shows it. Pressing Teleport on an offer rated above the user's preference
 sends the acceptance regardless, and the grid refuses it: a `TeleportFailed`
-with the alert `RegionTPAccessBlocked`, shown by the teleport display like
-any other refusal. The user learns after the fact, and has to find the
-preference themselves.
+with the alert `RegionTPAccessBlocked`. Since
+[[viewer-region-entry-maturity-gate]] the viewer then offers to change the
+preference (`TeleportEntryAccessBlocked_Change`), but it cannot take the offer
+again: the user learns after the fact and needs a new offer.
 
 The reference viewer decides before the button exists
 (`llimprocessing.cpp`, `IM_LURE_USER`):
@@ -53,6 +54,9 @@ Wanted:
 - An `e2e` case on the Second Life fake flavour: an agent set to General, an
   offer rated Moderate, the change accepted, the teleport carried out.
 
-Shares its ceiling question with [[viewer-region-entry-maturity-gate]]: the
-fake grid states `agent_access_max = "A"` for every account, so the blocked
-card cannot be provoked there until that is settled.
+[[viewer-region-entry-maturity-gate]] left the pieces: another part of the
+viewer changes the preference with `SetMaturityPreference` and hears from
+`MaturityPreferenceSettled` what the grid then has
+(`sl-viewer-world-api/src/content_rating.rs`). The Second Life fake flavour
+states an account's own ceiling (`AccountConfig::maturity_ceiling`), so the
+blocked card can be provoked there.

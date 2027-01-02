@@ -4184,6 +4184,75 @@ default
         Ok(())
     }
 
+    /// **A border is shut to an agent whose maturity preference is below the
+    /// next region's rating, on Second Life only.** The region it is in says
+    /// so with `RegionEntryAccessBlocked` and the rating, and keeps it; with
+    /// the preference raised the same crossing goes through. OpenSim has no
+    /// such check.
+    #[tokio::test]
+    async fn a_rated_neighbour_is_not_crossed_into_below_its_rating() -> Result<(), TestError> {
+        for imitates in [ImitatedGrid::SecondLife, ImitatedGrid::OpenSim] {
+            let rated = RegionConfig {
+                maturity: sl_proto::Maturity::Mature,
+                ..adjacent_east_region()
+            };
+            let mut running = start_as(
+                AccountConfig::new("Test", "User", "password")
+                    .preferred_maturity(sl_proto::Maturity::Pg),
+                vec![RegionConfig::default(), rated],
+                imitates,
+                None,
+            )
+            .await?;
+            let agent = running.agent.clone();
+            let landing = RegionCoordinates::new(2.0, 128.0, 26.0);
+            let still = Vector {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            };
+            let crossed = running
+                ._grid
+                .cross_agent(&agent, "Fake Region East", landing, still.clone())
+                .await;
+            if imitates == ImitatedGrid::OpenSim {
+                let _arrived = crossed?;
+                continue;
+            }
+            assert!(
+                matches!(crossed, Err(sl_fake_grid::Error::EntryRefused { .. })),
+                "{crossed:?}"
+            );
+            let alert = running
+                .wait_for(|event| match event {
+                    Event::RegionChanged { .. } => Some(None),
+                    Event::AlertMessage { alert_info, .. } => Some(alert_info.first().cloned()),
+                    _ => None,
+                })
+                .await?
+                .ok_or("the agent was moved, or told without a key")?;
+            assert_eq!(alert.message, "RegionEntryAccessBlocked");
+            assert_eq!(
+                alert.parameters(),
+                [("_region_access".to_owned(), "21".to_owned())]
+            );
+
+            agent
+                .with_sim(|sim| {
+                    sim.merge_agent_preferences(&sl_proto::AgentPreferences {
+                        max_access_pref: Some("M".to_owned()),
+                        ..sl_proto::AgentPreferences::default()
+                    });
+                })
+                .await;
+            let _arrived = running
+                ._grid
+                .cross_agent(&agent, "Fake Region East", landing, still)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// An avatar walks over a border; it does not walk across a grid. A region
     /// the agent does not border is refused, and a region policy of
     /// [`NeighbourPolicy::None`] borders nothing at all.

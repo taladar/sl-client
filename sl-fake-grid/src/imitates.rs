@@ -1065,6 +1065,7 @@ impl ImitatedGrid {
                 crossing_look_at: CrossingLookAt::Facing,
                 handshake_on_crossing: true,
                 vehicle_handover: VehicleHandover::WithArrival,
+                refuses_entry_above_preference: true,
             },
             Self::OpenSim => NeighbourViewPolicy {
                 reach: NeighbourReach::SquareAroundAvatar {
@@ -1077,6 +1078,7 @@ impl ImitatedGrid {
                 crossing_look_at: CrossingLookAt::FlightVelocity,
                 handshake_on_crossing: false,
                 vehicle_handover: VehicleHandover::VehicleFirst,
+                refuses_entry_above_preference: false,
             },
         }
     }
@@ -3103,6 +3105,12 @@ pub struct NeighbourViewPolicy {
     /// How a vehicle carrying the agent is handed over
     /// ([`FakeGrid::cross_vehicle`](crate::FakeGrid::cross_vehicle)).
     pub vehicle_handover: VehicleHandover,
+    /// Whether an agent is kept out of a neighbour rated above its maturity
+    /// preference. Second Life keeps it at the border and tells it with
+    /// [`MATURITY_ENTRY_REFUSAL_ALERT`], again every ten seconds for as long
+    /// as it pushes on (`region-entry-refused`, 2027-01-02); OpenSim has no
+    /// such check.
+    pub refuses_entry_above_preference: bool,
 }
 
 impl NeighbourViewPolicy {
@@ -3363,6 +3371,11 @@ pub const MATURITY_REFUSAL_REASON: &str = "You aren't allowed in that Region due
 
 /// The alert key of a maturity refusal ([`MATURITY_REFUSAL_REASON`]).
 pub const MATURITY_REFUSAL_ALERT: &str = "RegionTPAccessBlocked";
+
+/// The alert key of a maturity refusal at a border, whose text is
+/// [`MATURITY_REFUSAL_REASON`] too
+/// ([`NeighbourViewPolicy::refuses_entry_above_preference`]).
+pub const MATURITY_ENTRY_REFUSAL_ALERT: &str = "RegionEntryAccessBlocked";
 
 impl TeleportPolicy {
     /// The `ExtraParams` of a maturity refusal's alert: an LLSD map naming the

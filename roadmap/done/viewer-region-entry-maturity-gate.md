@@ -2,7 +2,7 @@
 id: viewer-region-entry-maturity-gate
 title: Eight ported notifications for a refused entry, and nothing raises one
 topic: viewer
-status: ready
+status: done
 origin: noticed auditing maturity enforcement while doing test-fake-grid-imitates-economy (2026-09-08)
 points: 3
 refs: [protocol-account-benefits-package, viewer-search-maturity-filter]
@@ -62,3 +62,29 @@ Acceptance: an account whose ceiling forbids a region is refused with the
 family member the reference viewer would raise, accepting the offered change
 re-sends the preference through the existing conversation, and a fake-grid case
 provokes the refusal without a live grid.
+
+Done 2027-01-02 (`sl-viewer-places/src/maturity_refusal.rs`):
+
+- Measured on aditi first (`region-entry-refused`, a new conformance case, from
+  the one General region of its Blake Sea; `book/src/gridspec/teleport.md`,
+  "Walking over a border"). The refusal is an `AlertMessage`, not the
+  `AgentAlertMessage` this task assumed, and is repeated every ten seconds
+  while the avatar pushes on. OpenSim has no such check, so the ratings **are**
+  a grid divergence: only the Second Life fake flavour refuses a crossing.
+- The remedy is chosen by the rating refused, the preference and the account's
+  ceiling, for borders and for claims and purchases of land. An open question
+  is not asked again, and a muted one is a tip.
+- Refused teleports, which the task does not name, ask the same through the
+  `TeleportEntryAccessBlocked` family, and are sent again once the grid has
+  confirmed the preference.
+- The preferences' conversation is asked with `SetMaturityPreference` and
+  answers with `MaturityPreferenceSettled`; it sends even a preference it
+  believes the grid has, which is what `_PreferencesOutOfSync` needs.
+- `RegionMaturityChange`, on the list above, is a notice of the region's own
+  rating changing, and was raised by About Region already.
+
+Differences from the reference: a higher preference is never lowered to the
+refused place's rating, and `RegionTPAccessBlocked` is answered with the
+`TeleportEntryAccessBlocked` notifications in place of the reference's separate
+maturity dialog. A claim or a purchase of land refused for its rating was not
+measured, and is covered by unit tests of the choice only.

@@ -35,6 +35,8 @@
 //!   a search the grid never answers; and on a live grid it names a land
 //!   row's type and pages an "Any" places search; and no search asks for a
 //!   rating above the content rating preference, which disables its boxes;
+//! - a border shut because of the next region's rating offers to change that
+//!   preference, which then opens it;
 //! - a region restart notice, in either grid's form, opens one countdown card
 //!   in place of its alert, which counts down and closes when the restart is
 //!   cancelled;
@@ -2690,6 +2692,125 @@ mod test {
                         "after picking {preference:?}"
                     );
                 }
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// Wait until the grid has stored `preference` as Alpha's maturity
+    /// preference.
+    async fn grid_stores_preference(stage: &Stage, preference: &str) -> Result<(), BodyError> {
+        let agent = stage.agent("Alpha").await?;
+        tokio::time::timeout(WAIT, async {
+            while agent
+                .with_sim(|sim| sim.agent_preferences().max_access_pref.clone())
+                .await
+                .as_deref()
+                != Some(preference)
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .map_err(|_elapsed| format!("the grid never stored the preference {preference}").into())
+    }
+
+    /// **A border shut for a region's rating offers to open it**: an agent
+    /// that prefers General is kept out of the Moderate region next door and
+    /// asked whether to change that; OK stores the new preference with the
+    /// grid, and the same crossing goes through.
+    #[sl_e2e::stage_test]
+    fn a_border_shut_for_its_rating_offers_to_change_the_preference() -> Result<(), TestError> {
+        stage("border_rating")
+            .region(home())
+            .region(RegionConfig {
+                maturity: Maturity::Mature,
+                ..neighbour()
+            })
+            .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                prefer_rating(alpha, "preferences-maturity-general").await?;
+                grid_stores_preference(stage, "PG").await?;
+
+                let agent = stage.agent("Alpha").await?;
+                let landing = RegionCoordinates::new(2.0, 128.0, 25.0);
+                let east = sl_proto::Vector {
+                    x: 3.0,
+                    y: 0.0,
+                    z: 0.0,
+                };
+                let refused = stage
+                    .grid()?
+                    .cross_agent(&agent, NEIGHBOUR, landing, east.clone())
+                    .await;
+                assert!(
+                    matches!(refused, Err(sl_fake_grid::Error::EntryRefused { .. })),
+                    "{refused:?}"
+                );
+                acknowledge(alpha, "RegionEntryAccessBlocked_Change").await?;
+                grid_stores_preference(stage, "M").await?;
+
+                let _crossed = stage
+                    .grid()?
+                    .cross_agent(&agent, NEIGHBOUR, landing, east)
+                    .await
+                    .map_err(|error| format!("the second crossing: {error}"))?;
+                let _over = alpha
+                    .expect_state(Probe::Agent)
+                    .at("/region/name")
+                    .timeout(WAIT)
+                    .to_equal(json!(NEIGHBOUR))
+                    .await?;
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// **A border shut to the account offers no change**: an account that may
+    /// see nothing above General is told so, and its preference stays.
+    #[sl_e2e::stage_test]
+    fn a_border_shut_to_the_account_offers_no_change() -> Result<(), TestError> {
+        stage("border_ceiling")
+            .region(home())
+            .region(RegionConfig {
+                maturity: Maturity::Mature,
+                ..neighbour()
+            })
+            .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
+            .maturity_ceiling("Alpha", Maturity::Pg)
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let agent = stage.agent("Alpha").await?;
+                let refused = stage
+                    .grid()?
+                    .cross_agent(
+                        &agent,
+                        NEIGHBOUR,
+                        RegionCoordinates::new(2.0, 128.0, 25.0),
+                        sl_proto::Vector {
+                            x: 3.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                    )
+                    .await;
+                assert!(
+                    matches!(refused, Err(sl_fake_grid::Error::EntryRefused { .. })),
+                    "{refused:?}"
+                );
+                let _told = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show("RegionEntryAccessBlocked_AdultsOnlyContent")
+                    .await?;
+                // Cancel: OK would open the page on maturity ratings.
+                let cancel = alpha.ui().test_id("toast-button:Cancel");
+                let _declined = cancel.click().await?;
+                let _gone = alpha.expect(&cancel).to_be_detached().await?;
+                grid_stores_preference(stage, "PG").await?;
                 Ok(())
             })?;
         Ok(())
