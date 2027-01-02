@@ -6,7 +6,8 @@
 //! nearby-chat toasts. Each
 //! [`ChatReceived`](sl_client_bevy::SlSessionEvent::ChatReceived) message
 //! (`ChatFromSimulator`: a nearby agent or object speaking) is formatted as
-//! `"{from_name}: {message}"` and spawned as its own [`ChatOverlayLine`] text
+//! `"[HH:MM:SS] {from_name}: {message}"`, the time being its arrival in Second
+//! Life Time, and spawned as its own [`ChatOverlayLine`] text
 //! node, appended to the bottom of the column so the newest line sits lowest. A
 //! whisper or a shout carries a short prefix label so the volume is
 //! distinguishable; a normal say has none.
@@ -30,6 +31,7 @@ use sl_client_bevy::{
     AgentKey, ChatAudible, ChatMessage, ChatSource, ChatType, SlEvent, SlIdentity, SlSessionEvent,
     chat_text_muted,
 };
+use sl_viewer_kit::slt::{clock_text, now_unix};
 
 use crate::chat_colors::ChatColorFacts;
 use crate::intents::LocalChatNotice;
@@ -218,6 +220,12 @@ fn format_chat_line(message: &ChatMessage) -> String {
     }
 }
 
+/// An overlay line that arrived at the Unix instant `arrived`, its Second Life
+/// Time in front of it.
+fn stamped_line(arrived: i64, line: &str) -> String {
+    format!("[{}] {line}", clock_text(arrived))
+}
+
 /// Classify a received message's speaker for the line colour: the own avatar,
 /// another avatar, an object, or the system (unknown sources read as system,
 /// the defensive default).
@@ -401,6 +409,7 @@ pub fn update_chat_overlay(
                       source: ChatLineSource,
                       overlay: &mut ChatOverlay,
                       commands: &mut Commands| {
+        let line = stamped_line(now_unix(), &line);
         debug!("chat overlay: {line}");
         let seq = overlay.next_seq;
         overlay.next_seq = overlay.next_seq.wrapping_add(1);
@@ -538,7 +547,7 @@ mod tests {
     use super::{
         CHAT_FADE_DURATION, CHAT_HOLD_TIME, ChatOverlay, ChatOverlayContainer, ChatOverlayLine,
         LocalChatNotice, MuteModel, format_chat_line, is_displayable, is_faded, line_alpha,
-        setup_chat_overlay, update_chat_overlay,
+        setup_chat_overlay, stamped_line, update_chat_overlay,
     };
     use crate::ui::{UiRoot, UiScaffoldSystems};
     use bevy::prelude::*;
@@ -578,6 +587,20 @@ mod tests {
         assert_eq!(
             format_chat_line(&message("Avatar Tester", ChatType::Shout, "HEY")),
             "[shout] Avatar Tester: HEY"
+        );
+    }
+
+    /// Every overlay line, a volume label included, starts with its Second Life
+    /// Time.
+    #[test]
+    fn a_line_starts_with_its_time() {
+        // 2021-07-01 00:00:09 UTC is 17:00:09 PDT.
+        assert_eq!(
+            stamped_line(
+                1_625_097_609,
+                &format_chat_line(&message("Avatar Tester", ChatType::Shout, "HEY"))
+            ),
+            "[17:00:09] [shout] Avatar Tester: HEY"
         );
     }
 

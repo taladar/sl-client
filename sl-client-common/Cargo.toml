@@ -18,6 +18,9 @@ exclude = { workspace = true }
 [dependencies]
 flate2 = { workspace = true }
 fs-err = { workspace = true }
+# The local time zone with its daylight-saving rules: a transcript states local
+# time without an offset, and an old line was written under the offset of its day.
+jiff = { version = "1.2.0" }
 reqwest = { workspace = true }
 sl-account-dirs = { workspace = true }
 sl-asset = { workspace = true }
@@ -30,7 +33,6 @@ sl-proto = { workspace = true }
 sl-sculpt = { path = "../sl-sculpt", version = "0.1.0" }
 sl-texture = { path = "../sl-texture", version = "0.1.0" }
 sl-tree = { path = "../sl-tree", version = "0.1.0" }
-time = { workspace = true, features = ["local-offset"] }
 tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }

@@ -3,7 +3,7 @@
 //!
 //! The pure crate owns the configuration, the Firestorm line format/parse, and the
 //! filename schemes; this shell supplies the two things it cannot: the **local
-//! wall-clock** (via the [`time`] crate) and the actual filesystem **append** /
+//! wall-clock** (via the [`jiff`] crate) and the actual filesystem **append** /
 //! **seek** of transcripts. It also keeps the small runtime-only caches the format
 //! needs — the agent-id → display-name map (so an outbound line and a read-back can
 //! name a peer) and the chat-session → transcript-path map (so a history page can
@@ -11,6 +11,9 @@
 //! the inbound event stream and our own outbound commands.
 
 use fs_err::OpenOptions;
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 use sl_proto::{
     AgentKey, ChatLogConfig, ChatSessionKind, ConversationKind, GroupKey, ImDialog, ImSessionId,
     LogLineTime, MessageCursor, NearbyHistoryLine, Session, SessionMessage,
@@ -20,19 +23,18 @@ use sl_proto::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
-/// Breaks an [`OffsetDateTime`] (already shifted to the local zone) into the
-/// [`LogLineTime`] fields a Firestorm line renders.
-fn broken_down(when: OffsetDateTime) -> LogLineTime {
+/// Breaks a local [`DateTime`] into the [`LogLineTime`] fields a Firestorm line
+/// renders.
+fn broken_down(when: DateTime) -> LogLineTime {
     LogLineTime {
-        year: when.year(),
-        month: u8::from(when.month()),
-        day: when.day(),
-        hour: when.hour(),
-        minute: when.minute(),
-        second: when.second(),
+        year: i32::from(when.year()),
+        month: when.month().unsigned_abs(),
+        day: when.day().unsigned_abs(),
+        hour: when.hour().unsigned_abs(),
+        minute: when.minute().unsigned_abs(),
+        second: when.second().unsigned_abs(),
     }
 }
 
@@ -66,7 +68,7 @@ fn load_conversation_index(base_dir: &Path, retention_days: u32) -> BTreeMap<Str
     let Ok(text) = fs_err::read_to_string(&path) else {
         return BTreeMap::new();
     };
-    let now = u32::try_from(OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0);
+    let now = current_unix();
     let cutoff = now.saturating_sub(retention_days.saturating_mul(86_400));
     let mut index = BTreeMap::new();
     for line in text.lines() {
@@ -87,22 +89,32 @@ fn load_conversation_index(base_dir: &Path, retention_days: u32) -> BTreeMap<Str
 /// The current Unix time in seconds (`0` on the pre-1970 impossibility), for
 /// `conversation.log` activity stamps.
 fn current_unix() -> u32 {
-    u32::try_from(OffsetDateTime::now_utc().unix_timestamp()).unwrap_or(0)
+    u32::try_from(Timestamp::now().as_second()).unwrap_or(0)
 }
 
-/// Converts a parsed [`LogLineTime`] back to a Unix timestamp using `offset`, for a
-/// read-back [`SessionMessage`]. `None` if the time is absent or out of range.
-fn to_unix(time: Option<LogLineTime>, offset: UtcOffset) -> Option<u32> {
+/// Converts a parsed [`LogLineTime`] back to a Unix timestamp, for a read-back
+/// [`SessionMessage`]. The line states local time without an offset, so it is read
+/// under the offset `zone` had at that time, not the one it has now: a line from
+/// before a daylight-saving change would otherwise come out an hour off. `None` if
+/// the time is absent, out of range or written without its date.
+fn to_unix(time: Option<LogLineTime>, zone: &TimeZone) -> Option<u32> {
     let time = time?;
-    let month = time::Month::try_from(time.month).ok()?;
-    let date = time::Date::from_calendar_date(time.year, month, time.day).ok()?;
-    let clock = time::Time::from_hms(time.hour, time.minute, time.second).ok()?;
-    let stamp = date.with_time(clock).assume_offset(offset).unix_timestamp();
+    let local = DateTime::new(
+        i16::try_from(time.year).ok()?,
+        i8::try_from(time.month).ok()?,
+        i8::try_from(time.day).ok()?,
+        i8::try_from(time.hour).ok()?,
+        i8::try_from(time.minute).ok()?,
+        i8::try_from(time.second).ok()?,
+        0,
+    )
+    .ok()?;
+    let stamp = zone.to_timestamp(local).ok()?.as_second();
     u32::try_from(stamp).ok()
 }
 
 /// The runtime chat-log writer/reader: the configuration, the per-account base
-/// directory, the local UTC offset captured once at construction, and the
+/// directory, the local time zone captured once at construction, and the
 /// name/path caches the format needs.
 #[derive(Debug)]
 pub struct ChatLog {
@@ -118,9 +130,9 @@ pub struct ChatLog {
     /// Our own legacy name, used to label our outbound lines and to map a
     /// read-back line back to our own id.
     own_name: String,
-    /// The local UTC offset, captured once at construction (re-resolving it per
-    /// line is unsound under a multi-threaded runtime).
-    offset: UtcOffset,
+    /// The local time zone, captured once at construction; it carries the
+    /// daylight-saving rules, so each line gets the offset of its own time.
+    zone: TimeZone,
     /// Last-seen display name per agent, for naming peers we only hold a key for.
     names: BTreeMap<AgentKey, String>,
     /// Resolved group display names, harvested from the group-membership /
@@ -157,8 +169,8 @@ impl ChatLog {
     /// Builds the writer for `own_name`'s account. `agent_chat_log_dir` is the
     /// per-account directory transcripts are written **directly** under, supplied
     /// verbatim by the runtime (no derived sub-directory); `None` disables all file
-    /// output. The local offset is captured now (falling back to UTC if the
-    /// platform will not report it under the running threads).
+    /// output. The local time zone is captured now (falling back to UTC if the
+    /// platform does not say which it is).
     #[must_use]
     pub fn new(
         config: ChatLogConfig,
@@ -167,7 +179,7 @@ impl ChatLog {
         own_id: Option<AgentKey>,
     ) -> Self {
         let base_dir = agent_chat_log_dir;
-        let offset = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
+        let zone = TimeZone::system();
         let mut names = BTreeMap::new();
         if let Some(id) = own_id {
             names.insert(id, own_name.clone());
@@ -183,7 +195,7 @@ impl ChatLog {
             base_dir,
             own_id,
             own_name,
-            offset,
+            zone,
             names,
             group_names: BTreeMap::new(),
             pending_group: BTreeMap::new(),
@@ -224,7 +236,7 @@ impl ChatLog {
 
     /// The current local wall-clock as a [`LogLineTime`].
     fn now(&self) -> LogLineTime {
-        broken_down(OffsetDateTime::now_utc().to_offset(self.offset))
+        broken_down(self.zone.to_datetime(Timestamp::now()))
     }
 
     /// Upserts a `conversation.log` entry for an active conversation and rewrites the
@@ -282,9 +294,9 @@ impl ChatLog {
     /// The local wall-clock for a wire Unix timestamp, falling back to now if it is
     /// out of range.
     fn at_unix(&self, timestamp: u32) -> LogLineTime {
-        OffsetDateTime::from_unix_timestamp(i64::from(timestamp)).map_or_else(
+        Timestamp::from_second(i64::from(timestamp)).map_or_else(
             |_unrepresentable| self.now(),
-            |when| broken_down(when.to_offset(self.offset)),
+            |when| broken_down(self.zone.to_datetime(when)),
         )
     }
 
@@ -699,7 +711,7 @@ impl ChatLog {
             .take(limit)
             .map(|line| {
                 let sender = self.sender_for(kind, line.name.as_deref());
-                let timestamp = to_unix(line.time, self.offset);
+                let timestamp = to_unix(line.time, &self.zone);
                 line.into_session_message(sender, dialog, timestamp)
             })
             .collect();
@@ -747,7 +759,7 @@ impl ChatLog {
             .take(limit)
             .map(|line| NearbyHistoryLine {
                 speaker: line.name,
-                timestamp: to_unix(line.time, self.offset),
+                timestamp: to_unix(line.time, &self.zone),
                 text: line.message,
             })
             .collect();
@@ -807,6 +819,47 @@ mod tests {
         let contents = fs_err::read_to_string(&file).unwrap_or_default();
         assert_eq!(contents.contains("Alice Resident: hello"), true);
         assert_eq!(contents.ends_with('\n'), true);
+    }
+
+    /// A line written in summer and one written in winter both come back as the
+    /// instant they were said, whatever the offset is today; a line written
+    /// without its date has no instant.
+    #[test]
+    fn a_read_back_line_takes_the_offset_of_its_own_day() -> Result<(), TestError> {
+        let dir = temp_dir("daylight-saving");
+        let own = AgentKey::from(Uuid::from_u128(1));
+        let peer = AgentKey::from(Uuid::from_u128(2));
+        let mut log = ChatLog::new(
+            im_config(),
+            Some(dir.clone()),
+            "Me Resident".to_owned(),
+            Some(own),
+        );
+        // Central European time, spelled out so no zone database is needed.
+        log.zone = jiff::tz::TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3")?;
+        // 2021-07-01 and 2021-01-01, both at 00:00:00 UTC.
+        let (summer, winter) = (1_625_097_600, 1_609_459_200);
+        log.log_inbound_im(peer, "Alice Resident", "summer", Some(summer));
+        log.log_inbound_im(peer, "Alice Resident", "winter", Some(winter));
+        let file = dir.join("Alice Resident.txt");
+        assert_eq!(
+            fs_err::read_to_string(&file)?,
+            "[2021/07/01 02:00:00]  Alice Resident: summer\n\
+             [2021/01/01 01:00:00]  Alice Resident: winter\n"
+        );
+        let kind = ChatSessionKind::Direct { peer };
+        let stamps = |log: &ChatLog| {
+            log.read_older_page(kind, 0, 0, 10).map(|(messages, _)| {
+                messages
+                    .iter()
+                    .map(|message| message.timestamp)
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(stamps(&log), Some(vec![Some(winter), Some(summer)]));
+        fs_err::write(&file, "[02:00:00]  Alice Resident: undated\n")?;
+        assert_eq!(stamps(&log), Some(vec![None]));
+        Ok(())
     }
 
     #[test]

@@ -32,6 +32,7 @@ sl-viewer-chat-commands = { workspace = true }
 # A local line fires the gesture its trigger names.
 sl-viewer-gestures = { workspace = true }
 sl-viewer-intents = { workspace = true }
+sl-viewer-kit = { workspace = true }
 sl-viewer-settings = { workspace = true }
 sl-viewer-social = { workspace = true }
 sl-viewer-ui-core = { workspace = true }

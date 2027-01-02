@@ -9125,6 +9125,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "fs-err",
+ "jiff",
  "pretty_assertions",
  "reqwest",
  "sl-account-dirs",
@@ -9139,7 +9140,6 @@ dependencies = [
  "sl-texture",
  "sl-tree",
  "sl-wire",
- "time",
  "tracing",
  "url",
  "uuid",
@@ -9963,6 +9963,7 @@ dependencies = [
  "sl-viewer-chat-commands",
  "sl-viewer-gestures",
  "sl-viewer-intents",
+ "sl-viewer-kit",
  "sl-viewer-settings",
  "sl-viewer-social",
  "sl-viewer-testkit",

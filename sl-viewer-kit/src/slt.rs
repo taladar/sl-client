@@ -145,9 +145,36 @@ pub fn current_slt(unix: i64) -> CivilDateTime {
     }
 }
 
+/// A Unix instant's SLT time of day as the reference writes it, `HH:MM:SS` on
+/// the 24-hour clock.
+#[must_use]
+pub fn clock_text(unix: i64) -> String {
+    let slt = current_slt(unix);
+    format!("{:02}:{:02}:{:02}", slt.hour, slt.minute, slt.second)
+}
+
+/// The SLT stamp a chat line said at `said` carries when it is shown at `now`
+/// (both Unix instants): the time of day alone for a line of the same SLT day,
+/// with the date in front, `YYYY/MM/DD HH:MM:SS`, for one of another day, as
+/// the reference stamps the history it reloads
+/// (`LLLogChatTimeScanner::checkAndCutOffDate`).
+#[must_use]
+pub fn line_stamp(said: i64, now: i64) -> String {
+    let day = current_slt(said);
+    let today = current_slt(now);
+    let clock = clock_text(said);
+    if (day.year, day.month, day.day) == (today.year, today.month, today.day) {
+        clock
+    } else {
+        format!("{:04}/{:02}/{:02} {clock}", day.year, day.month, day.day)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{civil_from_days, current_slt, days_from_civil, nth_weekday_of_month};
+    use super::{
+        civil_from_days, clock_text, current_slt, days_from_civil, line_stamp, nth_weekday_of_month,
+    };
     use pretty_assertions::assert_eq;
 
     /// `civil_from_days` and `days_from_civil` round-trip across a range of
@@ -200,6 +227,18 @@ mod tests {
             (when.year, when.month, when.day, when.hour, when.minute),
             (2021, 6, 30, 17, 0)
         );
+    }
+
+    /// A chat line's stamp is the SLT clock alone on the day it was said, and
+    /// carries its date on any other, the day being SLT's and not UTC's.
+    #[test]
+    fn a_line_stamp_dates_only_another_day() {
+        // 2021-01-01 00:00:05 UTC is 2020-12-31 16:00:05 PST.
+        let said = 1_609_459_205;
+        assert_eq!(clock_text(said), "16:00:05");
+        // Seven hours on it is 2021 in UTC and still the 31st in SLT.
+        assert_eq!(line_stamp(said, said + 7 * 3_600), "16:00:05");
+        assert_eq!(line_stamp(said, said + 9 * 3_600), "2020/12/31 16:00:05");
     }
 
     /// The spring-forward boundary: one minute before the transition is still

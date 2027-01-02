@@ -32,7 +32,7 @@ use sl_client_bevy::{
     AgentKey, GroupKey, MoneyBalance, OwnerKey, SlEvent, SlIdentity, SlSessionEvent,
 };
 use sl_settings::SettingValue;
-use sl_viewer_kit::slt::{current_slt, now_unix};
+use sl_viewer_kit::slt::{clock_text, now_unix};
 use sl_viewer_settings::ViewerSettings;
 use sl_viewer_social::groups::GroupsModel;
 use sl_viewer_ui_core::i18n::{TransArgs, Translated, Translator};
@@ -212,13 +212,6 @@ impl MoneyTrackerLog {
     pub const fn revision(&self) -> u64 {
         self.revision
     }
-}
-
-/// A Unix second as the reference's `HH:MM:SS`, in SLT.
-#[must_use]
-pub fn clock_text(unix: i64) -> String {
-    let slt = current_slt(unix);
-    format!("{:02}:{:02}:{:02}", slt.hour, slt.minute, slt.second)
 }
 
 /// The amount cell: received positive, paid negative (`incoming ? amount :

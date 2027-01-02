@@ -322,6 +322,17 @@ struct TranscriptLine {
     /// owner-say, …), or `None` for an instant message and a line recalled from
     /// a log, which does not record it.
     chat_type: Option<ChatType>,
+    /// When the line was said, in Second Life Time, as the transcript shows it
+    /// in front of the line ([`slt::line_stamp`](crate::slt::line_stamp)). A
+    /// live line without one is stamped with its arrival when it is pushed.
+    /// `None` for a recalled line whose log carries no time and date.
+    stamp: Option<String>,
+}
+
+/// The stamp of a line the grid or the log says was said at `said`, a Unix
+/// instant; `None` when neither says.
+fn stamp_of(said: Option<u32>) -> Option<String> {
+    said.map(|said| crate::slt::line_stamp(i64::from(said), crate::slt::now_unix()))
 }
 
 /// One conversation: its key, bounded transcript, unread count, who is currently
@@ -624,8 +635,12 @@ impl ConversationModel {
 
     /// Appends a line to `key`'s transcript (creating the conversation if new),
     /// bumping its revision and raising the attention cues `cue` asks for — an
-    /// own line raises none.
-    fn push_line(&mut self, key: ConversationKey, line: TranscriptLine, cue: LineCue) {
+    /// own line raises none. A line that says no time was said now.
+    fn push_line(&mut self, key: ConversationKey, mut line: TranscriptLine, cue: LineCue) {
+        if line.stamp.is_none() {
+            let now = crate::slt::now_unix();
+            line.stamp = Some(crate::slt::line_stamp(now, now));
+        }
         let active = self.active;
         let seen = key == active && self.attention.window_shown;
         let index = self.ensure(key);
@@ -680,13 +695,27 @@ impl ConversationModel {
         self.attention
     }
 
-    /// A remote speaker's line for `key` (also clears that speaker's typing flag).
+    /// A remote speaker's line for `key`, said now.
     fn push_remote(
         &mut self,
         key: ConversationKey,
         speaker_id: AgentKey,
         speaker: &str,
         body: &str,
+    ) {
+        self.push_remote_said(key, speaker_id, speaker, body, None);
+    }
+
+    /// A remote speaker's line for `key` (also clears that speaker's typing
+    /// flag), `said` at the time the grid states, as it does for a message
+    /// kept while we were offline, or now where it states none.
+    fn push_remote_said(
+        &mut self,
+        key: ConversationKey,
+        speaker_id: AgentKey,
+        speaker: &str,
+        body: &str,
+        said: Option<u32>,
     ) {
         self.push_line(
             key,
@@ -696,6 +725,7 @@ impl ConversationModel {
                 speaker_link: SpeakerLink::Agent(speaker_id),
                 body: body.to_owned(),
                 chat_type: None,
+                stamp: stamp_of(said),
             },
             LineCue::Speaker,
         );
@@ -713,6 +743,7 @@ impl ConversationModel {
                 speaker_link: SpeakerLink::None,
                 body: body.to_owned(),
                 chat_type: None,
+                stamp: None,
             },
             LineCue::Notice,
         );
@@ -748,6 +779,7 @@ impl ConversationModel {
                 },
                 body: body.to_owned(),
                 chat_type: Some(chat_type),
+                stamp: None,
             },
             LineCue::Speaker,
         );
@@ -764,6 +796,7 @@ impl ConversationModel {
                 speaker_link: SpeakerLink::Own,
                 body: body.to_owned(),
                 chat_type: None,
+                stamp: None,
             },
             LineCue::Speaker,
         );
@@ -1038,6 +1071,8 @@ fn command_for(key: ConversationKey, message: String) -> Option<Command> {
 /// the lines already on screen, since the shown name is resolved here at render
 /// rather than baked into the stored line.
 ///
+/// The line's stamp goes in front in brackets, `[HH:MM:SS]`, where it has one.
+///
 /// Pure, so the link construction is unit-testable. The display name is stripped
 /// of `[` / `]` so it cannot break the labelled-link brackets (a labelled link's
 /// target is always the real id regardless, but this keeps the shown name clean).
@@ -1063,7 +1098,10 @@ fn line_text(line: &TranscriptLine, you: &str, alias: Option<&str>) -> String {
         }
         SpeakerLink::None => line.speaker.clone(),
     };
-    format!("{name}: {}", line.body)
+    match &line.stamp {
+        Some(stamp) => format!("[{stamp}] {name}: {}", line.body),
+        None => format!("{name}: {}", line.body),
+    }
 }
 
 /// Strip the labelled-link delimiters (`[` / `]`) from a speaker name so they
@@ -1912,12 +1950,15 @@ pub fn spawn_conversations_specimen(
         you: &you,
     };
     let line =
-        |own: bool, speaker: String, speaker_link: SpeakerLink, body: String| TranscriptLine {
-            own,
-            speaker,
-            speaker_link,
-            body,
-            chat_type: None,
+        |own: bool, speaker: String, speaker_link: SpeakerLink, body: String, stamp: &str| {
+            TranscriptLine {
+                own,
+                speaker,
+                speaker_link,
+                body,
+                chat_type: None,
+                stamp: Some(stamp.to_owned()),
+            }
         };
     let bands = SkinChatBands::default();
     let lines = [
@@ -1927,6 +1968,7 @@ pub fn spawn_conversations_specimen(
                 resident.clone(),
                 SpeakerLink::Agent(peer),
                 cx.text("See you at the build meeting tomorrow."),
+                "2026/07/28 18:04:51",
             ),
             Some(bands.recall),
         ),
@@ -1936,6 +1978,7 @@ pub fn spawn_conversations_specimen(
                 resident,
                 SpeakerLink::Agent(peer),
                 cx.text("Hello! The sandbox on Test Parcel is open again."),
+                "12:00:07",
             ),
             None,
         ),
@@ -1945,6 +1988,7 @@ pub fn spawn_conversations_specimen(
                 String::new(),
                 SpeakerLink::Own,
                 cx.text("On my way over now."),
+                "12:00:32",
             ),
             None,
         ),
@@ -1954,6 +1998,7 @@ pub fn spawn_conversations_specimen(
                 cx.text("Test Greeter"),
                 SpeakerLink::Object(greeter),
                 cx.text("Welcome to Test Parcel."),
+                "12:01:15",
             ),
             None,
         ),
@@ -2040,6 +2085,7 @@ fn ingest_nearby_notices(
                     .map_or(SpeakerLink::None, SpeakerLink::Agent),
                 body: notice.body.clone(),
                 chat_type: None,
+                stamp: None,
             },
             LineCue::Notice,
         );
@@ -2064,6 +2110,7 @@ pub(crate) fn ingest_conversation_notices(
                 speaker_link: SpeakerLink::None,
                 body: notice.body.clone(),
                 chat_type: None,
+                stamp: None,
             },
             notice.cue,
         );
@@ -2290,11 +2337,12 @@ pub(crate) fn ingest_conversation_events(
                         world
                             .p1()
                             .note_legacy_name(im.from_agent_id, &im.from_agent_name);
-                        model.push_remote(
+                        model.push_remote_said(
                             ConversationKey::Direct(im.from_agent_id),
                             im.from_agent_id,
                             &im.from_agent_name,
                             &shown,
+                            im.timestamp,
                         );
                     }
                 }
@@ -2326,7 +2374,7 @@ pub(crate) fn ingest_conversation_events(
                 from_agent_id,
                 from_name,
                 message,
-                ..
+                im,
             } => {
                 // The grid broadcasts our own group message back to us; we already
                 // echo it locally as "You:" on send (`route_conversation_input`),
@@ -2336,11 +2384,12 @@ pub(crate) fn ingest_conversation_events(
                     && !text_muted(mutes, from_agent_id.uuid(), from_name)
                 {
                     world.p1().note_legacy_name(*from_agent_id, from_name);
-                    model.push_remote(
+                    model.push_remote_said(
                         ConversationKey::Group(*group_id),
                         *from_agent_id,
                         from_name,
                         message,
+                        im.timestamp,
                     );
                 }
             }
@@ -2349,7 +2398,7 @@ pub(crate) fn ingest_conversation_events(
                 from_agent_id,
                 from_name,
                 message,
-                ..
+                im,
             } => {
                 // Same self-echo suppression as group sessions (a conference
                 // session likewise echoes the sender's own line back).
@@ -2357,11 +2406,12 @@ pub(crate) fn ingest_conversation_events(
                     && !text_muted(mutes, from_agent_id.uuid(), from_name)
                 {
                     world.p1().note_legacy_name(*from_agent_id, from_name);
-                    model.push_remote(
+                    model.push_remote_said(
                         ConversationKey::Conference(ImSessionId::from(*session_id)),
                         *from_agent_id,
                         from_name,
                         message,
+                        im.timestamp,
                     );
                 }
             }
@@ -2570,6 +2620,7 @@ pub(crate) fn ingest_conversation_events(
                         speaker_link: SpeakerLink::None,
                         body: line.text.clone(),
                         chat_type: None,
+                        stamp: stamp_of(line.timestamp),
                     })
                     .collect();
                 model.set_nearby_recall(recalled);
@@ -2596,6 +2647,7 @@ pub(crate) fn ingest_conversation_events(
                             &facts.identity,
                             message.sender,
                             &message.text,
+                            message.timestamp,
                         )
                     })
                     .collect();
@@ -2639,6 +2691,7 @@ pub(crate) fn ingest_conversation_events(
                             },
                             body: message.text.clone(),
                             chat_type: None,
+                            stamp: stamp_of(message.timestamp),
                         }
                     })
                     .collect();
@@ -2679,12 +2732,13 @@ fn transcribe_invitation_line(
 /// Build a recalled transcript line for a keyed-session history message: our
 /// own lines render as the localized "You" (no stored name), a remote sender's
 /// name resolves through the shared avatar cache (short-id fallback) and links
-/// to their profile.
+/// to their profile. `said` is when it was said, where the history knows.
 fn transcript_line_for(
     avatars: &crate::world_api::AvatarState,
     identity: &SlIdentity,
     sender: AgentKey,
     text: &str,
+    said: Option<u32>,
 ) -> TranscriptLine {
     let own = identity.agent_id == Some(sender);
     TranscriptLine {
@@ -2701,6 +2755,7 @@ fn transcript_line_for(
         },
         body: text.to_owned(),
         chat_type: None,
+        stamp: stamp_of(said),
     }
 }
 
@@ -3641,9 +3696,10 @@ mod tests {
     use sl_client_bevy::{
         AgentKey, ChatAudible, ChatMessage, ChatSessionKind, ChatSource, ChatType, GroupKey,
         ImDialog, ImSessionId, InstantMessage, InviteChannel, MuteEntry, MuteFlags, MuteType,
-        ObjectKey, RegionCoordinates, ServerHistoryMessage, SlCommand, SlEvent, SlIdentity,
-        SlSessionEvent, Uuid,
+        NearbyHistoryLine, ObjectKey, RegionCoordinates, ServerHistoryMessage, SessionMessage,
+        SlCommand, SlEvent, SlIdentity, SlSessionEvent, Uuid,
     };
+    use sl_viewer_platform::url_linkify::{TextRun, linkify};
     use std::collections::VecDeque;
 
     /// A tab's test address names its conversation as the automation readout
@@ -3718,6 +3774,7 @@ mod tests {
             speaker_link: SpeakerLink::None,
             body: "yesterday".to_owned(),
             chat_type: None,
+            stamp: None,
         }]);
         world.insert_resource(model);
         let line = |own: bool,
@@ -4173,6 +4230,7 @@ mod tests {
                 speaker_link: SpeakerLink::None,
                 body: "Incoming message from Avatar Eleven".to_owned(),
                 chat_type: None,
+                stamp: None,
             },
             LineCue::Notice,
         );
@@ -4317,6 +4375,7 @@ mod tests {
             speaker_link: SpeakerLink::Agent(agent),
             body: "hi".to_owned(),
             chat_type: None,
+            stamp: None,
         };
         assert_eq!(
             line_text(&remote, "You", None),
@@ -4333,6 +4392,7 @@ mod tests {
             speaker_link: SpeakerLink::Object(object),
             body: "tune in".to_owned(),
             chat_type: None,
+            stamp: None,
         };
         assert_eq!(
             line_text(&object_line, "You", None),
@@ -4348,6 +4408,7 @@ mod tests {
             speaker_link: SpeakerLink::Own,
             body: "hey".to_owned(),
             chat_type: None,
+            stamp: None,
         };
         assert_eq!(line_text(&own, "You", None), "You: hey");
 
@@ -4357,8 +4418,42 @@ mod tests {
             speaker_link: SpeakerLink::None,
             body: "notice".to_owned(),
             chat_type: None,
+            stamp: None,
         };
         assert_eq!(line_text(&system, "You", None), "Region: notice");
+    }
+
+    /// The stamp goes in front of the line in brackets of its own, and leaves
+    /// the bracketed speaker link behind it a link.
+    #[test]
+    fn a_stamp_leads_the_line_and_leaves_the_link() {
+        let agent = AgentKey::from(Uuid::from_u128(0xa1));
+        let mut line = plain_line("Avatar Five", "hi");
+        line.speaker_link = SpeakerLink::Agent(agent);
+        line.stamp = Some("10:22:33".to_owned());
+        let text = line_text(&line, "You", None);
+        assert_eq!(
+            text,
+            format!(
+                "[10:22:33] [secondlife:///app/agent/{}/inspect Avatar Five]: hi",
+                agent.uuid()
+            )
+        );
+        let runs: Vec<(bool, String)> = linkify(&text)
+            .into_iter()
+            .map(|run| match run {
+                TextRun::Plain(plain) => (false, plain),
+                TextRun::Link(link) => (true, link.label.fallback()),
+            })
+            .collect();
+        assert_eq!(
+            runs,
+            vec![
+                (false, "[10:22:33] ".to_owned()),
+                (true, "Avatar Five".to_owned()),
+                (false, ": hi".to_owned()),
+            ]
+        );
     }
 
     /// An alias replaces the name the wire carried — the link still targets the
@@ -4372,6 +4467,7 @@ mod tests {
             speaker_link: SpeakerLink::Agent(agent),
             body: "hi".to_owned(),
             chat_type: None,
+            stamp: None,
         };
         assert_eq!(
             line_text(&remote, "You", Some("'Neighbour'")),
@@ -4404,6 +4500,7 @@ mod tests {
                 speaker_link: SpeakerLink::None,
                 body: "older".to_owned(),
                 chat_type: None,
+                stamp: None,
             },
             TranscriptLine {
                 own: false,
@@ -4411,6 +4508,7 @@ mod tests {
                 speaker_link: SpeakerLink::None,
                 body: "newer".to_owned(),
                 chat_type: None,
+                stamp: None,
             },
         ]);
         // Recall lines render above the live lines (recall first, then live).
@@ -4563,6 +4661,7 @@ mod tests {
             speaker_link: SpeakerLink::None,
             body: body.to_owned(),
             chat_type: None,
+            stamp: None,
         }
     }
 
@@ -4851,6 +4950,107 @@ mod tests {
             )
             .is_some(),
             "the conference line opens a tab"
+        );
+    }
+
+    /// A line is stamped with when it was said: a live one with its arrival, one
+    /// the grid states a time for, such as a message kept while we were
+    /// offline, with that time, and a recalled one with the time its log has.
+    /// A recalled line whose log has none carries no stamp rather than the
+    /// time it was loaded.
+    #[test]
+    fn a_line_is_stamped_with_when_it_was_said() {
+        let peer = AgentKey::from(Uuid::from_u128(TROLL));
+        let group = GroupKey::from(Uuid::from_u128(0x6409));
+        // 2021-07-01 00:00:09 UTC is 17:00:09 PDT of the day before.
+        let kept = Some(1_625_097_609);
+        let dated = Some("2021/06/30 17:00:09".to_owned());
+        let mut app = ingest_app(&[]);
+        for event in blocked_traffic(peer) {
+            ingest(
+                &mut app,
+                match event {
+                    SlSessionEvent::InstantMessageReceived(mut im) => {
+                        im.offline = true;
+                        im.timestamp = kept;
+                        SlSessionEvent::InstantMessageReceived(im)
+                    }
+                    other => other,
+                },
+            );
+        }
+        let recalled = |text: &str, timestamp: Option<u32>| NearbyHistoryLine {
+            speaker: Some("Avatar Past".to_owned()),
+            text: text.to_owned(),
+            timestamp,
+        };
+        ingest(
+            &mut app,
+            SlSessionEvent::NearbyChatHistoryPage {
+                // Newest first, as the log is paged.
+                lines: vec![recalled("undated", None), recalled("dated", kept)].into(),
+                prev: None,
+            },
+        );
+        ingest(
+            &mut app,
+            SlSessionEvent::ChatHistoryPage {
+                session: ChatSessionKind::Direct { peer },
+                messages: vec![SessionMessage {
+                    sender: peer,
+                    dialog: ImDialog::Message,
+                    text: "from the log".to_owned(),
+                    timestamp: kept,
+                }]
+                .into(),
+                prev: None,
+            },
+        );
+        ingest(
+            &mut app,
+            SlSessionEvent::SessionServerHistory {
+                kind: ChatSessionKind::Group { group_id: group },
+                messages: vec![ServerHistoryMessage {
+                    sender: peer,
+                    sender_name: "Avatar Past".to_owned(),
+                    text: "from the grid".to_owned(),
+                    timestamp: kept,
+                }],
+            },
+        );
+
+        let model = app.world().resource::<ConversationModel>();
+        let stamps = |lines: &mut dyn Iterator<Item = &TranscriptLine>| {
+            lines.map(|line| line.stamp.clone()).collect::<Vec<_>>()
+        };
+        let nearby = get(model, ConversationKey::Nearby);
+        let arrived = nearby
+            .and_then(|entry| entry.lines.front())
+            .and_then(|line| line.stamp.clone())
+            .unwrap_or_default();
+        assert_eq!(
+            arrived.split(':').map(str::len).collect::<Vec<_>>(),
+            [2, 2, 2],
+            "a line said now shows the clock alone: {arrived}"
+        );
+        assert_eq!(
+            nearby.map(|entry| stamps(&mut entry.recall.iter())),
+            Some(vec![dated.clone(), None])
+        );
+        let direct = get(model, ConversationKey::Direct(peer));
+        assert_eq!(
+            direct.map(|entry| stamps(&mut entry.lines.iter())),
+            Some(vec![dated.clone()]),
+            "a kept message shows when it was sent"
+        );
+        assert_eq!(
+            direct.map(|entry| stamps(&mut entry.recall.iter())),
+            Some(vec![dated.clone()])
+        );
+        assert_eq!(
+            get(model, ConversationKey::Group(group))
+                .map(|entry| stamps(&mut entry.server_history.iter())),
+            Some(vec![dated])
         );
     }
 

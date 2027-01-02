@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 139 |
-| ready | 222 |
+| ready | 221 |
 | blocked | 31 |
 | in-progress | 0 |
 | bugs | 7 |
-| done | 1820 |
+| done | 1821 |
 | deferred | 33 |
 | wont-do | 25 |
 | **total** | **2277** |
@@ -333,7 +333,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
   — Measure OpenSim again on 0.9.3.1 and .NET 8
 
-## ready (222)
+## ready (221)
 
 ### viewer
 
@@ -422,8 +422,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   chat-filtering floater
 - [`viewer-chat-spellcheck`](ready/viewer-chat-spellcheck.md) — Spellcheck in
   text inputs (blocked by `viewer-ui-text-input-widget` (done))
-- [`viewer-chat-timestamps`](ready/viewer-chat-timestamps.md) — Timestamps in
-  the chat display windows
 - [`viewer-chat-transcript-style-options`](ready/viewer-chat-transcript-style-options.md)
   — Chat / IM transcript display and style options
 - [`viewer-classified-click-stats`](ready/viewer-classified-click-stats.md) —
@@ -987,7 +985,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1820)
+## done (1821)
 
 ### protocol
 
@@ -1847,6 +1845,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-chat-sender-name-links`](done/viewer-chat-sender-name-links.md) —
   Chat sender names — clickable agent / object links (blocked by
   `viewer-url-linkification` (done))
+- [`viewer-chat-timestamps`](done/viewer-chat-timestamps.md) — Timestamps in the
+  chat display windows
 - [`viewer-chat-volume-dropdown-opens-off-screen`](done/viewer-chat-volume-dropdown-opens-off-screen.md)
   — The chat volume select opens upward into nothing
 - [`viewer-clickable-name-widgets`](done/viewer-clickable-name-widgets.md) —

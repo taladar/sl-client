@@ -4,6 +4,8 @@
 //!
 //! - a moved and resized window comes back where it was left;
 //! - a group notice left unanswered comes back, and once answered does not;
+//! - a line said in nearby chat shows when it was said, before the relog and
+//!   when the transcript is reloaded after it;
 //! - a blacklisted object stays derendered, and a temporary entry clears on a
 //!   teleport;
 //! - a contact set's settings — its checkboxes and its own reply — persist,
@@ -225,6 +227,113 @@ mod test {
                 );
                 Ok(())
             })?;
+        Ok(())
+    }
+
+    // ---- Chat timestamps ----------------------------------------------------
+
+    /// The `[HH:MM:SS]` clock, in seconds of the day, in front of the line
+    /// holding `said` in the text `locator`'s nodes draw, once it is there.
+    /// A line with a linked speaker is several text nodes, so they are read
+    /// as one text.
+    async fn clock_before(
+        viewer: &Viewer,
+        locator: &UiLocator,
+        said: &str,
+    ) -> Result<u32, BodyError> {
+        let _drawn = viewer
+            .expect(&locator.get(Locator::role(Role::Text).name_containing(said)))
+            .timeout(WAIT)
+            .to_be_attached()
+            .await?;
+        let text: String = locator
+            .role(Role::Text)
+            .nodes()
+            .await?
+            .into_iter()
+            .filter_map(|node| node.name)
+            .collect();
+        let stamp = text
+            .split_once(said)
+            .and_then(|(before, _after)| before.rsplit_once('['))
+            .and_then(|(_before, line)| line.split_once(']'))
+            .map(|(stamp, _speaker)| stamp)
+            .ok_or_else(|| format!("no time in front of {said:?} in {text:?}"))?;
+        // A date stands in front of the clock once Second Life's day is over.
+        let clock = stamp.rsplit(' ').next().unwrap_or(stamp);
+        let parts = clock
+            .split(':')
+            .map(str::parse)
+            .collect::<Result<Vec<u32>, _>>()?;
+        let [hour, minute, second] = parts.as_slice() else {
+            return Err(format!("{stamp:?} is no HH:MM:SS").into());
+        };
+        Ok(second_of_day(*hour, *minute, *second))
+    }
+
+    /// The second of the day a clock shows.
+    const fn second_of_day(hour: u32, minute: u32, second: u32) -> u32 {
+        hour.saturating_mul(60)
+            .saturating_add(minute)
+            .saturating_mul(60)
+            .saturating_add(second)
+    }
+
+    /// How far apart two clocks of the day are, in seconds, midnight between
+    /// them or not.
+    fn clocks_apart(one: u32, other: u32) -> u32 {
+        let apart = one.abs_diff(other);
+        apart.min(86_400_u32.saturating_sub(apart))
+    }
+
+    /// **Chat timestamps**: what Alpha says in nearby chat stands in the
+    /// overlay and in the Nearby transcript behind the Second Life Time it was
+    /// said at, and the transcript a relog reloads from the log still shows
+    /// that time, not the time it was loaded.
+    #[sl_e2e::stage_test]
+    fn a_chat_line_shows_when_it_was_said_and_still_does_after_a_relog() -> Result<(), TestError> {
+        stage("chat_timestamps", &["Alpha"]).run(async |stage: &Stage| {
+            let alpha = stage.viewer("Alpha")?;
+            let now = sl_viewer_kit::slt::now_unix();
+            // A line of this run's own: a live avatar has said others.
+            let said = format!("said at {now}");
+            let slt = sl_viewer_kit::slt::current_slt(now);
+            let expected = second_of_day(
+                u32::from(slt.hour),
+                u32::from(slt.minute),
+                u32::from(slt.second),
+            );
+            let bar = alpha.ui().test_id("nearby-chat-bar").role(Role::Textbox);
+            let _typed = bar.fill(&said).await?;
+            bar.press("Enter").await?;
+            let overlay = clock_before(&alpha, &alpha.ui().test_id("chat-overlay"), &said).await?;
+            let _window = alpha.open_floater("conversations").await?;
+            let transcript = alpha.ui().test_id("conversations-transcript").nth(0);
+            let live = clock_before(&alpha, &transcript, &said).await?;
+            for shown in [overlay, live] {
+                assert!(
+                    clocks_apart(shown, expected) <= 60,
+                    "said at {expected} s of Second Life's day, shown as {shown} s"
+                );
+            }
+            let artifacts = stage.artifacts("Alpha")?;
+            let _shot = alpha
+                .screenshot(&artifacts.join("chat-timestamps.png"), None)
+                .await?;
+
+            let alpha = stage.relog("Alpha").await?;
+            let _window = alpha.open_floater("conversations").await?;
+            let transcript = alpha.ui().test_id("conversations-transcript").nth(0);
+            let recalled = clock_before(&alpha, &transcript, &said).await?;
+            assert!(
+                clocks_apart(recalled, live) <= 2,
+                "shown as {live} s when it was said, and as {recalled} s from the log"
+            );
+            let _shot = alpha
+                .screenshot(&artifacts.join("chat-timestamps-relog.png"), None)
+                .await?;
+            Ok(())
+        })?;
         Ok(())
     }
 
