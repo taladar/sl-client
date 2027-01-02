@@ -4657,12 +4657,12 @@ impl SimSession {
         self.feeds.coarse_others = others;
     }
 
-    /// Sets the avatar the agent tracks (`TrackAgent`) and where it stands, or
-    /// `None` to stop: the periodic `CoarseLocationUpdate` then lists it, if
-    /// [`set_coarse_others`](Self::set_coarse_others) did not already, and
-    /// points its `Prey` at it. Whether the agent may track it at all is the
+    /// Sets the avatar the agent tracks (`TrackAgent`), or `None` to stop: the
+    /// periodic `CoarseLocationUpdate` points its `Prey` at it for as long as
+    /// [`set_coarse_others`](Self::set_coarse_others) lists it, which is while
+    /// it is in the region. Whether the agent may track it at all is the
     /// driver's to decide.
-    pub const fn set_coarse_prey(&mut self, prey: Option<(AgentKey, RegionCoordinates)>) {
+    pub const fn set_coarse_prey(&mut self, prey: Option<AgentKey>) {
         self.feeds.coarse_prey = prey;
     }
 

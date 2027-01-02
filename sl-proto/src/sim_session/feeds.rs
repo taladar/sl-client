@@ -76,10 +76,10 @@ pub(super) struct PeriodicFeeds {
     /// The other avatars the periodic `CoarseLocationUpdate` lists
     /// ([`SimSession::set_coarse_others`](super::SimSession::set_coarse_others)).
     pub(super) coarse_others: Vec<CoarseLocation>,
-    /// The avatar the agent tracks and where it stands, which the periodic
-    /// `CoarseLocationUpdate` lists and points its `Prey` at
+    /// The avatar the agent tracks, which the periodic `CoarseLocationUpdate`
+    /// points its `Prey` at while it lists it
     /// ([`SimSession::set_coarse_prey`](super::SimSession::set_coarse_prey)).
-    pub(super) coarse_prey: Option<(AgentKey, RegionCoordinates)>,
+    pub(super) coarse_prey: Option<AgentKey>,
 }
 
 impl PeriodicFeeds {
@@ -200,22 +200,19 @@ impl PeriodicFeeds {
     }
 
     /// The list a `CoarseLocationUpdate` carries: the other avatars, then the
-    /// tracked one where they do not already list it, then the agent itself
-    /// where `own` says it stands here (a child circuit's agent does not).
+    /// agent itself where `own` says it stands here (a child circuit's agent
+    /// does not). A tracked avatar that is not among the others stands in
+    /// another region, which no entry here can state, so `Prey` is absent.
     pub(super) fn coarse_locations(
         &self,
         rounding: CoarseRounding,
         own: Option<(AgentKey, &RegionCoordinates)>,
     ) -> CoarseList {
         let mut locations = self.coarse_others.clone();
-        let prey = self.coarse_prey.as_ref().map(|(prey, position)| {
+        let prey = self.coarse_prey.and_then(|prey| {
             locations
                 .iter()
-                .position(|location| location.agent_id == *prey)
-                .unwrap_or_else(|| {
-                    locations.push(coarse_location(*prey, position, rounding));
-                    locations.len().saturating_sub(1)
-                })
+                .position(|location| location.agent_id == prey)
         });
         let mut you = None;
         if let Some((agent_id, position)) = own {
@@ -273,7 +270,7 @@ impl PeriodicFeeds {
 mod tests {
     use super::{CoarseList, PeriodicFeeds};
     use crate::sim_session::{CoarseRounding, RegionTelemetry, coarse_location};
-    use crate::types::{CoarseLocation, RegionStats, SimulatorTime};
+    use crate::types::{RegionStats, SimulatorTime};
     use pretty_assertions::assert_eq;
     use sl_types::key::AgentKey;
     use sl_types::map::RegionCoordinates;
@@ -391,13 +388,12 @@ mod tests {
     }
 
     #[test]
-    fn the_coarse_list_names_the_prey_once_and_the_agent_last() {
+    fn the_coarse_list_points_at_a_listed_prey_and_names_the_agent_last() {
         let mut feeds = PeriodicFeeds::default();
         let here = RegionCoordinates::new(10.4, 20.6, 30.0);
         let other = coarse_location(agent(1), &here, CoarseRounding::Nearest);
         feeds.coarse_others = vec![other];
-        // A prey the others already list is pointed at, not added again.
-        feeds.coarse_prey = Some((agent(1), RegionCoordinates::new(0.0, 0.0, 0.0)));
+        feeds.coarse_prey = Some(agent(1));
         let own = RegionCoordinates::new(128.0, 128.0, 25.0);
         let list = feeds.coarse_locations(CoarseRounding::Nearest, Some((agent(9), &own)));
         assert_eq!(
@@ -411,20 +407,17 @@ mod tests {
                 prey: Some(0),
             }
         );
-        // A prey nobody lists is added after the others; a child agent has
-        // no entry and `You` points at nobody.
-        feeds.coarse_prey = Some((agent(2), here));
-        let list = feeds.coarse_locations(CoarseRounding::Down, None);
-        assert_eq!(list.you, None);
-        assert_eq!(list.prey, Some(1));
+        // A prey that is not listed stands in another region: it is not added,
+        // and `Prey` points at nobody. Nor does `You` for a child agent, which
+        // has no entry.
+        feeds.coarse_prey = Some(agent(2));
         assert_eq!(
-            list.locations.get(1),
-            Some(&CoarseLocation {
-                agent_id: agent(2),
-                x: 10,
-                y: 20,
-                z: 28,
-            })
+            feeds.coarse_locations(CoarseRounding::Down, None),
+            CoarseList {
+                locations: vec![other],
+                you: None,
+                prey: None,
+            }
         );
     }
 

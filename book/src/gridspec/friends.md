@@ -59,6 +59,10 @@ it granted A 3 reads "given 3, has 7" on both grids (**held**).
 | … with the right (**held**) | an answer, at one place | the same |
 | `TrackAgent` for B with the right: the coarse feed's `Prey` (**held**) | **points at B** (without the right it never did: [Avatars](avatars.md)) | never set: its encoder does not |
 
+`Prey` was measured with A and B in one region. With B in another it was not;
+the fake grid then neither lists B nor sets `Prey`, as an entry's position is
+within the region of the feed and cannot state a place in another.
+
 ## Presence
 
 | behaviour | Second Life | OpenSim |

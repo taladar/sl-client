@@ -964,22 +964,18 @@ async fn find(core: &Arc<GridCore>, agent: AgentKey, hunter: Uuid, prey: AgentKe
 }
 
 /// An avatar tracks another, or stops: on a grid that tracks, the coarse
-/// feed points at a friend who lets it see it on the map.
+/// feed points at a friend who lets it see it on the map, while that friend is
+/// in the region.
 async fn track(core: &Arc<GridCore>, shared: &SharedSim, agent: AgentKey, prey: AgentKey) {
-    let tracked = if prey.uuid().is_nil() || !core.friends_policy.tracks {
-        None
-    } else if core
-        .social
-        .lock()
-        .grants(prey, agent, FriendRights::CAN_SEE_ON_MAP)
-    {
-        whereabouts_of(core, prey)
-            .await
-            .map(|there| (prey, there.position))
-    } else {
-        None
-    };
-    shared.with_sim(|sim| sim.set_coarse_prey(tracked)).await;
+    let tracks = !prey.uuid().is_nil()
+        && core.friends_policy.tracks
+        && core
+            .social
+            .lock()
+            .grants(prey, agent, FriendRights::CAN_SEE_ON_MAP);
+    shared
+        .with_sim(|sim| sim.set_coarse_prey(tracks.then_some(prey)))
+        .await;
 }
 
 /// An avatar offered another its calling card.

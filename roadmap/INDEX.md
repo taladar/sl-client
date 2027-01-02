@@ -15,8 +15,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 221 |
 | blocked | 31 |
 | in-progress | 0 |
-| bugs | 8 |
-| done | 1821 |
+| bugs | 7 |
+| done | 1822 |
 | deferred | 33 |
 | wont-do | 25 |
 | **total** | **2278** |
@@ -962,7 +962,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
-## bugs (8)
+## bugs (7)
 
 ### viewer
 
@@ -977,8 +977,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
-- [`viewer-world-map-tracked-friend-stuck-at-selection`](bugs/viewer-world-map-tracked-friend-stuck-at-selection.md)
-  — A friend tracked on the world map once stayed at the agent's own region
 
 ### test
 
@@ -987,7 +985,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1821)
+## done (1822)
 
 ### protocol
 
@@ -3652,6 +3650,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   empty
 - [`viewer-world-map-surface-does-not-fill-window`](done/viewer-world-map-surface-does-not-fill-window.md)
   — The world map leaves bars above and below it in a tall window
+- [`viewer-world-map-tracked-friend-stuck-at-selection`](done/viewer-world-map-tracked-friend-stuck-at-selection.md)
+  — A friend tracked on the world map once stayed at the agent's own region
 - [`viewer-world-map-tracking-teleport`](done/viewer-world-map-tracking-teleport.md)
   — World-map floater — tracking & teleport hand-off (blocked by
   `viewer-world-map-floater` (done), `viewer-beacons-beam-render` (done),

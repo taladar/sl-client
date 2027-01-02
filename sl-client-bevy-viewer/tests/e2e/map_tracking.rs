@@ -125,6 +125,13 @@ mod test {
                     .timeout(WAIT)
                     .to_contain_text(&region)
                     .await?;
+                // The coarse locations of the region Alpha is in say nothing
+                // of a friend in another: the map keeps to the grid's word.
+                let mut log = alpha.events().await?;
+                for _update in 0..2 {
+                    let _coarse = log.wait_for("CoarseLocationUpdate", WAIT).await?;
+                }
+                let _kept = alpha.expect(&location).to_contain_text(&region).await?;
 
                 // Clear lets them go.
                 let _cleared = map.test_id("worldmap-button:clear").click().await?;

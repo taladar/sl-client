@@ -7251,6 +7251,109 @@ default
         Ok(())
     }
 
+    /// A tracked friend is pointed at by the coarse feed while it is in the
+    /// region, and neither pointed at nor listed once it is in another, whether
+    /// it left while it was tracked or was gone before: an entry's position is
+    /// within the region of the feed, so it would put the friend there.
+    /// `FindAgent` says where it is meanwhile.
+    #[tokio::test]
+    async fn a_tracked_friend_in_another_region_is_not_listed_coarsely() -> Result<(), TestError> {
+        let far = RegionConfig {
+            name: "Far Region".to_owned(),
+            grid_x: RegionConfig::default().grid_x.saturating_add(10),
+            ..RegionConfig::default()
+        };
+        let grid = FakeGridBuilder::new()
+            .account(AccountConfig::new("First", "User", "password"))
+            .account(AccountConfig::new("Second", "User", "password"))
+            .friends(("First", "User"), ("Second", "User"))
+            .imitates(ImitatedGrid::SecondLife)
+            .event_queue_hold(Duration::from_secs(2))
+            .region(RegionConfig::default())
+            .region(far)
+            .start()
+            .await?;
+        let far = grid.region_handle("Far Region").ok_or("no far region")?;
+        let mut first = join(&grid, "First").await?;
+        let first_id = first.agent.agent_id();
+        let mut second = join(&grid, "Second").await?;
+        let second_id = second.agent.agent_id();
+        // Whom a coarse update lists besides the agent, and whom it points at.
+        let coarse = |event: &Event| match event {
+            Event::CoarseLocationUpdate {
+                locations, prey, ..
+            } => Some((
+                locations
+                    .iter()
+                    .any(|location| location.agent_id == second_id),
+                prey.and_then(|prey| locations.get(prey))
+                    .map(|location| location.agent_id),
+            )),
+            _other => None,
+        };
+
+        first
+            .commands
+            .send(Command::TrackAgent { prey_id: second_id })
+            .await?;
+        wait_on(&mut first.events, |event| {
+            coarse(event).filter(|seen| *seen == (true, Some(second_id)))
+        })
+        .await?;
+
+        second
+            .commands
+            .send(Command::Teleport {
+                region_handle: far,
+                position: RegionCoordinates::new(70.0, 200.0, 26.0),
+                look_at: Vector {
+                    x: 0.0,
+                    y: 1.0,
+                    z: 0.0,
+                },
+            })
+            .await?;
+        wait_on(&mut second.events, |event| {
+            matches!(event, Event::RegionChanged { region_handle, .. } if *region_handle == far)
+                .then_some(())
+        })
+        .await?;
+        wait_on(&mut first.events, |event| {
+            coarse(event).filter(|seen| *seen == (false, None))
+        })
+        .await?;
+
+        // Tracked anew from here, as a pick on the map does. The grid takes
+        // the two questions in order, so the answer to the second says that
+        // the first was heard.
+        first
+            .commands
+            .send(Command::TrackAgent { prey_id: second_id })
+            .await?;
+        first
+            .commands
+            .send(Command::FindAgent {
+                hunter: first_id,
+                prey: second_id,
+            })
+            .await?;
+        let found = wait_on(&mut first.events, |event| match event {
+            Event::FindAgentReply { locations, .. } => Some(locations.clone()),
+            _other => None,
+        })
+        .await?;
+        let (west, south) = far.global_coordinates();
+        assert_eq!(
+            found,
+            vec![(f64::from(west) + 70.0, f64::from(south) + 200.0)]
+        );
+        for _update in 0..2 {
+            let seen = wait_on(&mut first.events, coarse).await?;
+            assert_eq!(seen, (false, None));
+        }
+        Ok(())
+    }
+
     /// A resident who walks into the region next door is taken out of the
     /// stream of the region it left and shown down the child circuit a viewer
     /// holds next door — killed here, a full object there, and listed in that
