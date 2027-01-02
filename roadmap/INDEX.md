@@ -15,11 +15,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | ready | 221 |
 | blocked | 31 |
 | in-progress | 0 |
-| bugs | 7 |
+| bugs | 9 |
 | done | 1822 |
 | deferred | 33 |
 | wont-do | 25 |
-| **total** | **2278** |
+| **total** | **2280** |
 
 ## ideas (139)
 
@@ -962,7 +962,12 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-voice`](blocked/gridspec-voice.md) — Voice provisioning and
   signalling on each grid (blocked by `viewer-voice-audio`)
 
-## bugs (7)
+## bugs (9)
+
+### protocol
+
+- [`protocol-short-tail-zero-run-of-256-not-shortened`](bugs/protocol-short-tail-zero-run-of-256-not-shortened.md)
+  — encode_short_tail does not shorten a final run of 256 zeros
 
 ### viewer
 
@@ -977,6 +982,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   — A nearby avatar stays a coarse sphere even as the camera closes in
 - [`viewer-rigged-hair-triangle-pattern`](bugs/viewer-rigged-hair-triangle-pattern.md)
   — Rigged mesh hair shows a pattern of individual triangles
+- [`viewer-world-reset-folds-old-region-updates-after-purge`](bugs/viewer-world-reset-folds-old-region-updates-after-purge.md)
+  — Updates from the old region may be folded after a teleport's purge
 
 ### test
 
