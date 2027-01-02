@@ -36,7 +36,8 @@
 //!   row's type and pages an "Any" places search; and no search asks for a
 //!   rating above the content rating preference, which disables its boxes;
 //! - a border shut because of the next region's rating offers to change that
-//!   preference, which then opens it;
+//!   preference, which then opens it, and a teleport offer into such a region
+//!   offers the same before it is taken;
 //! - a region restart notice, in either grid's form, opens one countdown card
 //!   in place of its alert, which counts down and closes when the restart is
 //!   cancelled;
@@ -71,6 +72,8 @@ mod test {
     use sl_test_assets::inventory::fixture_id;
     use sl_viewer_driver::{UiLocator, Viewer};
     use tokio::sync::broadcast;
+
+    use crate::two_avatars::test as two_avatars;
 
     /// A failed stage, or a test that could not set one up.
     type TestError = Box<dyn core::error::Error>;
@@ -2811,6 +2814,117 @@ mod test {
                 let _declined = cancel.click().await?;
                 let _gone = alpha.expect(&cancel).to_be_detached().await?;
                 grid_stores_preference(stage, "PG").await?;
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// An offer of a teleport into the Moderate region next door, as Second
+    /// Life sends one. Its id is a packed place, which the fake grid reads on
+    /// either flavour, so that it needs nobody to stand there.
+    fn offer_next_door(stage: &Stage) -> Result<InstantMessage, BodyError> {
+        let region_handle = stage
+            .grid()?
+            .region_handle(NEIGHBOUR)
+            .ok_or("the stage has no neighbour region")?;
+        let lure = sl_proto::FakeParcelId {
+            region_handle,
+            x: 100,
+            y: 100,
+            z: 30,
+        }
+        .to_uuid();
+        two_avatars::lure_from_stranger(
+            stage,
+            "Alpha",
+            ImDialog::LureUser,
+            lure,
+            b"256256|256000|100|100|30|-1|0|-0|M \0",
+        )
+    }
+
+    /// **A teleport offer above the preference asks before it is taken**: an
+    /// agent that prefers General is offered a teleport into the Moderate
+    /// region next door, whose card offers to change the preference; agreeing
+    /// stores it with the grid and then carries the teleport out. The grid
+    /// refuses an offer taken ahead of the preference, so arriving shows the
+    /// order.
+    #[sl_e2e::stage_test]
+    fn a_teleport_offer_above_the_preference_changes_it_first() -> Result<(), TestError> {
+        stage("lure_rating")
+            .region(home())
+            .region(RegionConfig {
+                maturity: Maturity::Mature,
+                ..neighbour()
+            })
+            .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                prefer_rating(alpha, "preferences-maturity-general").await?;
+                grid_stores_preference(stage, "PG").await?;
+
+                two_avatars::deliver(stage, "Alpha", &offer_next_door(stage)?).await?;
+                let _asked = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show("TeleportOffered_MaturityExceeded")
+                    .await?;
+                two_avatars::answer_offer(alpha, "Accept").await?;
+                grid_stores_preference(stage, "M").await?;
+                let _arrived = alpha
+                    .expect_state(Probe::Agent)
+                    .at("/region/name")
+                    .timeout(WAIT)
+                    .to_equal(json!(NEIGHBOUR))
+                    .await?;
+                Ok(())
+            })?;
+        Ok(())
+    }
+
+    /// **A teleport offer the account may not take is declined for it**: an
+    /// account that may see nothing above General is told of the offer with
+    /// nothing to press, and the offerer is told that it cannot come.
+    #[sl_e2e::stage_test]
+    fn a_teleport_offer_closed_to_the_account_is_declined() -> Result<(), TestError> {
+        stage("lure_ceiling")
+            .region(home())
+            .region(RegionConfig {
+                maturity: Maturity::Mature,
+                ..neighbour()
+            })
+            .configure_grid(|grid| grid.imitates(ImitatedGrid::SecondLife))
+            .maturity_ceiling("Alpha", Maturity::Pg)
+            .needs(Need::GridControl)
+            .run(async |stage: &Stage| {
+                let alpha = &stage.viewer("Alpha")?;
+                let mut heard = stage.agent("Alpha").await?.events();
+                let offer = offer_next_door(stage)?;
+                two_avatars::deliver(stage, "Alpha", &offer).await?;
+                let _told = alpha
+                    .expect_notification()
+                    .timeout(WAIT)
+                    .to_show("TeleportOffered_MaturityBlocked")
+                    .await?;
+                for dialog in [ImDialog::Message, ImDialog::LureDeclined] {
+                    let _answer = two_avatars::grid_hears(
+                        &mut heard,
+                        "answer to the closed offer",
+                        |event| {
+                            matches!(event, ServerEvent::InstantMessage(im)
+                                if im.dialog == dialog
+                                    && im.to_agent_id == offer.from_agent_id
+                                    && (dialog == ImDialog::Message || im.id == offer.id))
+                        },
+                    )
+                    .await?;
+                }
+                assert_eq!(
+                    two_avatars::offer_card(alpha).count().await?,
+                    0,
+                    "there is nothing to answer"
+                );
                 Ok(())
             })?;
         Ok(())

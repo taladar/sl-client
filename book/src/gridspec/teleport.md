@@ -163,7 +163,8 @@ Measured on 2026-10-07 with two avatars on each grid, by:
 - `teleport-lure-offline`, a lure accepted ten seconds after its offerer
   logged out, and an offer made to an avatar that is logged out;
 - `teleport-lure-rated`, a lure into an Adult region accepted by an avatar
-  whose maturity preference is General (aditi only).
+  whose maturity preference is General, then a second one accepted once the
+  preference is raised, and the refused one again (aditi only).
 
 Every one of them is also held on the fake grid's flavours: both for all but
 `teleport-lure-rated`, which the Second Life flavour plays with its Moderate
@@ -218,6 +219,8 @@ teleport.
 | accepting a lure nobody offered | no answer at all | read as a place all the same: `TeleportFailed` over UDP, `The region you tried to teleport to was not found`, sent instead of a start | each flavour's |
 | accepting a lure ten seconds after its offerer logged out | carried out, landing where the offerer stood | carried out | carried out |
 | accepting a lure into a region rated above the accepter's maturity preference | refused with a `TeleportFailed` **alone** — no start and no line, unlike a location teleport to the same region — the same sentence and the alert `RegionTPAccessBlocked` with `_region_access` 42; the accepter stays where it was | not provoked (the local regions are all General); the source sends a lure down the path a location teleport takes, which has no such check | each flavour's |
+| accepting a lure the grid refused for its rating again, the preference raised meanwhile | no answer at all: the refusal spent it (2027-01-02) | not provoked | each flavour's |
+| accepting a lure offered while the preference excluded its destination, as soon as the grid has confirmed the raised one | carried out (2027-01-02) | not provoked | each flavour's |
 | an offer to an avatar that is logged out | the offerer is told nothing, and the offer was not there when the avatar logged in twenty seconds of watching later, nor after asking for stored messages | the offerer is told nothing and the offer is not stored (the offline-message module keeps five dialogs, and a lure is not one) | nothing stored, nobody told |
 
 Second Life answering a dead lure with *nothing* is why the client has to
@@ -226,11 +229,13 @@ offer already used, declined in another session, or simply made up waits on a
 teleport the grid will never mention again. The session fails it after thirty
 seconds and records that the failure was its own (below).
 
-Not measured: how long an unused lure lasts on Second Life, whether a lure
-refused for its rating is spent, an offer naming several avatars at once, and
-Second Life's side of an offer to somebody offline beyond what the harness
-can see — it could not read a plain stored instant message back there either
-(`offline-msg-fetch`).
+Since a refusal spends the lure, a viewer has to ask about the rating before it
+accepts: afterwards only a new offer helps.
+
+Not measured: how long an unused lure lasts on Second Life, an offer naming
+several avatars at once, and Second Life's side of an offer to somebody offline
+beyond what the harness can see — it could not read a plain stored instant
+message back there either (`offline-msg-fetch`).
 
 ### Requests
 
@@ -524,11 +529,12 @@ region, and what either grid does with the other start-location slots.
 - `InstantMessage::lure_destination` decodes a Second Life offer's bucket: the
   region, the landing position, the facing and the rating.
 - The viewer's offer card shows the destination's rating when the offer
-  states one. Pressing Teleport on an offer rated above the user's preference
-  is answered by the grid's refusal, after which the viewer offers to change the
-  preference but cannot take the offer again; the reference asks first, which
-  this viewer does not do yet (the roadmap's
-  `viewer-teleport-offer-maturity-prompt`).
+  states one. An offer rated above the user's preference asks to change that
+  first, as the reference's `TeleportOffered_MaturityExceeded` does: Change and
+  Continue sends the new preference and takes the offer once the grid has
+  confirmed it, where the reference sends both at once. An offer the account
+  may not take at all is declined for the user, who sees a tip, and its offerer
+  is sent the line "The Resident cannot visit this region.".
 - A teleport request raises a card of its own — it raised nothing before this
   was measured. Offer Teleport answers with an offer to the requester;
   Decline sends nothing, there being nothing to send.

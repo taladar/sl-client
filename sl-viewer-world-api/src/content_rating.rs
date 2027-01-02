@@ -91,6 +91,18 @@ impl MaturityRefusal {
     }
 }
 
+/// Whether an account entitled to ratings up to `ceiling` may choose to be
+/// shown `rating`.
+///
+/// A ceiling no grid stated (`None`, or an unknown one) holds nothing back.
+#[must_use]
+pub const fn may_choose_maturity(rating: Maturity, ceiling: Option<Maturity>) -> bool {
+    match ceiling {
+        None | Some(Maturity::Unknown) => true,
+        Some(ceiling) => rating.permitted_by(ceiling),
+    }
+}
+
 /// The highest rating the account is shown: its preference, held to its
 /// ceiling.
 ///

@@ -2,7 +2,7 @@
 id: viewer-teleport-offer-maturity-prompt
 title: Ask before accepting a teleport offer rated above the maturity preference
 topic: viewer
-status: ready
+status: done
 origin: gridspec-teleport-lures (2026-10-07)
 refs: [gridspec-teleport-lures, viewer-region-entry-maturity-gate,
   viewer-dialog-offers-invites]
@@ -60,3 +60,33 @@ viewer changes the preference with `SetMaturityPreference` and hears from
 (`sl-viewer-world-api/src/content_rating.rs`). The Second Life fake flavour
 states an account's own ceiling (`AccountConfig::maturity_ceiling`), so the
 blocked card can be provoked there.
+
+Done 2027-01-02 (`sl-viewer-people/src/offers_invites.rs`):
+
+- The offer is judged by `LureAccess` when its card is raised, so one held back
+  under Do Not Disturb is judged by the preference of that moment. One that
+  states no rating keeps the ordinary card.
+- Change and Continue asks for the preference with `SetMaturityPreference` and
+  accepts the lure on `MaturityPreferenceSettled`. Where the grid keeps the old
+  preference the lure is declined, and the preferences report the failure. A
+  preference raised while the card was open is not lowered.
+- An offer the account may not take is declined at once, also under Do Not
+  Disturb; its offerer is sent the reference's line and the user sees the tip.
+- RLV's `@accepttp` takes only an offer the preference admits; for any other the
+  user is asked, or told, as in the reference.
+- Measured on aditi with `teleport-lure-rated`, extended for it: a refusal
+  **spends** the lure, and an offer made under the old preference is good as
+  soon as the grid has confirmed the new one. The Second Life fake flavour did
+  both already.
+- End-to-end tests (`tests/e2e/windows.rs`) on the Second Life fake flavour: an
+  offer above the preference taken through the change, and one closed to the
+  account declined with a word to its offerer.
+
+Templates: the blocked notice is a new catalogue entry without the `_SLUrl`
+form's location. The exceeded card is the offer card itself under the
+reference's name, as the ordinary offer's is, so it has no catalogue entry.
+
+Differences from the reference: it sends the preference and the acceptance
+together, where this waits for the grid; and its line to the offerer goes out
+under the lure's id, here under the conversation's. The viewer itself was not
+run on aditi for this.

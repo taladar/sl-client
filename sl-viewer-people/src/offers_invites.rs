@@ -20,7 +20,11 @@
 //! - **Teleport offer / lure** ([`ImDialog::LureUser`]): "{offerer} has offered
 //!   to teleport you", the offer message, the destination's rating when the
 //!   offer states one (Second Life's do, in the binary bucket; OpenSim's do
-//!   not), with **Teleport** (accept the lure) and **Decline**.
+//!   not), with **Teleport** (accept the lure) and **Decline**. One rated above
+//!   the user's maturity preference asks to change that instead, with **Change
+//!   and Continue**, which accepts the lure once the grid has the new
+//!   preference; one the account may not see at all raises a tip with nothing
+//!   to press and is declined for the user.
 //! - **Teleport request** ([`ImDialog::TeleportRequest`]): "{requester} is
 //!   requesting to be teleported to your location", the request's message,
 //!   with **Offer Teleport** (answer with an ordinary offer) and **Decline**.
@@ -96,7 +100,8 @@ use crate::notification_host::{
     NotificationChannelRoot, ResolveNotification, ToastSpec, adopt_toast,
 };
 use crate::notifications::{
-    NotificationKind, NotificationManager, NotificationPriority, OfferAnswer, ToastButton,
+    NotificationKind, NotificationManager, NotificationPriority, OfferAnswer, ShowNotification,
+    ToastButton,
 };
 use crate::skin::BUTTON_CLASS;
 use crate::skin::role_class;
@@ -111,6 +116,10 @@ use crate::world_api::rlv::{
 use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::rlv_inventory::{
     RlvNotifyLine, is_give_to_rlv_offer, offered_name_for_notice,
+};
+use crate::world_api::{
+    MaturityCeiling, MaturityPreferenceSettled, SetMaturityPreference, highest_shown_maturity,
+    may_choose_maturity,
 };
 use sl_viewer_inventory::rlv_share::{RlvGiveAccepted, shared_root_folder};
 use sl_viewer_ui_core::glyph;
@@ -143,6 +152,13 @@ fn register_offers_settings(settings: Option<ResMut<crate::settings::ViewerSetti
 /// The template sentinel a teleport-offer card reports as, named for the
 /// reference `TeleportOffered` notification.
 const TELEPORT_OFFER_TEMPLATE: &str = "TeleportOffered";
+
+/// The template sentinel of a teleport-offer card that asks to change the
+/// maturity preference, named for the reference notification.
+const TELEPORT_OFFER_EXCLUDED_TEMPLATE: &str = "TeleportOffered_MaturityExceeded";
+
+/// The catalogue tip that tells of a teleport offer the account may not take.
+const TELEPORT_OFFER_CLOSED_TEMPLATE: &str = "TeleportOffered_MaturityBlocked";
 
 /// The template sentinel a teleport-request card reports as, named for the
 /// reference `TeleportRequest` notification.
@@ -270,12 +286,24 @@ impl Plugin for OffersInvitesPlugin {
         app.init_resource::<DeferredOffers>()
             .init_resource::<PendingCallingCards>()
             .init_resource::<RlvTeleportCancelLock>()
-            // Written for the inventory and the RLV intake; registered here
-            // too so the cards run in a host without either.
+            .init_resource::<LureAwaitingPreference>()
+            // Written for the inventory, the RLV intake, the toasts and the
+            // preferences; registered here too so the cards run in a host
+            // without them.
             .add_message::<RlvGiveAccepted>()
             .add_message::<RlvNotifyLine>()
+            .add_message::<ShowNotification>()
+            .add_message::<SetMaturityPreference>()
+            .add_message::<MaturityPreferenceSettled>()
             .add_systems(Startup, register_offers_settings)
-            .add_systems(Update, (ingest_offers_invites, ingest_calling_card_offers));
+            .add_systems(
+                Update,
+                (
+                    ingest_offers_invites,
+                    ingest_calling_card_offers,
+                    take_awaited_lure,
+                ),
+            );
     }
 }
 
@@ -313,6 +341,8 @@ struct OfferSinks<'w, 's> {
     notices: MessageWriter<'w, RlvNotifyLine>,
     /// Holds a teleport RLV accepted unasked to the end.
     teleport_lock: ResMut<'w, RlvTeleportCancelLock>,
+    /// Tells of a teleport offer the account may not take.
+    show: MessageWriter<'w, ShowNotification>,
 }
 
 /// What an offer is judged by, bundled as one
@@ -339,9 +369,21 @@ struct OfferFacts<'w, 's> {
     /// The mute list, which answers an offer from a muted sender before
     /// anything else does ([`muted_offer`]).
     mutes: Option<Res<'w, crate::social::MuteModel>>,
+    /// The account's highest maturity rating, which a teleport offer's
+    /// destination is held against.
+    ceiling: Option<Res<'w, MaturityCeiling>>,
 }
 
 impl OfferFacts<'_, '_> {
+    /// Whether the user may be taken where the teleport offer `im` leads.
+    fn lure_access(&self, im: &InstantMessage) -> LureAccess {
+        LureAccess::of(
+            im,
+            highest_shown_maturity(self.settings.as_deref(), self.ceiling.as_deref()),
+            self.ceiling.as_deref().and_then(|ceiling| ceiling.0),
+        )
+    }
+
     /// `im` with its sender named as RLV's `@shownames` lets a card name them
     /// ([`RlvDisplayFilter::sender_name`](crate::world_api::rlv_display::RlvDisplayFilter::sender_name)):
     /// a nearby hidden resident's offer, request or invitation comes from their
@@ -447,9 +489,16 @@ fn ingest_offers_invites(
         // an auto-reject mode answers it; else `@tplure` / `@tprequest`
         // refuse it and tell the sender; else its words are hidden when the
         // user may not read the sender or know where they are.
+        //
+        // An offer the maturity preference or the account shuts out is not
+        // accepted unasked: the user is asked, or told, all the same.
         let teleport = RlvTeleport::of(im.dialog);
-        if let Some(teleport) = teleport
-            && let Some(answer) = teleport.auto_accepted(&rlv, im)
+        let access = facts.lure_access(im);
+        let auto_accepted =
+            teleport.and_then(|teleport| Some((teleport, teleport.auto_accepted(&rlv, im)?)));
+        let rlv_accepts = auto_accepted.is_some();
+        if let Some((teleport, answer)) = auto_accepted
+            && access == LureAccess::Open
         {
             info!(
                 "offers: RLV accepts the teleport {teleport:?} from {} unasked",
@@ -467,7 +516,7 @@ fn ingest_offers_invites(
         // The standing auto-reject modes (`crate::auto_reject`) answer a whole
         // class of offer before it can raise a card: the canned reply goes out,
         // the offer is declined on the wire, and nothing reaches the screen.
-        if let Some(class) = offer_class(im.dialog) {
+        if !rlv_accepts && let Some(class) = offer_class(im.dialog) {
             let is_friend = facts
                 .friends
                 .as_deref()
@@ -555,6 +604,17 @@ fn ingest_offers_invites(
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
             }
+            // Answered without the user, so Do Not Disturb defers nothing.
+            ImDialog::LureUser if access == LureAccess::Closed => {
+                info!(
+                    "offers: declining the teleport offer from {}, whose destination the account may not see",
+                    im.from_agent_id
+                );
+                for reply in closed_lure_replies(im, &translator) {
+                    sl.write(SlCommand(reply));
+                }
+                sinks.show.write(closed_lure_tip(card, &translator));
+            }
             ImDialog::LureUser
             | ImDialog::TeleportRequest
             | ImDialog::FriendshipOffered
@@ -571,7 +631,13 @@ fn ingest_offers_invites(
                 }
             }
             ImDialog::LureUser => {
-                if let Some(built) = spawn_lure_card(&mut sinks.commands, &translator, card) {
+                let excluded = match access {
+                    LureAccess::Excluded(rating) => Some(rating),
+                    LureAccess::Open | LureAccess::Closed => None,
+                };
+                if let Some(built) =
+                    spawn_lure_card(&mut sinks.commands, &translator, card, excluded)
+                {
                     adopt_offer_card(&mut sinks.commands, &channel, &mut sinks.manager, built);
                 }
             }
@@ -1246,12 +1312,191 @@ fn discard_command(offer: &InventoryOffer, trash: InventoryFolderKey) -> Option<
     })
 }
 
+/// Whether the user may be taken where a teleport offer leads, by the
+/// destination's maturity rating: the reference's choice between its three
+/// `TeleportOffered` notifications (`LLIMProcessing::processNewMessage`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LureAccess {
+    /// Yes, or the offer states no rating (every OpenSim offer).
+    Open,
+    /// Not with the present preference, which excludes this rating, but the
+    /// account may choose to see it.
+    Excluded(Maturity),
+    /// The account may not see the rating at all.
+    Closed,
+}
+
+impl LureAccess {
+    /// Judge the offer `im` for an account that is shown ratings up to
+    /// `preferred` and may choose up to `ceiling`.
+    fn of(im: &InstantMessage, preferred: Maturity, ceiling: Option<Maturity>) -> Self {
+        let Some(rating @ (Maturity::Mature | Maturity::Adult)) = im
+            .lure_destination()
+            .map(|destination| destination.maturity)
+        else {
+            return Self::Open;
+        };
+        if !may_choose_maturity(rating, ceiling) {
+            Self::Closed
+        } else if rating.permitted_by(preferred) {
+            Self::Open
+        } else {
+            Self::Excluded(rating)
+        }
+    }
+}
+
+/// What the offerer of a teleport the account may not take is sent: a line
+/// saying so, and the decline (`teleport_region_info_cb`). The line is an
+/// ordinary instant message; the decline itself reaches nobody on either grid.
+fn closed_lure_replies(im: &InstantMessage, translator: &Translator) -> [Command; 2] {
+    [
+        Command::InstantMessage {
+            to_agent_id: im.from_agent_id,
+            message: translator.get("offer-teleport-closed-reply"),
+        },
+        Command::DeclineTeleportLure {
+            from_agent_id: im.from_agent_id,
+            lure_id: LureId::from(im.id),
+        },
+    ]
+}
+
+/// The tip that tells the user of a teleport offer the account may not take.
+fn closed_lure_tip(im: &InstantMessage, translator: &Translator) -> ShowNotification {
+    ShowNotification::new(TELEPORT_OFFER_CLOSED_TEMPLATE)
+        .arg("NAME_SLURL", im.from_agent_name.clone())
+        .arg("MESSAGE", im.message.clone())
+        .arg(
+            "MATURITY_STR",
+            lure_rating_key(im)
+                .map(|key| translator.get(key))
+                .unwrap_or_default(),
+        )
+}
+
+/// A teleport offer the user took by agreeing to change their maturity
+/// preference, held until the grid has the new one: it refuses a lure sent
+/// ahead of that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AwaitedLure {
+    /// The preference asked for.
+    asked: Maturity,
+    /// The destination's rating.
+    rating: Maturity,
+    /// Who made the offer.
+    from_agent_id: AgentKey,
+    /// The offer.
+    lure_id: LureId,
+}
+
+impl AwaitedLure {
+    /// What turns the offer down.
+    const fn decline(self) -> Command {
+        Command::DeclineTeleportLure {
+            from_agent_id: self.from_agent_id,
+            lure_id: self.lure_id,
+        }
+    }
+}
+
+/// The [`AwaitedLure`], if there is one.
+#[derive(Resource, Debug, Default)]
+struct LureAwaitingPreference(Option<AwaitedLure>);
+
+/// What taking an excluded teleport offer needs, bundled as one
+/// [`SystemParam`](bevy::ecs::system::SystemParam).
+#[derive(bevy::ecs::system::SystemParam)]
+struct ExcludedLureTaker<'w> {
+    /// Where the preference is kept.
+    settings: Option<Res<'w, crate::settings::ViewerSettings>>,
+    /// The account's highest rating.
+    ceiling: Option<Res<'w, MaturityCeiling>>,
+    /// The offer held until the grid has the preference.
+    awaiting: ResMut<'w, LureAwaitingPreference>,
+    /// Asks for the new preference.
+    preference: MessageWriter<'w, SetMaturityPreference>,
+}
+
+impl ExcludedLureTaker<'_> {
+    /// Take the offer `lure_id`, whose destination the preference excluded
+    /// when its card was raised: raise the preference to `rating` and hold the
+    /// offer until the grid has it. A preference raised since then is not
+    /// lowered, and the offer is taken at once.
+    fn take(
+        &mut self,
+        rating: Maturity,
+        from_agent_id: AgentKey,
+        lure_id: LureId,
+        sl: &mut MessageWriter<SlCommand>,
+    ) {
+        let preferred = highest_shown_maturity(self.settings.as_deref(), self.ceiling.as_deref());
+        let shown = rating.permitted_by(preferred);
+        // While another offer waits, the setting is ahead of the grid.
+        if shown && self.awaiting.0.is_none() {
+            sl.write(SlCommand(Command::AcceptTeleportLure { lure_id }));
+            return;
+        }
+        let asked = if shown { preferred } else { rating };
+        self.preference.write(SetMaturityPreference(asked));
+        let replaced = self.awaiting.0.replace(AwaitedLure {
+            asked,
+            rating,
+            from_agent_id,
+            lure_id,
+        });
+        // One can only go to one place: the offer taken last.
+        if let Some(replaced) = replaced {
+            sl.write(SlCommand(replaced.decline()));
+        }
+    }
+}
+
+/// Take the offer that waited for the grid to store a new maturity preference,
+/// or decline it where the grid would not: the preference's own conversation
+/// has told the user of that.
+fn take_awaited_lure(
+    mut events: MessageReader<SlEvent>,
+    mut settled: MessageReader<MaturityPreferenceSettled>,
+    mut awaiting: ResMut<LureAwaitingPreference>,
+    mut sl: MessageWriter<SlCommand>,
+) {
+    // A login starts over: the offer was made to the last session.
+    if events
+        .read()
+        .any(|event| matches!(event.0, SlSessionEvent::Account(_)))
+    {
+        awaiting.0 = None;
+    }
+    for outcome in settled.read() {
+        let Some(lure) = awaiting.0.take_if(|lure| lure.asked == outcome.asked) else {
+            continue;
+        };
+        sl.write(SlCommand(if lure.rating.permitted_by(outcome.stored) {
+            Command::AcceptTeleportLure {
+                lure_id: lure.lure_id,
+            }
+        } else {
+            info!(
+                "offers: declining the teleport offer from {}: the grid kept the maturity preference {:?}",
+                lure.from_agent_id, outcome.stored
+            );
+            lure.decline()
+        }));
+    }
+}
+
 /// Build and wire a **teleport-offer / lure** card. Teleport accepts the lure
 /// (teleporting to the offer's location), Decline sends the lure-declined reply.
+///
+/// `excluded` is the destination's rating where the maturity preference shuts
+/// it out: the card then asks to change that, and its accept button does so
+/// before it takes the offer ([`ExcludedLureTaker`]).
 fn spawn_lure_card(
     commands: &mut Commands,
     translator: &Translator,
     im: &InstantMessage,
+    excluded: Option<Maturity>,
 ) -> Option<BuiltOffer> {
     let from_agent_id = im.from_agent_id;
     let lure_id = LureId::from(im.id);
@@ -1268,13 +1513,23 @@ fn spawn_lure_card(
             "offer-teleport-rating",
             &TransArgs::new().text("rating", &translator.get(rating)),
         ));
+        if excluded.is_some() {
+            lines.push(translator.format(
+                "offer-teleport-excluded",
+                &TransArgs::new().text("rating", &translator.get(rating).to_lowercase()),
+            ));
+        }
     }
     let content = OfferContent {
         accent: LURE_ACCENT,
         glyph: LURE_GLYPH.to_owned(),
         heading: translator.get("offer-teleport-heading"),
         lines,
-        accept_label: translator.get("offer-button-teleport"),
+        accept_label: translator.get(if excluded.is_some() {
+            "offer-button-change-and-continue"
+        } else {
+            "offer-button-teleport"
+        }),
         decline_label: translator.get("offer-button-decline"),
         block_label: None,
     };
@@ -1282,21 +1537,38 @@ fn spawn_lure_card(
     let built = BuiltOffer {
         card,
         content,
-        template: TELEPORT_OFFER_TEMPLATE,
+        template: if excluded.is_some() {
+            TELEPORT_OFFER_EXCLUDED_TEMPLATE
+        } else {
+            TELEPORT_OFFER_TEMPLATE
+        },
         history: lead,
     };
 
     let root = card.root;
 
-    // Accept: teleport to the offered location.
-    commands.entity(card.accept).observe(
-        move |_activate: On<Activate>,
-              mut sl: MessageWriter<SlCommand>,
-              mut resolves: MessageWriter<ResolveNotification>| {
-            sl.write(SlCommand(Command::AcceptTeleportLure { lure_id }));
-            resolves.write(ResolveNotification::chose(root, OfferAnswer::Accept));
-        },
-    );
+    // Accept: teleport to the offered location, with the preference that lets
+    // the user in.
+    if let Some(rating) = excluded {
+        commands.entity(card.accept).observe(
+            move |_activate: On<Activate>,
+                  mut taker: ExcludedLureTaker,
+                  mut sl: MessageWriter<SlCommand>,
+                  mut resolves: MessageWriter<ResolveNotification>| {
+                taker.take(rating, from_agent_id, lure_id, &mut sl);
+                resolves.write(ResolveNotification::chose(root, OfferAnswer::Accept));
+            },
+        );
+    } else {
+        commands.entity(card.accept).observe(
+            move |_activate: On<Activate>,
+                  mut sl: MessageWriter<SlCommand>,
+                  mut resolves: MessageWriter<ResolveNotification>| {
+                sl.write(SlCommand(Command::AcceptTeleportLure { lure_id }));
+                resolves.write(ResolveNotification::chose(root, OfferAnswer::Accept));
+            },
+        );
+    }
 
     // Decline (and the conservative close ×): send the lure-declined reply.
     for (button, answer) in [
@@ -2186,26 +2458,34 @@ fn wire_specimen_actions(commands: &mut Commands, card: &OfferCard, element: &'s
 #[cfg(test)]
 mod tests {
     use super::{
-        BuiltOffer, CallingCardOffer, CallingCardVerdict, MutedOffer, RlvGive, RlvGiveAccepted,
-        RlvNotifyLine, calling_card_busy_reply, calling_card_decline, decline_command,
-        discard_command, judge_calling_card, lure_rating_key, muted_offer, offer_class,
-        spawn_calling_card_card, spawn_friendship_card, spawn_group_invite_card,
+        BuiltOffer, CallingCardOffer, CallingCardVerdict, ExcludedLureTaker, LureAccess,
+        LureAwaitingPreference, MutedOffer, RlvGive, RlvGiveAccepted, RlvNotifyLine,
+        calling_card_busy_reply, calling_card_decline, closed_lure_replies, closed_lure_tip,
+        decline_command, discard_command, judge_calling_card, lure_rating_key, muted_offer,
+        offer_class, spawn_calling_card_card, spawn_friendship_card, spawn_group_invite_card,
         spawn_inventory_offer_card, spawn_lure_card, spawn_teleport_request_card,
-        teleport_request_answer,
+        take_awaited_lure, teleport_request_answer,
     };
     use crate::auto_reject::{OfferClass, RejectKind};
     use crate::i18n::{Translator, install_untranslated};
     use crate::intents::RequestBlock;
     use crate::inventory::InventoryModel;
     use crate::notification_host::ResolveNotification;
+    use crate::world_api::{
+        MaturityCeiling, MaturityPreferenceSettled, SETTING_PREFERRED_MATURITY,
+        SetMaturityPreference,
+    };
     use bevy::ecs::system::RunSystemOnce as _;
-    use bevy::prelude::{App, Commands, Entity, In, Messages, Name};
+    use bevy::prelude::{App, Commands, Entity, In, MessageWriter, Messages, Name, Update};
     use bevy::ui_widgets::Activate;
     use pretty_assertions::assert_eq;
     use sl_client_bevy::{
         AgentKey, Command, FolderInfo, FolderState, FolderType, FriendKey, GroupKey, ImDialog,
-        InstantMessage, InventoryFolderKey, RegionCoordinates, SlCommand, TransactionId, Uuid,
+        InstantMessage, InventoryFolderKey, LureId, Maturity, RegionCoordinates, SlCommand,
+        SlEvent, TransactionId, Uuid,
     };
+    use sl_settings::{SettingValue, SettingsStore};
+    use sl_viewer_settings::ViewerSettings;
 
     /// A card builder, as the five `spawn_*_card` functions are.
     type Spawn = fn(&mut Commands, &Translator, &InstantMessage) -> Option<BuiltOffer>;
@@ -2222,6 +2502,25 @@ mod tests {
             .last()
             .ok_or_else(|| format!("{button} resolved nothing"))?;
         Ok(resolve.button.as_deref().map(ToOwned::to_owned))
+    }
+
+    /// An ordinary teleport offer's card.
+    fn lure_card(
+        commands: &mut Commands,
+        translator: &Translator,
+        im: &InstantMessage,
+    ) -> Option<BuiltOffer> {
+        spawn_lure_card(commands, translator, im, None)
+    }
+
+    /// The card of a teleport offer whose Moderate destination the preference
+    /// excludes.
+    fn excluded_lure_card(
+        commands: &mut Commands,
+        translator: &Translator,
+        im: &InstantMessage,
+    ) -> Option<BuiltOffer> {
+        spawn_lure_card(commands, translator, im, Some(Maturity::Mature))
     }
 
     /// An item offer's card, as no RLV offer.
@@ -2247,6 +2546,8 @@ mod tests {
             .add_message::<RequestBlock>()
             .add_message::<RlvGiveAccepted>()
             .add_message::<RlvNotifyLine>()
+            .add_message::<SetMaturityPreference>()
+            .init_resource::<LureAwaitingPreference>()
             .insert_resource(inventory);
         install_untranslated(&mut app);
         let built = app
@@ -2386,8 +2687,7 @@ mod tests {
     #[test]
     fn what_rlv_makes_of_an_offer_follows_the_settings() -> Result<(), String> {
         use crate::world_api::rlv::{SETTING_FORBID_GIVE_TO_RLV, SETTING_MAIN, register_settings};
-        use sl_settings::{Scope, SettingValue, SettingsStore};
-        use sl_viewer_settings::ViewerSettings;
+        use sl_settings::Scope;
 
         let im = give_offer();
         let offer = im.inventory_offer().ok_or("not an offer")?;
@@ -2448,9 +2748,10 @@ mod tests {
         item_offer.binary_bucket = core::iter::once(7_u8)
             .chain(Uuid::from_u128(0x17e).into_bytes())
             .collect();
-        let cards: [(&str, Spawn, InstantMessage); 5] = [
+        let cards: [(&str, Spawn, InstantMessage); 6] = [
             ("item", item_card, item_offer.clone()),
-            ("lure", spawn_lure_card, offer(ImDialog::LureUser, from, id)),
+            ("lure", lure_card, offer(ImDialog::LureUser, from, id)),
+            ("excluded lure", excluded_lure_card, rated_lure("M", 0x7b)),
             (
                 "teleport request",
                 spawn_teleport_request_card,
@@ -2653,6 +2954,209 @@ mod tests {
             ..offer(ImDialog::TeleportRequest, from, Uuid::nil())
         };
         assert_eq!(lure_rating_key(&request), None);
+    }
+
+    /// A Second Life teleport offer `id` to a region rated `access`.
+    fn rated_lure(access: &str, id: u128) -> InstantMessage {
+        InstantMessage {
+            binary_bucket: format!("255232|256512|10|10|42|-1|0|-0|{access} \0").into_bytes(),
+            ..offer(
+                ImDialog::LureUser,
+                Uuid::from_u128(0x11),
+                Uuid::from_u128(id),
+            )
+        }
+    }
+
+    /// An offer is open, excluded by the preference, or closed to the account,
+    /// by its destination's rating; one that states none is open.
+    #[test]
+    fn an_offer_is_judged_by_its_destinations_rating() {
+        let judge = |access: &str, preferred, ceiling| {
+            LureAccess::of(&rated_lure(access, 1), preferred, ceiling)
+        };
+        let adult = Some(Maturity::Adult);
+        assert_eq!(judge("PG", Maturity::Pg, adult), LureAccess::Open);
+        assert_eq!(judge("M", Maturity::Mature, adult), LureAccess::Open);
+        assert_eq!(
+            judge("M", Maturity::Pg, adult),
+            LureAccess::Excluded(Maturity::Mature)
+        );
+        assert_eq!(
+            judge("A", Maturity::Mature, adult),
+            LureAccess::Excluded(Maturity::Adult)
+        );
+        assert_eq!(
+            judge("A", Maturity::Mature, Some(Maturity::Mature)),
+            LureAccess::Closed
+        );
+        assert_eq!(
+            judge("M", Maturity::Pg, Some(Maturity::Pg)),
+            LureAccess::Closed
+        );
+        // A grid that states no ceiling holds nothing back.
+        assert_eq!(
+            judge("A", Maturity::Pg, None),
+            LureAccess::Excluded(Maturity::Adult)
+        );
+        let unrated = offer(ImDialog::LureUser, Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(
+            LureAccess::of(&unrated, Maturity::Pg, Some(Maturity::Pg)),
+            LureAccess::Open
+        );
+    }
+
+    /// An app whose account may see everything and prefers `preferred`, which
+    /// takes offers held for a preference.
+    fn preferring_app(preferred: &str) -> App {
+        let mut store = SettingsStore::new();
+        store
+            .register(
+                SETTING_PREFERRED_MATURITY,
+                SettingValue::String(preferred.to_owned()),
+                "rating",
+            )
+            .ok();
+        let mut app = App::new();
+        app.add_message::<SlEvent>()
+            .add_message::<SlCommand>()
+            .add_message::<SetMaturityPreference>()
+            .add_message::<MaturityPreferenceSettled>()
+            .init_resource::<LureAwaitingPreference>()
+            .insert_resource(MaturityCeiling(Some(Maturity::Adult)))
+            .insert_resource(ViewerSettings::from_store_for_test(store))
+            .add_systems(Update, take_awaited_lure);
+        app
+    }
+
+    /// Take the offer `id` to a region rated `rating`, as the card's Change and
+    /// Continue does.
+    fn take(app: &mut App, rating: Maturity, id: u128) -> Result<(), String> {
+        app.world_mut()
+            .run_system_once(
+                move |mut taker: ExcludedLureTaker, mut sl: MessageWriter<SlCommand>| {
+                    taker.take(
+                        rating,
+                        AgentKey::from(Uuid::from_u128(0x11)),
+                        LureId::from(Uuid::from_u128(id)),
+                        &mut sl,
+                    );
+                },
+            )
+            .map_err(|error| error.to_string())
+    }
+
+    /// The grid's answer to a changed preference.
+    fn settle(app: &mut App, asked: Maturity, stored: Maturity) {
+        app.world_mut()
+            .write_message(MaturityPreferenceSettled { asked, stored });
+        app.update();
+    }
+
+    /// The offers accepted (`true`) and declined since the last call.
+    fn answered(app: &mut App) -> Vec<(bool, u128)> {
+        app.world_mut()
+            .resource_mut::<Messages<SlCommand>>()
+            .drain()
+            .filter_map(|command| match command.0 {
+                Command::AcceptTeleportLure { lure_id } => Some((true, lure_id.get().as_u128())),
+                Command::DeclineTeleportLure { lure_id, .. } => {
+                    Some((false, lure_id.get().as_u128()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The preferences asked for since the last call.
+    fn asked(app: &mut App) -> Vec<Maturity> {
+        app.world_mut()
+            .resource_mut::<Messages<SetMaturityPreference>>()
+            .drain()
+            .map(|SetMaturityPreference(rating)| rating)
+            .collect()
+    }
+
+    /// An excluded offer is accepted once the grid has the preference that
+    /// admits it, not before; where the grid keeps the old one it is declined.
+    #[test]
+    fn an_excluded_offer_waits_for_the_grid_to_store_the_preference() -> Result<(), String> {
+        for (stored, accepted) in [(Maturity::Mature, true), (Maturity::Pg, false)] {
+            let mut app = preferring_app("PG");
+            take(&mut app, Maturity::Mature, 7)?;
+            app.update();
+            assert_eq!(asked(&mut app), [Maturity::Mature]);
+            assert_eq!(answered(&mut app), [], "nothing is sent ahead of the grid");
+            // Somebody else's change is not the answer.
+            settle(&mut app, Maturity::Adult, Maturity::Pg);
+            assert_eq!(answered(&mut app), []);
+            settle(&mut app, Maturity::Mature, stored);
+            assert_eq!(answered(&mut app), [(accepted, 7)], "{stored:?}");
+            settle(&mut app, Maturity::Mature, stored);
+            assert_eq!(answered(&mut app), [], "an offer is answered once");
+        }
+        Ok(())
+    }
+
+    /// A preference raised while the card was open is not lowered: the offer is
+    /// taken at once.
+    #[test]
+    fn a_preference_raised_meanwhile_is_kept() -> Result<(), String> {
+        let mut app = preferring_app("A");
+        take(&mut app, Maturity::Mature, 7)?;
+        assert_eq!(asked(&mut app), []);
+        assert_eq!(answered(&mut app), [(true, 7)]);
+        Ok(())
+    }
+
+    /// Of two offers taken before the grid answers, the later one is meant.
+    #[test]
+    fn the_offer_taken_last_replaces_one_still_waiting() -> Result<(), String> {
+        let mut app = preferring_app("PG");
+        take(&mut app, Maturity::Mature, 7)?;
+        take(&mut app, Maturity::Mature, 8)?;
+        assert_eq!(answered(&mut app), [(false, 7)]);
+        settle(&mut app, Maturity::Mature, Maturity::Mature);
+        assert_eq!(answered(&mut app), [(true, 8)]);
+        Ok(())
+    }
+
+    /// An offer the account may not take is answered with a line to its
+    /// offerer and the decline, and told to the user as a tip.
+    #[test]
+    fn a_closed_offer_is_declined_with_a_word_to_its_offerer() -> Result<(), String> {
+        let mut app = App::new();
+        install_untranslated(&mut app);
+        let (replies, tip) = app
+            .world_mut()
+            .run_system_once(|translator: Translator| {
+                let im = rated_lure("A", 7);
+                (
+                    closed_lure_replies(&im, &translator),
+                    closed_lure_tip(&im, &translator),
+                )
+            })
+            .map_err(|error| error.to_string())?;
+        let offerer = AgentKey::from(Uuid::from_u128(0x11));
+        assert!(
+            matches!(
+                &replies,
+                [
+                    Command::InstantMessage { to_agent_id, message },
+                    Command::DeclineTeleportLure { from_agent_id, lure_id },
+                ] if *to_agent_id == offerer
+                    && message == "offer-teleport-closed-reply"
+                    && *from_agent_id == offerer
+                    && lure_id.get() == Uuid::from_u128(7)
+            ),
+            "{replies:?}"
+        );
+        assert_eq!(tip.template, "TeleportOffered_MaturityBlocked");
+        assert!(
+            crate::notifications::template(tip.template).is_some(),
+            "the tip is in the catalogue"
+        );
+        Ok(())
     }
 
     /// Agreeing to a teleport request offers the requester a teleport, and

@@ -42,7 +42,7 @@ use crate::notifications::{NotificationResponse, OkCancel, OkOnly, ShowNotificat
 use crate::world_api::rlv_gate::RlvGate;
 use crate::world_api::{
     MaturityCeiling, MaturityPreferenceSettled, MaturityRefusal, RefusedForMaturity,
-    SetMaturityPreference, highest_shown_maturity,
+    SetMaturityPreference, highest_shown_maturity, may_choose_maturity,
 };
 use sl_viewer_settings::ViewerSettings;
 
@@ -133,11 +133,7 @@ enum Remedy {
 /// rating already, as the reference's dialog for it does: the change sends it
 /// again.
 fn remedy(refusal: MaturityRefusal, preferred: Maturity, ceiling: Option<Maturity>) -> Remedy {
-    let may_choose = match ceiling {
-        None | Some(Maturity::Unknown) => true,
-        Some(ceiling) => refusal.rating.permitted_by(ceiling),
-    };
-    if !may_choose {
+    if !may_choose_maturity(refusal.rating, ceiling) {
         Remedy::None
     } else if refusal.refused == RefusedForMaturity::Teleport
         || !refusal.rating.permitted_by(preferred)

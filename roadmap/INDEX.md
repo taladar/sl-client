@@ -12,11 +12,11 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 | Status | Tasks |
 | --- | --- |
 | ideas | 139 |
-| ready | 223 |
+| ready | 222 |
 | blocked | 31 |
 | in-progress | 0 |
 | bugs | 7 |
-| done | 1819 |
+| done | 1820 |
 | deferred | 33 |
 | wont-do | 25 |
 | **total** | **2277** |
@@ -333,7 +333,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`gridspec-opensim-0931-remeasure`](ideas/gridspec-opensim-0931-remeasure.md)
   — Measure OpenSim again on 0.9.3.1 and .NET 8
 
-## ready (223)
+## ready (222)
 
 ### viewer
 
@@ -810,8 +810,6 @@ status. Regenerate this file with `python3 roadmap/index.py`.
   `viewer-notecard-editor` (done))
 - [`viewer-telemetry-opt-in`](ready/viewer-telemetry-opt-in.md) — Opt-in viewer
   telemetry, saying exactly what is sent
-- [`viewer-teleport-offer-maturity-prompt`](ready/viewer-teleport-offer-maturity-prompt.md)
-  — Ask before accepting a teleport offer rated above the maturity preference
 - [`viewer-text-field-context-menu`](ready/viewer-text-field-context-menu.md) —
   Text-field edit context menu (cut / copy / paste / select all)
 - [`viewer-text-field-scrollbar`](ready/viewer-text-field-scrollbar.md) —
@@ -989,7 +987,7 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`test-e2e-land-owner-select-rectangle-doubled`](bugs/test-e2e-land-owner-select-rectangle-doubled.md)
   — A land drag once selected twice the rectangle it was aimed at
 
-## done (1819)
+## done (1820)
 
 ### protocol
 
@@ -3382,6 +3380,8 @@ status. Regenerate this file with `python3 roadmap/index.py`.
 - [`viewer-teleport-never-resets-the-world`](done/viewer-teleport-never-resets-the-world.md)
   — A teleport never set world_reset, because the fake grid announced the
   destination first
+- [`viewer-teleport-offer-maturity-prompt`](done/viewer-teleport-offer-maturity-prompt.md)
+  — Ask before accepting a teleport offer rated above the maturity preference
 - [`viewer-terraform-parcel-refusal`](done/viewer-terraform-parcel-refusal.md) —
   A brush over a parcel the agent may not terraform warns nothing
 - [`viewer-terrain-ambient-probe-classic-fidelity`](done/viewer-terrain-ambient-probe-classic-fidelity.md)

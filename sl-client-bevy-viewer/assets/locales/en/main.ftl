@@ -4659,7 +4659,8 @@ notification-no-valid-landing = A valid landing point could not be found.
 notification-no-valid-parcel = No valid parcel could be found.
 notification-teleport-offered-sl-url = [NAME_SLURL] has offered to teleport you to their location ([POS_SLURL]): [MESSAGE] [MATURITY_ICON] - [MATURITY_STR]
 notification-teleport-offered-maturity-exceeded-sl-url = [NAME_SLURL] has offered to teleport you to their location ([POS_SLURL]): [MESSAGE] [MATURITY_ICON] - [MATURITY_STR] This region contains [REGION_CONTENT_MATURITY] content, but your current preferences are set to exclude [REGION_CONTENT_MATURITY] content. We can change your preferences and continue with the teleport, or you can cancel this teleport.
-notification-teleport-offered-maturity-blocked-sl-url = [NAME_SLURL] has offered to teleport you to their location ([POS_SLURL]): [MESSAGE] [MATURITY_ICON] - [MATURITY_STR] However, this region contains content accessible to adults only.
+notification-teleport-offered-maturity-blocked = [NAME_SLURL] has offered to teleport you to their location: [MESSAGE] Destination rating: [MATURITY_STR]. However, this region contains content accessible to adults only.
+notification-teleport-offered-maturity-blocked-sl-url =[NAME_SLURL] has offered to teleport you to their location ([POS_SLURL]): [MESSAGE] [MATURITY_ICON] - [MATURITY_STR] However, this region contains content accessible to adults only.
 notification-teleport-offer-sent = Teleport offer sent to [TO_NAME]
 notification-teleport-request = [NAME_SLURL] is requesting to be teleported to your location. [MESSAGE] Offer a teleport?
 notification-confirm-clear-teleport-history = This will delete the entire list of places you have visited, and cannot be undone. Continue?
@@ -5181,6 +5182,10 @@ offer-inventory-from = { $name } has given you an item:
 offer-teleport-heading = Teleport Offer
 offer-teleport-from = { $name } has offered to teleport you to their location:
 offer-teleport-rating = Destination rating: { $rating }
+offer-teleport-excluded = This region contains { $rating } content, but your current preferences are set to exclude { $rating } content. We can change your preferences and continue with the teleport, or you can decline it.
+# Sent to the offerer of a teleport this account may not take (TeleportMaturityExceeded in
+# the reference's strings.xml).
+offer-teleport-closed-reply = The Resident cannot visit this region.
 # An offer's or a request's own words, hidden under an RLV restriction (rlva_strings.xml's
 # hidden_generic).
 offer-teleport-message-hidden = (Hidden)
@@ -5200,6 +5205,7 @@ offer-calling-card-detail = This will add a bookmark in your inventory so you ca
 offer-button-accept = Accept
 offer-button-decline = Decline
 offer-button-teleport = Teleport
+offer-button-change-and-continue = Change and Continue
 offer-button-offer-teleport = Offer Teleport
 offer-button-join = Join
 offer-button-block = Block

@@ -1,6 +1,8 @@
 //! Accept a lure into a region rated above the accepter's maturity preference.
 
-use sl_client_tokio::{Command, RegionHandle};
+use std::time::Duration;
+
+use sl_client_tokio::{Command, InstantMessage, RegionHandle};
 
 use super::teleport_access_refused::{
     ADITI_RATED_REGION, REFUSAL_ALERT, set_preference, stored_preference,
@@ -13,7 +15,15 @@ use crate::lure::{
 };
 use crate::registry::{GridTest, TestFuture};
 use crate::support::{REGION_TIMEOUT, check, check_eq};
-use crate::teleport_trace::{region_named, request_teleport, watch_teleport};
+use crate::teleport_trace::{TeleportTrace, region_named, request_teleport, watch_teleport};
+
+/// How accepting a lure is answered after the grid refused it for its rating,
+/// once the preference admits it: not at all, as a used one is.
+const REFUSED_LURE_AGAIN: &str = "unanswered";
+
+/// The whole case, which waits out the session's own deadline for a lure that
+/// is not answered.
+const CASE_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Where the accepter waits for the offer: a region rated General, some way
 /// from the rated one.
@@ -38,7 +48,12 @@ const RATED_SPOT: (f32, f32, f32) = (128.0, 128.0, 30.0);
 ///
 /// Both avatars log in at the rated region. The accepter teleports out to a
 /// General one, lowers its preference there, and accepts the offerer's lure
-/// back. Its preference is put back afterwards whatever happened.
+/// back.
+///
+/// Then it does what the reference offers to do: with a second offer in hand it
+/// raises its preference, accepts as soon as the grid has confirmed that, and
+/// arrives. Accepting the refused lure once more shows whether the refusal spent
+/// it. Its preference is put back afterwards whatever happened.
 ///
 /// `2av`. Second Life only: OpenSim does not check the preference for any
 /// kind of teleport (`teleport-access-refused`), and its offers carry no
@@ -70,6 +85,10 @@ impl GridTest for TeleportLureRated {
         } else {
             "uri:Mauve&128&128&30"
         }
+    }
+
+    fn timeout(&self) -> Duration {
+        CASE_TIMEOUT
     }
 
     fn run<'a>(&'a self, ctx: &'a mut TestContext) -> TestFuture<'a> {
@@ -115,6 +134,14 @@ impl GridTest for TeleportLureRated {
                 Err(_unoffered) => None,
             };
             let accepter_after = watch_notices(secondary, notice_window(grid)).await;
+            let now_in = secondary.region_handle();
+
+            // The same again, agreeing to the rating first.
+            let rating = rated.maturity.to_login_access().unwrap_or("none");
+            let agreed = match &offer {
+                Ok(refused) => Some(agree_and_accept(primary, secondary, refused, rating).await),
+                Err(_unoffered) => None,
+            };
 
             // The preference goes back whatever happened.
             let restore_to = before.as_deref().unwrap_or("M");
@@ -124,11 +151,15 @@ impl GridTest for TeleportLureRated {
                 TestFailure::Assertion("an offer arrived and no acceptance was sent".to_owned())
             })??;
             let accepter_after = accepter_after?;
-            let now_in = secondary.region_handle();
+            let Agreed { fresh, refused } = agreed.ok_or_else(|| {
+                TestFailure::Assertion("an offer arrived and was not taken up again".to_owned())
+            })??;
 
             let metrics = ctx.metrics();
             record_im("offer_", &offer, metrics);
             trace.record("", metrics);
+            fresh.record("agreed_", metrics);
+            refused.record("refused_again_", metrics);
             record_notices("accepter_after", &accepter_after, metrics);
             metrics.set("region_rating", format!("{:?}", rated.maturity));
             metrics.set(
@@ -138,7 +169,6 @@ impl GridTest for TeleportLureRated {
 
             // The offer names its destination's rating.
             let bucket = bucket_text(&offer);
-            let rating = rated.maturity.to_login_access().unwrap_or("none");
             check(
                 bucket.trim_end().ends_with(&format!("|{rating}")),
                 &format!("the offer's bucket does not rate its destination {rating}: {bucket:?}"),
@@ -164,9 +194,59 @@ impl GridTest for TeleportLureRated {
                 &failure.alert.as_ref().map(|alert| alert.message.as_str()),
                 &Some(REFUSAL_ALERT),
             )?;
-            check_eq("region after the refusal", &now_in, &Some(general_handle))
+            check_eq("region after the refusal", &now_in, &Some(general_handle))?;
+            // An offer made before the preference was raised is good as soon as
+            // the grid has confirmed the new one.
+            check_eq(
+                "the region reached once the preference admits it",
+                &fresh.arrival.map(|arrival| arrival.region_handle),
+                &Some(rated_handle),
+            )?;
+            check_eq(
+                "how the refused lure is answered a second time",
+                &refused.answer(),
+                &REFUSED_LURE_AGAIN,
+            )
         })
     }
+}
+
+/// What became of the lures taken up once the preference admitted them.
+struct Agreed {
+    /// The one offered while the preference still excluded its destination,
+    /// and accepted as soon as the grid had confirmed the new preference.
+    fresh: TeleportTrace,
+    /// The one the grid had refused.
+    refused: TeleportTrace,
+}
+
+/// Does what a viewer does whose user agrees to the rating: the offerer makes
+/// another offer, the accepter raises its preference to `rating` and accepts at
+/// once. Then it accepts the lure of `refused` again, to see whether the
+/// refusal spent it.
+async fn agree_and_accept(
+    primary: &Session,
+    secondary: &mut Session,
+    refused: &InstantMessage,
+    rating: &str,
+) -> Result<Agreed, TestFailure> {
+    let message = format!(
+        "sl-conformance teleport-lure-rated agreed {}",
+        primary.require_agent_id()?
+    );
+    let offer = offer_and_receive(primary, secondary, &message).await?;
+    let raised = set_preference(secondary, rating).await?;
+    check_eq("raised_preference", &raised.as_deref(), &Some(rating))?;
+    let mut traces = Vec::new();
+    for lure_id in [offered_id(&offer), offered_id(refused)] {
+        secondary
+            .send(Command::AcceptTeleportLure { lure_id })
+            .await?;
+        traces.push(watch_teleport(secondary, REGION_TIMEOUT).await?);
+    }
+    let refused = traces.pop().unwrap_or_default();
+    let fresh = traces.pop().unwrap_or_default();
+    Ok(Agreed { fresh, refused })
 }
 
 /// Teleports `session` to `spot` in the region `handle`, unless it stands in
